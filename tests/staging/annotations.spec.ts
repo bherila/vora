@@ -100,6 +100,12 @@ async function openAt(page: Page, ulid: string, seconds: number): Promise<void> 
   await expect.poll(() => currentTime(page), { timeout: 15_000 }).toBeCloseTo(seconds, 1);
 }
 
+/** m:ss of a moment's frame as the strip labels it (a millisecond into the frame). */
+function clock(ms: number): string {
+  const seconds = Math.floor((ms + 1) / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
 function currentTime(page: Page): Promise<number> {
   return page.locator('video').evaluate((element: HTMLVideoElement) => element.currentTime);
 }
@@ -161,16 +167,23 @@ test('chapters, scene suggestions, frame stepping, and moments with reports on a
 
     // The recipient saves a shared moment in the red shot and sees their own
     // capture straight away.
-    await openAt(recipient, media.ulid, 3);
+    // Mid-second, so the saved frame is in the red shot even when the player
+    // lands a frame either side of the requested time.
+    await openAt(recipient, media.ulid, 3.5);
     await recipient.getByRole('button', { name: 'Save moment', exact: true }).click();
     await recipient.getByLabel('Caption (optional)').fill('Red shot');
     const saved = recipient.waitForResponse((response) => new URL(response.url()).pathname === `/api/media/by-ulid/${media.ulid}/moments` && response.request().method() === 'POST');
     const capture = recipient.waitForResponse((response) => /\/api\/moments\/[0-9a-z]+\/provisional\/complete$/.test(response.url()));
     await recipient.getByRole('region', { name: 'Save a moment' }).getByRole('button', { name: 'Save moment', exact: true }).click();
-    expect((await saved).ok(), 'Saving the moment').toBeTruthy();
+    const savedResponse = await saved;
+    expect(savedResponse.ok(), 'Saving the moment').toBeTruthy();
+    // Name the moment by the frame the server saved, as the strip does.
+    const savedMs = ((await savedResponse.json()) as { data: { time_ms: number } }).data.time_ms;
+    expect(savedMs, 'a frame in the red shot').toBeLessThan(8_000);
+    const at = clock(savedMs);
     expect((await capture).ok(), 'The browser capture passes the server check').toBeTruthy();
     const strip = recipient.getByRole('region', { name: 'Moments' });
-    const own = strip.getByRole('button', { name: 'Open the moment at 0:03', exact: true }).locator('img');
+    const own = strip.getByRole('button', { name: `Open the moment at ${at}`, exact: true }).locator('img');
     await expect.poll(() => own.evaluate((image: HTMLImageElement) => image.naturalWidth), { timeout: 15_000 }).toBeGreaterThan(0);
 
     // The uploader never sees that capture: a placeholder until the server's
@@ -182,13 +195,13 @@ test('chapters, scene suggestions, frame stepping, and moments with reports on a
     if (listed[0]!.frame_status === 'pending') {
       await expect(uploaderStrip.getByText('Frame being prepared', { exact: true })).toBeVisible();
     }
-    const frame = uploaderStrip.getByRole('button', { name: 'Open the moment at 0:03', exact: true }).locator('img');
+    const frame = uploaderStrip.getByRole('button', { name: `Open the moment at ${at}`, exact: true }).locator('img');
     await expect(frame).toBeVisible({ timeout: 180_000 });
     await expect.poll(() => frame.evaluate((image: HTMLImageElement) => image.naturalWidth), { timeout: 15_000 }).toBeGreaterThan(0);
     expect(await frame.getAttribute('src'), 'the server frame, not a capture').toContain('v=frame');
 
     // The uploader uses it as the cover, then reports it.
-    await uploaderStrip.getByRole('button', { name: 'Open the moment at 0:03', exact: true }).click();
+    await uploaderStrip.getByRole('button', { name: `Open the moment at ${at}`, exact: true }).click();
     const momentDialog = uploader.getByRole('dialog');
     await expect(momentDialog.getByText('Red shot', { exact: true })).toBeVisible();
     await momentDialog.getByRole('button', { name: 'Use as cover', exact: true }).click();
@@ -201,7 +214,7 @@ test('chapters, scene suggestions, frame stepping, and moments with reports on a
 
     // The admin queue shows the server frame and removes the moment.
     await admin.goto('/admin/reports');
-    const card = admin.locator('[data-slot="card"]').filter({ hasText: `Moment at 0:03 in ${title}` });
+    const card = admin.locator('[data-slot="card"]').filter({ hasText: `Moment at ${clock(savedMs - 1)} in ${title}` });
     const evidence = card.getByRole('region', { name: 'Reported moment evidence' });
     await expect(evidence.getByText('Red shot', { exact: true })).toBeVisible();
     const reported = evidence.getByRole('img', { name: 'Reported frame', exact: true });
