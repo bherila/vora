@@ -13,6 +13,7 @@ use App\Models\StaticPage;
 use App\Models\Story;
 use App\Models\StoryAuthor;
 use App\Models\User;
+use App\Models\VideoMoment;
 use App\Observers\ContentAnnouncementObserver;
 use App\Observers\StoryAuthorAnnouncementObserver;
 use App\Policies\CharacterPolicy;
@@ -126,6 +127,7 @@ class AppServiceProvider extends ServiceProvider
             'user' => User::class,
             'character' => Character::class,
             'chat_message' => ChatMessage::class,
+            'video_moment' => VideoMoment::class,
         ]);
 
         View::composer('layouts.app', function ($view): void {

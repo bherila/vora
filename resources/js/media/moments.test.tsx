@@ -15,7 +15,7 @@ jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }))
 function moment(overrides: Partial<VideoMoment> = {}): VideoMoment {
   return {
     ulid: '01MOMENT', time_ms: 61_068, caption: null, visibility: 'shared', frame_status: 'ready',
-    is_mine: false, can_edit: false, can_delete: false, can_use_as_cover: false,
+    is_mine: false, can_edit: false, can_delete: false, can_use_as_cover: false, can_report: true,
     author: { id: 9, display_name: 'Aunt May', avatar_url: null },
     image: { full_url: '/api/moments/01MOMENT/image/full', thumb_url: '/api/moments/01MOMENT/image/thumb', provisional: false },
     created_at: null,
@@ -187,6 +187,25 @@ describe('MomentsStrip', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open the moment at 0:12' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Copy link' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/#t=12\.346s$/)));
+  });
+
+  it('lets another viewer report a moment, but not its author', async () => {
+    renderStrip([moment(), moment({ ulid: '01MINE', time_ms: 3000, is_mine: true, can_report: false })]);
+    jest.mocked(fetchWrapper.post).mockResolvedValueOnce({ message: 'Thanks — our team will review this report.' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open the moment at 0:03' }));
+    expect(within(screen.getByRole('dialog')).queryByRole('button', { name: 'Report' })).toBeNull();
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open the moment at 1:01' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Report' }));
+    const report = await screen.findByRole('dialog', { name: 'Report this content' });
+    fireEvent.change(within(report).getByRole('combobox'), { target: { value: 'harassment' } });
+    fireEvent.click(within(report).getByRole('button', { name: 'Submit report' }));
+
+    await waitFor(() => expect(fetchWrapper.post).toHaveBeenCalledWith('/api/reports', { type: 'video_moment', id: '01MOMENT', reason: 'harassment', details: null }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('lets the author caption, share, and remove a moment', async () => {

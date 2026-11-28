@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 
+import { ReportButton } from '@/components/report-button';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -41,6 +42,8 @@ export function MomentsStrip({ mediaUlid, playback, moments, localPreviews, onCh
   const [openUlid, setOpenUlid] = useState<string | null>(null);
   const [captionDraft, setCaptionDraft] = useState('');
   const [busy, setBusy] = useState(false);
+  // The report dialog replaces the moment dialog rather than stacking on it.
+  const [reportUlid, setReportUlid] = useState<string | null>(null);
 
   const shown = filter === 'mine' ? moments.filter((moment) => moment.is_mine) : moments;
   const open = moments.find((moment) => moment.ulid === openUlid) ?? null;
@@ -167,6 +170,9 @@ export function MomentsStrip({ mediaUlid, playback, moments, localPreviews, onCh
                   toast.success('Cover updated.');
                 })}>Use as cover</Button>
               )}
+              {open.can_report && (
+                <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => { setReportUlid(open.ulid); setOpenUlid(null); }}>Report</Button>
+              )}
               {open.can_delete && (
                 <Button type="button" size="sm" variant="destructive" disabled={busy} onClick={() => void run(async () => {
                   await deleteMoment(open.ulid);
@@ -179,6 +185,17 @@ export function MomentsStrip({ mediaUlid, playback, moments, localPreviews, onCh
           </DialogContent>
         )}
       </Dialog>
+      {reportUlid !== null && (
+        <ReportButton
+          type="video_moment"
+          id={reportUlid}
+          showTrigger={false}
+          open
+          onOpenChange={(isOpen) => { if (!isOpen) setReportUlid(null); }}
+          onSubmitted={() => setReportUlid(null)}
+          onCancelled={() => setReportUlid(null)}
+        />
+      )}
     </section>
   );
 }

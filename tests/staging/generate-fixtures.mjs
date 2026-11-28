@@ -35,4 +35,10 @@ export default function generateFixtures() {
   execFileSync('ffmpeg', [...common, '-i', source, '-vf', 'scale=128:96', '-frames:v', '1', '-threads', '1', `${directory}/photo-larger.png`], { stdio: 'inherit' });
   writeFileSync(`${directory}/unsupported.txt`, 'Not media');
   execFileSync('ffmpeg', [...common, '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=15', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100', '-t', '4', '-c:v', 'libx264', '-threads', '1', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart', '-metadata', `comment=Disposable acceptance ${Date.now()}`, `${directory}/video.mp4`], { stdio: 'inherit' });
+  // Two shots for the annotations journey: 8 s of red, then 8 s of blue. The
+  // local transcoder's scene analysis finds the hard cut at 8 s.
+  execFileSync('ffmpeg', [...common, '-f', 'lavfi', '-i', 'color=c=red:s=320x180:r=15:d=8', '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=15:d=8',
+    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100:d=16', '-filter_complex', '[0:v][1:v]concat=n=2:v=1:a=0[v]', '-map', '[v]', '-map', '2:a',
+    '-c:v', 'libx264', '-threads', '1', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', '-movflags', '+faststart',
+    '-metadata', `comment=Disposable annotations ${Date.now()}`, `${directory}/scenes.mp4`], { stdio: 'inherit' });
 }

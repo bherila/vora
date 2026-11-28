@@ -12,7 +12,10 @@ use App\Models\Post;
 use App\Models\Report;
 use App\Models\Story;
 use App\Models\User;
+use App\Models\VideoMoment;
 use App\Services\Chat\ChatState;
+use App\Services\Media\FrameRequestService;
+use App\Services\Media\VideoMomentService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -23,7 +26,11 @@ use Illuminate\View\View;
 
 class AdminReportController extends Controller
 {
-    public function __construct(private readonly ChatState $chatState) {}
+    public function __construct(
+        private readonly ChatState $chatState,
+        private readonly VideoMomentService $moments,
+        private readonly FrameRequestService $frames,
+    ) {}
 
     /**
      * Map of report-type aliases to their model classes.
@@ -37,6 +44,7 @@ class AdminReportController extends Controller
         'character' => Character::class,
         'user' => User::class,
         'chat_message' => ChatMessage::class,
+        'video_moment' => VideoMoment::class,
     ];
 
     /**
@@ -92,7 +100,7 @@ class AdminReportController extends Controller
         $notes = $request->validated('notes');
 
         $item = $this->resolveReportable($report);
-        $owner = $item instanceof Model ? $this->ownerOf($item) : null;
+        $owner = $this->reportOwner($report, $item);
 
         // A user report targets the profile/account itself, not a deletable
         // content row. Account-scoped actions below are the reviewed paths for
@@ -166,7 +174,15 @@ class AdminReportController extends Controller
     {
         $item = $this->resolveReportable($report);
         $alias = $this->aliasFor($report->reportable_type);
-        $owner = $item instanceof Model ? $this->ownerOf($item) : null;
+        $owner = $this->reportOwner($report, $item);
+        $presentOwner = fn (?User $owner): ?array => $owner instanceof User ? [
+            'id' => $owner->id,
+            'display_name' => $owner->display_name ?: $owner->name,
+            'email' => $owner->email,
+            'is_banned' => $owner->isBanned(),
+            'is_on_legal_hold' => $owner->isOnLegalHold(),
+        ] : null;
+        $evidence = is_array($report->evidence) ? $report->evidence : [];
 
         return [
             'id' => $report->id,
@@ -178,6 +194,7 @@ class AdminReportController extends Controller
             'created_at' => $report->created_at?->toIso8601String(),
             'reviewed_at' => $report->reviewed_at?->toIso8601String(),
             'evidence' => $report->evidence,
+            'moment_frame_url' => $this->momentFrameUrl($report),
             'adjacent_context' => $item instanceof ChatMessage ? $this->adjacentChatContext($item) : [],
             'reporter' => $report->reporter instanceof User ? [
                 'id' => $report->reporter->id,
@@ -190,18 +207,20 @@ class AdminReportController extends Controller
             ] : null,
             'reportable' => $item instanceof Model ? [
                 'type' => $alias,
-                'id' => $item instanceof ChatMessage ? $item->ulid : $item->getKey(),
+                'id' => $item instanceof ChatMessage || $item instanceof VideoMoment ? $item->ulid : $item->getKey(),
                 'label' => $this->labelFor($item),
                 'href' => $this->hrefFor($alias, $item),
                 'deleted' => $this->isTrashed($item),
-                'owner' => $owner instanceof User ? [
-                    'id' => $owner->id,
-                    'display_name' => $owner->display_name ?: $owner->name,
-                    'email' => $owner->email,
-                    'is_banned' => $owner->isBanned(),
-                    'is_on_legal_hold' => $owner->isOnLegalHold(),
-                ] : null,
-            ] : null,
+                'owner' => $presentOwner($owner),
+            ] : ($alias === 'video_moment' && is_string($evidence['moment_id'] ?? null) ? [
+                // The author deleted the moment; its evidence and account remain.
+                'type' => $alias,
+                'id' => $evidence['moment_id'],
+                'label' => 'Moment at '.$this->clock((int) ($evidence['time_ms'] ?? 0)).' in '.(is_string($evidence['media_title'] ?? null) && $evidence['media_title'] !== '' ? $evidence['media_title'] : 'a video'),
+                'href' => null,
+                'deleted' => true,
+                'owner' => $presentOwner($owner),
+            ] : null),
         ];
     }
 
@@ -224,6 +243,8 @@ class AdminReportController extends Controller
 
         if ($class === ChatMessage::class) {
             $query->with(['sender', 'conversation']);
+        } elseif ($class === VideoMoment::class) {
+            $query->with(['user', 'media']);
         } elseif ($class !== User::class) {
             $query->with('user');
         }
@@ -233,6 +254,13 @@ class AdminReportController extends Controller
 
     private function removeItem(?Model $item): void
     {
+        // A moment has no soft delete; its service also removes the author's
+        // capture and any pending frame request.
+        if ($item instanceof VideoMoment) {
+            $this->moments->delete($item);
+
+            return;
+        }
         if ($item instanceof Model && ! $item instanceof User && ! $this->isTrashed($item) && method_exists($item, 'delete')) {
             $item->delete();
         }
@@ -274,6 +302,23 @@ class AdminReportController extends Controller
             'reviewed_at' => now(),
             'resolution' => $notes !== null && $notes !== '' ? trim($resolution.' — '.$notes) : $resolution,
         ])->save();
+    }
+
+    /**
+     * The account a report acts on. A deleted moment's report still names its
+     * author, from the evidence filed with it.
+     */
+    private function reportOwner(Report $report, ?Model $item): ?User
+    {
+        if ($item instanceof Model) {
+            return $this->ownerOf($item);
+        }
+        $authorId = is_array($report->evidence) ? ($report->evidence['author_user_id'] ?? null) : null;
+        if ($this->aliasFor($report->reportable_type) === 'video_moment' && is_int($authorId)) {
+            return User::query()->find($authorId);
+        }
+
+        return null;
     }
 
     private function ownerOf(Model $item): ?User
@@ -321,6 +366,11 @@ class AdminReportController extends Controller
         if ($item instanceof ChatMessage) {
             return 'Private message';
         }
+        if ($item instanceof VideoMoment) {
+            $title = $item->media?->title ?: 'a video';
+
+            return 'Moment at '.$this->clock($item->time_ms).' in '.$title;
+        }
 
         return 'Reported item';
     }
@@ -336,6 +386,11 @@ class AdminReportController extends Controller
         if ($item instanceof ChatMessage) {
             return "/messages/{$item->conversation?->ulid}";
         }
+        if ($item instanceof VideoMoment) {
+            $ulid = $item->media?->ulid;
+
+            return $ulid !== null ? '/m/'.$ulid.'#t='.(($item->time_ms + 1) / 1000) : null;
+        }
 
         $prefix = match ($alias) {
             'media' => '/m/',
@@ -346,6 +401,34 @@ class AdminReportController extends Controller
         $ulid = $item->getAttribute('ulid');
 
         return $prefix !== null && $ulid !== null ? $prefix.$ulid : null;
+    }
+
+    /**
+     * A short-lived link to a reported moment's server frame, which outlives
+     * the moment until the video's output is cleaned up. Never the author's
+     * provisional capture.
+     */
+    private function momentFrameUrl(Report $report): ?string
+    {
+        $evidence = $report->evidence;
+        if ($this->aliasFor($report->reportable_type) !== 'video_moment' || ! is_array($evidence)
+            || ! is_string($evidence['content_id'] ?? null) || ! is_int($evidence['time_ms'] ?? null)) {
+            return null;
+        }
+        if ($this->frames->status($evidence['content_id'], $evidence['time_ms']) !== FrameRequestService::STATUS_READY) {
+            return null;
+        }
+
+        return $this->frames->signedFrameUrl($evidence['content_id'], $evidence['time_ms'], false);
+    }
+
+    private function clock(int $ms): string
+    {
+        $seconds = intdiv($ms, 1000);
+
+        return $seconds >= 3600
+            ? sprintf('%d:%02d:%02d', intdiv($seconds, 3600), intdiv($seconds % 3600, 60), $seconds % 60)
+            : sprintf('%d:%02d', intdiv($seconds, 60), $seconds % 60);
     }
 
     private function isTrashed(Model $item): bool
