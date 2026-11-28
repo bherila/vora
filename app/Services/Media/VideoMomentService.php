@@ -188,8 +188,10 @@ class VideoMomentService
             'can_use_as_cover' => $moment->frameReady() && ($video->user_id === $viewer->id) && $video->isApprovedContent(),
             'author' => $this->author($moment, $video),
             'image' => $hasImage ? [
-                'full_url' => route('moments.image', ['moment' => $moment->ulid, 'variant' => 'full'], false),
-                'thumb_url' => route('moments.image', ['moment' => $moment->ulid, 'variant' => 'thumb'], false),
+                // The URL changes when the server frame replaces the author's
+                // capture, so the browser fetches the new image.
+                'full_url' => route('moments.image', ['moment' => $moment->ulid, 'variant' => 'full', 'v' => $moment->frameReady() ? 'frame' : 'capture'], false),
+                'thumb_url' => route('moments.image', ['moment' => $moment->ulid, 'variant' => 'thumb', 'v' => $moment->frameReady() ? 'frame' : 'capture'], false),
                 'provisional' => ! $moment->frameReady(),
             ] : null,
             'created_at' => $moment->created_at?->toIso8601String(),
@@ -229,6 +231,7 @@ class VideoMomentService
             ->groupBy(fn (VideoMoment $m): string => $m->content_id.'@'.$m->time_ms);
 
         $changed = 0;
+        $requested = false;
         foreach ($pending as $group) {
             /** @var VideoMoment $first */
             $first = $group->first();
@@ -249,9 +252,21 @@ class VideoMomentService
                     $moment->forceFill(['frame_checked_at' => now()])->save();
                 }
             }
-            if ($status !== FrameRequestService::STATUS_PENDING && $first->media instanceof Media) {
-                $this->frames->clearRequest($first->media, $first->content_id, $first->time_ms);
+            // Moments of duplicate videos can share a frame but sit on
+            // different source disks; each disk has its own request.
+            $videos = $group->map(fn (VideoMoment $m): ?Media => $m->media)->filter()->unique('disk');
+            foreach ($videos as $video) {
+                if ($status !== FrameRequestService::STATUS_PENDING) {
+                    $this->frames->clearRequest($video, $first->content_id, $first->time_ms);
+                } elseif (! $expired && ! $video->trashed() && ! $this->frames->hasRequest($video, $first->content_id, $first->time_ms)) {
+                    // The write failed, or another video's purge removed a
+                    // request this one still needs: ask again.
+                    $requested = $this->frames->request($video, $first->content_id, $first->time_ms, wake: false) || $requested;
+                }
             }
+        }
+        if ($requested) {
+            $this->frames->wake();
         }
 
         return $changed;
@@ -311,7 +326,7 @@ class VideoMomentService
     {
         VideoMoment::query()->where('media_id', $video->id)->eachById(function (VideoMoment $moment) use ($video): void {
             $this->deleteProvisional($moment);
-            if ($moment->frame_status === VideoMoment::FRAME_PENDING) {
+            if ($moment->frame_status === VideoMoment::FRAME_PENDING && ! $this->requestStillNeeded($video, $moment)) {
                 $this->frames->clearRequest($video, $moment->content_id, $moment->time_ms);
             }
             $moment->delete();
@@ -348,6 +363,22 @@ class VideoMomentService
             });
 
         return $count;
+    }
+
+    /**
+     * Whether a pending moment of another video on the same source disk asks
+     * for the same frame. Requests are keyed by content and time only, so
+     * duplicate videos share one.
+     */
+    private function requestStillNeeded(Media $video, VideoMoment $moment): bool
+    {
+        return VideoMoment::query()
+            ->where('content_id', $moment->content_id)
+            ->where('time_ms', $moment->time_ms)
+            ->where('frame_status', VideoMoment::FRAME_PENDING)
+            ->where('media_id', '!=', $video->id)
+            ->whereHas('media', fn ($query) => $query->where('disk', $video->disk))
+            ->exists();
     }
 
     private function deleteProvisional(VideoMoment $moment): void

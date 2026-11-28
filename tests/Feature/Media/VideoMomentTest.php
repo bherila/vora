@@ -118,7 +118,8 @@ class VideoMomentTest extends TestCase
         $this->uploadCapture($moment);
 
         $this->actingAs($author)->postJson("/api/moments/{$moment->ulid}/provisional/complete")
-            ->assertOk()->assertJsonPath('data.image.provisional', true);
+            ->assertOk()->assertJsonPath('data.image.provisional', true)
+            ->assertJsonPath('data.image.thumb_url', "/api/moments/{$moment->ulid}/image/thumb?v=capture");
 
         $this->actingAs($author)->get("/api/moments/{$moment->ulid}/image/full")
             ->assertRedirect("https://signed.example/photos/{$moment->provisional_key}");
@@ -142,7 +143,7 @@ class VideoMomentTest extends TestCase
             ->assertRedirect('https://signed.example/hls/by-id/'.self::CONTENT.'/frames/12345_thumb.jpg');
         $this->actingAs($other)->getJson("/api/media/by-ulid/{$video->ulid}/moments")
             ->assertJsonPath('data.0.image.provisional', false)
-            ->assertJsonPath('data.0.image.full_url', "/api/moments/{$moment->ulid}/image/full");
+            ->assertJsonPath('data.0.image.full_url', "/api/moments/{$moment->ulid}/image/full?v=frame");
     }
 
     public function test_bad_captures_are_rejected_and_deleted(): void
@@ -323,6 +324,49 @@ class VideoMomentTest extends TestCase
         $this->actingAs($viewer)->getJson("/api/media/by-ulid/{$video->ulid}/moments")
             ->assertJsonPath('data.0.author.display_name', 'Tape Archive')
             ->assertJsonPath('data.0.author.id', null);
+    }
+
+    public function test_the_sync_rewrites_a_request_that_is_missing(): void
+    {
+        $owner = User::factory()->approved()->create();
+        $video = $this->video($owner);
+        $this->save($owner, $video)->assertCreated();
+        $request = 'frame-requests/'.self::CONTENT.'/12345.json';
+        Storage::disk('s3')->assertExists($request);
+
+        // A failed write, or a request removed by another video's purge.
+        Storage::disk('s3')->delete($request);
+        $this->artisan('media:sync-moment-frames')->assertSuccessful();
+
+        Storage::disk('s3')->assertExists($request);
+        $this->assertSame(VideoMoment::FRAME_PENDING, VideoMoment::query()->sole()->frame_status);
+    }
+
+    public function test_a_failed_request_write_still_saves_the_moment(): void
+    {
+        $owner = User::factory()->approved()->create();
+        $video = $this->video($owner);
+        $this->mock(FileStorageService::class)->makePartial()->shouldReceive('putString')->andReturnFalse();
+
+        $this->actingAs($owner)->postJson("/api/media/by-ulid/{$video->ulid}/moments", ['time_ms' => 12_345, 'visibility' => 'shared'])->assertCreated();
+        $this->assertSame(VideoMoment::FRAME_PENDING, VideoMoment::query()->sole()->frame_status);
+    }
+
+    public function test_purging_one_duplicate_keeps_the_request_the_other_still_needs(): void
+    {
+        $owner = User::factory()->approved()->create();
+        $first = $this->video($owner);
+        $second = $this->video($owner);
+        $this->save($owner, $first)->assertCreated();
+        $this->save($owner, $second)->assertCreated();
+        $request = 'frame-requests/'.self::CONTENT.'/12345.json';
+
+        app(MediaService::class)->delete($first->refresh());
+        Storage::disk('s3')->assertExists($request);
+        $this->assertSame(1, VideoMoment::query()->count());
+
+        app(MediaService::class)->delete($second->refresh());
+        Storage::disk('s3')->assertMissing($request);
     }
 
     public function test_rejection_deletes_captures_and_permanent_removal_purges_moments(): void

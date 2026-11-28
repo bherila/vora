@@ -77,6 +77,9 @@ export function MediaViewPage() {
   const [localPreviews, setLocalPreviews] = useState<ReadonlyMap<string, string>>(() => new Map());
   const previewUrls = useRef(new Set<string>());
   const pendingPolls = useRef(0);
+  // Bumped after every poll, successful or not, so a failed request still
+  // schedules the next one.
+  const [pollTick, setPollTick] = useState(0);
 
   const momentsUlid = item?.type === 'video' ? item.ulid : null;
   useEffect(() => {
@@ -106,10 +109,10 @@ export function MediaViewPage() {
     }
     const timer = window.setTimeout(() => {
       pendingPolls.current += 1;
-      listMoments(momentsUlid).then(setMoments).catch(() => undefined);
+      listMoments(momentsUlid).then(setMoments).catch(() => undefined).finally(() => setPollTick((tick) => tick + 1));
     }, 10_000);
     return () => window.clearTimeout(timer);
-  }, [momentsUlid, waitingForFrames, moments]);
+  }, [momentsUlid, waitingForFrames, moments, pollTick]);
 
   useEffect(() => () => {
     previewUrls.current.forEach((url) => URL.revokeObjectURL(url));
@@ -355,7 +358,9 @@ export function MediaViewPage() {
             localPreviews={localPreviews}
             onChange={replaceMoment}
             onRemove={(ulid) => setMoments((current) => current.filter((moment) => moment.ulid !== ulid))}
-            onMakeChapter={item.can_edit_chapters ? (moment) => void makeChapterFromMoment(moment) : undefined}
+            // Not while the editor is open: it saves its own draft, which
+            // would drop a chapter added from here.
+            onMakeChapter={item.can_edit_chapters && !editingChapters ? (moment) => void makeChapterFromMoment(moment) : undefined}
           />
           {item.can_edit_chapters && editingChapters && (
             <ChapterEditor

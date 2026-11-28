@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { fetchWrapper } from '@/fetchWrapper';
 import type { MediaItem } from '@/media/types';
@@ -212,4 +212,64 @@ it('offers visitors no chapter editing', async () => {
   await screen.findByRole('toolbar', { name: 'Video controls' });
   expect(screen.queryByRole('button', { name: /chapters/i })).toBeNull();
   expect(screen.queryByRole('navigation', { name: 'Chapters' })).toBeNull();
+});
+
+function videoWithMoments(canEditChapters: boolean) {
+  return {
+    ...mediaItem(canEditChapters),
+    type: 'video' as const,
+    video: { status: 'ready' as const, master_url: '/x.m3u8' },
+    chapters: [],
+    can_edit_chapters: canEditChapters,
+    video_duration_ms: 600_000,
+  };
+}
+
+function pendingMoment(overrides: Record<string, unknown> = {}) {
+  return {
+    ulid: '01MOMENT', time_ms: 61_068, caption: null, visibility: 'shared', frame_status: 'pending',
+    is_mine: false, can_edit: false, can_delete: false, can_use_as_cover: false,
+    author: { id: 9, display_name: 'Aunt May', avatar_url: null }, image: null, created_at: null,
+    ...overrides,
+  };
+}
+
+it('keeps polling for pending frames after a failed request', async () => {
+  jest.useFakeTimers();
+  try {
+    mockReadInitialData.mockReturnValue({ mediaView: videoWithMoments(false) });
+    const get = jest.mocked(fetchWrapper.get);
+    const ready = { ...pendingMoment(), frame_status: 'ready', image: { full_url: '/full', thumb_url: '/thumb', provisional: false } };
+    get.mockReset();
+    get.mockResolvedValueOnce({ data: [pendingMoment()] })
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ data: [ready] });
+    render(<MediaViewPage />);
+    expect(await screen.findByText('Frame being prepared')).toBeInTheDocument();
+
+    await act(async () => { await jest.advanceTimersByTimeAsync(10_000); });
+    expect(get).toHaveBeenCalledTimes(2);
+    await act(async () => { await jest.advanceTimersByTimeAsync(10_000); });
+    expect(get).toHaveBeenCalledTimes(3);
+    expect(screen.queryByText('Frame being prepared')).toBeNull();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('does not offer to start a chapter from a moment while the chapter editor is open', async () => {
+  mockReadInitialData.mockReturnValue({ mediaView: videoWithMoments(true) });
+  jest.mocked(fetchWrapper.get).mockImplementation((url: string) => Promise.resolve(url.includes('/moments')
+    ? { data: [pendingMoment({ frame_status: 'ready', image: { full_url: '/full', thumb_url: '/thumb', provisional: false } })] }
+    : { data: { analysed: false, suggestions: [] } }));
+  render(<MediaViewPage />);
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Open the moment at 1:01' }));
+  expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Start a chapter here' })).toBeInTheDocument();
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+  fireEvent.click(screen.getByRole('button', { name: /Add chapters/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Open the moment at 1:01' }));
+  expect(within(screen.getByRole('dialog')).queryByRole('button', { name: 'Start a chapter here' })).toBeNull();
 });

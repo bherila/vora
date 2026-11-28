@@ -44,12 +44,30 @@ class FrameRequestService
         return rtrim((string) config('media.moments.frame_request_prefix', 'frame-requests/'), '/')."/{$contentId}/{$ms}.json";
     }
 
-    /** Ask the worker for a frame, and wake it when a wake URL is configured. */
-    public function request(Media $video, string $contentId, int $ms): void
+    /**
+     * Ask the worker for a frame, and wake it when a wake URL is configured.
+     * Returns false when the request could not be written; the frame sync
+     * writes it again later (see VideoMomentService::syncPendingFrames).
+     */
+    public function request(Media $video, string $contentId, int $ms, bool $wake = true): bool
     {
         $body = json_encode(['contentId' => $contentId, 'ms' => $ms, 'requestedAt' => now()->toIso8601String()], JSON_THROW_ON_ERROR);
-        $this->storage->putString($video->disk, $this->requestKey($contentId, $ms), $body, 'application/json');
-        $this->wake();
+        if (! $this->storage->putString($video->disk, $this->requestKey($contentId, $ms), $body, 'application/json')) {
+            Log::warning('Frame request could not be written.', ['media_id' => $video->id, 'content_id' => $contentId, 'ms' => $ms]);
+
+            return false;
+        }
+        if ($wake) {
+            $this->wake();
+        }
+
+        return true;
+    }
+
+    /** Whether a request for this frame is waiting on the video's source disk. */
+    public function hasRequest(Media $video, string $contentId, int $ms): bool
+    {
+        return $this->storage->fileExists($video->disk, $this->requestKey($contentId, $ms));
     }
 
     /** Remove a request once its answer has been read. */
@@ -86,7 +104,7 @@ class FrameRequestService
         return $this->storage->get($this->hlsDisk(), $this->frameKey($contentId, $ms));
     }
 
-    private function wake(): void
+    public function wake(): void
     {
         $url = config('media.moments.framegrabber_wake_url');
         if (! is_string($url) || $url === '') {
