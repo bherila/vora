@@ -21,12 +21,46 @@ interface ReportOwner {
 }
 
 interface Reportable {
-  type: 'media' | 'story' | 'post' | 'character' | 'user' | 'chat_message';
+  type: 'media' | 'story' | 'post' | 'character' | 'user' | 'chat_message' | 'video_moment';
   id: number | string;
   label: string;
   href: string | null;
   deleted: boolean;
   owner: ReportOwner | null;
+}
+
+interface ChatEvidence {
+  body: string;
+  sent_at: string | null;
+  conversation_id: string;
+  message_id: string;
+  sender: { id: string; display_name: string };
+}
+
+interface MomentEvidence {
+  moment_id: string;
+  caption: string | null;
+  time_ms: number;
+  saved_at: string | null;
+  media_id: string;
+  media_title: string | null;
+  author: { display_name: string | null };
+}
+
+function isChatEvidence(evidence: AdminReport['evidence']): evidence is ChatEvidence {
+  return evidence !== null && 'body' in evidence;
+}
+
+function isMomentEvidence(evidence: AdminReport['evidence']): evidence is MomentEvidence {
+  return evidence !== null && 'moment_id' in evidence;
+}
+
+function formatMomentTime(ms: number): string {
+  const total = Math.floor(ms / 1000);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = String(total % 60).padStart(2, '0');
+  return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`;
 }
 
 interface AdminReport {
@@ -41,13 +75,9 @@ interface AdminReport {
   reporter: { id: number; display_name: string; email: string | null } | null;
   reviewer: { id: number; display_name: string } | null;
   reportable: Reportable | null;
-  evidence: {
-    body: string;
-    sent_at: string | null;
-    conversation_id: string;
-    message_id: string;
-    sender: { id: string; display_name: string };
-  } | null;
+  evidence: ChatEvidence | MomentEvidence | null;
+  /** A short-lived link to a reported moment's server frame, when it exists. */
+  moment_frame_url?: string | null;
   adjacent_context: Array<{
     message_id: string;
     body: string;
@@ -215,7 +245,22 @@ function AdminReportsPage() {
 
                   {report.details && <p className="rounded-md bg-muted px-3 py-2">{report.details}</p>}
 
-                  {report.evidence && (
+                  {isMomentEvidence(report.evidence) && (
+                    <section className="space-y-2 rounded-md border border-border p-3" aria-label="Reported moment evidence">
+                      <p className="font-medium">
+                        Moment at {formatMomentTime(report.evidence.time_ms)} in {report.evidence.media_title ?? 'a video'}, saved by {report.evidence.author.display_name ?? 'someone'}
+                      </p>
+                      {report.moment_frame_url ? (
+                        <img src={report.moment_frame_url} alt="Reported frame" className="max-h-64 rounded-md bg-muted object-contain" />
+                      ) : (
+                        <p className="text-xs text-muted-foreground">The frame is not available.</p>
+                      )}
+                      {report.evidence.caption !== null && <p className="whitespace-pre-wrap break-words">{report.evidence.caption}</p>}
+                      <p className="text-xs text-muted-foreground">Saved {formatDate(report.evidence.saved_at)}</p>
+                    </section>
+                  )}
+
+                  {isChatEvidence(report.evidence) && (
                     <section className="space-y-2 rounded-md border border-border p-3" aria-label="Reported message evidence">
                       <p className="font-medium">Reported message from {report.evidence.sender.display_name}</p>
                       <p className="whitespace-pre-wrap break-words">{report.evidence.body}</p>

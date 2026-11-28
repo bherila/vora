@@ -1,7 +1,7 @@
 # Media: video chapters, moments, and scene suggestions
 
-> **Status: implemented (Phases 1–4).** Reporting moments and the Playwright
-> journeys below are follow-ups. This document records
+> **Status: implemented (Phases 1–4), with moment reporting.** The Playwright
+> journeys below are a follow-up. This document records
 > the agreed design for annotating long videos. Sections are written in the
 > present tense to read as the target contract; the Phases table says what has
 > landed. Update it as phases land, and move settled behaviour into the other
@@ -298,8 +298,14 @@ Every moment route resolves the video first (`MediaPolicy@view`, the
 restricted-viewer check, gallery videos only) and then the visibility scope, so
 a moment the viewer cannot see answers 404.
 
-Reporting moments (their captions) is a follow-up. Until then, uploaders can
-remove any moment on their videos, and viewers can block an author.
+Anyone but its author can report a moment they can see (`type: video_moment`
+on `POST /api/reports`, keyed by the moment's ulid). The report keeps the
+caption, time, video and author's display name as evidence, since the author
+can delete the moment. In the admin queue the reported frame is shown through
+a short-lived signed URL to the server's frame only, never the author's
+capture, and "Remove content" deletes the moment through `VideoMomentService`,
+so its capture and any pending request go with it. Uploaders can also remove
+any moment on their videos, and viewers can block an author.
 
 `media:sync-moment-frames` runs every minute. It checks pending frames in
 batches of 200, publishes ready ones (deleting the author's capture and the

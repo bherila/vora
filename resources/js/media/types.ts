@@ -24,6 +24,7 @@ export interface VideoMoment {
   can_edit: boolean;
   can_delete: boolean;
   can_use_as_cover: boolean;
+  can_report: boolean;
   author: { id: number | null; display_name: string; avatar_url: string | null } | null;
   /** Same-origin routes; null when this viewer has no image for it yet. */
   image: { full_url: string; thumb_url: string; provisional: boolean } | null;

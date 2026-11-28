@@ -185,6 +185,8 @@ class VideoMomentService
             'is_mine' => $isMine,
             'can_edit' => $isMine,
             'can_delete' => $isMine || $video->user_id === $viewer->id || $viewer->isAdmin(),
+            // Anyone but the author can report a moment they can see.
+            'can_report' => ! $isMine,
             'can_use_as_cover' => $moment->frameReady() && ($video->user_id === $viewer->id) && $video->isApprovedContent(),
             'author' => $this->author($moment, $video),
             'image' => $hasImage ? [
@@ -318,6 +320,10 @@ class VideoMomentService
     public function delete(VideoMoment $moment): void
     {
         $this->deleteProvisional($moment);
+        $video = $moment->media;
+        if ($moment->frame_status === VideoMoment::FRAME_PENDING && $video instanceof Media && ! $this->requestStillNeeded($video, $moment)) {
+            $this->frames->clearRequest($video, $moment->content_id, $moment->time_ms);
+        }
         $moment->delete();
     }
 
@@ -366,9 +372,9 @@ class VideoMomentService
     }
 
     /**
-     * Whether a pending moment of another video on the same source disk asks
-     * for the same frame. Requests are keyed by content and time only, so
-     * duplicate videos share one.
+     * Whether another pending moment on the same source disk asks for the
+     * same frame. Requests are keyed by content and time only, so moments of
+     * one video, and of its duplicates, share one.
      */
     private function requestStillNeeded(Media $video, VideoMoment $moment): bool
     {
@@ -376,7 +382,7 @@ class VideoMomentService
             ->where('content_id', $moment->content_id)
             ->where('time_ms', $moment->time_ms)
             ->where('frame_status', VideoMoment::FRAME_PENDING)
-            ->where('media_id', '!=', $video->id)
+            ->whereKeyNot($moment->id)
             ->whereHas('media', fn ($query) => $query->where('disk', $video->disk))
             ->exists();
     }

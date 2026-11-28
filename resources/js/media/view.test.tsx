@@ -228,7 +228,7 @@ function videoWithMoments(canEditChapters: boolean) {
 function pendingMoment(overrides: Record<string, unknown> = {}) {
   return {
     ulid: '01MOMENT', time_ms: 61_068, caption: null, visibility: 'shared', frame_status: 'pending',
-    is_mine: false, can_edit: false, can_delete: false, can_use_as_cover: false,
+    is_mine: false, can_edit: false, can_delete: false, can_use_as_cover: false, can_report: true,
     author: { id: 9, display_name: 'Aunt May', avatar_url: null }, image: null, created_at: null,
     ...overrides,
   };

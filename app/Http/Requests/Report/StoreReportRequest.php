@@ -26,11 +26,11 @@ class StoreReportRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'type' => ['required', Rule::in(['media', 'story', 'post', 'character', 'user', 'chat_message'])],
+            'type' => ['required', Rule::in(['media', 'story', 'post', 'character', 'user', 'chat_message', 'video_moment'])],
             'id' => [
                 'required',
                 Rule::when(
-                    $this->input('type') === 'chat_message',
+                    in_array($this->input('type'), ['chat_message', 'video_moment'], true),
                     ['string', 'size:26', 'regex:/^[0-9A-HJKMNP-TV-Z]{26}$/i'],
                     ['integer', 'min:1'],
                 ),
