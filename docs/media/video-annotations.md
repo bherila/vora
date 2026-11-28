@@ -1,7 +1,7 @@
 # Media: video chapters, moments, and scene suggestions
 
-> **Status: implemented (Phases 1–4), with moment reporting.** The Playwright
-> journeys below are a follow-up. This document records
+> **Status: implemented (Phases 1–4), with moment reporting and a staging
+> journey (`tests/staging/annotations.spec.ts`).** This document records
 > the agreed design for annotating long videos. Sections are written in the
 > present tense to read as the target contract; the Phases table says what has
 > landed. Update it as phases land, and move settled behaviour into the other
@@ -428,9 +428,12 @@ Implementation:
   known frames. Capturing frame N in the browser (hls.js and native Safari) must
   yield an authoritative frame showing N, and detected cuts must land within one
   frame. The transcoder's integration guide describes the clip.
-- Playwright: capture, frame step, save, placeholder for a second account, swap
-  to the authoritative frame (with a stubbed worker), chapters editing and
-  navigation, on desktop and mobile.
+- Playwright (`tests/staging/annotations.spec.ts`, on the Docker staging
+  stack with real HLS): deep link and frame step, accepting a scene suggestion,
+  chapters editing and navigation by a second account, capture and save, the
+  placeholder for a second account, the swap to the authoritative frame (from
+  the local worker in `docker/local/transcode.py`), Use as cover, and reporting
+  and removing a moment. Desktop Chrome only, as that suite is.
 
 ## Phases
 

@@ -77,6 +77,22 @@ into the same small-fixture multipart coverage, set
 Playwright reads the expectation from configuration metadata; it must match the
 running app's threshold. No larger media fixtures are needed.
 
+`annotations.spec.ts` covers chapters and moments on a real gallery video. The
+seeded uploader uploads a two-shot fixture (8 s of red, then 8 s of blue) and
+the admin approves it. The journey then checks:
+
+- `#t=` deep links and one-frame stepping with `.`.
+- Accepting the scene suggestion at the 8 s cut, saving chapters, and the
+  recipient's chapter list and Next chapter.
+- The recipient saving a shared moment and seeing their own capture at once,
+  while the uploader sees a placeholder until the local worker's frame
+  arrives through `media:sync-moment-frames`.
+- The uploader using that frame as the cover and reporting the moment, and
+  the admin seeing the server frame in the report queue and removing it.
+
+It skips on the event profile, which has no personal galleries, and deletes
+its video at the end.
+
 Playback polling allows the application's normal two-minute negative HLS cache
 and local FFmpeg processing to complete. The test timeout is six minutes.
 Passing validates this local MinIO/transcoder contract, not production R2,

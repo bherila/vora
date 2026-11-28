@@ -1,9 +1,11 @@
 """Disposable local S3/ffmpeg worker; never connects to configured production storage."""
 
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import time
@@ -15,6 +17,8 @@ from botocore.exceptions import ClientError
 ENDPOINT = "http://127.0.0.1:19000"
 SOURCE = "vora-staging-videos"
 OUTPUT = "vora-staging-hls"
+FRAME_REQUESTS = "frame-requests/"
+SCENE_THRESHOLD = 0.25
 
 
 def client():
@@ -63,10 +67,102 @@ def transcode(s3, key):
             mime = "application/vnd.apple.mpegurl" if artifact.suffix == ".m3u8" else "video/mp4"
             s3.upload_file(str(artifact), OUTPUT, "by-id/" + content_id + "/" + relative,
                            ExtraArgs={"ContentType": mime})
+        analyse(s3, source, root, content_id)
         s3.put_object(Bucket=OUTPUT, Key=mapping_key, ContentType="application/json", Body=json.dumps({
             "contentId": content_id, "hlsRoot": "by-id/" + content_id + "/master.m3u8",
         }).encode())
         print("Transcoded a disposable local reviewed video.", flush=True)
+
+
+def probe(source):
+    """Duration in seconds and the frame rate as an exact rational."""
+    result = subprocess.run([
+        "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+        "stream=avg_frame_rate:format=duration", "-of", "json", str(source),
+    ], check=True, capture_output=True, text=True, timeout=60)
+    info = json.loads(result.stdout)
+    return float(info["format"]["duration"]), info["streams"][0]["avg_frame_rate"]
+
+
+def analyse(s3, source, root, content_id):
+    """A small stand-in for the real transcoder's scene analysis (its SPEC
+    §6a): hard cuts from FFmpeg's scene score, each with a thumbnail, written
+    as scenes.json and pointed to from metadata.json. No black detection."""
+    duration, frame_rate = probe(source)
+    result = subprocess.run([
+        "ffmpeg", "-hide_banner", "-nostats", "-i", str(source), "-an",
+        "-vf", f"select='gt(scene,{SCENE_THRESHOLD})',metadata=print", "-f", "null", "-",
+    ], capture_output=True, text=True, timeout=120)
+    cuts = []
+    for match in re.finditer(r"pts_time:([0-9.]+)\s*\n\[[^\]]*\]\s*lavfi\.scene_score=([0-9.]+)", result.stderr):
+        seconds, score = float(match.group(1)), float(match.group(2))
+        ms = int(seconds * 1000)
+        thumbnail = root / f"scene-{ms}.jpg"
+        subprocess.run([
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-ss", f"{seconds + 0.001:.3f}", "-i", str(source),
+            "-frames:v", "1", "-vf", "scale=320:-2", str(thumbnail),
+        ], check=True, timeout=60)
+        s3.upload_file(str(thumbnail), OUTPUT, f"by-id/{content_id}/scenes/{ms}.jpg", ExtraArgs={"ContentType": "image/jpeg"})
+        cuts.append({"ms": ms, "score": round(score * 100, 1), "thumbnail": f"scenes/{ms}.jpg"})
+    put_json(s3, f"by-id/{content_id}/scenes.json", {
+        "schema": 1, "durationMs": int(duration * 1000), "cuts": cuts, "blackSegments": [], "truncated": False,
+    })
+    put_json(s3, f"by-id/{content_id}/metadata.json", {
+        "contentId": content_id,
+        "source": {"durationSeconds": duration, "frameRate": frame_rate},
+        "analysis": {"scenes": {"key": "scenes.json", "detectorVersion": 2}},
+    })
+
+
+def put_json(s3, key, value):
+    s3.put_object(Bucket=OUTPUT, Key=key, ContentType="application/json", Body=json.dumps(value).encode())
+
+
+def answer_frame_requests(s3):
+    """A stand-in for the real frame worker (cmd/framegrabber): answer each
+    frame-requests/<contentId>/<ms>.json with frames/<ms>_thumb.jpg and then
+    frames/<ms>.jpg, cut from the HLS output, or frames/<ms>.error.json. Like
+    the real worker it never deletes requests; the app does."""
+    for page in s3.get_paginator("list_objects_v2").paginate(Bucket=SOURCE, Prefix=FRAME_REQUESTS):
+        for entry in page.get("Contents", []):
+            match = re.fullmatch(FRAME_REQUESTS + r"(sha256:[0-9a-f]{64})/([0-9]{1,9})\.json", entry["Key"])
+            if match is None:
+                continue
+            content_id, ms = match.group(1), int(match.group(2))
+            prefix = f"by-id/{content_id}/frames/{ms}"
+            if exists(s3, OUTPUT, prefix + ".jpg") or exists(s3, OUTPUT, prefix + ".error.json"):
+                continue
+            extract_frame(s3, content_id, ms, prefix)
+
+
+def extract_frame(s3, content_id, ms, prefix):
+    with tempfile.TemporaryDirectory(prefix="vora-local-frame-") as temporary:
+        root = Path(temporary)
+        rendition = f"by-id/{content_id}/360p/"
+        for page in s3.get_paginator("list_objects_v2").paginate(Bucket=OUTPUT, Prefix=rendition):
+            for entry in page.get("Contents", []):
+                s3.download_file(OUTPUT, entry["Key"], str(root / entry["Key"][len(rendition):]))
+        full, thumb = root / "frame.jpg", root / "thumb.jpg"
+        playlist = root / "index.m3u8"
+        if playlist.exists():
+            # A millisecond into the requested frame, as the app's seeks do.
+            # Output-side seeking decodes from the start, which the HLS
+            # demuxer needs; local fixtures are only seconds long.
+            subprocess.run([
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-i", str(playlist),
+                "-ss", f"{(ms + 1) / 1000:.3f}", "-frames:v", "1", "-q:v", "3", str(full),
+            ], timeout=60)
+        if not full.exists():
+            put_json(s3, prefix + ".error.json", {
+                "error": "no frame at that time", "failedAt": datetime.now(timezone.utc).isoformat(),
+            })
+            print("Answered a disposable local frame request with an error.", flush=True)
+            return
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", str(full), "-vf", "scale=320:-2", str(thumb)],
+                       check=True, timeout=60)
+        s3.upload_file(str(thumb), OUTPUT, prefix + "_thumb.jpg", ExtraArgs={"ContentType": "image/jpeg"})
+        s3.upload_file(str(full), OUTPUT, prefix + ".jpg", ExtraArgs={"ContentType": "image/jpeg"})
+        print("Answered a disposable local frame request.", flush=True)
 
 
 def cleanup(s3):
@@ -111,6 +207,7 @@ def run():
             for page in s3.get_paginator("list_objects_v2").paginate(Bucket=SOURCE, Prefix="uploads/reviewed/"):
                 for entry in page.get("Contents", []):
                     transcode(s3, entry["Key"])
+            answer_frame_requests(s3)
             cleanup(s3)
         except Exception as error:
             print("Local transcoder retry: " + type(error).__name__, flush=True)
