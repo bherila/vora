@@ -92,6 +92,7 @@ class VideoMomentReportTest extends TestCase
             'media_id' => $video->ulid,
             'media_title' => 'Christmas 1994',
             'content_id' => self::CONTENT,
+            'author_user_id' => $author->id,
             'author' => ['display_name' => 'Cousin Al'],
         ], $report->evidence);
         Notification::assertSentTo($this->admin, AbuseReportFiled::class);
@@ -155,5 +156,30 @@ class VideoMomentReportTest extends TestCase
         Storage::disk('photos')->assertMissing($capture);
         Storage::disk('s3')->assertMissing('frame-requests/'.self::CONTENT.'/61068.json');
         $this->assertSame(0, Report::query()->open()->count(), 'the other report on the same moment is resolved too');
+    }
+
+    public function test_deleting_a_reported_moment_does_not_shield_its_author(): void
+    {
+        $owner = User::factory()->approved()->create();
+        $author = User::factory()->approved()->create();
+        $viewer = User::factory()->approved()->create();
+        $video = $this->video($owner);
+        $moment = $this->moment($author, $video);
+        $this->report($viewer, $moment)->assertCreated();
+        $report = Report::query()->sole();
+
+        $this->actingAs($author)->deleteJson("/api/moments/{$moment->ulid}")->assertOk();
+        $this->assertNull(VideoMoment::query()->find($moment->id));
+
+        $this->actingAs($this->admin)->getJson('/api/admin/reports')->assertOk()
+            ->assertJsonPath('data.0.reportable.type', 'video_moment')
+            ->assertJsonPath('data.0.reportable.id', $moment->ulid)
+            ->assertJsonPath('data.0.reportable.deleted', true)
+            ->assertJsonPath('data.0.reportable.label', 'Moment at 1:01 in Christmas 1994')
+            ->assertJsonPath('data.0.reportable.owner.id', $author->id);
+
+        $this->actingAs($this->admin)->postJson("/api/admin/reports/{$report->id}/act", ['action' => 'suspend_owner', 'notes' => 'Repeated'])->assertOk()
+            ->assertJsonPath('data.status', ReportStatus::Resolved->value);
+        $this->assertTrue($author->refresh()->isBanned());
     }
 }

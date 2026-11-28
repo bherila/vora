@@ -100,7 +100,7 @@ class AdminReportController extends Controller
         $notes = $request->validated('notes');
 
         $item = $this->resolveReportable($report);
-        $owner = $item instanceof Model ? $this->ownerOf($item) : null;
+        $owner = $this->reportOwner($report, $item);
 
         // A user report targets the profile/account itself, not a deletable
         // content row. Account-scoped actions below are the reviewed paths for
@@ -174,7 +174,15 @@ class AdminReportController extends Controller
     {
         $item = $this->resolveReportable($report);
         $alias = $this->aliasFor($report->reportable_type);
-        $owner = $item instanceof Model ? $this->ownerOf($item) : null;
+        $owner = $this->reportOwner($report, $item);
+        $presentOwner = fn (?User $owner): ?array => $owner instanceof User ? [
+            'id' => $owner->id,
+            'display_name' => $owner->display_name ?: $owner->name,
+            'email' => $owner->email,
+            'is_banned' => $owner->isBanned(),
+            'is_on_legal_hold' => $owner->isOnLegalHold(),
+        ] : null;
+        $evidence = is_array($report->evidence) ? $report->evidence : [];
 
         return [
             'id' => $report->id,
@@ -203,14 +211,16 @@ class AdminReportController extends Controller
                 'label' => $this->labelFor($item),
                 'href' => $this->hrefFor($alias, $item),
                 'deleted' => $this->isTrashed($item),
-                'owner' => $owner instanceof User ? [
-                    'id' => $owner->id,
-                    'display_name' => $owner->display_name ?: $owner->name,
-                    'email' => $owner->email,
-                    'is_banned' => $owner->isBanned(),
-                    'is_on_legal_hold' => $owner->isOnLegalHold(),
-                ] : null,
-            ] : null,
+                'owner' => $presentOwner($owner),
+            ] : ($alias === 'video_moment' && is_string($evidence['moment_id'] ?? null) ? [
+                // The author deleted the moment; its evidence and account remain.
+                'type' => $alias,
+                'id' => $evidence['moment_id'],
+                'label' => 'Moment at '.$this->clock((int) ($evidence['time_ms'] ?? 0)).' in '.(is_string($evidence['media_title'] ?? null) && $evidence['media_title'] !== '' ? $evidence['media_title'] : 'a video'),
+                'href' => null,
+                'deleted' => true,
+                'owner' => $presentOwner($owner),
+            ] : null),
         ];
     }
 
@@ -292,6 +302,23 @@ class AdminReportController extends Controller
             'reviewed_at' => now(),
             'resolution' => $notes !== null && $notes !== '' ? trim($resolution.' — '.$notes) : $resolution,
         ])->save();
+    }
+
+    /**
+     * The account a report acts on. A deleted moment's report still names its
+     * author, from the evidence filed with it.
+     */
+    private function reportOwner(Report $report, ?Model $item): ?User
+    {
+        if ($item instanceof Model) {
+            return $this->ownerOf($item);
+        }
+        $authorId = is_array($report->evidence) ? ($report->evidence['author_user_id'] ?? null) : null;
+        if ($this->aliasFor($report->reportable_type) === 'video_moment' && is_int($authorId)) {
+            return User::query()->find($authorId);
+        }
+
+        return null;
     }
 
     private function ownerOf(Model $item): ?User

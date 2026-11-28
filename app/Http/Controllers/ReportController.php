@@ -136,6 +136,9 @@ class ReportController extends Controller
                     // Only the server's frame: a provisional capture is never
                     // shown to anyone but its author, reporters included.
                     'content_id' => $moment->content_id,
+                    // The account, for admins only: the author can delete the
+                    // moment, and must not escape account actions by doing so.
+                    'author_user_id' => $moment->user_id,
                     'author' => [
                         'display_name' => $presented['author']['display_name'] ?? null,
                     ],
