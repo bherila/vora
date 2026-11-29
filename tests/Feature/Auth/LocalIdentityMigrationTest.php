@@ -64,7 +64,7 @@ class LocalIdentityMigrationTest extends EmbeddedAuthTestCase
 
         $this->assertSame('migrated', $report['accounts'][0]['status']);
         $this->assertDatabaseHas('auth_manager_users', [
-            'id' => $source->id, 'email' => $source->email, 'password' => $source->getRawOriginal('password'),
+            'id' => $source->id, 'subject' => (string) $source->id, 'email' => $source->email, 'password' => $source->getRawOriginal('password'),
             'user_role' => 'user', 'disabled_at' => null, 'remember_token' => null,
         ]);
         $this->assertDatabaseHas('users', [
@@ -86,6 +86,25 @@ class LocalIdentityMigrationTest extends EmbeddedAuthTestCase
         $this->assertDatabaseCount('auth_manager_audit_log', 1);
         $this->assertDatabaseCount('auth_manager_oauth_client_grants', 0);
         $this->assertDatabaseHas('auth_manager_users', ['password' => 'provider-changed-hash']);
+    }
+
+    public function test_import_cannot_reissue_a_retired_provider_subject(): void
+    {
+        $source = User::factory()->approved()->create();
+        DB::table('auth_manager_identity_tombstones')->insert([
+            'public_id' => 'aaaaaaaa-0000-4000-8000-000000000001',
+            'subject' => $source->id, 'provider_subject' => (string) $source->id,
+            'tombstoned_at' => now(), 'purge_after' => now()->addDays(30),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        foreach ([false, true] as $apply) {
+            $report = app(LocalIdentityMigration::class)->run($apply);
+            $this->assertTrue($report['failed']);
+            $this->assertSame('provider_subject_retired', $report['accounts'][0]['reason']);
+        }
+        $this->assertDatabaseCount('auth_manager_users', 0);
+        $this->assertNull($source->fresh()->oauth_subject);
     }
 
     public function test_disabled_and_deleted_accounts_keep_their_host_state_and_receive_disabled_provider_accounts_without_grants(): void

@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Models\User;
 use App\Services\Auth\EmergencyAccess;
 use App\Services\Auth\SignIn;
+use BWH\Auth\OAuth\Session\ProviderIdentityEnforcement;
 use BWH\Auth\OAuth\Session\ProviderSession;
 use BWH\Auth\OAuth\Session\ProviderSessionExpired;
 use BWH\Auth\OAuth\Session\ProviderStatusUnavailable;
@@ -50,7 +51,7 @@ class RequireProviderAccount
             return $this->end($request);
         }
 
-        if (config('bherila-auth.provider_identity.enabled', false)) {
+        if (app(ProviderIdentityEnforcement::class)->enabled()) {
             try {
                 $this->sessions->assertActive($request, $user->oauth_provider, $user->oauth_subject,
                     fresh: ! $request->isMethodSafe() && $request->is('api/admin/*', 'admin/*'));

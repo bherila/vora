@@ -43,6 +43,7 @@ sign_in_mode=$("$php_binary" -r '$config = require "bootstrap/cache/config.php";
 if [ "$sign_in_mode" = embedded ]; then
   "$php_binary" artisan auth-manager:migrate --force --no-interaction
 fi
+"$php_binary" artisan bherila-auth:provider-identity-cutover check
 "$php_binary" artisan schema:assert-persona
 "$php_binary" artisan view:clear
 

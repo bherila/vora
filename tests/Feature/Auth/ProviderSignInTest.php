@@ -7,8 +7,10 @@ use App\Models\ProviderInvitation;
 use App\Models\User;
 use App\Services\SettingsService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class ProviderSignInTest extends TestCase
@@ -18,7 +20,7 @@ class ProviderSignInTest extends TestCase
     private const PROVIDER_URL = 'https://id.example.test';
 
     /** @var array<string, mixed> */
-    protected array $identity = ['sub' => '42', 'name' => 'Avery Example', 'email' => 'avery@example.test', 'credential_version' => 1];
+    protected array $identity = ['email_verified' => true, 'sub' => '42', 'name' => 'Avery Example', 'email' => 'avery@example.test', 'credential_version' => 1];
 
     protected function setUp(): void
     {
@@ -63,7 +65,7 @@ class ProviderSignInTest extends TestCase
 
         // A later account is not an administrator, and still has no birth date.
         $this->post('/logout');
-        $this->identity = ['sub' => '43', 'name' => 'Blake Example', 'email' => 'blake@example.test'];
+        $this->identity = ['email_verified' => true, 'sub' => '43', 'name' => 'Blake Example', 'email' => 'blake@example.test'];
         $this->signIn()->assertRedirect('/age-eligibility');
         $guest = User::where('oauth_subject', '43')->sole();
         $this->assertFalse($guest->is_admin);
@@ -78,6 +80,38 @@ class ProviderSignInTest extends TestCase
         $this->get('/feed')->assertOk();
         // Corrections after that stay with administrators.
         $this->post('/age-eligibility/birth-date', ['birth_date' => today()->subYears(40)->toDateString()])->assertForbidden();
+    }
+
+    /** @return array<string, array{mixed}> */
+    public static function unprovenEmailClaims(): array
+    {
+        return ['absent' => [null], 'string true' => ['true']];
+    }
+
+    #[DataProvider('unprovenEmailClaims')]
+    public function test_unproven_provider_email_never_becomes_locally_verified(mixed $claim): void
+    {
+        if ($claim === null) {
+            unset($this->identity['email_verified']);
+        } else {
+            $this->identity['email_verified'] = $claim;
+        }
+        $this->signIn()->assertRedirect(route('verification.notice'));
+        $this->assertNull(User::sole()->email_verified_at);
+
+        // Proof can later verify the same address without changing its binding.
+        $this->post('/logout');
+        $this->identity['email_verified'] = true;
+        $this->signIn()->assertRedirect();
+        $this->assertNotNull(User::sole()->email_verified_at);
+        $this->post('/logout');
+
+        // An address change without proof must not inherit verification.
+        $this->identity['email'] = 'changed@example.test';
+        $this->identity['email_verified'] = 'true';
+        $this->signIn()->assertRedirect(route('verification.notice'));
+        $this->assertSame('changed@example.test', User::sole()->email);
+        $this->assertNull(User::sole()->email_verified_at);
     }
 
     public function test_a_site_that_only_verifies_ages_still_asks_for_the_birth_date(): void
@@ -128,7 +162,7 @@ class ProviderSignInTest extends TestCase
     public function test_subjects_differing_only_in_case_are_different_people(): void
     {
         User::factory()->create(['email' => 'first@example.test', 'oauth_provider' => 'example', 'oauth_subject' => 'AbC']);
-        $this->identity = ['sub' => 'abc', 'name' => 'Second Person', 'email' => 'second@example.test'];
+        $this->identity = ['email_verified' => true, 'sub' => 'abc', 'name' => 'Second Person', 'email' => 'second@example.test'];
 
         $this->signIn()->assertRedirect();
 
@@ -154,7 +188,7 @@ class ProviderSignInTest extends TestCase
         $this->assertSame(1, User::withTrashed()->count());
 
         // A different person arriving with the deleted account's address is refused, not linked.
-        $this->identity = ['sub' => '43', 'name' => 'Blake', 'email' => 'avery@example.test'];
+        $this->identity = ['email_verified' => true, 'sub' => '43', 'name' => 'Blake', 'email' => 'avery@example.test'];
         $this->signIn()->assertStatus(409);
         $this->assertSame(1, User::withTrashed()->count());
     }
@@ -292,6 +326,31 @@ class ProviderSignInTest extends TestCase
         $this->travel(301)->seconds();
         $this->getJson('/api/account/storage')->assertUnauthorized();
         $this->assertGuest();
+    }
+
+    public function test_recorded_cutover_enforces_revocation_even_when_the_setting_is_off(): void
+    {
+        config(['bherila-auth.provider_identity.enabled' => false]);
+        DB::table('provider_identity_cutover')->insert([
+            'id' => 1, 'provider' => 'example', 'recorded_at' => now(),
+            'withdrawn_at' => null, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $active = true;
+        Http::fake([
+            self::PROVIDER_URL.'/api/reconciliation/identity-status' => function () use (&$active) {
+                return Http::response($active
+                    ? ['contract_version' => 1, 'active' => true, 'subject' => '42', 'credential_version' => 1]
+                    : ['contract_version' => 1, 'active' => false]);
+            },
+        ]);
+        $this->signIn()->assertRedirect();
+        $this->assertAuthenticated();
+        $active = false;
+        $this->travel(301)->seconds();
+
+        $this->getJson('/api/account/storage')->assertUnauthorized();
+        $this->assertGuest();
+        Http::assertSent(fn ($request): bool => str_ends_with($request->url(), '/identity-status'));
     }
 
     public function test_local_credential_endpoints_are_off_in_the_package_config(): void

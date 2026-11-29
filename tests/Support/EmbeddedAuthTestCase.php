@@ -42,6 +42,7 @@ abstract class EmbeddedAuthTestCase extends TestCase
             'APP_URL' => static::ORIGIN,
             'AUTH_MANAGER_OAUTH_ISSUER' => static::ORIGIN.'/auth',
             'AUTH_MANAGER_EMBEDDED_KEYS_PATH' => $this->keysDirectory,
+            'AUTH_MANAGER_RECOVERY_HIGH_WATER_PATH' => $this->keysDirectory.'/recovery-high-water.json',
             'AUTH_MANAGER_EMBEDDED_PREFIX' => 'auth',
             'AUTH_MANAGER_EMBEDDED_TABLE_PREFIX' => 'auth_manager_',
             'AUTH_MANAGER_EMBEDDED_DB_CONNECTION' => (string) env('DB_CONNECTION', 'sqlite'),

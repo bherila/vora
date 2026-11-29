@@ -4,6 +4,7 @@ namespace App\Services\Auth;
 
 use App\Models\User;
 use BWH\AuthManager\Services\IdentityCopy\TableSequence;
+use BWH\AuthManager\Support\ProviderSubjects;
 use Illuminate\Database\Connection;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
@@ -197,6 +198,9 @@ class LocalIdentityMigration
         if ($user->oauth_provider !== null || $user->oauth_subject !== null) {
             return $this->result($id, 'conflict', 'binding_without_checkpoint');
         }
+        if (app(ProviderSubjects::class)->retired((string) $id, $this->provider)) {
+            return $this->result($id, 'conflict', 'provider_subject_retired');
+        }
         if ($this->provider->table('users')->where('id', $id)->exists()) {
             return $this->result($id, 'conflict', 'provider_subject_occupied');
         }
@@ -297,7 +301,7 @@ class LocalIdentityMigration
         $now = now();
         // Raw insert intentionally preserves the hash byte-for-byte: no hashed casts.
         $this->provider->table('users')->insert([
-            'id' => $id, 'name' => $user->name, 'email' => $user->email,
+            'id' => $id, 'subject' => (string) $id, 'name' => $user->name, 'email' => $user->email,
             'email_verified_at' => $user->getRawOriginal('email_verified_at'),
             'password' => $user->getRawOriginal('password'), 'remember_token' => null,
             'user_role' => 'user', 'disabled_at' => $disabled === [] ? null : $now,

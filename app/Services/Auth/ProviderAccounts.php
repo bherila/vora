@@ -41,7 +41,7 @@ class ProviderAccounts extends RelyingPartyAccounts
             'email' => $identity->email,
             // Local credentials are never used under provider sign-in.
             'password' => Str::random(64),
-            'email_verified_at' => now(),
+            'email_verified_at' => $identity->emailVerifiedNative ? now() : null,
             // The provider admits people one application at a time, so reaching the
             // callback is the admission decision. The first account administers it.
             'approved_at' => now(),
@@ -60,12 +60,13 @@ class ProviderAccounts extends RelyingPartyAccounts
     public function refreshedAttributes(Model $account, OAuthIdentity $identity): array
     {
         if ($account->getAttribute('email') === $identity->email) {
-            return [];
+            return $identity->emailVerifiedNative && $account->getAttribute('email_verified_at') === null
+                ? ['email_verified_at' => now()] : [];
         }
 
         $held = User::withTrashed()->where('email', $identity->email)->whereKeyNot($account->getKey())->exists();
 
-        return $held ? [] : ['email' => $identity->email, 'email_verified_at' => now()];
+        return $held ? [] : ['email' => $identity->email, 'email_verified_at' => $identity->emailVerifiedNative ? now() : null];
     }
 
     /** Only the address is refreshed, so it is all a concurrent sign-in must agree on. */

@@ -154,7 +154,7 @@ permissions at `/admin/users`. Those are separate roles and separate people reco
 
 **Install**
 
-The Composer lock installs the `0.1.8` source ZIP from the signed auth-manager
+The Composer lock installs the `0.1.17` source ZIP from the signed auth-manager
 release. It includes matching compiled `public/build` assets, which CI and
 deployment reuse. Package
 auto-discovery is disabled: vora registers
@@ -189,7 +189,7 @@ serve no embedded provider routes.
 
    It prompts for a hidden password and confirmation, refuses a nonempty directory,
    and creates no vora account. For an existing provider directory, use the
-   dry-run-first [identity copy procedure](https://github.com/bherila/auth-manager/blob/v0.1.8/docs/identity-copy.md),
+   dry-run-first [identity copy procedure](https://github.com/bherila/auth-manager/blob/v0.1.17/docs/identity-copy.md),
    then grant a chosen existing identity with
    `php artisan auth-manager:user-roles admin@example.test --add=admin`.
    Neither path copies or binds vora's local accounts automatically.
@@ -206,7 +206,7 @@ serve no embedded provider routes.
    Set `OAUTH_CLIENT_ID` and `OAUTH_CLIENT_SECRET` from that file without posting them
    in logs or tickets, remove the capture file, and rebuild cached configuration.
    Grant intended people this client in `/auth/admin/users`. The provider's
-   [application connection guide](https://github.com/bherila/auth-manager/blob/v0.1.8/docs/connecting-an-application.md)
+   [application connection guide](https://github.com/bherila/auth-manager/blob/v0.1.17/docs/connecting-an-application.md)
    explains client grants and optional application registration.
 6. Verify a granted account can complete `/login` → `/auth/...` → `/oauth/callback`
    and reach vora, and an ungranted account cannot. Log out and check both sessions
@@ -237,8 +237,9 @@ frontend build or asset publication. When explicitly developing embedded mode
 from a source-only Composer package, run that script before serving provider pages.
 After caching configuration and checking the instance profile, the deploy script
 runs vora's migrations and, only in embedded mode,
-`auth-manager:migrate --force --no-interaction`. A failed provider migration fails
-the deployment. Vora's migration repository never owns the provider's schema.
+`auth-manager:migrate --force --no-interaction`, followed by the nonmutating
+`bherila-auth:provider-identity-cutover check`. A failed provider migration or
+cutover check fails the deployment. Vora's migration repository never owns the provider's schema.
 
 **Invitations.** Vora's `/invitations` uses the same provider invitation contract as
 external mode. The signing key, provider-side public key and client permission must
@@ -248,7 +249,7 @@ Use the issuer with its full mount path when configuring invitation assertions.
 **Synthetic browser-test logins.** Embedded operators can explicitly provision
 short-lived synthetic identities with `php artisan auth-manager:test-logins`; see
 the provider
-[private-file provisioning and lifecycle guide](https://github.com/bherila/auth-manager/blob/v0.1.8/docs/test-logins.md).
+[private-file provisioning and lifecycle guide](https://github.com/bherila/auth-manager/blob/v0.1.17/docs/test-logins.md).
 Creation requires an allowed testing address, a future UTC expiry, explicit static
 OAuth client grants and a new private credential file outside the application and
 web roots. Password-only sign-in skips the emailed factor only for these flagged
@@ -262,16 +263,34 @@ so existing Vora sessions are checked within the provider-status freshness windo
 Retire these identities through the dedicated CLI lifecycle
 before exporting a live directory.
 
-**Release updates.** The provider uses the stable, signed and attested `0.1.8`
-[source release](https://github.com/bherila/auth-manager/releases/tag/v0.1.8),
-from commit `82bec97869a14367250ceaade4cdae6ab1953664`. Its
-[upgrade guide](https://github.com/bherila/auth-manager/blob/v0.1.8/docs/releases/v0.1.8.md)
-covers auth-laravel 0.30, the `bwh-auth` `0.6.5` browser artifact and
-preserved activation boundaries. Apply the new additive link-secret hash migration
+**Release updates.** The provider uses the stable, signed and attested `0.1.17`
+[source release](https://github.com/bherila/auth-manager/releases/tag/v0.1.17),
+from commit `1a7cd5aa1f83187fb9d95954a43d020f3b9a5fe8`. Its
+[embedded guide](https://github.com/bherila/auth-manager/blob/v0.1.17/docs/embedded-mode.md)
+covers the isolated provider integration. The release uses auth-laravel 0.32.2
+and preserves activation boundaries. Apply the new additive link-secret hash migration
 to both the host and embedded provider through their existing isolated migration
 paths. Existing mailed links expire on upgrade; their six-digit codes remain
 available until normal expiry. Older provider upgrades must also retain the
 synthetic-login flag and expiry migration from `0.1.5`.
+This upgrade also adds the host's nullable `recipient_hash` column; legacy
+challenges keep working but do not prove a delivery destination. The existing
+host cutover, remembered-login and recovery-epoch migrations remain required.
+The host also scopes its SQLite remembered-login index before provider migration
+to avoid a database-wide name collision; MariaDB indexes are unchanged.
+Embedded provider migrations additionally preserve existing numeric subjects,
+support opt-in opaque subjects for new accounts, and add access groups and directory
+administration. Local identity imports explicitly preserve their numeric subject.
+Use the provider's [recovery runbook](https://github.com/bherila/auth-manager/blob/v0.1.17/docs/recovery.md)
+when restoring: the recovery epoch and off-host audit destination remain operator
+configuration, never values inferred or enabled by this dependency update.
+Related-origin passkeys remain opt-in; no origins, grants, roles or auth modes
+are activated by upgrading. The custom host middleware honors a recorded cutover
+even when its configuration flag is later off, retaining cached checks for
+ordinary requests and fresh checks for administrator writes. Only a native
+`email_verified: true` verifies the local address; missing claims retain the
+existing sign-in policy but cannot grant verification, and an unproven changed
+address loses its previous verification.
 The existing host nonce and receipt tables remain required for delegated access.
 Updating either package creates no account and enables no integration.
 For an upgrade from `0.1.3`, also review the
@@ -280,17 +299,17 @@ Embedded confirmation/report names use `auth-manager.two-factor.*`; Vora's local
 credential routes remain disabled in embedded mode. Rebuild route caches when
 activating this version.
 
-The adopted `auth-manager-source-v0.1.8.zip` has SHA-256
-`b6fc68a18d1e6c37a44740d27d641147f0a3d9cad2e5cd4e5c80b8594475ed71`.
+The adopted `auth-manager-source-v0.1.17.zip` has SHA-256
+`7587f1592a2bf6594451ae827c7b5dab0fb702f6e7684c1422977abc025bc446`.
 Its `SHA256SUMS-source` and provenance were verified against the exact source
-commit, `refs/tags/v0.1.8` and the provider's release workflow. The Composer
+commit, `refs/tags/v0.1.17` and the provider's release workflow. The Composer
 package definition repeats the archive's actual dependency/autoload/provider
 metadata and pins its release URL, version, source reference and SHA-1 checksum.
 For future updates, repeat the checksum and provenance checks in the provider's
-[packaging guide](https://github.com/bherila/auth-manager/blob/v0.1.8/docs/embedded-mode.md#packaging),
+[packaging guide](https://github.com/bherila/auth-manager/blob/v0.1.17/docs/embedded-mode.md#packaging),
 then run the host and embedded CI checks against the resulting lock file.
 
-The shared `auth-laravel` client uses the tagged `0.30.0` release. Mailed
+The shared `auth-laravel` client uses the tagged `0.32.2` release. Mailed
 confirmation/report links require the independent secret captured from the email;
 the public challenge token cannot finish sign-in or claim a mailbox-owner report.
 The package retains a five-wrong-code challenge cap and named endpoint rate limits,
@@ -349,7 +368,7 @@ with `oauth:bind-subject`; the bulk tool refuses to adopt such an existing bindi
 without its own ownership checkpoint.
 
 For embedded-to-external, follow the provider's
-[portable directory procedure](https://github.com/bherila/auth-manager/blob/v0.1.8/docs/portable-directory.md)
+[portable directory procedure](https://github.com/bherila/auth-manager/blob/v0.1.17/docs/portable-directory.md)
 to preserve exact subjects, compatible credentials, client registrations and grants
 in a fresh destination. Keep `OAUTH_PROVIDER` unchanged so vora's bindings identify
 the same people. Verify the destination's client registration and supported secret,

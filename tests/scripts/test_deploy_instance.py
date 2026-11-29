@@ -146,6 +146,7 @@ if [ "$1" = -r ]; then
 fi
 if [ "$2" = config:cache ]; then touch bootstrap/cache/config.php; fi
 if [ "$2" = ops:instance-profile ] && [ "${TEST_DEPLOY_PROFILE_MATCH:-true}" = false ]; then exit 1; fi
+if [ "$2" = bherila-auth:provider-identity-cutover ] && [ "${TEST_DEPLOY_CUTOVER_CHECK_FAIL:-false}" = true ]; then exit 1; fi
 if [ "$2" = auth-manager:migrate ] && [ "${TEST_DEPLOY_EMBEDDED_MIGRATION_FAIL:-false}" = true ]; then exit 1; fi
 ''')
         self.php.chmod(0o700)
@@ -155,7 +156,7 @@ if [ "$2" = auth-manager:migrate ] && [ "${TEST_DEPLOY_EMBEDDED_MIGRATION_FAIL:-
         self.workspace.cleanup()
 
     def deploy(self, roots=None, profile_matches=True, path=None, sign_in='local',
-               config_read_fails=False, embedded_migration_fails=False):
+               config_read_fails=False, embedded_migration_fails=False, cutover_check_fails=False):
         return subprocess.run([
             'bash', str(SCRIPT), str((path or self.app).relative_to(Path.home())), str(self.php),
             'event', str(self.target.relative_to(Path.home())) if roots is None else roots,
@@ -163,7 +164,8 @@ if [ "$2" = auth-manager:migrate ] && [ "${TEST_DEPLOY_EMBEDDED_MIGRATION_FAIL:-
                 'TEST_DEPLOY_PROFILE_MATCH': str(profile_matches).lower(),
                 'TEST_DEPLOY_SIGN_IN': sign_in,
                 'TEST_DEPLOY_CONFIG_READ_FAIL': str(config_read_fails).lower(),
-                'TEST_DEPLOY_EMBEDDED_MIGRATION_FAIL': str(embedded_migration_fails).lower()},
+                'TEST_DEPLOY_EMBEDDED_MIGRATION_FAIL': str(embedded_migration_fails).lower(),
+                'TEST_DEPLOY_CUTOVER_CHECK_FAIL': str(cutover_check_fails).lower()},
             text=True, capture_output=True, check=False)
 
     def test_release_preserves_state_and_creates_public_symlink(self):
@@ -228,8 +230,16 @@ if [ "$2" = auth-manager:migrate ] && [ "${TEST_DEPLOY_EMBEDDED_MIGRATION_FAIL:-
         commands = self.log.read_text().splitlines()
         embedded = commands.index('artisan auth-manager:migrate --force --no-interaction')
         self.assertLess(commands.index('artisan migrate --force --no-interaction'), embedded)
-        self.assertLess(embedded, commands.index('artisan schema:assert-persona'))
+        check = commands.index('artisan bherila-auth:provider-identity-cutover check')
+        self.assertLess(embedded, check)
+        self.assertLess(check, commands.index('artisan schema:assert-persona'))
         self.assertEqual(self.target.readlink(), self.app / 'public')
+
+    def test_cutover_check_failure_stops_before_final_checks_and_web_roots(self):
+        result = self.deploy(sign_in='embedded', cutover_check_fails=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn('artisan schema:assert-persona', self.log.read_text())
+        self.assertFalse(self.target.exists())
 
     def test_provider_migration_failure_stops_deployment(self):
         result = self.deploy(sign_in='embedded', embedded_migration_fails=True)
