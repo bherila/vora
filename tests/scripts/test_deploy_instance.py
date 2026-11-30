@@ -38,14 +38,14 @@ class ReleaseWorkflowSourceTest(unittest.TestCase):
 
     def test_checkout_uses_vora_instead_of_the_callers_repository(self):
         workflow = RELEASE_WORKFLOW.read_text()
-        checkout = workflow.split('      - uses: actions/checkout@v6\n', 1)[1].split('\n      - ', 1)[0]
+        checkout = workflow.split('      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n', 1)[1].split('\n      - ', 1)[0]
         self.assertIn('repository: bherila/vora', checkout)
         self.assertIn('ref: ${{ inputs.source_ref || github.sha }}', checkout)
         self.assertIn('fetch-depth: 0', checkout)
 
     def test_ancestry_check_runs_before_anything_is_built(self):
         workflow = RELEASE_WORKFLOW.read_text()
-        self.assertLess(workflow.index('- uses: actions/checkout@v6'),
+        self.assertLess(workflow.index('- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1'),
                         workflow.index('- name: Require a reviewed main commit'))
         self.assertLess(workflow.index('- name: Require a reviewed main commit'),
                         workflow.index('- name: Install Composer (with dev)'))

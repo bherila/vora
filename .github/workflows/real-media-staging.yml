@@ -83,13 +83,13 @@ jobs:
       LOCAL_STAGING_MULTIPART_THRESHOLD_BYTES: '1024'
 
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up pnpm
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
 
       - name: Set up Node.js
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
           cache: pnpm
@@ -114,12 +114,12 @@ jobs:
           pnpm exec playwright install --with-deps chromium
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       # Sequential builds bound runner pressure. Each image has an independent
       # GitHub Actions layer cache, including the source-built local MinIO image.
       - name: Build normal application with production assets
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: docker/local/Dockerfile
@@ -130,7 +130,7 @@ jobs:
           cache-to: type=gha,scope=vora-local-staging-app-amd64,mode=max
 
       - name: Build real FFmpeg transcoder
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: docker/local/Dockerfile
@@ -141,7 +141,7 @@ jobs:
           cache-to: type=gha,scope=vora-local-staging-transcoder-amd64,mode=max
 
       - name: Build isolated MinIO object store
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: docker/local/Minio.Dockerfile
@@ -181,7 +181,7 @@ jobs:
 
       - name: Preserve acceptance reports, failure traces and service diagnostics
         if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: real-media-staging-${{ matrix.profile }}
           path: tests/staging/artifacts/
