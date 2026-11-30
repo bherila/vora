@@ -8,11 +8,14 @@ test('mounted directory changes provider authority and preserves its last admini
   await expect(page).toHaveURL(/\/auth\/?$/);
   await page.goto('/auth/admin/users');
   await expect(page.getByRole('heading', { name: 'Directory administration', exact: true })).toBeVisible();
+  await page.getByText('Confirm provider administration', { exact: true }).click();
   await page.getByLabel('Your current password', { exact: true }).fill('correct horse battery staple');
-  await page.getByRole('button', { name: 'Confirm provider administration', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm', exact: true }).click();
   await expect(page.getByText('Provider administration confirmed for five minutes.', { exact: true })).toBeVisible();
 
-  const person = page.locator('[data-slot="card"]').filter({ has: page.getByText('Example Person', { exact: true }) });
+  await page.getByRole('list', { name: 'People', exact: true })
+    .getByRole('button', { name: /^Example Person / }).click();
+  const person = page.getByRole('article', { name: 'Example Person', exact: true });
   page.once('dialog', (dialog) => dialog.accept());
   await person.getByRole('button', { name: 'Grant provider administrator', exact: true }).click();
   await expect(person.getByRole('button', { name: 'Remove provider administrator', exact: true })).toBeVisible();
@@ -20,7 +23,9 @@ test('mounted directory changes provider authority and preserves its last admini
   await person.getByRole('button', { name: 'Remove provider administrator', exact: true }).click();
   await expect(person.getByRole('button', { name: 'Grant provider administrator', exact: true })).toBeVisible();
 
-  const administrator = page.locator('[data-slot="card"]').filter({ has: page.getByText('Example Administrator', { exact: true }) });
+  await page.getByRole('list', { name: 'People', exact: true })
+    .getByRole('button', { name: /^Example Administrator / }).click();
+  const administrator = page.getByRole('article', { name: 'Example Administrator', exact: true });
   page.once('dialog', (dialog) => dialog.accept());
   await administrator.getByRole('button', { name: 'Remove provider administrator', exact: true }).click();
   await expect(page.getByText('The last active provider administrator cannot be demoted.', { exact: false })).toBeVisible();

@@ -126,7 +126,8 @@ abstract class ProviderConsumerAcceptanceTestCase extends EmbeddedAuthTestCase
         };
         $this->assertSame($action, $route->getActionName(), 'Actual action: '.$route->getActionName());
         if (str_starts_with($path, '/auth/api/reconciliation/')) {
-            $this->assertContains(AuthenticateReconciliationClient::class, $middleware);
+            $operation = $path === '/auth/api/reconciliation/identity-status' ? 'status' : 'tombstones';
+            $this->assertContains(AuthenticateReconciliationClient::class.':'.$operation, $middleware);
         }
         // A nested transport must give the bearer guard its own request. Insert only
         // this fixture binding at its use site; preserve every registered middleware's
