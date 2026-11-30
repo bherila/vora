@@ -12,6 +12,40 @@ export interface VideoStatus {
   master_url: string | null;
 }
 
+/** A saved frame of a video (docs/media/video-annotations.md). */
+export interface VideoMoment {
+  ulid: string;
+  /** Floor of the frame's playback time; seek to time_ms + 1 to show it. */
+  time_ms: number;
+  caption: string | null;
+  visibility: 'shared' | 'private';
+  frame_status: 'pending' | 'ready' | 'failed';
+  is_mine: boolean;
+  can_edit: boolean;
+  can_delete: boolean;
+  can_use_as_cover: boolean;
+  can_report: boolean;
+  author: { id: number | null; display_name: string; avatar_url: string | null } | null;
+  /** Same-origin routes; null when this viewer has no image for it yet. */
+  image: { full_url: string; thumb_url: string; provisional: boolean } | null;
+  created_at: string | null;
+}
+
+/** A suggested chapter start from the transcoder's scene analysis. */
+export interface SceneSuggestion {
+  /** Floor of the playback time of the first frame of the new shot. */
+  ms: number;
+  kind: 'cut' | 'black';
+  score: number;
+  thumbnail_url: string | null;
+}
+
+/** A named start time within a video. */
+export interface VideoChapter {
+  start_ms: number;
+  title: string;
+}
+
 export interface MediaInterest {
   id: number;
   name: string;
@@ -77,6 +111,16 @@ export interface MediaItem {
   owner?: MediaOwner | null;
   /** Present on the single-media view: whether the viewer may report this item. */
   can_report?: boolean;
+  /** Videos on the single-media view: chapters in playback order. */
+  chapters?: VideoChapter[];
+  /** Videos on the single-media view: whether the viewer may edit chapters (the uploader). */
+  can_edit_chapters?: boolean;
+  /** Videos on the single-media view: the WebVTT chapters track. */
+  chapters_vtt_url?: string;
+  /** Videos on the single-media view: duration from the transcoder, when known. */
+  video_duration_ms?: number | null;
+  /** Videos on the single-media view: exact frame rate such as `30000/1001`, when known. */
+  video_frame_rate?: string | null;
   /** Owner-management shape; its absence is the visitor authorization boundary. */
   editable?: EditableMedia;
   canonical_post?: { id: number; ulid: string; comment_count: number } | null;

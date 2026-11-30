@@ -33,7 +33,7 @@ class ProviderSignInRetryTest extends TestCase
         ]);
         Http::fake([
             'https://id.example.test/oauth/token' => Http::response(['access_token' => 'access-1', 'token_type' => 'Bearer', 'expires_in' => 3600]),
-            'https://id.example.test/api/oauth/user' => Http::response(['sub' => '42', 'name' => 'Avery Example', 'email' => 'avery@example.test']),
+            'https://id.example.test/api/oauth/user' => Http::response(['email_verified' => true, 'sub' => '42', 'name' => 'Avery Example', 'email' => 'avery@example.test']),
         ]);
         // MariaDB answers two concurrent first sign-ins with a deadlock, not a
         // unique-index violation.

@@ -1,5 +1,5 @@
-import { ArrowLeft } from 'lucide-react';
-import { useState } from 'react';
+import { ArrowLeft, ListOrdered } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
 
@@ -33,8 +33,18 @@ import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
 import { SaveToLibraryButton } from '@/library/SaveToLibraryButton';
+import { ChapterBar } from '@/media/ChapterBar';
+import { ChapterEditor } from '@/media/ChapterEditor';
+import { ChapterList } from '@/media/ChapterList';
+import { chapterListProblems } from '@/media/chapters';
 import { MediaPlayer } from '@/media/MediaPlayer';
-import { formatBytes, type MediaItem } from '@/media/types';
+import { MomentCapture } from '@/media/MomentCapture';
+import { listMoments } from '@/media/moments';
+import { MomentsStrip } from '@/media/MomentsStrip';
+import { formatBytes, type MediaItem, type VideoChapter, type VideoMoment } from '@/media/types';
+import type { VideoPlayback } from '@/media/videoPlayback';
+import { formatClock } from '@/media/videoTime';
+import { VideoToolbar } from '@/media/VideoToolbar';
 import { safeInternalUrl } from '@/security/dom-url';
 
 function getErrorMessage(err: unknown): string {
@@ -57,6 +67,56 @@ export function MediaViewPage() {
   const [editDiscoverable, setEditDiscoverable] = useState(true);
   const [editBusy, setEditBusy] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [playback, setPlayback] = useState<VideoPlayback | null>(null);
+  const [chapters, setChapters] = useState<VideoChapter[]>(() => item?.chapters ?? []);
+  const [editingChapters, setEditingChapters] = useState(false);
+  // Bumped after each save so the player re-fetches its WebVTT chapters track.
+  const [chaptersVersion, setChaptersVersion] = useState(0);
+  const [moments, setMoments] = useState<VideoMoment[]>([]);
+  const [capturing, setCapturing] = useState(false);
+  const [localPreviews, setLocalPreviews] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const previewUrls = useRef(new Set<string>());
+  const pendingPolls = useRef(0);
+  // Bumped after every poll, successful or not, so a failed request still
+  // schedules the next one.
+  const [pollTick, setPollTick] = useState(0);
+
+  const momentsUlid = item?.type === 'video' ? item.ulid : null;
+  useEffect(() => {
+    if (momentsUlid === null) {
+      return undefined;
+    }
+    let cancelled = false;
+    listMoments(momentsUlid).then((loaded) => {
+      if (!cancelled) {
+        setMoments(loaded);
+      }
+    }).catch(() => {
+      // Moments are an addition to the page; it works without them.
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [momentsUlid]);
+
+  // While any visible frame is being prepared, check back every 10 s for up
+  // to 5 minutes. Other viewers need this most: until the server's frame
+  // exists they see only a placeholder.
+  const waitingForFrames = moments.some((moment) => moment.frame_status === 'pending');
+  useEffect(() => {
+    if (momentsUlid === null || !waitingForFrames || pendingPolls.current >= 30) {
+      return undefined;
+    }
+    const timer = window.setTimeout(() => {
+      pendingPolls.current += 1;
+      listMoments(momentsUlid).then(setMoments).catch(() => undefined).finally(() => setPollTick((tick) => tick + 1));
+    }, 10_000);
+    return () => window.clearTimeout(timer);
+  }, [momentsUlid, waitingForFrames, moments, pollTick]);
+
+  useEffect(() => () => {
+    previewUrls.current.forEach((url) => URL.revokeObjectURL(url));
+  }, []);
 
   if (deleted) {
     return (
@@ -73,6 +133,41 @@ export function MediaViewPage() {
     return <div className="mx-auto max-w-3xl px-4 py-8"><p className="text-muted-foreground">This media is unavailable.</p></div>;
   }
 
+  const isVideo = item.type === 'video';
+
+  const replaceMoment = (moment: VideoMoment): void => {
+    setMoments((current) => current.map((candidate) => (candidate.ulid === moment.ulid ? moment : candidate)));
+  };
+
+  const makeChapterFromMoment = async (moment: VideoMoment): Promise<void> => {
+    const start = moment.time_ms + 1;
+    if (chapters.some((chapter) => Math.abs(chapter.start_ms - start) < 1000)) {
+      toast.error('A chapter already starts there.');
+      return;
+    }
+    const next = [
+      ...(chapters.length === 0 && start > 0 ? [{ start_ms: 0, title: 'Beginning' }] : []),
+      ...chapters,
+      { start_ms: start, title: moment.caption ?? `Moment at ${formatClock(start / 1000)}` },
+    ].sort((a, b) => a.start_ms - b.start_ms);
+    const problems = chapterListProblems(next, item.video_duration_ms ?? null);
+    if (problems.length > 0) {
+      toast.error(problems[0] ?? 'Could not add the chapter.');
+      return;
+    }
+    try {
+      const response = await fetchWrapper.put(`/api/media/by-ulid/${encodeURIComponent(item.ulid)}/chapters`, { chapters: next }) as { data: VideoChapter[] };
+      setChapters(response.data);
+      setChaptersVersion((version) => version + 1);
+      toast.success('Chapter added.');
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    }
+  };
+  const showChapterRail = isVideo && chapters.length > 0;
+  const chaptersTrackSrc = isVideo && chapters.length > 0 && item.chapters_vtt_url !== undefined
+    ? `${item.chapters_vtt_url}?v=${chaptersVersion}`
+    : null;
   const owner = item.owner ?? null;
   const ownerHref = safeInternalUrl(owner?.href);
   const editable = item.editable;
@@ -210,9 +305,80 @@ export function MediaViewPage() {
           {item.can_report && <ReportButton type="media" id={item.id} />}
         </div>
       </div>
-      <div className="flex h-[78svh] items-center justify-center overflow-hidden rounded-md bg-muted">
-        <MediaPlayer item={item} className="mx-auto h-full w-full object-contain" />
+      {/* With chapters, a rail beside the stage on wide screens (below it on
+          phones) lists them; the stage keeps its viewport-sized height. */}
+      <div className={showChapterRail ? 'grid gap-3 lg:grid-cols-[minmax(0,1fr)_18rem]' : undefined}>
+        <div className="flex h-[78svh] items-center justify-center overflow-hidden rounded-md bg-muted">
+          <MediaPlayer
+            item={item}
+            className="mx-auto h-full w-full object-contain"
+            onPlayback={isVideo ? setPlayback : undefined}
+            chaptersTrackSrc={chaptersTrackSrc}
+          />
+        </div>
+        {showChapterRail && playback !== null && (
+          <aside className="lg:h-[78svh] lg:overflow-y-auto">
+            <h2 className="mb-2 px-2 text-sm font-semibold">Chapters</h2>
+            <ChapterList chapters={chapters} playback={playback} />
+          </aside>
+        )}
       </div>
+      {isVideo && playback !== null && (
+        <>
+          <ChapterBar chapters={chapters} playback={playback} durationMs={item.video_duration_ms ?? null} />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <VideoToolbar playback={playback} mediaUlid={item.ulid} chapters={chapters} onSaveMoment={() => setCapturing(true)} />
+            {item.can_edit_chapters && !editingChapters && (
+              <Button type="button" size="sm" variant="outline" onClick={() => setEditingChapters(true)}>
+                <ListOrdered aria-hidden="true" /> {chapters.length > 0 ? 'Edit chapters' : 'Add chapters'}
+              </Button>
+            )}
+          </div>
+          {capturing && (
+            <MomentCapture
+              mediaUlid={item.ulid}
+              playback={playback}
+              onClose={() => setCapturing(false)}
+              onSaved={(moment, preview) => {
+                setMoments((current) => [...current, moment].sort((a, b) => a.time_ms - b.time_ms));
+                if (preview !== null) {
+                  previewUrls.current.add(preview);
+                  setLocalPreviews((current) => new Map(current).set(moment.ulid, preview));
+                }
+                pendingPolls.current = 0;
+                setCapturing(false);
+                toast.success('Moment saved.');
+              }}
+            />
+          )}
+          <MomentsStrip
+            mediaUlid={item.ulid}
+            playback={playback}
+            moments={moments}
+            localPreviews={localPreviews}
+            onChange={replaceMoment}
+            onRemove={(ulid) => setMoments((current) => current.filter((moment) => moment.ulid !== ulid))}
+            // Not while the editor is open: it saves its own draft, which
+            // would drop a chapter added from here.
+            onMakeChapter={item.can_edit_chapters && !editingChapters ? (moment) => void makeChapterFromMoment(moment) : undefined}
+          />
+          {item.can_edit_chapters && editingChapters && (
+            <ChapterEditor
+              mediaUlid={item.ulid}
+              chapters={chapters}
+              playback={playback}
+              durationMs={item.video_duration_ms ?? null}
+              onCancel={() => setEditingChapters(false)}
+              onSaved={(saved) => {
+                setChapters(saved);
+                setChaptersVersion((version) => version + 1);
+                setEditingChapters(false);
+                toast.success('Chapters saved.');
+              }}
+            />
+          )}
+        </>
+      )}
       <p className="text-xs text-muted-foreground">
         {item.type} · {formatBytes(item.size_bytes)}
       </p>
