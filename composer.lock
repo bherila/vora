@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "bbb2144dd4eb1decf68ff0743e41cc32",
+    "content-hash": "db881b68422c37368b819a6a4bdd0d14",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -281,17 +281,17 @@
         },
         {
             "name": "bherila/auth-manager",
-            "version": "0.1.17",
+            "version": "0.1.20",
             "source": {
                 "type": "git",
                 "url": "https://github.com/bherila/auth-manager.git",
-                "reference": "1a7cd5aa1f83187fb9d95954a43d020f3b9a5fe8"
+                "reference": "cb50f8f14531fa00a82b2612155fcc66846dbf08"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://github.com/bherila/auth-manager/releases/download/v0.1.17/auth-manager-source-v0.1.17.zip",
-                "reference": "1a7cd5aa1f83187fb9d95954a43d020f3b9a5fe8",
-                "shasum": "70cfcdd14166bb2491a80e2b13f839bbf7df08ba"
+                "url": "https://github.com/bherila/auth-manager/releases/download/v0.1.20/auth-manager-source-v0.1.20.zip",
+                "reference": "cb50f8f14531fa00a82b2612155fcc66846dbf08",
+                "shasum": "bc19ab22ec13584a8278ee6a72cd064799f546c8"
             },
             "require": {
                 "bherila/auth-laravel": "^0.32.2",
