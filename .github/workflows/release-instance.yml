@@ -60,7 +60,7 @@ jobs:
               ;;
           esac
 
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # A reusable workflow otherwise checks out its caller's repository.
           repository: bherila/vora
@@ -112,7 +112,7 @@ jobs:
         uses: pnpm/action-setup@v6
 
       - name: Set up Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
           cache: pnpm
@@ -139,7 +139,7 @@ jobs:
           tar --exclude='bootstrap/cache/config.php' -czf release.tgz app bootstrap config database public resources routes vendor artisan composer.json composer.lock scripts/deploy-instance-remote.sh
 
       - name: Retain tested release
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           # Per environment: two releases in one run must not share an artifact.
           name: instance-release-${{ inputs.environment }}
@@ -156,7 +156,7 @@ jobs:
       DEPLOY_PROFILE: ${{ vars.DEPLOY_PROFILE || (inputs.primary && 'vora') || '' }}
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: bherila/vora
           ref: ${{ needs.test.outputs.sha }}
@@ -195,7 +195,7 @@ jobs:
             echo "Deployment is disabled for this environment."
           fi
 
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.target.outputs.enabled == 'true'
         with:
           # Per environment: two releases in one run must not share an artifact.
