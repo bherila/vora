@@ -24,7 +24,7 @@ class ProviderConsumerLifecycleAcceptanceTest extends ProviderConsumerAcceptance
     {
         $this->signInConsumer();
         $this->consumerRequest('GET', '/api/account/storage')->assertOk()->assertSessionHas('bherila_auth.provider_session.generation', 0);
-        $this->travel(300)->seconds();
+        $this->travel(60)->seconds();
         $this->consumerRequest('GET', '/api/account/storage')->assertOk()->assertSessionHas('bherila_auth.provider_session.generation', 0);
         $this->assertSame(1, $this->statusCalls);
     }
@@ -49,12 +49,12 @@ class ProviderConsumerLifecycleAcceptanceTest extends ProviderConsumerAcceptance
     }
 
     #[DataProvider('mutations')]
-    public function test_real_provider_mutations_expire_the_existing_vora_session_at_exactly_300_seconds(string $mutation): void
+    public function test_real_provider_mutations_expire_the_existing_vora_session_at_exactly_60_seconds(string $mutation): void
     {
         $this->signInConsumer();
         $checkedAt = session('bherila_auth.provider_session.checked_at');
         $this->mutateProvider($mutation);
-        $this->travel(299)->seconds();
+        $this->travel(59)->seconds();
         $this->consumerRequest('GET', '/api/account/storage')->assertOk()
             ->assertSessionHas('bherila_auth.provider_session.generation', 0)
             ->assertSessionHas('bherila_auth.provider_session.checked_at', $checkedAt);
@@ -83,7 +83,7 @@ class ProviderConsumerLifecycleAcceptanceTest extends ProviderConsumerAcceptance
         $this->signInConsumer();
         $baseline = session('bherila_auth.provider_session');
         $this->providerUnavailable = true;
-        $this->travel(299)->seconds();
+        $this->travel(59)->seconds();
         $this->consumerRequest('GET', '/api/account/storage')->assertOk()->assertSessionHas('bherila_auth.provider_session', $baseline);
         $this->assertSame(0, $this->statusCalls);
         $this->consumerRequest('PUT', '/api/admin/app-icon/short-name', ['short_name' => 'Example'])
@@ -96,7 +96,7 @@ class ProviderConsumerLifecycleAcceptanceTest extends ProviderConsumerAcceptance
         $this->providerUnavailable = false;
         $this->consumerRequest('GET', '/api/account/storage')->assertOk()
             ->assertSessionHas('bherila_auth.provider_session.generation', 0)
-            ->assertSessionHas('bherila_auth.provider_session.checked_at', $baseline['checked_at'] + 300);
+            ->assertSessionHas('bherila_auth.provider_session.checked_at', $baseline['checked_at'] + 60);
         $this->assertSame(3, $this->statusCalls);
     }
 

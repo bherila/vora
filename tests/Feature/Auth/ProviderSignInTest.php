@@ -6,7 +6,11 @@ use App\Http\Middleware\RequireProviderAccount;
 use App\Models\ProviderInvitation;
 use App\Models\User;
 use App\Services\SettingsService;
+use BWH\Auth\OAuth\ProviderApplications;
+use BWH\Auth\OAuth\Session\ProviderIdentityPolicy;
+use BWH\Auth\OAuth\Session\ProviderIdentityStatusClient;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
@@ -48,6 +52,94 @@ class ProviderSignInTest extends TestCase
         $this->assertSame('S256', $query['code_challenge_method']);
 
         return $this->get('/oauth/callback?'.http_build_query(['code' => 'code-1', 'state' => $query['state']]));
+    }
+
+    /** @return array<string, array{bool}> */
+    public static function admissionRequestTypes(): array
+    {
+        return ['browser' => [false], 'json' => [true]];
+    }
+
+    #[DataProvider('admissionRequestTypes')]
+    public function test_a_denied_started_login_refreshes_only_its_status_and_keeps_json_forbidden(bool $json): void
+    {
+        config(['bherila-auth.provider_identity.enabled' => true, 'cache.default' => 'array']);
+        User::factory()->create(['email' => 'avery@example.test', 'oauth_provider' => 'example',
+            'oauth_subject' => '42', 'is_disabled' => true]);
+        $start = $this->get('/login')->assertRedirectContains(self::PROVIDER_URL.'/oauth/authorize?');
+        parse_str((string) parse_url((string) $start->headers->get('Location'), PHP_URL_QUERY), $query);
+        $context = app(ProviderIdentityStatusClient::class)->context();
+        $key = 'bherila_auth:provider_identity:'.$context.':'.hash('sha256', '42');
+        $otherKey = 'bherila_auth:provider_identity:'.$context.':'.hash('sha256', 'other-synthetic-subject');
+        $negative = ['generation' => null, 'epoch' => null, 'checked_at' => now()->getTimestamp()];
+        Cache::put($key, $negative, 60);
+        Cache::put($otherKey, $negative, 60);
+        $this->withHeaders($json ? ['Accept' => 'application/json'] : []);
+        $response = $this->withSession([ProviderApplications::SESSION_KEY => [['key' => 'synthetic']]])
+            ->get('/oauth/callback?'.http_build_query(['code' => 'synthetic-code', 'state' => $query['state'],
+                'redirect' => 'https://untrusted.example.test', 'subject' => 'other-synthetic-subject']));
+        if ($json) {
+            $response->assertForbidden();
+        } else {
+            $response->assertRedirect(self::PROVIDER_URL.'/applications?access_denied=1');
+        }
+        $response->assertSessionMissing(ProviderApplications::SESSION_KEY)->assertSessionMissing('bherila_auth.provider_session');
+        $this->assertGuest();
+        $this->assertNull(Cache::get($key));
+        $this->assertSame($negative, Cache::get($otherKey));
+        Http::assertSentCount(2);
+        Http::fake([self::PROVIDER_URL.'/api/reconciliation/identity-status' => Http::response([
+            'contract_version' => 1, 'active' => true, 'subject' => '42', 'credential_version' => 7])]);
+        $this->assertSame(now()->getTimestamp(), app(ProviderIdentityPolicy::class)->verify('42', 7));
+        Http::assertSentCount(1);
+    }
+
+    public function test_an_authenticated_event_only_launch_opens_events_without_a_new_provider_flow(): void
+    {
+        config(['instance.modules.events' => true, 'instance.modules.community' => false]);
+        $this->signIn();
+        $this->assertAuthenticated();
+        $this->flushSession();
+        $user = User::sole();
+
+        $this->actingAs($user)->withSession([RequireProviderAccount::SESSION_KEY => ['example', '42']])
+            ->get('/login')->assertRedirect('/events')
+            ->assertSessionMissing('oauth.login.state')
+            ->assertSessionMissing('oauth.login.code_verifier');
+
+        $this->get('/events')->assertOk();
+    }
+
+    public function test_a_guest_launch_generates_state_and_pkce_and_keeps_the_intended_page(): void
+    {
+        $start = $this->withSession(['url.intended' => '/user/settings'])->get('/login');
+        $start->assertRedirectContains(self::PROVIDER_URL.'/oauth/authorize?');
+        parse_str((string) parse_url((string) $start->headers->get('Location'), PHP_URL_QUERY), $query);
+        $verifier = session('oauth.login.code_verifier');
+        $this->assertIsString($verifier);
+        $this->assertSame(session('oauth.login.state'), $query['state']);
+        $this->assertSame('S256', $query['code_challenge_method']);
+        $this->assertSame(rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '='), $query['code_challenge']);
+
+        $this->get('/oauth/callback?'.http_build_query(['state' => $query['state'], 'code' => 'synthetic-code']))
+            ->assertRedirect('/user/settings');
+
+        $this->assertAuthenticated();
+        Http::assertSent(fn ($request): bool => $request->url() === self::PROVIDER_URL.'/oauth/token'
+            && $request['code_verifier'] === $verifier);
+    }
+
+    public function test_a_started_launch_rejects_missing_and_mismatched_callback_state(): void
+    {
+        foreach ([null, 'forged-state'] as $state) {
+            $this->get('/login')->assertRedirectContains(self::PROVIDER_URL.'/oauth/authorize?');
+            $query = $state === null ? ['code' => 'synthetic-code'] : ['code' => 'synthetic-code', 'state' => $state];
+
+            $this->get('/oauth/callback?'.http_build_query($query))->assertForbidden();
+
+            $this->assertGuest();
+            Http::assertNothingSent();
+        }
     }
 
     public function test_first_sign_in_creates_a_bound_approved_account_that_records_its_birth_date_once(): void
@@ -174,7 +266,7 @@ class ProviderSignInTest extends TestCase
     {
         User::factory()->create(['email' => 'avery@example.test', 'oauth_provider' => 'example', 'oauth_subject' => '42', 'is_disabled' => true]);
 
-        $this->signIn()->assertForbidden();
+        $this->signIn()->assertRedirect(self::PROVIDER_URL.'/applications?access_denied=1');
         $this->assertGuest();
     }
 
@@ -183,7 +275,7 @@ class ProviderSignInTest extends TestCase
         $user = User::factory()->create(['email' => 'avery@example.test', 'oauth_provider' => 'example', 'oauth_subject' => '42']);
         $user->delete();
 
-        $this->signIn()->assertForbidden();
+        $this->signIn()->assertRedirect(self::PROVIDER_URL.'/applications?access_denied=1');
         $this->assertGuest();
         $this->assertSame(1, User::withTrashed()->count());
 
@@ -218,7 +310,7 @@ class ProviderSignInTest extends TestCase
             'status' => ProviderInvitation::PENDING, 'expires_at' => now()->addDay(), 'email_sent' => true,
         ]);
 
-        $this->signIn()->assertForbidden();
+        $this->signIn()->assertRedirect(self::PROVIDER_URL.'/applications?access_denied=1');
 
         $this->assertSame(ProviderInvitation::PENDING, $pending->fresh()->status);
     }
@@ -283,6 +375,14 @@ class ProviderSignInTest extends TestCase
         $response = $this->postJson('/logout')->assertOk();
         $this->assertGuest();
         $this->assertStringStartsWith(self::PROVIDER_URL.'/oauth/end-session?', (string) $response->json('redirect'));
+    }
+
+    public function test_an_expired_session_still_hands_browser_sign_out_to_the_provider(): void
+    {
+        $response = $this->post('/logout')->assertRedirect();
+        $this->assertStringStartsWith(self::PROVIDER_URL.'/oauth/end-session?', (string) $response->headers->get('Location'));
+
+        $this->assertGuest();
     }
 
     public function test_the_provider_callback_is_not_served_under_local_sign_in(): void

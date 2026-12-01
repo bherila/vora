@@ -8,6 +8,7 @@ use App\Http\Middleware\EnsureNotDeactivated;
 use App\Http\Middleware\EnsureNotDisabled;
 use App\Http\Middleware\EnsureSignInMode;
 use App\Http\Middleware\RequireProviderAccount;
+use App\Support\InstanceFeatures;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -21,6 +22,8 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->redirectUsersTo(fn (): string => InstanceFeatures::homePath());
+
         $middleware->alias([
             'approved' => EnsureApproved::class,
             'module' => EnsureModuleEnabled::class,

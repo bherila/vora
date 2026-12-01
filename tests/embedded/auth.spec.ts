@@ -121,10 +121,16 @@ test('mounted provider signs in over OAuth, keeps separate cookies and ends both
   await page.getByLabel('Email', { exact: true }).fill('person@example.test');
   await page.getByLabel('Password', { exact: true }).fill('correct horse battery staple');
   await page.locator('#password-login-form').getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.getByText('Your account here has been disabled.', { exact: false })).toBeVisible();
+  await expect(page).toHaveURL(/\/auth\/applications\?access_denied=1$/);
+  await expect(page.getByText('That application is not available to this account.', { exact: false })).toBeVisible();
+  await expect(page.getByText('You are signed in as', { exact: false })).toContainText('person@example.test');
+  expect((await page.request.get('/api/account/storage', { headers: { Accept: 'application/json' } })).status()).toBe(401);
   await page.request.post('/__embedded/delete');
   await page.goto('/login');
-  await expect(page.getByText('This account has been deleted.', { exact: false })).toBeVisible();
+  await expect(page).toHaveURL(/\/auth\/applications\?access_denied=1$/);
+  await expect(page.getByText('That application is not available to this account.', { exact: false })).toBeVisible();
+  await expect(page.getByText('You are signed in as', { exact: false })).toContainText('person@example.test');
+  expect((await page.request.get('/api/account/storage', { headers: { Accept: 'application/json' } })).status()).toBe(401);
   expect((await (await page.request.get('/__embedded/account')).json()).count).toBe(1);
   expect(failures).toEqual([]);
 });

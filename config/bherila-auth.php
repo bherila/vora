@@ -38,6 +38,7 @@ return [
         'token_path' => '/oauth/token',
         'identity_path' => '/api/oauth/user',
         'end_session_path' => '/oauth/end-session',
+        'application_launcher_path' => '/applications',
         // The provider's exact issuer (defaults to base_url). Set
         // OAUTH_AUTHORIZATION_RESPONSE_ISS=required once the provider sends RFC 9207 `iss`.
         'issuer' => env('OAUTH_PROVIDER_ISSUER'),
@@ -50,6 +51,7 @@ return [
 
     // How a provider identity maps to a local account.
     'oauth_login' => [
+        'redirect_denied_to_provider' => true,
         'accounts' => ProviderAccounts::class,
     ],
 

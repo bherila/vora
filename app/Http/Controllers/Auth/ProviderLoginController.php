@@ -10,6 +10,7 @@ use App\Services\Auth\ProviderAccounts;
 use App\Services\Auth\SignIn;
 use BWH\Auth\Contracts\AuthUserPolicy;
 use BWH\Auth\Http\Controllers\RelyingPartyLoginController;
+use BWH\Auth\OAuth\Login\ApplicationAccessDenied;
 use BWH\Auth\OAuth\Login\RelyingPartyAccounts;
 use BWH\Auth\OAuth\OAuthIdentity;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -39,9 +40,9 @@ class ProviderLoginController extends RelyingPartyLoginController
 
     protected function disabledAccountResponse(Request $request, Authenticatable $account): Response
     {
-        abort(403, $account instanceof User && $account->trashed()
+        return app(ApplicationAccessDenied::class)->forAccount($request, $account instanceof User && $account->trashed()
             ? 'This account has been deleted.'
-            : 'Your account here has been disabled.');
+            : 'Your account here has been disabled.', $account);
     }
 
     protected function afterSignIn(Request $request, Authenticatable $account, OAuthIdentity $identity): void

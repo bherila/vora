@@ -11,8 +11,8 @@
     "require": {
         "php": "^8.5",
         "aws/aws-php-sns-message-validator": "^1.10",
-        "bherila/auth-laravel": "^0.32.2",
-        "bherila/auth-manager": "0.1.20",
+        "bherila/auth-laravel": "^0.32.4",
+        "bherila/auth-manager": "0.1.22",
         "erusev/parsedown": "^1.8.0",
         "laravel-notification-channels/webpush": "^13.0.1",
         "laravel/framework": "^13.44.1",
@@ -113,17 +113,17 @@
             "type": "package",
             "package": {
                 "name": "bherila/auth-manager",
-                "version": "0.1.20",
+                "version": "0.1.22",
                 "type": "project",
                 "require": {
                     "php": "^8.5",
                     "bherila/auth-laravel": "^0.32.2",
-                    "laravel/framework": "^13.17",
-                    "laravel/passport": "^13.4",
-                    "laravel/tinker": "^3.0",
-                    "league/flysystem-aws-s3-v3": "^3.0",
-                    "symfony/brevo-mailer": "^8.0",
-                    "symfony/http-client": "^8.0"
+                    "laravel/framework": "^13.44.1",
+                    "laravel/passport": "^13.12",
+                    "laravel/tinker": "^3.2",
+                    "league/flysystem-aws-s3-v3": "^3.35.3",
+                    "symfony/brevo-mailer": "^8.2",
+                    "symfony/http-client": "^8.2"
                 },
                 "autoload": {
                     "psr-4": {
@@ -142,14 +142,14 @@
                 },
                 "dist": {
                     "type": "zip",
-                    "url": "https://github.com/bherila/auth-manager/releases/download/v0.1.20/auth-manager-source-v0.1.20.zip",
-                    "shasum": "bc19ab22ec13584a8278ee6a72cd064799f546c8",
-                    "reference": "cb50f8f14531fa00a82b2612155fcc66846dbf08"
+                    "url": "https://github.com/bherila/auth-manager/releases/download/v0.1.22/auth-manager-source-v0.1.22.zip",
+                    "shasum": "918d0394a5a8e928a79742087b3d5e8057461eb5",
+                    "reference": "b3443b2da29704351213f19133270884af725f8c"
                 },
                 "source": {
                     "type": "git",
                     "url": "https://github.com/bherila/auth-manager.git",
-                    "reference": "cb50f8f14531fa00a82b2612155fcc66846dbf08"
+                    "reference": "b3443b2da29704351213f19133270884af725f8c"
                 }
             }
         }
