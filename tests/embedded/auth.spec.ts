@@ -124,13 +124,13 @@ test('mounted provider signs in over OAuth, keeps separate cookies and ends both
   await expect(page).toHaveURL(/\/auth\/applications\?access_denied=1$/);
   await expect(page.getByText('That application is not available to this account.', { exact: false })).toBeVisible();
   await expect(page.getByText('You are signed in as', { exact: false })).toContainText('person@example.test');
-  expect((await page.request.get('/api/account/storage')).status()).toBe(401);
+  expect((await page.request.get('/api/account/storage', { headers: { Accept: 'application/json' } })).status()).toBe(401);
   await page.request.post('/__embedded/delete');
   await page.goto('/login');
   await expect(page).toHaveURL(/\/auth\/applications\?access_denied=1$/);
   await expect(page.getByText('That application is not available to this account.', { exact: false })).toBeVisible();
   await expect(page.getByText('You are signed in as', { exact: false })).toContainText('person@example.test');
-  expect((await page.request.get('/api/account/storage')).status()).toBe(401);
+  expect((await page.request.get('/api/account/storage', { headers: { Accept: 'application/json' } })).status()).toBe(401);
   expect((await (await page.request.get('/__embedded/account')).json()).count).toBe(1);
   expect(failures).toEqual([]);
 });
