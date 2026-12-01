@@ -14,6 +14,7 @@ use BWH\Auth\Models\TwoFactorAttempt;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationClient;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitations;
 use BWH\AuthManager\Embedded\EmbeddedContext;
+use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User as ProviderUser;
 use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Http\Request;
@@ -27,6 +28,54 @@ use Tests\Support\EmbeddedAuthTestCase;
 
 class EmbeddedAuthTest extends EmbeddedAuthTestCase
 {
+    public function test_an_app_admission_denial_returns_to_the_embedded_launcher_without_ending_the_provider_session(): void
+    {
+        [$provider, $client, $secret] = $this->grantedClient();
+        config(['session.driver' => 'database', 'bherila-auth.oauth_client.provider' => 'embedded-test',
+            'bherila-auth.oauth_client.client_id' => (string) $client->getKey(),
+            'bherila-auth.oauth_client.client_secret' => $secret,
+            'application-registry.default_application' => 'synthetic-app',
+            'auth-manager-embedded.overlay.application-registry.default_application' => 'synthetic-app']);
+        app(EmbeddedContext::class)->run(function () use ($client): void {
+            RegisteredApplication::create(['key' => 'synthetic-app', 'name' => 'Synthetic application',
+                'launch_url' => self::ORIGIN.'/login', 'enabled' => true])->clients()->attach($client->getKey());
+        });
+        $subject = (string) $provider->getKey();
+        User::factory()->approved()->create(['email' => $provider->email,
+            'oauth_provider' => 'embedded-test', 'oauth_subject' => $subject, 'is_disabled' => true]);
+        $page = $this->get('/auth/login')->assertOk();
+        $providerCookie = $page->getCookie('auth_manager_session');
+        $this->assertNotNull($providerCookie);
+        $signedIn = $this->freshRequest()->withCookie('auth_manager_session', (string) $providerCookie->getValue())
+            ->post('/auth/login', ['email' => $provider->email, 'password' => self::PASSWORD])->assertRedirect(self::ORIGIN.'/auth');
+        $providerCookie = $signedIn->getCookie('auth_manager_session');
+        $this->assertNotNull($providerCookie);
+        $providerSession = (string) $providerCookie->getValue();
+        $this->freshRequest()->withCookie('auth_manager_session', $providerSession)
+            ->get('/auth')->assertRedirect(self::ORIGIN.'/login');
+        $start = $this->freshRequest()->get('/login')->assertRedirectContains(self::ORIGIN.'/auth/oauth/authorize?');
+        $hostCookie = $start->getCookie((string) config('session.cookie'));
+        $this->assertNotNull($hostCookie);
+        parse_str((string) parse_url((string) $start->headers->get('Location'), PHP_URL_QUERY), $query);
+        Http::fake([
+            self::ORIGIN.'/auth/oauth/token' => Http::response(['access_token' => 'synthetic-access-token']),
+            self::ORIGIN.'/auth/api/oauth/user' => Http::response(['sub' => $subject, 'name' => 'Synthetic User',
+                'email' => $provider->email, 'email_verified' => true, 'credential_version' => 1]),
+        ]);
+        $denied = $this->freshRequest()->withCookie((string) config('session.cookie'), (string) $hostCookie->getValue())
+            ->get('/oauth/callback?'.http_build_query(['state' => $query['state'], 'code' => 'synthetic-code']))
+            ->assertRedirect(self::ORIGIN.'/auth/applications?access_denied=1');
+        $this->assertGuest('web');
+        $this->assertSame(1, User::count());
+        $this->assertNull($denied->getCookie('auth_manager_session'));
+        $this->freshRequest()->withCookie('auth_manager_session', $providerSession)
+            ->get('/auth/applications?access_denied=1')->assertOk()
+            ->assertSee('That application is not available to this account.')
+            ->assertSee('href="'.self::ORIGIN.'/login"', false);
+        $this->assertAuthenticatedAs($provider, 'auth-manager');
+        $this->assertGuest('web');
+    }
+
     public function test_the_shared_two_factor_controller_finishes_provider_password_and_code_login_only_in_its_guard(): void
     {
         config(['auth-manager.sign_in.code_after_password' => true]);

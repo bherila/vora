@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "5da3252afee791357dd335a46c0e401e",
+    "content-hash": "e7d100200e5459d49f2e059d00c0ba59",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -218,17 +218,11 @@
         },
         {
             "name": "bherila/auth-laravel",
-            "version": "v0.32.2",
+            "version": "dev-fix/provider-access-denials",
             "source": {
                 "type": "git",
                 "url": "https://github.com/bherila/auth-laravel.git",
-                "reference": "6fb840ec10c35cc646d1fc89ba92ba604f536372"
-            },
-            "dist": {
-                "type": "zip",
-                "url": "https://api.github.com/repos/bherila/auth-laravel/zipball/6fb840ec10c35cc646d1fc89ba92ba604f536372",
-                "reference": "6fb840ec10c35cc646d1fc89ba92ba604f536372",
-                "shasum": ""
+                "reference": "59cc724e3d8aab9e1d8e69b812ccb11cdd5485cd"
             },
             "require": {
                 "illuminate/auth": "^13.0",
@@ -241,14 +235,14 @@
                 "illuminate/routing": "^13.0",
                 "illuminate/support": "^13.0",
                 "illuminate/validation": "^13.0",
-                "lcobucci/jwt": "^5.6",
+                "lcobucci/jwt": "^5.6.2",
                 "php": "^8.5",
                 "symfony/uid": "^7.4 || ^8.0",
-                "web-auth/webauthn-lib": "^5.3.5"
+                "web-auth/webauthn-lib": "^5.3.17"
             },
             "require-dev": {
                 "laravel/passport": "^13.0",
-                "laravel/pint": "^1.29.3",
+                "laravel/pint": "^1.32.3",
                 "orchestra/testbench": "^11.0"
             },
             "suggest": {
@@ -267,7 +261,19 @@
                     "BWH\\Auth\\": "src/"
                 }
             },
-            "notification-url": "https://packagist.org/downloads/",
+            "autoload-dev": {
+                "psr-4": {
+                    "BWH\\Auth\\Tests\\": "tests/"
+                }
+            },
+            "scripts": {
+                "test": [
+                    "phpunit"
+                ],
+                "lint:migrations": [
+                    "pint --test --preset=laravel database"
+                ]
+            },
             "license": [
                 "MIT"
             ],
@@ -277,31 +283,35 @@
                 "issues": "https://github.com/bherila/auth-laravel/issues",
                 "source": "https://github.com/bherila/auth-laravel"
             },
-            "time": "2026-11-27T18:57:53+00:00"
+            "time": "2026-12-01T06:32:30+00:00"
         },
         {
             "name": "bherila/auth-manager",
-            "version": "0.1.20",
+            "version": "dev-fix/explicit-sso-launches",
             "source": {
                 "type": "git",
                 "url": "https://github.com/bherila/auth-manager.git",
-                "reference": "cb50f8f14531fa00a82b2612155fcc66846dbf08"
-            },
-            "dist": {
-                "type": "zip",
-                "url": "https://github.com/bherila/auth-manager/releases/download/v0.1.20/auth-manager-source-v0.1.20.zip",
-                "reference": "cb50f8f14531fa00a82b2612155fcc66846dbf08",
-                "shasum": "bc19ab22ec13584a8278ee6a72cd064799f546c8"
+                "reference": "d10ead2ce428c7354aa0fec7fd62f4b95572274e"
             },
             "require": {
                 "bherila/auth-laravel": "^0.32.2",
-                "laravel/framework": "^13.17",
-                "laravel/passport": "^13.4",
-                "laravel/tinker": "^3.0",
-                "league/flysystem-aws-s3-v3": "^3.0",
+                "laravel/framework": "^13.44.1",
+                "laravel/passport": "^13.12",
+                "laravel/tinker": "^3.2",
+                "league/flysystem-aws-s3-v3": "^3.35.3",
                 "php": "^8.5",
-                "symfony/brevo-mailer": "^8.0",
-                "symfony/http-client": "^8.0"
+                "symfony/brevo-mailer": "^8.2",
+                "symfony/http-client": "^8.2"
+            },
+            "require-dev": {
+                "fakerphp/faker": "^1.24.1",
+                "laravel/pail": "^1.3",
+                "laravel/pao": "^1.1.6",
+                "laravel/pint": "^1.32.3",
+                "mockery/mockery": "^1.6.15",
+                "nunomaduro/collision": "^8.9.6",
+                "orchestra/testbench": "^11.3",
+                "phpunit/phpunit": "^13.4.8"
             },
             "type": "project",
             "extra": {
@@ -318,7 +328,76 @@
                     "BWH\\AuthManager\\Database\\Factories\\": "database/factories/",
                     "BWH\\AuthManager\\Database\\Seeders\\": "database/seeders/"
                 }
-            }
+            },
+            "autoload-dev": {
+                "psr-4": {
+                    "Tests\\": "tests/"
+                }
+            },
+            "scripts": {
+                "setup": [
+                    "composer install",
+                    "@php -r \"file_exists('.env') || copy('.env.example', '.env');\"",
+                    "@php artisan key:generate",
+                    "pnpm install",
+                    "pnpm run build"
+                ],
+                "dev": [
+                    "Composer\\Config::disableProcessTimeout",
+                    "@php artisan dev"
+                ],
+                "test": [
+                    "@php artisan config:clear --ansi @no_additional_args",
+                    "@php artisan test"
+                ],
+                "post-autoload-dump": [
+                    "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
+                    "@php artisan package:discover --ansi"
+                ],
+                "post-update-cmd": [
+                    "@php artisan vendor:publish --tag=laravel-assets --ansi --force"
+                ],
+                "post-root-package-install": [
+                    "@php -r \"file_exists('.env') || copy('.env.example', '.env');\""
+                ],
+                "post-create-project-cmd": [
+                    "@php artisan key:generate --ansi",
+                    "@php -r \"file_exists('database/database.sqlite') || touch('database/database.sqlite');\"",
+                    "@php artisan migrate --graceful --ansi"
+                ],
+                "pre-package-uninstall": [
+                    "Illuminate\\Foundation\\ComposerScripts::prePackageUninstall"
+                ],
+                "lint": [
+                    "pint --parallel"
+                ],
+                "lint:check": [
+                    "pint --parallel --test"
+                ],
+                "ci:check": [
+                    "Composer\\Config::disableProcessTimeout",
+                    "@composer audit --locked --no-interaction",
+                    "@lint:check",
+                    "pnpm run type-check",
+                    "pnpm run test:frontend",
+                    "pnpm run scan-sensitive:test",
+                    "pnpm run scan-sensitive",
+                    "python3 -m unittest discover -s tests/branding",
+                    "python3 -m unittest discover -s tests/deployment",
+                    "@php artisan test"
+                ]
+            },
+            "license": [
+                "MIT"
+            ],
+            "description": "Identity provider: accounts, passkeys and OAuth 2.0 for relying applications. Runs standalone or embedded under a path prefix.",
+            "keywords": [
+                "identity-provider",
+                "laravel",
+                "oauth2",
+                "passkeys"
+            ],
+            "time": "2026-12-01T06:37:31+00:00"
         },
         {
             "name": "brick/math",
@@ -12630,9 +12709,25 @@
             "time": "2024-10-20T05:08:20+00:00"
         }
     ],
-    "aliases": [],
+    "aliases": [
+        {
+            "package": "bherila/auth-laravel",
+            "version": "dev-fix/provider-access-denials",
+            "alias": "0.32.4",
+            "alias_normalized": "0.32.4.0"
+        },
+        {
+            "package": "bherila/auth-manager",
+            "version": "dev-fix/explicit-sso-launches",
+            "alias": "0.1.22",
+            "alias_normalized": "0.1.22.0"
+        }
+    ],
     "minimum-stability": "stable",
-    "stability-flags": {},
+    "stability-flags": {
+        "bherila/auth-laravel": 20,
+        "bherila/auth-manager": 20
+    },
     "prefer-stable": true,
     "prefer-lowest": false,
     "platform": {
