@@ -50,6 +50,54 @@ class ProviderSignInTest extends TestCase
         return $this->get('/oauth/callback?'.http_build_query(['code' => 'code-1', 'state' => $query['state']]));
     }
 
+    public function test_an_authenticated_event_only_launch_opens_events_without_a_new_provider_flow(): void
+    {
+        config(['instance.modules.events' => true, 'instance.modules.community' => false]);
+        $this->signIn();
+        $this->assertAuthenticated();
+        $this->flushSession();
+        $user = User::sole();
+
+        $this->actingAs($user)->withSession([RequireProviderAccount::SESSION_KEY => ['example', '42']])
+            ->get('/login')->assertRedirect('/events')
+            ->assertSessionMissing('oauth.login.state')
+            ->assertSessionMissing('oauth.login.code_verifier');
+
+        $this->get('/events')->assertOk();
+    }
+
+    public function test_a_guest_launch_generates_state_and_pkce_and_keeps_the_intended_page(): void
+    {
+        $start = $this->withSession(['url.intended' => '/user/settings'])->get('/login');
+        $start->assertRedirectContains(self::PROVIDER_URL.'/oauth/authorize?');
+        parse_str((string) parse_url((string) $start->headers->get('Location'), PHP_URL_QUERY), $query);
+        $verifier = session('oauth.login.code_verifier');
+        $this->assertIsString($verifier);
+        $this->assertSame(session('oauth.login.state'), $query['state']);
+        $this->assertSame('S256', $query['code_challenge_method']);
+        $this->assertSame(rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '='), $query['code_challenge']);
+
+        $this->get('/oauth/callback?'.http_build_query(['state' => $query['state'], 'code' => 'synthetic-code']))
+            ->assertRedirect('/user/settings');
+
+        $this->assertAuthenticated();
+        Http::assertSent(fn ($request): bool => $request->url() === self::PROVIDER_URL.'/oauth/token'
+            && $request['code_verifier'] === $verifier);
+    }
+
+    public function test_a_started_launch_rejects_missing_and_mismatched_callback_state(): void
+    {
+        foreach ([null, 'forged-state'] as $state) {
+            $this->get('/login')->assertRedirectContains(self::PROVIDER_URL.'/oauth/authorize?');
+            $query = $state === null ? ['code' => 'synthetic-code'] : ['code' => 'synthetic-code', 'state' => $state];
+
+            $this->get('/oauth/callback?'.http_build_query($query))->assertForbidden();
+
+            $this->assertGuest();
+            Http::assertNothingSent();
+        }
+    }
+
     public function test_first_sign_in_creates_a_bound_approved_account_that_records_its_birth_date_once(): void
     {
         // Administrators are exempt from the age gate, so the first lands home.
@@ -283,6 +331,14 @@ class ProviderSignInTest extends TestCase
         $response = $this->postJson('/logout')->assertOk();
         $this->assertGuest();
         $this->assertStringStartsWith(self::PROVIDER_URL.'/oauth/end-session?', (string) $response->json('redirect'));
+    }
+
+    public function test_an_expired_session_still_hands_browser_sign_out_to_the_provider(): void
+    {
+        $response = $this->post('/logout')->assertRedirect();
+        $this->assertStringStartsWith(self::PROVIDER_URL.'/oauth/end-session?', (string) $response->headers->get('Location'));
+
+        $this->assertGuest();
     }
 
     public function test_the_provider_callback_is_not_served_under_local_sign_in(): void
