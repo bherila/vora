@@ -83,7 +83,7 @@ for passwords, passkeys and account recovery.
 | `OAUTH_REDIRECT_URI` | `https://<site>/oauth/callback` (the default from `APP_URL`) |
 | `OAUTH_SCOPE` | Default `identity:read` |
 | `OAUTH_PROVIDER_ISSUER`, `OAUTH_AUTHORIZATION_RESPONSE_ISS` | Optional RFC 9207 `iss` checking |
-| `BHERILA_AUTH_PROVIDER_IDENTITY_ENABLED` | Set `true` once the provider's identity-status endpoint answers, so disabled or deleted people lose their session within five minutes |
+| `BHERILA_AUTH_PROVIDER_IDENTITY_ENABLED` | Set `true` once the provider's identity-status endpoint answers, so disabled or deleted people lose their session within one minute |
 | `BHERILA_AUTH_INVITATION_KEY_ID`, `BHERILA_AUTH_INVITATION_PRIVATE_KEY_PATH` | Optional, for email invitations |
 
 See `.env.example` and the README section "Sign-in through an identity provider".
@@ -259,11 +259,13 @@ provider accounts retain their existing policy. Provider expiry denies authentic
 immediately, and the shared scheduler disables expired provider identities. Enable
 `BHERILA_AUTH_PROVIDER_IDENTITY_ENABLED=true` after verifying the status endpoint
 so existing Vora sessions are checked within the provider-status freshness window
-(up to five minutes); provider expiry is not instant cross-application revocation.
+(up to one minute); provider expiry is not instant cross-application revocation.
 Retire these identities through the dedicated CLI lifecycle
 before exporting a live directory.
 
-**Release updates.** The provider uses the stable, signed and attested `0.1.20`
+**Release updates.** This draft temporarily pins the reviewed provider and shared-library
+candidates for launcher/denial CI. Replace both with reviewed stable releases before merging.
+The previous stable baseline is the signed and attested `0.1.20`
 [source release](https://github.com/bherila/auth-manager/releases/tag/v0.1.20),
 from commit `cb50f8f14531fa00a82b2612155fcc66846dbf08`. Its
 [embedded guide](https://github.com/bherila/auth-manager/blob/v0.1.20/docs/embedded-mode.md)

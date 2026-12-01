@@ -146,7 +146,7 @@ existing sign-in, account and deletion suites:
 | `EmbeddedDelegatedApplicationAccessTest` | Host/provider account and context separation with actual mounted-issuer verification. |
 | `EmbeddedDelegationRoundTripTest` | Actual provider login and recent password confirmation, per-application roles/grant/key, signed transport and Vora adapter mutation; independent host authority, replay and wrong-issuer refusal. |
 | `EmbeddedDelegatedPruningTest` | Daily host scheduler registration and actual host receipt cleanup while the endpoint is disabled; provider receipts remain untouched. |
-| `ProviderConsumerLifecycleAcceptanceTest` | Real provider PKCE sign-in, token/identity bootstrap, password change/reset/disable/delete at 299/300 seconds, fresh administrator checks, retryable outages, actual deletion/feed/acknowledgement and committed local cleanup. |
+| `ProviderConsumerLifecycleAcceptanceTest` | Real provider PKCE sign-in, token/identity bootstrap, password change/reset/disable/delete at 59/60 seconds, fresh administrator checks, retryable outages, actual deletion/feed/acknowledgement and committed local cleanup. |
 
 The lifecycle suite runs actual registered provider route middleware and
 controllers through a test-only in-process HTTP transport while Vora requests
@@ -173,7 +173,7 @@ deployed behavior. Neither a synthetic fixture nor green deployment health
 proves a live directory or consumer switch has been cut over.
 
 Before a live change, record sign-in/security navigation, immutable generation
-and the 300-second boundary, fresh privileged checks, retryable outages,
+and the 60-second boundary, fresh privileged checks, retryable outages,
 password change/reset/disable/delete, cascade-before-acknowledgement and the
 emergency path. Keep private hostnames, accounts, keys and deployment assignments
 in operational records. Interactive RP-specific passkey enrollment and actual
