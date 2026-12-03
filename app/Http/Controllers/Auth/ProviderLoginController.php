@@ -6,6 +6,7 @@ use App\Http\Middleware\RequireProviderAccount;
 use App\Models\ProviderInvitation;
 use App\Models\User;
 use App\Services\Auth\EmergencyAccess;
+use App\Services\Auth\InviteLineage;
 use App\Services\Auth\ProviderAccounts;
 use App\Services\Auth\SignIn;
 use BWH\Auth\Contracts\AuthUserPolicy;
@@ -57,6 +58,12 @@ class ProviderLoginController extends RelyingPartyLoginController
         // Shown to whoever invited the address. The provider admits by link, not
         // address, so this is a courtesy and grants nothing.
         ProviderInvitation::query()->pendingTo($identity->provider, $identity->email)->update(['status' => ProviderInvitation::ACCEPTED]);
+
+        // Whoever the provider says invited them becomes their parent in the invite tree. A
+        // provider outage never stops the sign-in: the scheduled read catches up.
+        if (InviteLineage::enabled()) {
+            app(InviteLineage::class)->linkFromAdmission($account);
+        }
     }
 
     /** Under local sign-in there is no provider session to end. */

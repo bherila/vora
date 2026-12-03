@@ -74,6 +74,7 @@ class InviteSystemTest extends TestCase
         $this->assertSame($newUser->id, $invite->invited_user_id);
         // Referrer reachable through the invite — forms the tree.
         $this->assertSame($inviter->id, $newUser->referredByInvite->inviter_user_id);
+        $this->assertSame($inviter->id, $newUser->invited_by_user_id);
     }
 
     #[Test]

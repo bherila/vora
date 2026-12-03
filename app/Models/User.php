@@ -131,6 +131,7 @@ class User extends Authenticatable implements MustVerifyEmail
             'preferred_genders' => 'array',
             'last_media_interest_ids' => 'array',
             'profile_picture_media_id' => 'integer',
+            'invited_by_user_id' => 'integer',
             'password' => 'hashed',
             'is_admin' => 'boolean',
             'is_disabled' => 'boolean',
@@ -306,6 +307,18 @@ class User extends Authenticatable implements MustVerifyEmail
     public function referredByInvite(): BelongsTo
     {
         return $this->belongsTo(Invite::class, 'referred_by_invite_id');
+    }
+
+    /**
+     * Who invited this account (null = nobody): through one of this installation's invite links
+     * or the identity provider's admissions ({@see \App\Services\Auth\InviteLineage}). The
+     * edge of the invite tree.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function invitedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'invited_by_user_id')->withTrashed();
     }
 
     /**

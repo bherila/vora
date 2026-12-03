@@ -8,16 +8,25 @@ use App\Http\Requests\Admin\AdminSignupSettingsRequest;
 use App\Models\Invite;
 use App\Models\InviteGrant;
 use App\Models\User;
+use App\Jobs\IssueProviderInviteAllowance;
+use App\Services\Auth\ProviderInviteRules;
+use App\Services\Auth\SignIn;
 use App\Services\InviteService;
 use App\Services\SettingsService;
+use Carbon\CarbonInterface;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class AdminInviteController extends Controller
 {
+    /** Allowances added at the provider per minute when issuing to everyone, under its limit for this application. */
+    private const PROVIDER_ISSUES_PER_MINUTE = 30;
+
     public function __construct(
         private readonly SettingsService $settings,
         private readonly InviteService $invites,
+        private readonly ProviderInviteRules $rules,
     ) {}
 
     /**
@@ -32,22 +41,22 @@ class AdminInviteController extends Controller
      * JSON: signup settings, per-user invite balances, the referral tree, and
      * recent invites.
      */
-    public function apiIndex(): JsonResponse
+    public function apiIndex(Request $request): JsonResponse
     {
-        $balances = $this->balances();
+        $balances = $this->balances($request->user());
 
-        // Nodes for the referral tree. referrer_user_id is the inviter (via the
-        // invite the user redeemed); null = signed up without an invite (a root).
+        // Nodes for the referral tree. referrer_user_id is the inviter (through an
+        // invite link here, or the identity provider's admission); null = signed up
+        // without an invite (a root).
         // Include soft-deleted accounts so a deleted invitee (and its descendants)
         // stays linked in the chain instead of being promoted to spurious roots.
         $users = User::withTrashed()
-            ->with('referredByInvite:id,inviter_user_id')
             ->orderBy('id')
-            ->get(['id', 'display_name', 'trusted_inviter', 'banned_at', 'referred_by_invite_id'])
+            ->get(['id', 'display_name', 'trusted_inviter', 'banned_at', 'invited_by_user_id', 'oauth_provider', 'oauth_subject'])
             ->map(fn (User $u): array => [
                 'id' => $u->id,
                 'display_name' => $u->display_name,
-                'referrer_user_id' => $u->referredByInvite?->inviter_user_id,
+                'referrer_user_id' => $u->invited_by_user_id,
                 'trusted_inviter' => (bool) $u->trusted_inviter,
                 'is_banned' => $u->banned_at !== null,
                 'balance' => $balances[$u->id] ?? 0,
@@ -76,6 +85,8 @@ class AdminInviteController extends Controller
                     'public_signups_enabled' => $this->settings->publicSignupsEnabled(),
                     'default_new_user_invites' => $this->settings->defaultNewUserInvites(),
                     'default_new_user_invite_expiry_days' => $this->settings->defaultNewUserInviteExpiryDays(),
+                    // Balances are the identity provider's allowances (docs/provider-invites.md).
+                    'provider_invite_rules' => ProviderInviteRules::enabled(),
                 ],
                 'users' => $users,
                 'recent_invites' => $recentInvites,
@@ -134,6 +145,10 @@ class AdminInviteController extends Controller
             ? now()->addDays((int) $data['expires_in_days'])
             : null;
 
+        if (ProviderInviteRules::enabled()) {
+            return $this->issueToAllAtProvider((int) $data['quantity'], $expiresAt, $request->user());
+        }
+
         $count = $this->invites->issueToAll((int) $data['quantity'], $expiresAt, $request->user());
 
         return response()->json([
@@ -143,10 +158,50 @@ class AdminInviteController extends Controller
     }
 
     /**
+     * Queue one allowance per person at the provider, spaced to stay under its limit. Only
+     * people bound to the provider can hold one.
+     */
+    private function issueToAllAtProvider(int $quantity, ?CarbonInterface $expiresAt, User $admin): JsonResponse
+    {
+        if (ProviderInviteRules::subject($admin) === null) {
+            return response()->json(['success' => false, 'message' => 'Sign out and sign in again before issuing invites.'], 409);
+        }
+
+        $count = 0;
+        User::query()
+            ->where('can_receive_invites', true)
+            ->whereNull('deactivated_at')
+            ->where('is_disabled', false)
+            ->whereNull('banned_at')
+            ->where('oauth_provider', SignIn::provider())
+            ->whereNotNull('oauth_subject')
+            ->chunkById(200, function ($users) use ($quantity, $expiresAt, $admin, &$count): void {
+                foreach ($users as $user) {
+                    IssueProviderInviteAllowance::dispatch($user->id, $admin->id, $quantity, $expiresAt?->toIso8601String())
+                        ->delay(now()->addMinutes(intdiv($count, self::PROVIDER_ISSUES_PER_MINUTE)));
+                    $count++;
+                }
+            });
+        $minutes = max(1, (int) ceil($count / self::PROVIDER_ISSUES_PER_MINUTE));
+
+        return response()->json([
+            'success' => true,
+            'message' => "Issuing {$quantity} invite(s) to {$count} user(s) at the identity provider. This takes about {$minutes} minute(s).",
+        ]);
+    }
+
+    /**
+     * Invitations left per account: the provider's allowances under its invite rules (none when
+     * it could not be read), otherwise this installation's grants.
+     *
      * @return array<int, int>
      */
-    private function balances(): array
+    private function balances(User $admin): array
     {
+        if (ProviderInviteRules::enabled()) {
+            return $this->rules->balances($admin) ?? [];
+        }
+
         return InviteGrant::query()
             ->where('remaining', '>', 0)
             ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))

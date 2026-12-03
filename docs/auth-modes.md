@@ -85,6 +85,7 @@ for passwords, passkeys and account recovery.
 | `OAUTH_PROVIDER_ISSUER`, `OAUTH_AUTHORIZATION_RESPONSE_ISS` | Optional RFC 9207 `iss` checking |
 | `BHERILA_AUTH_PROVIDER_IDENTITY_ENABLED` | Set `true` once the provider's identity-status endpoint answers, so disabled or deleted people lose their session within one minute |
 | `BHERILA_AUTH_INVITATION_KEY_ID`, `BHERILA_AUTH_INVITATION_PRIVATE_KEY_PATH` | Optional, for email invitations |
+| `VORA_PROVIDER_INVITE_RULES` | Optional: the provider decides who may invite and how many ([provider invite rules](provider-invites.md)) |
 
 See `.env.example` and the README section "Sign-in through an identity provider".
 
