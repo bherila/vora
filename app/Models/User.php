@@ -311,7 +311,7 @@ class User extends Authenticatable implements MustVerifyEmail
 
     /**
      * Who invited this account (null = nobody): through one of this installation's invite links
-     * or the identity provider's admissions ({@see \App\Services\Auth\InviteLineage}). The
+     * or the identity provider's admissions (App\Services\Auth\InviteLineage). The
      * edge of the invite tree.
      *
      * @return BelongsTo<User, $this>

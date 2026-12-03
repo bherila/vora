@@ -5,8 +5,10 @@ namespace Tests\Feature\Auth;
 use App\Http\Middleware\RequireProviderAccount;
 use App\Jobs\IssueProviderInviteAllowance;
 use App\Models\InviteGrant;
+use App\Models\ProviderInvitation;
 use App\Models\User;
 use App\Services\Auth\InviteLineage;
+use App\Services\Auth\ProviderInviteRules;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationError;
 use BWH\Auth\OAuth\Invitations\InviteAuthority;
 use BWH\Auth\Testing\FakeApplicationInvitations;
@@ -154,7 +156,7 @@ class ProviderInviteRulesTest extends TestCase
         $this->signedIn($member)->postJson('/api/invitations', ['email' => 'friend@example.test'])->assertCreated();
 
         $this->provider->assertCreated('friend@example.test', actor: '8');
-        $this->assertNull(\App\Models\ProviderInvitation::query()->sole()->invite_grant_id);
+        $this->assertNull(ProviderInvitation::query()->sole()->invite_grant_id);
     }
 
     public function test_under_the_providers_rules_a_local_balance_is_neither_needed_nor_spent(): void
@@ -226,7 +228,7 @@ class ProviderInviteRulesTest extends TestCase
         $admin = $this->bound('5', admin: true);
         $member = $this->bound('8');
 
-        (new IssueProviderInviteAllowance($member->id, $admin->id, 4, null))->handle(app(\App\Services\Auth\ProviderInviteRules::class));
+        (new IssueProviderInviteAllowance($member->id, $admin->id, 4, null))->handle(app(ProviderInviteRules::class));
 
         $this->assertSame(4, $this->allowances->allowances('5')->allowances[0]->remaining);
     }
