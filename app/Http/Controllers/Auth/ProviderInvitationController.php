@@ -8,7 +8,6 @@ use App\Models\ProviderInvitation;
 use App\Models\User;
 use App\Services\Auth\ProviderInvitationService;
 use App\Services\Auth\SignIn;
-use App\Services\InviteService;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationActorNotEligible;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationConflict;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationError;
@@ -16,6 +15,7 @@ use BWH\Auth\OAuth\Invitations\ApplicationInvitationException;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationInvalid;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationMisconfigured;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationNotFound;
+use BWH\Auth\OAuth\Invitations\ApplicationInvitationNotPermitted;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationRateLimited;
 use BWH\Auth\OAuth\Invitations\IssuedInvitation;
 use Illuminate\Http\JsonResponse;
@@ -36,7 +36,6 @@ class ProviderInvitationController extends Controller
 
     public function __construct(
         private readonly ProviderInvitationService $invitations,
-        private readonly InviteService $invites,
     ) {}
 
     public function page(Request $request): View
@@ -125,6 +124,11 @@ class ProviderInvitationController extends Controller
             $refused instanceof ApplicationInvitationInvalid => [422, $refused->errors['email'][0] ?? 'Enter a valid email address.'],
             $refused instanceof ApplicationInvitationRateLimited => [429, 'Too many invitations for now. Try again later.'],
             $refused instanceof ApplicationInvitationActorNotEligible => [403, 'Your sign-in account cannot send invitations for this site.'],
+            $refused instanceof ApplicationInvitationNotPermitted => [403, match ($refused->error) {
+                ApplicationInvitationError::InviteAllowanceSpent => ProviderInvitationService::NO_INVITES,
+                ApplicationInvitationError::InviteAllowanceExpired => 'Your invites have expired. An administrator can issue you more.',
+                default => 'You cannot send invitations for this site.',
+            }],
             $refused instanceof ApplicationInvitationConflict => [409, match ($refused->error) {
                 ApplicationInvitationError::InvitationAccepted => 'This invitation was already accepted.',
                 ApplicationInvitationError::ConcurrentInvitation => 'Another invitation to this address was being sent at the same moment. Try again.',
@@ -166,8 +170,8 @@ class ProviderInvitationController extends Controller
 
         return [
             'is_admin' => $isAdmin,
-            // Administrators invite without spending a balance.
-            'balance' => $isAdmin ? null : $this->invites->availableBalance($user),
+            // Null: no limit (administrators here, or the provider's rules say so).
+            'balance' => $this->invitations->remaining($user),
             'invitations' => $invitations->map(fn (ProviderInvitation $invitation): array => $this->present($invitation, $isAdmin))->all(),
         ];
     }

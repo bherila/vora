@@ -10,6 +10,7 @@ use BWH\Auth\OAuth\Invitations\ApplicationInvitationError;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationException;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationNotFound;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitations;
+use BWH\Auth\OAuth\Invitations\InviteAuthority;
 use BWH\Auth\OAuth\Invitations\IssuedInvitation;
 use Closure;
 use Illuminate\Support\Facades\DB;
@@ -20,8 +21,9 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
  * Asks the identity provider to invite people to this installation, under
  * provider sign-in. The provider sends the email and admits the person to this
  * installation's sign-in client; their first sign-in creates an approved
- * account here. Who may invite is decided here: administrators, and anyone
- * spending an invite from a balance an administrator issued.
+ * account here. Who may invite is decided here (administrators, and anyone
+ * spending an invite from a balance an administrator issued) unless the
+ * provider's invite rules are on and in force ({@see ProviderInviteRules}).
  */
 class ProviderInvitationService
 {
@@ -30,11 +32,47 @@ class ProviderInvitationService
     public function __construct(
         private readonly ApplicationInvitations $provider,
         private readonly InviteService $invites,
+        private readonly ProviderInviteRules $rules,
     ) {}
 
+    /**
+     * Under the provider's invite rules, whatever the provider says; otherwise administrators,
+     * and anyone with invites left from a balance an administrator issued here.
+     */
     public function canInvite(User $user): bool
     {
+        if (($authority = $this->providerAuthority($user)) !== false) {
+            return $authority?->allowed ?? false;
+        }
+
         return $user->isAdmin() || $this->invites->availableBalance($user) > 0;
+    }
+
+    /**
+     * How many invitations the person has left: the provider's count while its invite rules are
+     * in force, otherwise this installation's balance (administrators: no limit). Null is no limit.
+     */
+    public function remaining(User $user): ?int
+    {
+        if (($authority = $this->providerAuthority($user)) !== false) {
+            return $authority === null ? 0 : ($authority->allowed ? $authority->remaining : 0);
+        }
+
+        return $user->isAdmin() ? null : $this->invites->availableBalance($user);
+    }
+
+    /**
+     * The provider's answer while its invite rules are in force for this application; null when
+     * they are switched on here but it could not answer; false when this installation decides.
+     */
+    private function providerAuthority(User $user, bool $fresh = false): InviteAuthority|false|null
+    {
+        if (! ProviderInviteRules::enabled()) {
+            return false;
+        }
+        $authority = $this->rules->authority($user, $fresh);
+
+        return $authority !== null && ! $authority->inForce ? false : $authority;
     }
 
     /** Whether to offer the Invites page: to invite, or to follow invitations already sent. */
@@ -49,7 +87,8 @@ class ProviderInvitationService
     }
 
     /**
-     * Invite an address. Anyone but an administrator spends one invite, and
+     * Invite an address. Under the provider's invite rules the provider decides and spends the
+     * person's allowance. Otherwise anyone but an administrator spends one invite here, and
      * only once the provider has created the invitation.
      *
      * @return array{0: ProviderInvitation, 1: IssuedInvitation}
@@ -60,17 +99,23 @@ class ProviderInvitationService
     public function create(User $actor, string $email): array
     {
         $subject = $this->subject($actor);
+        // Asked fresh: whether this installation spends a balance must not rest on a minute-old answer.
+        $atProvider = $this->providerAuthority($actor, fresh: true) !== false;
 
-        return DB::transaction(function () use ($actor, $subject, $email): array {
+        return DB::transaction(function () use ($actor, $subject, $email, $atProvider): array {
             $grant = null;
-            if (! $actor->isAdmin()) {
+            if (! $atProvider && ! $actor->isAdmin()) {
                 // Held until the invitation is recorded, so concurrent requests
                 // cannot spend the same invite twice.
                 $grant = $this->invites->lockNextGrant($actor);
                 abort_if($grant === null, 403, self::NO_INVITES);
             }
 
-            $issued = $this->call(fn (): IssuedInvitation => $this->provider->create($subject, $email));
+            try {
+                $issued = $this->call(fn (): IssuedInvitation => $this->provider->create($subject, $email));
+            } finally {
+                $this->rules->forget($actor);
+            }
             $grant?->decrement('remaining');
 
             // The provider replaced this installation's pending invitation to the address.
@@ -113,7 +158,8 @@ class ProviderInvitationService
     }
 
     /**
-     * Revoke an invitation so its link stops working. The invite it spent is not returned.
+     * Revoke an invitation so its link stops working. The invite it spent is not returned
+     * here; under the provider's invite rules the provider returns it.
      *
      * @throws ApplicationInvitationException
      */

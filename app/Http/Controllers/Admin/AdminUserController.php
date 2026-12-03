@@ -11,6 +11,7 @@ use App\Http\Requests\Admin\AdminUserUpdateRequest;
 use App\Models\InviteGrant;
 use App\Models\User;
 use App\Services\Auth\ApplicationAdministrators;
+use App\Services\Auth\ProviderInviteRules;
 use App\Services\Auth\SignIn;
 use App\Services\Chat\ChatState;
 use App\Services\InviteService;
@@ -20,11 +21,16 @@ use App\Services\UserAccountService;
 use App\Support\PaginationMeta;
 use BWH\Auth\OAuth\DelegatedAccess\DelegatedAccessException;
 use BWH\Auth\OAuth\DelegatedAccess\TrustedUrl;
+use BWH\Auth\OAuth\Invitations\ApplicationInvitationException;
+use BWH\Auth\OAuth\Invitations\ApplicationInvitationRateLimited;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\View\View;
+use InvalidArgumentException;
 use RuntimeException;
 
 class AdminUserController extends Controller
@@ -36,6 +42,7 @@ class AdminUserController extends Controller
         private readonly SettingsService $settings,
         private readonly AccountStorageLimit $storageLimits,
         private readonly ApplicationAdministrators $administrators,
+        private readonly ProviderInviteRules $inviteRules,
     ) {}
 
     /**
@@ -69,9 +76,9 @@ class AdminUserController extends Controller
                 ->orWhereRaw("{$lower}(display_name){$collation} LIKE ? ESCAPE '!'", [$pattern])
                 ->orWhereRaw("{$lower}(email){$collation} LIKE ? ESCAPE '!'", [$pattern]));
         }
-        $page = $query->with(['referredByInvite.inviter:id,display_name', 'restrictions'])
+        $page = $query->with(['invitedBy:id,display_name', 'restrictions'])
             ->orderByDesc('id')->paginate(30);
-        $balances = $this->inviteBalances($page->getCollection()->modelKeys());
+        $balances = $this->inviteBalances($page->getCollection()->modelKeys(), $request->user());
         $defaultStorageLimit = $this->settings->defaultStorageLimitBytes();
 
         // Counts describe the whole directory, independent of the active
@@ -93,7 +100,7 @@ class AdminUserController extends Controller
     /** A deep link can name a deleted account or one outside the current page. */
     public function show(User $user): JsonResponse
     {
-        $user->load(['referredByInvite.inviter:id,display_name', 'restrictions']);
+        $user->load(['invitedBy:id,display_name', 'restrictions']);
 
         return response()->json(['success' => true, 'data' => $this->present($user, $this->settings->defaultStorageLimitBytes())]);
     }
@@ -126,8 +133,13 @@ class AdminUserController extends Controller
      * @param  list<int>  $userIds
      * @return array<int, int>
      */
-    private function inviteBalances(array $userIds): array
+    private function inviteBalances(array $userIds, User $admin): array
     {
+        // Under the provider's invite rules, its allowances (none when it could not be read).
+        if (ProviderInviteRules::enabled()) {
+            return array_intersect_key($this->inviteRules->balances($admin) ?? [], array_flip($userIds));
+        }
+
         return InviteGrant::query()
             ->whereIn('user_id', $userIds)
             ->where('remaining', '>', 0)
@@ -344,6 +356,10 @@ class AdminUserController extends Controller
             ? now()->addDays((int) $data['expires_in_days'])
             : null;
 
+        if (ProviderInviteRules::enabled()) {
+            return $this->issueAtProvider($request->user(), $user, (int) $data['quantity'], $expiresAt);
+        }
+
         $grant = $this->invites->issueGrant($user, (int) $data['quantity'], $expiresAt, $request->user());
 
         if ($grant === null) {
@@ -354,6 +370,31 @@ class AdminUserController extends Controller
         }
 
         return response()->json(['success' => true, 'data' => $this->present($user, $this->settings->defaultStorageLimitBytes())]);
+    }
+
+    /** Add invitations to the person's allowance at the identity provider (docs/provider-invites.md). */
+    private function issueAtProvider(User $admin, User $user, int $quantity, ?CarbonInterface $expiresAt): JsonResponse
+    {
+        if (! $user->can_receive_invites) {
+            return response()->json(['success' => false, 'message' => 'This user cannot receive invites.'], 422);
+        }
+        if (ProviderInviteRules::subject($user) === null) {
+            return response()->json(['success' => false, 'message' => 'This user has not signed in through the identity provider yet.'], 422);
+        }
+
+        try {
+            $allowance = $this->inviteRules->give($admin, $user, $quantity, $expiresAt);
+        } catch (InvalidArgumentException) {
+            return response()->json(['success' => false, 'message' => 'Sign out and sign in again before issuing invites.'], 409);
+        } catch (ApplicationInvitationRateLimited) {
+            return response()->json(['success' => false, 'message' => 'Too many changes at the identity provider. Try again in a minute.'], 429);
+        } catch (ApplicationInvitationException $failed) {
+            Log::warning('Invitations could not be added to a person\'s allowance at the provider.', ['user_id' => $user->id, 'error' => $failed->error->value]);
+
+            return response()->json(['success' => false, 'message' => 'The identity provider could not do that right now. Try again later.'], 503);
+        }
+
+        return response()->json(['success' => true, 'data' => $this->present($user, $this->settings->defaultStorageLimitBytes(), $allowance->expired ? 0 : $allowance->remaining)]);
     }
 
     /**
@@ -436,8 +477,10 @@ class AdminUserController extends Controller
     /** @return array<string, mixed> */
     private function present(User $user, ?int $defaultStorageLimit, ?int $balance = null): array
     {
-        $balance ??= $this->invites->availableBalance($user);
-        $referrer = $user->referredByInvite?->inviter;
+        $balance ??= ProviderInviteRules::enabled()
+            ? ($this->inviteRules->balances(auth()->user()) ?? [])[$user->id] ?? 0
+            : $this->invites->availableBalance($user);
+        $referrer = $user->invitedBy;
 
         return [
             'id' => $user->id,

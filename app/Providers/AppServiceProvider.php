@@ -22,6 +22,7 @@ use App\Policies\MediaPolicy;
 use App\Policies\StoryPolicy;
 use App\Services\Auth\DelegatedApplicationAccess;
 use App\Services\Auth\ProviderIdentityDeletion;
+use App\Services\Auth\ProviderInviteRules;
 use App\Services\Auth\SignIn;
 use App\Services\Auth\VoraAuthUserPolicy;
 use App\Services\Moderation\RestrictionGate;
@@ -61,6 +62,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind('db.connector.sqlite', UnicodeSQLiteConnector::class);
         // App-specific auth policy consumed by the bherila/auth-laravel package.
         $this->app->bind(AuthUserPolicy::class, VoraAuthUserPolicy::class);
+        // Remembers the provider's allowances for the rest of the request.
+        $this->app->scoped(ProviderInviteRules::class);
         // Deletions at the identity provider (provider sign-in; see routes/console.php).
         $this->app->bind(IdentityTombstoneHandler::class, ProviderIdentityDeletion::class);
         $this->app->bind(ApplicationAccessAdapter::class, DelegatedApplicationAccess::class);

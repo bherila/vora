@@ -194,7 +194,7 @@ class InviteService
                 'invited_user_id' => $newUser->id,
             ])->save();
 
-            $newUser->forceFill(['referred_by_invite_id' => $locked->id])->save();
+            $newUser->forceFill(['referred_by_invite_id' => $locked->id, 'invited_by_user_id' => $newUser->invited_by_user_id ?? $locked->inviter_user_id])->save();
         });
     }
 

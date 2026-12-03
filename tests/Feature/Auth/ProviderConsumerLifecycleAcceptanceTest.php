@@ -97,7 +97,9 @@ class ProviderConsumerLifecycleAcceptanceTest extends ProviderConsumerAcceptance
         $this->consumerRequest('GET', '/api/account/storage')->assertOk()
             ->assertSessionHas('bherila_auth.provider_session.generation', 0)
             ->assertSessionHas('bherila_auth.provider_session.checked_at', $baseline['checked_at'] + 60);
-        $this->assertSame(3, $this->statusCalls);
+        // Each check during the outage is tried twice (auth-laravel retries a transient status
+        // read once, within the same deadline), then one succeeds.
+        $this->assertSame(5, $this->statusCalls);
     }
 
     public function test_real_tombstones_apply_vora_policy_before_provider_acknowledgement_and_do_not_hide_later_work(): void

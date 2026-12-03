@@ -2,6 +2,7 @@
 
 use App\Console\Commands\QueueHealthCommand;
 use App\Models\MailDelivery;
+use App\Services\Auth\InviteLineage;
 use App\Services\Auth\SignIn;
 use App\Services\Location\PlaceImportRuns;
 use App\Services\SettingsService;
@@ -47,6 +48,13 @@ Schedule::command('bherila-auth:consume-identity-tombstones')
     ->everyFiveMinutes()
     ->runInBackground()
     ->when(fn (): bool => SignIn::usesProvider());
+
+// Under the provider's invite rules, link accounts to their inviters from its
+// admissions (docs/provider-invites.md).
+Schedule::command('vora:sync-invite-lineage')
+    ->everyFiveMinutes()
+    ->withoutOverlapping()
+    ->when(fn (): bool => InviteLineage::enabled());
 
 // Keep replay storage bounded even after delegated access is switched off.
 // This is a host command; it must not enter the embedded provider context.
