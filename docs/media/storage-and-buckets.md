@@ -16,6 +16,21 @@ hard-code them.
 Photos live in their own bucket so the video transcoder never wastes work
 scanning images it would ignore.
 
+## Existing-installation schema compatibility
+
+Upload records need nullable `media.multipart_expected_size_bytes` and
+`media.multipart_max_part_number` columns. They were originally added by editing
+a migration that existing installations could already have run. The additive
+`2026_12_03_224023_repair_media_multipart_size_columns` migration repairs missing
+columns without changing existing rows or metadata; it also accepts fresh or
+partially repaired schemas. Its rollback keeps the columns because the original
+migration can already own them.
+
+A clean `migrate:status` alone cannot prove a deployed schema matches code. After
+upgrading an older installation, verify these two columns exist and a synthetic
+upload can create its pending record and signed upload URL. Run the repair
+through the installation's normal reviewed deployment pipeline.
+
 ## Environment variables
 
 Each disk takes the standard S3 settings. The `PHOTOS_*` and `HLS_*` values fall
