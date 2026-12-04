@@ -1,11 +1,8 @@
-import { execFileSync } from 'node:child_process';
-
 import { type APIRequestContext, expect, type Page, test } from '@playwright/test';
 
+import { docker } from './admin-review-tools.mjs';
+
 const compose = ['compose', '-f', 'docker/local/compose.yaml'];
-function docker(...args: string[]): string {
-  return execFileSync('docker', args, { encoding: 'utf8', timeout: 60_000 }).trim();
-}
 interface Fixture { photos: number[]; video: number; ulid: string; control: number; control_ulid: string }
 interface Inspection { rejected: boolean; excluded: boolean; original_exists: boolean; marker_exists: boolean; mapping_exists: boolean }
 interface Processing { data: { id: number; pending: boolean; video: { status: string } | null }[] }
@@ -91,7 +88,7 @@ test('moderation during pagination loses no rows and scheduled rejection exclude
     expect(result).toMatchObject({ rejected: true, excluded: true, marker_exists: true, original_exists: true, mapping_exists: false });
     await testInfo.attach('scheduled-rejection', { body: JSON.stringify({ ...result, elapsedMilliseconds: Date.now() - rejectedAt }), contentType: 'application/json' });
 
-    const image = process.env.STAGING_TRANSCODER_IMAGE ?? '';
+    const image = String(testInfo.config.metadata.transcoderImage ?? '');
     if (image !== '') {
       if (!/^[a-z0-9./_-]+@sha256:[0-9a-f]{64}$/.test(image)) throw new Error('Acceptance requires an immutable, digest-pinned worker image.');
       docker(...compose, 'stop', 'transcoder');
