@@ -7,4 +7,6 @@ if [ ! -f /var/lib/vora-staging/.initialized ]; then
 fi
 while [ ! -f /var/lib/vora-staging/.initialized ]; do sleep 1; done
 # Laravel's development router resolves index.php and static files from getcwd().
-exec su -s /bin/sh www-data -c 'cd /app/public && exec php -S 0.0.0.0:8080 ../vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php'
+# PHP_CLI_SERVER_WORKERS (Compose) lets the OAuth callback's token request reach
+# the provider on this same server while the callback waits.
+exec su -s /bin/sh www-data -c 'cd /app/public && exec php -S 0.0.0.0:18080 ../vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php'

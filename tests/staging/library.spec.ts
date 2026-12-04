@@ -101,68 +101,110 @@ async function mailIds(request: APIRequestContext): Promise<MailSummary[]> {
   return ((await response.json()) as { messages: MailSummary[] }).messages;
 }
 
-async function login(page: Page, request: APIRequestContext, email: string): Promise<void> {
-  if (!EMAILS.includes(email) && !/^library-run-[0-9]+@staging\.invalid$/.test(email)) throw new Error('Acceptance only logs in disposable staging accounts.');
-  const before = new Set((await mailIds(request)).map((mail) => mail.ID));
-  await page.goto('/login');
-  await page.getByLabel('Email', { exact: true }).fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
-  await page.getByRole('button', { name: 'Sign In', exact: true }).click();
-  await expect(page).toHaveURL(/\/login\/two-factor\//);
+/** Disposable staging addresses only: the four seeded people and each run's uploader. */
+function assertDisposable(email: string): void {
+  if (!EMAILS.includes(email) && !/^library-run-[0-9]+@staging\.invalid$/.test(email)) throw new Error('Acceptance only signs in disposable staging accounts.');
+}
+
+/** The sign-in code the provider mailed to `email` after `before`, read from Mailpit. */
+async function mailedCode(request: APIRequestContext, email: string, before: Set<string>): Promise<string> {
   let code = '';
   await expect.poll(async () => {
-    const message = (await mailIds(request)).find((mail) => !before.has(mail.ID) && mail.To.some((to) => to.Address.toLowerCase() === email));
-    if (!message) return false;
-    const response = await request.get(`${mailUrl}/api/v1/message/${encodeURIComponent(message.ID)}`);
-    const detail = await response.json() as { Text: string; HTML: string };
-    code = (detail.Text || detail.HTML).match(/verification code is[\s\S]{0,400}?\b(\d{6})\b/i)?.[1] ?? '';
-    return code.length === 6;
-  }, { timeout: 30_000, message: `Real SMTP two-factor email for ${email}` }).toBeTruthy();
-  await page.getByLabel('Verification Code').fill(code);
-  await page.getByRole('button', { name: 'Verify Code', exact: true }).click();
-  await expect(page).toHaveURL(eventProfile ? /\/events$/ : /\/feed$/);
+    // Other mail (such as the provider's address confirmation) can arrive meanwhile.
+    for (const message of (await mailIds(request)).filter((mail) => !before.has(mail.ID) && mail.To.some((to) => to.Address.toLowerCase() === email))) {
+      const response = await request.get(`${mailUrl}/api/v1/message/${encodeURIComponent(message.ID)}`);
+      const detail = await response.json() as { Text: string; HTML: string };
+      code = (detail.Text || detail.HTML).match(/verification code is[\s\S]{0,400}?\b(\d{6})\b/i)?.[1] ?? '';
+      if (code.length === 6) return true;
+    }
+    return false;
+  }, { timeout: 30_000, message: `Real SMTP sign-in code for ${email}` }).toBeTruthy();
+  return code;
+}
+
+/**
+ * Signs in the way a person does: vora sends the browser to the embedded
+ * provider, which asks for the password and then a code it mails (read here
+ * from Mailpit), and returns to vora over OAuth. A first sign-in creates the
+ * vora account, which then asks for the person's birth date.
+ */
+async function login(page: Page, request: APIRequestContext, email: string, firstSignIn = false): Promise<void> {
+  assertDisposable(email);
+  await page.goto('/login');
+  await expect(page).toHaveURL((url) => url.pathname === '/auth/login');
+  const before = new Set((await mailIds(request)).map((mail) => mail.ID));
+  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+  await page.locator('#password-login-form').getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByLabel('Verification code', { exact: true })).toBeVisible();
+  await page.getByLabel('Verification code', { exact: true }).fill(await mailedCode(request, email, before));
+  await page.getByRole('button', { name: 'Verify and sign in', exact: true }).click();
+  const home = eventProfile ? '/events' : '/feed';
+  if (firstSignIn) {
+    await expect(page).toHaveURL((url) => url.pathname === '/age-eligibility');
+    await page.getByLabel('Birth date', { exact: true }).fill('1990-01-01');
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  }
+  // The landing page may add a query string (the feed's scope, say).
+  await expect(page).toHaveURL((url) => url.pathname === home);
   await page.goto('/library');
 }
 
-async function registerUploader(page: Page, admin: Page, request: APIRequestContext, adminId: number, suffix: string, organizerApproval = false): Promise<Account> {
-  const email = `library-run-${suffix}@staging.invalid`;
-  await success(admin, 'POST', `/api/admin/users/${adminId}/invites`, { quantity: 1, expires_in_days: 1 });
-  const invite = (await success<{ data: { uuid: string } }>(admin, 'POST', '/api/invites', {})).data.uuid;
-  const before = new Set((await mailIds(request)).map((mail) => mail.ID));
-  await page.goto(`/register?invite=${invite}`);
-  await success(page, 'POST', '/api/auth/register', {
-    name: `Disposable uploader ${suffix}`, display_name: `Disposable uploader ${suffix}`, birth_date: '1990-01-01',
-    email, password: PASSWORD, password_confirmation: PASSWORD, invite,
-  });
-  let verification = '';
-  await expect.poll(async () => {
-    const message = (await mailIds(request)).find((mail) => !before.has(mail.ID) && mail.To.some((to) => to.Address.toLowerCase() === email));
-    if (!message) return false;
-    const response = await request.get(`${mailUrl}/api/v1/message/${encodeURIComponent(message.ID)}`);
-    const detail = await response.json() as { HTML: string };
-    verification = detail.HTML.match(/href=["']([^"']*\/email\/verify\/[^"']+)["']/i)?.[1]?.replaceAll('&amp;', '&') ?? '';
-    return verification !== '';
-  }, { timeout: 30_000, message: 'Real SMTP registration verification link' }).toBeTruthy();
-  expect(new URL(verification).origin).toBe(new URL(page.url()).origin);
-  await page.goto(verification);
-  const uploader = await accountByEmail(admin, email);
-  expect(uploader).toBeTruthy();
-  if (organizerApproval) {
-    await organizerSearch(admin, email);
-    await admin.getByRole('button', { name: `Approve ${uploader!.display_name}`, exact: true }).click();
-    await expect(admin.getByRole('button', { name: `Edit Event access for ${uploader!.display_name}`, exact: true })).toBeEnabled();
-  } else {
-    await success(admin, 'POST', `/api/admin/users/${uploader!.id}/approve`, {});
+/**
+ * The provider's own administration API, called from its directory page by the
+ * signed-in provider administrator with that page's CSRF token, as its screens do.
+ */
+async function providerAdmin<T>(admin: Page, method: string, path: string, body: unknown): Promise<T> {
+  if (!path.startsWith('/auth/api/admin/')) throw new Error('Provider helper only accepts provider administration API paths.');
+  const directory = await admin.context().newPage();
+  try {
+    await directory.goto('/auth/admin/users');
+    await expect(directory.getByRole('heading', { name: 'Directory administration', exact: true })).toBeVisible();
+    const response = await directory.evaluate(async ({ method, path, body }) => {
+      const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '';
+      const result = await fetch(path, {
+        method, credentials: 'same-origin',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': csrf },
+        body: JSON.stringify(body),
+      });
+      return { status: result.status, body: await result.json() };
+    }, { method, path, body }) as Result<T>;
+    expect(response.status, `${method} ${path}`).toBeGreaterThanOrEqual(200);
+    expect(response.status, `${method} ${path}`).toBeLessThan(300);
+    return response.body;
+  } finally {
+    await directory.close();
   }
-  await success(admin, 'PATCH', `/api/admin/users/${uploader!.id}`, { library_enabled: true });
-  await page.goto('/library');
-  await page.evaluate(async () => {
-    const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '';
-    const response = await fetch('/logout', { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf }, body: '{}' });
-    if (!response.ok) throw new Error('Normal logout failed before uploader two-factor login.');
+}
+
+/**
+ * A new person for this run: the provider administrator adds them to the
+ * directory with access to vora, and their first sign-in creates the vora
+ * account, approved, as the provider admitted them.
+ */
+async function registerUploader(page: Page, admin: Page, request: APIRequestContext, suffix: string, checkOrganizer = false): Promise<Account> {
+  const email = `library-run-${suffix}@staging.invalid`;
+  // vora's sign-in request names the client the provider should grant.
+  const start = await page.request.get('/login', { maxRedirects: 0 });
+  expect(start.status()).toBe(302);
+  const clientId = new URL(start.headers()['location'] ?? '').searchParams.get('client_id') ?? '';
+  expect(clientId).not.toBe('');
+  await providerAdmin(admin, 'POST', '/auth/api/admin/users', {
+    name: `Disposable uploader ${suffix}`, email, password: PASSWORD, password_confirmation: PASSWORD,
+    enabled: true, client_ids: [clientId],
   });
-  await login(page, request, email);
-  return uploader!;
+  await login(page, request, email, true);
+  const uploader = await accountByEmail(admin, email);
+  expect(uploader.display_name).toBe(`Disposable uploader ${suffix}`);
+  if (checkOrganizer) {
+    // An organizer finds the newcomer, already approved: there is nothing left to approve.
+    await organizerSearch(admin, email);
+    await expect(admin.getByRole('button', { name: `Approve ${uploader.display_name}`, exact: true })).toHaveCount(0);
+    await expect(admin.getByRole('button', { name: `Edit Event access for ${uploader.display_name}`, exact: true })).toBeEnabled();
+  }
+  await success(admin, 'PATCH', `/api/admin/users/${uploader.id}`, { library_enabled: true });
+  await page.goto('/library');
+  return uploader;
 }
 
 async function organizerSearch(admin: Page, email: string): Promise<void> {
@@ -338,7 +380,7 @@ test('real private upload, reviewed HLS, quotas, bulk organization and durable S
     const uploaderContext = await browser.newContext({ baseURL: testInfo.project.use.baseURL });
     contexts.push(uploaderContext);
     const uploader = await uploaderContext.newPage();
-    const uploaderAccount = await registerUploader(uploader, admin, request, account('admin@staging.invalid').id, suffix);
+    const uploaderAccount = await registerUploader(uploader, admin, request, suffix);
     expect(uploaderAccount.is_admin).toBe(false);
     expect(uploaderAccount.id).not.toBe(1);
     expect(uploaderAccount.storage_limit_bytes).toBeNull();
@@ -494,13 +536,12 @@ test('Event profile real media inherits restricted access, visible favorites and
     }
     const [admin, recipient, outsider] = pages;
     const accounts = await Promise.all(EMAILS.map((email) => accountByEmail(admin, email)));
-    const adminId = accounts.find((account) => account.email === 'admin@staging.invalid')!.id;
     const recipientId = accounts.find((account) => account.email === 'recipient@staging.invalid')!.id;
     const suffix = String(Date.now());
     const uploaderContext = await browser.newContext({ baseURL: testInfo.project.use.baseURL });
     contexts.push(uploaderContext);
     const uploader = await uploaderContext.newPage();
-    const account = await registerUploader(uploader, admin, request, adminId, suffix, true);
+    const account = await registerUploader(uploader, admin, request, suffix, true);
     // Event profile grants Library access without the primary deployment's premium flag.
     await success(admin, 'PATCH', `/api/admin/users/${account.id}`, { library_enabled: false });
     const recipientAccount = accounts.find((entry) => entry.id === recipientId)!;

@@ -41,26 +41,34 @@ async function mailIds(request: APIRequestContext): Promise<MailSummary[]> {
   return ((await response.json()) as { messages: MailSummary[] }).messages;
 }
 
+/**
+ * Signs in the way a person does: vora sends the browser to the embedded
+ * provider, which asks for the password and then a code it mails (read here
+ * from Mailpit), and returns to vora over OAuth.
+ */
 async function login(page: Page, request: APIRequestContext, email: string): Promise<void> {
-  if (!SEEDED.includes(email)) throw new Error('Acceptance only logs in seeded disposable staging accounts.');
-  const before = new Set((await mailIds(request)).map((mail) => mail.ID));
+  if (!SEEDED.includes(email)) throw new Error('Acceptance only signs in seeded disposable staging accounts.');
   await page.goto('/login');
+  await expect(page).toHaveURL((url) => url.pathname === '/auth/login');
+  const before = new Set((await mailIds(request)).map((mail) => mail.ID));
   await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
-  await page.getByRole('button', { name: 'Sign In', exact: true }).click();
-  await expect(page).toHaveURL(/\/login\/two-factor\//);
+  await page.locator('#password-login-form').getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByLabel('Verification code', { exact: true })).toBeVisible();
   let code = '';
   await expect.poll(async () => {
-    const message = (await mailIds(request)).find((mail) => !before.has(mail.ID) && mail.To.some((to) => to.Address.toLowerCase() === email));
-    if (!message) return false;
-    const response = await request.get(`${mailUrl}/api/v1/message/${encodeURIComponent(message.ID)}`);
-    const detail = await response.json() as { Text: string; HTML: string };
-    code = (detail.Text || detail.HTML).match(/verification code is[\s\S]{0,400}?\b(\d{6})\b/i)?.[1] ?? '';
-    return code.length === 6;
-  }, { timeout: 30_000, message: `Real SMTP two-factor email for ${email}` }).toBeTruthy();
-  await page.getByLabel('Verification Code').fill(code);
-  await page.getByRole('button', { name: 'Verify Code', exact: true }).click();
-  await expect(page).toHaveURL(/\/feed$/);
+    for (const message of (await mailIds(request)).filter((mail) => !before.has(mail.ID) && mail.To.some((to) => to.Address.toLowerCase() === email))) {
+      const response = await request.get(`${mailUrl}/api/v1/message/${encodeURIComponent(message.ID)}`);
+      const detail = await response.json() as { Text: string; HTML: string };
+      code = (detail.Text || detail.HTML).match(/verification code is[\s\S]{0,400}?\b(\d{6})\b/i)?.[1] ?? '';
+      if (code.length === 6) return true;
+    }
+    return false;
+  }, { timeout: 30_000, message: `Real SMTP sign-in code for ${email}` }).toBeTruthy();
+  await page.getByLabel('Verification code', { exact: true }).fill(code);
+  await page.getByRole('button', { name: 'Verify and sign in', exact: true }).click();
+  // The feed adds its scope to the query string.
+  await expect(page).toHaveURL((url) => url.pathname === '/feed');
 }
 
 /** Upload the two-shot fixture to the uploader's gallery through the normal dialog. */

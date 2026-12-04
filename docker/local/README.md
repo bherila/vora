@@ -30,21 +30,41 @@ docker compose -f docker/local/compose.yaml exec app sh docker/local/initialize.
 
 Initialization refuses any environment other than explicitly enabled staging,
 any non-SQLite connection, and any database path outside the fixed container
-volume path. Seeding also refuses an existing account database. Re-running
-initialization applies pending SQLite migrations and preserves existing users.
+volume path. Besides vora's migrations it applies the embedded identity
+provider's (`auth-manager:migrate`) and, once, creates its signing keys
+(`passport:keys`). Seeding also refuses an existing account database or provider
+directory. Re-running initialization applies pending SQLite migrations and
+preserves existing users.
 
 - App: <http://127.0.0.1:18080>
-- Mailpit: <http://127.0.0.1:18025> (read the real email two-factor code here)
+- Mailpit: <http://127.0.0.1:18025> (read the provider's emailed sign-in code here)
 - MinIO console: <http://127.0.0.1:19001>
 - S3 API: <http://127.0.0.1:19000>
 
+The stack signs people in through the identity provider embedded under `/auth`
+(`AUTH_SIGN_IN=embedded`), as a self-hosted installation does. `/login` sends the
+browser to the provider's sign-in page, which asks for the password and then a code
+it mails (read it in Mailpit), and returns to vora over OAuth. vora checks no
+passwords itself. Seeding registers vora's disposable OAuth client in the provider
+(the `OAUTH_CLIENT_*` values in Compose), creates a provider identity per account
+granted that client, and binds each vora account to it.
+
 Accounts are `admin@staging.invalid`, `uploader@staging.invalid`,
-`recipient@staging.invalid`, and `outsider@staging.invalid`. Their password is
-`Local-Staging-Only-2026!`. All are approved and verified; only admin is an admin.
-Library is enabled. Auth, CSRF, moderation, sharing, and email two-factor checks
-run normally. MinIO login is `vora-local-staging` /
+`recipient@staging.invalid`, and `outsider@staging.invalid`. Their provider password
+is `Local-Staging-Only-2026!`. All are approved and verified; only admin is an admin,
+in vora and in the provider's directory (`/auth/admin/users`), where it can add more
+people. A person added there with access to vora gets an approved vora account at
+their first sign-in. Library is enabled. Auth, CSRF, moderation, sharing, and the
+emailed sign-in code run normally.
+
+The provider accepts a plain-http issuer only in the `local` and `testing`
+environments, so Compose names the issuer `https://127.0.0.1:18080/auth` while the
+stack serves plain loopback HTTP. The issuer is only the provider's name in OAuth
+responses; requests use `APP_URL` plus `/auth`. The app listens on port 18080 inside
+the container too, with several PHP workers, because the OAuth callback asks the
+provider on the same server for tokens while it waits. MinIO login is `vora-local-staging` /
 `disposable-storage-password`. The application key and storage credentials in
-Compose are intentionally disposable and contain no production secrets.
+Compose, including the OAuth client secret, are intentionally disposable and contain no production secrets.
 
 MinIO and the transcoder share the app's network namespace and use port 19000
 both inside and outside Docker. Presigned PUT/segment URLs therefore use the

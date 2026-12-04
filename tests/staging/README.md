@@ -29,14 +29,20 @@ The runner refuses non-loopback service URLs. Defaults are
 Credentials match the disposable Docker seed, never a deployed account.
 
 CI also runs `node tests/staging/check-startup.mjs` before acceptance. It requires
-the actual login mount and reachable built JavaScript assets, because a PHP
-router error can produce an HTTP 200 response without rendering the app.
+vora's own page mount, the embedded provider's password form at `/auth/login`
+(reached from `/login`), and both sets of reachable built JavaScript assets,
+because a PHP router error can produce an HTTP 200 response without rendering the app.
 
-The test logs into seeded admin, recipient, and outsider accounts using their
-actual SMTP two-factor codes. It creates a unique
-`library-run-<timestamp>@staging.invalid` uploader through an invitation, normal
-registration, email verification, admin approval, and a fresh two-factor login.
-Only that exact newly created non-admin account is permanently deleted. All
+Sign-in goes through the identity provider embedded under `/auth`, as it does for a
+person: `/login` sends the browser to the provider, which takes the password and then
+a code it mails (read from Mailpit), and returns to vora over OAuth. The test signs in
+the seeded admin, recipient, and outsider this way. The seeded admin also administers
+the provider's directory: it adds a unique `library-run-<timestamp>@staging.invalid`
+person there with access to vora, through the provider's administration API. That
+person's first sign-in creates their vora account, approved, and asks for a birth
+date; the emailed code also confirms their address.
+Only that exact newly created non-admin account is permanently deleted from vora;
+its provider identity stays in the disposable directory. All
 seeded identities, previous test data, volumes, generated fixtures, and local
 artifacts remain reusable. The recipient's original storage limit is restored
 in cleanup, including when an assertion fails. Unique run titles prevent an
