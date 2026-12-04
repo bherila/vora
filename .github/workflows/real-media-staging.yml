@@ -2,6 +2,11 @@ name: Real media staging acceptance
 
 on:
   workflow_dispatch:
+    inputs:
+      transcoder_image:
+        description: Optional immutable worker image for rejected-original acceptance
+        type: string
+        required: false
   pull_request:
     paths:
       - '.github/workflows/real-media-staging.yml'
@@ -86,6 +91,7 @@ jobs:
       STAGING_MAIL_URL: http://127.0.0.1:18025
       # Tiny real fixtures cover both upload transports without large videos.
       LOCAL_STAGING_MULTIPART_THRESHOLD_BYTES: '1024'
+      STAGING_TRANSCODER_IMAGE: ${{ inputs.transcoder_image || '' }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -174,7 +180,7 @@ jobs:
 
       - name: Run real-media acceptance signed in through the embedded provider with emailed codes
         # Event runs the Library journey plus its own membership/retention journey.
-        timeout-minutes: 14
+        timeout-minutes: 20
         run: pnpm exec playwright test --config tests/staging/playwright.config.mjs
 
       - name: Collect disposable service diagnostics

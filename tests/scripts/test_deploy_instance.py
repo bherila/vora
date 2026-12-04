@@ -193,6 +193,15 @@ if [ "$2" = auth-manager:migrate ] && [ "${TEST_DEPLOY_EMBEDDED_MIGRATION_FAIL:-
                         commands.index('artisan migrate --force --no-interaction'))
         self.assertEqual((self.app / 'bootstrap/cache/config.php').stat().st_mode & 0o777, 0o600)
 
+    def test_web_worker_can_traverse_without_reading_private_runtime_files(self):
+        result = self.deploy(roots='')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # A worker outside the account's group must reach the public symlink;
+        # granting traversal must not grant directory listing or secret reads.
+        self.assertEqual(self.app.stat().st_mode & 0o007, 0o001)
+        for path in ['.env', 'bootstrap/cache/config.php']:
+            self.assertEqual((self.app / path).stat().st_mode & 0o077, 0)
+
     def test_existing_directory_is_never_removed_or_migrated(self):
         self.target.mkdir()
         marker = self.target / 'unrelated.txt'

@@ -27,7 +27,8 @@ done
 
 cd "$HOME/$deploy_path"
 test -f .env
-chmod 710 .
+# The web worker traverses this parent to reach public/; secrets stay owner-only.
+chmod 711 .
 chmod 600 .env
 umask 077
 mkdir -p storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache

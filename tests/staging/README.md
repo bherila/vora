@@ -115,3 +115,22 @@ After testing, stop idle containers without deleting reusable volumes:
 ```bash
 docker compose -f docker/local/compose.yaml stop
 ```
+
+## Review queue and scheduled rejection acceptance
+
+`admin-review.spec.ts` seeds bounded synthetic media through a staging-only CLI
+fixture, then uses the real admin UI and embedded sign-in. It holds a real
+pagination response captured before moderation, approves a photo and rejects a
+pending video while Load more is in flight, then checks the complete remaining
+row set without duplicates. It verifies the rejected row leaves the processing
+watch and its playback returns 404. The normal five-minute scheduler must write
+the exclusion marker; the test never invokes that command itself. The original
+must remain stored.
+
+For an additional deployed-worker contract check, dispatch **Real media staging
+acceptance** with `transcoder_image` set to an immutable `registry/image@sha256:…`
+reference. The runner pauses its local contract worker, runs that image against
+only disposable MinIO buckets, verifies an excluded-source sweep, retained
+original and working approved control, then restores its local worker. It passes
+no deployment credentials. Omitting the input still checks the UI race and real
+scheduled marker. The event profile skips this personal-gallery fixture.
