@@ -59,11 +59,14 @@ final class EmergencyLoginController
             ]);
         }
 
+        // Here "disabled" means "not designated for emergency access". Answer as
+        // for a wrong password, so this form never confirms that a password is
+        // right for an account that may not use it; the audit keeps the reason.
         if ($result->status === PasswordCredentialStatus::AccountDisabled) {
             $this->audit->loginFailed($request, $user, $email, 'account_disabled');
 
             throw ValidationException::withMessages([
-                'email' => 'Your account has been disabled.',
+                'email' => 'These credentials do not match our records.',
             ]);
         }
 

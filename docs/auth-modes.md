@@ -33,6 +33,12 @@ recreate or import the accounts there, and bind each existing vora account with
 provider sign-in create a new account). Unbound accounts can no longer sign in,
 except designated emergency administrators.
 
+Set `AUTH_SIGN_IN` to `embedded` or `provider` in the instance's `.env` **before**
+deploying this release. The deploy unpacks the new code before its mode check
+runs, and the app refuses to boot without a supported mode, so an instance still
+on `local` (or with `AUTH_SIGN_IN` unset) answers every request, `/up` included,
+with a 500 until `.env` is fixed and the config cache rebuilt.
+
 After upgrading, run once:
 
 ```sh

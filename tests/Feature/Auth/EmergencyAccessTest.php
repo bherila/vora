@@ -98,10 +98,15 @@ class EmergencyAccessTest extends TestCase
     public function test_bad_password_and_ordinary_or_bound_admin_never_receive_a_challenge(): void
     {
         $user = $this->administrator();
-        $this->postJson('/emergency-login', ['email' => $user->email, 'password' => 'wrong'])->assertUnprocessable();
+        $wrongPassword = $this->postJson('/emergency-login', ['email' => $user->email, 'password' => 'wrong'])->assertUnprocessable();
+        $wrongPassword->assertJsonValidationErrors(['email' => 'These credentials do not match our records.']);
         foreach ([['is_admin' => false], ['is_admin' => true, 'oauth_provider' => 'identity', 'oauth_subject' => '42'], ['oauth_provider' => null, 'oauth_subject' => '42'], ['oauth_provider' => '', 'oauth_subject' => null]] as $attributes) {
             $user->forceFill($attributes)->save();
-            $this->postJson('/emergency-login', ['email' => $user->email, 'password' => 'synthetic-password'])->assertUnprocessable();
+            // The right password for an account that is not eligible gets the
+            // same answer as a wrong one.
+            $this->postJson('/emergency-login', ['email' => $user->email, 'password' => 'synthetic-password'])
+                ->assertUnprocessable()
+                ->assertJsonPath('errors.email.0', $wrongPassword->json('errors.email.0'));
             $this->assertGuest();
         }
         $this->assertDatabaseCount('auth_two_factor_attempts', 0);
