@@ -32,9 +32,13 @@ photo's PDQ hash that raises duplicate flags) are read in the background:
   in the last minute, however often or by however many administrators the page
   is loaded, and at most 20 such jobs a minute across all administrators
   (`MediaProcessingRefresh::MAX_JOBS_PER_MINUTE`); past that a page shows
-  cached state and the scheduled run resolves the rows. The list and
-  `processing-state` share a per-administrator limiter
-  (`throttle:admin-media-review`, 120 requests a minute). The moderation response carries `refreshing: true` for its
+  cached state and the scheduled run resolves the rows; reaching that budget
+  logs a warning ("Media processing refresh job budget reached") at most once a
+  minute. The list and `processing-state` share a per-administrator limiter
+  (`throttle:admin-media-review`, 120 requests a minute); a refused request gets
+  a JSON 429 with `Retry-After`, and a warning ("Admin media review rate limit
+  reached") is logged at most once a minute per administrator. Either warning
+  seen often means the number is too low for how the queue is used. The moderation response carries `refreshing: true` for its
   row. The scheduled `media:resolve-derived` run is the fallback, so a missing
   queue worker or failed job delays a result and never hides it.
 - The page polls `processing-state` (database only, admin only, at most 50 ids

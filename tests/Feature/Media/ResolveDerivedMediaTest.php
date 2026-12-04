@@ -2,11 +2,13 @@
 
 namespace Tests\Feature\Media;
 
+use App\Console\Commands\ResolveDerivedMedia;
 use App\Models\Media;
 use App\Models\User;
 use App\Services\Media\HlsService;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -157,6 +159,48 @@ class ResolveDerivedMediaTest extends TestCase
 
         $this->assertSame([$first->id, $second->id, $first->id], $attempted);
         $this->assertNull($first->fresh()->hls_similarity_checked_at);
+    }
+
+    public function test_a_row_that_never_resolves_is_raised_once_and_a_resolved_step_resets_it(): void
+    {
+        Exceptions::fake();
+        $owner = User::factory()->approved()->create();
+        $video = Media::factory()->for($owner)->video()->approved()->create(['created_at' => now()->subDays(2)]);
+        $fresh = Media::factory()->for($owner)->video()->approved()->create();
+
+        // No mapping is ever written: the transcoder never produced output.
+        foreach (range(1, ResolveDerivedMedia::STUCK_AFTER_ATTEMPTS - 1) as $run) {
+            $this->artisan('media:resolve-derived')->assertSuccessful();
+            $this->travel(3)->minutes();
+        }
+        Exceptions::assertNothingReported();
+
+        $this->artisan('media:resolve-derived')->expectsOutputToContain('still unresolved')->assertSuccessful();
+        $this->travel(3)->minutes();
+        $this->artisan('media:resolve-derived')->assertSuccessful();
+
+        // Once, and only for the row uploaded long enough ago.
+        Exceptions::assertReportedCount(1);
+        Exceptions::assertReported(fn (\RuntimeException $e): bool => str_ends_with($e->getMessage(), ": video content id {$video->id}."));
+        $this->assertNotNull($video->fresh()->derived_lookup_alerted_at);
+        $this->assertNull($fresh->fresh()->derived_lookup_alerted_at);
+
+        // The output appears: the step resolves and the count starts over.
+        $this->travel(3)->minutes();
+        Storage::disk('hls')->put('mappings/'.$video->playbackObjectKey().'.json', json_encode(['contentId' => 'sha256:late']));
+        $this->artisan('media:resolve-derived')->assertSuccessful();
+        $this->assertSame(0, $video->fresh()->derived_lookup_attempts);
+        $this->assertNull($video->fresh()->derived_lookup_alerted_at);
+    }
+
+    public function test_photos_are_skipped_without_a_pdq_bucket(): void
+    {
+        config(['media.pdq_disk' => 'pdq-unset', 'filesystems.disks.pdq-unset' => ['driver' => 'local', 'root' => sys_get_temp_dir()]]);
+        Media::factory()->approved()->create();
+
+        $this->artisan('media:resolve-derived')
+            ->expectsOutputToContain('photos: 0 hashed of 0 checked')
+            ->assertSuccessful();
     }
 
     public function test_videos_are_skipped_without_an_hls_bucket(): void

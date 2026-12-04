@@ -7,6 +7,8 @@ use App\Enums\ModerationStatus;
 use App\Models\Media;
 use App\Services\Media\TranscodeExclusionService;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Marks rejected videos' originals for the transcoder to skip, so a rejected
@@ -17,7 +19,9 @@ use Illuminate\Console\Command;
  * (`processing_exclusion_attempted_at`, stamped whatever the outcome), so
  * writes that keep failing cannot starve the rest of the backlog. The first
  * run also marks videos rejected before this existed; --dry-run reports what
- * it would mark without writing.
+ * it would mark without writing. Failures are counted per video
+ * (`processing_exclusion_failures`); the run in which a video reaches
+ * ALERT_AFTER_FAILURES raises it to ops once.
  */
 class ExcludeRejectedVideos extends Command
 {
@@ -26,6 +30,8 @@ class ExcludeRejectedVideos extends Command
         {--dry-run : Report what would be marked; write nothing}';
 
     protected $description = 'Mark rejected videos for the transcoder to skip and reclaim.';
+
+    public const ALERT_AFTER_FAILURES = 10;
 
     public function handle(TranscodeExclusionService $exclusions): int
     {
@@ -53,6 +59,7 @@ class ExcludeRejectedVideos extends Command
 
         $marked = 0;
         $failed = 0;
+        $stuck = [];
         $videos = $query->limit(max(1, (int) $this->option('limit')))->get();
         if ($videos->isNotEmpty()) {
             Media::withTrashed()->whereKey($videos->modelKeys())->toBase()->update(['processing_exclusion_attempted_at' => now()]);
@@ -66,6 +73,11 @@ class ExcludeRejectedVideos extends Command
             }
             if (! $ok) {
                 $failed++;
+                Media::withTrashed()->whereKey($video->id)->toBase()
+                    ->update(['processing_exclusion_failures' => DB::raw('processing_exclusion_failures + 1')]);
+                if ((int) $video->processing_exclusion_failures + 1 === self::ALERT_AFTER_FAILURES) {
+                    $stuck[] = $video->id;
+                }
 
                 continue;
             }
@@ -79,6 +91,13 @@ class ExcludeRejectedVideos extends Command
         }
 
         $this->info("Marked {$marked} rejected video(s) for the transcoder to skip; {$failed} failed (retried on a later run).");
+
+        if ($stuck !== []) {
+            $summary = sprintf('%d rejected video(s) could not be marked for the transcoder to skip after %d attempts: %s.', count($stuck), self::ALERT_AFTER_FAILURES, implode(', ', $stuck));
+            $this->warn($summary);
+            Log::error('Rejected video exclusion keeps failing', ['ids' => $stuck, 'failures' => self::ALERT_AFTER_FAILURES]);
+            report(new \RuntimeException($summary));
+        }
 
         return $failed > 0 ? self::FAILURE : self::SUCCESS;
     }

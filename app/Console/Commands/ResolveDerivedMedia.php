@@ -9,6 +9,8 @@ use App\Services\Media\HlsService;
 use App\Services\Media\PdqImageService;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Reads back what the out-of-band workers derived from finished uploads: each
@@ -26,6 +28,12 @@ use Illuminate\Database\Eloquent\Builder;
  * yet nor one whose lookup keeps failing can starve the rest; a failed row
  * stays eligible and comes round again. The services themselves rate-limit
  * rechecks of the same row.
+ *
+ * Each pick also counts (`derived_lookup_attempts`, reset when the row
+ * resolves a step). A row still unresolved after STUCK_AFTER_ATTEMPTS picks and
+ * STUCK_AFTER_HOURS since upload is raised to ops once (an error log plus
+ * `report()`, one per run for all such rows), so a worker that never produced
+ * output for it is noticed rather than retried quietly forever.
  */
 class ResolveDerivedMedia extends Command
 {
@@ -33,13 +41,27 @@ class ResolveDerivedMedia extends Command
 
     protected $description = 'Resolve pending PDQ hashes and HLS content ids for finished uploads, raising their near-duplicate flags.';
 
+    public const STUCK_AFTER_ATTEMPTS = 12;
+
+    public const STUCK_AFTER_HOURS = 24;
+
+    /** How many ids an alert names per step; the counts are always complete. */
+    private const ALERT_MAX_IDS = 20;
+
+    /** @var array<string, list<int>> step => rows raised as stuck this run */
+    private array $stuck = [];
+
     public function handle(PdqImageService $pdq, HlsService $hls): int
     {
         $limit = max(1, (int) ($this->option('limit') ?? config('media.resolve_batch_size', 200)));
 
-        $photos = $this->resolve(
+        $this->stuck = [];
+
+        // Without a PDQ results bucket there is nothing to read; picking photos
+        // anyway would count them towards a stuck alert no worker can clear.
+        $photos = ! $pdq->diskConfigured() ? [0, 0] : $this->resolve(
             Media::query()->where('type', MediaType::Photo->value)->whereNull('pdq_hash'),
-            'pdq_checked_at', $limit, fn (Media $photo): bool => $pdq->ensureResolved($photo),
+            'pdq_checked_at', $limit, fn (Media $photo): bool => $pdq->ensureResolved($photo), 'photo hash',
         );
 
         // Without an HLS bucket there are no mappings or metadata to read.
@@ -48,7 +70,7 @@ class ResolveDerivedMedia extends Command
 
         $videos = ! $hlsConfigured ? [0, 0] : $this->resolve(
             Media::query()->where('type', MediaType::Video->value)->whereNull('hls_content_id'),
-            'hls_checked_at', $limit, fn (Media $video): bool => $hls->ensureResolved($video),
+            'hls_checked_at', $limit, fn (Media $video): bool => $hls->ensureResolved($video), 'video content id',
         );
 
         // Resolved videos whose perceptual matches have not been read (or whose
@@ -60,12 +82,34 @@ class ResolveDerivedMedia extends Command
                     fn (Builder $unknown) => $unknown->whereNull('hls_similar_content_ids')
                         ->where('hls_similarity_checked_at', '<', now()->subHours(HlsService::UNKNOWN_SIMILARITY_RECHECK_HOURS)),
                 )),
-            'hls_similarity_checked_at', $limit, fn (Media $video): bool => $hls->backfillPerceptualMatches($video),
+            'hls_similarity_checked_at', $limit, fn (Media $video): bool => $hls->backfillPerceptualMatches($video), 'video similarity',
         );
 
         $this->info("photos: {$photos[0]} hashed of {$photos[1]} checked; videos: {$videos[0]} resolved of {$videos[1]} checked; similar-video matches: {$similar[0]} read of {$similar[1]} checked");
 
+        $this->raiseStuck();
+
         return self::SUCCESS;
+    }
+
+    private function raiseStuck(): void
+    {
+        $total = array_sum(array_map('count', $this->stuck));
+        if ($total === 0) {
+            return;
+        }
+
+        $summary = sprintf(
+            '%d media row(s) still unresolved after %d attempts and %dh: %s.',
+            $total, self::STUCK_AFTER_ATTEMPTS, self::STUCK_AFTER_HOURS,
+            implode('; ', array_map(fn (string $step, array $ids): string => $step.' '.implode(', ', array_slice($ids, 0, self::ALERT_MAX_IDS)).(count($ids) > self::ALERT_MAX_IDS ? ' …' : ''), array_keys($this->stuck), $this->stuck)),
+        );
+        $this->warn($summary);
+        Log::error('Derived media lookups stuck', [
+            'count' => $total,
+            'ids' => array_map(fn (array $ids): array => array_slice($ids, 0, self::ALERT_MAX_IDS), $this->stuck),
+        ]);
+        report(new \RuntimeException($summary));
     }
 
     /**
@@ -73,7 +117,7 @@ class ResolveDerivedMedia extends Command
      * @param  callable(Media): bool  $resolve
      * @return array{0: int, 1: int}
      */
-    private function resolve(Builder $query, string $checkedColumn, int $limit, callable $resolve): array
+    private function resolve(Builder $query, string $checkedColumn, int $limit, callable $resolve, string $step): array
     {
         $rows = $query->where('upload_status', 'ready')
             // A rejected item's processing references were removed on
@@ -91,18 +135,47 @@ class ResolveDerivedMedia extends Command
         if ($rows->isNotEmpty()) {
             // Stamped before the lookups, so a run that dies midway still
             // rotates the rows it picked up. Only this column changes.
-            Media::withTrashed()->whereKey($rows->modelKeys())->toBase()->update(['derived_lookup_attempted_at' => now()]);
+            Media::withTrashed()->whereKey($rows->modelKeys())->toBase()->update([
+                'derived_lookup_attempted_at' => now(),
+                'derived_lookup_attempts' => DB::raw('derived_lookup_attempts + 1'),
+            ]);
         }
 
         $resolved = 0;
+        $done = [];
+        $stuck = [];
+        $stuckBefore = now()->subHours(self::STUCK_AFTER_HOURS);
         foreach ($rows as $media) {
             try {
-                $resolved += $resolve($media) ? 1 : 0;
+                if ($resolve($media)) {
+                    $resolved++;
+                    $done[] = $media->id;
+
+                    continue;
+                }
             } catch (\Throwable $e) {
                 // One unreadable object must not stop the rest of the batch.
                 report($e);
                 $this->warn("media #{$media->id}: {$e->getMessage()}");
             }
+            // The count read with the row, plus this run's pick.
+            if ((int) $media->derived_lookup_attempts + 1 >= self::STUCK_AFTER_ATTEMPTS
+                && $media->derived_lookup_alerted_at === null
+                && $media->created_at !== null && $media->created_at->lte($stuckBefore)) {
+                $stuck[] = $media->id;
+            }
+        }
+
+        if ($done !== []) {
+            // A resolved step starts the next one (a video's similarity read
+            // after its content id) with a fresh count and a fresh alert.
+            Media::withTrashed()->whereKey($done)
+                ->where(fn (Builder $changed) => $changed->where('derived_lookup_attempts', '>', 0)->orWhereNotNull('derived_lookup_alerted_at'))
+                ->toBase()->update(['derived_lookup_attempts' => 0, 'derived_lookup_alerted_at' => null]);
+        }
+        if ($stuck !== []) {
+            Media::withTrashed()->whereKey($stuck)->toBase()->update(['derived_lookup_alerted_at' => now()]);
+            $this->stuck[$step] = $stuck;
         }
 
         return [$resolved, $rows->count()];

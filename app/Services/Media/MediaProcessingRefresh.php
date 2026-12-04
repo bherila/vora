@@ -6,6 +6,7 @@ use App\Enums\MediaType;
 use App\Jobs\RefreshMediaProcessingResults;
 use App\Models\Media;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 
 /**
@@ -60,6 +61,14 @@ class MediaProcessingRefresh
             // queue them, and poll only rows an earlier job is reading.
             foreach ($ids as $id) {
                 Cache::forget('media:processing-refresh:'.$id);
+            }
+            // Once a minute at most: a cap that is hit constantly means the
+            // review queue lags, and the number should be raised.
+            if (Cache::add('media:processing-refresh-cap-logged', true, 60)) {
+                Log::warning('Media processing refresh job budget reached', [
+                    'max_jobs_per_minute' => self::MAX_JOBS_PER_MINUTE,
+                    'deferred_rows' => count($ids),
+                ]);
             }
 
             return array_values(array_diff($watch, $ids));

@@ -4,6 +4,8 @@ namespace App\Support;
 
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 
 /**
@@ -48,9 +50,24 @@ final class RateLimits
         RateLimiter::for('admin-media-review', function (Request $request): Limit {
             $user = $request->user();
 
-            return Limit::perMinute(self::ADMIN_MEDIA_REVIEW_PER_MINUTE)->by('admin-media-review:'.($user !== null
+            $key = 'admin-media-review:'.($user !== null
                 ? 'user:'.$user->getAuthIdentifier()
-                : 'ip:'.$request->ip()));
+                : 'ip:'.$request->ip());
+
+            return Limit::perMinute(self::ADMIN_MEDIA_REVIEW_PER_MINUTE)->by($key)
+                ->response(function (Request $request, array $headers) use ($key, $user) {
+                    // Logged once a minute per administrator: hit often, the
+                    // limit is too low for how the queue is used.
+                    if (Cache::add($key.':throttle-logged', true, 60)) {
+                        Log::warning('Admin media review rate limit reached', [
+                            'user_id' => $user?->getAuthIdentifier(),
+                            'path' => $request->path(),
+                            'per_minute' => self::ADMIN_MEDIA_REVIEW_PER_MINUTE,
+                        ]);
+                    }
+
+                    return response()->json(['message' => 'Too Many Attempts.'], 429, $headers);
+                });
         });
     }
 }
