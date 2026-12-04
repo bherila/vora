@@ -50,7 +50,9 @@ them.
    (`derived_lookup_attempts`, reset when a step resolves) and a day since upload
    is raised to ops once (`derived_lookup_alerted_at`): an error log plus
    `report()`, one per run for all such rows. Photos are skipped while no PDQ
-   bucket is configured. Videos resolved before their perceptual matches were read
+   bucket is configured, and a video awaiting review is not counted while the
+   transcoder reads only reviewed copies (`MEDIA_REVIEWED_KEY_PREFIX`) and it has
+   none yet: its output cannot appear before approval. Videos resolved before their perceptual matches were read
    (`hls_similarity_checked_at` null) are backfilled by the same run
    (`ResolveDerivedMediaTest`).
 8. **Pages never wait on worker output.** Admin lists and moderation responses

@@ -193,6 +193,30 @@ class ResolveDerivedMediaTest extends TestCase
         $this->assertNull($video->fresh()->derived_lookup_alerted_at);
     }
 
+    public function test_a_video_awaiting_review_without_a_copy_the_transcoder_reads_is_not_stuck(): void
+    {
+        Exceptions::fake();
+        // The transcoder reads only reviewed copies, and none was made: its
+        // output cannot appear before approval.
+        config(['media.reviewed_key_prefix' => 'videos']);
+        $owner = User::factory()->approved()->create();
+        $awaiting = Media::factory()->for($owner)->video()->create(['created_at' => now()->subDays(2)]);
+        $prepared = Media::factory()->for($owner)->video()->create([
+            'created_at' => now()->subDays(2), 'reviewed_object_key' => 'videos/prepared.mp4',
+        ]);
+
+        foreach (range(1, ResolveDerivedMedia::STUCK_AFTER_ATTEMPTS) as $run) {
+            $this->artisan('media:resolve-derived')->assertSuccessful();
+            $this->travel(3)->minutes();
+        }
+
+        Exceptions::assertReportedCount(1);
+        Exceptions::assertReported(fn (\RuntimeException $e): bool => str_ends_with($e->getMessage(), ": video content id {$prepared->id}."));
+        $this->assertSame(0, $awaiting->fresh()->derived_lookup_attempts);
+        $this->assertNull($awaiting->fresh()->derived_lookup_alerted_at);
+        $this->assertNotNull($awaiting->fresh()->derived_lookup_attempted_at);
+    }
+
     public function test_photos_are_skipped_without_a_pdq_bucket(): void
     {
         config(['media.pdq_disk' => 'pdq-unset', 'filesystems.disks.pdq-unset' => ['driver' => 'local', 'root' => sys_get_temp_dir()]]);

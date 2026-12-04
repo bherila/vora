@@ -68,9 +68,15 @@ class ResolveDerivedMedia extends Command
         $hlsDisk = (string) config('media.hls_disk', 'hls');
         $hlsConfigured = (string) config("filesystems.disks.{$hlsDisk}.bucket", '') !== '';
 
+        // A video awaiting review only reaches the transcoder once it has a
+        // reviewed copy when the transcoder reads just the reviewed prefix
+        // (pre-review processing off): not an output that failed to appear,
+        // so it never counts towards a stuck alert until the copy exists.
+        $transcoderReadsOriginals = (string) config('media.reviewed_key_prefix', '') === '';
         $videos = ! $hlsConfigured ? [0, 0] : $this->resolve(
             Media::query()->where('type', MediaType::Video->value)->whereNull('hls_content_id'),
             'hls_checked_at', $limit, fn (Media $video): bool => $hls->ensureResolved($video), 'video content id',
+            fn (Media $video): bool => $transcoderReadsOriginals || $video->reviewed_object_key !== null,
         );
 
         // Resolved videos whose perceptual matches have not been read (or whose
@@ -115,9 +121,10 @@ class ResolveDerivedMedia extends Command
     /**
      * @param  Builder<Media>  $query
      * @param  callable(Media): bool  $resolve
+     * @param  (callable(Media): bool)|null  $expected  whether the row's worker output is due yet; rows it is not due for never count towards a stuck alert
      * @return array{0: int, 1: int}
      */
-    private function resolve(Builder $query, string $checkedColumn, int $limit, callable $resolve, string $step): array
+    private function resolve(Builder $query, string $checkedColumn, int $limit, callable $resolve, string $step, ?callable $expected = null): array
     {
         $rows = $query->where('upload_status', 'ready')
             // A rejected item's processing references were removed on
@@ -132,14 +139,23 @@ class ResolveDerivedMedia extends Command
             ->limit($limit)
             ->get();
 
+        $counted = $expected === null ? $rows : $rows->filter($expected);
+        $uncounted = $rows->diff($counted);
         if ($rows->isNotEmpty()) {
             // Stamped before the lookups, so a run that dies midway still
-            // rotates the rows it picked up. Only this column changes.
-            Media::withTrashed()->whereKey($rows->modelKeys())->toBase()->update([
-                'derived_lookup_attempted_at' => now(),
-                'derived_lookup_attempts' => DB::raw('derived_lookup_attempts + 1'),
-            ]);
+            // rotates the rows it picked up.
+            Media::withTrashed()->whereKey($rows->modelKeys())->toBase()->update(['derived_lookup_attempted_at' => now()]);
         }
+        if ($counted->isNotEmpty()) {
+            Media::withTrashed()->whereKey($counted->modelKeys())->toBase()
+                ->update(['derived_lookup_attempts' => DB::raw('derived_lookup_attempts + 1')]);
+        }
+        if ($uncounted->isNotEmpty()) {
+            // Not due yet: its count starts when the output can appear.
+            Media::withTrashed()->whereKey($uncounted->modelKeys())->where('derived_lookup_attempts', '>', 0)->toBase()
+                ->update(['derived_lookup_attempts' => 0]);
+        }
+        $countedIds = array_flip($counted->modelKeys());
 
         $resolved = 0;
         $done = [];
@@ -159,7 +175,8 @@ class ResolveDerivedMedia extends Command
                 $this->warn("media #{$media->id}: {$e->getMessage()}");
             }
             // The count read with the row, plus this run's pick.
-            if ((int) $media->derived_lookup_attempts + 1 >= self::STUCK_AFTER_ATTEMPTS
+            if (isset($countedIds[$media->id])
+                && (int) $media->derived_lookup_attempts + 1 >= self::STUCK_AFTER_ATTEMPTS
                 && $media->derived_lookup_alerted_at === null
                 && $media->created_at !== null && $media->created_at->lte($stuckBefore)) {
                 $stuck[] = $media->id;
