@@ -17,6 +17,11 @@ Artisan::command('inspire', function () {
 
 // Sweep abandoned (never-completed) uploads hourly.
 Schedule::command('media:prune-orphans')->hourly();
+// Read back worker-derived hashes (PDQ, HLS content id and perceptual matches)
+// for finished uploads, so near-duplicates are flagged even if nobody opens them.
+Schedule::command('media:resolve-derived')->everyFiveMinutes()->withoutOverlapping();
+// Mark rejected videos for the transcoder to skip (and its cleanup to reclaim).
+Schedule::command('media:exclude-rejected')->everyFiveMinutes()->withoutOverlapping();
 // Publish frames the transcoder's frame worker has written for new moments.
 Schedule::command('media:sync-moment-frames')->everyMinute()->withoutOverlapping();
 

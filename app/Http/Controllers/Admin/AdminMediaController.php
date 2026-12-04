@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Enums\ModerationStatus;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\MediaProcessingStateRequest;
 use App\Http\Requests\Admin\ModerateMediaRequest;
 use App\Models\Media;
 use App\Services\Media\AdminMediaResponseService;
@@ -13,6 +14,7 @@ use App\Services\SettingsService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
@@ -41,8 +43,9 @@ class AdminMediaController extends Controller
     public function apiIndex(Request $request): JsonResponse
     {
         $status = $request->query('status');
+        $perPage = (int) config('media.page_size', 24);
 
-        $paginator = Media::query()
+        $query = Media::query()
             ->with(['interests', 'user'])
             // Only uploaded content is reviewable. Rows still pending their R2
             // PUT must never be approvable (the owner could complete the upload
@@ -54,9 +57,24 @@ class AdminMediaController extends Controller
             // Pending first so the review queue surfaces new uploads, then newest.
             ->orderByRaw('CASE WHEN moderation_status = ? THEN 0 ELSE 1 END', [ModerationStatus::Pending->value])
             ->latest()
-            ->paginate((int) config('media.page_size', 24));
+            ->orderByDesc('id');
 
-        $page = $this->responder->page($paginator, resolveHls: false);
+        // "Load more" after moderating rows in place: the client sends how many
+        // rows it already holds, because moderated rows leave (or move within)
+        // the filtered order and page numbers would skip the rows behind them.
+        $offset = $request->query('offset');
+        if (is_string($offset) && ctype_digit($offset)) {
+            $total = (clone $query)->toBase()->getCountForPagination();
+            $rows = $query->skip((int) $offset)->take($perPage)->get();
+            $paginator = new LengthAwarePaginator($rows, $total, $perPage, intdiv((int) $offset, max(1, $perPage)) + 1);
+            $hasMore = (int) $offset + $rows->count() < $total;
+        } else {
+            $paginator = $query->paginate($perPage);
+            $hasMore = $paginator->hasMorePages();
+        }
+
+        $page = $this->responder->page($paginator);
+        $page['meta']['has_more'] = $hasMore;
         $summaries = $this->duplicates->summariesFor(collect($paginator->items()));
         $page['data'] = collect($page['data'])->map(function (array $item) use ($summaries): array {
             $item['cross_account_duplicates'] = $summaries[$item['id']] ?? [
@@ -72,7 +90,30 @@ class AdminMediaController extends Controller
             'success' => true,
             'duplicate_scan' => $this->duplicates->scanStatus(),
             'settings' => ['pre_review_video_processing' => $this->settings->preReviewVideoProcessing()],
+            // Rows whose worker results are being read in the background; poll
+            // their state with GET /api/admin/media/processing-state.
+            'refreshing' => $this->responder->refreshUnresolved($paginator->items()),
             ...$page,
+        ]);
+    }
+
+    /**
+     * Cached processing state (stream readiness, duplicate flag) for rows the
+     * review page is waiting on. Database only: never reads object storage.
+     */
+    public function processingState(MediaProcessingStateRequest $request): JsonResponse
+    {
+        $rows = Media::withTrashed()->whereKey($request->ids())->get();
+        // A PDQ hash read in the background can raise a cross-account warning
+        // the list could not show yet; recompute those for the polled rows.
+        $summaries = $this->duplicates->summariesForRows($rows);
+
+        return response()->json([
+            'success' => true,
+            'data' => $rows->map(fn (Media $media): array => [
+                ...$this->responder->processingState($media),
+                'cross_account_duplicates' => $summaries[$media->id],
+            ])->values()->all(),
         ]);
     }
 
@@ -128,7 +169,10 @@ class AdminMediaController extends Controller
 
         $moderated->load(['interests', 'user']);
 
+        // Answer from the row as moderated; a newly published copy's stream is
+        // read in the background (outside the row lock), never awaited here.
         $data = $this->responder->item($moderated);
+        $data['refreshing'] = $this->responder->refreshUnresolved([$moderated]) !== [];
         $data['cross_account_duplicates'] = $this->duplicates->summariesFor(collect([$moderated]))[$moderated->id];
 
         return response()->json(['success' => true, 'data' => $data]);

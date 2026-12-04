@@ -86,6 +86,48 @@ class GlobalMediaDuplicateTest extends TestCase
         $this->assertSame(1, $row['cross_account_duplicates']['matches'][0]['distance']);
     }
 
+    public function test_processing_state_reports_a_cross_account_match_once_the_hash_is_read(): void
+    {
+        $this->fakeStorage();
+        $admin = User::factory()->admin()->create();
+        $firstOwner = User::factory()->approved()->create();
+        $secondOwner = User::factory()->approved()->create();
+        $pending = Media::factory()->for($firstOwner)->create(['pdq_hash' => null]);
+        $other = Media::factory()->for($secondOwner)->create(['pdq_hash' => str_repeat('0', 63).'1']);
+
+        // Not hashed yet: the list cannot show the match.
+        $row = collect($this->actingAs($admin)->getJson('/api/admin/media')->json('data'))->firstWhere('id', $pending->id);
+        $this->assertSame(0, $row['cross_account_duplicates']['match_count']);
+
+        // The background lookup reads the hash; the page's next poll shows it.
+        $pending->forceFill(['pdq_hash' => str_repeat('0', 64)])->save();
+        $this->actingAs($admin)->getJson('/api/admin/media/processing-state?ids[]='.$pending->id)
+            ->assertOk()
+            ->assertJsonPath('data.0.pending', false)
+            ->assertJsonPath('data.0.cross_account_duplicates.other_account_count', 1)
+            ->assertJsonPath('data.0.cross_account_duplicates.matches.0.media_id', $other->id);
+    }
+
+    public function test_summaries_for_rows_match_the_full_pairwise_summaries(): void
+    {
+        config(['media.pdq_global_scan_limit' => 4]);
+        $owners = User::factory()->approved()->count(3)->create();
+        $outside = Media::factory()->for($owners[0])->create(['pdq_hash' => str_repeat('0', 64)]);
+        $rows = collect([
+            Media::factory()->for($owners[0])->create(['pdq_hash' => str_repeat('0', 64)]),
+            Media::factory()->for($owners[1])->create(['pdq_hash' => str_repeat('0', 63).'1']),
+            Media::factory()->for($owners[2])->create(['pdq_hash' => str_repeat('0', 63).'3']),
+            Media::factory()->for($owners[0])->create(['pdq_hash' => str_repeat('0', 63).'7']),
+            $outside,
+            Media::factory()->for($owners[1])->create(['pdq_hash' => null]),
+        ]);
+
+        $this->assertSame(
+            app(GlobalMediaDuplicateService::class)->summariesFor($rows),
+            app(GlobalMediaDuplicateService::class)->summariesForRows($rows),
+        );
+    }
+
     public function test_global_duplicate_signals_are_absent_from_owner_responses(): void
     {
         $this->fakeStorage();

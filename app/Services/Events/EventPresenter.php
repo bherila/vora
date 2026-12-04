@@ -77,7 +77,8 @@ class EventPresenter
         if (! $viewer->isAdmin() || ! $media->isReady() || $media->moderation_status !== ModerationStatus::Pending) {
             return null;
         }
-        $extras = $this->admin->extras($media, $resolveHls);
+        // Cached HLS state: the visitor payload above already resolved it when asked.
+        $extras = $this->admin->extras($media);
         // Visitor payloads omit the flag; restoring it keeps the viewer polling,
         // so signed preview and original URLs are renewed before they expire.
         $data['under_review'] = true;

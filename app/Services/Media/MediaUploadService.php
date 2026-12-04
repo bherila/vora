@@ -160,7 +160,12 @@ class MediaUploadService
 
             $ttl = (int) config('media.upload_url_ttl', 30);
 
-            $signed = $this->storage->getSignedUploadUrl($media->disk, $key, $mimeType, $expectedSizeBytes, $ttl);
+            // With checksums on, the declared hash is signed into the PUT, so a
+            // body that does not hash to it is refused by storage and
+            // `file_hash` stays true to the bytes it names. A multipart upload
+            // never uses this URL (it presigns each part instead).
+            $checksum = config('media.upload_checksums') === true ? $fileHash : null;
+            $signed = $this->storage->getSignedUploadUrl($media->disk, $key, $mimeType, $expectedSizeBytes, $ttl, $checksum);
 
             $thumbnailSigned = $thumbnailKey !== null
                 ? $this->storage->getSignedUploadUrl(

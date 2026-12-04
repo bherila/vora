@@ -21,6 +21,7 @@ use App\Services\Library\LibraryAccess;
 use App\Services\Library\LibraryPresenter;
 use App\Services\Library\LibraryService;
 use App\Services\Media\AccountStorageUsage;
+use App\Services\Media\MediaDuplicateService;
 use App\Services\Media\MediaResponseService;
 use App\Services\Media\MediaUploadService;
 use App\Services\Moderation\RestrictionGate;
@@ -215,8 +216,19 @@ class LibraryController extends Controller
         return response()->json(['success' => true]);
     }
 
-    public function upload(LibraryUploadRequest $request, MediaUploadService $uploads, MediaResponseService $responder): JsonResponse
+    public function upload(LibraryUploadRequest $request, MediaUploadService $uploads, MediaResponseService $responder, MediaDuplicateService $duplicates): JsonResponse
     {
+        // Block a byte-identical re-upload to the library before anything is
+        // reserved or presigned, so the bytes are never sent twice.
+        $existing = $duplicates->findExactDuplicateInLibrary($request->user(), $request->validated('file_hash'));
+        if ($existing !== null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This file is already in your library.',
+                'duplicate' => ['id' => $existing->id, 'ulid' => $existing->ulid, 'title' => $existing->title],
+            ], 409);
+        }
+
         $result = DB::transaction(function () use ($request, $uploads): array {
             $result = $uploads->createPendingUpload(
                 $request->user(), MediaType::from($request->validated('type')),
@@ -233,6 +245,10 @@ class LibraryController extends Controller
 
             return $result;
         });
+
+        // Flag a likely near-duplicate of a photo already in the owner's
+        // Library for admin review (never blocking), as the gallery does.
+        $duplicates->flagPerceptualDuplicate($result['media']);
 
         return response()->json([
             'success' => true, 'data' => $responder->item($result['media']),

@@ -97,7 +97,7 @@ class AdminDeletedContentController extends Controller
 
         return [
             'data' => collect($paginator->items())
-                ->map(fn (Media $media): array => $this->adminMedia->item($media, resolveHls: false, downloadAll: true) + [
+                ->map(fn (Media $media): array => $this->adminMedia->item($media, downloadAll: true) + [
                     'content_type' => 'media',
                     'deleted_at' => $media->deleted_at?->toIso8601String(),
                     'library_reference_count' => $media->library_items_count,

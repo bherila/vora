@@ -33,6 +33,8 @@ review before anyone other than the uploader can see it.
 | Upload / completion | `app/Services/Media/MediaUploadService.php` |
 | HLS resolution | `app/Services/Media/HlsMappingService.php` |
 | Delete | `app/Services/Media/MediaService.php` |
+| Duplicates and near-duplicates | `app/Services/Media/MediaDuplicateService.php` ([invariants](invariants.md)) |
+| Scheduled worker read-back | `app/Console/Commands/ResolveDerivedMedia.php` |
 | Storage wrapper | `app/Services/FileStorageService.php` |
 | Serialization | `app/Support/MediaPresenter.php` |
 | Model | `app/Models/Media.php` |
