@@ -79,6 +79,76 @@ class AdminMediaApiTest extends TestCase
         $this->actingAs($user)->getJson('/api/admin/media')->assertForbidden();
     }
 
+    public function test_unprepared_review_queue_does_not_poll_storage_for_each_video(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $videos = Media::factory()->video()->count(24)->create();
+        $this->mock(FileStorageService::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('getSignedViewUrl')->andReturn('https://storage.example.test/view');
+            $mock->shouldReceive('getSignedDownloadUrl')->andReturn('https://storage.example.test/download');
+            $mock->shouldNotReceive('get');
+        });
+
+        $this->actingAs($admin)->getJson('/api/admin/media?status=pending')
+            ->assertOk()->assertJsonCount(24, 'data')
+            ->assertJsonPath('data.0.video.status', 'processing');
+
+        foreach ($videos as $video) {
+            $this->assertNull($video->fresh()->hls_checked_at);
+        }
+    }
+
+    public function test_prepared_pending_video_still_resolves_after_pre_review_processing_is_switched_off(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $video = Media::factory()->video()->create(['reviewed_object_key' => 'reviewed/prepared.mp4']);
+        $this->mock(FileStorageService::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('getSignedViewUrl')->andReturn('https://storage.example.test/view');
+            $mock->shouldReceive('getSignedDownloadUrl')->andReturn('https://storage.example.test/download');
+            $mock->shouldReceive('get')->once()->with('hls', 'mappings/reviewed/prepared.mp4.json')
+                ->andReturn('{"contentId":"sha256:prepared"}');
+        });
+
+        $this->actingAs($admin)->getJson('/api/admin/media?status=pending')
+            ->assertOk()->assertJsonPath('settings.pre_review_video_processing', false)
+            ->assertJsonPath('data.0.video.status', 'ready');
+        $this->assertSame('sha256:prepared', $video->fresh()->hls_content_id);
+    }
+
+    public function test_video_approval_does_not_wait_for_new_transcoder_output(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $video = Media::factory()->video()->create();
+        $this->mock(FileStorageService::class, function (MockInterface $mock) use ($video): void {
+            $mock->shouldReceive('fileExists')->once()->with($video->disk, $video->object_key)->andReturn(true);
+            $mock->shouldReceive('copyFile')->once()->andReturn(true);
+            $mock->shouldReceive('getSignedViewUrl')->andReturn('https://storage.example.test/view');
+            $mock->shouldReceive('getSignedDownloadUrl')->andReturn('https://storage.example.test/download');
+            $mock->shouldNotReceive('get');
+        });
+
+        $this->actingAs($admin)->postJson("/api/admin/media/{$video->id}/moderate", ['action' => 'approve'])
+            ->assertOk()->assertJsonPath('data.moderation_status', 'approved')
+            ->assertJsonPath('data.video.status', 'processing');
+        $this->assertNotNull($video->fresh()->reviewed_object_key);
+        $this->assertNull($video->fresh()->hls_checked_at);
+    }
+
+    public function test_video_rejection_does_not_poll_transcoder_output(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $video = Media::factory()->video()->create();
+        $this->mock(FileStorageService::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('getSignedViewUrl')->andReturn('https://storage.example.test/view');
+            $mock->shouldReceive('getSignedDownloadUrl')->andReturn('https://storage.example.test/download');
+            $mock->shouldNotReceive('get');
+        });
+
+        $this->actingAs($admin)->postJson("/api/admin/media/{$video->id}/moderate", ['action' => 'reject'])
+            ->assertOk()->assertJsonPath('data.moderation_status', 'rejected');
+        $this->assertNull($video->fresh()->hls_checked_at);
+    }
+
     public function test_admin_can_approve_and_reject(): void
     {
         $this->fakeStorage();

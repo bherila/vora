@@ -128,7 +128,10 @@ class AdminMediaController extends Controller
 
         $moderated->load(['interests', 'user']);
 
-        $data = $this->responder->item($moderated);
+        // Publishing a new reviewed copy does not make transcoder output
+        // appear synchronously. Return cached readiness without adding a
+        // remote mapping lookup to approval or rejection.
+        $data = $this->responder->item($moderated, resolveHls: false);
         $data['cross_account_duplicates'] = $this->duplicates->summariesFor(collect([$moderated]))[$moderated->id];
 
         return response()->json(['success' => true, 'data' => $data]);

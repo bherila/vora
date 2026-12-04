@@ -99,6 +99,13 @@ Approved playback and public/discovery URLs use these reviewed copies. The
 original upload keys remain client-overwritable until their presigned URLs
 expire, so they are never the trust anchor after review.
 
+The admin queue checks for new HLS output only for pending videos that already
+have a prepared review copy. Unprepared pending videos use cached readiness,
+avoiding one remote mapping miss per video. Prepared copies continue resolving
+even after pre-review processing is turned off. Approval and rejection return
+cached video readiness; approval still verifies and snapshots the source before
+publishing it, without waiting for the transcoder to produce a new mapping.
+
 ## Selected saves and downloads
 
 Event galleries and Library shared items support saving a current-page selection

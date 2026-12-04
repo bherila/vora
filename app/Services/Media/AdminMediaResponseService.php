@@ -64,10 +64,12 @@ class AdminMediaResponseService
         }
 
         if ($media->type->isVideo()) {
-            // Admins review pending videos from the list, so resolve their
-            // streams there too (rate-limited per row, like PDQ below);
-            // otherwise a video transcoded before review never shows as ready.
-            $extras['video'] = $this->hls->status($media, $resolveHls || $media->isPendingReview());
+            // Only a prepared review copy can have new pre-review output.
+            // Polling every unprepared pending upload makes the whole queue
+            // wait for one remote miss per video. Keep resolving prepared
+            // copies even if pre-review processing was since switched off.
+            $preparedForReview = $media->isPendingReview() && $media->reviewed_object_key !== null;
+            $extras['video'] = $this->hls->status($media, $resolveHls || $preparedForReview);
         } elseif ($media->type === MediaType::Photo) {
             // Resolve the worker's PDQ hash and flag a per-owner near-duplicate.
             // Unlike HLS this runs for the review *list* too (not just single
