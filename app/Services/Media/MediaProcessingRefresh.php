@@ -21,19 +21,25 @@ class MediaProcessingRefresh
     public const COALESCE_SECONDS = 60;
 
     /**
+     * Returns every row still waiting on a worker result, including rows a
+     * refresh queued by an earlier page is already reading: a client polls all
+     * of them, while a job is dispatched only for rows not already queued.
+     *
      * @param  iterable<Media>  $media
-     * @return list<int> ids queued for a refresh
+     * @return list<int> ids a client should poll
      */
     public function queue(iterable $media): array
     {
+        $watch = [];
         $ids = [];
         foreach ($media as $item) {
-            if (count($ids) >= self::MAX_PER_REFRESH) {
+            if (count($watch) >= self::MAX_PER_REFRESH) {
                 break;
             }
             if (! $this->needsRefresh($item)) {
                 continue;
             }
+            $watch[] = $item->id;
             if (Cache::add('media:processing-refresh:'.$item->id, true, self::COALESCE_SECONDS)) {
                 $ids[] = $item->id;
             }
@@ -54,11 +60,11 @@ class MediaProcessingRefresh
                     Cache::forget('media:processing-refresh:'.$id);
                 }
 
-                return [];
+                return array_values(array_diff($watch, $ids));
             }
         }
 
-        return $ids;
+        return $watch;
     }
 
     public function needsRefresh(Media $media): bool

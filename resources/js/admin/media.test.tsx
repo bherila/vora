@@ -174,9 +174,10 @@ describe('moderating in place', () => {
       expect(jest.mocked(fetchWrapper.get).mock.calls[1]?.[0]).toBe('/api/admin/media/processing-state?ids%5B%5D=5');
       await screen.findByText('of media #6');
       expect(listCalls()).toHaveLength(1);
-      // Ready now: nothing left to poll.
+      // Ready now: one re-read of the other row's flag, then nothing left to poll.
       await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS * 2);
-      expect(fetchWrapper.get).toHaveBeenCalledTimes(2);
+      expect(jest.mocked(fetchWrapper.get).mock.calls[2]?.[0]).toBe('/api/admin/media/processing-state?ids%5B%5D=6');
+      expect(fetchWrapper.get).toHaveBeenCalledTimes(3);
     } finally {
       jest.useRealTimers();
     }
@@ -196,11 +197,77 @@ describe('moderating in place', () => {
       await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS);
 
       await screen.findByText('of media #8');
+      // One re-read of row 8's own flag once the lookup finished, then no more polls.
+      await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS * 2);
+      expect(fetchWrapper.get).toHaveBeenCalledTimes(4);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('re-reads the flags of other shown rows once a lookup finishes', async () => {
+    jest.useFakeTimers();
+    try {
+      // Hashing the older photo flags the newer, already hashed one.
+      jest.mocked(fetchWrapper.get)
+        .mockResolvedValueOnce(page([row(12, { title: 'Newer photo' }), row(11, { title: 'Older photo' })], false, [11]))
+        .mockResolvedValueOnce({ success: true, data: [{ id: 11, pending: false, video: null, duplicate_of_media_id: null }] })
+        .mockResolvedValueOnce({ success: true, data: [{ id: 12, pending: false, video: null, duplicate_of_media_id: 11 }] });
+
+      render(<AdminMediaPage />);
+      await screen.findByText('Newer photo');
+      await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS);
+
+      await screen.findByText('of media #11');
+      const calls = jest.mocked(fetchWrapper.get).mock.calls.map(([url]) => String(url));
+      expect(calls[2]).toBe('/api/admin/media/processing-state?ids%5B%5D=12');
       await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS * 2);
       expect(fetchWrapper.get).toHaveBeenCalledTimes(3);
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('does not skip a row when loading more while a moderation is in flight', async () => {
+    let finishModeration: (value: unknown) => void = () => {};
+    jest.mocked(fetchWrapper.get)
+      .mockResolvedValueOnce(page([row(1), row(2)], true))
+      .mockResolvedValueOnce(page([row(2), row(3)]));
+    jest.mocked(fetchWrapper.post).mockImplementationOnce(() => new Promise((resolve) => { finishModeration = resolve; }));
+
+    render(<AdminMediaPage />);
+    await screen.findByText('Row 1');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Approve' })[0]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+
+    // Row 1 may leave the list before the server reads it: ask from 1, not 2.
+    await screen.findByText('Row 3');
+    expect(listCalls()[1]).toContain('offset=1');
+    finishModeration({ success: true, data: { ...row(1), moderation_status: 'approved' } });
+    await waitFor(() => expect(screen.queryByText('Row 1')).not.toBeInTheDocument());
+    expect(screen.getAllByText('Row 2')).toHaveLength(1);
+  });
+
+  it('asks again when a moderation starts while load more is in flight', async () => {
+    let firstMore: (value: unknown) => void = () => {};
+    jest.mocked(fetchWrapper.get)
+      .mockResolvedValueOnce(page([row(1), row(2)], true))
+      .mockImplementationOnce(() => new Promise((resolve) => { firstMore = resolve; }))
+      .mockResolvedValueOnce(page([row(3), row(4)]));
+    jest.mocked(fetchWrapper.post).mockResolvedValueOnce({ success: true, data: { ...row(1), moderation_status: 'approved' } });
+
+    render(<AdminMediaPage />);
+    await screen.findByText('Row 1');
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Approve' })[0]!);
+    await waitFor(() => expect(screen.queryByText('Row 1')).not.toBeInTheDocument());
+    // The server read the list after row 1 left it and skipped row 3.
+    firstMore(page([row(4)]));
+
+    await screen.findByText('Row 3');
+    expect(listCalls()).toHaveLength(3);
+    expect(listCalls()[2]).toContain('offset=1');
+    expect(screen.getByText('Row 4')).toBeInTheDocument();
   });
 
   it('polls more rows than the endpoint accepts in bounded batches', async () => {

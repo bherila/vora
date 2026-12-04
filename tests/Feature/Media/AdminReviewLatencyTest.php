@@ -84,8 +84,11 @@ class AdminReviewLatencyTest extends TestCase
         $this->assertEqualsCanonicalizing($videos->pluck('id')->all(), $response->json('refreshing'));
         Bus::assertDispatchedTimes(RefreshMediaProcessingResults::class, 1);
 
-        // Reloading the page while that refresh is recent queues nothing more.
-        $this->actingAs($this->admin)->getJson('/api/admin/media?status=pending')->assertOk()->assertJsonPath('refreshing', []);
+        // Reloading the page (or another administrator opening it) while that
+        // refresh is recent dispatches nothing more, but still tells the page
+        // which rows to poll for the running refresh's results.
+        $reloaded = $this->actingAs($this->admin)->getJson('/api/admin/media?status=pending')->assertOk();
+        $this->assertEqualsCanonicalizing($videos->pluck('id')->all(), $reloaded->json('refreshing'));
         Bus::assertDispatchedTimes(RefreshMediaProcessingResults::class, 1);
     }
 

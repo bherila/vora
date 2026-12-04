@@ -90,11 +90,21 @@ export function AdminMediaPage() {
   // Each load gets a number; a response for an older load (the filter changed
   // meanwhile) is dropped instead of overwriting the newer list.
   const loadSeq = useRef(0);
-  // Rows received since the list was last replaced, and rows moderated in place
-  // since then: "Load more" asks for rows after (received - moderated), because
-  // a moderated row leaves (or moves within) the filtered order.
-  const received = useRef(0);
-  const moderated = useRef(0);
+  // Rows held from the current filtered order. "Load more" asks for rows after
+  // that many, less moderations still in flight (each may move its row out of
+  // the order): a row seen twice is dropped, but one skipped would never show.
+  const heldIds = useRef<Set<number>>(new Set());
+  const moderationsInFlight = useRef(0);
+  // Counts moderations started, so a "Load more" response that a moderation
+  // may have shifted while it was in flight is asked for again.
+  const moderationStarts = useRef(0);
+  // The filter and rows on screen, for responses that arrive later.
+  const filterRef = useRef(filter);
+  const itemsRef = useRef(items);
+  useEffect(() => {
+    filterRef.current = filter;
+    itemsRef.current = items;
+  }, [filter, items]);
   const polling = useRef<{ ids: Set<number>; attempts: number; timer: ReturnType<typeof setTimeout> | null }>({
     ids: new Set(),
     attempts: 0,
@@ -106,36 +116,61 @@ export function AdminMediaPage() {
     polling.current = { ids: new Set(), attempts: 0, timer: null };
   };
 
+  const fetchStates = async (ids: number[]): Promise<Map<number, ProcessingState>> => {
+    const batches: number[][] = [];
+    for (let start = 0; start < ids.length; start += PROCESSING_STATE_BATCH) {
+      batches.push(ids.slice(start, start + PROCESSING_STATE_BATCH));
+    }
+    const responses = await Promise.all(batches.map((batch) => {
+      const params = new URLSearchParams();
+      batch.forEach((id) => params.append('ids[]', String(id)));
+      return fetchWrapper.get(`/api/admin/media/processing-state?${params.toString()}`) as Promise<{ data: ProcessingState[] }>;
+    }));
+
+    return new Map(responses.flatMap((response) => response.data ?? []).map((state) => [state.id, state]));
+  };
+
+  // Only the processing fields change: signed URLs and every other row stay as
+  // they are, so players and HEIF checks elsewhere are not reset.
+  const mergeStates = (states: Map<number, ProcessingState>): void => {
+    setItems((current) => current.map((item) => {
+      const state = states.get(item.id);
+      if (!state) return item;
+      const videoChanged = JSON.stringify(state.video) !== JSON.stringify(item.video);
+      if (!videoChanged && state.duplicate_of_media_id === item.duplicate_of_media_id) return item;
+      return { ...item, video: videoChanged ? state.video : item.video, duplicate_of_media_id: state.duplicate_of_media_id };
+    }));
+  };
+
+  // A finished lookup can flag a row other than its own (the newer photo of a
+  // pair, which was already hashed): re-read the flags of the shown rows that
+  // have none, once per poll in which something finished.
+  const refreshFlags = async (seq: number, skip: Set<number>): Promise<void> => {
+    const ids = itemsRef.current.filter((item) => item.duplicate_of_media_id === null && !skip.has(item.id)).map((item) => item.id);
+    if (ids.length === 0) return;
+    try {
+      const states = await fetchStates(ids);
+      if (seq === loadSeq.current) mergeStates(states);
+    } catch {
+      // Advisory only; the next reload shows the flag.
+    }
+  };
+
   const poll = async (seq: number): Promise<void> => {
     const { ids } = polling.current;
     polling.current.timer = null;
     if (seq !== loadSeq.current || ids.size === 0) return;
     polling.current.attempts += 1;
     try {
-      const all = [...ids];
-      const batches: number[][] = [];
-      for (let start = 0; start < all.length; start += PROCESSING_STATE_BATCH) {
-        batches.push(all.slice(start, start + PROCESSING_STATE_BATCH));
-      }
-      const responses = await Promise.all(batches.map((batch) => {
-        const params = new URLSearchParams();
-        batch.forEach((id) => params.append('ids[]', String(id)));
-        return fetchWrapper.get(`/api/admin/media/processing-state?${params.toString()}`) as Promise<{ data: ProcessingState[] }>;
-      }));
+      const polled = new Set(ids);
+      const states = await fetchStates([...polled]);
       if (seq !== loadSeq.current) return;
-      const states = new Map(responses.flatMap((response) => response.data ?? []).map((state) => [state.id, state]));
-      // Only the processing fields change: signed URLs and every other row stay
-      // as they are, so players and HEIF checks elsewhere are not reset.
-      setItems((current) => current.map((item) => {
-        const state = states.get(item.id);
-        if (!state) return item;
-        const videoChanged = JSON.stringify(state.video) !== JSON.stringify(item.video);
-        if (!videoChanged && state.duplicate_of_media_id === item.duplicate_of_media_id) return item;
-        return { ...item, video: videoChanged ? state.video : item.video, duplicate_of_media_id: state.duplicate_of_media_id };
-      }));
+      mergeStates(states);
+      let finished = false;
       states.forEach((state) => {
-        if (!state.pending) ids.delete(state.id);
+        if (!state.pending && ids.delete(state.id)) finished = true;
       });
+      if (finished) void refreshFlags(seq, polled);
     } catch {
       // A failed poll only delays the update; the next one (or a reload) retries.
     }
@@ -155,6 +190,13 @@ export function AdminMediaPage() {
     schedulePoll(loadSeq.current);
   };
 
+  const fetchList = async (next: StatusFilter, params: URLSearchParams): Promise<AdminMediaResponse> => {
+    if (next !== 'all') {
+      params.set('status', next);
+    }
+    return (await fetchWrapper.get(`/api/admin/media?${params.toString()}`)) as AdminMediaResponse;
+  };
+
   // page 1 replaces the list (filter change, or an emptied page); higher pages
   // append for the "Load more" control.
   const load = async (next: StatusFilter, nextPage = 1): Promise<void> => {
@@ -163,23 +205,30 @@ export function AdminMediaPage() {
       setLoadingMore(true);
     } else {
       stopPolling();
-      received.current = 0;
-      moderated.current = 0;
+      heldIds.current = new Set();
       setCheckedOriginals({});
       setReviewEpoch((value) => value + 1);
       setLoading(true);
     }
     try {
-      const params = new URLSearchParams(
-        nextPage > 1 ? { offset: String(Math.max(0, received.current - moderated.current)) } : { page: '1' },
-      );
-      if (next !== 'all') {
-        params.set('status', next);
+      let response: AdminMediaResponse;
+      if (nextPage > 1) {
+        // A moderation that starts while this is in flight can move a row out
+        // of the order before the server reads it; ask again (bounded) rather
+        // than risk skipping a row.
+        for (let attempt = 1; ; attempt += 1) {
+          const started = moderationStarts.current;
+          const offset = Math.max(0, heldIds.current.size - moderationsInFlight.current);
+          response = await fetchList(next, new URLSearchParams({ offset: String(offset) }));
+          if (seq !== loadSeq.current) return;
+          if (moderationStarts.current === started || attempt >= 3) break;
+        }
+      } else {
+        response = await fetchList(next, new URLSearchParams({ page: '1' }));
+        if (seq !== loadSeq.current) return;
       }
-      const response = (await fetchWrapper.get(`/api/admin/media?${params.toString()}`)) as AdminMediaResponse;
-      if (seq !== loadSeq.current) return;
-      const rows = response.data ?? [];
-      received.current += rows.length;
+      const rows = (response.data ?? []).filter((row) => !heldIds.current.has(row.id));
+      rows.forEach((row) => heldIds.current.add(row.id));
       setItems((current) => {
         if (nextPage === 1) return rows;
         const shown = new Set(current.map((item) => item.id));
@@ -231,7 +280,8 @@ export function AdminMediaPage() {
       return;
     }
     setBusy((current) => ({ ...current, [item.id]: true }));
-    const seq = loadSeq.current;
+    moderationsInFlight.current += 1;
+    moderationStarts.current += 1;
     try {
       const response = (await fetchWrapper.post(`/api/admin/media/${item.id}/moderate`, {
         action,
@@ -239,16 +289,15 @@ export function AdminMediaPage() {
         review_version: item.review_version,
       })) as ModerateResponse;
       toast.success(`Media ${action === 'approve' ? 'approved' : 'rejected'}.`);
-      // The list moved on (another filter) while this was in flight.
-      if (seq !== loadSeq.current) return;
       if (!response?.data) {
         // No row came back to update in place: fall back to a fresh list.
-        await load(filter);
+        await load(filterRef.current);
         return;
       }
+      // Applied to the list shown now, which may be another filter's by now.
       const { refreshing, ...updated } = response.data;
-      moderated.current += 1;
-      const keep = matchesFilter(updated, filter);
+      const keep = matchesFilter(updated, filterRef.current);
+      if (!keep) heldIds.current.delete(item.id);
       setItems((current) => (keep
         ? current.map((row) => (row.id === item.id ? updated : row))
         : current.filter((row) => row.id !== item.id)));
@@ -261,12 +310,13 @@ export function AdminMediaPage() {
         const { [item.id]: _removed, ...rest } = current;
         return rest;
       });
-      if (keep && refreshing) watch([item.id]);
+      if (keep && refreshing && heldIds.current.has(item.id)) watch([item.id]);
       if (!keep) polling.current.ids.delete(item.id);
     } catch (err) {
       // The row stays as it was, so the action can be retried.
       toast.error(getErrorMessage(err));
     } finally {
+      moderationsInFlight.current -= 1;
       setBusy((current) => ({ ...current, [item.id]: false }));
     }
   };

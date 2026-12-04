@@ -25,21 +25,28 @@ the immutable review copy). Rows are shown with their **cached** processing
 state; rows that still need a worker result (a pending video's stream, a
 photo's PDQ hash that raises duplicate flags) are read in the background:
 
-- The list response's `refreshing` names the rows queued for a background read
-  (`RefreshMediaProcessingResults`, at most 50 rows per page, each row at most
-  once a minute however often the page is loaded, at most 20 s of lookups per
-  job, one attempt). The moderation response carries `refreshing: true` for its
+- The list response's `refreshing` names every shown row still waiting on a
+  worker result, so each open page polls it. A background read
+  (`RefreshMediaProcessingResults`, at most 50 rows per page, at most 20 s of
+  lookups per job, one attempt) is dispatched only for rows not already queued
+  in the last minute, however often or by however many administrators the page
+  is loaded. The moderation response carries `refreshing: true` for its
   row. The scheduled `media:resolve-derived` run is the fallback, so a missing
   queue worker or failed job delays a result and never hides it.
 - The page polls `processing-state` (database only, admin only, at most 50 ids
   per request, so more rows are split into batches) every 8 s, up to six times,
   merges only the stream state and duplicate flag into those rows, and stops
   polling a row once its `pending` is false (stream resolved, or PDQ hash read).
+  A finished lookup can flag another row (the newer photo of a pair that was
+  already hashed), so whenever a poll sees a row finish, the page re-reads the
+  flags of the other shown rows that have none, once.
 - A moderated row is updated in place, or removed when it no longer matches the
   filter, instead of reloading the queue. Filters, loaded rows and other rows'
   HEIC/HEIF original checks are kept; the moderated row's check is cleared.
-  "Load more" asks for rows after `offset` = rows received − rows moderated, so
-  moderated rows cannot make it skip any. Responses for an earlier filter are
+  "Load more" asks for rows after `offset` = rows still held − moderations in
+  flight (a row seen twice is dropped, a skipped one would never show), and asks
+  again if a moderation starts while it is in flight, so moderating cannot make
+  it skip a row. Responses for an earlier filter are
   discarded, a failed action leaves its row untouched, and a page emptied by
   moderation is fetched again.
 - A background result is applied only to the row it was read for: not after
