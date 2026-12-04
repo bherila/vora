@@ -115,6 +115,15 @@ class BrowserServerTest extends TestCase
             $input = json_decode($line, true, 512, JSON_THROW_ON_ERROR);
             $requests++;
 
+            // Every test signs in from 127.0.0.1, so a whole suite would share
+            // one per-IP bucket on throttled routes such as /oauth/callback.
+            // Each test starts by requesting its fixtures: begin it with an
+            // empty cache, rate-limit counters included (the limiter uses the
+            // default store, an array store in this process).
+            if ($input['path'] === '/__browser/fixtures') {
+                $this->app['cache']->store()->flush();
+            }
+
             if ($input['path'] === '/__browser/fixtures') {
                 config(['instance' => $defaultInstance]);
             }
