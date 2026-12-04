@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { fetchWrapper } from '@/fetchWrapper';
 import { type AdminMediaItem } from '@/media/types';
 
-import { AdminMediaPage, PROCESSING_POLL_MS, PROCESSING_STATE_BATCH } from './media';
+import { AdminMediaPage, BULK_CONCURRENCY, PROCESSING_POLL_MS, PROCESSING_STATE_BATCH } from './media';
 
 jest.mock('@/fetchWrapper', () => ({
   fetchWrapper: {
@@ -111,7 +111,7 @@ describe('moderating in place', () => {
     await screen.findByText('Row 1');
     fireEvent.click(screen.getAllByRole('button', { name: 'Reject' })[0]!);
 
-    await screen.findByText('rejected');
+    await screen.findByText('rejected', { selector: 'span' });
     expect(screen.getByText('Row 1')).toBeInTheDocument();
     expect(listCalls()).toHaveLength(2);
   });
@@ -285,7 +285,7 @@ describe('moderating in place', () => {
     await waitFor(() => expect(listCalls()).toHaveLength(2));
     await screen.findByText('Row 1');
     fireEvent.click(screen.getAllByRole('button', { name: 'Approve' })[0]!);
-    await screen.findByText('approved');
+    await screen.findByText('approved', { selector: 'span' });
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
 
     await screen.findByText('Row 3');
@@ -350,5 +350,168 @@ describe('moderating in place', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  describe('optimistic and bulk moderation', () => {
+    const pending = () => {
+      let settle: { resolve: (value: unknown) => void; reject: (reason: unknown) => void } = { resolve: () => {}, reject: () => {} };
+      const promise = new Promise((resolve, reject) => { settle = { resolve, reject }; });
+      return { promise, settle: () => settle };
+    };
+    const titles = () => screen.queryAllByText(/^Row \d+$/).map((node) => node.textContent);
+    const select = (title: string) => fireEvent.click(screen.getByRole('checkbox', { name: `Select ${title}` }));
+
+    beforeEach(() => {
+      // Base UI forwards checkbox clicks as PointerEvent, which jsdom lacks.
+      Object.defineProperty(window, 'PointerEvent', { configurable: true, value: MouseEvent });
+    });
+
+    it('removes the row before the server answers and puts it back in place if it fails', async () => {
+      const request = pending();
+      jest.mocked(fetchWrapper.get).mockResolvedValueOnce(page([row(1), row(2), row(3)]));
+      jest.mocked(fetchWrapper.post).mockImplementationOnce(() => request.promise);
+
+      render(<AdminMediaPage />);
+      await screen.findByText('Row 2');
+      fireEvent.click(screen.getAllByRole('button', { name: 'Approve' })[1]!);
+
+      expect(titles()).toEqual(['Row 1', 'Row 3']);
+      request.settle().reject('This media changed after you opened it.');
+
+      await waitFor(() => expect(titles()).toEqual(['Row 1', 'Row 2', 'Row 3']));
+      expect(listCalls()).toHaveLength(1);
+    });
+
+    it('shows the new status at once under the all filter and reverts it on failure', async () => {
+      const request = pending();
+      jest.mocked(fetchWrapper.get).mockResolvedValue(page([row(1)]));
+      jest.mocked(fetchWrapper.post).mockImplementationOnce(() => request.promise);
+
+      render(<AdminMediaPage />);
+      await screen.findByText('Row 1');
+      fireEvent.click(screen.getByRole('button', { name: 'all' }));
+      await waitFor(() => expect(listCalls()).toHaveLength(2));
+      await screen.findByText('Row 1');
+      fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+
+      expect(screen.getByText('rejected', { selector: 'span' })).toBeInTheDocument();
+      request.settle().reject('Server error');
+      await screen.findByText('pending', { selector: 'span' });
+    });
+
+    it('approves the selected rows and leaves the rest', async () => {
+      jest.mocked(fetchWrapper.get).mockResolvedValueOnce(page([row(1), row(2), row(3)]));
+      jest.mocked(fetchWrapper.post).mockImplementation((url: string) => {
+        const id = Number(url.split('/')[4]);
+        return Promise.resolve({ success: true, data: { ...row(id), moderation_status: 'approved' } });
+      });
+
+      render(<AdminMediaPage />);
+      await screen.findByText('Row 1');
+      select('Row 1');
+      select('Row 3');
+      expect(screen.getByText('2 selected')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Approve selected' }));
+
+      expect(titles()).toEqual(['Row 2']);
+      await waitFor(() => expect(fetchWrapper.post).toHaveBeenCalledTimes(2));
+      expect(jest.mocked(fetchWrapper.post).mock.calls.map(([url]) => url)).toEqual(['/api/admin/media/1/moderate', '/api/admin/media/3/moderate']);
+      expect(jest.mocked(fetchWrapper.post).mock.calls[0]![1]).toMatchObject({ action: 'approve', review_version: 'v1' });
+      await waitFor(() => expect(screen.getByText('0 selected')).toBeInTheDocument());
+      expect(titles()).toEqual(['Row 2']);
+    });
+
+    it('selects and unselects every row on the page', async () => {
+      jest.mocked(fetchWrapper.get).mockResolvedValueOnce(page([row(1), row(2)]));
+
+      render(<AdminMediaPage />);
+      await screen.findByText('Row 1');
+      const all = screen.getByRole('checkbox', { name: 'Select all on page' });
+      fireEvent.click(all);
+      expect(screen.getByText('2 selected')).toBeInTheDocument();
+      expect(screen.getByRole('checkbox', { name: 'Select Row 2' })).toBeChecked();
+
+      select('Row 2');
+      expect(screen.getByRole('checkbox', { name: 'Select all on page' })).not.toBeChecked();
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all on page' }));
+      expect(screen.getByText('2 selected')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all on page' }));
+      expect(screen.getByText('0 selected')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Approve selected' })).toBeDisabled();
+    });
+
+    it('keeps at most a few requests open and puts back only the rows that failed', async () => {
+      const rows = Array.from({ length: BULK_CONCURRENCY + 2 }, (_, index) => row(index + 1));
+      const requests = new Map<number, ReturnType<typeof pending>>();
+      jest.mocked(fetchWrapper.get).mockResolvedValueOnce(page(rows));
+      jest.mocked(fetchWrapper.post).mockImplementation((url: string) => {
+        const request = pending();
+        requests.set(Number(url.split('/')[4]), request);
+        return request.promise;
+      });
+
+      render(<AdminMediaPage />);
+      await screen.findByText('Row 1');
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all on page' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Approve selected' }));
+
+      expect(titles()).toEqual([]);
+      await waitFor(() => expect(requests.size).toBe(BULK_CONCURRENCY));
+      requests.get(2)!.settle().reject('Media could not be copied into reviewed storage.');
+      for (const id of [1, 3, 4]) requests.get(id)!.settle().resolve({ success: true, data: { ...row(id), moderation_status: 'approved' } });
+      await waitFor(() => expect(requests.size).toBe(rows.length));
+      for (const id of [5, 6]) requests.get(id)!.settle().resolve({ success: true, data: { ...row(id), moderation_status: 'approved' } });
+
+      await waitFor(() => expect(titles()).toEqual(['Row 2']));
+      expect(listCalls()).toHaveLength(1);
+    });
+
+    it('asks before rejecting several rows and sends nothing if cancelled', async () => {
+      const confirm = jest.spyOn(window, 'confirm').mockReturnValueOnce(false);
+      jest.mocked(fetchWrapper.get).mockResolvedValueOnce(page([row(1), row(2)]));
+
+      render(<AdminMediaPage />);
+      await screen.findByText('Row 1');
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all on page' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Reject selected' }));
+
+      expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Reject 2 items?'));
+      expect(fetchWrapper.post).not.toHaveBeenCalled();
+      expect(titles()).toEqual(['Row 1', 'Row 2']);
+      confirm.mockRestore();
+    });
+
+    it('leaves an unchecked HEIC photo selected instead of approving it', async () => {
+      jest.mocked(fetchWrapper.get).mockResolvedValueOnce(page([row(1), row(2, { mime_type: 'image/heic', title: 'Row 2' })]));
+      jest.mocked(fetchWrapper.post).mockResolvedValueOnce({ success: true, data: { ...row(1), moderation_status: 'approved' } });
+
+      render(<AdminMediaPage />);
+      await screen.findByText('Row 1');
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all on page' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Approve selected' }));
+
+      await waitFor(() => expect(fetchWrapper.post).toHaveBeenCalledTimes(1));
+      expect(jest.mocked(fetchWrapper.post).mock.calls[0]![0]).toBe('/api/admin/media/1/moderate');
+      expect(screen.getByRole('checkbox', { name: 'Select Row 2' })).toBeChecked();
+    });
+
+    it('refills an emptied page only once the moderations have answered', async () => {
+      const request = pending();
+      jest.mocked(fetchWrapper.get)
+        .mockResolvedValueOnce(page([row(1)], true))
+        .mockResolvedValueOnce(page([row(2)]));
+      jest.mocked(fetchWrapper.post).mockImplementationOnce(() => request.promise);
+
+      render(<AdminMediaPage />);
+      await screen.findByText('Row 1');
+      fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+      expect(titles()).toEqual([]);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(listCalls()).toHaveLength(1);
+
+      request.settle().resolve({ success: true, data: { ...row(1), moderation_status: 'approved' } });
+      await screen.findByText('Row 2');
+      expect(listCalls()).toHaveLength(2);
+    });
   });
 });

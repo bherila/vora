@@ -38,7 +38,7 @@ class PdqImageService
      * not enabled HLS/PDQ, touching it would fail. When unconfigured there can be
      * no mappings anyway, so every PDQ operation is a safe no-op.
      */
-    private function diskConfigured(): bool
+    public function diskConfigured(): bool
     {
         return (string) config('filesystems.disks.'.$this->disk().'.bucket', '') !== '';
     }

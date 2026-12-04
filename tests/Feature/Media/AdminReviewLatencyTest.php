@@ -10,7 +10,9 @@ use App\Services\Media\HlsService;
 use App\Services\Media\MediaProcessingRefresh;
 use App\Support\RateLimits;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -123,13 +125,40 @@ class AdminReviewLatencyTest extends TestCase
         $this->assertSame([$late->id], $refresh->queue([$late]));
     }
 
+    public function test_reaching_the_refresh_job_budget_is_logged_once_a_minute(): void
+    {
+        Bus::fake();
+        $logged = 0;
+        Log::listen(function (MessageLogged $entry) use (&$logged): void {
+            $logged += $entry->message === 'Media processing refresh job budget reached' ? 1 : 0;
+        });
+        $owner = User::factory()->approved()->create();
+        $refresh = app(MediaProcessingRefresh::class);
+        foreach (range(1, MediaProcessingRefresh::MAX_JOBS_PER_MINUTE + 3) as $page) {
+            $refresh->queue([$this->pendingVideo($owner)]);
+        }
+
+        $this->assertSame(1, $logged);
+    }
+
     public function test_the_review_queue_is_throttled_per_administrator(): void
     {
         Bus::fake();
         foreach (range(1, RateLimits::ADMIN_MEDIA_REVIEW_PER_MINUTE) as $request) {
             $this->actingAs($this->admin)->getJson('/api/admin/media?status=pending')->assertOk();
         }
-        $this->actingAs($this->admin)->getJson('/api/admin/media/processing-state?ids[]=1')->assertTooManyRequests();
+        $logged = [];
+        Log::listen(function (MessageLogged $entry) use (&$logged): void {
+            if ($entry->message === 'Admin media review rate limit reached') {
+                $logged[] = $entry->context;
+            }
+        });
+        $this->actingAs($this->admin)->getJson('/api/admin/media/processing-state?ids[]=1')->assertTooManyRequests()->assertHeader('Retry-After');
+        $this->actingAs($this->admin)->getJson('/api/admin/media?status=pending')->assertTooManyRequests();
+
+        // Logged once a minute per administrator, however often they are refused.
+        $this->assertCount(1, $logged);
+        $this->assertSame($this->admin->id, $logged[0]['user_id']);
     }
 
     public function test_a_pending_original_processed_directly_is_discovered(): void

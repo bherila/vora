@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Media;
 
+use App\Console\Commands\ExcludeRejectedVideos;
 use App\Enums\MediaPurpose;
 use App\Models\Event;
 use App\Models\Media;
@@ -10,6 +11,7 @@ use App\Services\FileStorageService;
 use App\Services\Media\MediaService;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -171,6 +173,29 @@ class RejectedVideoLifecycleTest extends TestCase
         $this->assertNotNull($healthy->fresh()->processing_excluded_at);
         $this->assertNull($failing->fresh()->processing_excluded_at);
         $this->assertNotNull($failing->fresh()->processing_exclusion_attempted_at);
+    }
+
+    public function test_a_video_whose_marker_keeps_failing_is_raised_once(): void
+    {
+        Exceptions::fake();
+        $owner = User::factory()->approved()->create();
+        $video = $this->pendingVideo($owner);
+        $this->reject($video);
+        $this->partialMock(FileStorageService::class, function ($mock): void {
+            $mock->shouldReceive('putString')->andReturn(false);
+        });
+
+        foreach (range(1, ExcludeRejectedVideos::ALERT_AFTER_FAILURES - 1) as $run) {
+            $this->artisan('media:exclude-rejected')->assertFailed();
+        }
+        Exceptions::assertNothingReported();
+
+        $this->artisan('media:exclude-rejected')->expectsOutputToContain('could not be marked')->assertFailed();
+        $this->artisan('media:exclude-rejected')->assertFailed();
+
+        Exceptions::assertReportedCount(1);
+        Exceptions::assertReported(fn (\RuntimeException $e): bool => str_contains($e->getMessage(), (string) $video->id));
+        $this->assertSame(ExcludeRejectedVideos::ALERT_AFTER_FAILURES + 1, $video->fresh()->processing_exclusion_failures);
     }
 
     public function test_marking_is_off_without_a_prefix(): void
