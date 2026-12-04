@@ -31,9 +31,10 @@ photo's PDQ hash that raises duplicate flags) are read in the background:
   job, one attempt). The moderation response carries `refreshing: true` for its
   row. The scheduled `media:resolve-derived` run is the fallback, so a missing
   queue worker or failed job delays a result and never hides it.
-- The page polls `processing-state` (database only, admin only, at most 50 ids)
-  every 8 s, up to six times, and merges only the stream state and duplicate
-  flag into those rows.
+- The page polls `processing-state` (database only, admin only, at most 50 ids
+  per request, so more rows are split into batches) every 8 s, up to six times,
+  merges only the stream state and duplicate flag into those rows, and stops
+  polling a row once its `pending` is false (stream resolved, or PDQ hash read).
 - A moderated row is updated in place, or removed when it no longer matches the
   filter, instead of reloading the queue. Filters, loaded rows and other rows'
   HEIC/HEIF original checks are kept; the moderated row's check is cleared.

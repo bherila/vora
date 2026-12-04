@@ -33,6 +33,8 @@ class HlsService
     /** Re-check interval for a not-yet-ready video's mapping. */
     private const RECHECK_AFTER_MINUTES = 2;
 
+    public const UNKNOWN_SIMILARITY_RECHECK_HOURS = 24;
+
     /** Lifetime of presigned segment URLs handed to the browser. */
     private const SEGMENT_URL_TTL_MINUTES = 30;
 
@@ -358,6 +360,19 @@ class HlsService
         return preg_match('#^[A-Za-z0-9._/-]+$#', $relativePath) === 1;
     }
 
+    /**
+     * Matches are read once. A read that found no record (metadata missing,
+     * malformed, or from a transcoder without the field) is unknown rather
+     * than "no matches", and is read again at most once a day: a later
+     * rewrite of the metadata (a re-encode) can add the field.
+     */
+    public static function isSimilarityReadDue(Media $video): bool
+    {
+        return $video->hls_similarity_checked_at === null
+            || ($video->hls_similar_content_ids === null
+                && $video->hls_similarity_checked_at->lt(now()->subHours(self::UNKNOWN_SIMILARITY_RECHECK_HOURS)));
+    }
+
     private function isRecheckDue(Media $video): bool
     {
         return $video->hls_checked_at === null
@@ -372,7 +387,7 @@ class HlsService
      */
     public function backfillPerceptualMatches(Media $video): bool
     {
-        if (! $video->type->isVideo() || $video->hls_content_id === null || $video->hls_similarity_checked_at !== null) {
+        if (! $video->type->isVideo() || $video->hls_content_id === null || ! self::isSimilarityReadDue($video)) {
             return false;
         }
 

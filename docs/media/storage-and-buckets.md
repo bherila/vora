@@ -195,7 +195,10 @@ rows of each kind per run, least recently checked first), whichever comes first.
 Perceptual matches are read only by that command, never while a page is
 built: a resolved video with no `hls_similarity_checked_at` (just resolved,
 resolved before the transcoder recorded matches, or whose read hit a storage
-error) has its `metadata.json` read once, oldest first, and its flags raised. A storage error leaves the column null so the
+error) has its `metadata.json` read, never-read rows first, and its flags
+raised. A read that found no record (missing or malformed metadata, or no
+`perceptualMatches` field) is unknown and is read again at most once a day; a
+known result, even an empty one, is not read again. A storage error leaves the column null so the
 next run retries; playback never waits on any of this.
 
 The rules every upload surface follows, and the census that enforces them, are

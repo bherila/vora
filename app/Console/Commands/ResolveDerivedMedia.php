@@ -46,12 +46,16 @@ class ResolveDerivedMedia extends Command
             'hls_checked_at', $limit, fn (Media $video): bool => $hls->ensureResolved($video),
         );
 
-        // Videos that were ready before perceptual matches were recorded (or
-        // whose read hit a storage error) get them now, so their similar-video
-        // flags appear. Each row is read once; oldest first.
+        // Resolved videos whose perceptual matches have not been read (or whose
+        // read found no record, retried daily) get them now, so their
+        // similar-video flags appear. Never-read rows first.
         $similar = ! $hlsConfigured ? [0, 0] : $this->resolve(
-            Media::query()->where('type', MediaType::Video->value)->whereNotNull('hls_content_id')->whereNull('hls_similarity_checked_at'),
-            'id', $limit, fn (Media $video): bool => $hls->backfillPerceptualMatches($video),
+            Media::query()->where('type', MediaType::Video->value)->whereNotNull('hls_content_id')
+                ->where(fn (Builder $due) => $due->whereNull('hls_similarity_checked_at')->orWhere(
+                    fn (Builder $unknown) => $unknown->whereNull('hls_similar_content_ids')
+                        ->where('hls_similarity_checked_at', '<', now()->subHours(HlsService::UNKNOWN_SIMILARITY_RECHECK_HOURS)),
+                )),
+            'hls_similarity_checked_at', $limit, fn (Media $video): bool => $hls->backfillPerceptualMatches($video),
         );
 
         $this->info("photos: {$photos[0]} hashed of {$photos[1]} checked; videos: {$videos[0]} resolved of {$videos[1]} checked; similar-video matches: {$similar[0]} read of {$similar[1]} checked");

@@ -133,6 +133,7 @@ class AdminReviewLatencyTest extends TestCase
 
         $this->actingAs($this->admin)->getJson('/api/admin/media?status=pending')->assertOk();
         $this->assertSame('processing', $this->processingState($video)[0]['video']['status']);
+        $this->assertTrue($this->processingState($video)[0]['pending']);
         $this->assertNotNull($video->fresh()->hls_checked_at);
 
         // Unknown is not "never": once the output lands, a later page finds it.
@@ -141,6 +142,20 @@ class AdminReviewLatencyTest extends TestCase
         $this->actingAs($this->admin)->getJson('/api/admin/media?status=pending')->assertOk()
             ->assertJsonPath('refreshing', [$video->id]);
         $this->assertSame('ready', $this->processingState($video)[0]['video']['status']);
+        $this->assertFalse($this->processingState($video)[0]['pending']);
+    }
+
+    public function test_an_unhashed_photo_stays_pending_in_its_processing_state(): void
+    {
+        $owner = User::factory()->approved()->create();
+        $photo = Media::factory()->for($owner)->create(['upload_status' => 'ready']);
+
+        $state = $this->actingAs($this->admin)->getJson('/api/admin/media/processing-state?ids[]='.$photo->id)->assertOk()->json('data.0');
+        $this->assertTrue($state['pending']);
+        $this->assertNull($state['video']);
+
+        $photo->forceFill(['pdq_hash' => str_repeat('0', 64)])->save();
+        $this->assertFalse($this->actingAs($this->admin)->getJson('/api/admin/media/processing-state?ids[]='.$photo->id)->json('data.0.pending'));
     }
 
     public function test_cached_ready_videos_are_not_refreshed(): void

@@ -73,6 +73,33 @@ class ResolveDerivedMediaTest extends TestCase
             ->assertSuccessful();
     }
 
+    public function test_a_missing_similarity_record_is_read_again_a_day_later(): void
+    {
+        $owner = User::factory()->approved()->create();
+        $original = Media::factory()->for($owner)->video()->approved()->create([
+            'hls_content_id' => 'sha256:aaa', 'hls_similarity_checked_at' => now(), 'hls_similar_content_ids' => [],
+        ]);
+        $copy = Media::factory()->for($owner)->video()->approved()->create(['hls_content_id' => 'sha256:bbb']);
+
+        // No metadata yet: read, and recorded as unknown, not "no matches".
+        $this->artisan('media:resolve-derived')->expectsOutputToContain('similar-video matches: 1 read of 1 checked')->assertSuccessful();
+        $this->assertNull($copy->fresh()->hls_similar_content_ids);
+        $this->assertNotNull($copy->fresh()->hls_similarity_checked_at);
+
+        // Not re-read within the day, however often the schedule runs.
+        Storage::disk('hls')->put('by-id/sha256:bbb/metadata.json', json_encode(['perceptualMatches' => [['contentId' => 'sha256:aaa', 'similarity' => 0.95]]]));
+        $this->artisan('media:resolve-derived')->expectsOutputToContain('similar-video matches: 0 read of 0 checked')->assertSuccessful();
+
+        $this->travel(25)->hours();
+        $this->artisan('media:resolve-derived')->expectsOutputToContain('similar-video matches: 1 read of 1 checked')->assertSuccessful();
+        $this->assertSame(['sha256:aaa'], $copy->fresh()->hls_similar_content_ids);
+        $this->assertSame($original->id, $copy->fresh()->duplicate_of_media_id);
+
+        // A known result (even an empty one) is not read again.
+        $this->travel(25)->hours();
+        $this->artisan('media:resolve-derived')->expectsOutputToContain('similar-video matches: 0 read of 0 checked')->assertSuccessful();
+    }
+
     public function test_a_rejected_video_is_never_resolved_back(): void
     {
         $owner = User::factory()->approved()->create();

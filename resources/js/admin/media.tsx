@@ -41,6 +41,8 @@ interface ModerateResponse {
 
 interface ProcessingState {
   id: number;
+  /** A worker result (stream, PDQ hash) is still expected for this row. */
+  pending: boolean;
   video: AdminMediaItem['video'];
   duplicate_of_media_id: number | null;
 }
@@ -48,6 +50,8 @@ interface ProcessingState {
 /** How often, and how many times, to re-check rows refreshing in the background. */
 export const PROCESSING_POLL_MS = 8000;
 export const PROCESSING_POLL_ATTEMPTS = 6;
+/** The processing-state endpoint's limit (MediaProcessingRefresh::MAX_PER_REFRESH). */
+export const PROCESSING_STATE_BATCH = 50;
 
 function matchesFilter(item: AdminMediaItem, filter: StatusFilter): boolean {
   return filter === 'all' || item.moderation_status === filter;
@@ -108,11 +112,18 @@ export function AdminMediaPage() {
     if (seq !== loadSeq.current || ids.size === 0) return;
     polling.current.attempts += 1;
     try {
-      const params = new URLSearchParams();
-      ids.forEach((id) => params.append('ids[]', String(id)));
-      const response = (await fetchWrapper.get(`/api/admin/media/processing-state?${params.toString()}`)) as { data: ProcessingState[] };
+      const all = [...ids];
+      const batches: number[][] = [];
+      for (let start = 0; start < all.length; start += PROCESSING_STATE_BATCH) {
+        batches.push(all.slice(start, start + PROCESSING_STATE_BATCH));
+      }
+      const responses = await Promise.all(batches.map((batch) => {
+        const params = new URLSearchParams();
+        batch.forEach((id) => params.append('ids[]', String(id)));
+        return fetchWrapper.get(`/api/admin/media/processing-state?${params.toString()}`) as Promise<{ data: ProcessingState[] }>;
+      }));
       if (seq !== loadSeq.current) return;
-      const states = new Map((response.data ?? []).map((state) => [state.id, state]));
+      const states = new Map(responses.flatMap((response) => response.data ?? []).map((state) => [state.id, state]));
       // Only the processing fields change: signed URLs and every other row stay
       // as they are, so players and HEIF checks elsewhere are not reset.
       setItems((current) => current.map((item) => {
@@ -123,7 +134,7 @@ export function AdminMediaPage() {
         return { ...item, video: videoChanged ? state.video : item.video, duplicate_of_media_id: state.duplicate_of_media_id };
       }));
       states.forEach((state) => {
-        if (state.video?.status !== 'processing') ids.delete(state.id);
+        if (!state.pending) ids.delete(state.id);
       });
     } catch {
       // A failed poll only delays the update; the next one (or a reload) retries.

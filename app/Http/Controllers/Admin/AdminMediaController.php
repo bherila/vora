@@ -4,12 +4,12 @@ namespace App\Http\Controllers\Admin;
 
 use App\Enums\ModerationStatus;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\MediaProcessingStateRequest;
 use App\Http\Requests\Admin\ModerateMediaRequest;
 use App\Models\Media;
 use App\Services\Media\AdminMediaResponseService;
 use App\Services\Media\GlobalMediaDuplicateService;
 use App\Services\Media\MediaModerationService;
-use App\Services\Media\MediaProcessingRefresh;
 use App\Services\SettingsService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -101,14 +101,9 @@ class AdminMediaController extends Controller
      * Cached processing state (stream readiness, duplicate flag) for rows the
      * review page is waiting on. Database only: never reads object storage.
      */
-    public function processingState(Request $request): JsonResponse
+    public function processingState(MediaProcessingStateRequest $request): JsonResponse
     {
-        $validated = $request->validate([
-            'ids' => ['required', 'array', 'max:'.MediaProcessingRefresh::MAX_PER_REFRESH],
-            'ids.*' => ['integer', 'min:1'],
-        ]);
-
-        $rows = Media::withTrashed()->whereKey(array_map('intval', $validated['ids']))->get();
+        $rows = Media::withTrashed()->whereKey($request->ids())->get();
 
         return response()->json([
             'success' => true,

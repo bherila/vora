@@ -96,12 +96,16 @@ class AdminMediaResponseService
     /**
      * Cached processing state for rows a client is waiting on: database only.
      *
-     * @return array{id: int, video: ?array<string, mixed>, duplicate_of_media_id: ?int}
+     * `pending` stays true while a worker result is still expected (a video's
+     * stream, a photo's PDQ hash), whatever the media type.
+     *
+     * @return array{id: int, pending: bool, video: ?array<string, mixed>, duplicate_of_media_id: ?int}
      */
     public function processingState(Media $media): array
     {
         return [
             'id' => $media->id,
+            'pending' => $this->refresh->needsRefresh($media),
             'video' => $media->type->isVideo() ? $this->hls->status($media, resolve: false) : null,
             'duplicate_of_media_id' => $media->duplicate_of_media_id,
         ];

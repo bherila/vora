@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { fetchWrapper } from '@/fetchWrapper';
 import { type AdminMediaItem } from '@/media/types';
 
-import { AdminMediaPage, PROCESSING_POLL_MS } from './media';
+import { AdminMediaPage, PROCESSING_POLL_MS, PROCESSING_STATE_BATCH } from './media';
 
 jest.mock('@/fetchWrapper', () => ({
   fetchWrapper: {
@@ -165,7 +165,7 @@ describe('moderating in place', () => {
       const video = row(5, { type: 'video', mime_type: 'video/mp4', title: 'Pending video', video: { status: 'processing', master_url: null } });
       jest.mocked(fetchWrapper.get)
         .mockResolvedValueOnce(page([video, row(6)], false, [5]))
-        .mockResolvedValueOnce({ success: true, data: [{ id: 5, video: { status: 'ready', master_url: '/api/media/5/hls/master.m3u8' }, duplicate_of_media_id: 6 }] });
+        .mockResolvedValueOnce({ success: true, data: [{ id: 5, pending: false, video: { status: 'ready', master_url: '/api/media/5/hls/master.m3u8' }, duplicate_of_media_id: 6 }] });
 
       render(<AdminMediaPage />);
       await screen.findByText('Pending video');
@@ -177,6 +177,47 @@ describe('moderating in place', () => {
       // Ready now: nothing left to poll.
       await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS * 2);
       expect(fetchWrapper.get).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('keeps polling a photo until its hash lookup is done', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.mocked(fetchWrapper.get)
+        .mockResolvedValueOnce(page([row(7, { title: 'Pending photo' }), row(8)], false, [7]))
+        .mockResolvedValueOnce({ success: true, data: [{ id: 7, pending: true, video: null, duplicate_of_media_id: null }] })
+        .mockResolvedValueOnce({ success: true, data: [{ id: 7, pending: false, video: null, duplicate_of_media_id: 8 }] });
+
+      render(<AdminMediaPage />);
+      await screen.findByText('Pending photo');
+      await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS);
+      await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS);
+
+      await screen.findByText('of media #8');
+      await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS * 2);
+      expect(fetchWrapper.get).toHaveBeenCalledTimes(3);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('polls more rows than the endpoint accepts in bounded batches', async () => {
+    jest.useFakeTimers();
+    try {
+      const rows = Array.from({ length: PROCESSING_STATE_BATCH + 5 }, (_, index) => row(100 + index));
+      jest.mocked(fetchWrapper.get)
+        .mockResolvedValueOnce(page(rows, false, rows.map((item) => item.id)))
+        .mockResolvedValue({ success: true, data: [] });
+
+      render(<AdminMediaPage />);
+      await screen.findByText('Row 100');
+      await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS);
+
+      const polls = jest.mocked(fetchWrapper.get).mock.calls.map(([url]) => String(url)).filter((url) => url.includes('processing-state'));
+      expect(polls).toHaveLength(2);
+      expect(polls.map((url) => new URLSearchParams(url.split('?')[1]).getAll('ids[]').length)).toEqual([PROCESSING_STATE_BATCH, 5]);
     } finally {
       jest.useRealTimers();
     }
