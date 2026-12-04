@@ -136,7 +136,7 @@ jobs:
         run: |
           composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
           cat htaccess-append.txt >> public/.htaccess
-          tar --exclude='bootstrap/cache/config.php' -czf release.tgz app bootstrap config database public resources routes vendor artisan composer.json composer.lock scripts/deploy-instance-remote.sh
+          tar --exclude='bootstrap/cache/config.php' -czf release.tgz app bootstrap config database public resources routes vendor artisan composer.json composer.lock scripts/deploy-instance-remote.sh scripts/publish-instance-remote.sh scripts/preflight-instance.php
 
       - name: Retain tested release
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -236,16 +236,55 @@ jobs:
           mkdir release
           tar -xzf release.tgz -C release
 
+      - name: Prepare isolated release directory
+        id: stage
+        if: steps.target.outputs.enabled == 'true'
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USERNAME: ${{ secrets.SSH_USERNAME }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          RELEASE_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          ssh -o StrictHostKeyChecking=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
+            "$SSH_USERNAME@$SSH_HOST" \
+            "bash -s -- '$DEPLOY_PATH' '$RELEASE_ID'" <<'REMOTE'
+          set -euo pipefail
+          deploy_path=$1
+          release_id=$2
+          [[ "$deploy_path" =~ ^[a-zA-Z0-9_.-]+(/[a-zA-Z0-9_.-]+)*$ && "$deploy_path" != . && "$deploy_path" != *..* ]]
+          [[ "$release_id" =~ ^[0-9]+-[0-9]+$ ]]
+          umask 077
+          candidate="$HOME/$deploy_path.release-$release_id"
+          # A pre-existing path is never ours to replace or clean up.
+          [[ ! -e "$candidate" && ! -L "$candidate" ]]
+          mkdir -m 700 -- "$candidate"
+          printf '%s\n' "$release_id" > "$candidate/.vora-release-candidate"
+          REMOTE
+          echo "prepared=true" >> "$GITHUB_OUTPUT"
+
       - name: Transfer tested release
         if: steps.target.outputs.enabled == 'true'
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USERNAME: ${{ secrets.SSH_USERNAME }}
           DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          RELEASE_ID: ${{ github.run_id }}-${{ github.run_attempt }}
         run: |
-          rsync -a --delete --exclude='.env' --exclude='storage' \
+          rsync -a --delete --exclude='.env' --exclude='storage' --exclude='.vora-release-candidate' \
             -e "ssh -o StrictHostKeyChecking=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4" \
-            release/ "$SSH_USERNAME@$SSH_HOST:$DEPLOY_PATH/"
+            release/ "$SSH_USERNAME@$SSH_HOST:$DEPLOY_PATH.release-$RELEASE_ID/"
+
+      - name: Preflight and publish tested release
+        if: steps.target.outputs.enabled == 'true'
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USERNAME: ${{ secrets.SSH_USERNAME }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          RELEASE_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          ssh -o StrictHostKeyChecking=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
+            "$SSH_USERNAME@$SSH_HOST" \
+            "bash '$DEPLOY_PATH.release-$RELEASE_ID/scripts/publish-instance-remote.sh' '$DEPLOY_PATH' '$DEPLOY_PATH.release-$RELEASE_ID' '$DEPLOY_PHP_BINARY' '$DEPLOY_PROFILE'"
 
       - name: Verify PHP 8.5 on server (CLI and web handler)
         if: steps.target.outputs.enabled == 'true'
@@ -330,3 +369,26 @@ jobs:
             fi
           done
           exit 1
+
+      - name: Clean isolated release directory
+        if: always() && steps.stage.outputs.prepared == 'true'
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USERNAME: ${{ secrets.SSH_USERNAME }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          RELEASE_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          ssh -o StrictHostKeyChecking=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
+            "$SSH_USERNAME@$SSH_HOST" \
+            "bash -s -- '$DEPLOY_PATH' '$RELEASE_ID'" <<'REMOTE'
+          set -euo pipefail
+          deploy_path=$1
+          release_id=$2
+          [[ "$deploy_path" =~ ^[a-zA-Z0-9_.-]+(/[a-zA-Z0-9_.-]+)*$ && "$deploy_path" != . && "$deploy_path" != *..* ]]
+          [[ "$release_id" =~ ^[0-9]+-[0-9]+$ ]]
+          candidate="$HOME/$deploy_path.release-$release_id"
+          [[ -d "$candidate" && ! -L "$candidate" ]]
+          [[ -f "$candidate/.vora-release-candidate" && ! -L "$candidate/.vora-release-candidate" ]]
+          [[ $(cat "$candidate/.vora-release-candidate") == "$release_id" ]]
+          rm -rf -- "$candidate"
+          REMOTE

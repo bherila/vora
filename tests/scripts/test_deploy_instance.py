@@ -1,6 +1,7 @@
 """Exercise release source and filesystem safety without SSH or a database."""
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import textwrap
@@ -8,9 +9,19 @@ import unittest
 
 SCRIPT = Path(__file__).resolve().parents[2] / 'scripts/deploy-instance-remote.sh'
 RELEASE_WORKFLOW = SCRIPT.parent.parent / '.github/workflows/release-instance.yml'
+PUBLISH_SCRIPT = SCRIPT.parent / 'publish-instance-remote.sh'
 
 
 class ReleaseWorkflowSourceTest(unittest.TestCase):
+    def test_release_is_staged_and_preflighted_before_live_files_are_replaced(self):
+        workflow = RELEASE_WORKFLOW.read_text()
+        transfer = workflow.split('      - name: Transfer tested release\n', 1)[1].split('\n      - ', 1)[0]
+        self.assertIn('$DEPLOY_PATH.release-$RELEASE_ID/', transfer)
+        self.assertNotIn('release/ "$SSH_USERNAME@$SSH_HOST:$DEPLOY_PATH/"', transfer)
+        self.assertLess(workflow.index('- name: Preflight and publish tested release'),
+                        workflow.index('- name: Configure, verify profile, migrate and refresh web roots'))
+        self.assertIn('scripts/publish-instance-remote.sh scripts/preflight-instance.php', workflow)
+
     def source_guard(self, repository, source_ref):
         workflow = RELEASE_WORKFLOW.read_text()
         step = workflow.split('      - name: Validate release source\n', 1)[1].split('\n      - ', 1)[0]
@@ -260,6 +271,154 @@ if [ "$2" = auth-manager:migrate ] && [ "${TEST_DEPLOY_EMBEDDED_MIGRATION_FAIL:-
         self.assertNotEqual(self.deploy(config_read_fails=True).returncode, 0)
         self.assertNotIn('artisan schema:assert-persona', self.log.read_text())
         self.assertFalse(self.target.exists())
+
+
+class CandidatePublicationTest(unittest.TestCase):
+    """Run the real dotenv preflight and rsync against disposable directories."""
+
+    def setUp(self):
+        self.workspace = tempfile.TemporaryDirectory(prefix='.vora-publish-test-', dir=Path.home())
+        self.root = Path(self.workspace.name)
+        self.live = self.root / 'app'
+        self.candidate = self.root / 'app.release-123-1'
+        self.live.mkdir()
+        self.candidate.mkdir()
+        (self.live / 'storage').mkdir()
+        (self.live / 'storage/retained.bin').write_bytes(b'original stored data')
+        (self.live / 'bootstrap/cache').mkdir(parents=True)
+        (self.live / 'bootstrap/cache/config.php').write_text('old active config')
+        (self.live / 'release-marker.txt').write_text('old release')
+        (self.live / 'obsolete-code.php').write_text('old code')
+        self.web = self.root / 'web'
+        self.web.symlink_to(self.live / 'public', target_is_directory=True)
+        self.environment = self.live / '.env'
+        self.environment.write_text('APP_PROFILE=event\nAUTH_SIGN_IN=provider\nAPP_KEY=synthetic-private-value\n')
+        (self.candidate / '.vora-release-candidate').write_text('123-1\n')
+        (self.candidate / 'release-marker.txt').write_text('incoming release')
+        (self.candidate / 'scripts').mkdir()
+        shutil.copyfile(SCRIPT.parent / 'preflight-instance.php', self.candidate / 'scripts/preflight-instance.php')
+        (self.candidate / 'vendor').symlink_to(SCRIPT.parent.parent / 'vendor', target_is_directory=True)
+        (self.candidate / 'config').mkdir()
+        for name in ('auth.php', 'instance.php'):
+            shutil.copyfile(SCRIPT.parent.parent / 'config' / name, self.candidate / 'config' / name)
+        self.php = shutil.which('php')
+        self.assertIsNotNone(self.php)
+
+    def tearDown(self):
+        self.workspace.cleanup()
+
+    def publish(self, candidate=None, expected_profile='event'):
+        # Do not let this workstation's process configuration supply a missing
+        # value and hide the production regression the fixture represents.
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith(('AUTH_', 'APP_PROFILE', 'MODULE_'))}
+        return subprocess.run([
+            'bash', str(PUBLISH_SCRIPT), str(self.live.relative_to(Path.home())),
+            str((candidate or self.candidate).relative_to(Path.home())),
+            self.php, expected_profile,
+        ], env=env, text=True, capture_output=True, check=False)
+
+    def assert_live_unchanged(self, environment):
+        self.assertEqual((self.live / 'release-marker.txt').read_text(), 'old release')
+        self.assertEqual((self.live / 'obsolete-code.php').read_text(), 'old code')
+        self.assertEqual((self.live / 'bootstrap/cache/config.php').read_text(), 'old active config')
+        self.assertEqual((self.live / 'storage/retained.bin').read_bytes(), b'original stored data')
+        self.assertEqual(self.environment.read_text(), environment)
+        self.assertEqual(self.web.readlink(), self.live / 'public')
+
+    def test_missing_invalid_and_removed_auth_modes_leave_the_live_release_unchanged(self):
+        for mode in (None, '', 'local', 'unknown'):
+            with self.subTest(mode=mode):
+                contents = 'APP_PROFILE=event\nAPP_KEY=synthetic-private-value\n'
+                if mode is not None:
+                    contents += f'AUTH_SIGN_IN={mode}\n'
+                self.environment.write_text(contents)
+                result = self.publish()
+                self.assert_live_unchanged(contents)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('AUTH_SIGN_IN must be provider or embedded', result.stderr)
+                self.assertNotIn('synthetic-private-value', result.stdout + result.stderr)
+
+    def test_supported_modes_publish_without_overwriting_environment_or_storage(self):
+        for mode in ('provider', 'embedded'):
+            with self.subTest(mode=mode):
+                contents = f'APP_PROFILE=event\nexport AUTH_SIGN_IN="{mode}"\n'
+                self.environment.write_text(contents)
+                result = self.publish()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual((self.live / 'release-marker.txt').read_text(), 'incoming release')
+                self.assertFalse((self.live / 'obsolete-code.php').exists())
+                self.assertEqual(self.environment.read_text(), contents)
+                self.assertEqual((self.live / 'storage/retained.bin').read_bytes(), b'original stored data')
+                self.assertFalse((self.live / '.vora-release-candidate').exists())
+                self.assertFalse((self.candidate / '.env').exists())
+                self.assertEqual(self.web.readlink(), self.live / 'public')
+
+    def test_a_profile_mismatch_leaves_the_live_release_unchanged(self):
+        contents = self.environment.read_text()
+        self.assertNotEqual(self.publish(expected_profile='vora').returncode, 0)
+        self.assert_live_unchanged(contents)
+
+    def test_bad_dotenv_input_is_refused_without_disclosing_its_contents(self):
+        contents = 'AUTH_SIGN_IN=provider\nAPP_KEY="synthetic-private-unclosed\n'
+        self.environment.write_text(contents)
+        result = self.publish()
+        self.assertNotEqual(result.returncode, 0)
+        self.assert_live_unchanged(contents)
+        self.assertNotIn('synthetic-private-unclosed', result.stdout + result.stderr)
+
+    def test_missing_candidate_marker_cannot_publish(self):
+        contents = self.environment.read_text()
+        (self.candidate / '.vora-release-candidate').unlink()
+        self.assertNotEqual(self.publish().returncode, 0)
+        self.assert_live_unchanged(contents)
+
+    def test_a_candidate_alias_to_the_live_tree_is_refused(self):
+        contents = self.environment.read_text()
+        alias = self.root / 'app.release-456-1'
+        alias.symlink_to(self.live, target_is_directory=True)
+        self.assertNotEqual(self.publish(candidate=alias).returncode, 0)
+        self.assert_live_unchanged(contents)
+
+    def candidate_step(self, name, release_id='123-1'):
+        workflow = RELEASE_WORKFLOW.read_text()
+        step = workflow.split('      - name: ' + name + '\n', 1)[1].split('\n      - ', 1)[0]
+        script = textwrap.dedent(step.split("<<'REMOTE'\n", 1)[1].split('\n          REMOTE', 1)[0])
+        return subprocess.run(['bash', '-s', '--', str(self.live.relative_to(Path.home())), release_id],
+                              input=script, text=True, capture_output=True, check=False)
+
+    def test_failed_preflight_candidate_is_cleaned_without_touching_live_files(self):
+        contents = 'APP_PROFILE=event\n'
+        self.environment.write_text(contents)
+        self.assertNotEqual(self.publish().returncode, 0)
+        result = self.candidate_step('Clean isolated release directory')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.candidate.exists())
+        self.assert_live_unchanged(contents)
+
+    def test_preparation_and_cleanup_refuse_an_existing_unowned_directory(self):
+        (self.candidate / '.vora-release-candidate').write_text('different-owner\n')
+        self.assertNotEqual(self.candidate_step('Prepare isolated release directory').returncode, 0)
+        self.assertNotEqual(self.candidate_step('Clean isolated release directory').returncode, 0)
+        self.assertEqual((self.candidate / 'release-marker.txt').read_text(), 'incoming release')
+        self.assert_live_unchanged(self.environment.read_text())
+
+    def test_candidate_preparation_creates_a_private_owned_directory(self):
+        fresh = self.root / 'app.release-456-2'
+        result = self.candidate_step('Prepare isolated release directory', '456-2')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(fresh.stat().st_mode & 0o777, 0o700)
+        marker = fresh / '.vora-release-candidate'
+        self.assertEqual(marker.read_text(), '456-2\n')
+        self.assertEqual(marker.stat().st_mode & 0o777, 0o600)
+
+    def test_cleanup_refuses_a_symlink_even_with_a_matching_marker(self):
+        (self.live / '.vora-release-candidate').write_text('456-2\n')
+        alias = self.root / 'app.release-456-2'
+        alias.symlink_to(self.live, target_is_directory=True)
+        self.assertNotEqual(self.candidate_step('Clean isolated release directory', '456-2').returncode, 0)
+        self.assertTrue(alias.is_symlink())
+        self.assert_live_unchanged(self.environment.read_text())
 
 
 if __name__ == '__main__':
