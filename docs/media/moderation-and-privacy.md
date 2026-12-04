@@ -43,12 +43,15 @@ photo's PDQ hash that raises duplicate flags) are read in the background:
 - A moderated row is updated in place, or removed when it no longer matches the
   filter, instead of reloading the queue. Filters, loaded rows and other rows'
   HEIC/HEIF original checks are kept; the moderated row's check is cleared.
-  "Load more" asks for rows after `offset` = rows still held − moderations in
-  flight (a row seen twice is dropped, a skipped one would never show), and asks
-  again if a moderation starts while it is in flight, so moderating cannot make
-  it skip a row. Responses for an earlier filter are
-  discarded, a failed action leaves its row untouched, and a page emptied by
-  moderation is fetched again.
+  "Load more" asks for rows after `offset` = rows still held at their place in
+  the server's order − moderations in flight (a row seen twice is dropped, a
+  skipped one would never show). A moderated row no longer counts as held even
+  when it stays on screen, because under **all** (pending rows first) it moves
+  behind the rows not loaded yet. Load more asks again if a moderation starts
+  while it is in flight, so moderating cannot make it skip a row. Responses for
+  an earlier filter are discarded, a failed action leaves its row untouched, and
+  a page emptied by moderation is fetched again once; if that fails, the page
+  says so and offers **Try again** instead of retrying in a loop.
 - A background result is applied only to the row it was read for: not after
   the row was rejected, and not after its review copy changed
   (`HlsService::ensureResolved()`).

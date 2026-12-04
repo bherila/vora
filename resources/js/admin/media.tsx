@@ -79,6 +79,7 @@ export function AdminMediaPage() {
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [notes, setNotes] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState<Record<number, boolean>>({});
   const [checkedOriginals, setCheckedOriginals] = useState<Record<number, string>>({});
@@ -208,6 +209,7 @@ export function AdminMediaPage() {
       heldIds.current = new Set();
       setCheckedOriginals({});
       setReviewEpoch((value) => value + 1);
+      setLoadFailed(false);
       setLoading(true);
     }
     try {
@@ -227,7 +229,7 @@ export function AdminMediaPage() {
         response = await fetchList(next, new URLSearchParams({ page: '1' }));
         if (seq !== loadSeq.current) return;
       }
-      const rows = (response.data ?? []).filter((row) => !heldIds.current.has(row.id));
+      const rows = response.data ?? [];
       rows.forEach((row) => heldIds.current.add(row.id));
       setItems((current) => {
         if (nextPage === 1) return rows;
@@ -240,7 +242,10 @@ export function AdminMediaPage() {
       setPage(nextPage);
       watch(response.refreshing ?? []);
     } catch (err) {
-      if (seq === loadSeq.current) toast.error(getErrorMessage(err));
+      if (seq === loadSeq.current) {
+        if (nextPage === 1) setLoadFailed(true);
+        toast.error(getErrorMessage(err));
+      }
     } finally {
       if (seq === loadSeq.current) {
         setLoading(false);
@@ -252,10 +257,11 @@ export function AdminMediaPage() {
   useEffect(() => () => stopPolling(), []);
 
   // Moderating the last shown rows away leaves an empty page while more rows
-  // exist: fetch the list again rather than show "Nothing to review".
+  // exist: fetch the list again rather than show "Nothing to review". Once
+  // only: a failed refill leaves the error shown instead of retrying in a loop.
   useEffect(() => {
-    if (!loading && !loadingMore && items.length === 0 && hasMore) void load(filter);
-  }, [items.length, hasMore, loading, loadingMore, filter]);
+    if (!loading && !loadingMore && !loadFailed && items.length === 0 && hasMore) void load(filter);
+  }, [items.length, hasMore, loading, loadingMore, loadFailed, filter]);
 
   useEffect(() => {
     void load(filter);
@@ -297,7 +303,11 @@ export function AdminMediaPage() {
       // Applied to the list shown now, which may be another filter's by now.
       const { refreshing, ...updated } = response.data;
       const keep = matchesFilter(updated, filterRef.current);
-      if (!keep) heldIds.current.delete(item.id);
+      // Either way the row is no longer where it was in the server's order:
+      // it left the filter, or (under "all", which lists pending rows first)
+      // moved behind the rows not loaded yet. It stops counting toward the
+      // offset; if it shows up again it is dropped as already shown.
+      heldIds.current.delete(item.id);
       setItems((current) => (keep
         ? current.map((row) => (row.id === item.id ? updated : row))
         : current.filter((row) => row.id !== item.id)));
@@ -310,7 +320,7 @@ export function AdminMediaPage() {
         const { [item.id]: _removed, ...rest } = current;
         return rest;
       });
-      if (keep && refreshing && heldIds.current.has(item.id)) watch([item.id]);
+      if (keep && refreshing && itemsRef.current.some((row) => row.id === item.id)) watch([item.id]);
       if (!keep) polling.current.ids.delete(item.id);
     } catch (err) {
       // The row stays as it was, so the action can be retried.
@@ -367,6 +377,13 @@ export function AdminMediaPage() {
 
       {loading ? (
         <p className="text-muted-foreground">Loading…</p>
+      ) : items.length === 0 && loadFailed ? (
+        <div className="flex items-center gap-3 text-muted-foreground">
+          <p>The review queue could not be loaded.</p>
+          <Button type="button" size="sm" variant="outline" onClick={() => void load(filter)}>
+            Try again
+          </Button>
+        </div>
       ) : items.length === 0 ? (
         <p className="text-muted-foreground">Nothing to review here.</p>
       ) : (

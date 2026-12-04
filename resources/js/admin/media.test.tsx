@@ -270,6 +270,47 @@ describe('moderating in place', () => {
     expect(screen.getByText('Row 4')).toBeInTheDocument();
   });
 
+  it('loads more after the row it moved under the all filter without skipping one', async () => {
+    // Pending rows come first under "all": approving row 1 moves it behind the
+    // rows not loaded yet (server order 2, 3, 4, 1).
+    jest.mocked(fetchWrapper.get)
+      .mockResolvedValueOnce(page([row(1), row(2)], true))
+      .mockResolvedValueOnce(page([row(1), row(2)], true))
+      .mockResolvedValueOnce(page([row(3), row(4)], true));
+    jest.mocked(fetchWrapper.post).mockResolvedValueOnce({ success: true, data: { ...row(1), moderation_status: 'approved' } });
+
+    render(<AdminMediaPage />);
+    await screen.findByText('Row 1');
+    fireEvent.click(screen.getByRole('button', { name: 'all' }));
+    await waitFor(() => expect(listCalls()).toHaveLength(2));
+    await screen.findByText('Row 1');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Approve' })[0]!);
+    await screen.findByText('approved');
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+
+    await screen.findByText('Row 3');
+    expect(listCalls()[2]).toContain('offset=1');
+  });
+
+  it('does not keep refilling an emptied page after the refill fails', async () => {
+    jest.mocked(fetchWrapper.get)
+      .mockResolvedValueOnce(page([row(1)], true))
+      .mockRejectedValueOnce('Server error');
+    jest.mocked(fetchWrapper.post).mockResolvedValueOnce({ success: true, data: { ...row(1), moderation_status: 'approved' } });
+
+    render(<AdminMediaPage />);
+    await screen.findByText('Row 1');
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+
+    await screen.findByText('The review queue could not be loaded.');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(listCalls()).toHaveLength(2);
+
+    jest.mocked(fetchWrapper.get).mockResolvedValueOnce(page([row(2)]));
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByText('Row 2');
+  });
+
   it('polls more rows than the endpoint accepts in bounded batches', async () => {
     jest.useFakeTimers();
     try {
