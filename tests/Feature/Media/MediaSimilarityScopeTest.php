@@ -209,7 +209,12 @@ class MediaSimilarityScopeTest extends TestCase
             ['similarity' => 0.9],
         ]]));
 
-        $this->assertTrue(app(HlsService::class)->ensureResolved($fresh));
+        $hls = app(HlsService::class);
+        $this->assertTrue($hls->ensureResolved($fresh));
+        // Resolving reads the mapping only; the matches come from the backfill.
+        $this->assertNull($fresh->fresh()->hls_similarity_checked_at);
+        $this->assertNull($fresh->fresh()->duplicate_of_media_id);
+        $this->assertTrue($hls->backfillPerceptualMatches($fresh->fresh()));
 
         $fresh->refresh();
         $this->assertSame(['sha256:aaa'], $fresh->hls_similar_content_ids);
@@ -230,6 +235,8 @@ class MediaSimilarityScopeTest extends TestCase
         $hls = app(HlsService::class);
         $hls->ensureResolved($older);
         $hls->ensureResolved($empty);
+        $hls->backfillPerceptualMatches($older->fresh());
+        $hls->backfillPerceptualMatches($empty->fresh());
 
         $this->assertNull($older->fresh()->hls_similar_content_ids);
         $this->assertSame([], $empty->fresh()->hls_similar_content_ids);

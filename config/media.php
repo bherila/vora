@@ -44,6 +44,12 @@ return [
     // content id) the scheduled media:resolve-derived command checks per run.
     'resolve_batch_size' => (int) env('MEDIA_RESOLVE_BATCH_SIZE', 200),
 
+    // Where rejected videos are marked for the transcoder to skip, in the
+    // upload (source) bucket: `<prefix>/<object key>.json`. Must equal the
+    // transcoder's SOURCE_EXCLUDE_PREFIX (source.excludePrefix). Empty turns
+    // marking off. See docs/media/s3-hls-integration.md#rejected-videos.
+    'transcode_exclude_prefix' => trim((string) env('MEDIA_TRANSCODE_EXCLUDE_PREFIX', ''), '/'),
+
     // Disk for client-generated thumbnails/posters. Defaults to the photo disk
     // because the video transcoder never scans it and it already accepts image
     // objects. Video posters live here too, never on the video (source) disk.

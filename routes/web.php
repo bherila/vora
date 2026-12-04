@@ -562,6 +562,7 @@ Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('api/admin')->
     Route::post('/interest-requests/{interestRequest}/reject', [AdminInterestController::class, 'rejectRequest']);
 
     Route::get('/media', [AdminMediaController::class, 'apiIndex']);
+    Route::get('/media/processing-state', [AdminMediaController::class, 'processingState']);
     Route::get('/media-duplicates', [AdminMediaDuplicateController::class, 'apiIndex']);
     Route::post('/media/{media}/duplicate-review', [AdminMediaDuplicateController::class, 'queueReview']);
     Route::post('/media/{media}/moderate', [AdminMediaController::class, 'moderate'])->withTrashed();

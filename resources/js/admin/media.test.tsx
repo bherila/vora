@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { fetchWrapper } from '@/fetchWrapper';
+import { type AdminMediaItem } from '@/media/types';
 
-import { AdminMediaPage } from './media';
+import { AdminMediaPage, PROCESSING_POLL_MS } from './media';
 
 jest.mock('@/fetchWrapper', () => ({
   fetchWrapper: {
@@ -57,4 +58,127 @@ it('turns on processing videos before review', async () => {
 
   await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Process videos before review' })).toBeChecked());
   expect(fetchWrapper.put).toHaveBeenCalledWith('/api/admin/media-settings', { pre_review_video_processing: true });
+});
+
+describe('moderating in place', () => {
+  const row = (id: number, overrides: Partial<AdminMediaItem> = {}): AdminMediaItem => ({
+    id, ulid: `row-${id}`, type: 'photo', purpose: 'gallery', title: `Row ${id}`,
+    mime_type: 'image/jpeg', original_filename: `row-${id}.jpg`, size_bytes: 15,
+    upload_status: 'ready', audience: 'everyone', discoverable: true,
+    url: `https://storage.test/${id}.jpg`, thumbnail_url: null, video: null,
+    created_at: '2026-12-01T00:00:00Z', character_id: null, character: null, interests: [],
+    moderation_status: 'pending', moderation_notes: null, moderated_at: null, moderated_by_user_id: null,
+    file_hash: null, duplicate_of_media_id: null, download_url: null, review_version: `v${id}`,
+    user: { id: 7, name: 'Uploader', email: 'uploader@example.test' },
+    ...overrides,
+  } as AdminMediaItem);
+
+  const page = (rows: AdminMediaItem[], hasMore = false, refreshing: number[] = []) => ({
+    success: true,
+    data: rows,
+    meta: { current_page: 1, last_page: hasMore ? 2 : 1, per_page: 2, total: rows.length, has_more: hasMore },
+    refreshing,
+  });
+
+  const listCalls = () => jest.mocked(fetchWrapper.get).mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/api/admin/media?'));
+
+  beforeEach(() => {
+    jest.mocked(fetchWrapper.get).mockReset();
+    jest.mocked(fetchWrapper.post).mockReset();
+  });
+
+  it('removes an approved row from the pending list without reloading the queue', async () => {
+    jest.mocked(fetchWrapper.get).mockResolvedValueOnce(page([row(1), row(2)]));
+    jest.mocked(fetchWrapper.post).mockResolvedValueOnce({ success: true, data: { ...row(1), moderation_status: 'approved' } });
+
+    render(<AdminMediaPage />);
+    await screen.findByText('Row 1');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Approve' })[0]!);
+
+    await waitFor(() => expect(screen.queryByText('Row 1')).not.toBeInTheDocument());
+    expect(screen.getByText('Row 2')).toBeInTheDocument();
+    expect(listCalls()).toHaveLength(1);
+  });
+
+  it('updates the row in place under the all filter', async () => {
+    jest.mocked(fetchWrapper.get).mockResolvedValue(page([row(1), row(2)]));
+    jest.mocked(fetchWrapper.post).mockResolvedValueOnce({ success: true, data: { ...row(1), moderation_status: 'rejected' } });
+
+    render(<AdminMediaPage />);
+    await screen.findByText('Row 1');
+    fireEvent.click(screen.getByRole('button', { name: 'all' }));
+    await waitFor(() => expect(listCalls()).toHaveLength(2));
+    await screen.findByText('Row 1');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Reject' })[0]!);
+
+    await screen.findByText('rejected');
+    expect(screen.getByText('Row 1')).toBeInTheDocument();
+    expect(listCalls()).toHaveLength(2);
+  });
+
+  it('keeps the row when the action fails', async () => {
+    jest.mocked(fetchWrapper.get).mockResolvedValueOnce(page([row(1)]));
+    jest.mocked(fetchWrapper.post).mockRejectedValueOnce('This media changed after you opened it.');
+
+    render(<AdminMediaPage />);
+    await screen.findByText('Row 1');
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled());
+    expect(screen.getByText('Row 1')).toBeInTheDocument();
+  });
+
+  it('drops a list response that arrives after the filter changed', async () => {
+    let resolveFirst: (value: unknown) => void = () => {};
+    jest.mocked(fetchWrapper.get)
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
+      .mockResolvedValueOnce(page([row(9, { moderation_status: 'approved', title: 'Approved row' })]));
+
+    render(<AdminMediaPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'approved' }));
+    await screen.findByText('Approved row');
+    resolveFirst(page([row(1, { title: 'Stale pending row' })]));
+
+    await waitFor(() => expect(screen.getByText('Approved row')).toBeInTheDocument());
+    expect(screen.queryByText('Stale pending row')).not.toBeInTheDocument();
+  });
+
+  it('loads more by the number of rows still held after moderation', async () => {
+    jest.mocked(fetchWrapper.get)
+      .mockResolvedValueOnce(page([row(1), row(2)], true))
+      .mockResolvedValueOnce(page([row(3)]));
+    jest.mocked(fetchWrapper.post).mockResolvedValueOnce({ success: true, data: { ...row(1), moderation_status: 'approved' } });
+
+    render(<AdminMediaPage />);
+    await screen.findByText('Row 1');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Approve' })[0]!);
+    await waitFor(() => expect(screen.queryByText('Row 1')).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+
+    await screen.findByText('Row 3');
+    expect(listCalls()[1]).toContain('offset=1');
+  });
+
+  it('polls rows refreshing in the background and merges only their state', async () => {
+    jest.useFakeTimers();
+    try {
+      const video = row(5, { type: 'video', mime_type: 'video/mp4', title: 'Pending video', video: { status: 'processing', master_url: null } });
+      jest.mocked(fetchWrapper.get)
+        .mockResolvedValueOnce(page([video, row(6)], false, [5]))
+        .mockResolvedValueOnce({ success: true, data: [{ id: 5, video: { status: 'ready', master_url: '/api/media/5/hls/master.m3u8' }, duplicate_of_media_id: 6 }] });
+
+      render(<AdminMediaPage />);
+      await screen.findByText('Pending video');
+      await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS);
+
+      expect(jest.mocked(fetchWrapper.get).mock.calls[1]?.[0]).toBe('/api/admin/media/processing-state?ids%5B%5D=5');
+      await screen.findByText('of media #6');
+      expect(listCalls()).toHaveLength(1);
+      // Ready now: nothing left to poll.
+      await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS * 2);
+      expect(fetchWrapper.get).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

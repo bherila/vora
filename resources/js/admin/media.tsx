@@ -1,5 +1,5 @@
 import { Download } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
 
@@ -31,6 +31,26 @@ interface MediaSettings {
 interface AdminMediaResponse extends PagedResponse<AdminMediaItem> {
   duplicate_scan?: DuplicateScanStatus;
   settings?: MediaSettings;
+  /** Rows whose worker results the server is reading in the background. */
+  refreshing?: number[];
+}
+
+interface ModerateResponse {
+  data: AdminMediaItem & { refreshing?: boolean };
+}
+
+interface ProcessingState {
+  id: number;
+  video: AdminMediaItem['video'];
+  duplicate_of_media_id: number | null;
+}
+
+/** How often, and how many times, to re-check rows refreshing in the background. */
+export const PROCESSING_POLL_MS = 8000;
+export const PROCESSING_POLL_ATTEMPTS = 6;
+
+function matchesFilter(item: AdminMediaItem, filter: StatusFilter): boolean {
+  return filter === 'all' || item.moderation_status === filter;
 }
 
 function getErrorMessage(err: unknown): string {
@@ -63,35 +83,119 @@ export function AdminMediaPage() {
   const [settings, setSettings] = useState<MediaSettings | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
 
-  // page 1 replaces the list (filter change / after a moderation action); higher
-  // pages append for the "Load more" control.
+  // Each load gets a number; a response for an older load (the filter changed
+  // meanwhile) is dropped instead of overwriting the newer list.
+  const loadSeq = useRef(0);
+  // Rows received since the list was last replaced, and rows moderated in place
+  // since then: "Load more" asks for rows after (received - moderated), because
+  // a moderated row leaves (or moves within) the filtered order.
+  const received = useRef(0);
+  const moderated = useRef(0);
+  const polling = useRef<{ ids: Set<number>; attempts: number; timer: ReturnType<typeof setTimeout> | null }>({
+    ids: new Set(),
+    attempts: 0,
+    timer: null,
+  });
+
+  const stopPolling = (): void => {
+    if (polling.current.timer !== null) clearTimeout(polling.current.timer);
+    polling.current = { ids: new Set(), attempts: 0, timer: null };
+  };
+
+  const poll = async (seq: number): Promise<void> => {
+    const { ids } = polling.current;
+    polling.current.timer = null;
+    if (seq !== loadSeq.current || ids.size === 0) return;
+    polling.current.attempts += 1;
+    try {
+      const params = new URLSearchParams();
+      ids.forEach((id) => params.append('ids[]', String(id)));
+      const response = (await fetchWrapper.get(`/api/admin/media/processing-state?${params.toString()}`)) as { data: ProcessingState[] };
+      if (seq !== loadSeq.current) return;
+      const states = new Map((response.data ?? []).map((state) => [state.id, state]));
+      // Only the processing fields change: signed URLs and every other row stay
+      // as they are, so players and HEIF checks elsewhere are not reset.
+      setItems((current) => current.map((item) => {
+        const state = states.get(item.id);
+        if (!state) return item;
+        const videoChanged = JSON.stringify(state.video) !== JSON.stringify(item.video);
+        if (!videoChanged && state.duplicate_of_media_id === item.duplicate_of_media_id) return item;
+        return { ...item, video: videoChanged ? state.video : item.video, duplicate_of_media_id: state.duplicate_of_media_id };
+      }));
+      states.forEach((state) => {
+        if (state.video?.status !== 'processing') ids.delete(state.id);
+      });
+    } catch {
+      // A failed poll only delays the update; the next one (or a reload) retries.
+    }
+    schedulePoll(seq);
+  };
+
+  const schedulePoll = (seq: number): void => {
+    if (seq !== loadSeq.current || polling.current.ids.size === 0 || polling.current.attempts >= PROCESSING_POLL_ATTEMPTS) return;
+    if (polling.current.timer !== null) return;
+    polling.current.timer = setTimeout(() => void poll(seq), PROCESSING_POLL_MS);
+  };
+
+  const watch = (ids: number[]): void => {
+    if (ids.length === 0) return;
+    ids.forEach((id) => polling.current.ids.add(id));
+    polling.current.attempts = 0;
+    schedulePoll(loadSeq.current);
+  };
+
+  // page 1 replaces the list (filter change, or an emptied page); higher pages
+  // append for the "Load more" control.
   const load = async (next: StatusFilter, nextPage = 1): Promise<void> => {
+    const seq = nextPage > 1 ? loadSeq.current : ++loadSeq.current;
     if (nextPage > 1) {
       setLoadingMore(true);
     } else {
+      stopPolling();
+      received.current = 0;
+      moderated.current = 0;
       setCheckedOriginals({});
       setReviewEpoch((value) => value + 1);
       setLoading(true);
     }
     try {
-      const params = new URLSearchParams({ page: String(nextPage) });
+      const params = new URLSearchParams(
+        nextPage > 1 ? { offset: String(Math.max(0, received.current - moderated.current)) } : { page: '1' },
+      );
       if (next !== 'all') {
         params.set('status', next);
       }
       const response = (await fetchWrapper.get(`/api/admin/media?${params.toString()}`)) as AdminMediaResponse;
+      if (seq !== loadSeq.current) return;
       const rows = response.data ?? [];
-      setItems((current) => (nextPage > 1 ? [...current, ...rows] : rows));
+      received.current += rows.length;
+      setItems((current) => {
+        if (nextPage === 1) return rows;
+        const shown = new Set(current.map((item) => item.id));
+        return [...current, ...rows.filter((row) => !shown.has(row.id))];
+      });
       setHasMore(response.meta?.has_more ?? false);
       setScanStatus(response.duplicate_scan ?? null);
       if (response.settings) setSettings(response.settings);
       setPage(nextPage);
+      watch(response.refreshing ?? []);
     } catch (err) {
-      toast.error(getErrorMessage(err));
+      if (seq === loadSeq.current) toast.error(getErrorMessage(err));
     } finally {
-      setLoading(false);
-      setLoadingMore(false);
+      if (seq === loadSeq.current) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
     }
   };
+
+  useEffect(() => () => stopPolling(), []);
+
+  // Moderating the last shown rows away leaves an empty page while more rows
+  // exist: fetch the list again rather than show "Nothing to review".
+  useEffect(() => {
+    if (!loading && !loadingMore && items.length === 0 && hasMore) void load(filter);
+  }, [items.length, hasMore, loading, loadingMore, filter]);
 
   useEffect(() => {
     void load(filter);
@@ -116,15 +220,40 @@ export function AdminMediaPage() {
       return;
     }
     setBusy((current) => ({ ...current, [item.id]: true }));
+    const seq = loadSeq.current;
     try {
-      await fetchWrapper.post(`/api/admin/media/${item.id}/moderate`, {
+      const response = (await fetchWrapper.post(`/api/admin/media/${item.id}/moderate`, {
         action,
         notes: notes[item.id]?.trim() || null,
         review_version: item.review_version,
-      });
+      })) as ModerateResponse;
       toast.success(`Media ${action === 'approve' ? 'approved' : 'rejected'}.`);
-      await load(filter);
+      // The list moved on (another filter) while this was in flight.
+      if (seq !== loadSeq.current) return;
+      if (!response?.data) {
+        // No row came back to update in place: fall back to a fresh list.
+        await load(filter);
+        return;
+      }
+      const { refreshing, ...updated } = response.data;
+      moderated.current += 1;
+      const keep = matchesFilter(updated, filter);
+      setItems((current) => (keep
+        ? current.map((row) => (row.id === item.id ? updated : row))
+        : current.filter((row) => row.id !== item.id)));
+      setNotes((current) => {
+        const { [item.id]: _removed, ...rest } = current;
+        return rest;
+      });
+      // A moderated row's original check no longer applies; other rows keep theirs.
+      setCheckedOriginals((current) => {
+        const { [item.id]: _removed, ...rest } = current;
+        return rest;
+      });
+      if (keep && refreshing) watch([item.id]);
+      if (!keep) polling.current.ids.delete(item.id);
     } catch (err) {
+      // The row stays as it was, so the action can be retried.
       toast.error(getErrorMessage(err));
     } finally {
       setBusy((current) => ({ ...current, [item.id]: false }));

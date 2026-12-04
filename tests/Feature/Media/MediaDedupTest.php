@@ -316,18 +316,13 @@ class MediaDedupTest extends TestCase
         $this->assertSame($older->id, $newer->fresh()->duplicate_of_media_id);
     }
 
-    public function test_admin_page_reflects_a_duplicate_flagged_on_another_row_during_resolution(): void
+    public function test_admin_page_reads_no_storage_and_the_background_refresh_raises_the_flag(): void
     {
-        // Resolving one photo's PDQ hash can flag a *different* photo in the same
-        // admin page as its duplicate. That sibling row is already loaded in the
-        // paginator, so its in-memory copy must be reconciled before serialization
-        // or the response omits the freshly set flag.
+        // Building the review page must not wait on the results bucket. The
+        // older photo's worker mapping has landed; the page shows cached state
+        // and queues a refresh, which resolves the hash and flags the newer row.
         config(['filesystems.disks.hls.bucket' => 'hls-test']);
         $user = User::factory()->approved()->create();
-
-        // Older photo has no hash yet; its worker mapping has just landed. The newer
-        // photo's hash resolved in an earlier request. Newest-first ordering means
-        // the newer (already-resolved) row is serialized before the older one runs.
         $older = Media::factory()->for($user)->approved()->create([
             'type' => MediaType::Photo,
             'upload_status' => 'ready',
@@ -339,23 +334,34 @@ class MediaDedupTest extends TestCase
         ]);
 
         $mapping = json_encode(['pdqHash' => str_repeat('0', 63).'1', 'quality' => 100]); // distance 1
-        $this->mock(FileStorageService::class, function (MockInterface $mock) use ($older, $mapping): void {
+        $reads = 0;
+        $this->mock(FileStorageService::class, function (MockInterface $mock) use ($older, $mapping, &$reads): void {
             $mock->shouldReceive('get')
                 ->with('hls', 'image-mappings/'.$older->playbackObjectKey().'.json')
-                ->andReturn($mapping);
+                ->andReturnUsing(function () use ($mapping, &$reads) {
+                    $reads++;
+
+                    return $mapping;
+                });
             $mock->shouldReceive('get')->andReturn(null);
             $mock->shouldReceive('getSignedViewUrl')->andReturn('https://r2.example/view');
             $mock->shouldReceive('getSignedDownloadUrl')->andReturn('https://r2.example/download');
         });
 
+        $responder = app(AdminMediaResponseService::class);
         $paginator = Media::query()->where('user_id', $user->id)->orderByDesc('id')->paginate(20);
-        $page = app(AdminMediaResponseService::class)->page($paginator);
+        $page = $responder->page($paginator);
+        $this->assertSame(0, $reads);
+        $this->assertNull(collect($page['data'])->keyBy('id')[$newer->id]['duplicate_of_media_id']);
 
-        $rows = collect($page['data'])->keyBy('id');
-        // The newer row was flagged as a duplicate of the older one while the older
-        // row resolved — the response must show that, not the stale null.
-        $this->assertSame($older->id, $rows[$newer->id]['duplicate_of_media_id']);
-        $this->assertNull($rows[$older->id]['duplicate_of_media_id']);
+        // With the sync driver the refresh runs once the response is sent; a
+        // second page does not queue the same rows while that refresh is recent.
+        $this->assertSame([$older->id], $responder->refreshUnresolved($paginator->items()));
+        $this->assertSame(0, $reads);
+        $this->app->terminate();
+        $this->assertSame(1, $reads);
+        $this->assertSame($older->id, $newer->fresh()->duplicate_of_media_id);
+        $this->assertSame([], $responder->refreshUnresolved([$older->fresh()]));
     }
 
     public function test_video_sharing_a_content_id_is_flagged(): void

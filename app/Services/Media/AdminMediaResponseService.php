@@ -2,7 +2,6 @@
 
 namespace App\Services\Media;
 
-use App\Enums\MediaType;
 use App\Models\Media;
 use App\Services\FileStorageService;
 use App\Support\MediaPresenter;
@@ -13,14 +12,14 @@ class AdminMediaResponseService
 {
     public function __construct(
         private readonly HlsService $hls,
-        private readonly PdqImageService $pdq,
         private readonly FileStorageService $storage,
+        private readonly MediaProcessingRefresh $refresh,
     ) {}
 
     /**
      * @return array{url: ?string, download_url: ?string, thumbnail_url: ?string, video: ?array<string, mixed>}
      */
-    public function extras(Media $media, bool $resolveHls = true, bool $downloadAll = false): array
+    public function extras(Media $media, bool $downloadAll = false): array
     {
         $extras = ['url' => null, 'download_url' => null, 'thumbnail_url' => null, 'video' => null];
 
@@ -64,19 +63,10 @@ class AdminMediaResponseService
         }
 
         if ($media->type->isVideo()) {
-            // Admins review pending videos from the list, so resolve their
-            // streams there too (rate-limited per row, like PDQ below);
-            // otherwise a video transcoded before review never shows as ready.
-            $extras['video'] = $this->hls->status($media, $resolveHls || $media->isPendingReview());
-        } elseif ($media->type === MediaType::Photo) {
-            // Resolve the worker's PDQ hash and flag a per-owner near-duplicate.
-            // Unlike HLS this runs for the review *list* too (not just single
-            // items): admins act on the list and the duplicate flag must be
-            // populated before they moderate. It stays cheap — once a hash is
-            // cached the call is a no-op, and an unresolved one re-checks the
-            // results bucket at most once per recheck interval (and not at all
-            // when the results disk is unconfigured).
-            $this->pdq->ensureResolved($media);
+            // Cached state only: building an admin page never waits on object
+            // storage. Unresolved rows are refreshed in the background
+            // (refreshUnresolved) and by the scheduled media:resolve-derived run.
+            $extras['video'] = $this->hls->status($media, resolve: false);
         }
 
         return $extras;
@@ -85,39 +75,48 @@ class AdminMediaResponseService
     /**
      * @return array<string, mixed>
      */
-    public function item(Media $media, bool $resolveHls = true, bool $downloadAll = false): array
+    public function item(Media $media, bool $downloadAll = false): array
     {
-        return MediaPresenter::adminView($media, $this->extras($media, $resolveHls, $downloadAll));
+        return MediaPresenter::adminView($media, $this->extras($media, $downloadAll));
+    }
+
+    /**
+     * Queue a background read of worker results for the rows shown unresolved
+     * (pending streams, PDQ hashes that raise duplicate flags). Returns the ids
+     * queued, so the client knows which rows to poll.
+     *
+     * @param  iterable<Media>  $media
+     * @return list<int>
+     */
+    public function refreshUnresolved(iterable $media): array
+    {
+        return $this->refresh->queue($media);
+    }
+
+    /**
+     * Cached processing state for rows a client is waiting on: database only.
+     *
+     * @return array{id: int, video: ?array<string, mixed>, duplicate_of_media_id: ?int}
+     */
+    public function processingState(Media $media): array
+    {
+        return [
+            'id' => $media->id,
+            'video' => $media->type->isVideo() ? $this->hls->status($media, resolve: false) : null,
+            'duplicate_of_media_id' => $media->duplicate_of_media_id,
+        ];
     }
 
     /**
      * @param  LengthAwarePaginator<int, Media>  $paginator
      * @return array{data: list<array<string, mixed>>, meta: array<string, mixed>}
      */
-    public function page(LengthAwarePaginator $paginator, bool $resolveHls = false, bool $downloadAll = false): array
+    public function page(LengthAwarePaginator $paginator, bool $downloadAll = false): array
     {
         $items = collect($paginator->items());
-
-        // Build every item's extras first. This triggers PDQ resolution, which can
-        // flag a *different* row in this same page as a near-duplicate (the
-        // older/newer pair in MediaDuplicateService::flagPdqDuplicate writes to the
-        // freshly fetched candidate, not the instance the paginator holds). Doing it
-        // in one pass means a row already serialized would miss a flag set while a
-        // later row resolved — so capture extras now and reconcile before presenting.
         $extras = $items
-            ->mapWithKeys(fn (Media $media): array => [$media->id => $this->extras($media, $resolveHls, $downloadAll)])
+            ->mapWithKeys(fn (Media $media): array => [$media->id => $this->extras($media, $downloadAll)])
             ->all();
-
-        // Reload duplicate_of_media_id from the database in one query and copy it back
-        // onto the loaded instances, so a flag set on another page row during
-        // resolution above is reflected instead of the stale in-memory null.
-        $duplicateIds = Media::query()
-            ->whereKey($items->pluck('id'))
-            ->pluck('duplicate_of_media_id', 'id');
-        $items->each(fn (Media $media) => $media->setAttribute(
-            'duplicate_of_media_id',
-            $duplicateIds->get($media->id),
-        ));
 
         $data = $items
             ->map(fn (Media $media): array => MediaPresenter::adminView($media, $extras[$media->id]))

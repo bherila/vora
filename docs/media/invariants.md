@@ -48,6 +48,15 @@ them.
    raises their flags. Videos resolved before their perceptual matches were read
    (`hls_similarity_checked_at` null) are backfilled by the same run
    (`ResolveDerivedMediaTest`).
+8. **Pages never wait on worker output.** Admin lists and moderation responses
+   show cached processing state and queue a bounded, coalesced background
+   refresh; perceptual matches are only read by the schedule
+   (`AdminReviewLatencyTest`). A delayed result is applied only to the row,
+   state and copy it was read for.
+9. **Rejection revokes processing.** A rejected video is never resolved back,
+   its preview returns 404 to everyone, and its original is marked for the
+   transcoder to skip and reclaim, without deleting the original or output
+   another live video shares (`RejectedVideoLifecycleTest`).
 
 ## Adding an upload path
 

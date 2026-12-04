@@ -73,6 +73,24 @@ class ResolveDerivedMediaTest extends TestCase
             ->assertSuccessful();
     }
 
+    public function test_a_rejected_video_is_never_resolved_back(): void
+    {
+        $owner = User::factory()->approved()->create();
+        // Rejection cleared its content id; the transcoder's mapping for the
+        // original is still in the bucket.
+        $rejected = Media::factory()->for($owner)->video()->create([
+            'upload_status' => 'ready', 'moderation_status' => 'rejected',
+        ]);
+        Storage::disk('hls')->put('mappings/'.$rejected->playbackObjectKey().'.json', json_encode(['contentId' => 'sha256:rej']));
+
+        $this->artisan('media:resolve-derived')
+            ->expectsOutputToContain('videos: 0 resolved of 0 checked')
+            ->assertSuccessful();
+
+        $this->assertNull($rejected->fresh()->hls_content_id);
+        $this->assertNull($rejected->fresh()->hls_checked_at);
+    }
+
     public function test_it_checks_a_bounded_batch_least_recently_checked_first(): void
     {
         $owner = User::factory()->approved()->create();

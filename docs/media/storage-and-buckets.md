@@ -187,15 +187,15 @@ newer item of a pair always points at the older one.
 | Photo blockhash (`perceptual_hash`) | The browser, sent with the upload | When the upload is reserved |
 | Photo PDQ hash (`pdq_hash`) | The image-hashing worker (`image-mappings/`) | When resolved |
 | Video content ID (`hls_content_id`) | The transcoder's SHA-256 of the source bytes | When resolved |
-| Video perceptual matches (`hls_similar_content_ids`) | The transcoder's `metadata.json` | When resolved, in both directions |
+| Video perceptual matches (`hls_similar_content_ids`) | The transcoder's `metadata.json` | By the scheduled run, once the content ID is known; flags in both directions |
 
-"When resolved" is the first play, an admin moderation view, or the scheduled
+"When resolved" is the first play, an admin page's background refresh, or the scheduled
 `media:resolve-derived` run (every five minutes, `MEDIA_RESOLVE_BATCH_SIZE`
 rows of each kind per run, least recently checked first), whichever comes first.
-A video that was already resolved before the transcoder recorded perceptual
-matches (or whose metadata read hit a storage error) has no
-`hls_similarity_checked_at`; the same command reads its `metadata.json` once,
-oldest first, and raises its flags. A storage error leaves the column null so the
+Perceptual matches are read only by that command, never while a page is
+built: a resolved video with no `hls_similarity_checked_at` (just resolved,
+resolved before the transcoder recorded matches, or whose read hit a storage
+error) has its `metadata.json` read once, oldest first, and its flags raised. A storage error leaves the column null so the
 next run retries; playback never waits on any of this.
 
 The rules every upload surface follows, and the census that enforces them, are

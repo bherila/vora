@@ -30,7 +30,9 @@ conventions — there is no shared database or API between them.
    containing (among other fields) an `hlsRoot` pointing at the master playlist,
    e.g. `by-id/<content-hash>/master.m3u8`.
 5. To play a video, the app resolves the mapping (`HlsService::ensureResolved()`),
-   caching the `contentId` on the media row:
+   caching the `contentId` on the media row (admin pages only read the cached
+   state and queue a background read; see
+   [moderation-and-privacy.md](moderation-and-privacy.md#review-queue-performance)):
    - **missing** → still `processing`;
    - **present** → `ready`, and the app exposes a `master_url` pointing at the
      authenticated playback proxy.
@@ -63,8 +65,8 @@ final permanent removal it deletes the source and reviewed objects and leaves HL
 mappings and output to the transcoder. Its reference-counted cleanup pass deletes
 the mapping of each deleted source and removes an output tree only when no
 remaining mapping points at it. The app cannot make that decision itself: a media
-row records its content ID only once it resolves (on first play, an admin view,
-or the scheduled `media:resolve-derived` run), so a not-yet-resolved duplicate is
+row records its content ID only once it resolves (on first play, an admin
+page's background refresh, or the scheduled `media:resolve-derived` run), so a not-yet-resolved duplicate is
 invisible to the database, and the transcoder never rebuilds output
 for a source it has already mapped. Rejection likewise deletes the reviewed copy
 and lets the same pass remove its output. The app no longer deletes HLS output;
@@ -92,9 +94,10 @@ Resolving a video's content ID raises two per-owner review flags
   never the content itself). `HlsService` caches the content IDs in
   `media.hls_similar_content_ids`: null when the output predates the field
   (unknown, not "no matches"), `[]` when the transcoder found none.
-  `media.hls_similarity_checked_at` records when the metadata was read; a video
-  resolved before this existed, or whose read failed, is read once by the
-  scheduled `media:resolve-derived` backfill (`HlsService::backfillPerceptualMatches()`).
+  `media.hls_similarity_checked_at` records when the metadata was read. Only
+  the scheduled `media:resolve-derived` run reads it
+  (`HlsService::backfillPerceptualMatches()`), once per resolved video, so no
+  page waits on it; a storage error leaves it unread for the next run.
   `MediaDuplicateService::flagSimilarVideo()` then checks both directions,
   because a list only names content encoded *earlier*: this video's list naming
   another row's content ID, and another row's list naming this one. The newer
@@ -138,6 +141,69 @@ transcode expose unreviewed bytes. A video prepared before review also plays fro
 its reviewed copy, so administrators review the bytes that approval publishes;
 until approval only the uploader and administrators can play it. Rejection
 deletes the copy, and the transcoder's source cleanup removes its output.
+
+## Rejected videos
+
+A rejected video must lose its preview and must not be processed again, while
+its original upload stays (retention rules, not rejection, decide when it is
+deleted) and output another live video shares stays playable.
+
+| Step | What happens |
+|---|---|
+| Rejection | Deletes the review copy and its thumbnail, clears `hls_content_id`, `hls_checked_at`, `hls_similar_content_ids`, `hls_similarity_checked_at`. Playback and manifests return 404 to everyone, admins included. |
+| App reads | `HlsService` refuses rejected rows, and applies a lookup result only if the row was not rejected and kept its review copy while the lookup ran; `media:resolve-derived` and the admin refresh skip rejected rows. |
+| `media:exclude-rejected` (every 5 min) | Writes `<MEDIA_TRANSCODE_EXCLUDE_PREFIX>/<original key>.json` into the upload bucket for each rejected video not yet marked (`processing_excluded_at`), at most `--limit` (200) per run; a failed write is retried next run. |
+| Transcoder, next pass | Skips the marked original (no transcode, mapping or fingerprint), and its cleanup (`CLEANUP_DELETED_SOURCES=true`) treats it as deleted: the mapping goes, and the output and fingerprint go only when no other live mapping uses the same content. If listing markers fails it skips the pass for that bucket instead of processing without them. |
+| Later approval | Publishes a fresh review copy (not marked), which is processed normally. The original stays marked. |
+| Final purge | Deletes the original and its marker. |
+
+Only the original is marked. The review copy is deleted at rejection, so the
+transcoder's normal deleted-source cleanup handles it, and its key is reused by
+a later approval.
+
+### Configuration and rollout
+
+1. Pick a prefix in the upload bucket that holds no uploads, for example
+   `transcode-exclusions`. Set the transcoder's `SOURCE_EXCLUDE_PREFIX` (or
+   `source.excludePrefix` per pair) to it, and deploy that transcoder version
+   first; markers are ignored by older versions.
+2. Inventory before writing anything: `php artisan media:exclude-rejected
+   --dry-run` with `MEDIA_TRANSCODE_EXCLUDE_PREFIX` set reports how many rejected
+   videos (including ones rejected before this existed) would be marked. Run the
+   transcoder with `CLEANUP_DRY_RUN=true` for one pass after the first real run
+   to see which mappings and outputs its cleanup would remove; shared output
+   is kept by its reference count.
+3. Set `MEDIA_TRANSCODE_EXCLUDE_PREFIX` in the app. The scheduled command marks
+   the backlog in batches.
+4. Verify with a disposable upload: reject it, wait one transcoder pass, and
+   check that its mapping is gone (with cleanup on), that an approved video
+   sharing nothing with it still plays, and that the original object remains.
+
+Rollback: unset `MEDIA_TRANSCODE_EXCLUDE_PREFIX` (no new markers) and/or the
+transcoder's exclude prefix (markers ignored; marked originals become eligible
+again on its next pass). Deleting the marker objects has the same effect per
+video. Reclaimed output is not restored, but a later approval re-creates it
+from the new review copy.
+
+Recommended scope for new installations: point the transcoder's
+`SOURCE_PREFIX` at `MEDIA_REVIEWED_KEY_PREFIX` so it only ever sees review
+copies, and turn on **Process videos before review** for pre-approval previews.
+Originals are then never processed and markers are a safety net. Keep the
+markers either way while older mappings of originals exist.
+
+### Limits
+
+- Segment and manifest URLs already handed out stay valid until they expire
+  (`MEDIA_VIEW_URL_TTL`, 60 minutes by default); rejection stops new ones at
+  once.
+- Reclaiming output waits for the next transcoder pass (its sweep interval)
+  and needs `CLEANUP_DELETED_SOURCES=true`; without it, rejected output stays in
+  the bucket but is never served or re-created.
+- Where originals are processed directly (no review copy), approval publishes
+  a copy of the original made at approval time. With `MEDIA_UPLOAD_CHECKSUMS`
+  on, an upload URL can only ever store the declared bytes, so that copy is
+  what the reviewer watched; without it, prefer **Process videos before
+  review**, whose snapshot is taken once and is what approval publishes.
 
 `resources/js/media/HlsVideoPlayer.tsx` plays the adaptive HLS stream via hls.js
 (native HLS on Safari/iOS) against the proxy `master_url`. Playback failures do

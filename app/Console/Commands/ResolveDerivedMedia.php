@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Enums\MediaType;
+use App\Enums\ModerationStatus;
 use App\Models\Media;
 use App\Services\Media\HlsService;
 use App\Services\Media\PdqImageService;
@@ -15,7 +16,9 @@ use Illuminate\Database\Eloquent\Builder;
  * perceptual matches (transcoder). Resolving them is what raises the
  * near-duplicate flags, and otherwise only happens when someone plays a video
  * or an admin opens the moderation list, so an item nobody looked at was
- * never compared. A bounded batch per run, least recently checked first, so a
+ * never compared. It is also the only place a video's perceptual matches are
+ * read, so page builds (the admin review queue included) never wait on an
+ * extra storage call per row. Rejected items are skipped. A bounded batch per run, least recently checked first, so a
  * row whose worker output is not there yet does not starve the rest; the
  * services themselves rate-limit rechecks of the same row.
  */
@@ -64,6 +67,9 @@ class ResolveDerivedMedia extends Command
     private function resolve(Builder $query, string $checkedColumn, int $limit, callable $resolve): array
     {
         $rows = $query->where('upload_status', 'ready')
+            // A rejected item's processing references were removed on
+            // rejection; reading the worker output back would restore them.
+            ->where('moderation_status', '!=', ModerationStatus::Rejected->value)
             // Never-checked rows first (NULL sorts first ascending on SQLite and MariaDB).
             ->orderBy($checkedColumn)
             ->orderBy('id')
