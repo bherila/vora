@@ -19,6 +19,7 @@ use App\Services\Events\EventPresenter;
 use App\Services\Events\EventSettings;
 use App\Services\Favorites\FavoriteService;
 use App\Services\FileStorageService;
+use App\Services\Media\MediaDuplicateService;
 use App\Services\Media\MediaUploadService;
 use App\Services\Moderation\RestrictionGate;
 use App\Support\BlockGraph;
@@ -142,8 +143,19 @@ class EventMediaController extends Controller
         ]);
     }
 
-    public function upload(EventUploadRequest $request, Event $event, MediaUploadService $uploads): JsonResponse
+    public function upload(EventUploadRequest $request, Event $event, MediaUploadService $uploads, MediaDuplicateService $duplicates): JsonResponse
     {
+        // Block a byte-identical re-upload to the same event before anything is
+        // reserved or presigned, so the bytes are never sent twice.
+        $existing = $duplicates->findExactDuplicateInEvent($request->user(), $request->validated('file_hash'), $event);
+        if ($existing !== null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'You have already shared this file in this event.',
+                'duplicate' => ['id' => $existing->id, 'ulid' => $existing->ulid, 'title' => $existing->title],
+            ], 409);
+        }
+
         $result = $uploads->createPendingUpload(
             $request->user(), MediaType::from($request->validated('type')),
             $request->validated('filename'), $request->validated('content_type'), $request->validated('title'), Audience::Everyone, [],

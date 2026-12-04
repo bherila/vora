@@ -3,6 +3,7 @@
 namespace App\Services\Media;
 
 use App\Enums\MediaType;
+use App\Models\Event;
 use App\Models\Media;
 use App\Models\User;
 use App\Support\PerceptualHash;
@@ -46,6 +47,44 @@ class MediaDuplicateService
             ->where('file_hash', $fileHash)
             ->where('upload_status', 'ready')
             ->when($excludeId !== null, fn ($q) => $q->whereKeyNot($excludeId))
+            ->first();
+    }
+
+    /**
+     * The owner's completed byte-identical upload already shared in this event,
+     * if any. Scoped to the event: the same photo in the owner's gallery or in
+     * another event lives under a different audience, so it is not a duplicate.
+     */
+    public function findExactDuplicateInEvent(User $user, ?string $fileHash, Event $event): ?Media
+    {
+        if ($fileHash === null || $fileHash === '') {
+            return null;
+        }
+
+        return Media::query()
+            ->where('user_id', $user->id)
+            ->where('event_id', $event->id)
+            ->where('file_hash', $fileHash)
+            ->where('upload_status', 'ready')
+            ->first();
+    }
+
+    /**
+     * The owner's completed byte-identical upload already in their library, if
+     * any. Only media the owner uploaded counts, never an item they saved from
+     * someone else, so this stays an owner-scoped answer like every other check.
+     */
+    public function findExactDuplicateInLibrary(User $user, ?string $fileHash): ?Media
+    {
+        if ($fileHash === null || $fileHash === '') {
+            return null;
+        }
+
+        return Media::query()
+            ->where('user_id', $user->id)
+            ->where('file_hash', $fileHash)
+            ->where('upload_status', 'ready')
+            ->whereHas('libraryItems', fn ($q) => $q->where('user_id', $user->id))
             ->first();
     }
 
