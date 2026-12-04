@@ -35,11 +35,15 @@ photo's PDQ hash that raises duplicate flags) are read in the background:
   queue worker or failed job delays a result and never hides it.
 - The page polls `processing-state` (database only, admin only, at most 50 ids
   per request, so more rows are split into batches) every 8 s, up to six times,
-  merges only the stream state and duplicate flag into those rows, and stops
-  polling a row once its `pending` is false (stream resolved, or PDQ hash read).
-  A finished lookup can flag another row (the newer photo of a pair that was
-  already hashed), so whenever a poll sees a row finish, the page re-reads the
-  flags of the other shown rows that have none, once.
+  merges only the stream state, duplicate flag and cross-account summary into
+  those rows, and stops polling a row once its `pending` is false (stream
+  resolved, or PDQ hash read). The cross-account summary is recomputed for the
+  polled rows only, each compared with the bounded scan
+  (`GlobalMediaDuplicateService::summariesForRows()`, the same result the list
+  gives a row in the scan, without its pairwise pass). A finished lookup can
+  flag another row (the newer photo of a pair that was already hashed, or a
+  cross-account match), so whenever a poll sees a row finish, the page re-reads
+  the flags of the other shown rows once.
 - A moderated row is updated in place, or removed when it no longer matches the
   filter, instead of reloading the queue. Filters, loaded rows and other rows'
   HEIC/HEIF original checks are kept; the moderated row's check is cleared.

@@ -104,10 +104,16 @@ class AdminMediaController extends Controller
     public function processingState(MediaProcessingStateRequest $request): JsonResponse
     {
         $rows = Media::withTrashed()->whereKey($request->ids())->get();
+        // A PDQ hash read in the background can raise a cross-account warning
+        // the list could not show yet; recompute those for the polled rows.
+        $summaries = $this->duplicates->summariesForRows($rows);
 
         return response()->json([
             'success' => true,
-            'data' => $rows->map(fn (Media $media): array => $this->responder->processingState($media))->values()->all(),
+            'data' => $rows->map(fn (Media $media): array => [
+                ...$this->responder->processingState($media),
+                'cross_account_duplicates' => $summaries[$media->id],
+            ])->values()->all(),
         ]);
     }
 

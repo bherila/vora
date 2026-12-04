@@ -311,6 +311,27 @@ describe('moderating in place', () => {
     await screen.findByText('Row 2');
   });
 
+  it('shows a cross-account match found once a photo is hashed', async () => {
+    jest.useFakeTimers();
+    try {
+      const crossAccount = {
+        other_account_count: 1, match_count: 1,
+        matches: [{ media_id: 40, media_href: '/m/x', account_id: 9, account_name: 'Other', account_email: null, account_href: '/admin/users#user-9', distance: 1 }],
+      };
+      jest.mocked(fetchWrapper.get)
+        .mockResolvedValueOnce(page([row(21, { title: 'Hashing photo' })], false, [21]))
+        .mockResolvedValueOnce({ success: true, data: [{ id: 21, pending: false, video: null, duplicate_of_media_id: null, cross_account_duplicates: crossAccount }] });
+
+      render(<AdminMediaPage />);
+      await screen.findByText('Hashing photo');
+      await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS);
+
+      await screen.findByText(/other account uploaded near-identical media/);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('polls more rows than the endpoint accepts in bounded batches', async () => {
     jest.useFakeTimers();
     try {

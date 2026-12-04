@@ -45,6 +45,7 @@ interface ProcessingState {
   pending: boolean;
   video: AdminMediaItem['video'];
   duplicate_of_media_id: number | null;
+  cross_account_duplicates?: AdminMediaItem['cross_account_duplicates'];
 }
 
 /** How often, and how many times, to re-check rows refreshing in the background. */
@@ -138,16 +139,23 @@ export function AdminMediaPage() {
       const state = states.get(item.id);
       if (!state) return item;
       const videoChanged = JSON.stringify(state.video) !== JSON.stringify(item.video);
-      if (!videoChanged && state.duplicate_of_media_id === item.duplicate_of_media_id) return item;
-      return { ...item, video: videoChanged ? state.video : item.video, duplicate_of_media_id: state.duplicate_of_media_id };
+      const crossAccount = state.cross_account_duplicates ?? item.cross_account_duplicates;
+      const crossChanged = JSON.stringify(crossAccount) !== JSON.stringify(item.cross_account_duplicates);
+      if (!videoChanged && !crossChanged && state.duplicate_of_media_id === item.duplicate_of_media_id) return item;
+      return {
+        ...item,
+        video: videoChanged ? state.video : item.video,
+        duplicate_of_media_id: state.duplicate_of_media_id,
+        ...(crossAccount !== undefined ? { cross_account_duplicates: crossAccount } : {}),
+      };
     }));
   };
 
   // A finished lookup can flag a row other than its own (the newer photo of a
-  // pair, which was already hashed): re-read the flags of the shown rows that
-  // have none, once per poll in which something finished.
+  // pair, which was already hashed, or a cross-account match): re-read the
+  // flags of the other shown rows, once per poll in which something finished.
   const refreshFlags = async (seq: number, skip: Set<number>): Promise<void> => {
-    const ids = itemsRef.current.filter((item) => item.duplicate_of_media_id === null && !skip.has(item.id)).map((item) => item.id);
+    const ids = itemsRef.current.filter((item) => !skip.has(item.id)).map((item) => item.id);
     if (ids.length === 0) return;
     try {
       const states = await fetchStates(ids);
