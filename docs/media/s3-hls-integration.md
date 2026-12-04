@@ -92,6 +92,9 @@ Resolving a video's content ID raises two per-owner review flags
   never the content itself). `HlsService` caches the content IDs in
   `media.hls_similar_content_ids`: null when the output predates the field
   (unknown, not "no matches"), `[]` when the transcoder found none.
+  `media.hls_similarity_checked_at` records when the metadata was read; a video
+  resolved before this existed, or whose read failed, is read once by the
+  scheduled `media:resolve-derived` backfill (`HlsService::backfillPerceptualMatches()`).
   `MediaDuplicateService::flagSimilarVideo()` then checks both directions,
   because a list only names content encoded *earlier*: this video's list naming
   another row's content ID, and another row's list naming this one. The newer

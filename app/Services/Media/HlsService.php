@@ -75,7 +75,7 @@ class HlsService
         $video->hls_checked_at = now();
         if ($contentId !== null) {
             $video->hls_content_id = $contentId;
-            $video->hls_similar_content_ids = $this->lookupPerceptualMatches($video);
+            $this->readPerceptualMatches($video);
         }
         $video->saveQuietly();
 
@@ -307,6 +307,44 @@ class HlsService
     {
         return $video->hls_checked_at === null
             || $video->hls_checked_at->lt(now()->subMinutes(self::RECHECK_AFTER_MINUTES));
+    }
+
+    /**
+     * Read the transcoder's perceptual matches for a video that was already
+     * ready before they were recorded (or whose read hit a storage error), and
+     * raise its similar-video flag. Used by the scheduled media:resolve-derived
+     * backfill; returns whether the read happened.
+     */
+    public function backfillPerceptualMatches(Media $video): bool
+    {
+        if (! $video->type->isVideo() || $video->hls_content_id === null || $video->hls_similarity_checked_at !== null) {
+            return false;
+        }
+
+        $this->readPerceptualMatches($video);
+        $video->saveQuietly();
+        if ($video->hls_similarity_checked_at === null) {
+            return false;
+        }
+
+        $this->duplicates->flagSimilarVideo($video);
+
+        return true;
+    }
+
+    /**
+     * Cache the matches on the row and mark them read. A storage error leaves
+     * the row unread for the backfill to retry, and never blocks playback: the
+     * content id is saved either way.
+     */
+    private function readPerceptualMatches(Media $video): void
+    {
+        try {
+            $video->hls_similar_content_ids = $this->lookupPerceptualMatches($video);
+            $video->hls_similarity_checked_at = now();
+        } catch (\Throwable $e) {
+            report($e);
+        }
     }
 
     /**

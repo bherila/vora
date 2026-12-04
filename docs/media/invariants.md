@@ -45,7 +45,9 @@ them.
    `media:resolve-derived` command (every five minutes, `MEDIA_RESOLVE_BATCH_SIZE`
    rows of each kind) resolves PDQ hashes and HLS content IDs, with their
    perceptual matches, for finished uploads, least recently checked first, and
-   raises their flags (`ResolveDerivedMediaTest`).
+   raises their flags. Videos resolved before their perceptual matches were read
+   (`hls_similarity_checked_at` null) are backfilled by the same run
+   (`ResolveDerivedMediaTest`).
 
 ## Adding an upload path
 

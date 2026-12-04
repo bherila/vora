@@ -192,6 +192,11 @@ newer item of a pair always points at the older one.
 "When resolved" is the first play, an admin moderation view, or the scheduled
 `media:resolve-derived` run (every five minutes, `MEDIA_RESOLVE_BATCH_SIZE`
 rows of each kind per run, least recently checked first), whichever comes first.
+A video that was already resolved before the transcoder recorded perceptual
+matches (or whose metadata read hit a storage error) has no
+`hls_similarity_checked_at`; the same command reads its `metadata.json` once,
+oldest first, and raises its flags. A storage error leaves the column null so the
+next run retries; playback never waits on any of this.
 
 The rules every upload surface follows, and the census that enforces them, are
 in [invariants.md](invariants.md).

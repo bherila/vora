@@ -34,14 +34,24 @@ class ResolveDerivedMedia extends Command
             'pdq_checked_at', $limit, fn (Media $photo): bool => $pdq->ensureResolved($photo),
         );
 
-        // Without an HLS bucket there are no mappings to read.
+        // Without an HLS bucket there are no mappings or metadata to read.
         $hlsDisk = (string) config('media.hls_disk', 'hls');
-        $videos = (string) config("filesystems.disks.{$hlsDisk}.bucket", '') === '' ? [0, 0] : $this->resolve(
+        $hlsConfigured = (string) config("filesystems.disks.{$hlsDisk}.bucket", '') !== '';
+
+        $videos = ! $hlsConfigured ? [0, 0] : $this->resolve(
             Media::query()->where('type', MediaType::Video->value)->whereNull('hls_content_id'),
             'hls_checked_at', $limit, fn (Media $video): bool => $hls->ensureResolved($video),
         );
 
-        $this->info("photos: {$photos[0]} hashed of {$photos[1]} checked; videos: {$videos[0]} resolved of {$videos[1]} checked");
+        // Videos that were ready before perceptual matches were recorded (or
+        // whose read hit a storage error) get them now, so their similar-video
+        // flags appear. Each row is read once; oldest first.
+        $similar = ! $hlsConfigured ? [0, 0] : $this->resolve(
+            Media::query()->where('type', MediaType::Video->value)->whereNotNull('hls_content_id')->whereNull('hls_similarity_checked_at'),
+            'id', $limit, fn (Media $video): bool => $hls->backfillPerceptualMatches($video),
+        );
+
+        $this->info("photos: {$photos[0]} hashed of {$photos[1]} checked; videos: {$videos[0]} resolved of {$videos[1]} checked; similar-video matches: {$similar[0]} read of {$similar[1]} checked");
 
         return self::SUCCESS;
     }

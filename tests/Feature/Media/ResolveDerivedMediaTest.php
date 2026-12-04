@@ -48,6 +48,31 @@ class ResolveDerivedMediaTest extends TestCase
         $this->assertNull($pending->fresh()->pdq_checked_at);
     }
 
+    public function test_it_backfills_perceptual_matches_for_videos_ready_before_they_were_recorded(): void
+    {
+        $owner = User::factory()->approved()->create();
+        $original = Media::factory()->for($owner)->video()->approved()->create([
+            'hls_content_id' => 'sha256:aaa', 'hls_similarity_checked_at' => now(),
+        ]);
+        // Already playable, but its matches were never read.
+        $copy = Media::factory()->for($owner)->video()->approved()->create(['hls_content_id' => 'sha256:bbb']);
+        Storage::disk('hls')->put('by-id/sha256:bbb/metadata.json', json_encode(['perceptualMatches' => [['contentId' => 'sha256:aaa', 'similarity' => 0.97]]]));
+
+        $this->artisan('media:resolve-derived')
+            ->expectsOutputToContain('similar-video matches: 1 read of 1 checked')
+            ->assertSuccessful();
+
+        $copy->refresh();
+        $this->assertSame(['sha256:aaa'], $copy->hls_similar_content_ids);
+        $this->assertNotNull($copy->hls_similarity_checked_at);
+        $this->assertSame($original->id, $copy->duplicate_of_media_id);
+
+        // Read once: a later run finds nothing left to backfill.
+        $this->artisan('media:resolve-derived')
+            ->expectsOutputToContain('similar-video matches: 0 read of 0 checked')
+            ->assertSuccessful();
+    }
+
     public function test_it_checks_a_bounded_batch_least_recently_checked_first(): void
     {
         $owner = User::factory()->approved()->create();
