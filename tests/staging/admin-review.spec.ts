@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+
 import { type APIRequestContext, expect, type Page, test } from '@playwright/test';
 
 const compose = ['compose', '-f', 'docker/local/compose.yaml'];
