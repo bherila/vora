@@ -25,8 +25,8 @@ const user = {
   birth_date: '1990-01-01',
   email: 'alex@example.test',
   identity: {
-    sign_in_mode: 'local' as const,
-    configured_provider: null,
+    sign_in_mode: 'provider' as const,
+    configured_provider: 'example',
     binding: 'local' as const,
     provider: null,
     subject: null,
@@ -460,12 +460,12 @@ describe('AdminUsersPage sign-in ownership', () => {
 
   afterEach(() => { globalThis.fetch = originalFetch; });
 
-  it('keeps local identity and email locking visibly separate from application role and access', async () => {
+  it('keeps an unbound identity and email locking visibly separate from application role and access', async () => {
     jest.mocked(fetchWrapper.get).mockResolvedValue(directoryResponse({ success: true, data: [user], settings: { default_storage_limit_bytes: null } }));
     render(<AdminUsersPage />);
     const panel = await details();
-    expect(within(panel).getByText('Local sign-in')).toBeInTheDocument();
-    expect(within(panel).getByText('Local account — no provider binding')).toBeInTheDocument();
+    expect(within(panel).getByText('External provider sign-in', { exact: false })).toBeInTheDocument();
+    expect(within(panel).getByText('Unbound account — no provider binding (emergency access only)')).toBeInTheDocument();
     expect(within(panel).getByRole('button', { name: 'Lock local email' })).toBeInTheDocument();
     expect(within(panel).queryByRole('link', { name: 'Provider self-service' })).not.toBeInTheDocument();
     expect(within(panel).getByRole('link', { name: 'View Vora audit history' })).toHaveAttribute('href', '/admin/audit-log?user_id=8');

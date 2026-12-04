@@ -14,7 +14,7 @@ class IntendedLoginDestinationTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        config(['auth.sign_in' => 'local', 'instance.modules.events' => true]);
+        config(['instance.modules.events' => true]);
         $this->mock(AgeEligibility::class, function (MockInterface $mock): void {
             $mock->shouldReceive('reason')->andReturn(null);
         });
@@ -65,18 +65,21 @@ class IntendedLoginDestinationTest extends TestCase
         $this->assertSame('/people', $request->session()->get('url.intended'));
     }
 
-    public function test_admission_and_password_gates_preserve_the_intended_destination(): void
+    public function test_admission_gates_preserve_the_intended_destination(): void
     {
         $request = $this->request();
         $request->session()->put('url.intended', '/events');
         foreach ([
             [User::factory()->approved()->unverified()->make(), '/email/verify'],
             [User::factory()->pendingApproval()->make(), '/pending-approval'],
-            [User::factory()->approved()->make(['force_change_pw' => true]), '/user/settings'],
         ] as [$user, $destination]) {
             $this->assertSame($destination, app(VoraAuthUserPolicy::class)->redirectAfterLogin($user, $request));
             $this->assertSame('/events', $request->session()->get('url.intended'));
         }
+
+        // The provider owns passwords, so a leftover forced-change flag sends
+        // nobody to a password form here.
+        $this->assertSame('/events', app(VoraAuthUserPolicy::class)->redirectAfterLogin(User::factory()->approved()->make(['force_change_pw' => true]), $request));
     }
 
     private function request(): Request

@@ -10,11 +10,6 @@ let mockProviderAccountUrl: string | null = null;
 
 import { UserSettingsPage } from './user-settings';
 
-jest.mock('bwh-auth', () => ({
-  ChangePasswordForm: () => <div>Change password form</div>,
-  PasskeySection: () => <div>Passkey settings</div>,
-}));
-
 jest.mock('@/fetchWrapper', () => ({
   fetchWrapper: {
     delete: jest.fn(),
@@ -134,8 +129,7 @@ describe('UserSettingsPage', () => {
     render(<UserSettingsPage />);
 
     expect(screen.getByRole('link', { name: 'Manage sign-in settings' })).toHaveAttribute('href', 'https://id.example.test/settings');
-    expect(screen.queryByText('Change password form')).not.toBeInTheDocument();
-    expect(screen.queryByText('Passkey settings')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: 'Account' }));
     expect(screen.getByLabelText('Email')).toBeDisabled();
@@ -149,7 +143,8 @@ describe('UserSettingsPage', () => {
     render(<UserSettingsPage />);
 
     expect(screen.queryByRole('link', { name: 'Manage sign-in settings' })).not.toBeInTheDocument();
-    expect(screen.getByText('Change password form')).toBeInTheDocument();
+    expect(screen.getByText('Your password, passkeys and email address are managed by your sign-in provider.')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument();
   });
 
   it('preserves unsaved notification changes while switching tabs', () => {
@@ -213,15 +208,6 @@ describe('UserSettingsPage', () => {
     window.history.replaceState({}, '', '/user/settings?email_change=failed');
     render(<UserSettingsPage />);
     expect(screen.getByText(/That email change link is no longer valid/)).toBeInTheDocument();
-  });
-
-  it('leaves reactive credential confirmation to the shared passkey settings', () => {
-    window.history.replaceState({}, '', '/user/settings?tab=security');
-    render(<UserSettingsPage />);
-
-    expect(screen.getByText('Passkey settings')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Confirm password' })).toBeNull();
-    expect(screen.queryByText('Enter your current password before adding a passkey.')).toBeNull();
   });
 
   it('responds to browser history and supports arrow-key tab navigation', async () => {

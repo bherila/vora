@@ -6,7 +6,6 @@ use App\Http\Middleware\EnsureModuleEnabled;
 use App\Http\Middleware\EnsureNotBanned;
 use App\Http\Middleware\EnsureNotDeactivated;
 use App\Http\Middleware\EnsureNotDisabled;
-use App\Http\Middleware\EnsureSignInMode;
 use App\Http\Middleware\RequireProviderAccount;
 use App\Support\InstanceFeatures;
 use Illuminate\Foundation\Application;
@@ -27,7 +26,6 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'approved' => EnsureApproved::class,
             'module' => EnsureModuleEnabled::class,
-            'sign-in' => EnsureSignInMode::class,
         ]);
         // Decide account eligibility before resolving content model bindings;
         // an ineligible viewer must not probe existing versus missing objects.

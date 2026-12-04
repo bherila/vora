@@ -87,6 +87,13 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // An installation without a supported AUTH_SIGN_IN serves nothing rather
+        // than guessing how people sign in. Console commands stay usable so the
+        // operator can fix the configuration and rebuild its cache.
+        if (! $this->app->runningInConsole()) {
+            SignIn::mode();
+        }
+
         RateLimits::register();
         // The auth package registers its routes during boot; harden them after.
 

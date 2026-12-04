@@ -3,10 +3,10 @@
 use App\Models\User;
 use App\Services\Auth\ProviderAccounts;
 
-// With provider sign-in the identity provider owns passwords, passkeys and
-// recovery, so the package's local credential endpoints are not registered.
+// The identity provider owns passwords, passkeys and recovery, so the
+// package's local credential endpoints are never registered. Emergency access
+// (routes/emergency.php) registers its own email-code routes.
 $embedded = env('AUTH_SIGN_IN') === 'embedded';
-$localCredentials = ! in_array(env('AUTH_SIGN_IN'), ['provider', 'embedded'], true);
 
 return [
     'routes' => [
@@ -15,15 +15,14 @@ return [
         'enabled' => ! $embedded,
         'prefix' => 'api',
         'middleware' => ['web'],
-        'passkeys' => $localCredentials,
-        'password_resets' => $localCredentials,
-        'change_password' => $localCredentials,
-        // Keep the application's shared password-guess budget with email changes.
+        'passkeys' => false,
+        'password_resets' => false,
+        'change_password' => false,
         'confirm_password' => false,
-        'two_factor' => $localCredentials,
+        'two_factor' => false,
     ],
 
-    // Provider sign-in (AUTH_SIGN_IN=provider). OAUTH_PROVIDER names the provider
+    // Provider sign-in (both modes). OAUTH_PROVIDER names the provider
     // in every account binding: choose it once per provider and never change it.
     'oauth_client' => [
         'provider' => env('OAUTH_PROVIDER', 'identity'),
@@ -86,9 +85,9 @@ return [
         'bearer_guard' => 'api',
     ],
 
-    // Invitations people send from this installation through the provider
-    // (provider sign-in only). The provider must enable this installation and
-    // pin the public half of the key below; see README.
+    // Invitations people send from this installation through the provider.
+    // The provider must enable this installation and pin the public half of
+    // the key below; see README.
     'application_invitations' => [
         'issuer' => env('BHERILA_AUTH_INVITATION_ISSUER'),
         'key_id' => env('BHERILA_AUTH_INVITATION_KEY_ID'),

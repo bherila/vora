@@ -60,16 +60,14 @@ class AdminUserIdentityContextTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_local_mode_keeps_local_email_controls_and_does_not_offer_provider_handoffs(): void
+    public function test_an_unbound_account_keeps_local_email_controls_and_is_offered_no_provider_handoff(): void
     {
-        config(['auth.sign_in' => 'local']);
-        $local = User::factory()->approved()->create(['email_locked' => true]);
+        config(['auth.sign_in' => 'provider', 'bherila-auth.oauth_client.base_url' => 'https://identity.example.test']);
+        $unbound = User::factory()->approved()->create(['email_locked' => true]);
         $users = collect($this->getJson('/api/admin/users')->assertOk()->json('data'))->keyBy('id');
-        $this->assertSame('local', $users[$local->id]['identity']['sign_in_mode']);
-        $this->assertTrue($users[$local->id]['identity']['local_email_lock_available']);
-        $this->assertNull($users[$local->id]['identity']['configured_provider']);
-        $this->assertNull($users[1]['identity']['provider_account_url']);
-        $this->assertFalse($users[1]['identity']['local_email_lock_available']);
+        $this->assertSame('local', $users[$unbound->id]['identity']['binding']);
+        $this->assertTrue($users[$unbound->id]['identity']['local_email_lock_available']);
+        $this->assertNull($users[$unbound->id]['identity']['provider_account_url']);
     }
 
     /** @return array<string, array{string, string}> */

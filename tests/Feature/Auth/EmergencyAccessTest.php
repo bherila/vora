@@ -96,8 +96,6 @@ class EmergencyAccessTest extends TestCase
             $this->get('/emergency-login')->assertNotFound();
             $this->postJson('/emergency-login', ['email' => 'recovery@example.test', 'password' => 'synthetic-password'])->assertNotFound();
         }
-        config(['auth.emergency_access.user_ids' => ['27'], 'auth.sign_in' => 'local']);
-        $this->get('/emergency-login')->assertNotFound();
     }
 
     public function test_bad_password_and_ordinary_or_bound_admin_never_receive_a_challenge(): void
@@ -168,7 +166,7 @@ class EmergencyAccessTest extends TestCase
     public function test_existing_generic_local_or_remember_restored_session_does_not_gain_emergency_access(): void
     {
         $user = $this->administrator();
-        $this->actingAs($user)->getJson('/api/admin/invites')->assertUnauthorized();
+        $this->actingAsUnbound($user)->getJson('/api/admin/invites')->assertUnauthorized();
         $this->assertGuest();
         $user->setRememberToken('synthetic-remember-token');
         $user->save();
@@ -195,7 +193,7 @@ class EmergencyAccessTest extends TestCase
         $attempt = $this->challenge($user);
         $this->withSession([EmergencyAccess::PENDING => null])->postJson('/emergency-login/verify', ['attempt_token' => $attempt->token, 'code' => $attempt->code])->assertUnprocessable();
         $this->assertGuest();
-        $this->post('/login', ['email' => $user->email, 'password' => 'synthetic-password'])->assertNotFound();
+        $this->post('/login', ['email' => $user->email, 'password' => 'synthetic-password'])->assertMethodNotAllowed();
         $this->assertFalse(session()->has(RequireProviderAccount::SESSION_KEY));
     }
 
@@ -306,7 +304,7 @@ class EmergencyAccessTest extends TestCase
         // Exercise the emergency middleware's own boundary even if another
         // middleware admitted a pre-existing authentication in this request.
         $this->withoutMiddleware(RequireProviderAccount::class);
-        $this->actingAs($user);
+        $this->actingAsUnbound($user);
         $this->post('/emergency-login/verify', ['attempt_token' => $attempt->token, 'code' => 'wrong'])->assertRedirect();
         $this->get('/emergency-login/confirm/'.$attempt->token)->assertRedirect();
         $this->post('/emergency-login/confirm/'.$attempt->token)->assertRedirect();

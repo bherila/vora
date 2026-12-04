@@ -57,9 +57,8 @@ exposed: changing visibility or membership preserves their media's access bounda
 
 Administrators set the minimum account age and optional manual age confirmation
 in **Invites & Signups**. Defaults remain 18 years and no manual verification.
-Choose **No minimum age** to disable it. Local registration and invitation
-requests still ask for a birth date; under provider sign-in nobody is asked unless
-manual verification is on. This software policy does not determine legal eligibility.
+Choose **No minimum age** to disable it. Sign-in goes through the identity
+provider, so nobody is asked for a birth date unless manual verification is on. This software policy does not determine legal eligibility.
 When manual verification is enabled, an administrator confirms the attendee's age
 using the existing verification control in **Users**; the site does not collect
 identity-document uploads. Changing a recorded birth date clears prior verification.
@@ -139,27 +138,21 @@ Use an Event's **Copy joining link** action to copy `/events/join/{ULID}` on
 the current instance. The complete URL can be encoded in a QR code without a
 special token or QR service. A joining link remembers a destination; it does
 not create membership or bypass account approval, eligibility, or media rules.
-An Event joining URL is not a personal signup invitation. The organizer must
-enable public sign-ups (with the existing approval policy) or issue each new
-attendee a separate personal `/i/{UUID}` signup invitation. Open that invitation
-in the same browser after the Event link to retain its destination. Existing
-invitation expiry, single-use, email binding, and approval policies still apply.
-Restricted and missing Events reveal no Event name, location, or membership
-before admission and return the same not-found response to unauthorized users.
+An Event joining URL is not a personal signup invitation. Restricted and missing
+Events reveal no Event name, location, or membership before admission and return
+the same not-found response to unauthorized users.
 
-Under provider sign-in (`AUTH_SIGN_IN=provider`, see the README) there are no
-signup links or public sign-ups here: an attendee needs an account at the
-identity provider with access to this application. Organizers grant that by
-inviting the attendee's email address from **Invites**, which the provider
-emails, or at the provider directly. A joining link still remembers its Event
-through the provider's sign-in and the one-time birth date step.
+There are no signup links or public sign-ups here: an attendee needs an account at
+the identity provider with access to this application (see the README). Organizers
+grant that by inviting the attendee's email address from **Invites**, which the
+provider emails, or at the provider directly. A joining link still remembers its
+Event through the provider's sign-in and the one-time birth date step.
 
-The same browser session retains the Event while switching between login and
-registration, completing password/email two-factor login, verifying email,
-and waiting for account approval. Verification and pending-approval screens
-explain the next step and provide continuation buttons. After approval, Event
-access is checked again; the organizer must separately add attendees to a
-restricted Event. Forced password changes still take precedence.
+The same browser session retains the Event while signing in through the
+provider, verifying email, and waiting for account approval. Verification and
+pending-approval screens explain the next step and provide continuation buttons.
+After approval, Event access is checked again; the organizer must separately add
+attendees to a restricted Event.
 
 Email verification links remain signed and account-bound. If email opens in a
 different browser or on another device, that browser does not inherit the

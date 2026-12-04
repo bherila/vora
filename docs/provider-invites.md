@@ -1,7 +1,7 @@
 # The identity provider's invite rules
 
-Under provider sign-in (`AUTH_SIGN_IN=provider` or embedded), invitations are sent through the
-provider, but by default vora decides who may send them. Administrators may always send them.
+Invitations are sent through the identity provider (external or embedded), but by default vora
+decides who may send them. Administrators may always send them.
 Anyone else needs invites left from a balance an administrator issued here (`invite_grants`).
 `VORA_PROVIDER_INVITE_RULES=true` hands that decision to the provider's access list for this
 application. Two things change:
@@ -12,14 +12,14 @@ application. Two things change:
 | How many | Balances here (`invite_grants`) | Each person's allowance at the provider. Each invitation spends one, revoking it refunds it, and replacing your own invitation is free. |
 | Issue invites (Admin → Users, Admin → Invites) | Adds a grant here | Adds to the person's allowance at the provider. The expiry covers their whole allowance. "Issue to everyone" queues one change per person, about 30 a minute. |
 | Invites left, shown in the admin pages and on Invites | From the grants here | From the provider |
-| The invite tree | Invite links redeemed here | Also the provider's admissions: whoever invited each person the first time they were admitted. |
-| Default invites for new accounts | `default_new_user_invites` | The provider's default allowance for the application. The setting here is not used. |
+| The invite tree | Inviters recorded here (invitations, and the invite links of the removed local sign-in) | Also the provider's admissions: whoever invited each person the first time they were admitted. |
+| Default invites for new accounts | None: `default_new_user_invites` applied only to local registration, which was removed | The provider's default allowance for the application. |
 
 ## The invite tree
 
-Each account has at most one inviter, `users.invited_by_user_id`. It is set from the invite link
-the account was registered with, or from the provider's admission
-(`App\Services\Auth\InviteLineage`). Only the first admission counts. An inviter, once set, is
+Each account has at most one inviter, `users.invited_by_user_id`. It is set from the provider's
+admission (`App\Services\Auth\InviteLineage`); accounts registered under the removed local
+sign-in keep the inviter of the invite link they used. Only the first admission counts. An inviter, once set, is
 never moved, and an edge that would close a cycle is refused. Admissions are read in two places,
 and both are idempotent:
 
@@ -45,7 +45,9 @@ application administration.
 3. Deploy with `VORA_PROVIDER_INVITE_RULES` off. The migration adds `users.invited_by_user_id`,
    filled in from the invite links already redeemed.
 4. Set `VORA_PROVIDER_INVITE_RULES=true` and rebuild the configuration cache.
-5. Straight away, move the balances people have here:
+5. Straight away, move the balances people have here. If this installation once ran the removed
+   local sign-in, first run `php artisan vora:revoke-local-invite-links --apply`
+   ([auth modes](auth-modes.md#local-sign-in-was-removed)) so the invites of unused links move too:
    `php artisan vora:move-invite-balances-to-provider --actor=<administrator id>` to preview, then
    the same with `--apply`. Each person's balance is added to their allowance at the provider,
    until the latest expiry of their grants (none if any grant never lapses). Their grants here are

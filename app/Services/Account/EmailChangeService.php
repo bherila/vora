@@ -5,7 +5,6 @@ namespace App\Services\Account;
 use App\Mail\ConfirmEmailChangeMail;
 use App\Mail\EmailChangeRequestedMail;
 use App\Models\User;
-use App\Services\Auth\SignIn;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -24,9 +23,10 @@ class EmailChangeService
     public const REPLACED = 'replaced';
 
     /**
-     * Why this account's address cannot be changed here, or null when it can.
-     * Only an unbound, unlocked local account under local sign-in owns its
-     * address; that is also the account whose password guards the change.
+     * Why this account's address cannot be changed here. Since local sign-in
+     * was removed, no session can change it: the provider owns a bound
+     * account's address, and the only unbound session is a designated
+     * emergency administrator's.
      */
     public static function refusal(User $user): ?string
     {
@@ -40,15 +40,11 @@ class EmailChangeService
             return 'Your email is locked and cannot be changed.';
         }
 
-        // Under provider sign-in the only unbound session is a designated
-        // emergency administrator's (RequireProviderAccount ends every other).
-        // An operator provisions that account and the mailbox its sign-in code
-        // goes to; like its password, the address is not changed from a session.
-        if (SignIn::usesProvider()) {
-            return 'Your email cannot be changed while signed in with emergency access.';
-        }
-
-        return null;
+        // The only unbound session is a designated emergency administrator's
+        // (RequireProviderAccount ends every other). An operator provisions
+        // that account and the mailbox its sign-in code goes to; like its
+        // password, the address is not changed from a session.
+        return 'Your email cannot be changed while signed in with emergency access.';
     }
 
     /**

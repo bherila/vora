@@ -14,7 +14,7 @@ final class EmergencyAccess
 
     public function enabled(): bool
     {
-        return SignIn::usesProvider() && config('auth.emergency_access.enabled') === true && $this->ids() !== [];
+        return config('auth.emergency_access.enabled') === true && $this->ids() !== [];
     }
 
     public function eligible(User $user): ?User

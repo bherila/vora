@@ -18,16 +18,13 @@ use App\Http\Controllers\Admin\AdminStorageSettingsController;
 use App\Http\Controllers\Admin\AdminStoryController;
 use App\Http\Controllers\Admin\AdminUserController;
 use App\Http\Controllers\Admin\AdminUserRestrictionController;
-use App\Http\Controllers\Admin\AdminWaitlistController;
 use App\Http\Controllers\Auth\AgeEligibilityController;
-use App\Http\Controllers\Auth\ConfirmPasswordController;
 use App\Http\Controllers\Auth\EmailChangeController;
 use App\Http\Controllers\Auth\EmailVerificationController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\PendingApprovalController;
 use App\Http\Controllers\Auth\ProviderInvitationController;
 use App\Http\Controllers\Auth\ProviderLoginController;
-use App\Http\Controllers\Auth\RegisterController;
 use App\Http\Controllers\BlockController;
 use App\Http\Controllers\Branding\AppIconController;
 use App\Http\Controllers\BulkTransferController;
@@ -41,7 +38,6 @@ use App\Http\Controllers\FeedController;
 use App\Http\Controllers\Follow\FollowController;
 use App\Http\Controllers\IdentityController;
 use App\Http\Controllers\InterestController;
-use App\Http\Controllers\InviteController;
 use App\Http\Controllers\LibraryBulkController;
 use App\Http\Controllers\LibraryContentController;
 use App\Http\Controllers\LibraryController;
@@ -64,7 +60,6 @@ use App\Http\Controllers\Story\StoryAuthorController;
 use App\Http\Controllers\StoryController;
 use App\Http\Controllers\VideoChapterController;
 use App\Http\Controllers\VideoMomentController;
-use App\Http\Controllers\WaitlistController;
 use App\Services\Account\EmailChangeService;
 use App\Services\Auth\SignIn;
 use App\Services\Branding\AppIcon;
@@ -84,45 +79,19 @@ Route::get('/page/{slug}', [StaticPageController::class, 'show'])->name('pages.s
 
 /*
 |--------------------------------------------------------------------------
-| Guest auth pages
+| Sign-in
 |--------------------------------------------------------------------------
-| The bherila/auth-laravel package owns the JSON APIs (password reset, passkeys,
-| 2FA); these routes own the pages and the password-login entrypoint.
+| The identity provider (external or embedded) owns passwords, passkeys,
+| registration and recovery. /login sends the person there.
 */
-Route::middleware('guest')->group(function () {
-    // Under provider sign-in this sends the person to the identity provider.
-    Route::get('/login', [LoginController::class, 'show'])->name('login');
-});
+Route::get('/login', [LoginController::class, 'show'])->middleware('guest')->name('login');
 
 require __DIR__.'/emergency.php';
-
-// Local sign-in: registration, invites, password login and recovery. Under
-// provider sign-in the provider owns these and they are not served.
-Route::middleware(['guest', 'sign-in:local'])->group(function () {
-    Route::get('/register', [RegisterController::class, 'show'])->name('register');
-    Route::post('/register', [RegisterController::class, 'store'])->middleware('throttle:register');
-    Route::post('/api/auth/register', [RegisterController::class, 'store'])->middleware('throttle:register');
-    Route::get('/i/{uuid}', [RegisterController::class, 'landing'])->name('invite.landing');
-
-    // Public waitlist ("request an invitation"). Active only while public signups
-    // are closed — the controller redirects to /register otherwise.
-    Route::get('/request-invitation', [WaitlistController::class, 'show'])->name('waitlist.request');
-    Route::post('/api/waitlist', [WaitlistController::class, 'store'])->middleware('throttle:waitlist');
-    Route::get('/waitlist/verify/{uuid}/{token}', [WaitlistController::class, 'verifyLink'])->name('waitlist.verify');
-    Route::post('/api/waitlist/verify', [WaitlistController::class, 'verifyCode'])->middleware('throttle:6,1,waitlist-verify');
-
-    Route::post('/login', [LoginController::class, 'store']);
-    Route::post('/api/auth/login', [LoginController::class, 'store']);
-    Route::get('/login/two-factor/{token}', [LoginController::class, 'showTwoFactor'])->name('login.two-factor');
-
-    Route::get('/forgot-password', fn () => view('auth.forgot-password'))->name('password.request');
-    Route::get('/reset-password/{token}', fn (string $token) => view('auth.reset-password', ['token' => $token]))->name('password.reset');
-});
 
 // The identity provider returns here. Not guest-only: the package refuses a
 // response for a flow this session did not start.
 Route::get('/oauth/callback', [ProviderLoginController::class, 'callback'])
-    ->middleware(['sign-in:provider', 'throttle:30,1,oauth-callback'])->name('oauth.callback');
+    ->middleware('throttle:30,1,oauth-callback')->name('oauth.callback');
 
 // Outside `auth`: a page left open past its session must still end the
 // provider's session, or the next sign-in returns without a prompt.
@@ -141,11 +110,6 @@ Route::middleware('auth')->group(function () {
         ->middleware('throttle:6,1,verification-send')->name('verification.send');
     Route::get('/email/verification-status', [EmailVerificationController::class, 'status'])
         ->middleware('throttle:60,1,verification-status')->name('verification.status');
-
-    // Fresh password confirmation before passkey enrollment (local sign-in only;
-    // enforced by the shared auth package).
-    Route::post('/api/auth/confirm-password', [ConfirmPasswordController::class, 'store'])
-        ->middleware(['sign-in:local', 'throttle:password-check'])->name('password.confirm.store');
 
     // Only requests that change the email address count, and only they check
     // the password (see RateLimits).
@@ -265,23 +229,14 @@ Route::middleware(['auth', 'approved'])->group(function () {
     Route::get('/characters', fn () => redirect()->route('me'))->name('characters');
     Route::get('/personas/new', [CharacterController::class, 'createPage'])->name('characters.create');
 
-    // Invite links the user can hand out (balance issued by an admin).
-    Route::middleware('sign-in:local')->group(function () {
-        Route::get('/user/invites', [InviteController::class, 'page'])->name('user.invites');
-        Route::get('/api/invites', [InviteController::class, 'apiIndex']);
-        Route::post('/api/invites', [InviteController::class, 'generate']);
-        Route::delete('/api/invites/{invite}', [InviteController::class, 'revoke']);
-    });
-    // Under provider sign-in the same balance (or being an administrator) lets
-    // people ask the provider to email an invitation instead.
-    Route::middleware('sign-in:provider')->group(function () {
-        Route::get('/invitations', [ProviderInvitationController::class, 'page'])->name('invitations');
-        Route::get('/api/invitations', [ProviderInvitationController::class, 'index']);
-        Route::middleware('throttle:20,1,provider-invitations')->group(function () {
-            Route::post('/api/invitations', [ProviderInvitationController::class, 'store']);
-            Route::post('/api/invitations/{providerInvitation}/resend', [ProviderInvitationController::class, 'resend']);
-            Route::post('/api/invitations/{providerInvitation}/revoke', [ProviderInvitationController::class, 'revoke']);
-        });
+    // An administrator, or anyone with invites left from a balance an
+    // administrator issued, asks the provider to email an invitation.
+    Route::get('/invitations', [ProviderInvitationController::class, 'page'])->name('invitations');
+    Route::get('/api/invitations', [ProviderInvitationController::class, 'index']);
+    Route::middleware('throttle:20,1,provider-invitations')->group(function () {
+        Route::post('/api/invitations', [ProviderInvitationController::class, 'store']);
+        Route::post('/api/invitations/{providerInvitation}/resend', [ProviderInvitationController::class, 'resend']);
+        Route::post('/api/invitations/{providerInvitation}/revoke', [ProviderInvitationController::class, 'revoke']);
     });
 
     // /media is retired: media now lives on the profile (upload + management) and
@@ -503,7 +458,6 @@ Route::middleware(['auth', 'approved'])->group(function () {
 Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('admin')->name('admin.')->group(function () {
     Route::get('/users', [AdminUserController::class, 'index'])->name('users');
     Route::get('/invites', [AdminInviteController::class, 'index'])->name('invites');
-    Route::get('/waitlist', [AdminWaitlistController::class, 'index'])->name('waitlist');
     Route::get('/audit-log', [AdminAuditController::class, 'index'])->name('audit-log');
     Route::get('/mail-deliveries', [AdminMailDeliveryController::class, 'index'])->name('mail-deliveries');
     Route::get('/app-icon', [AdminAppIconController::class, 'index'])->name('app-icon');
@@ -532,7 +486,7 @@ Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('api/admin')->
     Route::get('/users/{user}/restrictions', [AdminUserRestrictionController::class, 'index']);
     Route::post('/users/{user}/restrictions', [AdminUserRestrictionController::class, 'store']);
     Route::delete('/users/{user}/restrictions/{restriction}', [AdminUserRestrictionController::class, 'destroy']);
-    // Invite balances fund invite links, or provider invitations under provider sign-in.
+    // Invite balances fund invitations sent through the identity provider.
     Route::post('/users/{user}/invites', [AdminUserController::class, 'issueInvites']);
     // Purge/restore also operate on soft-deleted users, so include trashed in the binding.
     Route::delete('/users/{user}', [AdminUserController::class, 'destroy'])->withTrashed();
@@ -542,14 +496,11 @@ Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('api/admin')->
     Route::put('/invites/settings', [AdminInviteController::class, 'updateSettings']);
     Route::post('/invites/issue', [AdminInviteController::class, 'issueToAll']);
 
-    Route::get('/waitlist', [AdminWaitlistController::class, 'apiIndex']);
     Route::get('/mail-deliveries', [AdminMailDeliveryController::class, 'apiIndex']);
     Route::get('/app-icon', [AdminAppIconController::class, 'show']);
     Route::post('/app-icon', [AdminAppIconController::class, 'store']);
     Route::delete('/app-icon', [AdminAppIconController::class, 'destroy']);
     Route::put('/app-icon/short-name', [AdminAppIconController::class, 'updateShortName']);
-    Route::post('/waitlist/{waitlistRequest}/admit', [AdminWaitlistController::class, 'admit'])->middleware('sign-in:local');
-    Route::delete('/waitlist/{waitlistRequest}', [AdminWaitlistController::class, 'destroy']);
 
     Route::get('/interests', [AdminInterestController::class, 'apiIndex']);
     Route::post('/interests', [AdminInterestController::class, 'store']);

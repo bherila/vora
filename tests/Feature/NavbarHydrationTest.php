@@ -21,7 +21,7 @@ class NavbarHydrationTest extends TestCase
         $this->assertSame(config('app.name'), $navbar['brand']['label']);
         $this->assertSame('/', $navbar['brand']['href']);
         $this->assertSame(['Home'], array_column($navbar['navItems'], 'label'));
-        $this->assertSame(['Log in', 'Sign up'], array_column($navbar['guestMenuItems'], 'label'));
+        $this->assertSame(['Log in'], array_column($navbar['guestMenuItems'], 'label'));
         $this->assertNull($navbar['adminMenu']);
         $this->assertNull($navbar['accountMenu']);
     }
@@ -85,7 +85,6 @@ class NavbarHydrationTest extends TestCase
         $this->assertSame([
             'Users',
             'Invites & signups',
-            'Invitation requests',
             'Interests',
             'Media review',
             'Duplicate clusters',

@@ -103,9 +103,9 @@ class EmbeddedAdminCommandTest extends EmbeddedAuthTestCase
         $this->assertDatabaseCount('users', 0);
     }
 
-    public function test_local_mode_refuses_to_create_a_provider_administrator(): void
+    public function test_external_mode_refuses_to_create_a_provider_administrator(): void
     {
-        config(['auth.sign_in' => 'local']);
+        config(['auth.sign_in' => 'provider']);
 
         $this->artisan('ops:embedded-admin', ['email' => 'admin@example.test', 'name' => 'Administrator'])
             ->expectsOutputToContain('requires AUTH_SIGN_IN=embedded')

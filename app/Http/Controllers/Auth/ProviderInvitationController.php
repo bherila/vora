@@ -24,7 +24,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\View\View;
 
 /**
- * Email invitations sent through the identity provider, under provider sign-in.
+ * Email invitations sent through the identity provider.
  *
  * The acceptance link the provider returns is a bearer credential: it is shown
  * once, to the person who asked, and never stored or logged here.

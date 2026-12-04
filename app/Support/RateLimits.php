@@ -66,24 +66,5 @@ final class RateLimits
                 ? 'user:'.$user->getAuthIdentifier()
                 : 'ip:'.$request->ip());
         });
-
-        // Each submission emails the address it names.
-        RateLimiter::for('waitlist', fn (Request $request): array => [
-            Limit::perMinute(5)->by('ip:'.$request->ip()),
-            Limit::perHour(3)->by('email:'.self::emailKey($request)),
-        ]);
-
-        RateLimiter::for('register', fn (Request $request): array => [
-            Limit::perMinutes(10, 10)->by('ip:'.$request->ip()),
-            Limit::perHour(5)->by('email:'.self::emailKey($request)),
-        ]);
-    }
-
-    /** A per-address bucket key that does not keep the address itself in the cache. */
-    public static function emailKey(Request $request): string
-    {
-        $email = $request->input('email');
-
-        return hash('sha256', is_string($email) ? mb_strtolower(trim($email)) : '');
     }
 }

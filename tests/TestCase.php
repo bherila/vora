@@ -2,6 +2,11 @@
 
 namespace Tests;
 
+use App\Http\Middleware\RequireProviderAccount;
+use App\Models\User;
+use App\Services\Auth\SignIn;
+use Illuminate\Contracts\Auth\Authenticatable;
+
 /**
  * Base TestCase for all feature tests.
  *
@@ -36,5 +41,36 @@ abstract class TestCase extends SafeTestCase
         parent::setUp();
 
         $this->withoutVite();
+    }
+
+    /**
+     * Sign a test in the way the identity provider would. Every web session must
+     * belong to an account bound to the configured provider and remember the
+     * binding it signed in through (RequireProviderAccount), so an unbound
+     * stored account is first bound to a synthetic subject, as its first
+     * provider sign-in would bind it. Use actingAsUnbound() for a session the
+     * middleware should refuse, or for an emergency session.
+     *
+     * @param  string|null  $guard
+     */
+    public function be(Authenticatable $user, $guard = null): static
+    {
+        if ($user instanceof User && in_array($guard, [null, 'web'], true) && $user->exists) {
+            if ($user->oauth_provider === null && $user->oauth_subject === null) {
+                $user->forceFill(['oauth_provider' => SignIn::provider(), 'oauth_subject' => 'test-'.$user->getKey()])->saveQuietly();
+            }
+            $this->withSession([RequireProviderAccount::SESSION_KEY => [$user->oauth_provider, $user->oauth_subject]]);
+        }
+
+        return parent::be($user, $guard);
+    }
+
+    /**
+     * Sign a test in without binding the account or recording a provider
+     * binding in the session.
+     */
+    protected function actingAsUnbound(Authenticatable $user, ?string $guard = null): static
+    {
+        return parent::be($user, $guard);
     }
 }

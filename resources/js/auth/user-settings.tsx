@@ -1,4 +1,3 @@
-import { ChangePasswordForm, PasskeySection } from 'bwh-auth';
 import { type FormEvent, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Toaster } from 'sonner';
@@ -32,7 +31,6 @@ import {
   unsubscribeBrowserFromWebPush,
 } from '@/push';
 
-import { getAuthComponents } from './shared-components';
 
 interface UserSettingsInitialPayload {
   storage_usage?: AccountStorageUsage | null;
@@ -86,7 +84,7 @@ interface UserSettingsInitialData {
   id_verified_at: string | null;
   name_locked: boolean;
   email_locked: boolean;
-  /** Set under provider sign-in: the provider owns email, password and passkeys. */
+  /** The provider's settings page, where people manage email, password and passkeys. */
   provider_account_url: string | null;
   notify_new_post: boolean;
   notify_post_reaction: boolean;
@@ -332,7 +330,6 @@ export function UserSettingsPage() {
   const [pushError, setPushError] = useState('');
   const [accountSaving, setAccountSaving] = useState(false);
   const [notificationSaving, setNotificationSaving] = useState(false);
-  const [passkeyMessage, setPasskeyMessage] = useState('');
   const [accountMessage, setAccountMessage] = useState(() => emailChangeOutcome() === 'confirmed' ? 'Your email address has been changed.' : '');
   const [accountError, setAccountError] = useState(() => emailChangeOutcome() === 'failed'
     ? 'That email change link is no longer valid. Request the change again from this page.'
@@ -340,8 +337,6 @@ export function UserSettingsPage() {
   const [notificationMessage, setNotificationMessage] = useState('');
   const [notificationError, setNotificationError] = useState('');
   const [dataError, setDataError] = useState('');
-  const [passwordMessage, setPasswordMessage] = useState('');
-  const [passwordError, setPasswordError] = useState('');
   const [mutedIdentities, setMutedIdentities] = useState<MutedIdentity[]>([]);
   const [mutesLoading, setMutesLoading] = useState(false);
   const [mutesError, setMutesError] = useState('');
@@ -931,42 +926,15 @@ export function UserSettingsPage() {
         </TabsContent>}
 
         <TabsContent value="security" className="space-y-4">
-          {providerAccountUrl !== null ? <Card>
+          <Card>
             <CardHeader>
               <CardTitle>Sign-in and security</CardTitle>
               <CardDescription>Your password, passkeys and email address are managed by your sign-in provider.</CardDescription>
             </CardHeader>
-            <CardContent>
+            {providerAccountUrl !== null && <CardContent>
               <a href={providerAccountUrl} rel="noopener noreferrer" className={buttonVariants({ variant: 'outline' })}>Manage sign-in settings</a>
-            </CardContent>
-          </Card> : <>
-          {passkeyMessage && <Alert><AlertDescription>{passkeyMessage}</AlertDescription></Alert>}
-          <PasskeySection
-            components={getAuthComponents()}
-            onSuccess={(message) => setPasskeyMessage(message)}
-            onError={(_field, message) => setPasskeyMessage(message)}
-          />
-          <Card>
-            <CardHeader>
-              <CardTitle>Password</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {passwordError && <Alert variant="destructive"><AlertDescription>{passwordError}</AlertDescription></Alert>}
-              {passwordMessage && <Alert><AlertDescription>{passwordMessage}</AlertDescription></Alert>}
-              <ChangePasswordForm
-                components={getAuthComponents()}
-                onSuccess={(result) => {
-                  setPasswordMessage(result.message ?? 'Password changed successfully.');
-                  setPasswordError('');
-                }}
-                onError={(message) => {
-                  setPasswordError(message);
-                  setPasswordMessage('');
-                }}
-              />
-            </CardContent>
+            </CardContent>}
           </Card>
-          </>}
         </TabsContent>
 
         <TabsContent value="data" className="space-y-4">

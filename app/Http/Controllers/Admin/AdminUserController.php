@@ -448,7 +448,7 @@ class AdminUserController extends Controller
             default => 'other_provider',
         };
         $url = null;
-        if ($binding === 'configured_provider' && SignIn::usesProvider()) {
+        if ($binding === 'configured_provider') {
             $candidate = SignIn::accountSettingsUrl();
             if ($candidate !== null) {
                 try {
@@ -463,7 +463,7 @@ class AdminUserController extends Controller
 
         return [
             'sign_in_mode' => SignIn::mode(),
-            'configured_provider' => SignIn::usesProvider() ? SignIn::provider() : null,
+            'configured_provider' => SignIn::provider(),
             'binding' => $binding,
             'provider' => $provider,
             'subject' => $subject,

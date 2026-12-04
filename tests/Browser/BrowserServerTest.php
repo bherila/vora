@@ -14,16 +14,14 @@ use App\Services\Events\EventSettings;
 use App\Services\FileStorageService;
 use App\Services\Story\StoryService;
 use App\Services\UserAccountService;
-use BWH\Auth\Mail\PasswordResetConfirmationMail;
-use BWH\Auth\Models\TwoFactorAttempt;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Vite;
+use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Http\Request;
-use Illuminate\Mail\Events\MessageSent;
-use Illuminate\Support\Facades\Event as EventFacade;
 use Illuminate\Support\Facades\Facade;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Tests\TestCase;
@@ -57,19 +55,34 @@ class BrowserServerTest extends TestCase
         $admin = User::factory()->admin()->create(['display_name' => 'Browser Admin']);
         $defaultInstance = config('instance');
         Notification::fake([VerifyEmail::class]);
-        // Observe the real rendered mail delivered to the array transport. Only
-        // this isolated worker exposes links; the application registers no route.
-        $resetLinks = [];
-        EventFacade::listen(MessageSent::class, static function (MessageSent $event) use (&$resetLinks): void {
-            if (($event->data['__laravel_mailable'] ?? null) !== PasswordResetConfirmationMail::class) {
-                return;
-            }
-            $user = $event->data['user'] ?? null;
-            $url = $event->data['resetUrl'] ?? null;
-            if ($user instanceof User && is_string($url)) {
-                $resetLinks[$user->email] = $url;
-            }
-        });
+        // Sign-in goes through the identity provider. This worker plays the
+        // provider's two back-channel endpoints: the browser still runs vora's
+        // real /login redirect, state check and /oauth/callback, and the
+        // authorization code it brings back names the account to sign in.
+        config([
+            'bherila-auth.oauth_client.provider' => 'browser',
+            'bherila-auth.oauth_client.base_url' => 'https://id.example.test',
+            'bherila-auth.oauth_client.client_id' => 'browser-client',
+            'bherila-auth.oauth_client.client_secret' => 'browser-secret',
+            'bherila-auth.oauth_client.redirect_uri' => 'http://127.0.0.1:4187/oauth/callback',
+        ]);
+        Http::fake([
+            'https://id.example.test/oauth/token' => static fn (ClientRequest $request) => Http::response([
+                'access_token' => (string) ($request->data()['code'] ?? ''), 'token_type' => 'Bearer', 'expires_in' => 3600,
+            ]),
+            'https://id.example.test/api/oauth/user' => static function (ClientRequest $request) {
+                $code = substr($request->header('Authorization')[0] ?? '', strlen('Bearer '));
+                $email = base64_decode(strtr($code, '-_', '+/'), true);
+                $user = User::query()->where('email', is_string($email) ? $email : '')->firstOrFail();
+                // A provider account is bound by subject, never adopted by email.
+                if ($user->oauth_subject === null) {
+                    $user->forceFill(['oauth_provider' => 'browser', 'oauth_subject' => 'browser-'.$user->id])->save();
+                }
+
+                return Http::response(['sub' => $user->oauth_subject, 'name' => $user->name, 'email' => $user->email,
+                    'email_verified' => true, 'credential_version' => 1]);
+            },
+        ]);
         // Object storage is faked; media requests still use normal policies
         // and protected asset routes, including after access is revoked.
         $image = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMwmDnzPwAEwQJir+BoFQAAAABJRU5ErkJggg==', true);
@@ -102,33 +115,8 @@ class BrowserServerTest extends TestCase
             $input = json_decode($line, true, 512, JSON_THROW_ON_ERROR);
             $requests++;
 
-            if (in_array($input['path'], ['/__browser/registration', '/__browser/fixtures'], true)) {
+            if ($input['path'] === '/__browser/fixtures') {
                 config(['instance' => $defaultInstance]);
-            }
-
-            if ($input['path'] === '/__browser/registration') {
-                $this->emitJson($input['id'], [
-                    'admin' => ['id' => $admin->id, 'email' => $admin->email],
-                    'email' => "browser-signup-{$requests}@example.test",
-                ]);
-
-                continue;
-            }
-
-            if ($input['path'] === '/__browser/verification-link') {
-                $user = User::query()->where('email', $input['headers']['x-browser-email'] ?? '')->firstOrFail();
-                $notification = Notification::sent($user, VerifyEmail::class)->last();
-                $this->assertInstanceOf(VerifyEmail::class, $notification);
-                $this->emitJson($input['id'], ['url' => $notification->toMail($user)->actionUrl]);
-
-                continue;
-            }
-
-            if ($input['path'] === '/__browser/password-reset-link') {
-                $email = $input['headers']['x-browser-email'] ?? '';
-                $this->emitJson($input['id'], ['url' => $resetLinks[$email] ?? null]);
-
-                continue;
             }
 
             if ($input['path'] === '/__browser/media-fixtures') {
@@ -259,16 +247,6 @@ class BrowserServerTest extends TestCase
                     $users[strtolower($name)] = ['id' => $user->id, 'email' => $user->email];
                 }
                 $this->emit(['id' => $input['id'], 'status' => 200, 'headers' => [], 'body' => base64_encode(json_encode($users, JSON_THROW_ON_ERROR))]);
-
-                continue;
-            }
-
-            if ($input['path'] === '/__browser/two-factor') {
-                $email = $input['headers']['x-browser-email'] ?? '';
-                $attempt = TwoFactorAttempt::query()
-                    ->where('user_id', User::query()->where('email', $email)->value('id'))
-                    ->latest('id')->firstOrFail();
-                $this->emit(['id' => $input['id'], 'status' => 200, 'headers' => [], 'body' => base64_encode(json_encode(['code' => $attempt->code], JSON_THROW_ON_ERROR))]);
 
                 continue;
             }

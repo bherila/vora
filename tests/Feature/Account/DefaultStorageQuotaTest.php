@@ -10,11 +10,9 @@ use App\Services\FileStorageService;
 use App\Services\Media\AccountStorageUsage;
 use App\Services\Media\MediaUploadService;
 use App\Services\SettingsService;
-use Illuminate\Auth\Events\Registered;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
@@ -245,24 +243,10 @@ class DefaultStorageQuotaTest extends TestCase
         $this->assertSame(8, $this->usage($unlimited)['saved_bytes']);
     }
 
-    public function test_registration_and_profile_input_cannot_opt_out_of_a_finite_default(): void
+    public function test_profile_input_cannot_opt_out_of_a_finite_default(): void
     {
-        Event::fake([Registered::class]);
         $this->setDefault(10);
-        $this->app['auth']->logout();
-        $this->post('/register', [
-            'name' => 'Default storage account', 'display_name' => 'Default storage', 'email' => 'default-storage@example.test',
-            'birth_date' => today()->subYears(21)->toDateString(), 'password' => 'Password123!', 'password_confirmation' => 'Password123!',
-            'storage_unlimited' => true, 'storage_limit_bytes' => 999,
-        ])->assertRedirect();
-        $registered = User::where('email', 'default-storage@example.test')->firstOrFail();
-        $this->assertFalse($registered->storage_unlimited);
-        $this->assertNull($registered->storage_limit_bytes);
-        $this->assertSame(10, $this->usage($registered)['limit_bytes']);
         $ordinary = $this->account();
-        // Registration signed a different account into this session; switching
-        // accounts without a login must not inherit its session password hash.
-        $this->flushSession();
         $this->actingAs($ordinary)->patchJson('/api/account', ['storage_unlimited' => true, 'storage_limit_bytes' => 999])->assertOk();
         $this->assertFalse($ordinary->fresh()->storage_unlimited);
         $this->assertNull($ordinary->fresh()->storage_limit_bytes);

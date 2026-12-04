@@ -5,30 +5,23 @@ namespace App\Services;
 use App\Models\Invite;
 use App\Models\InviteGrant;
 use App\Models\User;
+use App\Services\Auth\ProviderInvitationService;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
-use RuntimeException;
 
 /**
- * Owns the two-layer invite model:
- *  - grants: admin-issued balances of invites with an admin-set expiry;
- *  - invites: single-use shareable links a user generates from their balance,
- *    valid for at least 72h from generation.
+ * Owns invite balances: admin-issued grants of invites with an admin-set
+ * expiry, spent on invitations sent through the identity provider
+ * ({@see ProviderInvitationService}). The single-use invite links of the
+ * removed local sign-in mode remain only as data (`invites`).
  *
- * All mutations run in transactions with row locks so a balance can't be
- * over-drawn and an invite can't be double-spent under concurrency.
+ * Mutations run in transactions with row locks so a balance can't be
+ * over-drawn under concurrency.
  */
 class InviteService
 {
-    /**
-     * A generated invite link is valid for at least this long, even if the
-     * grant it was drawn from expires sooner.
-     */
-    public const MINIMUM_GENERATED_LIFETIME_HOURS = 72;
-
     /**
      * Sum of remaining invites across the user's non-expired grants.
      */
@@ -86,38 +79,6 @@ class InviteService
     }
 
     /**
-     * Generate a single-use invite link for the user, drawing from their
-     * soonest-expiring active grant. The link's effective expiry is the later of
-     * the grant's expiry and now + 72h (never-expiring grant → never-expiring link).
-     *
-     * @throws RuntimeException when the user has no invites available.
-     */
-    public function generate(User $user): Invite
-    {
-        return DB::transaction(function () use ($user): Invite {
-            $grant = $this->lockNextGrant($user);
-
-            if ($grant === null) {
-                throw new RuntimeException('No invites available.');
-            }
-
-            $grant->decrement('remaining');
-
-            $floor = Carbon::now()->addHours(self::MINIMUM_GENERATED_LIFETIME_HOURS);
-            $expiresAt = $grant->expires_at === null
-                ? null
-                : ($grant->expires_at->greaterThan($floor) ? $grant->expires_at : $floor);
-
-            return Invite::create([
-                'uuid' => (string) Str::uuid(),
-                'inviter_user_id' => $user->id,
-                'invite_grant_id' => $grant->id,
-                'expires_at' => $expiresAt,
-            ]);
-        });
-    }
-
-    /**
      * Lock the grant the user's next invite is drawn from (soonest to expire
      * first), or null when they have none. Call inside a transaction and
      * decrement it only once the invite exists.
@@ -131,71 +92,47 @@ class InviteService
     }
 
     /**
-     * Create a grant-free invite directly (no balance drawn). Used when an admin
-     * admits a waitlist request: the invite is bound to the requester's verified
-     * email and flagged `auto_approve` so the resulting account skips the approval
-     * gate the admin has already satisfied.
-     */
-    public function createDirectInvite(User $inviter, ?string $email, bool $autoApprove, ?CarbonInterface $expiresAt): Invite
-    {
-        return Invite::create([
-            'uuid' => (string) Str::uuid(),
-            'inviter_user_id' => $inviter->id,
-            'invite_grant_id' => null,
-            'expires_at' => $expiresAt,
-            'auto_approve' => $autoApprove,
-            'email' => $email,
-        ]);
-    }
-
-    /**
-     * Resolve a redeemable invite by uuid: unused, unrevoked, unexpired, and
-     * whose inviter is still an active account. Banning/disabling an inviter
-     * therefore halts tree growth through their outstanding links.
-     */
-    public function findUsable(?string $uuid): ?Invite
-    {
-        if ($uuid === null || $uuid === '') {
-            return null;
-        }
-
-        $invite = Invite::query()->with('inviter')->where('uuid', $uuid)->first();
-
-        if ($invite === null || ! $invite->isUsable()) {
-            return null;
-        }
-
-        $inviter = $invite->inviter;
-
-        if ($inviter === null || ! $inviter->isActive() || $inviter->isBanned()) {
-            return null;
-        }
-
-        return $invite;
-    }
-
-    /**
-     * Mark the invite consumed by the new account and record the referral link.
-     * Re-checks usability under a lock to enforce single-use under concurrency.
+     * Revoke every invite link of the removed local sign-in mode that could still
+     * have been redeemed (unused, unrevoked, unexpired) and return its invite to
+     * the grant it was drawn from, so the holder can spend it on an invitation
+     * through the identity provider. A link drawn from a grant that has since
+     * expired is revoked without a refund, as is a grant-free waitlist link.
+     * Links that already expired stay as they are. Each link is handled under a
+     * lock, once: running it again finds nothing.
      *
-     * @throws RuntimeException when the invite was already consumed.
+     * @return array{revoked: int, refunded: int}
      */
-    public function consume(Invite $invite, User $newUser): void
+    public function revokeUnusedLinks(bool $apply): array
     {
-        DB::transaction(function () use ($invite, $newUser): void {
-            $locked = Invite::query()->lockForUpdate()->find($invite->id);
+        $counts = ['revoked' => 0, 'refunded' => 0];
 
-            if ($locked === null || ! $locked->isUsable()) {
-                throw new RuntimeException('This invite is no longer valid.');
-            }
+        Invite::query()->whereNull('used_at')->whereNull('revoked_at')
+            ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', Carbon::now()))
+            ->chunkById(200, function ($links) use ($apply, &$counts): void {
+                foreach ($links as $link) {
+                    DB::transaction(function () use ($link, $apply, &$counts): void {
+                        $locked = Invite::query()->lockForUpdate()->find($link->id);
+                        if ($locked === null || ! $locked->isUsable()) {
+                            return;
+                        }
 
-            $locked->forceFill([
-                'used_at' => Carbon::now(),
-                'invited_user_id' => $newUser->id,
-            ])->save();
+                        $grant = $locked->invite_grant_id === null ? null
+                            : InviteGrant::query()->lockForUpdate()->find($locked->invite_grant_id);
+                        $refund = $grant !== null && ($grant->expires_at === null || $grant->expires_at->isFuture());
+                        $counts['revoked']++;
+                        $counts['refunded'] += $refund ? 1 : 0;
 
-            $newUser->forceFill(['referred_by_invite_id' => $locked->id, 'invited_by_user_id' => $newUser->invited_by_user_id ?? $locked->inviter_user_id])->save();
-        });
+                        if ($apply) {
+                            $locked->forceFill(['revoked_at' => Carbon::now()])->save();
+                            if ($refund && $grant !== null) {
+                                $grant->increment('remaining');
+                            }
+                        }
+                    });
+                }
+            });
+
+        return $counts;
     }
 
     /**

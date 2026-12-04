@@ -15,8 +15,8 @@ browser version, date and results against issue #238.
 On an actual iPhone using Safari and an actual Android phone using Chrome:
 
 1. Open a joining link from a message or scan a QR code encoding the same
-   `/events/join/{event-ulid}` URL. Register/sign in, verify email and complete
-   required approval/two-factor steps. Check that continuing returns to the
+   `/events/join/{event-ulid}` URL. Sign in through the identity provider and
+   complete any required approval step. Check that continuing returns to the
    intended Event. If email opens another browser/device, reopen the original
    joining link in the browser where sign-in is complete.
 2. Choose ten camera-roll photos and a freshly recorded short video. Confirm

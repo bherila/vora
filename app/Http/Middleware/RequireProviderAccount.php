@@ -15,9 +15,10 @@ use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Under provider sign-in, every signed-in session must belong to an account
- * bound to the configured provider, and (once enforcement is enabled) to an
- * identity the provider still reports active.
+ * Every signed-in session must belong to an account bound to the configured
+ * identity provider and (once enforcement is enabled) to an identity the
+ * provider still reports active. The one exception is a designated
+ * operator's emergency session ({@see EmergencyAccess}).
  *
  * The package's RequireActiveProviderSession re-asks the provider on every
  * unsafe request. Uploads here send many POSTs per file, which would exhaust
@@ -35,7 +36,7 @@ class RequireProviderAccount
     public function handle(Request $request, Closure $next): Response
     {
         $user = Auth::guard('web')->user();
-        if (! $user instanceof User || ! SignIn::usesProvider() || $request->routeIs('logout')) {
+        if (! $user instanceof User || $request->routeIs('logout')) {
             return $next($request);
         }
 

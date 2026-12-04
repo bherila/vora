@@ -7,6 +7,10 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
+/**
+ * A single-use invite link from the removed local sign-in mode. Nothing serves
+ * these links any more; the rows are kept for the invite tree and history.
+ */
 class Invite extends Model
 {
     use HasFactory;
@@ -76,9 +80,9 @@ class Invite extends Model
     }
 
     /**
-     * Whether this invite can still be redeemed: not used, not revoked, and not
-     * past its expiry. Does not consider the inviter's account status — see
-     * {@see InviteService::findUsable()} for the full check.
+     * Whether this link could still have been redeemed under the removed local
+     * sign-in mode: not used, not revoked, and not past its expiry
+     * ({@see InviteService::revokeUnusedLinks()}).
      */
     public function isUsable(): bool
     {

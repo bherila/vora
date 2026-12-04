@@ -34,12 +34,21 @@ mkdir -p storage/framework/cache/data storage/framework/sessions storage/framewo
 "$php_binary" artisan config:clear
 "$php_binary" artisan config:cache
 chmod 600 bootstrap/cache/config.php
+# Read the cached configuration used by the application, rather than parsing
+# .env. A PHP/config error must stop deployment, and so must a missing or
+# unsupported sign-in mode (local sign-in was removed), before any migration.
+sign_in_mode=$("$php_binary" -r '$config = require "bootstrap/cache/config.php"; echo $config["auth"]["sign_in"] ?? "";')
+case "$sign_in_mode" in
+  provider|embedded) ;;
+  *)
+    echo "AUTH_SIGN_IN must be provider or embedded (got '${sign_in_mode}'); see docs/auth-modes.md." >&2
+    exit 1
+    ;;
+esac
 "$php_binary" artisan ops:instance-profile --expect="$expected_profile"
 "$php_binary" artisan migrate --force --no-interaction
-# Read the cached configuration used by the application, rather than parsing
-# .env. Provider tables have their own migration repository and are never
-# migrated by the host's command above. A PHP/config error must stop deployment.
-sign_in_mode=$("$php_binary" -r '$config = require "bootstrap/cache/config.php"; echo $config["auth"]["sign_in"] ?? "local";')
+# Provider tables have their own migration repository and are never migrated
+# by the host's command above.
 if [ "$sign_in_mode" = embedded ]; then
   "$php_binary" artisan auth-manager:migrate --force --no-interaction
 fi

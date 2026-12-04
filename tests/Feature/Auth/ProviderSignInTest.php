@@ -321,21 +321,20 @@ class ProviderSignInTest extends TestCase
         foreach (['/register', '/forgot-password', '/request-invitation', '/i/abc'] as $path) {
             $this->get($path)->assertNotFound();
         }
-        $this->post('/login', ['email' => 'a@example.test', 'password' => 'secret'])->assertNotFound();
+        $this->post('/login', ['email' => 'a@example.test', 'password' => 'secret'])->assertMethodNotAllowed();
 
         // A session from before the switch was not made through the provider.
         $local = User::factory()->create();
-        $this->actingAs($local)->getJson('/api/account/storage')->assertUnauthorized();
+        $this->actingAsUnbound($local)->getJson('/api/account/storage')->assertUnauthorized();
         $this->assertGuest();
-        $this->actingAs($local)->get('/user/settings')->assertRedirect('/login');
+        $this->actingAsUnbound($local)->get('/user/settings')->assertRedirect('/login');
 
         // Linking an account does not vouch for the password session it had.
         $bound = User::factory()->approved()->create(['oauth_provider' => 'example', 'oauth_subject' => '42']);
-        $this->actingAs($bound)->get('/user/settings')->assertRedirect('/login');
+        $this->actingAsUnbound($bound)->get('/user/settings')->assertRedirect('/login');
         $this->assertGuest();
 
         $this->actingAs($bound)->withSession([RequireProviderAccount::SESSION_KEY => ['example', '42']]);
-        $this->get('/user/invites')->assertNotFound();
         $this->get('/privacy')->assertDontSee('Invites');
         $settings = (string) $this->get('/user/settings')->assertOk()->getContent();
         $this->assertStringContainsString('"provider_account_url":"'.self::PROVIDER_URL.'/settings"', str_replace('\\/', '/', $settings));
@@ -344,7 +343,7 @@ class ProviderSignInTest extends TestCase
 
         // Ended before any account gate answers for it, even one it would fail.
         $ineligible = User::factory()->approved()->create(['birth_date' => null]);
-        $this->actingAs($ineligible)->get('/feed')->assertRedirect('/login');
+        $this->actingAsUnbound($ineligible)->get('/feed')->assertRedirect('/login');
         $this->assertGuest();
 
         // An account bound to another provider is not this provider's either.
@@ -383,14 +382,6 @@ class ProviderSignInTest extends TestCase
         $this->assertStringStartsWith(self::PROVIDER_URL.'/oauth/end-session?', (string) $response->headers->get('Location'));
 
         $this->assertGuest();
-    }
-
-    public function test_the_provider_callback_is_not_served_under_local_sign_in(): void
-    {
-        config(['auth.sign_in' => 'local']);
-
-        $this->get('/oauth/callback?code=x&state=y')->assertNotFound();
-        $this->get('/login')->assertOk();
     }
 
     public function test_enforcement_ends_a_session_the_provider_no_longer_vouches_for(): void
@@ -466,6 +457,7 @@ class ProviderSignInTest extends TestCase
 
         $provider = $load('provider');
         $this->assertSame([false, false, false, false], [$provider['passkeys'], $provider['password_resets'], $provider['change_password'], $provider['two_factor']]);
-        $this->assertTrue($load('local')['passkeys']);
+        $embedded = $load('embedded');
+        $this->assertSame([false, false, false, false], [$embedded['passkeys'], $embedded['password_resets'], $embedded['change_password'], $embedded['two_factor']]);
     }
 }

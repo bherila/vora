@@ -141,7 +141,7 @@ set -euo pipefail
 printf '%s\\n' "$*" >> "$TEST_DEPLOY_COMMAND_LOG"
 if [ "$1" = -r ]; then
   if [ "${TEST_DEPLOY_CONFIG_READ_FAIL:-false}" = true ]; then exit 1; fi
-  printf '%s' "${TEST_DEPLOY_SIGN_IN:-local}"
+  printf '%s' "${TEST_DEPLOY_SIGN_IN-provider}"
   exit 0
 fi
 if [ "$2" = config:cache ]; then touch bootstrap/cache/config.php; fi
@@ -155,7 +155,7 @@ if [ "$2" = auth-manager:migrate ] && [ "${TEST_DEPLOY_EMBEDDED_MIGRATION_FAIL:-
     def tearDown(self):
         self.workspace.cleanup()
 
-    def deploy(self, roots=None, profile_matches=True, path=None, sign_in='local',
+    def deploy(self, roots=None, profile_matches=True, path=None, sign_in='provider',
                config_read_fails=False, embedded_migration_fails=False, cutover_check_fails=False):
         return subprocess.run([
             'bash', str(SCRIPT), str((path or self.app).relative_to(Path.home())), str(self.php),
@@ -218,11 +218,20 @@ if [ "$2" = auth-manager:migrate ] && [ "${TEST_DEPLOY_EMBEDDED_MIGRATION_FAIL:-
         self.assertFalse(self.target.exists())
 
     def test_only_embedded_mode_migrates_provider_tables(self):
-        for mode in ['local', 'provider']:
+        self.assertEqual(self.deploy(sign_in='provider').returncode, 0)
+        self.assertNotIn('artisan auth-manager:migrate', self.log.read_text())
+
+    def test_missing_or_removed_sign_in_mode_stops_before_database_changes(self):
+        for mode in ['', 'local', 'unknown']:
             with self.subTest(mode=mode):
                 self.log.unlink(missing_ok=True)
-                self.assertEqual(self.deploy(sign_in=mode).returncode, 0)
-                self.assertNotIn('artisan auth-manager:migrate', self.log.read_text())
+                result = self.deploy(sign_in=mode)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('AUTH_SIGN_IN must be provider or embedded', result.stderr)
+                commands = self.log.read_text()
+                self.assertNotIn('artisan ops:instance-profile', commands)
+                self.assertNotIn('artisan migrate', commands)
+                self.assertFalse(self.target.exists())
 
     def test_embedded_schema_is_migrated_before_final_checks_and_web_roots(self):
         result = self.deploy(sign_in='embedded')

@@ -213,14 +213,13 @@ class EmbeddedAuthTest extends EmbeddedAuthTestCase
         config(['bherila-auth.oauth_client.client_id' => 'vora-client', 'bherila-auth.oauth_client.client_secret' => 'secret']);
 
         $this->assertSame('embedded', SignIn::mode());
-        $this->assertTrue(SignIn::usesProvider());
         $this->assertSame(self::ORIGIN.'/auth', config('bherila-auth.oauth_client.base_url'));
         $this->assertSame('/login', route('login', absolute: false));
         $this->assertSame('/auth/login', route('auth-manager.login', absolute: false));
         $this->assertStringStartsWith(self::ORIGIN.'/auth/oauth/authorize?', (string) $this->get('/login')->assertRedirect()->headers->get('Location'));
         $this->get('/auth/login')->assertOk()->assertSee('action="'.self::ORIGIN.'/auth/login"', false);
         $this->get('/register')->assertNotFound();
-        $this->post('/login', ['email' => 'person@example.test', 'password' => self::PASSWORD])->assertNotFound();
+        $this->post('/login', ['email' => 'person@example.test', 'password' => self::PASSWORD])->assertMethodNotAllowed();
         $this->post('/oauth/token')->assertNotFound();
         $this->get('/privacy')->assertOk();
         $this->assertSame('web', auth()->getDefaultDriver());

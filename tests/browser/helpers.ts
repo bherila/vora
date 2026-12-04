@@ -29,21 +29,21 @@ export async function contentFixtures(page: Page, owner: TestAccount): Promise<C
   return response.json() as Promise<ContentFixtures>;
 }
 
+/**
+ * Signs in through vora's real provider round trip: /login issues the
+ * authorization request and its state, and /oauth/callback checks that state.
+ * The test worker plays the identity provider, so the authorization code just
+ * names the account (base64url of its email).
+ */
 export async function login(page: Page, account: Pick<TestAccount, 'email'>, name: string, destination: RegExp = /\/feed$/): Promise<void> {
   page.on('pageerror', (error) => console.error(error));
-  await page.goto('/login');
-  await page.getByLabel('Email', { exact: true }).fill(account.email);
-  await page.getByLabel('Password', { exact: true }).fill('password');
-  await page.getByRole('button', { name: 'Sign In', exact: true }).click();
-  await expect(page).toHaveURL(/\/login\/two-factor\//);
-  // Read the actual emailed code from the test worker, then verify through UI.
-  const response = await page.request.get('/__browser/two-factor', {
-    headers: { 'x-browser-email': account.email },
-  });
-  expect(response.ok()).toBeTruthy();
-  const { code } = await response.json() as { code: string };
-  await page.getByLabel('Verification Code').fill(code);
-  await page.getByRole('button', { name: 'Verify Code', exact: true }).click();
+  const start = await page.request.get('/login', { maxRedirects: 0 });
+  expect(start.status()).toBe(302);
+  const authorize = new URL(start.headers()['location'] ?? '');
+  expect(authorize.pathname).toBe('/oauth/authorize');
+  const state = authorize.searchParams.get('state') ?? '';
+  const code = btoa(account.email).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  await page.goto(`/oauth/callback?${new URLSearchParams({ code, state }).toString()}`);
   await expect(page).toHaveURL(destination);
   await expect(page.getByRole('button', { name: `Account and identity menu (currently ${name})` })).toBeVisible();
 }

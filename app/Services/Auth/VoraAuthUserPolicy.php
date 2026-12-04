@@ -67,11 +67,6 @@ class VoraAuthUserPolicy implements AuthUserPolicy
             return route('approval.pending', [], false);
         }
 
-        // The identity provider owns passwords under provider sign-in.
-        if ($user->force_change_pw && ! SignIn::usesProvider()) {
-            return route('user.settings', [], false);
-        }
-
         if (app(AgeEligibility::class)->reason($user) !== null) {
             return route('age.eligibility', [], false);
         }
