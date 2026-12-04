@@ -34,10 +34,12 @@ provider sign-in create a new account). Unbound accounts can no longer sign in,
 except designated emergency administrators.
 
 Set `AUTH_SIGN_IN` to `embedded` or `provider` in the instance's `.env` **before**
-deploying this release. The deploy unpacks the new code before its mode check
-runs, and the app refuses to boot without a supported mode, so an instance still
-on `local` (or with `AUTH_SIGN_IN` unset) answers every request, `/up` included,
-with a 500 until `.env` is fixed and the config cache rebuilt.
+deploying this release. Deployment stages the tested release privately and reads
+the target's environment through the incoming release's configuration before
+replacing live files. A missing/unsupported mode or mismatched instance profile
+stops publication, preserving the existing application, cache, environment and
+stored files. This preflight does not set up a provider or migrate accounts:
+complete the identity migration and configuration first.
 
 After upgrading, run once:
 
