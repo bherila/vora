@@ -64,6 +64,10 @@ class MediaModerationService
         $media->reviewed_thumbnail_key = null;
         $media->hls_content_id = null;
         $media->hls_checked_at = null;
+        // Its similarity record goes with its content id; the scheduled
+        // resolver skips rejected rows, so neither is read back.
+        $media->hls_similar_content_ids = null;
+        $media->hls_similarity_checked_at = null;
         $media->reject($admin, $notes);
     }
 

@@ -2,6 +2,7 @@
 
 namespace App\Services\Media;
 
+use App\Enums\ModerationStatus;
 use App\Models\Media;
 use App\Services\FileStorageService;
 use Illuminate\Support\Facades\Cache;
@@ -23,8 +24,16 @@ use Illuminate\Support\Str;
  */
 class HlsService
 {
+    /** The transcoder writes at most this many perceptual matches per output. */
+    private const MAX_PERCEPTUAL_MATCHES = 20;
+
+    /** A scheme-prefixed content id, e.g. `sha256:<hex>`. */
+    private const CONTENT_ID_PATTERN = '/^[a-z][a-z0-9]{0,15}:[A-Za-z0-9._-]{1,128}$/';
+
     /** Re-check interval for a not-yet-ready video's mapping. */
     private const RECHECK_AFTER_MINUTES = 2;
+
+    public const UNKNOWN_SIMILARITY_RECHECK_HOURS = 24;
 
     /** Lifetime of presigned segment URLs handed to the browser. */
     private const SEGMENT_URL_TTL_MINUTES = 30;
@@ -56,6 +65,12 @@ class HlsService
             return false;
         }
 
+        // Rejection removed this video's processing references; resolving its
+        // output again would restore them (and its playback).
+        if ($video->isRejected()) {
+            return false;
+        }
+
         if ($video->isHlsReady()) {
             return true;
         }
@@ -66,20 +81,70 @@ class HlsService
 
         $contentId = $this->lookupContentId($video->playbackObjectKey());
 
-        $video->hls_checked_at = now();
+        $attributes = ['hls_checked_at' => now()];
         if ($contentId !== null) {
-            $video->hls_content_id = $contentId;
+            $attributes['hls_content_id'] = $contentId;
         }
-        $video->saveQuietly();
+
+        // The lookup is a network call made without a lock, so the row may have
+        // been rejected, deleted for good, or given a new review copy meanwhile.
+        // Apply the result only to the row it was looked up for.
+        if (! $this->applyIfUnchanged($video, $attributes)) {
+            return false;
+        }
 
         if ($contentId !== null) {
-            // The transcoder's content id is a content-aware hash: flag this video
-            // as a likely duplicate of an earlier one the owner uploaded that
-            // resolved to the same content (e.g. a re-encode of the same clip).
+            // v1 content ids hash the source bytes: this flags a byte-identical
+            // source. Only database reads here: this runs while a page (the
+            // admin review queue included) is being built, so the transcoder's
+            // perceptual matches are read by the scheduled backfill instead
+            // (backfillPerceptualMatches), never one more storage call per row.
+            // The reverse direction still applies now: a later video whose
+            // stored matches name this content is flagged against it.
             $this->duplicates->flagContentDuplicate($video);
+            $this->duplicates->flagSimilarVideo($video);
         }
 
         return $contentId !== null;
+    }
+
+    /**
+     * Write attributes derived from a lookup only while the row is still the
+     * one the lookup used: not rejected, the same playback copy, and (when
+     * given) the same content id. Syncs the model when applied.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    private function applyIfUnchanged(Media $video, array $attributes, bool $sameContent = false): bool
+    {
+        $query = Media::withTrashed()
+            ->whereKey($video->id)
+            ->where('moderation_status', '!=', ModerationStatus::Rejected->value)
+            ->where('object_key', $video->object_key);
+        $video->reviewed_object_key === null
+            ? $query->whereNull('reviewed_object_key')
+            : $query->where('reviewed_object_key', $video->reviewed_object_key);
+        if ($sameContent) {
+            $query->where('hls_content_id', $video->hls_content_id);
+        }
+
+        // Fill through the model so casts (dates, JSON) give the stored form.
+        $video->forceFill($attributes);
+        $updates = array_intersect_key($video->getAttributes(), $attributes);
+
+        if ($query->toBase()->update($updates) !== 1) {
+            // Stale: drop what was filled and take the row as it is now.
+            $video->syncOriginalAttributes(array_keys($attributes));
+            $fresh = Media::withTrashed()->find($video->id);
+            if ($fresh instanceof Media) {
+                $video->setRawAttributes($fresh->getAttributes(), true);
+            }
+
+            return false;
+        }
+        $video->syncOriginalAttributes(array_keys($attributes));
+
+        return true;
     }
 
     /**
@@ -295,10 +360,88 @@ class HlsService
         return preg_match('#^[A-Za-z0-9._/-]+$#', $relativePath) === 1;
     }
 
+    /**
+     * Matches are read once. A read that found no record (metadata missing,
+     * malformed, or from a transcoder without the field) is unknown rather
+     * than "no matches", and is read again at most once a day: a later
+     * rewrite of the metadata (a re-encode) can add the field.
+     */
+    public static function isSimilarityReadDue(Media $video): bool
+    {
+        return $video->hls_similarity_checked_at === null
+            || ($video->hls_similar_content_ids === null
+                && $video->hls_similarity_checked_at->lt(now()->subHours(self::UNKNOWN_SIMILARITY_RECHECK_HOURS)));
+    }
+
     private function isRecheckDue(Media $video): bool
     {
         return $video->hls_checked_at === null
             || $video->hls_checked_at->lt(now()->subMinutes(self::RECHECK_AFTER_MINUTES));
+    }
+
+    /**
+     * Read the transcoder's perceptual matches for a video that was already
+     * ready before they were recorded (or whose read hit a storage error), and
+     * raise its similar-video flag. Used by the scheduled media:resolve-derived
+     * backfill; returns whether the read happened.
+     */
+    public function backfillPerceptualMatches(Media $video): bool
+    {
+        if (! $video->type->isVideo() || $video->hls_content_id === null || ! self::isSimilarityReadDue($video)) {
+            return false;
+        }
+
+        if ($video->isRejected()) {
+            return false;
+        }
+
+        try {
+            $matches = $this->lookupPerceptualMatches($video);
+        } catch (\Throwable $e) {
+            // A storage error leaves the row unread, for the next run to retry.
+            report($e);
+
+            return false;
+        }
+
+        $applied = $this->applyIfUnchanged($video, [
+            'hls_similar_content_ids' => $matches,
+            'hls_similarity_checked_at' => now(),
+        ], sameContent: true);
+        if (! $applied) {
+            return false;
+        }
+
+        $this->duplicates->flagSimilarVideo($video);
+
+        return true;
+    }
+
+    /**
+     * Content ids the transcoder found perceptually similar to this video's
+     * content, from metadata.json `perceptualMatches` (closest first). Null
+     * when the output predates that field or metadata is missing or malformed,
+     * so "not recorded" is never read as "no matches". Entries are other
+     * content in the bucket, whoever uploaded it: callers must scope them.
+     *
+     * @return list<string>|null
+     */
+    private function lookupPerceptualMatches(Media $video): ?array
+    {
+        $metadata = json_decode((string) $this->storage->get($this->disk(), $this->objectKey($video, 'metadata.json')), true);
+        if (! is_array($metadata) || ! is_array($metadata['perceptualMatches'] ?? null)) {
+            return null;
+        }
+
+        $ids = [];
+        foreach (array_slice($metadata['perceptualMatches'], 0, self::MAX_PERCEPTUAL_MATCHES) as $match) {
+            $id = is_array($match) ? ($match['contentId'] ?? null) : null;
+            if (is_string($id) && $id !== $video->hls_content_id && preg_match(self::CONTENT_ID_PATTERN, $id) === 1) {
+                $ids[] = $id;
+            }
+        }
+
+        return array_values(array_unique($ids));
     }
 
     private function lookupContentId(string $sourceKey): ?string

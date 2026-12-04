@@ -19,6 +19,7 @@ class MediaService
         private readonly PdqImageService $pdq,
         private readonly VideoChapterService $chapters,
         private readonly VideoMomentService $moments,
+        private readonly TranscodeExclusionService $exclusions,
     ) {}
 
     /**
@@ -122,6 +123,12 @@ class MediaService
 
         // The PDQ mapping is row-private (just a hash), so it goes with the source.
         $this->pdq->deleteMapping($media);
+
+        // A rejected video's skip marker has nothing left to protect once the
+        // original is gone (the transcoder's cleanup then sees a deleted source).
+        if ($media->processing_excluded_at !== null) {
+            $this->exclusions->forget($media);
+        }
 
         // Moment rows cascade with the media row, but their provisional
         // captures and pending frame requests are storage objects.

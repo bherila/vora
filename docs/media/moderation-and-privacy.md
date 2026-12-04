@@ -13,8 +13,69 @@ legality and TOS/AUP compliance and approves or rejects it.
 - Enum: `App\Enums\ModerationStatus` (`pending`, `approved`, `rejected`).
 - Trait: `App\Traits\Moderatable` — `approve()` / `reject()` (record reviewer +
   timestamp + notes), plus `pendingReview` / `moderationStatus` scopes.
-- Admin API: `GET /api/admin/media` (all items, any owner/visibility/status) and
-  `POST /api/admin/media/{id}/moderate`.
+- Admin API: `GET /api/admin/media` (all items, any owner/visibility/status),
+  `POST /api/admin/media/{id}/moderate` and
+  `GET /api/admin/media/processing-state?ids[]=…`.
+
+### Review queue performance
+
+Building the queue and answering a moderation action never wait on object
+storage beyond what the action itself needs (the source existence check and
+the immutable review copy). Rows are shown with their **cached** processing
+state; rows that still need a worker result (a pending video's stream, a
+photo's PDQ hash that raises duplicate flags) are read in the background:
+
+- The list response's `refreshing` names every shown row still waiting on a
+  worker result, so each open page polls it. A background read
+  (`RefreshMediaProcessingResults`, at most 50 rows per page, at most 20 s of
+  lookups per job, one attempt) is dispatched only for rows not already queued
+  in the last minute, however often or by however many administrators the page
+  is loaded, and at most 20 such jobs a minute across all administrators
+  (`MediaProcessingRefresh::MAX_JOBS_PER_MINUTE`); past that a page shows
+  cached state and the scheduled run resolves the rows. The list and
+  `processing-state` share a per-administrator limiter
+  (`throttle:admin-media-review`, 120 requests a minute). The moderation response carries `refreshing: true` for its
+  row. The scheduled `media:resolve-derived` run is the fallback, so a missing
+  queue worker or failed job delays a result and never hides it.
+- The page polls `processing-state` (database only, admin only, at most 50 ids
+  per request, so more rows are split into batches) every 8 s, up to six times,
+  merges only the stream state, duplicate flag and cross-account summary into
+  those rows, and stops polling a row once its `pending` is false (stream
+  resolved, or PDQ hash read). The cross-account summary is recomputed for the
+  polled rows only, each compared with the bounded scan
+  (`GlobalMediaDuplicateService::summariesForRows()`, the same result the list
+  gives a row in the scan, without its pairwise pass). A finished lookup can
+  flag another row (the newer photo of a pair that was already hashed, or a
+  cross-account match), so whenever a poll sees a row finish, the page re-reads
+  the flags of the other shown rows once.
+- A moderated row is updated in place, or removed when it no longer matches the
+  filter, instead of reloading the queue. Filters, loaded rows and other rows'
+  HEIC/HEIF original checks are kept; the moderated row's check is cleared.
+  "Load more" asks for rows after `offset` = rows still held at their place in
+  the server's order − moderations in flight (a row seen twice is dropped, a
+  skipped one would never show). A moderated row no longer counts as held even
+  when it stays on screen, because under **all** (pending rows first) it moves
+  behind the rows not loaded yet. Load more asks again if a moderation starts
+  while it is in flight, so moderating cannot make it skip a row. Responses for
+  an earlier filter are discarded, a failed action leaves its row untouched, and
+  a page emptied by moderation is fetched again once; if that fails, the page
+  says so and offers **Try again** instead of retrying in a loop.
+- A background result is applied only to the row it was read for: not after
+  the row was rejected, and not after its review copy changed
+  (`HlsService::ensureResolved()`).
+
+Both pending-preview sources are discovered: a prepared review copy (also
+after **Process videos before review** is switched off) and, where the
+transcoder scans originals, the original itself.
+
+### Rejected videos
+
+Rejection deletes the review copy, clears the stream reference
+(`hls_content_id`) and similarity record, and the video is never resolved again:
+not by the queue, its refresh, playback or the schedule. Where the transcoder
+also scans original uploads, the original would otherwise stay eligible, so
+`media:exclude-rejected` marks it for the transcoder to skip; see
+[s3-hls-integration.md](s3-hls-integration.md#rejected-videos).
 
 **The review is silent.** The uploader must never learn the moderation status.
 This is enforced by serialization: `MediaPresenter::ownerView()` omits all

@@ -158,6 +158,61 @@ Bucket CORS for multipart source uploads must allow `PUT` and expose the `ETag`
 response header to the browser; without `ETag`, the browser cannot complete the
 multipart upload.
 
+### Duplicate uploads and signed checksums
+
+The browser hashes every file (SHA-256) before it asks for an upload URL and
+sends it as `file_hash`. A byte-identical file the owner already finished
+uploading to the same destination is refused with `409` before any URL is
+signed, so its bytes are never sent: the owner's media for the gallery, that
+event for an Event upload, and their own uploads in their Library for a Library
+upload. Matching is always scoped to the owner. Profile pictures are exempt (an
+avatar replaces the previous one).
+
+`file_hash` is the browser's claim. With `MEDIA_UPLOAD_CHECKSUMS=true` it is
+also signed into a single PUT as `x-amz-checksum-sha256`, so storage refuses a
+body that does not hash to it (S3 `BadDigest`) and a stored single-part object
+is exactly the file its hash names. Multipart uploads are not covered: S3/R2 only
+offer a per-part composite SHA-256 for them, which is a different value. Before
+turning it on, add `x-amz-checksum-sha256` to the upload bucket's CORS
+`AllowedHeaders` (or allow `*`); without it the browser's preflight fails and
+photo uploads stop working. The staging browser journey exercises real CORS and
+is the place to confirm it.
+
+### Near-duplicates
+
+Similar (not identical) items are flagged for admin review through
+`duplicate_of_media_id` and never block an upload. Each flag compares an item
+only with the owner's media in the same destination
+(`MediaDuplicateService::similarityScope()`): gallery items with the owner's
+gallery, Library uploads with the owner's own uploads that are in their
+Library. Event photos are grouped as versions of one another
+(`EventPhotoVersions`) instead, and profile pictures are never flagged. The
+newer item of a pair always points at the older one.
+
+| Signal | Source | When it is compared |
+|---|---|---|
+| Photo blockhash (`perceptual_hash`) | The browser, sent with the upload | When the upload is reserved |
+| Photo PDQ hash (`pdq_hash`) | The image-hashing worker (`image-mappings/`) | When resolved |
+| Video content ID (`hls_content_id`) | The transcoder's SHA-256 of the source bytes | When resolved |
+| Video perceptual matches (`hls_similar_content_ids`) | The transcoder's `metadata.json` | By the scheduled run, once the content ID is known; flags in both directions |
+
+"When resolved" is the first play, an admin page's background refresh, or the scheduled
+`media:resolve-derived` run (every five minutes, `MEDIA_RESOLVE_BATCH_SIZE`
+rows of each kind per run, least recently attempted first, so a row whose lookup
+keeps failing rotates behind the others instead of filling every batch),
+whichever comes first.
+Perceptual matches are read only by that command, never while a page is
+built: a resolved video with no `hls_similarity_checked_at` (just resolved,
+resolved before the transcoder recorded matches, or whose read hit a storage
+error) has its `metadata.json` read, never-read rows first, and its flags
+raised. A read that found no record (missing or malformed metadata, or no
+`perceptualMatches` field) is unknown and is read again at most once a day; a
+known result, even an empty one, is not read again. A storage error leaves the column null so the
+next run retries; playback never waits on any of this.
+
+The rules every upload surface follows, and the census that enforces them, are
+in [invariants.md](invariants.md).
+
 ## Orphan cleanup
 
 The upload flow creates a `pending` row before the object lands, so abandoned

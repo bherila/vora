@@ -55,15 +55,57 @@ class GlobalMediaDuplicateService
             }
         }
 
-        return collect($matches)->map(function (array $directMatches): array {
-            usort($directMatches, fn (array $a, array $b): int => [$a['distance'], $a['media_id']] <=> [$b['distance'], $b['media_id']]);
+        return collect($matches)->map(fn (array $directMatches): array => $this->summary($directMatches))->all();
+    }
 
-            return [
-                'other_account_count' => collect($directMatches)->pluck('account_id')->unique()->count(),
-                'match_count' => count($directMatches),
-                'matches' => array_values($directMatches),
-            ];
-        })->all();
+    /**
+     * summariesFor() for a few rows (a review page polling the rows whose PDQ
+     * hash was just read), without computing every pair of the scan: each row
+     * is compared only with the scanned photos. A row in the scan gets exactly
+     * what summariesFor() gives it; a row outside the scan, or not hashed yet,
+     * gets an empty summary, as on the list.
+     *
+     * @param  Collection<int, Media>  $media
+     * @return array<int, array{other_account_count: int, match_count: int, matches: list<array<string, mixed>>}>
+     */
+    public function summariesForRows(Collection $media): array
+    {
+        $photos = $this->photos();
+        $threshold = $this->threshold();
+        $summaries = [];
+        foreach ($media as $row) {
+            $target = $photos->get($row->id);
+            $directMatches = [];
+            if ($target instanceof Media) {
+                foreach ($photos as $candidate) {
+                    if ($candidate->id === $target->id || $candidate->user_id === $target->user_id) {
+                        continue;
+                    }
+                    $distance = PerceptualHash::hammingDistanceHex($target->pdq_hash, $candidate->pdq_hash);
+                    if ($distance !== null && $distance <= $threshold) {
+                        $directMatches[] = $this->matchPayload($candidate, $distance);
+                    }
+                }
+            }
+            $summaries[(int) $row->id] = $this->summary($directMatches);
+        }
+
+        return $summaries;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $directMatches
+     * @return array{other_account_count: int, match_count: int, matches: list<array<string, mixed>>}
+     */
+    private function summary(array $directMatches): array
+    {
+        usort($directMatches, fn (array $a, array $b): int => [$a['distance'], $a['media_id']] <=> [$b['distance'], $b['media_id']]);
+
+        return [
+            'other_account_count' => collect($directMatches)->pluck('account_id')->unique()->count(),
+            'match_count' => count($directMatches),
+            'matches' => array_values($directMatches),
+        ];
     }
 
     /**

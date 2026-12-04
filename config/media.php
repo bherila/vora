@@ -40,6 +40,16 @@ return [
     // owner's most recent photos (the whole library when it is smaller).
     'duplicate_candidate_limit' => (int) env('MEDIA_DUPLICATE_CANDIDATE_LIMIT', 5000),
 
+    // Rows of each kind (photos awaiting a PDQ hash, videos awaiting an HLS
+    // content id) the scheduled media:resolve-derived command checks per run.
+    'resolve_batch_size' => (int) env('MEDIA_RESOLVE_BATCH_SIZE', 200),
+
+    // Where rejected videos are marked for the transcoder to skip, in the
+    // upload (source) bucket: `<prefix>/<object key>.json`. Must equal the
+    // transcoder's SOURCE_EXCLUDE_PREFIX (source.excludePrefix). Empty turns
+    // marking off. See docs/media/s3-hls-integration.md#rejected-videos.
+    'transcode_exclude_prefix' => trim((string) env('MEDIA_TRANSCODE_EXCLUDE_PREFIX', ''), '/'),
+
     // Disk for client-generated thumbnails/posters. Defaults to the photo disk
     // because the video transcoder never scans it and it already accepts image
     // objects. Video posters live here too, never on the video (source) disk.
@@ -111,6 +121,25 @@ return [
 
     'upload_url_ttl' => (int) env('MEDIA_UPLOAD_URL_TTL', 30),
     'view_url_ttl' => (int) env('MEDIA_VIEW_URL_TTL', 60),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Signed upload checksums
+    |--------------------------------------------------------------------------
+    |
+    | When on, a single-part upload whose client declared a SHA-256 is presigned
+    | with that digest as a signed `x-amz-checksum-sha256` header, so storage
+    | rejects any body whose bytes do not match it and `file_hash` is the
+    | stored object's true hash. Multipart uploads are unaffected: S3/R2 only
+    | offer a per-part composite SHA-256 for them, which is a different value.
+    |
+    | The browser sends that header on its PUT, so the upload bucket's CORS
+    | AllowedHeaders must include `x-amz-checksum-sha256` (or `*`) before this
+    | is turned on; otherwise the preflight fails and photo uploads break.
+    |
+    */
+
+    'upload_checksums' => filter_var(env('MEDIA_UPLOAD_CHECKSUMS', false), FILTER_VALIDATE_BOOLEAN),
 
     /*
     |--------------------------------------------------------------------------

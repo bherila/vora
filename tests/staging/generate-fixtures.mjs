@@ -26,8 +26,12 @@ export default function generateFixtures() {
   mkdirSync(directory, { recursive: true });
   const common = ['-hide_banner', '-loglevel', 'error', '-y'];
   execFileSync('ffmpeg', [...common, '-f', 'lavfi', '-i', 'color=c=teal:s=320x180', '-frames:v', '1', '-threads', '1', `${directory}/photo.png`], { stdio: 'inherit' });
-  copyFileSync(`${directory}/photo.png`, `${directory}/batch-first.png`);
-  copyFileSync(`${directory}/photo.png`, `${directory}/batch-last.png`);
+  // Distinct bytes: an exact copy of a file already in the event is refused
+  // as a duplicate, and the batch journey uploads both of these and photo.png
+  // to the same event.
+  for (const [name, color] of [['batch-first', 'navy'], ['batch-last', 'maroon']]) {
+    execFileSync('ffmpeg', [...common, '-f', 'lavfi', '-i', `color=c=${color}:s=320x180`, '-frames:v', '1', '-threads', '1', `${directory}/${name}.png`], { stdio: 'inherit' });
+  }
   copyFileSync(fileURLToPath(new URL('../browser/fixtures/synthetic.heic', import.meta.url)), `${directory}/photo.heic`);
   const source = fileURLToPath(new URL('../browser/fixtures/synthetic-heic-source.png', import.meta.url));
   execFileSync('ffmpeg', [...common, '-i', source, '-q:v', '2', '-frames:v', '1', '-threads', '1', `${directory}/photo-location.jpg`], { stdio: 'inherit' });
