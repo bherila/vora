@@ -30,7 +30,7 @@ test('attendees discover uploads, browse photos and Save privately without an or
   });
   expect(response.ok()).toBeTruthy();
   const fixture = await response.json() as EventFixtures;
-  await login(page, accounts.bob, `Bob ${suffix}`, /\/events$/);
+  await login(page, accounts.bob, `Bob ${suffix}`, '/events');
   await expect(page.getByRole('button', { name: 'Add photos & videos', exact: true })).toBeVisible();
   await expectFitsViewport(page);
   await page.getByRole('button', { name: 'Add photos & videos', exact: true }).click();
