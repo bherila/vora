@@ -1,0 +1,76 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Enums\MediaType;
+use App\Models\Media;
+use App\Services\Media\HlsService;
+use App\Services\Media\PdqImageService;
+use Illuminate\Console\Command;
+use Illuminate\Database\Eloquent\Builder;
+
+/**
+ * Reads back what the out-of-band workers derived from finished uploads: each
+ * photo's PDQ hash (image-hashing worker) and each video's content id and
+ * perceptual matches (transcoder). Resolving them is what raises the
+ * near-duplicate flags, and otherwise only happens when someone plays a video
+ * or an admin opens the moderation list, so an item nobody looked at was
+ * never compared. A bounded batch per run, least recently checked first, so a
+ * row whose worker output is not there yet does not starve the rest; the
+ * services themselves rate-limit rechecks of the same row.
+ */
+class ResolveDerivedMedia extends Command
+{
+    protected $signature = 'media:resolve-derived {--limit= : Rows of each kind to check this run (default: media.resolve_batch_size)}';
+
+    protected $description = 'Resolve pending PDQ hashes and HLS content ids for finished uploads, raising their near-duplicate flags.';
+
+    public function handle(PdqImageService $pdq, HlsService $hls): int
+    {
+        $limit = max(1, (int) ($this->option('limit') ?? config('media.resolve_batch_size', 200)));
+
+        $photos = $this->resolve(
+            Media::query()->where('type', MediaType::Photo->value)->whereNull('pdq_hash'),
+            'pdq_checked_at', $limit, fn (Media $photo): bool => $pdq->ensureResolved($photo),
+        );
+
+        // Without an HLS bucket there are no mappings to read.
+        $hlsDisk = (string) config('media.hls_disk', 'hls');
+        $videos = (string) config("filesystems.disks.{$hlsDisk}.bucket", '') === '' ? [0, 0] : $this->resolve(
+            Media::query()->where('type', MediaType::Video->value)->whereNull('hls_content_id'),
+            'hls_checked_at', $limit, fn (Media $video): bool => $hls->ensureResolved($video),
+        );
+
+        $this->info("photos: {$photos[0]} hashed of {$photos[1]} checked; videos: {$videos[0]} resolved of {$videos[1]} checked");
+
+        return self::SUCCESS;
+    }
+
+    /**
+     * @param  Builder<Media>  $query
+     * @param  callable(Media): bool  $resolve
+     * @return array{0: int, 1: int}
+     */
+    private function resolve(Builder $query, string $checkedColumn, int $limit, callable $resolve): array
+    {
+        $rows = $query->where('upload_status', 'ready')
+            // Never-checked rows first (NULL sorts first ascending on SQLite and MariaDB).
+            ->orderBy($checkedColumn)
+            ->orderBy('id')
+            ->limit($limit)
+            ->get();
+
+        $resolved = 0;
+        foreach ($rows as $media) {
+            try {
+                $resolved += $resolve($media) ? 1 : 0;
+            } catch (\Throwable $e) {
+                // One unreadable object must not stop the rest of the batch.
+                report($e);
+                $this->warn("media #{$media->id}: {$e->getMessage()}");
+            }
+        }
+
+        return [$resolved, $rows->count()];
+    }
+}

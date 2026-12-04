@@ -1,0 +1,85 @@
+<?php
+
+namespace Tests\Feature\Media;
+
+use App\Models\Media;
+use App\Models\User;
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
+use Tests\TestCase;
+
+/**
+ * media:resolve-derived reads back worker output (PDQ hashes, HLS content ids
+ * and perceptual matches) for finished uploads nobody has opened, so their
+ * near-duplicate flags are raised without an admin or viewer visiting them.
+ */
+class ResolveDerivedMediaTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Storage::fake('hls');
+        config(['filesystems.disks.hls.bucket' => 'hls-test']);
+    }
+
+    public function test_it_resolves_pending_photos_and_videos_and_raises_their_flags(): void
+    {
+        $owner = User::factory()->approved()->create();
+        $photoOriginal = Media::factory()->for($owner)->approved()->create(['pdq_hash' => str_repeat('0', 64)]);
+        $photo = Media::factory()->for($owner)->approved()->create();
+        $videoOriginal = Media::factory()->for($owner)->video()->approved()->create(['hls_content_id' => 'sha256:aaa']);
+        $video = Media::factory()->for($owner)->video()->approved()->create();
+        $pending = Media::factory()->for($owner)->create(['upload_status' => 'pending']);
+
+        Storage::disk('hls')->put('image-mappings/'.$photo->playbackObjectKey().'.json', json_encode(['pdqHash' => str_repeat('0', 63).'1']));
+        Storage::disk('hls')->put('mappings/'.$video->playbackObjectKey().'.json', json_encode(['contentId' => 'sha256:bbb']));
+        Storage::disk('hls')->put('by-id/sha256:bbb/metadata.json', json_encode(['perceptualMatches' => [['contentId' => 'sha256:aaa', 'similarity' => 0.9]]]));
+
+        $this->artisan('media:resolve-derived')
+            ->expectsOutputToContain('photos: 1 hashed of 1 checked; videos: 1 resolved of 1 checked')
+            ->assertSuccessful();
+
+        $this->assertSame($photoOriginal->id, $photo->fresh()->duplicate_of_media_id);
+        $this->assertSame('sha256:bbb', $video->fresh()->hls_content_id);
+        $this->assertSame($videoOriginal->id, $video->fresh()->duplicate_of_media_id);
+        $this->assertNull($pending->fresh()->pdq_checked_at);
+    }
+
+    public function test_it_checks_a_bounded_batch_least_recently_checked_first(): void
+    {
+        $owner = User::factory()->approved()->create();
+        $recent = Media::factory()->for($owner)->approved()->create(['pdq_checked_at' => now()->subMinutes(10)]);
+        $older = Media::factory()->for($owner)->approved()->create(['pdq_checked_at' => now()->subHour()]);
+        $never = Media::factory()->for($owner)->approved()->create();
+
+        $this->artisan('media:resolve-derived', ['--limit' => 2])
+            ->expectsOutputToContain('photos: 0 hashed of 2 checked')
+            ->assertSuccessful();
+
+        $this->assertNotNull($never->fresh()->pdq_checked_at);
+        $this->assertTrue($older->fresh()->pdq_checked_at->gt(now()->subMinute()));
+        $this->assertTrue($recent->fresh()->pdq_checked_at->lt(now()->subMinutes(5)));
+    }
+
+    public function test_videos_are_skipped_without_an_hls_bucket(): void
+    {
+        config(['filesystems.disks.hls.bucket' => null]);
+        Media::factory()->video()->approved()->create();
+
+        $this->artisan('media:resolve-derived')
+            ->expectsOutputToContain('videos: 0 resolved of 0 checked')
+            ->assertSuccessful();
+    }
+
+    public function test_it_is_scheduled(): void
+    {
+        $events = collect(app(Schedule::class)->events())
+            ->filter(fn ($event): bool => str_contains((string) $event->command, 'media:resolve-derived'));
+
+        $this->assertCount(1, $events);
+        $this->assertSame('*/5 * * * *', $events->first()->expression);
+    }
+}

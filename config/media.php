@@ -40,6 +40,10 @@ return [
     // owner's most recent photos (the whole library when it is smaller).
     'duplicate_candidate_limit' => (int) env('MEDIA_DUPLICATE_CANDIDATE_LIMIT', 5000),
 
+    // Rows of each kind (photos awaiting a PDQ hash, videos awaiting an HLS
+    // content id) the scheduled media:resolve-derived command checks per run.
+    'resolve_batch_size' => (int) env('MEDIA_RESOLVE_BATCH_SIZE', 200),
+
     // Disk for client-generated thumbnails/posters. Defaults to the photo disk
     // because the video transcoder never scans it and it already accepts image
     // objects. Video posters live here too, never on the video (source) disk.
