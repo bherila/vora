@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 
-import { acceptFollow, login, peerContext, PROVIDER_ORIGIN, type TestAccounts } from './helpers';
+import { acceptFollow, expectSentToProvider, login, peerContext, PROVIDER_ORIGIN, type TestAccounts } from './helpers';
 
 async function sendMessage(page: Page, body: string): Promise<void> {
   await page.getByLabel('Message', { exact: true }).fill(body);
@@ -107,8 +107,7 @@ test('two accounts log in, follow, chat, navigate history, block, unblock, and l
     // Sign-out ends vora's session, then hands the provider's to the provider.
     await expect(page).toHaveURL((url) => url.origin === PROVIDER_ORIGIN && url.pathname === '/oauth/end-session');
     // Signed out, a protected page sends the browser back to the provider to sign in.
-    await page.goto('/messages');
-    await expect(page).toHaveURL((url) => url.origin === PROVIDER_ORIGIN && url.pathname === '/oauth/authorize');
+    await expectSentToProvider(page, '/messages', '/oauth/authorize');
     await bob.goto('/me');
     await expect(bob.getByRole('button', { name: 'Account and identity menu (currently Bob)' })).toBeVisible();
   } finally {

@@ -256,6 +256,9 @@ class BrowserServerTest extends TestCase
             $this->app['auth']->forgetGuards();
             $this->app['session']->forgetDrivers();
             $this->app->forgetInstance('session.store');
+            // The redirector captures the session store it was built with, so a
+            // kept one would read and write an earlier request's session.
+            $this->app->forgetInstance('redirect');
             $this->app['cookie']->flushQueuedCookies();
             $this->app->forgetScopedInstances();
             Facade::clearResolvedInstances();

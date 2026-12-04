@@ -55,6 +55,24 @@ export function atPath(path: string | RegExp): (url: URL) => boolean {
 }
 
 /**
+ * Asserts that a signed-out request for `path` is sent to the provider's
+ * `providerPath`. Playwright routes only the first URL of a redirect chain, so
+ * a navigation that redirects to the provider would not reach the stub; this
+ * follows vora's redirects by hand instead and checks where they end.
+ */
+export async function expectSentToProvider(page: Page, path: string, providerPath: string): Promise<void> {
+  let next = path;
+  for (let hop = 0; hop < 5 && !next.startsWith(`${PROVIDER_ORIGIN}/`); hop++) {
+    const response = await page.request.get(next, { maxRedirects: 0 });
+    expect(response.status(), `${next} should redirect`).toBeGreaterThanOrEqual(300);
+    expect(response.status(), `${next} should redirect`).toBeLessThan(400);
+    next = new URL(response.headers()['location'] ?? '', response.url()).toString();
+  }
+  const destination = new URL(next);
+  expect(`${destination.origin}${destination.pathname}`).toBe(`${PROVIDER_ORIGIN}${providerPath}`);
+}
+
+/**
  * Signs in through vora's real provider round trip: /login issues the
  * authorization request and its state, and /oauth/callback checks that state.
  * The test worker plays the identity provider, so the authorization code just
