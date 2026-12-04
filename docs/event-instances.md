@@ -34,8 +34,8 @@ removal still takes precedence. Download explicitly transfers the original file;
 video playback continues to use HLS. A browser/OS decides whether a download can
 be moved directly into the device's camera roll.
 
-The existing verified-email, account approval, two-factor authentication,
-eligibility, quota, and media review policies apply. New uploads await media
+Provider sign-in and the existing verified-email, account approval, eligibility,
+quota, and media review policies apply. New uploads await media
 review before other attendees can see them unless an administrator enables
 **Skip Event upload review** for that uploader in **Admin → Users** or
 **Manage attendees**. The
@@ -56,9 +56,11 @@ to their own files if their Event membership changes. Deleting Events is not
 exposed: changing visibility or membership preserves their media's access boundary.
 
 Administrators set the minimum account age and optional manual age confirmation
-in **Invites & Signups**. Defaults remain 18 years and no manual verification.
-Choose **No minimum age** to disable it. Sign-in goes through the identity
-provider, so nobody is asked for a birth date unless manual verification is on. This software policy does not determine legal eligibility.
+in **Invites & signups**. Defaults remain 18 years and no manual verification.
+Choose **No minimum age** to disable it. The identity provider supplies no birth
+date, so while a minimum age or manual verification is set, each non-administrator
+account enters its birth date once after signing in. This software policy does not
+determine legal eligibility.
 When manual verification is enabled, an administrator confirms the attendee's age
 using the existing verification control in **Users**; the site does not collect
 identity-document uploads. Changing a recorded birth date clears prior verification.

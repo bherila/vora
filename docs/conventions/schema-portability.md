@@ -26,9 +26,9 @@ partial index that guards an invariant on SQLite guards nothing in production.
 a unique index, which expresses "at most one" exactly:
 
 ```php
-// "a user has at most one pending email-change token"
-$table->string('pending_email_token')->nullable();
-$table->unique('pending_email_token');
+// "an outstanding confirmation token belongs to at most one row"
+$table->string('confirmation_token')->nullable();
+$table->unique('confirmation_token');
 ```
 
 Rows that do not participate hold `NULL` and do not collide. Rows that do

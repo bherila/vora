@@ -10,7 +10,7 @@ application. Two things change:
 |---|---|---|
 | Who may invite | Administrators, and anyone with a balance here | Whoever the provider's access list allows to invite: its `invite` entries, deny wins. While the list sets no invite rules, it is as if this were off. |
 | How many | Balances here (`invite_grants`) | Each person's allowance at the provider. Each invitation spends one, revoking it refunds it, and replacing your own invitation is free. |
-| Issue invites (Admin → Users, Admin → Invites) | Adds a grant here | Adds to the person's allowance at the provider. The expiry covers their whole allowance. "Issue to everyone" queues one change per person, about 30 a minute. |
+| Issue invites (Admin → Users, Admin → Invites & signups) | Adds a grant here | Adds to the person's allowance at the provider. The expiry covers their whole allowance. "Issue to everyone" queues one change per person, about 30 a minute. |
 | Invites left, shown in the admin pages and on Invites | From the grants here | From the provider |
 | The invite tree | Inviters recorded here (invitations, and the invite links of the removed local sign-in) | Also the provider's admissions: whoever invited each person the first time they were admitted. |
 | Default invites for new accounts | None | The provider's default allowance for the application. |

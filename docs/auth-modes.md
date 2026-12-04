@@ -14,9 +14,11 @@ the application refuses to serve pages (`App\Services\Auth\SignIn` throws a
 configuration error) and the deploy script stops before migrating. `.env.example`
 sets `embedded`, the self-contained choice for a new installation.
 
-Designated operators keep an [emergency sign-in](consumer-auth-acceptance.md) for
-when the provider is unreachable. Its accounts stay unbound to the provider and use
-a password and an emailed code checked here; nothing else in vora checks passwords.
+Designated operators keep an [emergency sign-in](consumer-auth-acceptance.md#designated-emergency-administrator)
+(`/emergency-login`) for when the provider is unreachable. Its accounts stay unbound
+to the provider and use a password and an emailed code checked here; nothing else in
+vora checks passwords. A correct password for an account that is not designated gets
+the same answer as a wrong one.
 
 ## Local sign-in was removed
 
@@ -55,7 +57,8 @@ since expired are revoked without a refund; links that already expired, were use
 or were revoked are left alone. Running it again changes nothing.
 
 The code that served only local sign-in is gone too: email changes in vora (the
-provider owns addresses), the administrator's email lock, the public sign-up switch,
+provider owns addresses, and `PATCH /api/account` refuses a different one with 403),
+the administrator's email lock, the public sign-up switch,
 default invites for new accounts and the list of recent invite links. Its data is
 kept until a later schema clean-up: the `invites` and `waitlist_requests` tables,
 `users.referred_by_invite_id`, `users.pending_email`/`pending_email_requested_at`,
@@ -132,8 +135,9 @@ vora remains an OAuth relying party: the authorize, token, identity and end-sess
 requests use the same protocol as external mode.
 
 **Choose it** for a self-hosted installation that wants auth-manager's identity
-features without running another service. It is opt-in; installing this release
-does not change an existing installation's mode or make embedded the default.
+features without running another service. `.env.example` suggests it for a new
+installation, but `AUTH_SIGN_IN` has no default and upgrading never switches an
+installation between modes.
 
 **Config**
 
@@ -381,8 +385,11 @@ release performs no account migration.
 `tests/Feature/Auth/AuthModesTest.php` covers mode selection, the refusal of a
 missing or removed mode, and route resolution. `ProviderSignInTest` covers the OAuth
 sign-in flow and `EmergencyAccessTest` the emergency sign-in. PHPUnit runs in
-external mode (`phpunit.xml`); `Tests\TestCase::be()` binds signed-in test accounts
-to the provider the way a first provider sign-in would.
+external mode (`phpunit.xml`); `Tests\TestCase::be()` (and so `actingAs()`) binds
+signed-in test accounts to the provider the way a first provider sign-in would, and
+`actingAsUnbound()` signs in without a binding, for tests of a refused or emergency
+session. The Playwright browser harness (`tests/browser`) signs in through vora's
+real `/login` and `/oauth/callback`, with the PHPUnit worker playing the provider.
 `tests/Feature/Auth/EmbeddedAuthTest.php` covers the mounted provider's isolation;
 `tests/embedded/auth.spec.ts` exercises real HTTP OAuth sign-in and sign-out through
 the mounted provider. Full suites and browser builds run in CI.
