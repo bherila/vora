@@ -3,6 +3,7 @@
 use App\Models\Media;
 use App\Models\User;
 use App\Services\Media\MediaModerationService;
+use App\Services\Media\MediaService;
 use App\Services\Media\TranscodeExclusionService;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\Storage;
@@ -33,6 +34,14 @@ if ($mode === 'inspect') {
         'marker_exists' => $marker !== null && Storage::disk($media->disk)->exists($marker),
         'mapping_exists' => Storage::disk('hls')->exists($mappingKey),
     ], JSON_THROW_ON_ERROR)."\n";
+    exit(0);
+}
+if ($mode === 'cleanup' && preg_match('/^\d{13}$/', $argv[2] ?? '')) {
+    $prefix = 'Review acceptance '.$argv[2];
+    Media::where('title', 'like', $prefix.'%')->eachById(function (Media $media): void {
+        app(MediaService::class)->delete($media);
+    });
+    echo json_encode(['remaining' => Media::where('title', 'like', $prefix.'%')->count()], JSON_THROW_ON_ERROR)."\n";
     exit(0);
 }
 if ($mode !== 'seed' || ! preg_match('/^\d{13}$/', $argv[2] ?? '')) {

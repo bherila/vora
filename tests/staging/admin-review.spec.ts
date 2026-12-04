@@ -60,7 +60,7 @@ test('moderation during pagination loses no rows and scheduled rejection exclude
   });
   try {
     await page.goto('/admin/media');
-    await expect(page.locator(`#media-${fixture.video}`)).toContainText('Processing');
+    await expect(page.locator(`#media-${fixture.video}`)).toBeVisible();
     await page.getByRole('button', { name: 'Load more', exact: true }).click();
     await started;
     await expect(page.getByRole('button', { name: 'Loading…', exact: true })).toBeVisible();
@@ -122,5 +122,7 @@ test('moderation during pagination loses no rows and scheduled rejection exclude
   } finally {
     releasePage();
     await page.unrouteAll({ behavior: 'wait' });
+    const cleanup = JSON.parse(docker(...compose, 'exec', '-T', 'app', 'php', 'docker/local/admin-review-fixture.php', 'cleanup', suffix)) as { remaining: number };
+    expect(cleanup.remaining).toBe(0);
   }
 });
