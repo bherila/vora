@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\MediaPurpose;
 use App\Models\Event;
+use App\Models\InviteGrant;
 use App\Models\Media;
 use App\Models\User;
 use App\Support\InstanceFeatures;
@@ -88,6 +89,7 @@ class InstanceProfileTest extends TestCase
     {
         config(['instance.profile' => 'event', 'instance.modules' => array_fill_keys(['events', 'library', 'favorites'], true) + array_fill_keys(['community', 'chat', 'personas', 'stories', 'profiles', 'interests'], false)]);
         $user = User::factory()->approved()->create();
+        InviteGrant::factory()->create(['user_id' => $user->id, 'quantity' => 2, 'remaining' => 2]);
         $this->actingAs($user)->get('/')->assertRedirect('/events');
         $this->assertSame('/events', InstanceFeatures::homePath());
         $response = $this->get('/user/settings')->assertOk();

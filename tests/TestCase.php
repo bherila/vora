@@ -60,6 +60,12 @@ abstract class TestCase extends SafeTestCase
                 $user->forceFill(['oauth_provider' => SignIn::provider(), 'oauth_subject' => 'test-'.$user->getKey()])->saveQuietly();
             }
             $this->withSession([RequireProviderAccount::SESSION_KEY => [$user->oauth_provider, $user->oauth_subject]]);
+            // A test that replays its session cookie has the next request load the
+            // stored session, which would drop the binding just put in memory and
+            // leave the previous account's: store it, as a provider callback would.
+            if (isset($this->defaultCookies[config('session.cookie')])) {
+                $this->app['session']->save();
+            }
         }
 
         return parent::be($user, $guard);
