@@ -53,8 +53,8 @@ works.
 
 ## Content-hash deduplication and deletion
 
-The transcoder deduplicates output by **content hash**: multiple identical (or
-lower-quality) source uploads can map to a single transcoded output. Therefore
+The transcoder deduplicates output by **content hash**: byte-identical source
+uploads map to a single transcoded output. Therefore
 cleanup must preserve outputs shared by another media row, including retained
 deleted rows and durable Library saves.
 
@@ -63,8 +63,9 @@ final permanent removal it deletes the source and reviewed objects and leaves HL
 mappings and output to the transcoder. Its reference-counted cleanup pass deletes
 the mapping of each deleted source and removes an output tree only when no
 remaining mapping points at it. The app cannot make that decision itself: a media
-row records its content ID only when the video is first played, so an unplayed
-duplicate is invisible to the database, and the transcoder never rebuilds output
+row records its content ID only once it resolves (on first play, an admin view,
+or the scheduled `media:resolve-derived` run), so a not-yet-resolved duplicate is
+invisible to the database, and the transcoder never rebuilds output
 for a source it has already mapped. Rejection likewise deletes the reviewed copy
 and lets the same pass remove its output. The app no longer deletes HLS output;
 it still deletes a photo's row-private PDQ mapping, which defaults to the same
@@ -73,6 +74,35 @@ bucket.
 > **Operational requirement:** that cleanup must be enabled on the transcoder
 > (`CLEANUP_DELETED_SOURCES=true` in its environment). If it is off, transcoded
 > output is retained indefinitely after sources are deleted.
+
+## Duplicate and near-duplicate videos
+
+Resolving a video's content ID raises two per-owner review flags
+(`duplicate_of_media_id`), neither of which blocks anything:
+
+- **Same source bytes.** The v1 content ID is the SHA-256 of the source bytes,
+  so two rows with the same `hls_content_id` hold byte-identical sources.
+  Uploads are normally refused before that (see
+  [storage-and-buckets.md](storage-and-buckets.md#duplicate-uploads-and-signed-checksums)),
+  but a multipart upload or a client that could not hash can still get here.
+- **Perceptually similar.** The transcoder compares every new encode's video
+  signature with the content already in the bucket and records the matches in
+  `by-id/<contentId>/metadata.json` as `perceptualMatches`
+  (`[{"contentId": "sha256:…", "similarity": 0.93}]`, closest first, at most 20,
+  never the content itself). `HlsService` caches the content IDs in
+  `media.hls_similar_content_ids`: null when the output predates the field
+  (unknown, not "no matches"), `[]` when the transcoder found none.
+  `MediaDuplicateService::flagSimilarVideo()` then checks both directions,
+  because a list only names content encoded *earlier*: this video's list naming
+  another row's content ID, and another row's list naming this one. The newer
+  row is always pointed at the older and an existing flag is never replaced.
+
+The transcoder compares across the whole bucket, so a match can name another
+account's video. The app only ever relates rows of the same owner in the same
+destination (gallery with gallery, Library uploads with the owner's own uploads
+in their Library; Event videos are never flagged), exactly like photos. Outputs
+encoded before the transcoder wrote `perceptualMatches` keep a null list until
+they are re-encoded.
 
 ## Scene analysis and frames
 

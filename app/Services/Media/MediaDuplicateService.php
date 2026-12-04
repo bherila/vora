@@ -2,18 +2,23 @@
 
 namespace App\Services\Media;
 
+use App\Enums\MediaPurpose;
 use App\Enums\MediaType;
 use App\Models\Event;
 use App\Models\Media;
 use App\Models\User;
+use App\Services\Events\EventPhotoVersions;
 use App\Support\PerceptualHash;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Duplicate detection for uploads. Exact (byte-identical) duplicates are blocked
- * up front; near-duplicates (perceptually similar photos, or videos the
- * transcoder resolved to the same content id) are flagged for admin review but
- * never block the upload. All matching is scoped to the same owner — we never
- * reveal whether another user has uploaded a given file.
+ * up front; near-duplicates (perceptually similar photos, videos whose source
+ * bytes the transcoder hashed to the same content id, and videos it found
+ * perceptually similar) are flagged for admin review but never block the
+ * upload. All matching is scoped to the same owner — we never reveal whether
+ * another user has uploaded a given file — and to the upload's destination
+ * ({@see self::similarityScope()}).
  */
 class MediaDuplicateService
 {
@@ -89,22 +94,52 @@ class MediaDuplicateService
     }
 
     /**
+     * The media a near-duplicate flag may compare this item against: the
+     * owner's own media in the same destination. Gallery items compare with the
+     * owner's gallery; Library items with the owner's own uploads that are in
+     * their Library. Event photos are grouped as versions of one another by
+     * {@see EventPhotoVersions} instead, and a profile
+     * picture replaces its predecessor, so neither is ever flagged (null).
+     *
+     * @return Builder<Media>|null
+     */
+    public function similarityScope(Media $media): ?Builder
+    {
+        if ($media->user_id === null) {
+            return null;
+        }
+
+        $query = Media::query()
+            ->where('user_id', $media->user_id)
+            ->where('type', $media->type->value)
+            ->where('upload_status', 'ready')
+            ->whereKeyNot($media->id);
+
+        return match ($media->purpose) {
+            MediaPurpose::Gallery => $query->where('purpose', MediaPurpose::Gallery->value),
+            MediaPurpose::Library => $query->whereHas('libraryItems', fn ($q) => $q->where('user_id', $media->user_id)),
+            default => null,
+        };
+    }
+
+    /**
      * Flag a freshly stored photo as a likely duplicate of the owner's nearest
-     * existing photo within the perceptual threshold. No-op for videos, when the
-     * hash is missing, or when nothing is close enough.
+     * existing photo in the same destination within the perceptual threshold.
+     * No-op for videos, when the hash is missing, for destinations that are
+     * never flagged, or when nothing is close enough.
      */
     public function flagPerceptualDuplicate(Media $media): void
     {
         if ($media->type !== MediaType::Photo || $media->perceptual_hash === null || $media->duplicate_of_media_id !== null) {
             return;
         }
+        $scope = $this->similarityScope($media);
+        if ($scope === null) {
+            return;
+        }
 
-        $candidates = Media::query()
-            ->where('user_id', $media->user_id)
-            ->where('type', MediaType::Photo->value)
-            ->where('upload_status', 'ready')
+        $candidates = $scope
             ->whereNotNull('perceptual_hash')
-            ->whereKeyNot($media->id)
             ->orderByDesc('id')
             ->limit(self::candidateLimit())
             ->get(['id', 'perceptual_hash'])
@@ -131,11 +166,11 @@ class MediaDuplicateService
 
     /**
      * Flag a freshly hashed photo as a likely duplicate of the owner's nearest
-     * existing photo within the PDQ threshold. The PDQ hash (computed by the
-     * out-of-band image worker) is more robust than the client blockhash, so it
-     * catches re-uploads the perceptual_hash pass misses. No-op for videos, when
-     * the PDQ hash is missing, or when the row is already flagged. Stays scoped
-     * to the owner — the global cross-account search is admin-only and lives
+     * photo in the same destination within the PDQ threshold. The PDQ hash
+     * (computed by the out-of-band image worker) is more robust than the client
+     * blockhash, so it catches re-uploads the perceptual_hash pass misses. No-op
+     * for videos, when the PDQ hash is missing, or for destinations that are
+     * never flagged. The global cross-account search is admin-only and lives
      * elsewhere.
      */
     public function flagPdqDuplicate(Media $media): void
@@ -143,16 +178,16 @@ class MediaDuplicateService
         if ($media->type !== MediaType::Photo || $media->pdq_hash === null) {
             return;
         }
+        $scope = $this->similarityScope($media);
+        if ($scope === null) {
+            return;
+        }
 
-        $candidates = Media::query()
-            ->where('user_id', $media->user_id)
-            ->where('type', MediaType::Photo->value)
-            ->where('upload_status', 'ready')
+        $candidates = $scope
             ->whereNotNull('pdq_hash')
-            ->whereKeyNot($media->id)
             ->orderByDesc('id')
             ->limit(self::candidateLimit())
-            ->get(['id', 'pdq_hash', 'duplicate_of_media_id'])
+            ->get(['id', 'pdq_hash', 'duplicate_of_media_id', 'user_id', 'type', 'purpose'])
             ->sortBy('id');
 
         $best = null;
@@ -168,43 +203,105 @@ class MediaDuplicateService
             }
         }
 
-        if ($best === null) {
-            return;
-        }
-
-        // The worker resolves hashes asynchronously and out of order, so this can
-        // run with $media being either the older or the newer of the pair. Always
-        // point the newer (higher id) at the older original, so the flag is stable
-        // regardless of which hash was resolved first — never flag the original as
-        // a duplicate of a later upload.
-        [$newer, $olderId] = $media->id > $best->id ? [$media, $best->id] : [$best, $media->id];
-
-        if ($newer->duplicate_of_media_id === null) {
-            $newer->forceFill(['duplicate_of_media_id' => $olderId])->save();
+        if ($best !== null) {
+            $this->flagNewerOfPair($media, $best);
         }
     }
 
     /**
-     * Flag a video as a likely duplicate of the owner's earlier video that the
-     * transcoder resolved to the same content id. Called once the content id is
-     * known (the transcoder's content-aware hash). No-op if already flagged.
+     * Flag a video as a likely duplicate of the owner's earlier video in the
+     * same destination whose source bytes hashed to the same content id. The
+     * transcoder's v1 content id is the SHA-256 of the source bytes, so this
+     * catches byte-identical sources, not re-encodes of the same clip; those are
+     * {@see self::flagSimilarVideo()}'s job. No-op if already flagged.
      */
     public function flagContentDuplicate(Media $video): void
     {
-        if ($video->user_id === null || $video->hls_content_id === null || $video->duplicate_of_media_id !== null) {
+        if ($video->hls_content_id === null || $video->duplicate_of_media_id !== null) {
+            return;
+        }
+        $scope = $this->similarityScope($video);
+        if ($scope === null) {
             return;
         }
 
-        $match = Media::query()
-            ->where('user_id', $video->user_id)
+        $match = $scope
             ->where('hls_content_id', $video->hls_content_id)
-            ->whereKeyNot($video->id)
             ->orderBy('id')
             ->first(['id']);
 
         if ($match !== null) {
             $video->forceFill(['duplicate_of_media_id' => $match->id])->save();
         }
+    }
+
+    /**
+     * Flag videos the transcoder found perceptually similar (a re-encode, trim
+     * or recompression of the same clip), from the content ids its
+     * metadata.json `perceptualMatches` named and the app cached in
+     * `hls_similar_content_ids`. The transcoder only compares against content
+     * encoded before, so both directions are checked: this video's list naming
+     * an owner's video, and an owner's video whose list names this one. Every
+     * candidate stays within this video's owner and destination; the transcoder
+     * compares across the whole bucket, so its list alone proves nothing.
+     */
+    public function flagSimilarVideo(Media $video): void
+    {
+        if (! $video->type->isVideo() || $video->hls_content_id === null) {
+            return;
+        }
+        $scope = $this->similarityScope($video);
+        if ($scope === null) {
+            return;
+        }
+
+        $columns = ['id', 'hls_content_id', 'duplicate_of_media_id', 'user_id', 'type', 'purpose'];
+        $similar = $video->hls_similar_content_ids ?? [];
+        if ($similar !== []) {
+            $forward = (clone $scope)
+                ->whereIn('hls_content_id', $similar)
+                ->limit(self::candidateLimit())
+                ->get($columns)
+                // The transcoder lists the closest match first.
+                ->sortBy(fn (Media $candidate): int => (int) array_search($candidate->hls_content_id, $similar, true));
+            foreach ($forward as $candidate) {
+                $this->flagNewerOfPair($video, $candidate);
+            }
+        }
+
+        $reverse = (clone $scope)
+            ->whereJsonContains('hls_similar_content_ids', $video->hls_content_id)
+            ->orderBy('id')
+            ->limit(self::candidateLimit())
+            ->get($columns);
+        foreach ($reverse as $candidate) {
+            $this->flagNewerOfPair($video, $candidate);
+        }
+    }
+
+    /**
+     * Point the newer (higher id) item of a matched pair at the older one,
+     * whichever of the two was resolved first, so a flag never names an
+     * original as a duplicate of a later upload. Never overwrites an existing
+     * flag, and only flags when the older item is within the newer one's own
+     * destination: `$media` chose `$other` from its scope, which is not always
+     * the other way round (a gallery photo saved to the Library is in the
+     * Library's scope; a Library upload is not in the gallery's).
+     */
+    private function flagNewerOfPair(Media $media, Media $other): void
+    {
+        [$newer, $older] = $media->id > $other->id ? [$media, $other] : [$other, $media];
+        if ($newer->duplicate_of_media_id !== null) {
+            return;
+        }
+        if ($newer !== $media && ! (bool) $this->similarityScope($newer)?->whereKey($older->id)->exists()) {
+            return;
+        }
+
+        $newer->forceFill(['duplicate_of_media_id' => $older->id])->save();
+        // Keep the in-memory copy current so a later pair in the same pass
+        // does not flag it again.
+        $newer->duplicate_of_media_id = $older->id;
     }
 
     /**

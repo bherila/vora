@@ -50,6 +50,7 @@ class Media extends Model
     protected $hidden = [
         'hls_content_id',
         'hls_checked_at',
+        'hls_similar_content_ids',
         'reviewed_object_key',
         'reviewed_thumbnail_key',
         'thumbnail_key',
@@ -117,6 +118,7 @@ class Media extends Model
             'moderation_status' => ModerationStatus::class,
             'moderated_at' => 'datetime',
             'hls_checked_at' => 'datetime',
+            'hls_similar_content_ids' => 'array',
             'pdq_checked_at' => 'datetime',
             'size_bytes' => 'integer',
             'multipart_part_size_bytes' => 'integer',

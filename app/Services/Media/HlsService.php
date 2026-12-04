@@ -23,6 +23,12 @@ use Illuminate\Support\Str;
  */
 class HlsService
 {
+    /** The transcoder writes at most this many perceptual matches per output. */
+    private const MAX_PERCEPTUAL_MATCHES = 20;
+
+    /** A scheme-prefixed content id, e.g. `sha256:<hex>`. */
+    private const CONTENT_ID_PATTERN = '/^[a-z][a-z0-9]{0,15}:[A-Za-z0-9._-]{1,128}$/';
+
     /** Re-check interval for a not-yet-ready video's mapping. */
     private const RECHECK_AFTER_MINUTES = 2;
 
@@ -69,14 +75,16 @@ class HlsService
         $video->hls_checked_at = now();
         if ($contentId !== null) {
             $video->hls_content_id = $contentId;
+            $video->hls_similar_content_ids = $this->lookupPerceptualMatches($video);
         }
         $video->saveQuietly();
 
         if ($contentId !== null) {
-            // The transcoder's content id is a content-aware hash: flag this video
-            // as a likely duplicate of an earlier one the owner uploaded that
-            // resolved to the same content (e.g. a re-encode of the same clip).
+            // v1 content ids hash the source bytes: this flags a byte-identical
+            // source. The transcoder's perceptual matches then flag a re-encode,
+            // trim or recompression of the same clip.
             $this->duplicates->flagContentDuplicate($video);
+            $this->duplicates->flagSimilarVideo($video);
         }
 
         return $contentId !== null;
@@ -299,6 +307,33 @@ class HlsService
     {
         return $video->hls_checked_at === null
             || $video->hls_checked_at->lt(now()->subMinutes(self::RECHECK_AFTER_MINUTES));
+    }
+
+    /**
+     * Content ids the transcoder found perceptually similar to this video's
+     * content, from metadata.json `perceptualMatches` (closest first). Null
+     * when the output predates that field or metadata is missing or malformed,
+     * so "not recorded" is never read as "no matches". Entries are other
+     * content in the bucket, whoever uploaded it: callers must scope them.
+     *
+     * @return list<string>|null
+     */
+    private function lookupPerceptualMatches(Media $video): ?array
+    {
+        $metadata = json_decode((string) $this->storage->get($this->disk(), $this->objectKey($video, 'metadata.json')), true);
+        if (! is_array($metadata) || ! is_array($metadata['perceptualMatches'] ?? null)) {
+            return null;
+        }
+
+        $ids = [];
+        foreach (array_slice($metadata['perceptualMatches'], 0, self::MAX_PERCEPTUAL_MATCHES) as $match) {
+            $id = is_array($match) ? ($match['contentId'] ?? null) : null;
+            if (is_string($id) && $id !== $video->hls_content_id && preg_match(self::CONTENT_ID_PATTERN, $id) === 1) {
+                $ids[] = $id;
+            }
+        }
+
+        return array_values(array_unique($ids));
     }
 
     private function lookupContentId(string $sourceKey): ?string

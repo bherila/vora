@@ -246,6 +246,10 @@ class LibraryController extends Controller
             return $result;
         });
 
+        // Flag a likely near-duplicate of a photo already in the owner's
+        // Library for admin review (never blocking), as the gallery does.
+        $duplicates->flagPerceptualDuplicate($result['media']);
+
         return response()->json([
             'success' => true, 'data' => $responder->item($result['media']),
             'upload_url' => $result['upload_url'], 'upload_headers' => $result['upload_headers'],
