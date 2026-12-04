@@ -7,17 +7,11 @@ use Illuminate\Support\Facades\Cache;
 
 /**
  * Thin typed accessor over the {@see Setting} key/value table with per-key cache
- * memoization. Admin-controlled runtime flags (e.g. whether public signups are
- * open) live here rather than in static config so they can change without a deploy.
+ * memoization. Admin-controlled runtime settings (e.g. the minimum account age)
+ * live here rather than in static config so they can change without a deploy.
  */
 class SettingsService
 {
-    public const PUBLIC_SIGNUPS_ENABLED = 'public_signups_enabled';
-
-    public const DEFAULT_NEW_USER_INVITES = 'default_new_user_invites';
-
-    public const DEFAULT_NEW_USER_INVITE_EXPIRY_DAYS = 'default_new_user_invite_expiry_days';
-
     public const DEFAULT_STORAGE_LIMIT_BYTES = 'default_storage_limit_bytes';
 
     public const MINIMUM_AGE = 'minimum_age';
@@ -29,23 +23,6 @@ class SettingsService
     public const MAX_STORAGE_LIMIT_BYTES = 9007199254740991;
 
     private const CACHE_PREFIX = 'setting:';
-
-    public function publicSignupsEnabled(): bool
-    {
-        return $this->getBool(self::PUBLIC_SIGNUPS_ENABLED, true);
-    }
-
-    public function defaultNewUserInvites(): int
-    {
-        return $this->getInt(self::DEFAULT_NEW_USER_INVITES, 0);
-    }
-
-    public function defaultNewUserInviteExpiryDays(): ?int
-    {
-        $value = $this->get(self::DEFAULT_NEW_USER_INVITE_EXPIRY_DAYS);
-
-        return $value === null || $value === '' ? null : (int) $value;
-    }
 
     public function defaultStorageLimitBytes(): ?int
     {

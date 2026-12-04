@@ -8,15 +8,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { fetchWrapper } from '@/fetchWrapper';
 
 interface SignupSettings {
   minimum_age: number | null;
   age_verification_required: boolean;
-  public_signups_enabled: boolean;
-  default_new_user_invites: number;
-  default_new_user_invite_expiry_days: number | null;
 }
 
 interface TreeUser {
@@ -28,26 +24,9 @@ interface TreeUser {
   balance: number;
 }
 
-interface RecentInvite {
-  uuid: string;
-  inviter: string | null;
-  invited_user: string | null;
-  status: string;
-  expires_at: string | null;
-  created_at: string | null;
-}
-
 interface InvitesData {
   settings: SignupSettings;
   users: TreeUser[];
-  recent_invites: RecentInvite[];
-}
-
-function formatDate(value: string | null): string {
-  if (!value) {
-    return '—';
-  }
-  return new Date(value).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
 interface TreeNodeProps {
@@ -88,13 +67,10 @@ export function AdminInvitesPage() {
   const [busy, setBusy] = useState(false);
 
   // Settings form state.
-  const [publicSignups, setPublicSignups] = useState(true);
   const [minimumAge, setMinimumAge] = useState('18');
   // An explicit choice, so a cleared field is never mistaken for "no minimum".
   const [noMinimumAge, setNoMinimumAge] = useState(false);
   const [ageVerificationRequired, setAgeVerificationRequired] = useState(false);
-  const [defaultInvites, setDefaultInvites] = useState('0');
-  const [defaultExpiryDays, setDefaultExpiryDays] = useState('');
 
   // Issue-to-all form state.
   const [issueQuantity, setIssueQuantity] = useState('1');
@@ -110,13 +86,6 @@ export function AdminInvitesPage() {
         // Keep a number to restore if the minimum is switched back on.
         setMinimumAge(String(payload.settings.minimum_age ?? 18));
         setAgeVerificationRequired(payload.settings.age_verification_required === true);
-        setPublicSignups(payload.settings.public_signups_enabled);
-        setDefaultInvites(String(payload.settings.default_new_user_invites));
-        setDefaultExpiryDays(
-          payload.settings.default_new_user_invite_expiry_days === null
-            ? ''
-            : String(payload.settings.default_new_user_invite_expiry_days),
-        );
       }
     } catch (err) {
       setError(typeof err === 'string' ? err : 'Could not load invites.');
@@ -127,7 +96,7 @@ export function AdminInvitesPage() {
     void load();
   }, []);
 
-  const saveSettings = async (nextPublicSignups: boolean) => {
+  const saveSettings = async () => {
     if (data === null) return;
     setError('');
     setNotice('');
@@ -141,11 +110,7 @@ export function AdminInvitesPage() {
       await fetchWrapper.put('/api/admin/invites/settings', {
         minimum_age: noMinimumAge ? null : age,
         age_verification_required: ageVerificationRequired,
-        public_signups_enabled: nextPublicSignups,
-        default_new_user_invites: Number(defaultInvites) || 0,
-        default_new_user_invite_expiry_days: defaultExpiryDays.trim() === '' ? null : Number(defaultExpiryDays),
       });
-      setPublicSignups(nextPublicSignups);
       setNotice('Settings saved.');
       await load();
     } catch (err) {
@@ -195,6 +160,9 @@ export function AdminInvitesPage() {
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-8">
       <h1 className="text-2xl font-bold">Admin — Invites &amp; Signups</h1>
+      <p className="text-sm text-muted-foreground">
+        People join through the identity provider. Invitations are sent from the Invites page, funded by the balances issued here.
+      </p>
 
       {error && (
         <Alert variant="destructive">
@@ -209,21 +177,12 @@ export function AdminInvitesPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Public sign-ups</CardTitle>
+          <CardTitle>Account age</CardTitle>
           <CardDescription>
-            When closed, new accounts can only be created through a valid invite link.
+            The minimum age to hold an account, and whether an administrator confirms it.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <label className="flex items-center gap-2 text-sm">
-            <Checkbox
-              checked={publicSignups}
-              onCheckedChange={(checked) => void saveSettings(checked === true)}
-              disabled={busy || data === null}
-            />
-            Allow public sign-ups
-          </label>
-
           <div className="space-y-2">
             <label className="flex items-center gap-2 text-sm">
               <Checkbox checked={noMinimumAge} onCheckedChange={(checked) => setNoMinimumAge(checked === true)} disabled={busy} />
@@ -242,31 +201,8 @@ export function AdminInvitesPage() {
             Require administrator age verification
           </label>
           <p className="text-sm text-muted-foreground">When enabled, approved attendees wait for an administrator to confirm their age in Users before accessing shared content. Administrators keep access to manage the site. Email verification and account approval still apply.</p>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="default-invites">Invites granted to each new user</Label>
-              <Input
-                id="default-invites"
-                type="number"
-                min={0}
-                value={defaultInvites}
-                onChange={(e) => setDefaultInvites(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="default-expiry">New-user invite expiry (days)</Label>
-              <Input
-                id="default-expiry"
-                type="number"
-                min={1}
-                placeholder="No expiry"
-                value={defaultExpiryDays}
-                onChange={(e) => setDefaultExpiryDays(e.target.value)}
-              />
-            </div>
-          </div>
-          <Button type="button" onClick={() => void saveSettings(publicSignups)} disabled={busy || data === null}>
-            Save defaults
+          <Button type="button" onClick={() => void saveSettings()} disabled={busy || data === null}>
+            Save age settings
           </Button>
         </CardContent>
       </Card>
@@ -326,42 +262,6 @@ export function AdminInvitesPage() {
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Recent invites</CardTitle>
-          <CardDescription>The 100 most recently generated invite links.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {data && data.recent_invites.length > 0 ? (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Inviter</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Used by</TableHead>
-                  <TableHead>Expires</TableHead>
-                  <TableHead>Created</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {data.recent_invites.map((invite) => (
-                  <TableRow key={invite.uuid}>
-                    <TableCell>{invite.inviter ?? '—'}</TableCell>
-                    <TableCell>
-                      <Badge variant={invite.status === 'active' ? 'default' : 'outline'}>{invite.status}</Badge>
-                    </TableCell>
-                    <TableCell>{invite.invited_user ?? '—'}</TableCell>
-                    <TableCell>{formatDate(invite.expires_at)}</TableCell>
-                    <TableCell>{formatDate(invite.created_at)}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          ) : (
-            <p className="text-sm text-muted-foreground">No invites generated yet.</p>
-          )}
-        </CardContent>
-      </Card>
     </div>
   );
 }

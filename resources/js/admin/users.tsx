@@ -41,7 +41,6 @@ interface AdminUser {
   birth_date_verified: boolean;
   email_verified: boolean;
   name_locked: boolean;
-  email_locked: boolean;
   id_verified_at: string | null;
   approved_at: string | null;
   last_login_at: string | null;
@@ -73,7 +72,6 @@ interface AdminIdentity {
   provider: string | null;
   subject: string | null;
   provider_account_url: string | null;
-  local_email_lock_available: boolean;
 }
 
 interface IdentityOwnershipProps {
@@ -208,7 +206,6 @@ function userFlags(user: AdminUser, eventProfile: boolean): string[] {
   if (user.id_verified) flags.push('ID/Age verified');
   if (moduleEnabled('events') && user.event_uploads_auto_approved) flags.push('Event uploads auto-approved');
   if (user.name_locked) flags.push('Real name locked');
-  if (user.email_locked && user.identity.local_email_lock_available) flags.push('Email locked');
   if (user.trusted_inviter) flags.push('Trusted inviter');
   if (!user.can_receive_invites) flags.push('No invites');
   if (user.storage_unlimited || user.storage_limit_bytes !== null) flags.push(`Storage: ${storageLabel(user)}`);
@@ -473,19 +470,6 @@ export function AdminUsersPage() {
       await loadUsers();
     } catch (error) {
       setError(error instanceof Error ? error.message : typeof error === 'string' ? error : 'Failed to update Event upload review.');
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  const toggleEmailLock = async (user: AdminUser) => {
-    setSelectedId(user.id);
-    setActionLoading(user.id);
-    try {
-      await patchUser(user.id, { email_locked: !user.email_locked });
-      await loadUsers();
-    } catch (err) {
-      setError(typeof err === 'string' ? err : 'Failed to update user.');
     } finally {
       setActionLoading(null);
     }
@@ -837,9 +821,6 @@ export function AdminUsersPage() {
                 <Button size="sm" variant="outline" disabled={busy} onClick={() => void toggleNameLock(user)} data-test="admin-users-toggle-name-lock">
                   {user.name_locked ? 'Unlock real name' : 'Lock real name'}
                 </Button>
-                {user.identity.local_email_lock_available && <Button size="sm" variant="outline" disabled={busy} onClick={() => void toggleEmailLock(user)} data-test="admin-users-toggle-email-lock">
-                  {user.email_locked ? 'Unlock local email' : 'Lock local email'}
-                </Button>}
               </ActionGroup>
 
               <ActionGroup title="Storage">

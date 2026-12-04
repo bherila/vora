@@ -1,20 +1,16 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { ageVerificationMessage, getAgePolicy } from '@/auth/age-policy';
 import { logoutDestination } from '@/auth/logout';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
 
 import { EventJoiningNotice, getEventJoiningUrl } from './event-joining';
 
 interface VerificationStatus {
   email: string;
-  email_locked: boolean;
   verified: boolean;
   delivery: { status: 'sent' | 'deferred' | 'delivered' | 'bounced' | 'blocked' | 'failed' | 'complained'; sent_at: string } | null;
 }
@@ -26,19 +22,10 @@ const UNDELIVERABLE = ['bounced', 'blocked', 'failed'];
 
 export function VerifyEmailPage() {
   const joiningUrl = getEventJoiningUrl();
-  const initialStatus = typeof window === 'undefined'
-    ? ''
-    : window.location.search.includes('signup_status=pending-approval')
-      ? `Thank you for signing up. After you verify your email, your account will be reviewed by an admin. ${ageVerificationMessage(getAgePolicy())}`
-      : '';
-  const [status, setStatus] = useState(initialStatus);
+  const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(false);
   const [verification, setVerification] = useState<VerificationStatus | null>(null);
   const [pollRound, setPollRound] = useState(0);
-  const [newEmail, setNewEmail] = useState('');
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [changing, setChanging] = useState(false);
-  const [changeError, setChangeError] = useState('');
   const attempts = useRef(0);
 
   const loadStatus = useCallback(async (): Promise<VerificationStatus | null> => {
@@ -51,7 +38,7 @@ export function VerifyEmailPage() {
     }
   }, []);
 
-  // Watch for a delivery report until it settles, restarting after each resend or address change.
+  // Watch for a delivery report until it settles, restarting after each resend.
   useEffect(() => {
     let active = true;
     let timer: number | undefined;
@@ -71,22 +58,6 @@ export function VerifyEmailPage() {
     return () => { active = false; window.clearTimeout(timer); };
   }, [loadStatus, pollRound]);
 
-  const handleChangeEmail = async (e: FormEvent) => {
-    e.preventDefault();
-    setChanging(true);
-    setChangeError('');
-    try {
-      await fetchWrapper.patch('/api/account', { email: newEmail.trim(), current_password: currentPassword });
-      setNewEmail('');
-      setCurrentPassword('');
-      setStatus(`Verification link sent to ${newEmail.trim()}.`);
-      setPollRound((round) => round + 1);
-    } catch (failure) {
-      setChangeError(typeof failure === 'string' ? failure : 'That email address could not be saved.');
-    } finally {
-      setChanging(false);
-    }
-  };
   const undeliverable = verification?.delivery !== null && verification?.delivery !== undefined && UNDELIVERABLE.includes(verification.delivery.status);
   const deferred = verification?.delivery?.status === 'deferred';
 
@@ -132,22 +103,12 @@ export function VerifyEmailPage() {
             <Alert variant="destructive">
               <AlertDescription>
                 We couldn&apos;t deliver the verification email to <strong className="break-all">{verification.email}</strong>. The address may be mistyped, or that mailbox is rejecting mail.
-                {verification.email_locked && ' This address is locked to your invitation; contact the organizer.'}
+                {' '}The address comes from your sign-in account: correct it there, then sign in again.
               </AlertDescription>
             </Alert>
           )}
           {deferred && verification && (
             <p role="status" className="text-sm text-muted-foreground">The receiving mail server is delaying delivery to {verification.email}. It may still arrive; check spam too.</p>
-          )}
-          {undeliverable && verification && !verification.email_locked && (
-            <form onSubmit={(e) => void handleChangeEmail(e)} className="space-y-2">
-              <Label htmlFor="replacement-email">Use a different email address</Label>
-              <Input id="replacement-email" type="email" required autoComplete="email" maxLength={255} value={newEmail} onChange={(event) => setNewEmail(event.target.value)} />
-              <Label htmlFor="replacement-email-password">Current password</Label>
-              <Input id="replacement-email-password" type="password" required autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} />
-              {changeError && <p role="alert" className="text-sm text-destructive">{changeError}</p>}
-              <Button type="submit" className="w-full" disabled={changing || newEmail.trim() === '' || currentPassword === ''}>{changing ? 'Saving…' : 'Save and resend'}</Button>
-            </form>
           )}
           {status && (
             <Alert>

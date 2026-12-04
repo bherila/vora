@@ -38,7 +38,6 @@ interface UserSettingsInitialPayload {
   display_name?: string | null;
   birth_date?: string | null;
   email?: string | null;
-  pending_email?: string | null;
   gender?: string | null;
   gender_other?: string | null;
   user_type?: string | null;
@@ -49,7 +48,6 @@ interface UserSettingsInitialPayload {
   audience_user_ids?: unknown;
   id_verified_at?: string | null;
   name_locked?: boolean | null;
-  email_locked?: boolean | null;
   provider_account_url?: string | null;
   notify_new_post?: boolean | null;
   notify_post_reaction?: boolean | null;
@@ -71,8 +69,6 @@ interface UserSettingsInitialData {
   display_name: string;
   birth_date: string;
   email: string;
-  /** A requested new address waiting for its confirmation link to be opened. */
-  pending_email: string | null;
   gender: string;
   gender_other: string;
   user_type: string;
@@ -83,7 +79,6 @@ interface UserSettingsInitialData {
   audience_user_ids: number[];
   id_verified_at: string | null;
   name_locked: boolean;
-  email_locked: boolean;
   /** The provider's settings page, where people manage email, password and passkeys. */
   provider_account_url: string | null;
   notify_new_post: boolean;
@@ -107,7 +102,6 @@ interface UserSettingsResponse {
     name: string;
     display_name: string;
     email: string;
-    pending_email?: string | null;
     gender: string | null;
     gender_other: string | null;
     user_type: string | null;
@@ -130,9 +124,6 @@ interface UserSettingsResponse {
 
 interface AccountPayload {
   name: string;
-  email: string;
-  /** Required by the server whenever `email` differs from the current address. */
-  current_password?: string;
 }
 
 interface NotificationPayload {
@@ -179,16 +170,6 @@ function tabEnabled(tab: SettingsTab): boolean {
   return tab === 'notifications' ? notificationSettingsEnabled() : tab !== 'privacy' || socialSettingsEnabled();
 }
 
-/** Set by the redirect after an emailed email-change confirmation link is opened. */
-function emailChangeOutcome(): 'confirmed' | 'failed' | null {
-  if (typeof window === 'undefined') {
-    return null;
-  }
-  const outcome = new URL(window.location.href).searchParams.get('email_change');
-
-  return outcome === 'confirmed' || outcome === 'failed' ? outcome : null;
-}
-
 function tabFromUrl(): SettingsTab {
   const tab = new URLSearchParams(window.location.search).get('tab');
   return SETTINGS_TABS.includes(tab as SettingsTab) && tabEnabled(tab as SettingsTab) ? tab as SettingsTab : 'account';
@@ -200,7 +181,6 @@ function emptyInitialData(): UserSettingsInitialData {
     display_name: '',
     birth_date: '',
     email: '',
-    pending_email: null,
     gender: '',
     gender_other: '',
     user_type: '',
@@ -211,7 +191,6 @@ function emptyInitialData(): UserSettingsInitialData {
     audience_user_ids: [],
     id_verified_at: null,
     name_locked: false,
-    email_locked: false,
     provider_account_url: null,
     notify_new_post: true,
     notify_post_reaction: true,
@@ -235,7 +214,6 @@ function normalizeInitialData(payload: UserSettingsInitialPayload): UserSettings
     display_name: payload.display_name ?? '',
     birth_date: payload.birth_date ?? '',
     email: payload.email ?? '',
-    pending_email: payload.pending_email ?? null,
     gender: normalizeProfileOptionValue(GENDER_OPTIONS, payload.gender),
     gender_other: payload.gender_other ?? '',
     user_type: normalizeProfileOptionValue(USER_TYPE_OPTIONS, payload.user_type),
@@ -246,7 +224,6 @@ function normalizeInitialData(payload: UserSettingsInitialPayload): UserSettings
     audience_user_ids: normalizeNumberList(payload.audience_user_ids),
     id_verified_at: payload.id_verified_at ?? null,
     name_locked: payload.name_locked ?? false,
-    email_locked: payload.email_locked ?? false,
     provider_account_url: httpsUrl(payload.provider_account_url),
     notify_new_post: payload.notify_new_post ?? true,
     notify_post_reaction: payload.notify_post_reaction ?? true,
@@ -300,13 +277,9 @@ export function UserSettingsPage() {
   const [accountName, setAccountName] = useState(initialData.name);
   const [accountBirthDate] = useState(initialData.birth_date);
   const [accountEmail, setAccountEmail] = useState(initialData.email);
-  const [savedEmail, setSavedEmail] = useState(initialData.email);
-  const [pendingEmail, setPendingEmail] = useState(initialData.pending_email);
-  const [accountCurrentPassword, setAccountCurrentPassword] = useState('');
   const [accountVerificationDate] = useState(initialData.id_verified_at);
   const [nameLocked] = useState(initialData.name_locked);
   const providerAccountUrl = initialData.provider_account_url;
-  const [emailLocked] = useState(initialData.email_locked || providerAccountUrl !== null);
   const [notifyNewPost, setNotifyNewPost] = useState(initialData.notify_new_post);
   const [notifyPostReaction, setNotifyPostReaction] = useState(initialData.notify_post_reaction);
   const [notifyPostComment, setNotifyPostComment] = useState(initialData.notify_post_comment);
@@ -330,10 +303,8 @@ export function UserSettingsPage() {
   const [pushError, setPushError] = useState('');
   const [accountSaving, setAccountSaving] = useState(false);
   const [notificationSaving, setNotificationSaving] = useState(false);
-  const [accountMessage, setAccountMessage] = useState(() => emailChangeOutcome() === 'confirmed' ? 'Your email address has been changed.' : '');
-  const [accountError, setAccountError] = useState(() => emailChangeOutcome() === 'failed'
-    ? 'That email change link is no longer valid. Request the change again from this page.'
-    : '');
+  const [accountMessage, setAccountMessage] = useState('');
+  const [accountError, setAccountError] = useState('');
   const [notificationMessage, setNotificationMessage] = useState('');
   const [notificationError, setNotificationError] = useState('');
   const [dataError, setDataError] = useState('');
@@ -441,8 +412,6 @@ export function UserSettingsPage() {
 
     setAccountName(data.name);
     setAccountEmail(data.email);
-    setSavedEmail(data.email);
-    setPendingEmail(data.pending_email ?? null);
   };
 
   const applyNotificationResponseData = (data: UserSettingsResponse['data']) => {
@@ -574,9 +543,8 @@ export function UserSettingsPage() {
     event.preventDefault();
 
     const name = accountName.trim();
-    const email = accountEmail.trim();
-    if (!name || !email) {
-      setAccountError('Real name and email are required.');
+    if (!name) {
+      setAccountError('Real name is required.');
       return;
     }
 
@@ -585,14 +553,10 @@ export function UserSettingsPage() {
     setAccountMessage('');
 
     try {
-      const payload: AccountPayload = { name, email };
-      if (email !== savedEmail) {
-        payload.current_password = accountCurrentPassword;
-      }
+      const payload: AccountPayload = { name };
       const response = await fetchWrapper.patch('/api/account', payload) as UserSettingsResponse;
 
       setAccountMessage(response.message ?? 'Account updated.');
-      setAccountCurrentPassword('');
       applyAccountResponseData(response.data);
     } catch (err) {
       setAccountError(typeof err === 'string' ? err : 'Failed to update account.');
@@ -686,45 +650,16 @@ export function UserSettingsPage() {
                   </p>
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="account-email">Email</Label>
-                  <Input
-                    id="account-email"
-                    type="email"
-                    value={accountEmail}
-                    disabled={emailLocked}
-                    onChange={(event) => setAccountEmail(event.target.value)}
-                    autoComplete="email"
-                    required
-                  />
-                  {pendingEmail !== null && (
-                    <p className="text-xs text-muted-foreground">
-                      Waiting for confirmation from <strong className="break-all">{pendingEmail}</strong>. Your current address stays in use until you open the link we sent there.
-                    </p>
-                  )}
+                  <Label>Email</Label>
+                  <p className="rounded-md border border-input bg-muted/40 px-3 py-2 text-sm break-all">
+                    {accountEmail}
+                  </p>
                 </div>
-                {!emailLocked && accountEmail.trim() !== savedEmail && (
-                  <div className="space-y-1">
-                    <Label htmlFor="account-current-password">Current password</Label>
-                    <Input
-                      id="account-current-password"
-                      type="password"
-                      value={accountCurrentPassword}
-                      onChange={(event) => setAccountCurrentPassword(event.target.value)}
-                      autoComplete="current-password"
-                      required
-                    />
-                    <p className="text-xs text-muted-foreground">
-                      Required to change your email. We&apos;ll email a confirmation link to the new address and let your current address know.
-                    </p>
-                  </div>
-                )}
                 <p className="text-sm text-muted-foreground">
                   {nameLocked ? 'Real name is locked by an administrator.' : 'You can edit your real name.'}
                 </p>
                 <p className="text-sm text-muted-foreground">
-                  {providerAccountUrl !== null
-                    ? 'Your email is managed by your sign-in provider.'
-                    : emailLocked ? 'Email is locked by an administrator.' : 'You can edit your email.'}
+                  Your email is managed by your sign-in provider.
                 </p>
                 <p className="text-sm text-muted-foreground">
                   ID verification: {accountVerificationDate ? `Verified (${new Date(accountVerificationDate).toLocaleString()})` : 'Not verified yet'}

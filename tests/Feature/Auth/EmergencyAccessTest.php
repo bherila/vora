@@ -3,10 +3,7 @@
 namespace Tests\Feature\Auth;
 
 use App\Http\Middleware\RequireProviderAccount;
-use App\Mail\ConfirmEmailChangeMail;
-use App\Mail\EmailChangeRequestedMail;
 use App\Models\User;
-use App\Services\Account\EmailChangeService;
 use App\Services\Auth\EmergencyAccess;
 use BWH\Auth\Mail\TwoFactorLoginMail;
 use BWH\Auth\Models\TwoFactorAttempt;
@@ -336,17 +333,8 @@ class EmergencyAccessTest extends TestCase
         }
         $this->assertSame('recovery@example.test', $user->fresh()->email);
         $this->assertNull($user->fresh()->pending_email);
-        Mail::assertNotSent(ConfirmEmailChangeMail::class);
-        Mail::assertNotSent(EmailChangeRequestedMail::class);
 
-        // A change requested before provider sign-in cannot be confirmed in one either.
-        $user->forceFill(['pending_email' => 'elsewhere@example.test', 'pending_email_requested_at' => now()])->save();
-        $this->get(app(EmailChangeService::class)->confirmationUrl($user, 'elsewhere@example.test'))
-            ->assertRedirect(route('user.settings', ['email_change' => 'failed']));
-        $this->assertSame('recovery@example.test', $user->fresh()->email);
-        $this->assertNull($user->fresh()->pending_email);
-
-        // Other settings still save, and the password is never checked for them.
+        // Other settings still save.
         $this->patchJson('/api/account', ['display_name' => 'Recovery', 'current_password' => 'wrong'])->assertOk();
         $this->assertSame('Recovery', $user->fresh()->display_name);
         $this->assertAuthenticatedAs($user);

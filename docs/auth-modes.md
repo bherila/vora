@@ -44,9 +44,17 @@ It revokes the local invite links that could still have been redeemed and return
 each one's invite to the balance it was drawn from, where it can be spent on an
 [invitation through the provider](provider-invites.md). Links from a grant that has
 since expired are revoked without a refund; links that already expired, were used
-or were revoked are left alone. Running it again changes nothing. The `invites`,
-`waitlist_requests` and password columns are kept as data; nothing reads the
-waitlist or local invite links any more.
+or were revoked are left alone. Running it again changes nothing.
+
+The code that served only local sign-in is gone too: email changes in vora (the
+provider owns addresses), the administrator's email lock, the public sign-up switch,
+default invites for new accounts and the list of recent invite links. Its data is
+kept until a later schema clean-up: the `invites` and `waitlist_requests` tables,
+`users.referred_by_invite_id`, `users.pending_email`/`pending_email_requested_at`,
+`users.email_locked`, `users.force_change_pw`, the local passkeys table and the
+`public_signups_enabled`, `default_new_user_invites` and
+`default_new_user_invite_expiry_days` settings rows. Passwords stay: emergency
+access uses them.
 
 ## External
 
@@ -314,12 +322,8 @@ credential controls of their own.
 The Composer lock fixes the exact installed release; no development alias is
 needed for the client.
 
-The browser helper uses the published `bwh-auth` `0.6.5` npm release from
-commit `26d1bdd6eeba47799bcb706d57ca04b680c03d55`. Its signed release tag and
-cryptographically verified npm provenance identify the reviewed source; the pnpm
-lock pins the normal registry artifact's integrity. The public API and existing
-React/Lucide peer ranges are unchanged. Since local sign-in was removed, vora's own
-pages no longer use its forms. Other dependency build checks remain enabled.
+vora no longer depends on the `bwh-auth` npm package: its forms served only the
+removed local sign-in.
 
 **Same-origin caveat.** Because auth-manager is served from vora's origin,
 its cookies, session and any script on `/auth` share an origin with vora. A

@@ -2,8 +2,6 @@
 
 namespace Tests\Feature\Auth;
 
-use App\Mail\ConfirmEmailChangeMail;
-use App\Mail\EmailChangeRequestedMail;
 use App\Models\User;
 use App\Services\Auth\EmergencyAccess;
 use BWH\Auth\Mail\TwoFactorLoginMail;
@@ -75,8 +73,6 @@ class EmbeddedEmergencyAccessTest extends EmbeddedAuthTestCase
         }
         $this->assertSame('recovery@example.test', $host->fresh()->email);
         $this->assertNull($host->fresh()->pending_email);
-        Mail::assertNotSent(ConfirmEmailChangeMail::class);
-        Mail::assertNotSent(EmailChangeRequestedMail::class);
         $this->patchJson('/api/account', ['display_name' => 'Recovery'])->assertOk();
         $this->assertAuthenticatedAs($host, 'web');
         Http::assertNothingSent();

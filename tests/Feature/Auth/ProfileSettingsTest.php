@@ -276,8 +276,10 @@ class ProfileSettingsTest extends TestCase
         $this->actingAs($user)->patchJson('/api/account', $this->profilePayload($user, [
             'name' => 'Updated Name',
             'email' => 'existing@example.com',
-        ]))->assertStatus(422)
-            ->assertJsonValidationErrors('email');
+        ]))->assertForbidden()
+            ->assertJsonPath('message', 'Your email is managed by your sign-in provider.');
+        $this->assertSame('original@example.com', $user->fresh()->email);
+        $this->assertNotSame('Updated Name', $user->fresh()->name);
     }
 
     #[Test]

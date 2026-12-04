@@ -221,10 +221,6 @@ class AdminUserController extends Controller
             $user->name_locked = (bool) $data['name_locked'];
         }
 
-        if (array_key_exists('email_locked', $data)) {
-            $user->email_locked = (bool) $data['email_locked'];
-        }
-
         if (array_key_exists('id_verified', $data)) {
             $user->id_verified_at = (bool) $data['id_verified'] ? now() : null;
         }
@@ -468,9 +464,6 @@ class AdminUserController extends Controller
             'provider' => $provider,
             'subject' => $subject,
             'provider_account_url' => $url,
-            // Match the existing profile update policy: any stored subject keeps
-            // this local flag from governing the provider-owned email address.
-            'local_email_lock_available' => $subject === null,
         ];
     }
 
@@ -501,7 +494,6 @@ class AdminUserController extends Controller
             'id_verified' => $user->id_verified_at !== null,
             'birth_date_verified' => $user->id_verified_at !== null,
             'name_locked' => (bool) $user->name_locked,
-            'email_locked' => (bool) $user->email_locked,
             'id_verified_at' => $user->id_verified_at?->toIso8601String(),
             'approved_at' => $user->approved_at?->toIso8601String(),
             'last_login_at' => $user->last_login_at?->toIso8601String(),

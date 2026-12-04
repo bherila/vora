@@ -13,7 +13,7 @@ application. Two things change:
 | Issue invites (Admin → Users, Admin → Invites) | Adds a grant here | Adds to the person's allowance at the provider. The expiry covers their whole allowance. "Issue to everyone" queues one change per person, about 30 a minute. |
 | Invites left, shown in the admin pages and on Invites | From the grants here | From the provider |
 | The invite tree | Inviters recorded here (invitations, and the invite links of the removed local sign-in) | Also the provider's admissions: whoever invited each person the first time they were admitted. |
-| Default invites for new accounts | None: `default_new_user_invites` applied only to local registration, which was removed | The provider's default allowance for the application. |
+| Default invites for new accounts | None | The provider's default allowance for the application. |
 
 ## The invite tree
 

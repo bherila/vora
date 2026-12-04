@@ -37,7 +37,10 @@ class AgeEligibilityTest extends TestCase
     public function test_defaults_and_settings_are_admin_only_and_validate_bounds(): void
     {
         $this->actingAs($this->admin)->getJson('/api/admin/invites')->assertOk()
-            ->assertJsonPath('data.settings.minimum_age', 18)->assertJsonPath('data.settings.age_verification_required', false);
+            ->assertJsonPath('data.settings.minimum_age', 18)->assertJsonPath('data.settings.age_verification_required', false)
+            // Sign-up and new-account invite settings applied only to the removed local sign-in.
+            ->assertJsonMissingPath('data.settings.public_signups_enabled')->assertJsonMissingPath('data.settings.default_new_user_invites')
+            ->assertJsonMissingPath('data.recent_invites');
         foreach ([-1, 0, 121, 13.5, 'invalid'] as $invalid) {
             $this->putJson('/api/admin/invites/settings', ['minimum_age' => $invalid])->assertUnprocessable()->assertJsonValidationErrors('minimum_age');
         }

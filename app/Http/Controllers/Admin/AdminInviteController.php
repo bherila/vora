@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\AdminIssueInvitesRequest;
 use App\Http\Requests\Admin\AdminSignupSettingsRequest;
 use App\Jobs\IssueProviderInviteAllowance;
-use App\Models\Invite;
 use App\Models\InviteGrant;
 use App\Models\User;
 use App\Services\Auth\ProviderInviteRules;
@@ -38,16 +37,15 @@ class AdminInviteController extends Controller
     }
 
     /**
-     * JSON: signup settings, per-user invite balances, the referral tree, and
-     * recent invites.
+     * JSON: account age settings, per-user invite balances and the referral tree.
      */
     public function apiIndex(Request $request): JsonResponse
     {
         $balances = $this->balances($request->user());
 
-        // Nodes for the referral tree. referrer_user_id is the inviter (through an
-        // invite link here, or the identity provider's admission); null = signed up
-        // without an invite (a root).
+        // Nodes for the referral tree. referrer_user_id is the inviter (recorded from
+        // the identity provider's admissions, or a legacy local invite link); null =
+        // joined without an invite (a root).
         // Include soft-deleted accounts so a deleted invitee (and its descendants)
         // stays linked in the chain instead of being promoted to spurious roots.
         $users = User::withTrashed()
@@ -62,40 +60,22 @@ class AdminInviteController extends Controller
                 'balance' => $balances[$u->id] ?? 0,
             ]);
 
-        $recentInvites = Invite::query()
-            ->with(['inviter:id,display_name', 'invitedUser:id,display_name'])
-            ->orderByDesc('id')
-            ->limit(100)
-            ->get()
-            ->map(fn (Invite $invite): array => [
-                'uuid' => $invite->uuid,
-                'inviter' => $invite->inviter?->display_name,
-                'invited_user' => $invite->invitedUser?->display_name,
-                'status' => $this->inviteStatus($invite),
-                'expires_at' => $invite->expires_at?->toIso8601String(),
-                'created_at' => $invite->created_at?->toIso8601String(),
-            ]);
-
         return response()->json([
             'success' => true,
             'data' => [
                 'settings' => [
                     'minimum_age' => $this->settings->minimumAge(),
                     'age_verification_required' => $this->settings->ageVerificationRequired(),
-                    'public_signups_enabled' => $this->settings->publicSignupsEnabled(),
-                    'default_new_user_invites' => $this->settings->defaultNewUserInvites(),
-                    'default_new_user_invite_expiry_days' => $this->settings->defaultNewUserInviteExpiryDays(),
                     // Balances are the identity provider's allowances (docs/provider-invites.md).
                     'provider_invite_rules' => ProviderInviteRules::enabled(),
                 ],
                 'users' => $users,
-                'recent_invites' => $recentInvites,
             ],
         ]);
     }
 
     /**
-     * Update signup settings (toggle public signups, default new-user invites).
+     * Update the account age settings.
      */
     public function updateSettings(AdminSignupSettingsRequest $request): JsonResponse
     {
@@ -108,29 +88,11 @@ class AdminInviteController extends Controller
             $this->settings->set(SettingsService::AGE_VERIFICATION_REQUIRED, (bool) $data['age_verification_required']);
         }
 
-        if (array_key_exists('public_signups_enabled', $data)) {
-            $this->settings->set(SettingsService::PUBLIC_SIGNUPS_ENABLED, (bool) $data['public_signups_enabled']);
-        }
-
-        if (array_key_exists('default_new_user_invites', $data)) {
-            $this->settings->set(SettingsService::DEFAULT_NEW_USER_INVITES, (int) $data['default_new_user_invites']);
-        }
-
-        if (array_key_exists('default_new_user_invite_expiry_days', $data)) {
-            $this->settings->set(
-                SettingsService::DEFAULT_NEW_USER_INVITE_EXPIRY_DAYS,
-                $data['default_new_user_invite_expiry_days'] === null ? '' : (int) $data['default_new_user_invite_expiry_days'],
-            );
-        }
-
         return response()->json([
             'success' => true,
             'data' => [
                 'minimum_age' => $this->settings->minimumAge(),
                 'age_verification_required' => $this->settings->ageVerificationRequired(),
-                'public_signups_enabled' => $this->settings->publicSignupsEnabled(),
-                'default_new_user_invites' => $this->settings->defaultNewUserInvites(),
-                'default_new_user_invite_expiry_days' => $this->settings->defaultNewUserInviteExpiryDays(),
             ],
         ]);
     }
@@ -210,15 +172,5 @@ class AdminInviteController extends Controller
             ->pluck('balance', 'user_id')
             ->map(fn ($v): int => (int) $v)
             ->all();
-    }
-
-    private function inviteStatus(Invite $invite): string
-    {
-        return match (true) {
-            $invite->used_at !== null => 'used',
-            $invite->revoked_at !== null => 'revoked',
-            $invite->expires_at !== null && $invite->expires_at->isPast() => 'expired',
-            default => 'active',
-        };
     }
 }

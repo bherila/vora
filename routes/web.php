@@ -19,7 +19,6 @@ use App\Http\Controllers\Admin\AdminStoryController;
 use App\Http\Controllers\Admin\AdminUserController;
 use App\Http\Controllers\Admin\AdminUserRestrictionController;
 use App\Http\Controllers\Auth\AgeEligibilityController;
-use App\Http\Controllers\Auth\EmailChangeController;
 use App\Http\Controllers\Auth\EmailVerificationController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\PendingApprovalController;
@@ -60,7 +59,6 @@ use App\Http\Controllers\Story\StoryAuthorController;
 use App\Http\Controllers\StoryController;
 use App\Http\Controllers\VideoChapterController;
 use App\Http\Controllers\VideoMomentController;
-use App\Services\Account\EmailChangeService;
 use App\Services\Auth\SignIn;
 use App\Services\Branding\AppIcon;
 use App\Services\Media\AccountStorageUsage;
@@ -111,12 +109,8 @@ Route::middleware('auth')->group(function () {
     Route::get('/email/verification-status', [EmailVerificationController::class, 'status'])
         ->middleware('throttle:60,1,verification-status')->name('verification.status');
 
-    // Only requests that change the email address count, and only they check
-    // the password (see RateLimits).
     Route::patch('/api/account', [ProfileController::class, 'update'])
-        ->middleware(['throttle:email-change', 'throttle:password-check'])->name('account.update');
-    Route::get('/account/email/confirm/{id}/{hash}', [EmailChangeController::class, 'confirm'])
-        ->middleware(['signed', 'throttle:6,1,email-change-confirm'])->name('account.email.confirm');
+        ->middleware('throttle:60,1,account-update')->name('account.update');
     Route::post('/api/account/profile-picture', [ProfileController::class, 'storeProfilePicture']);
     Route::post('/api/account/profile-picture/{media}/complete', [ProfileController::class, 'completeProfilePicture']);
     Route::delete('/api/account/profile-picture', [ProfileController::class, 'removeProfilePicture']);
@@ -148,7 +142,6 @@ Route::middleware('auth')->group(function () {
             'display_name' => $user->display_name,
             'birth_date' => $user->birth_date?->toDateString(),
             'email' => $user->email,
-            'pending_email' => app(EmailChangeService::class)->pendingEmail($user),
             'gender' => $user->gender,
             'gender_other' => $user->gender_other,
             'user_type' => $user->user_type,
@@ -159,7 +152,6 @@ Route::middleware('auth')->group(function () {
             'audience_user_ids' => $user->profileAudienceMembers()->pluck('user_id')->map(fn ($id) => (int) $id)->values()->all(),
             'id_verified_at' => $user->id_verified_at?->toIso8601String(),
             'name_locked' => (bool) $user->name_locked,
-            'email_locked' => (bool) $user->email_locked,
             'provider_account_url' => SignIn::accountSettingsUrl(),
             'notify_new_post' => (bool) $user->notify_new_post,
             'notify_post_reaction' => (bool) $user->notify_post_reaction,

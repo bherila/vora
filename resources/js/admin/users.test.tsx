@@ -31,7 +31,6 @@ const user = {
     provider: null,
     subject: null,
     provider_account_url: null,
-    local_email_lock_available: true,
   },
   is_admin: false,
   is_disabled: false,
@@ -42,7 +41,6 @@ const user = {
   birth_date_verified: false,
   email_verified: true,
   name_locked: false,
-  email_locked: false,
   id_verified_at: null,
   approved_at: '2026-01-01T00:00:00Z',
   last_login_at: null,
@@ -460,13 +458,13 @@ describe('AdminUsersPage sign-in ownership', () => {
 
   afterEach(() => { globalThis.fetch = originalFetch; });
 
-  it('keeps an unbound identity and email locking visibly separate from application role and access', async () => {
+  it('keeps an unbound identity visibly separate from application role and access', async () => {
     jest.mocked(fetchWrapper.get).mockResolvedValue(directoryResponse({ success: true, data: [user], settings: { default_storage_limit_bytes: null } }));
     render(<AdminUsersPage />);
     const panel = await details();
     expect(within(panel).getByText('External provider sign-in', { exact: false })).toBeInTheDocument();
     expect(within(panel).getByText('Unbound account — no provider binding (emergency access only)')).toBeInTheDocument();
-    expect(within(panel).getByRole('button', { name: 'Lock local email' })).toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: /local email/ })).not.toBeInTheDocument();
     expect(within(panel).queryByRole('link', { name: 'Provider self-service' })).not.toBeInTheDocument();
     expect(within(panel).getByRole('link', { name: 'View Vora audit history' })).toHaveAttribute('href', '/admin/audit-log?user_id=8');
     fireEvent.click(within(panel).getByRole('button', { name: 'Disable Vora account' }));
@@ -477,9 +475,9 @@ describe('AdminUsersPage sign-in ownership', () => {
     ['provider', 'External provider sign-in', 'https://identity.example.test/settings'],
     ['embedded', 'Embedded provider sign-in', 'https://app.example.test/auth/settings'],
   ] as const)('explains %s ownership and only hands off self-service for the current browser account', async (mode, label, url) => {
-    jest.mocked(fetchWrapper.get).mockResolvedValue(directoryResponse({ success: true, data: [{ ...user, email_locked: true, identity: {
+    jest.mocked(fetchWrapper.get).mockResolvedValue(directoryResponse({ success: true, data: [{ ...user, identity: {
       sign_in_mode: mode, configured_provider: 'example', binding: 'configured_provider', provider: 'example',
-      subject: 'Opaque/<Subject>', provider_account_url: url, local_email_lock_available: false,
+      subject: 'Opaque/<Subject>', provider_account_url: url,
     } }], settings: { default_storage_limit_bytes: null } }));
     render(<AdminUsersPage />);
     const panel = await details();
@@ -502,7 +500,7 @@ describe('AdminUsersPage sign-in ownership', () => {
   ] as const)('provides support context without a provider link for %s or unavailable configuration', async (binding, label) => {
     jest.mocked(fetchWrapper.get).mockResolvedValue(directoryResponse({ success: true, data: [{ ...user, identity: {
       sign_in_mode: 'provider', configured_provider: 'example', binding, provider: binding === 'incomplete' ? null : binding === 'configured_provider' ? 'example' : 'other',
-      subject: 'subject', provider_account_url: null, local_email_lock_available: false,
+      subject: 'subject', provider_account_url: null,
     } }], settings: { default_storage_limit_bytes: null } }));
     render(<AdminUsersPage />);
     const panel = await details();
