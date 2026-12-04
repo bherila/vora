@@ -79,7 +79,8 @@ test('moderation during pagination loses no rows and scheduled rejection exclude
     expect(state.ok()).toBeTruthy();
     const processing = (await state.json() as Processing).data[0];
     expect(processing.pending).toBe(false);
-    expect((await page.request.get(`/api/media/by-ulid/${fixture.ulid}`)).status()).toBe(404);
+    // The signed-in administrator retains inspection access to rejected rows.
+    expect(inspect().rejected).toBe(true);
 
     // Exercise the actual scheduler: never invoke media:exclude-rejected directly.
     const rejectedAt = Date.now();
