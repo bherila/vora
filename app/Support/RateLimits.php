@@ -21,6 +21,14 @@ final class RateLimits
     /** Checks of one account's current password, across every endpoint that makes one, per minute. */
     public const PASSWORD_CHECKS_PER_MINUTE = 6;
 
+    /**
+     * Review-queue reads one administrator may make per minute: list pages
+     * (which queue background lookups) and processing-state polls. A page
+     * load, a few "Load more" clicks and one page's bounded polling stay far
+     * below it.
+     */
+    public const ADMIN_MEDIA_REVIEW_PER_MINUTE = 120;
+
     public static function register(): void
     {
         // The backstop on every web route (bootstrap/app.php): a write with no
@@ -37,6 +45,17 @@ final class RateLimits
             return Limit::perMinute(self::WEB_WRITES_PER_MINUTE)->by($user !== null
                 ? 'user:'.$user->getAuthIdentifier()
                 : 'ip:'.$request->ip());
+        });
+
+        // The admin review queue: its list fans out background storage
+        // lookups (MediaProcessingRefresh also caps the jobs it dispatches
+        // across all administrators), and its polls follow them.
+        RateLimiter::for('admin-media-review', function (Request $request): Limit {
+            $user = $request->user();
+
+            return Limit::perMinute(self::ADMIN_MEDIA_REVIEW_PER_MINUTE)->by('admin-media-review:'.($user !== null
+                ? 'user:'.$user->getAuthIdentifier()
+                : 'ip:'.$request->ip()));
         });
 
         // Counts only PATCH /api/account requests that actually change the

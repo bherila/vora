@@ -44,8 +44,9 @@ them.
 7. **Worker output is read back without a viewer.** The scheduled
    `media:resolve-derived` command (every five minutes, `MEDIA_RESOLVE_BATCH_SIZE`
    rows of each kind) resolves PDQ hashes and HLS content IDs, with their
-   perceptual matches, for finished uploads, least recently checked first, and
-   raises their flags. Videos resolved before their perceptual matches were read
+   perceptual matches, for finished uploads, least recently attempted first
+   (`derived_lookup_attempted_at`, so failing rows rotate instead of starving the
+   rest), and raises their flags. Videos resolved before their perceptual matches were read
    (`hls_similarity_checked_at` null) are backfilled by the same run
    (`ResolveDerivedMediaTest`).
 8. **Pages never wait on worker output.** Admin lists and moderation responses

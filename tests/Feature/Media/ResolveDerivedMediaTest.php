@@ -4,6 +4,7 @@ namespace Tests\Feature\Media;
 
 use App\Models\Media;
 use App\Models\User;
+use App\Services\Media\HlsService;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
@@ -132,6 +133,30 @@ class ResolveDerivedMediaTest extends TestCase
         $this->assertNotNull($never->fresh()->pdq_checked_at);
         $this->assertTrue($older->fresh()->pdq_checked_at->gt(now()->subMinute()));
         $this->assertTrue($recent->fresh()->pdq_checked_at->lt(now()->subMinutes(5)));
+    }
+
+    public function test_rows_whose_lookups_keep_failing_rotate_out_of_the_next_batch(): void
+    {
+        $owner = User::factory()->approved()->create();
+        $first = Media::factory()->for($owner)->video()->approved()->create(['hls_content_id' => 'sha256:first']);
+        $second = Media::factory()->for($owner)->video()->approved()->create(['hls_content_id' => 'sha256:second']);
+        // Every read fails without advancing the row's own checked timestamp.
+        $attempted = [];
+        $this->partialMock(HlsService::class, function ($mock) use (&$attempted): void {
+            $mock->shouldReceive('backfillPerceptualMatches')->andReturnUsing(function (Media $video) use (&$attempted): bool {
+                $attempted[] = $video->id;
+
+                return false;
+            });
+        });
+
+        foreach (range(1, 3) as $run) {
+            $this->artisan('media:resolve-derived', ['--limit' => 1])->assertSuccessful();
+            $this->travel(1)->minutes();
+        }
+
+        $this->assertSame([$first->id, $second->id, $first->id], $attempted);
+        $this->assertNull($first->fresh()->hls_similarity_checked_at);
     }
 
     public function test_videos_are_skipped_without_an_hls_bucket(): void

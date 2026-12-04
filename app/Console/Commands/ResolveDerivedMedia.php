@@ -18,9 +18,14 @@ use Illuminate\Database\Eloquent\Builder;
  * or an admin opens the moderation list, so an item nobody looked at was
  * never compared. It is also the only place a video's perceptual matches are
  * read, so page builds (the admin review queue included) never wait on an
- * extra storage call per row. Rejected items are skipped. A bounded batch per run, least recently checked first, so a
- * row whose worker output is not there yet does not starve the rest; the
- * services themselves rate-limit rechecks of the same row.
+ * extra storage call per row. Rejected items are skipped.
+ *
+ * A bounded batch per run, least recently attempted first
+ * (`derived_lookup_attempted_at`, stamped for every row a run picks up,
+ * whatever the outcome), so neither a row whose worker output is not there
+ * yet nor one whose lookup keeps failing can starve the rest; a failed row
+ * stays eligible and comes round again. The services themselves rate-limit
+ * rechecks of the same row.
  */
 class ResolveDerivedMedia extends Command
 {
@@ -74,11 +79,20 @@ class ResolveDerivedMedia extends Command
             // A rejected item's processing references were removed on
             // rejection; reading the worker output back would restore them.
             ->where('moderation_status', '!=', ModerationStatus::Rejected->value)
-            // Never-checked rows first (NULL sorts first ascending on SQLite and MariaDB).
+            // Never-attempted rows first (NULL sorts first ascending on SQLite
+            // and MariaDB), then the least recently attempted, so failures
+            // rotate out of the next batch; then never-checked first.
+            ->orderBy('derived_lookup_attempted_at')
             ->orderBy($checkedColumn)
             ->orderBy('id')
             ->limit($limit)
             ->get();
+
+        if ($rows->isNotEmpty()) {
+            // Stamped before the lookups, so a run that dies midway still
+            // rotates the rows it picked up. Only this column changes.
+            Media::withTrashed()->whereKey($rows->modelKeys())->toBase()->update(['derived_lookup_attempted_at' => now()]);
+        }
 
         $resolved = 0;
         foreach ($rows as $media) {

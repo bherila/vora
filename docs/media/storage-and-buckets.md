@@ -198,7 +198,9 @@ newer item of a pair always points at the older one.
 
 "When resolved" is the first play, an admin page's background refresh, or the scheduled
 `media:resolve-derived` run (every five minutes, `MEDIA_RESOLVE_BATCH_SIZE`
-rows of each kind per run, least recently checked first), whichever comes first.
+rows of each kind per run, least recently attempted first, so a row whose lookup
+keeps failing rotates behind the others instead of filling every batch),
+whichever comes first.
 Perceptual matches are read only by that command, never while a page is
 built: a resolved video with no `hls_similarity_checked_at` (just resolved,
 resolved before the transcoder recorded matches, or whose read hit a storage

@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\FileStorageService;
 use App\Services\Media\HlsService;
 use App\Services\Media\MediaProcessingRefresh;
+use App\Support\RateLimits;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Storage;
@@ -101,6 +102,34 @@ class AdminReviewLatencyTest extends TestCase
         $queued = app(MediaProcessingRefresh::class)->queue($videos);
 
         $this->assertCount(MediaProcessingRefresh::MAX_PER_REFRESH, $queued);
+    }
+
+    public function test_refresh_jobs_are_capped_across_pages_and_administrators(): void
+    {
+        Bus::fake();
+        $owner = User::factory()->approved()->create();
+        $refresh = app(MediaProcessingRefresh::class);
+        foreach (range(1, MediaProcessingRefresh::MAX_JOBS_PER_MINUTE) as $page) {
+            $this->assertCount(1, $refresh->queue([$this->pendingVideo($owner)]));
+        }
+
+        // Over the budget: nothing is dispatched and the row is not held back
+        // from a later page.
+        $late = $this->pendingVideo($owner);
+        $this->assertSame([], $refresh->queue([$late]));
+        Bus::assertDispatchedTimes(RefreshMediaProcessingResults::class, MediaProcessingRefresh::MAX_JOBS_PER_MINUTE);
+
+        $this->travel(61)->seconds();
+        $this->assertSame([$late->id], $refresh->queue([$late]));
+    }
+
+    public function test_the_review_queue_is_throttled_per_administrator(): void
+    {
+        Bus::fake();
+        foreach (range(1, RateLimits::ADMIN_MEDIA_REVIEW_PER_MINUTE) as $request) {
+            $this->actingAs($this->admin)->getJson('/api/admin/media?status=pending')->assertOk();
+        }
+        $this->actingAs($this->admin)->getJson('/api/admin/media/processing-state?ids[]=1')->assertTooManyRequests();
     }
 
     public function test_a_pending_original_processed_directly_is_discovered(): void

@@ -6,19 +6,29 @@ use App\Enums\MediaType;
 use App\Jobs\RefreshMediaProcessingResults;
 use App\Models\Media;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\RateLimiter;
 
 /**
  * Queues a background read of worker results for rows a page is about to show
  * as unresolved, so building the page never waits on object storage. Bounded:
  * at most MAX_PER_REFRESH rows per call, each row at most once per
  * COALESCE_SECONDS however many pages ask (the services rate-limit their own
- * rechecks on top), and one queued job per call.
+ * rechecks on top), one queued job per call, and at most MAX_JOBS_PER_MINUTE
+ * jobs across all callers.
  */
 class MediaProcessingRefresh
 {
     public const MAX_PER_REFRESH = 50;
 
     public const COALESCE_SECONDS = 60;
+
+    /**
+     * Jobs dispatched per minute across every administrator and page: paging
+     * through a large queue cannot queue storage lookups faster than this.
+     * Past it a page still shows cached state and the scheduled
+     * media:resolve-derived run resolves the rows.
+     */
+    public const MAX_JOBS_PER_MINUTE = 20;
 
     /**
      * Returns every row still waiting on a worker result, including rows a
@@ -43,6 +53,16 @@ class MediaProcessingRefresh
             if (Cache::add('media:processing-refresh:'.$item->id, true, self::COALESCE_SECONDS)) {
                 $ids[] = $item->id;
             }
+        }
+
+        if ($ids !== [] && ! RateLimiter::attempt('media:processing-refresh-jobs', self::MAX_JOBS_PER_MINUTE, fn (): bool => true, 60)) {
+            // Over the dispatch budget: release the rows so a later page can
+            // queue them, and poll only rows an earlier job is reading.
+            foreach ($ids as $id) {
+                Cache::forget('media:processing-refresh:'.$id);
+            }
+
+            return array_values(array_diff($watch, $ids));
         }
 
         if ($ids !== []) {
