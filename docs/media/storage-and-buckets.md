@@ -151,6 +151,25 @@ Bucket CORS for multipart source uploads must allow `PUT` and expose the `ETag`
 response header to the browser; without `ETag`, the browser cannot complete the
 multipart upload.
 
+### Duplicate uploads and signed checksums
+
+The browser hashes every file (SHA-256) before it asks for an upload URL and
+sends it as `file_hash`. A byte-identical file the owner already finished
+uploading to the same destination is refused with `409` before any URL is
+signed, so its bytes are never sent: the owner's media for the gallery, that
+event for an Event upload, and their own uploads in their Library for a Library
+upload. Matching is always scoped to the owner.
+
+`file_hash` is the browser's claim. With `MEDIA_UPLOAD_CHECKSUMS=true` it is
+also signed into a single PUT as `x-amz-checksum-sha256`, so storage refuses a
+body that does not hash to it (S3 `BadDigest`) and a stored single-part object
+is exactly the file its hash names. Multipart uploads are not covered: S3/R2 only
+offer a per-part composite SHA-256 for them, which is a different value. Before
+turning it on, add `x-amz-checksum-sha256` to the upload bucket's CORS
+`AllowedHeaders` (or allow `*`); without it the browser's preflight fails and
+photo uploads stop working. The staging browser journey exercises real CORS and
+is the place to confirm it.
+
 ## Orphan cleanup
 
 The upload flow creates a `pending` row before the object lands, so abandoned

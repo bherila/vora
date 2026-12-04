@@ -51,15 +51,28 @@ class FileStorageService
      * send exactly the returned headers (the browser sets Content-Length
      * itself from the body).
      *
+     * With $sha256Hex the digest is signed too, as `x-amz-checksum-sha256`:
+     * storage then refuses a body whose bytes hash to anything else, so the
+     * stored object is exactly the one the hash names. The header is among the
+     * returned headers the browser must send.
+     *
      * @return array{url: string, headers: array<string, string>}
      */
-    public function getSignedUploadUrl(string $disk, string $key, string $contentType, int $contentLength, int $ttlMinutes = 30): array
+    public function getSignedUploadUrl(string $disk, string $key, string $contentType, int $contentLength, int $ttlMinutes = 30, ?string $sha256Hex = null): array
     {
-        return $this->presignWithSignedLength($disk, 'PutObject', [
+        $args = [
             'Key' => $key,
             'ContentType' => $contentType,
             'ContentLength' => $contentLength,
-        ], $ttlMinutes);
+        ];
+        if ($sha256Hex !== null) {
+            if (preg_match('/^[0-9a-f]{64}$/', $sha256Hex) !== 1) {
+                throw new \InvalidArgumentException('A signed upload checksum must be a lowercase hex SHA-256.');
+            }
+            $args['ChecksumSHA256'] = base64_encode((string) hex2bin($sha256Hex));
+        }
+
+        return $this->presignWithSignedLength($disk, 'PutObject', $args, $ttlMinutes);
     }
 
     public function createMultipartUpload(string $disk, string $key, string $contentType): string

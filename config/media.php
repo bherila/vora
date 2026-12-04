@@ -114,6 +114,25 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Signed upload checksums
+    |--------------------------------------------------------------------------
+    |
+    | When on, a single-part upload whose client declared a SHA-256 is presigned
+    | with that digest as a signed `x-amz-checksum-sha256` header, so storage
+    | rejects any body whose bytes do not match it and `file_hash` is the
+    | stored object's true hash. Multipart uploads are unaffected: S3/R2 only
+    | offer a per-part composite SHA-256 for them, which is a different value.
+    |
+    | The browser sends that header on its PUT, so the upload bucket's CORS
+    | AllowedHeaders must include `x-amz-checksum-sha256` (or `*`) before this
+    | is turned on; otherwise the preflight fails and photo uploads break.
+    |
+    */
+
+    'upload_checksums' => filter_var(env('MEDIA_UPLOAD_CHECKSUMS', false), FILTER_VALIDATE_BOOLEAN),
+
+    /*
+    |--------------------------------------------------------------------------
     | Multipart upload policy
     |--------------------------------------------------------------------------
     |

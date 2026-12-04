@@ -67,4 +67,36 @@ class LengthBoundPresignTest extends TestCase
 
         $this->assertNotSame($small['X-Amz-Signature'], $large['X-Amz-Signature']);
     }
+
+    public function test_a_declared_sha256_is_signed_as_a_header_the_browser_must_send(): void
+    {
+        $hex = hash('sha256', 'photo bytes');
+        $signed = (new FileStorageService)->getSignedUploadUrl('presign-test', 'photos/a.jpg', 'image/jpeg', 11, 30, $hex);
+
+        // Signed as a header, so storage verifies the body against it; a PUT
+        // without the header (or with another digest) fails the signature.
+        $this->assertSame('content-length;content-type;host;x-amz-checksum-sha256', $this->signedQuery($signed['url'])['X-Amz-SignedHeaders']);
+        $this->assertSame([
+            'Content-Type' => 'image/jpeg',
+            'x-amz-checksum-sha256' => base64_encode(hash('sha256', 'photo bytes', true)),
+        ], $signed['headers']);
+    }
+
+    public function test_the_signature_changes_with_the_declared_sha256(): void
+    {
+        $storage = new FileStorageService;
+        $this->travelTo(now()->startOfMinute());
+
+        $one = $this->signedQuery($storage->getSignedUploadUrl('presign-test', 'photos/a.jpg', 'image/jpeg', 10, 30, hash('sha256', 'one'))['url']);
+        $two = $this->signedQuery($storage->getSignedUploadUrl('presign-test', 'photos/a.jpg', 'image/jpeg', 10, 30, hash('sha256', 'two'))['url']);
+
+        $this->assertNotSame($one['X-Amz-Signature'], $two['X-Amz-Signature']);
+    }
+
+    public function test_a_malformed_sha256_is_refused(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        (new FileStorageService)->getSignedUploadUrl('presign-test', 'photos/a.jpg', 'image/jpeg', 10, 30, strtoupper(hash('sha256', 'x')));
+    }
 }
