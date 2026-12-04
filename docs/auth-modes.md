@@ -14,9 +14,11 @@ the application refuses to serve pages (`App\Services\Auth\SignIn` throws a
 configuration error) and the deploy script stops before migrating. `.env.example`
 sets `embedded`, the self-contained choice for a new installation.
 
-Designated operators keep an [emergency sign-in](consumer-auth-acceptance.md) for
-when the provider is unreachable. Its accounts stay unbound to the provider and use
-a password and an emailed code checked here; nothing else in vora checks passwords.
+Designated operators keep an [emergency sign-in](consumer-auth-acceptance.md#designated-emergency-administrator)
+(`/emergency-login`) for when the provider is unreachable. Its accounts stay unbound
+to the provider and use a password and an emailed code checked here; nothing else in
+vora checks passwords. A correct password for an account that is not designated gets
+the same answer as a wrong one.
 
 ## Local sign-in was removed
 
@@ -55,7 +57,8 @@ since expired are revoked without a refund; links that already expired, were use
 or were revoked are left alone. Running it again changes nothing.
 
 The code that served only local sign-in is gone too: email changes in vora (the
-provider owns addresses), the administrator's email lock, the public sign-up switch,
+provider owns addresses, and `PATCH /api/account` refuses a different one with 403),
+the administrator's email lock, the public sign-up switch,
 default invites for new accounts and the list of recent invite links. Its data is
 kept until a later schema clean-up: the `invites` and `waitlist_requests` tables,
 `users.referred_by_invite_id`, `users.pending_email`/`pending_email_requested_at`,
@@ -132,8 +135,9 @@ vora remains an OAuth relying party: the authorize, token, identity and end-sess
 requests use the same protocol as external mode.
 
 **Choose it** for a self-hosted installation that wants auth-manager's identity
-features without running another service. It is opt-in; installing this release
-does not change an existing installation's mode or make embedded the default.
+features without running another service. `.env.example` suggests it for a new
+installation, but `AUTH_SIGN_IN` has no default and upgrading never switches an
+installation between modes.
 
 **Config**
 
@@ -160,7 +164,7 @@ permissions at `/admin/users`. Those are separate roles and separate people reco
 
 **Install**
 
-The Composer lock installs the `0.1.22` source ZIP from the signed auth-manager
+The Composer lock installs the `0.1.24` source ZIP from the signed auth-manager
 release. It includes matching compiled `public/build` assets, which CI and
 deployment reuse. Package
 auto-discovery is disabled: vora registers
@@ -195,7 +199,7 @@ embedded provider routes.
 
    It prompts for a hidden password and confirmation, refuses a nonempty directory,
    and creates no vora account. For an existing provider directory, use the
-   dry-run-first [identity copy procedure](https://github.com/bherila/auth-manager/blob/v0.1.22/docs/identity-copy.md),
+   dry-run-first [identity copy procedure](https://github.com/bherila/auth-manager/blob/v0.1.24/docs/identity-copy.md),
    then grant a chosen existing identity with
    `php artisan auth-manager:user-roles admin@example.test --add=admin`.
    Neither path copies or binds existing vora accounts automatically.
@@ -212,7 +216,7 @@ embedded provider routes.
    Set `OAUTH_CLIENT_ID` and `OAUTH_CLIENT_SECRET` from that file without posting them
    in logs or tickets, remove the capture file, and rebuild cached configuration.
    Grant intended people this client in `/auth/admin/users`. The provider's
-   [application connection guide](https://github.com/bherila/auth-manager/blob/v0.1.22/docs/connecting-an-application.md)
+   [application connection guide](https://github.com/bherila/auth-manager/blob/v0.1.24/docs/connecting-an-application.md)
    explains client grants and optional application registration.
 6. Verify a granted account can complete `/login` → `/auth/...` → `/oauth/callback`
    and reach vora, and an ungranted account cannot. Log out and check both sessions
@@ -255,7 +259,7 @@ Use the issuer with its full mount path when configuring invitation assertions.
 **Synthetic browser-test logins.** Embedded operators can explicitly provision
 short-lived synthetic identities with `php artisan auth-manager:test-logins`; see
 the provider
-[private-file provisioning and lifecycle guide](https://github.com/bherila/auth-manager/blob/v0.1.22/docs/test-logins.md).
+[private-file provisioning and lifecycle guide](https://github.com/bherila/auth-manager/blob/v0.1.24/docs/test-logins.md).
 Creation requires an allowed testing address, a future UTC expiry, explicit static
 OAuth client grants and a new private credential file outside the application and
 web roots. Password-only sign-in skips the emailed factor only for these flagged
@@ -269,12 +273,15 @@ so existing Vora sessions are checked within the provider-status freshness windo
 Retire these identities through the dedicated CLI lifecycle
 before exporting a live directory.
 
-**Release updates.** The provider uses the signed and attested `0.1.22`
-[source release](https://github.com/bherila/auth-manager/releases/tag/v0.1.22),
-from commit `b3443b2da29704351213f19133270884af725f8c`. Its
-[embedded guide](https://github.com/bherila/auth-manager/blob/v0.1.22/docs/embedded-mode.md)
+**Release updates.** The provider uses the signed and attested `0.1.24`
+[source release](https://github.com/bherila/auth-manager/releases/tag/v0.1.24),
+from commit `a505b9ce532c0c855878984cad47f71625d5e85d`. Its
+[embedded guide](https://github.com/bherila/auth-manager/blob/v0.1.24/docs/embedded-mode.md)
 covers the isolated provider integration. The host locks the published auth-laravel
-0.32.4 client alongside this release, preserving activation boundaries. This SSO update adds no migrations. Older baselines
+0.32.6 client alongside this release, preserving activation boundaries. The `0.1.24`
+provider release adds four provider migrations (application access entries,
+admissions, invite allowances and invite codes), which the deploy script's
+`auth-manager:migrate` applies; the client adds no host migrations. Older baselines
 must apply the additive link-secret hash migration
 to both the host and embedded provider through their existing isolated migration
 paths. Existing mailed links expire on upgrade; their six-digit codes remain
@@ -288,7 +295,7 @@ to avoid a database-wide name collision; MariaDB indexes are unchanged.
 Embedded provider migrations additionally preserve existing numeric subjects,
 support opt-in opaque subjects for new accounts, and add access groups and directory
 administration. Local identity imports explicitly preserve their numeric subject.
-Use the provider's [recovery runbook](https://github.com/bherila/auth-manager/blob/v0.1.22/docs/recovery.md)
+Use the provider's [recovery runbook](https://github.com/bherila/auth-manager/blob/v0.1.24/docs/recovery.md)
 when restoring: the recovery epoch and off-host audit destination remain operator
 configuration, never values inferred or enabled by this dependency update.
 Related-origin passkeys remain opt-in; no origins, grants, roles or auth modes
@@ -311,17 +318,17 @@ For an upgrade from `0.1.3`, also review the
 Embedded confirmation/report names use `auth-manager.two-factor.*`; vora registers
 no credential routes of its own. Rebuild route caches when activating this version.
 
-The adopted `auth-manager-source-v0.1.22.zip` has SHA-256
-`b0fda647603dd5ae604ab353d1788fc95dfb76dd0fe91c1352fabc6ce4cd516e`.
+The adopted `auth-manager-source-v0.1.24.zip` has SHA-256
+`d3062c669388a0ec5b9335e691b4cee92f715c23a0591d8110375b3237cee497`.
 Its `SHA256SUMS-source` and provenance were verified against the exact source
-commit, `refs/tags/v0.1.22` and the provider's release workflow. The Composer
+commit, `refs/tags/v0.1.24` and the provider's release workflow. The Composer
 package definition repeats the archive's actual dependency/autoload/provider
 metadata and pins its release URL, version, source reference and SHA-1 checksum.
 For future updates, repeat the checksum and provenance checks in the provider's
-[packaging guide](https://github.com/bherila/auth-manager/blob/v0.1.22/docs/embedded-mode.md#packaging),
+[packaging guide](https://github.com/bherila/auth-manager/blob/v0.1.24/docs/embedded-mode.md#packaging),
 then run the host and embedded CI checks against the resulting lock file.
 
-The shared `auth-laravel` client uses the tagged `0.32.4` release. Mailed
+The shared `auth-laravel` client uses the tagged `0.32.6` release. Mailed
 confirmation/report links require the independent secret captured from the email;
 the public challenge token cannot finish sign-in or claim a mailbox-owner report.
 The package retains a five-wrong-code challenge cap and named endpoint rate limits,
@@ -363,7 +370,7 @@ account migration, not just a config change. A prepared identity can be bound to
 existing account individually with `oauth:bind-subject`.
 
 For embedded-to-external, follow the provider's
-[portable directory procedure](https://github.com/bherila/auth-manager/blob/v0.1.22/docs/portable-directory.md)
+[portable directory procedure](https://github.com/bherila/auth-manager/blob/v0.1.24/docs/portable-directory.md)
 to preserve exact subjects, compatible credentials, client registrations and grants
 in a fresh destination. Keep `OAUTH_PROVIDER` unchanged so vora's bindings identify
 the same people. Verify the destination's client registration and supported secret,
@@ -378,8 +385,11 @@ release performs no account migration.
 `tests/Feature/Auth/AuthModesTest.php` covers mode selection, the refusal of a
 missing or removed mode, and route resolution. `ProviderSignInTest` covers the OAuth
 sign-in flow and `EmergencyAccessTest` the emergency sign-in. PHPUnit runs in
-external mode (`phpunit.xml`); `Tests\TestCase::be()` binds signed-in test accounts
-to the provider the way a first provider sign-in would.
+external mode (`phpunit.xml`); `Tests\TestCase::be()` (and so `actingAs()`) binds
+signed-in test accounts to the provider the way a first provider sign-in would, and
+`actingAsUnbound()` signs in without a binding, for tests of a refused or emergency
+session. The Playwright browser harness (`tests/browser`) signs in through vora's
+real `/login` and `/oauth/callback`, with the PHPUnit worker playing the provider.
 `tests/Feature/Auth/EmbeddedAuthTest.php` covers the mounted provider's isolation;
 `tests/embedded/auth.spec.ts` exercises real HTTP OAuth sign-in and sign-out through
 the mounted provider. Full suites and browser builds run in CI.

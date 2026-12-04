@@ -63,6 +63,20 @@ plumbing is skipped entirely for in-memory SQLite
 (`TestDatabases::whenNotUsingInMemoryDatabase`), and `composer test` remains the
 sequential command for explicitly requested full local runs.
 
+## Signing in from tests
+
+PHPUnit runs with `AUTH_SIGN_IN=provider`. `actingAs()`/`be()` in
+`Tests\TestCase` binds the user to the provider and records that binding in the
+session, as a provider sign-in would; `RequireProviderAccount` ends any other
+session. Use `actingAsUnbound()` only to test that a session is refused, or for
+an emergency-access session.
+
+Browser journeys sign in with `login()` from `tests/browser/helpers.ts`, which
+goes through vora's real `/login` and `/oauth/callback` while the PHPUnit worker
+plays the provider. Assert that a page sends a signed-out browser to the provider
+with `expectSentToProvider()`, because Playwright does not route redirect hops,
+and match landing pages with `atPath()`, which ignores the query string.
+
 ## Two-account acceptance
 
 The **Two-account acceptance** workflow runs on pull requests (except those

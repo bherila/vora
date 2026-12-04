@@ -102,8 +102,9 @@ recurring GitHub Actions workflow.
 
 ## Real media staging acceptance
 
-`real-media-staging.yml` builds the reusable Docker stack and tests normal SMTP
-two-factor login, real photo/video uploads, FFmpeg HLS playback, quota limits,
+`real-media-staging.yml` builds the reusable Docker stack and tests sign-in
+through the embedded identity provider (password, then a code emailed to
+Mailpit) with seeded provider identities, real photo/video uploads, FFmpeg HLS playback, quota limits,
 bulk organization, durable saves after uploader deletion, and final-reference
 cleanup. It uses generated media, disposable accounts, isolated SQLite and
 private MinIO buckets, with no production credentials. Images build sequentially

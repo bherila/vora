@@ -129,9 +129,9 @@ Tests are configured to use SQLite in-memory regardless of local `.env`
 database credentials. This is enforced by `phpunit.xml` and `Tests\SafeTestCase`.
 
 The **Two-account acceptance** GitHub Actions workflow runs on every pull request
-and can also be started manually. It checks auth, persona switching, follow and
-blocking privacy, discussions, story readers, media visibility/playback failures,
-and chat, including desktop and
+that changes more than documentation, and can also be started manually. It
+checks auth, persona switching, follow and blocking privacy, discussions, story
+readers, media visibility/playback failures, and chat, including desktop and
 mobile Chromium journeys. See
 [TESTING.AGENTS.md](TESTING.AGENTS.md) for its scope and browser smoke checks.
 
@@ -152,13 +152,17 @@ mobile Chromium journeys. See
 ## Deployment
 
 The GitHub Actions deployment workflow installs Composer and pnpm dependencies,
-builds Vite assets, syncs the Laravel app to the server, and runs:
+builds Vite assets and stages the release on the server. Before replacing live
+files it checks the target's `.env` against the incoming release
+(`scripts/preflight-instance.php`): a missing or unsupported `AUTH_SIGN_IN` or a
+mismatched instance profile stops the release. After publishing it runs:
 
 ```bash
 php artisan config:clear
 php artisan config:cache
 php artisan ops:instance-profile --expect=vora
 php artisan migrate --force --no-interaction
+php artisan bherila-auth:provider-identity-cutover check
 php artisan schema:assert-persona
 php artisan view:clear
 ```
@@ -205,8 +209,9 @@ installation without one refuses to serve pages. See
 vora has no registration, password, passkey or recovery pages of its own; the
 provider admits people by granting them this application, or by an invitation
 sent from here (below). The first account to sign in becomes an administrator.
-Accounts created at sign-in are approved and email-verified, and enter their
-birth date once on the age page when the site has a minimum age.
+Accounts created at sign-in are approved, and their address counts as verified
+when the provider reports it verified. They enter their birth date once on the
+age page when the site has a minimum age or requires manual age verification.
 
 Accounts are linked by the provider's name (`OAUTH_PROVIDER`) and its opaque
 subject, never by email. To keep an existing unbound account, link it before
@@ -222,8 +227,8 @@ Then set `OAUTH_PROVIDER`, `OAUTH_PROVIDER_URL`, `OAUTH_CLIENT_ID`,
 set `AUTH_SIGN_IN=provider` and rebuild the config cache. Sessions that were
 not made through the provider end at the next request. Once the provider's
 identity-status endpoint answers for this client, set
-`BHERILA_AUTH_PROVIDER_IDENTITY_ENABLED=true` so a session ends within five
-minutes of the person being disabled, deleted or ungranted at the provider;
+`BHERILA_AUTH_PROVIDER_IDENTITY_ENABLED=true` so a session ends within a
+minute of the person being disabled, deleted or ungranted at the provider;
 administrators' changes are checked immediately. Sign-out also ends the
 provider's session and returns to this site's home page, which the provider
 must accept for the client (a provider that matches it against the origin of
@@ -239,7 +244,13 @@ the private key outside the web root, and set
 `BHERILA_AUTH_INVITATION_KEY_ID` and `BHERILA_AUTH_INVITATION_PRIVATE_KEY_PATH`.
 The provider's operator then pins the public key under that key id, enables
 invitations for this application and allows the client credentials grant on its
-client.
+client. To let the provider decide who may invite, see
+[provider invite rules](docs/provider-invites.md).
+
+**Emergency sign-in.** Designated, unbound administrators can sign in at
+`/emergency-login` with a password and an emailed code while the provider is
+unreachable, when `AUTH_EMERGENCY_ACCESS_ENABLED` is on. It is the only password
+check in vora; see [provider account-management acceptance](docs/consumer-auth-acceptance.md#designated-emergency-administrator).
 
 **Deletions.** Every five minutes the scheduler reads the provider's feed of
 people it deleted (`bherila-auth:consume-identity-tombstones`) and deletes each

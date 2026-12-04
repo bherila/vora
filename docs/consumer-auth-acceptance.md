@@ -12,7 +12,7 @@ cutover are separate steps. None of the defaults below activates a live change.
 
 | Control | Vora behavior under provider sign-in |
 | --- | --- |
-| Password, passkeys, recovery and email identity | Settings links to the provider's `/settings`; ordinary local credential routes are unavailable and local email mutations are rejected. |
+| Password, passkeys, recovery and email identity | Settings links to the provider's `/settings`. vora registers no credential routes of its own, and `PATCH /api/account` refuses an address change (403). |
 | Account binding | Configured provider plus case-sensitive subject. A matching email never adopts a local account. |
 | Name and display name | Application-owned names are retained for existing accounts; sign-in refreshes the provider email projection subject to local uniqueness. |
 | Approval, ages, local disable/ban/deactivation, storage and invitations | Continue to use Vora's local policies. Provider identity and grants do not override them. |
@@ -57,7 +57,9 @@ the exception. Emergency sign-out must not depend on a provider response.
 No session changes an account's email address in vora: the provider owns a
 bound account's address, and an emergency account's is the mailbox the second
 factor goes to, so the operator provisions it like the password.
-Other unbound accounts and provider-owned accounts never gain this path.
+Other unbound accounts and provider-owned accounts never gain this path: the
+password step answers a correct password for an account that is not designated
+exactly as it answers a wrong one, and records the reason only in the audit log.
 
 Rehearse with isolated accounts while the provider transport is unavailable.
 Record the exact tested revision and private operational recovery procedure;
@@ -95,8 +97,8 @@ public key. The key must be dedicated to this integration; never reuse OAuth
 keys, the provider's instance-wide fallback key or another application's key.
 For an embedded provider, use its exact HTTPS issuer including the configured
 mount, such as `https://app.example.test/auth`, on both sides and in the sign-in
-base URL. The adopted provider `0.1.7` and shared PHP `0.28.7` support that exact
-issuer; a different origin or mount is refused. Do not remove the mount to bypass
+base URL. The adopted provider and shared PHP releases ([auth modes](auth-modes.md#embedded))
+support that exact issuer; a different origin or mount is refused. Do not remove the mount to bypass
 a configuration error. Do not obtain trusted destinations or keys from browser
 input or OAuth metadata.
 
@@ -128,7 +130,7 @@ an uncertain write requires receipt/canonical-state reconciliation rather than
 an automatic second mutation.
 
 Complete the provider's
-[per-application setup and verification](https://github.com/bherila/auth-manager/blob/v0.1.7/docs/connecting-an-application.md)
+[per-application setup and verification](https://github.com/bherila/auth-manager/blob/v0.1.24/docs/connecting-an-application.md)
 separately: its registry, explicit client grant, access-management roles,
 per-application signing key and write switches remain provider-owned. Verify
 reads before enabling writes on either side. A provider-only administrator must

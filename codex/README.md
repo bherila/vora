@@ -38,9 +38,10 @@ timeout.
 Required Codex secret:
 
 - `GITHUB_TOKEN` - used for GitHub-hosted dependencies. This repo pulls
-  `bherila/auth-laravel` through Composer. The setup script passes the token to pnpm through a temporary
-  process-local npm config and to Composer through process-local `COMPOSER_AUTH`;
-  it does not write persistent auth files.
+  `bherila/auth-laravel` and the `bherila/auth-manager` release archive through
+  Composer; no pnpm dependency comes from GitHub. The setup script passes the token
+  to Composer through process-local `COMPOSER_AUTH`, and to pnpm through a temporary
+  process-local npm config; it does not write persistent auth files.
 
 Required app or integration secrets for baseline setup:
 
@@ -55,8 +56,9 @@ added before they can run against those services:
   buckets use separate credentials or endpoints.
 - Mail and auth emails: the relevant `MAIL_*` settings or provider tokens such
   as `POSTMARK_TOKEN` or `RESEND_KEY`.
-- Passkey browser-origin testing: `WEBAUTHN_ALLOWED_ORIGINS` for the tested
-  origin. This is configuration, not a secret.
+- Passkey browser-origin testing with the embedded identity provider:
+  `WEBAUTHN_ALLOWED_ORIGINS` for the tested origin. This is configuration, not a
+  secret.
 - Production deploys from GitHub Actions: `DEPLOY_ENABLED=true` plus
   `SSH_PRIVATE_KEY`, `SSH_KNOWN_HOSTS`, `SSH_USERNAME`, and `SSH_HOST` as
   variables or secrets accessible to the deploy workflow.
