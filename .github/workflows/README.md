@@ -40,8 +40,8 @@ Every environment, `prod` included, is self-contained: its SSH and target
 secrets plus `DEPLOY_ENABLED` and `DEPLOY_PROFILE` (`vora` or `event`) live on
 the environment, which only `main` may deploy. Keep no deployment secrets or
 variables at repository level; an environment missing a value would inherit
-them, and the release copies files with `rsync --delete` before the remote
-profile check runs.
+them. The release stages code privately and validates sign-in configuration and
+instance profile before publishing with `rsync --delete`.
 
 An instance repository's pinned release and this repository's automatic one
 can both target the Event instance, and their concurrency groups do not span
@@ -60,6 +60,18 @@ After deployment, the workflow verifies `/up`, `/`, and `/login` through the
 public Cloudflare path, following redirects and requiring a final HTTP 200.
 The normal web pages are checked because `/up` can succeed while user-facing
 pages return a LiteSpeed 503.
+
+Before publication, `scripts/preflight-instance.php` reads the target's `.env`
+with the incoming release's dotenv parser and configuration. It does not boot
+Laravel, connect to a database, rebuild the active cache, or copy secrets into
+the staged directory. Missing/unsupported `AUTH_SIGN_IN`, malformed environment
+input and a mismatched profile stop the release before live files change.
+`scripts/publish-instance-remote.sh` preserves `.env` and `storage`; only a
+run-owned candidate may be published or cleaned up. The deployment filesystem
+tests run in CI and the release job, including a regression that missing auth
+configuration preserves the old code, cached configuration and stored files.
+Migrations and final health checks still run after publication; this preflight
+does not replace account-cutover verification or provide a database rollback.
 
 `public/.htaccess` sets the LiteSpeed web worker's PHP `memory_limit` to `1024M`,
 matching the SVC web-handler configuration. Artisan's CLI PHP limits are separate.
