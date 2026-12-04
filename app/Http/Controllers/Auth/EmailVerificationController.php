@@ -59,7 +59,6 @@ class EmailVerificationController extends Controller
             'success' => true,
             'data' => [
                 'email' => $user->email,
-                'email_locked' => (bool) $user->email_locked,
                 'verified' => $user->hasVerifiedEmail(),
                 'delivery' => $delivery === null ? null : [
                     'status' => $delivery->status,

@@ -1,63 +1,66 @@
 # Authentication modes
 
-vora supports three ways of signing people in. Pick one per installation.
+vora always signs people in through an auth-manager identity provider, which owns
+passwords, passkeys, email codes, recovery and email addresses. There are two ways
+to run that provider. Pick one per installation.
 
-| Mode | Status | Who owns credentials | `AUTH_SIGN_IN` |
-| --- | --- | --- | --- |
-| [local](#local) | Available, default, not deprecated | vora | `local` (or unset) |
-| [external](#external) | Available | A standalone auth-manager at `id.<domain>` | `provider` |
-| [embedded](#embedded) | Available, opt-in | An auth-manager mounted in vora under `/auth` | `embedded` |
+| Mode | Who owns credentials | `AUTH_SIGN_IN` |
+| --- | --- | --- |
+| [external](#external) | A standalone auth-manager at `id.<domain>` | `provider` |
+| [embedded](#embedded) | An auth-manager mounted in vora under `/auth` | `embedded` |
 
-Local mode stays. Deprecation is deferred until embedded has shipped, has
-become the default for new installs, and no installation still runs on local
-(or each has migrated with the account import).
+`AUTH_SIGN_IN` is required. There is no default: with no value, or any other value,
+the application refuses to serve pages (`App\Services\Auth\SignIn` throws a
+configuration error) and the deploy script stops before migrating. `.env.example`
+sets `embedded`, the self-contained choice for a new installation.
 
-## Local
+Designated operators keep an [emergency sign-in](consumer-auth-acceptance.md) for
+when the provider is unreachable. Its accounts stay unbound to the provider and use
+a password and an emailed code checked here; nothing else in vora checks passwords.
 
-vora keeps its own accounts: passwords, email codes, passkeys, registration,
-invite links, the waitlist and recovery. The credential code lives in
-`bherila/auth-laravel` and is shared with other apps. Local password sign-in uses
-its `PasswordCredentials` preflight before issuing the mandatory email-code
-challenge. Preflight verifies credentials and account policy without creating a
-login session or remember cookie. Vora owns challenge handoff, throttling and
-audit calls; the shared service performs configured password rehashing.
+## Local sign-in was removed
 
-Login and recovery pages compose `bwh-auth` forms inside Vora's card, Event
-joining notice and navigation. The password reset page opts into matching
-passwords and an eight-character minimum. Registration, invitations, approval,
-age eligibility, and Event joining remain application policy. Intended return
-URLs use the shared `IntendedUrl` helper with Vora's relative-path and strict
-one-decode checks after those gates.
+Earlier releases had a third mode, `local`, in which vora registered people and
+checked their passwords, email codes and passkeys itself, with its own invite links
+(`/i/{uuid}`), waitlist and recovery pages. It was the default when `AUTH_SIGN_IN`
+was unset. It has been removed with no compatibility switch, together with the
+local-to-provider account migration (`ops:local-identities`).
 
-**Choose it** for a self-hosted single install, or when you do not want to run
-another service.
+An installation that ran local sign-in must move its people to a provider before
+upgrading: set up an [embedded](#embedded) or [external](#external) provider,
+recreate or import the accounts there, and bind each existing vora account with
+`php artisan oauth:bind-subject <account-id> <subject>` (or let a person's first
+provider sign-in create a new account). Unbound accounts can no longer sign in,
+except designated emergency administrators.
 
-**Config**
+Set `AUTH_SIGN_IN` to `embedded` or `provider` in the instance's `.env` **before**
+deploying this release. The deploy unpacks the new code before its mode check
+runs, and the app refuses to boot without a supported mode, so an instance still
+on `local` (or with `AUTH_SIGN_IN` unset) answers every request, `/up` included,
+with a 500 until `.env` is fixed and the config cache rebuilt.
 
-| Key | Value |
-| --- | --- |
-| `AUTH_SIGN_IN` | `local` (default; unrecognised values also mean local) |
+After upgrading, run once:
 
-Nothing else is required. `OAUTH_*` keys are ignored.
+```sh
+php artisan vora:revoke-local-invite-links           # preview
+php artisan vora:revoke-local-invite-links --apply
+```
 
-**Sign-out** ends only vora's session and returns to `/login`.
+It revokes the local invite links that could still have been redeemed and returns
+each one's invite to the balance it was drawn from, where it can be spent on an
+[invitation through the provider](provider-invites.md). Links from a grant that has
+since expired are revoked without a refund; links that already expired, were used
+or were revoked are left alone. Running it again changes nothing.
 
-**Security notes**
-- Login is throttled (`BHERILA_AUTH_THROTTLE_*`) and password sign-in is
-  followed by an email 2FA challenge.
-- An emailed sign-in code is spent after five wrong entries; verify, resend,
-  registration and password-reset requests are rate limited per IP and, where
-  they send mail, per account or address.
-- Changing the email address needs the current password. A verified address
-  stays in use until the link mailed to the new address is opened, and the old
-  address is told about the request. Other profile saves never check the
-  password.
-- Adding a passkey needs a fresh password confirmation in that session. Every
-  password check (that confirmation, or an email change) spends one per-account
-  budget of six a minute.
-- A password change or reset ends every other session and remember-me cookie;
-  an administrator disabling an account ends its session on the next request.
-- `/oauth/callback` is not served in this mode (404).
+The code that served only local sign-in is gone too: email changes in vora (the
+provider owns addresses), the administrator's email lock, the public sign-up switch,
+default invites for new accounts and the list of recent invite links. Its data is
+kept until a later schema clean-up: the `invites` and `waitlist_requests` tables,
+`users.referred_by_invite_id`, `users.pending_email`/`pending_email_requested_at`,
+`users.email_locked`, `users.force_change_pw`, the local passkeys table and the
+`public_signups_enabled`, `default_new_user_invites` and
+`default_new_user_invite_expiry_days` settings rows. Passwords stay: emergency
+access uses them.
 
 ## External
 
@@ -65,9 +68,9 @@ A standalone auth-manager at `id.<domain>` owns passwords, passkeys, recovery
 and email addresses. vora signs people in over OAuth (authorization code with
 PKCE, S256) through auth-laravel's `RelyingPartyLoginController`
 (`App\Http\Controllers\Auth\ProviderLoginController`). `/login` redirects to the
-provider; registration, invites, the waitlist and the local password and
-passkey pages return 404. The provider admits people by granting them this
-application, or through an invitation sent from vora's **Invites** page.
+provider; vora has no registration, password or passkey pages. The provider
+admits people by granting them this application, or through an invitation sent
+from vora's **Invites** page.
 
 **Choose it** when several apps share one identity, or you want a single place
 for passwords, passkeys and account recovery.
@@ -98,12 +101,12 @@ See `.env.example` and the README section "Sign-in through an identity provider"
 through `AuthUserPolicy` whether an account may proceed (disabled, deleted,
 age gate) and where it lands. The provider is trusted for identity and
 nothing else. Accounts are bound by the provider name and its opaque subject,
-never by email, so a provider-side email change cannot take over a local
+never by email, so a provider-side email change cannot take over an unbound
 account. Sessions not created through the provider end at the next request.
 
-**Install and switch (local to external)**
+**Install**
 1. Register the client at the provider with the redirect URIs above.
-2. Link existing accounts so first sign-in does not collide on email:
+2. Link any existing unbound accounts so first sign-in does not collide on email:
    `php artisan oauth:bind-subject <account-id> <subject>`. For bulk moves use
    the directory import in [auth-manager#105](https://github.com/bherila/auth-manager/issues/105).
 3. Set the `OAUTH_*` keys and `AUTH_SIGN_IN=provider`.
@@ -159,8 +162,8 @@ The Composer lock installs the `0.1.22` source ZIP from the signed auth-manager
 release. It includes matching compiled `public/build` assets, which CI and
 deployment reuse. Package
 auto-discovery is disabled: vora registers
-the provider only when `AUTH_SIGN_IN=embedded`. Local and external installations
-serve no embedded provider routes.
+the provider only when `AUTH_SIGN_IN=embedded`. External installations serve no
+embedded provider routes.
 
 1. Configure the embedded values above in private runtime configuration. Keep the
    instance closed to visitors during first setup, and configure working email.
@@ -193,7 +196,7 @@ serve no embedded provider routes.
    dry-run-first [identity copy procedure](https://github.com/bherila/auth-manager/blob/v0.1.22/docs/identity-copy.md),
    then grant a chosen existing identity with
    `php artisan auth-manager:user-roles admin@example.test --add=admin`.
-   Neither path copies or binds vora's local accounts automatically.
+   Neither path copies or binds existing vora accounts automatically.
 5. Register vora's confidential authorization-code client in the provider. Capture
    the one-time client secret into a private file outside the repository and web root:
 
@@ -303,9 +306,8 @@ The existing host nonce and receipt tables remain required for delegated access.
 Updating either package creates no account and enables no integration.
 For an upgrade from `0.1.3`, also review the
 [0.1.4 upgrade guide](https://github.com/bherila/auth-manager/blob/v0.1.4/docs/releases/v0.1.4.md).
-Embedded confirmation/report names use `auth-manager.two-factor.*`; Vora's local
-credential routes remain disabled in embedded mode. Rebuild route caches when
-activating this version.
+Embedded confirmation/report names use `auth-manager.two-factor.*`; vora registers
+no credential routes of its own. Rebuild route caches when activating this version.
 
 The adopted `auth-manager-source-v0.1.22.zip` has SHA-256
 `b0fda647603dd5ae604ab353d1788fc95dfb76dd0fe91c1352fabc6ce4cd516e`.
@@ -321,22 +323,13 @@ The shared `auth-laravel` client uses the tagged `0.32.4` release. Mailed
 confirmation/report links require the independent secret captured from the email;
 the public challenge token cannot finish sign-in or claim a mailbox-owner report.
 The package retains a five-wrong-code challenge cap and named endpoint rate limits,
-replacing the application shims. Passkey enrollment requires fresh password or
-user-verified existing-passkey confirmation; neither changes account ownership.
-Vora retains its custom password-confirmation route and shared per-account guess
-budget with email changes. Provider-managed settings still link to the provider
-and expose no local credential controls.
+which emergency sign-in uses. vora's settings link to the provider and expose no
+credential controls of their own.
 The Composer lock fixes the exact installed release; no development alias is
 needed for the client.
 
-The browser helper uses the published `bwh-auth` `0.6.5` npm release from
-commit `26d1bdd6eeba47799bcb706d57ca04b680c03d55`. Its signed release tag and
-cryptographically verified npm provenance identify the reviewed source; the pnpm
-lock pins the normal registry artifact's integrity. The public API and existing
-React/Lucide peer ranges are unchanged. The shared passkey component reacts to HTTP 423 with password or owned
-user-verified passkey confirmation and retries enrollment. The shared forms supply local
-login and recovery controls, while Vora retains its surrounding workflow and
-account policy. Other dependency build checks remain enabled.
+vora no longer depends on the `bwh-auth` npm package: its forms served only the
+removed local sign-in.
 
 **Same-origin caveat.** Because auth-manager is served from vora's origin,
 its cookies, session and any script on `/auth` share an origin with vora. A
@@ -352,28 +345,20 @@ run migration rollbacks or delete its directory. After people begin using a new
 directory, switching credentials back is a migration and must be rehearsed rather
 than treated as a config-only rollback.
 
-**Switching** from local or external to embedded means moving accounts between
-directories. For local accounts, use the dry-run-first
-[local identity migration](local-identity-migration.md), with a same-database
-embedded destination. Copying an existing provider directory preserves subjects;
-keep `OAUTH_PROVIDER` unchanged.
+**Switching** from external to embedded means moving accounts between
+directories. Copying an existing provider directory preserves subjects; keep
+`OAUTH_PROVIDER` unchanged.
 
 ## Moving between modes
 
-Before retiring local identity controls, follow
-[provider account-management acceptance](consumer-auth-acceptance.md) for the
-explicit emergency administrator, lifecycle/outage evidence and optional
-delegated administrator management. All three auth modes retain their own
-configuration prerequisites; deployment health alone does not approve cutover.
+Follow [provider account-management acceptance](consumer-auth-acceptance.md) for
+the explicit emergency administrator, lifecycle/outage evidence and optional
+delegated administrator management. Both auth modes have their own configuration
+prerequisites; deployment health alone does not approve cutover.
 
-Accounts are keyed differently per mode (local email and password versus
-provider name and subject), so a switch is an account migration, not just a
-config change. For bulk local-to-provider moves, use
-[`ops:local-identities`](local-identity-migration.md): it creates owned embedded
-identities and exact bindings atomically, with a default dry run and resumable
-per-account commits. A manually prepared identity can still be bound individually
-with `oauth:bind-subject`; the bulk tool refuses to adopt such an existing binding
-without its own ownership checkpoint.
+Accounts are bound by provider name and subject, so moving between providers is an
+account migration, not just a config change. A prepared identity can be bound to an
+existing account individually with `oauth:bind-subject`.
 
 For embedded-to-external, follow the provider's
 [portable directory procedure](https://github.com/bherila/auth-manager/blob/v0.1.22/docs/portable-directory.md)
@@ -388,8 +373,11 @@ release performs no account migration.
 
 ## Tests
 
-`tests/Feature/Auth/AuthModesTest.php` covers mode selection and route resolution.
-`AuthFlowTest` and `ProviderSignInTest` cover local and external credential flows.
+`tests/Feature/Auth/AuthModesTest.php` covers mode selection, the refusal of a
+missing or removed mode, and route resolution. `ProviderSignInTest` covers the OAuth
+sign-in flow and `EmergencyAccessTest` the emergency sign-in. PHPUnit runs in
+external mode (`phpunit.xml`); `Tests\TestCase::be()` binds signed-in test accounts
+to the provider the way a first provider sign-in would.
 `tests/Feature/Auth/EmbeddedAuthTest.php` covers the mounted provider's isolation;
 `tests/embedded/auth.spec.ts` exercises real HTTP OAuth sign-in and sign-out through
 the mounted provider. Full suites and browser builds run in CI.

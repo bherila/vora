@@ -16,9 +16,9 @@ use InvalidArgumentException;
 /**
  * The identity provider's invite rules for this installation (docs/provider-invites.md): who may
  * invite and how many invitations each person has left, kept in the provider's access list for
- * this application instead of in invite_grants. Switched on by VORA_PROVIDER_INVITE_RULES, under
- * provider sign-in only. While the provider's list sets no invite rules, its answers say so
- * (`inForce` false) and this installation keeps deciding as before.
+ * this application instead of in invite_grants. Switched on by VORA_PROVIDER_INVITE_RULES. While
+ * the provider's list sets no invite rules, its answers say so (`inForce` false) and this
+ * installation keeps deciding as before.
  */
 class ProviderInviteRules
 {
@@ -32,7 +32,7 @@ class ProviderInviteRules
 
     public static function enabled(): bool
     {
-        return SignIn::usesProvider() && (bool) config('provider-invites.rules');
+        return (bool) config('provider-invites.rules');
     }
 
     /**

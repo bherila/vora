@@ -41,7 +41,6 @@ interface AdminUser {
   birth_date_verified: boolean;
   email_verified: boolean;
   name_locked: boolean;
-  email_locked: boolean;
   id_verified_at: string | null;
   approved_at: string | null;
   last_login_at: string | null;
@@ -67,13 +66,12 @@ interface AdminUser {
 }
 
 interface AdminIdentity {
-  sign_in_mode: 'local' | 'provider' | 'embedded';
-  configured_provider: string | null;
+  sign_in_mode: 'provider' | 'embedded';
+  configured_provider: string;
   binding: 'local' | 'configured_provider' | 'other_provider' | 'incomplete';
   provider: string | null;
   subject: string | null;
   provider_account_url: string | null;
-  local_email_lock_available: boolean;
 }
 
 interface IdentityOwnershipProps {
@@ -81,9 +79,9 @@ interface IdentityOwnershipProps {
 }
 
 function IdentityOwnership({ identity }: IdentityOwnershipProps) {
-  const mode = { local: 'Local sign-in', provider: 'External provider sign-in', embedded: 'Embedded provider sign-in' }[identity.sign_in_mode];
+  const mode = { provider: 'External provider sign-in', embedded: 'Embedded provider sign-in' }[identity.sign_in_mode];
   const binding = {
-    local: 'Local account — no provider binding',
+    local: 'Unbound account — no provider binding (emergency access only)',
     configured_provider: 'Bound to the configured provider',
     other_provider: 'Bound to a different provider',
     incomplete: 'Incomplete provider binding',
@@ -91,7 +89,7 @@ function IdentityOwnership({ identity }: IdentityOwnershipProps) {
 
   return <section aria-label="Sign-in ownership" className="space-y-2 rounded-lg border p-3 text-sm">
     <h3 className="font-medium">Sign-in ownership</h3>
-    <p>{mode}{identity.configured_provider !== null && <> · Configured provider: <code className="break-all">{identity.configured_provider}</code></>}</p>
+    <p>{mode} · Configured provider: <code className="break-all">{identity.configured_provider}</code></p>
     <p>{binding}</p>
     {identity.provider !== null && <p>Binding provider: <code className="break-all">{identity.provider}</code></p>}
     {identity.subject !== null && <p>Provider subject: <code className="whitespace-pre-wrap break-all">{identity.subject}</code></p>}
@@ -99,7 +97,7 @@ function IdentityOwnership({ identity }: IdentityOwnershipProps) {
     {identity.binding === 'other_provider' && <p className="text-muted-foreground">Check this binding before directing the person to the configured provider.</p>}
     {identity.binding === 'incomplete' && <p className="text-muted-foreground">Check both provider and subject with the identity operator. This page cannot repair bindings.</p>}
     {identity.provider_account_url !== null && <p><a href={identity.provider_account_url} rel="noopener noreferrer" className="underline underline-offset-4">Provider self-service</a><span className="text-muted-foreground"> uses this browser’s provider session. Ask this person to open it in their own session.</span></p>}
-    {identity.binding === 'configured_provider' && identity.sign_in_mode !== 'local' && identity.provider_account_url === null && <p className="text-muted-foreground">The provider self-service link is unavailable. Check the configured provider connection.</p>}
+    {identity.binding === 'configured_provider' && identity.provider_account_url === null && <p className="text-muted-foreground">The provider self-service link is unavailable. Check the configured provider connection.</p>}
   </section>;
 }
 
@@ -208,7 +206,6 @@ function userFlags(user: AdminUser, eventProfile: boolean): string[] {
   if (user.id_verified) flags.push('ID/Age verified');
   if (moduleEnabled('events') && user.event_uploads_auto_approved) flags.push('Event uploads auto-approved');
   if (user.name_locked) flags.push('Real name locked');
-  if (user.email_locked && user.identity.local_email_lock_available) flags.push('Email locked');
   if (user.trusted_inviter) flags.push('Trusted inviter');
   if (!user.can_receive_invites) flags.push('No invites');
   if (user.storage_unlimited || user.storage_limit_bytes !== null) flags.push(`Storage: ${storageLabel(user)}`);
@@ -473,19 +470,6 @@ export function AdminUsersPage() {
       await loadUsers();
     } catch (error) {
       setError(error instanceof Error ? error.message : typeof error === 'string' ? error : 'Failed to update Event upload review.');
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  const toggleEmailLock = async (user: AdminUser) => {
-    setSelectedId(user.id);
-    setActionLoading(user.id);
-    try {
-      await patchUser(user.id, { email_locked: !user.email_locked });
-      await loadUsers();
-    } catch (err) {
-      setError(typeof err === 'string' ? err : 'Failed to update user.');
     } finally {
       setActionLoading(null);
     }
@@ -837,9 +821,6 @@ export function AdminUsersPage() {
                 <Button size="sm" variant="outline" disabled={busy} onClick={() => void toggleNameLock(user)} data-test="admin-users-toggle-name-lock">
                   {user.name_locked ? 'Unlock real name' : 'Lock real name'}
                 </Button>
-                {user.identity.local_email_lock_available && <Button size="sm" variant="outline" disabled={busy} onClick={() => void toggleEmailLock(user)} data-test="admin-users-toggle-email-lock">
-                  {user.email_locked ? 'Unlock local email' : 'Lock local email'}
-                </Button>}
               </ActionGroup>
 
               <ActionGroup title="Storage">

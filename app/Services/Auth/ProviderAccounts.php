@@ -39,7 +39,7 @@ class ProviderAccounts extends RelyingPartyAccounts
             'name' => $name,
             'display_name' => $name,
             'email' => $identity->email,
-            // Local credentials are never used under provider sign-in.
+            // The provider owns credentials; this password is never used.
             'password' => Str::random(64),
             'email_verified_at' => $identity->emailVerifiedNative ? now() : null,
             // The provider admits people one application at a time, so reaching the

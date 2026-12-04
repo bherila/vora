@@ -37,10 +37,10 @@ class VerificationDeliveryStatusTest extends TestCase
         $this->getJson('/email/verification-status')->assertOk()->assertJsonPath('data.email', 'guest@example.test')->assertJsonPath('data.delivery', null);
     }
 
-    public function test_requires_sign_in_and_exposes_the_email_lock(): void
+    public function test_requires_sign_in(): void
     {
         $this->getJson('/email/verification-status')->assertUnauthorized();
-        $locked = User::factory()->unverified()->create(['email_locked' => true]);
-        $this->actingAs($locked)->getJson('/email/verification-status')->assertOk()->assertJsonPath('data.email_locked', true);
+        $user = User::factory()->unverified()->create();
+        $this->actingAs($user)->getJson('/email/verification-status')->assertOk()->assertJsonMissingPath('data.email_locked');
     }
 }

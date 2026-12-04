@@ -27,7 +27,7 @@ class DefaultStaticPages
             'home' => [
                 'slug' => 'home',
                 'title' => $app,
-                'body_markdown' => "{{app_name}} is a private, invite-only community for creating, organizing, and sharing media, characters, stories, and interests.\n\nMembership is by invitation. If you'd like to join, you can [request an invitation](/request-invitation) and we'll review your request.",
+                'body_markdown' => "{{app_name}} is a private, invite-only community for creating, organizing, and sharing media, characters, stories, and interests.\n\nMembership is by invitation from an existing member.",
                 'variables' => [],
                 'is_published' => true,
                 'show_in_footer' => false,

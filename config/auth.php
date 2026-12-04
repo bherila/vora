@@ -119,15 +119,14 @@ return [
     | Sign-in
     |--------------------------------------------------------------------------
     |
-    | "local": this installation registers people and checks their passwords,
-    | email codes and passkeys itself. "provider": people sign in through an
-    | OAuth identity provider (OAUTH_* in config/bherila-auth.php), and the
-    | local password, passkey, registration and invite pages are turned off.
-    | "embedded" mounts that provider under this application's /auth prefix.
+    | How people sign in. "provider": through a separate auth-manager identity
+    | provider (OAUTH_* in config/bherila-auth.php). "embedded": through an
+    | auth-manager mounted under this application's /auth prefix. There is no
+    | default: App\Services\Auth\SignIn refuses any other value.
     |
     */
 
-    'sign_in' => in_array(env('AUTH_SIGN_IN'), ['provider', 'embedded'], true) ? env('AUTH_SIGN_IN') : 'local',
+    'sign_in' => env('AUTH_SIGN_IN'),
 
     // Trusted operator designation by immutable local ID; never by email or provider availability.
     'emergency_access' => [

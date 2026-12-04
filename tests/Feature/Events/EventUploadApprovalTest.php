@@ -78,14 +78,10 @@ class EventUploadApprovalTest extends TestCase
         $this->patchJson('/api/admin/users/'.$owner->id, ['event_uploads_auto_approved' => false])->assertOk()->assertJsonPath('data.event_uploads_auto_approved', false);
     }
 
-    public function test_registration_and_mass_assignment_cannot_self_grant_exemption(): void
+    public function test_mass_assignment_cannot_self_grant_exemption(): void
     {
-        $this->postJson('/api/auth/register', [
-            'name' => 'Attendee', 'display_name' => 'Guest', 'email' => 'guest@example.test', 'birth_date' => '1990-01-01',
-            'password' => 'password123', 'password_confirmation' => 'password123', 'event_uploads_auto_approved' => true,
-        ])->assertOk();
-        $owner = User::where('email', 'guest@example.test')->firstOrFail();
-        $this->assertFalse($owner->event_uploads_auto_approved);
+        $owner = User::factory()->approved()->create();
+        $this->assertFalse($owner->fresh()->event_uploads_auto_approved);
         $owner->fill(['event_uploads_auto_approved' => true])->save();
         $this->assertFalse($owner->fresh()->event_uploads_auto_approved);
     }

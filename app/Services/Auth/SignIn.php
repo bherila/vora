@@ -3,30 +3,38 @@
 namespace App\Services\Auth;
 
 use BWH\Auth\OAuth\OAuthClient;
+use RuntimeException;
 
 /**
- * How people sign in to this installation: locally (passwords, email codes and
- * passkeys checked here) or through an OAuth identity provider that owns those
- * credentials. Each installation chooses with AUTH_SIGN_IN.
+ * How people sign in to this installation. An auth-manager identity provider
+ * always owns passwords, email codes and passkeys: either a separate one
+ * ("provider", an external auth-manager) or one mounted inside this
+ * application ("embedded"). Each installation chooses with AUTH_SIGN_IN; there
+ * is no default, and an installation without a valid choice refuses to run.
  */
 class SignIn
 {
-    public const LOCAL = 'local';
-
     public const PROVIDER = 'provider';
 
     public const EMBEDDED = 'embedded';
 
+    public const MODES = [self::PROVIDER, self::EMBEDDED];
+
+    /**
+     * @throws RuntimeException when AUTH_SIGN_IN names no supported mode.
+     */
     public static function mode(): string
     {
         $mode = config('auth.sign_in');
 
-        return in_array($mode, [self::PROVIDER, self::EMBEDDED], true) ? $mode : self::LOCAL;
-    }
+        if (! in_array($mode, self::MODES, true)) {
+            throw new RuntimeException(sprintf(
+                'Set AUTH_SIGN_IN to "provider" (a separate auth-manager) or "embedded" (auth-manager mounted under /auth), then rebuild the configuration cache. Got %s. Local sign-in was removed; see docs/auth-modes.md.',
+                is_string($mode) && $mode !== '' ? '"'.$mode.'"' : 'nothing',
+            ));
+        }
 
-    public static function usesProvider(): bool
-    {
-        return self::mode() !== self::LOCAL;
+        return (string) $mode;
     }
 
     /** The provider name every account binding is stored under. */
@@ -35,10 +43,10 @@ class SignIn
         return (string) config('bherila-auth.oauth_client.provider');
     }
 
-    /** Where people manage their password and passkeys, when the provider owns them. */
+    /** Where people manage their password and passkeys: the provider's settings. */
     public static function accountSettingsUrl(): ?string
     {
-        if (! self::usesProvider() || ! OAuthClient::isConfigured()) {
+        if (! OAuthClient::isConfigured()) {
             return null;
         }
 

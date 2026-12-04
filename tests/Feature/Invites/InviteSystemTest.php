@@ -6,172 +6,34 @@ use App\Models\Invite;
 use App\Models\InviteGrant;
 use App\Models\User;
 use App\Services\InviteService;
-use App\Services\SettingsService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
+/**
+ * Invite grants fund provider invitations (ProviderInvitationTest). The local
+ * invite links they once funded are legacy data: nothing redeems them, and
+ * `vora:revoke-local-invite-links` retires the unused ones and refunds them.
+ */
 class InviteSystemTest extends TestCase
 {
     use RefreshDatabase;
 
     /**
-     * @param  array<string, mixed>  $overrides
-     * @return array<string, mixed>
+     * A link drawn from a grant, as the removed local link generator left it:
+     * the grant's remaining balance was spent when the link was made.
+     *
+     * @param  array<string, mixed>  $attributes
      */
-    private function payload(array $overrides = []): array
+    private function linkFrom(InviteGrant $grant, array $attributes = []): Invite
     {
-        return array_merge([
-            'name' => 'Invited User',
-            'display_name' => 'Invitee',
-            'birth_date' => today()->subYears(21)->toDateString(),
-            'email' => 'invited@example.com',
-            'password' => 'password-123',
-            'password_confirmation' => 'password-123',
-        ], $overrides);
-    }
+        $grant->decrement('remaining');
 
-    private function closeSignups(): void
-    {
-        app(SettingsService::class)->set(SettingsService::PUBLIC_SIGNUPS_ENABLED, false);
-    }
-
-    private function generatedInviteFrom(User $inviter): Invite
-    {
-        InviteGrant::factory()->create(['user_id' => $inviter->id, 'quantity' => 3, 'remaining' => 3]);
-
-        return app(InviteService::class)->generate($inviter->refresh());
-    }
-
-    #[Test]
-    public function test_registration_blocked_when_signups_closed_and_no_invite(): void
-    {
-        User::factory()->admin()->create();
-        $this->closeSignups();
-
-        $response = $this->postJson('/api/auth/register', $this->payload());
-
-        $response->assertStatus(422);
-        $this->assertNull(User::firstWhere('email', 'invited@example.com'));
-    }
-
-    #[Test]
-    public function test_registration_allowed_with_valid_invite_and_links_referrer(): void
-    {
-        $inviter = User::factory()->approved()->create();
-        $this->closeSignups();
-        $invite = $this->generatedInviteFrom($inviter);
-
-        $response = $this->postJson('/api/auth/register', $this->payload(['invite' => $invite->uuid]));
-
-        $response->assertOk();
-        $newUser = User::firstWhere('email', 'invited@example.com');
-        $this->assertNotNull($newUser);
-        $this->assertSame($invite->id, $newUser->referred_by_invite_id);
-
-        $invite->refresh();
-        $this->assertNotNull($invite->used_at);
-        $this->assertSame($newUser->id, $invite->invited_user_id);
-        // Referrer reachable through the invite — forms the tree.
-        $this->assertSame($inviter->id, $newUser->referredByInvite->inviter_user_id);
-        $this->assertSame($inviter->id, $newUser->invited_by_user_id);
-    }
-
-    #[Test]
-    public function test_invite_is_single_use(): void
-    {
-        $inviter = User::factory()->approved()->create();
-        $this->closeSignups();
-        $invite = $this->generatedInviteFrom($inviter);
-
-        $this->postJson('/api/auth/register', $this->payload(['invite' => $invite->uuid]))->assertOk();
-
-        // Registration logs the first invitee in; sign back out so the second
-        // request is a guest (guest middleware would otherwise 302 an auth'd user).
-        auth()->logout();
-        $this->flushSession();
-
-        $second = $this->postJson('/api/auth/register', $this->payload([
-            'email' => 'second@example.com',
-            'invite' => $invite->uuid,
-        ]));
-
-        $second->assertStatus(422);
-        $this->assertNull(User::firstWhere('email', 'second@example.com'));
-    }
-
-    #[Test]
-    public function test_expired_invite_is_rejected(): void
-    {
-        $inviter = User::factory()->approved()->create();
-        $this->closeSignups();
-        $invite = Invite::factory()->expired()->create(['inviter_user_id' => $inviter->id]);
-
-        $this->postJson('/api/auth/register', $this->payload(['invite' => $invite->uuid]))
-            ->assertStatus(422);
-    }
-
-    #[Test]
-    public function test_inviteless_signup_when_open_has_null_referrer(): void
-    {
-        User::factory()->admin()->create();
-
-        $this->postJson('/api/auth/register', $this->payload())->assertOk();
-
-        $user = User::firstWhere('email', 'invited@example.com');
-        $this->assertNotNull($user);
-        $this->assertNull($user->referred_by_invite_id);
-    }
-
-    #[Test]
-    public function test_trusted_inviter_invitee_is_auto_approved(): void
-    {
-        $inviter = User::factory()->trustedInviter()->create();
-        $this->closeSignups();
-        $invite = $this->generatedInviteFrom($inviter);
-
-        $this->postJson('/api/auth/register', $this->payload(['invite' => $invite->uuid]))->assertOk();
-
-        $user = User::firstWhere('email', 'invited@example.com');
-        $this->assertTrue($user->isApproved());
-        $this->assertSame($inviter->id, $user->approved_by_user_id);
-    }
-
-    #[Test]
-    public function test_untrusted_inviter_invitee_stays_pending(): void
-    {
-        $inviter = User::factory()->approved()->create();
-        $this->closeSignups();
-        $invite = $this->generatedInviteFrom($inviter);
-
-        $this->postJson('/api/auth/register', $this->payload(['invite' => $invite->uuid]))->assertOk();
-
-        $this->assertFalse(User::firstWhere('email', 'invited@example.com')->isApproved());
-    }
-
-    #[Test]
-    public function test_generated_invite_is_valid_for_at_least_72_hours(): void
-    {
-        $inviter = User::factory()->approved()->create();
-        // Grant expires in 1 hour — the generated link must still last >= 72h.
-        InviteGrant::factory()->expiresInDays(1)->create([
-            'user_id' => $inviter->id,
-            'expires_at' => now()->addHour(),
-        ]);
-
-        $invite = app(InviteService::class)->generate($inviter->refresh());
-
-        $this->assertNotNull($invite->expires_at);
-        $this->assertTrue($invite->expires_at->greaterThan(now()->addHours(71)));
-    }
-
-    #[Test]
-    public function test_generate_fails_without_balance(): void
-    {
-        $inviter = User::factory()->approved()->create();
-
-        $this->expectException(\RuntimeException::class);
-        app(InviteService::class)->generate($inviter);
+        return Invite::factory()->create(array_merge([
+            'inviter_user_id' => $grant->user_id,
+            'invite_grant_id' => $grant->id,
+            'expires_at' => now()->addDays(3),
+        ], $attributes));
     }
 
     #[Test]
@@ -189,13 +51,80 @@ class InviteSystemTest extends TestCase
     }
 
     #[Test]
-    public function test_invite_from_banned_inviter_is_not_usable(): void
+    public function test_unused_links_are_revoked_and_refunded_to_their_unexpired_grant_only_when_applied(): void
     {
         $inviter = User::factory()->approved()->create();
-        $invite = $this->generatedInviteFrom($inviter);
+        $grant = InviteGrant::factory()->create(['user_id' => $inviter->id, 'quantity' => 3, 'remaining' => 3]);
+        $unused = $this->linkFrom($grant);
+        $neverExpires = $this->linkFrom($grant, ['expires_at' => null]);
+        $this->assertSame(1, app(InviteService::class)->availableBalance($inviter));
 
-        $inviter->forceFill(['banned_at' => now()])->save();
+        $preview = app(InviteService::class)->revokeUnusedLinks(false);
 
-        $this->assertNull(app(InviteService::class)->findUsable($invite->uuid));
+        $this->assertSame(['revoked' => 2, 'refunded' => 2], $preview);
+        $this->assertNull($unused->fresh()->revoked_at);
+        $this->assertSame(1, $grant->fresh()->remaining);
+
+        $applied = app(InviteService::class)->revokeUnusedLinks(true);
+
+        $this->assertSame(['revoked' => 2, 'refunded' => 2], $applied);
+        $this->assertNotNull($unused->fresh()->revoked_at);
+        $this->assertNotNull($neverExpires->fresh()->revoked_at);
+        $this->assertSame(3, $grant->fresh()->remaining);
+        $this->assertSame(3, app(InviteService::class)->availableBalance($inviter));
+
+        // Running it again refunds nothing twice.
+        $this->assertSame(['revoked' => 0, 'refunded' => 0], app(InviteService::class)->revokeUnusedLinks(true));
+        $this->assertSame(3, $grant->fresh()->remaining);
+    }
+
+    #[Test]
+    public function test_used_expired_and_revoked_links_are_left_alone_and_spent_grants_get_nothing_back(): void
+    {
+        $inviter = User::factory()->approved()->create();
+        $grant = InviteGrant::factory()->create(['user_id' => $inviter->id, 'quantity' => 5, 'remaining' => 5]);
+        $used = $this->linkFrom($grant, ['used_at' => now()->subDay(), 'invited_user_id' => User::factory()->approved()->create()->id]);
+        $expired = $this->linkFrom($grant, ['expires_at' => now()->subHour()]);
+        $revoked = $this->linkFrom($grant, ['revoked_at' => now()->subDay()]);
+
+        // A link from a grant that has since expired is revoked, but its
+        // invite stays spent: the grant could not be drawn on any more.
+        $lapsed = InviteGrant::factory()->create(['user_id' => $inviter->id, 'quantity' => 1, 'remaining' => 1]);
+        $fromLapsed = $this->linkFrom($lapsed);
+        $lapsed->forceFill(['expires_at' => now()->subMinute()])->save();
+        // A direct link drew on no grant at all.
+        $direct = Invite::factory()->create(['inviter_user_id' => $inviter->id, 'expires_at' => now()->addDay()]);
+
+        $this->assertSame(['revoked' => 2, 'refunded' => 0], app(InviteService::class)->revokeUnusedLinks(true));
+
+        $this->assertNull($used->fresh()->revoked_at);
+        $this->assertNull($expired->fresh()->revoked_at);
+        $this->assertSame($revoked->revoked_at?->toDateTimeString(), $revoked->fresh()->revoked_at?->toDateTimeString());
+        $this->assertNotNull($fromLapsed->fresh()->revoked_at);
+        $this->assertNotNull($direct->fresh()->revoked_at);
+        $this->assertSame(2, $grant->fresh()->remaining);
+        $this->assertSame(0, $lapsed->fresh()->remaining);
+    }
+
+    #[Test]
+    public function test_the_command_previews_by_default_and_applies_with_the_flag(): void
+    {
+        $inviter = User::factory()->approved()->create();
+        $grant = InviteGrant::factory()->create(['user_id' => $inviter->id, 'quantity' => 2, 'remaining' => 2]);
+        $link = $this->linkFrom($grant);
+
+        $this->artisan('vora:revoke-local-invite-links')
+            ->expectsTable(['Unused links', 'Invites refunded'], [[1, 1]])
+            ->expectsOutputToContain('Preview only')
+            ->assertSuccessful();
+        $this->assertNull($link->fresh()->revoked_at);
+        $this->assertSame(1, $grant->fresh()->remaining);
+
+        $this->artisan('vora:revoke-local-invite-links', ['--apply' => true])
+            ->expectsTable(['Unused links', 'Invites refunded'], [[1, 1]])
+            ->doesntExpectOutputToContain('Preview only')
+            ->assertSuccessful();
+        $this->assertNotNull($link->fresh()->revoked_at);
+        $this->assertSame(2, $grant->fresh()->remaining);
     }
 }

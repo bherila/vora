@@ -15,7 +15,6 @@ use App\Models\Mute;
 use App\Models\PostComment;
 use App\Models\PostReaction;
 use App\Models\User;
-use App\Services\Account\EmailChangeService;
 use App\Services\Chat\ChatState;
 use App\Services\Library\LibraryExport;
 use App\Services\Location\LocationPresenter;
@@ -302,7 +301,7 @@ class ProfileController extends Controller
         return response()->json(['success' => true, 'message' => 'Your appeal has been submitted.']);
     }
 
-    public function update(UpdateProfileRequest $request, EmailChangeService $emailChanges): JsonResponse
+    public function update(UpdateProfileRequest $request): JsonResponse
     {
         $user = $request->user();
 
@@ -311,8 +310,7 @@ class ProfileController extends Controller
         }
 
         $data = $request->validated();
-        unset($data['current_password']);
-        $emailChanged = array_key_exists('email', $data) && $user->email !== $data['email'];
+        $emailChanged = isset($data['email']) && $user->email !== $data['email'];
         $nameChanged = array_key_exists('name', $data) && $user->name !== $data['name'];
         $displayNameChanged = array_key_exists('display_name', $data) && $user->display_name !== $data['display_name'];
         if ($nameChanged && $user->name_locked) {
@@ -322,12 +320,16 @@ class ProfileController extends Controller
             ], 403);
         }
 
-        // Bound, locked and emergency-access accounts do not own their address.
-        $emailRefusal = $emailChanged ? EmailChangeService::refusal($user) : null;
-        if ($emailRefusal !== null) {
+        // No session changes the address here. The identity provider owns a bound
+        // account's address and sends it again at every sign-in; the only unbound
+        // session is a designated emergency administrator's, whose address (it
+        // receives the sign-in code) an operator provisions like its password.
+        if ($emailChanged) {
             return response()->json([
                 'success' => false,
-                'message' => $emailRefusal,
+                'message' => $user->oauth_subject !== null
+                    ? 'Your email is managed by your sign-in provider.'
+                    : 'Your email cannot be changed while signed in with emergency access.',
             ], 403);
         }
 
@@ -387,20 +389,13 @@ class ProfileController extends Controller
         }
         $user->save();
 
-        $emailChange = $emailChanged ? $emailChanges->request($user, $data['email']) : null;
-
         return response()->json([
             'success' => true,
-            'message' => match ($emailChange) {
-                EmailChangeService::PENDING => 'Account updated. Open the link we sent to '.$data['email'].' to finish changing your email; until then your current address stays in use.',
-                EmailChangeService::REPLACED => 'Account updated. Please verify your new email address.',
-                default => 'Account updated.',
-            },
+            'message' => 'Account updated.',
             'data' => [
                 'name' => $user->name,
                 'display_name' => $user->display_name,
                 'email' => $user->email,
-                'pending_email' => $emailChanges->pendingEmail($user),
                 'bio' => $user->bio,
                 'pronouns' => $user->pronouns,
                 'gender' => $user->gender,

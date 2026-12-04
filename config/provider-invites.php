@@ -1,7 +1,7 @@
 <?php
 
 /*
-| The identity provider's invite rules, under provider sign-in (docs/provider-invites.md). Off:
+| The identity provider's invite rules (docs/provider-invites.md). Off:
 | this installation decides who may invite and keeps invite balances (invite_grants). On: the
 | provider's access list for this application decides, and keeps each person's allowance;
 | issuing invites gives allowances there, and the invite tree also follows the provider's

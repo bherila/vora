@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 
-import { acceptFollow, login, peerContext, type TestAccounts } from './helpers';
+import { acceptFollow, expectSentToProvider, login, peerContext, PROVIDER_ORIGIN, type TestAccounts } from './helpers';
 
 async function sendMessage(page: Page, body: string): Promise<void> {
   await page.getByLabel('Message', { exact: true }).fill(body);
@@ -14,9 +14,9 @@ test('two accounts log in, follow, chat, navigate history, block, unblock, and l
   const fixtureResponse = await request.get('/__browser/fixtures');
   expect(fixtureResponse.ok()).toBeTruthy();
   const accounts = await fixtureResponse.json() as TestAccounts;
-  const csrfRejected = await request.post('/login', {
-    data: { email: accounts.alice.email, password: 'password' },
-  });
+  // A cross-site write without the session's CSRF token is refused before it
+  // reaches the controller: signing out is a state-changing POST any page could aim at.
+  const csrfRejected = await request.post('/logout', { headers: { Accept: 'application/json' } });
   expect(csrfRejected.status()).toBe(419);
   // A second independent cookie jar with the same desktop/mobile settings.
   const bobContext = await peerContext(browser);
@@ -104,9 +104,10 @@ test('two accounts log in, follow, chat, navigate history, block, unblock, and l
 
     await page.getByRole('button', { name: 'Account and identity menu (currently Alice)' }).click();
     await page.getByRole('menuitem', { name: 'Log out', exact: true }).click();
-    await expect(page).toHaveURL(/\/login$/);
-    await page.goto('/messages');
-    await expect(page).toHaveURL(/\/login$/);
+    // Sign-out ends vora's session, then hands the provider's to the provider.
+    await expect(page).toHaveURL((url) => url.origin === PROVIDER_ORIGIN && url.pathname === '/oauth/end-session');
+    // Signed out, a protected page sends the browser back to the provider to sign in.
+    await expectSentToProvider(page, '/messages', '/oauth/authorize');
     await bob.goto('/me');
     await expect(bob.getByRole('button', { name: 'Account and identity menu (currently Bob)' })).toBeVisible();
   } finally {

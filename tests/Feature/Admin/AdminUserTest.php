@@ -120,8 +120,10 @@ class AdminUserTest extends TestCase
         $this->actingAs($admin)->patchJson("/api/admin/users/{$target->id}", ['name_locked' => true])->assertOk();
         $this->assertTrue($target->fresh()->name_locked);
 
-        $this->actingAs($admin)->patchJson("/api/admin/users/{$target->id}", ['email_locked' => true])->assertOk();
-        $this->assertTrue($target->fresh()->email_locked);
+        // The provider owns email addresses; there is no local email lock to set.
+        $this->actingAs($admin)->patchJson("/api/admin/users/{$target->id}", ['email_locked' => true])
+            ->assertOk()->assertJsonMissingPath('data.email_locked');
+        $this->assertFalse($target->fresh()->email_locked);
     }
 
     #[Test]

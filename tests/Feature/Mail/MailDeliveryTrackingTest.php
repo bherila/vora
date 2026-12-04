@@ -4,7 +4,7 @@ namespace Tests\Feature\Mail;
 
 use App\Models\MailDelivery;
 use App\Models\User;
-use Illuminate\Auth\Notifications\ResetPassword;
+use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Mail\Mailable;
 use Illuminate\Support\Facades\Mail;
@@ -44,17 +44,18 @@ class MailDeliveryTrackingTest extends TestCase
 
     public function test_sent_notifications_are_recorded_per_recipient_without_subject_or_body(): void
     {
-        $user = User::factory()->create(['email' => 'guest@example.test']);
-        $user->notify(new ResetPassword('reset-token-secret'));
+        $user = User::factory()->unverified()->create(['email' => 'guest@example.test']);
+        $user->notify(new VerifyEmail);
 
         $delivery = MailDelivery::sole();
-        $this->assertSame('ResetPassword', $delivery->type);
+        $this->assertSame('VerifyEmail', $delivery->type);
         $this->assertSame($user->id, $delivery->user_id);
         $this->assertSame('guest@example.test', $delivery->recipient);
         $this->assertSame('array', $delivery->mailer);
         $this->assertSame('sent', $delivery->status);
         $this->assertStringNotContainsString('<', $delivery->provider_message_id);
-        $this->assertStringNotContainsString('reset-token-secret', json_encode($delivery->getAttributes()));
+        // The signed verification link is a bearer secret; it is never recorded.
+        $this->assertStringNotContainsString('signature', json_encode($delivery->getAttributes()));
     }
 
     public function test_brevo_api_sends_record_brevos_message_id(): void

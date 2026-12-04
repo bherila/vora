@@ -75,8 +75,8 @@ can stay green when reads degrade but persona writes cannot succeed.
 
 When the cached `auth.sign_in` mode is `embedded`, the remote script also runs
 `auth-manager:migrate --force --no-interaction` after the host migrations and
-before the final schema/view checks. Local and external modes do not run provider
-migrations. Provider migration errors fail deployment. The tested release includes
+before the final schema/view checks. External mode does not run provider
+migrations. A missing or unsupported mode stops the deploy before any migration. Provider migration errors fail deployment. The tested release includes
 the pinned Composer package's compiled assets; there is no server-side provider
 frontend build. Initial provider keys and client registration are operator setup,
 described in [authentication modes](../../docs/auth-modes.md#embedded), and persist

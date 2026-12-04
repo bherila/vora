@@ -81,14 +81,12 @@ class ProviderIdentityDeletionTest extends TestCase
         $this->assertSoftDeleted($guest);
     }
 
-    public function test_the_feed_is_read_only_under_provider_sign_in(): void
+    public function test_the_feed_is_read_every_five_minutes(): void
     {
         $event = collect(app(Schedule::class)->events())
             ->sole(fn (Event $event): bool => str_contains((string) $event->command, 'bherila-auth:consume-identity-tombstones'));
         $this->assertSame('*/5 * * * *', $event->expression);
 
         $this->assertTrue($event->filtersPass($this->app));
-        config(['auth.sign_in' => 'local']);
-        $this->assertFalse($event->filtersPass($this->app));
     }
 }

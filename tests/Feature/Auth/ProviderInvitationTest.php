@@ -193,14 +193,4 @@ class ProviderInvitationTest extends TestCase
         $this->expectException(PDOException::class);
         $this->signedIn($guest)->postJson('/api/invitations', ['email' => 'friend@example.test']);
     }
-
-    public function test_invitations_are_served_only_under_provider_sign_in(): void
-    {
-        $admin = $this->bound('7', admin: true);
-        config(['auth.sign_in' => 'local']);
-
-        $this->actingAs($admin)->get('/invitations')->assertNotFound();
-        $this->actingAs($admin)->postJson('/api/invitations', ['email' => 'guest@example.test'])->assertNotFound();
-        $this->provider->assertNothingRequested();
-    }
 }

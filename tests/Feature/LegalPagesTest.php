@@ -39,7 +39,8 @@ class LegalPagesTest extends TestCase
         $response = $this->get('/')
             ->assertOk()
             ->assertSee('private, invite-only community')
-            ->assertSee('request an invitation')
+            ->assertSee('invitation from an existing member')
+            ->assertDontSee('/request-invitation', false)
             ->assertDontSee('boilerplate', false);
 
         $content = $response->getContent();

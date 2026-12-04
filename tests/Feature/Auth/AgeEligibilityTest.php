@@ -34,15 +34,13 @@ class AgeEligibilityTest extends TestCase
         app(SettingsService::class)->set(SettingsService::MINIMUM_AGE, $age ?? '');
     }
 
-    private function payload(string $date): array
-    {
-        return ['name' => 'Attendee', 'display_name' => 'Guest', 'birth_date' => $date, 'email' => 'guest@example.test', 'password' => 'password123', 'password_confirmation' => 'password123'];
-    }
-
     public function test_defaults_and_settings_are_admin_only_and_validate_bounds(): void
     {
         $this->actingAs($this->admin)->getJson('/api/admin/invites')->assertOk()
-            ->assertJsonPath('data.settings.minimum_age', 18)->assertJsonPath('data.settings.age_verification_required', false);
+            ->assertJsonPath('data.settings.minimum_age', 18)->assertJsonPath('data.settings.age_verification_required', false)
+            // Sign-up and new-account invite settings applied only to the removed local sign-in.
+            ->assertJsonMissingPath('data.settings.public_signups_enabled')->assertJsonMissingPath('data.settings.default_new_user_invites')
+            ->assertJsonMissingPath('data.recent_invites');
         foreach ([-1, 0, 121, 13.5, 'invalid'] as $invalid) {
             $this->putJson('/api/admin/invites/settings', ['minimum_age' => $invalid])->assertUnprocessable()->assertJsonValidationErrors('minimum_age');
         }
@@ -55,33 +53,6 @@ class AgeEligibilityTest extends TestCase
         $this->assertNull(app(SettingsService::class)->minimumAge());
         auth()->logout();
         $this->putJson('/api/admin/invites/settings', ['minimum_age' => 1])->assertUnauthorized();
-    }
-
-    public function test_registration_and_waitlist_share_configurable_birthday_boundary_and_keep_admission_gates(): void
-    {
-        $this->minimum(13);
-        $this->postJson('/api/auth/register', $this->payload(today()->subYears(13)->addDay()->toDateString()))->assertUnprocessable()->assertJsonValidationErrors('birth_date');
-        $this->postJson('/api/auth/register', $this->payload(today()->subYears(13)->toDateString()) + ['minimum_age' => 0, 'id_verified' => true, 'approved_at' => now()])->assertOk();
-        $user = User::where('email', 'guest@example.test')->firstOrFail();
-        $this->assertNull($user->email_verified_at);
-        $this->assertNull($user->approved_at);
-        $this->assertNull($user->id_verified_at);
-        $this->assertFalse($user->isAdmin());
-        auth()->logout();
-        app(SettingsService::class)->set(SettingsService::PUBLIC_SIGNUPS_ENABLED, false);
-        $waitlist = ['email' => 'waiting@example.test', 'interests' => 'I would like to share wedding memories with my family.'];
-        $this->postJson('/api/waitlist', $waitlist + ['birth_date' => today()->subYears(13)->addDay()->toDateString()])->assertUnprocessable();
-        $this->postJson('/api/waitlist', $waitlist + ['birth_date' => today()->subYears(13)->toDateString()])->assertOk();
-    }
-
-    public function test_no_minimum_accepts_young_accounts_but_rejects_future_dates(): void
-    {
-        $this->minimum(null);
-        $this->postJson('/api/auth/register', $this->payload(today()->addDay()->toDateString()))->assertUnprocessable();
-        $this->postJson('/api/auth/register', $this->payload(today()->subYears(5)->toDateString()))->assertOk();
-        auth()->logout();
-        app(SettingsService::class)->set(SettingsService::PUBLIC_SIGNUPS_ENABLED, false);
-        $this->postJson('/api/waitlist', ['email' => 'young@example.test', 'birth_date' => today()->subYears(5)->toDateString(), 'interests' => 'I am requesting an invitation from the wedding organizer.'])->assertOk();
     }
 
     public function test_live_policy_gates_existing_sessions_media_and_saves_and_releases_without_relogin(): void
@@ -103,8 +74,6 @@ class AgeEligibilityTest extends TestCase
         $this->get('/user/settings')->assertOk();
         $this->get('/terms')->assertOk();
         $this->getJson('/api/account/storage')->assertOk();
-        $this->getJson('/api/passkeys')->assertOk();
-        $this->postJson('/api/change-password', ['current_password' => 'password', 'password' => 'updated-password123', 'password_confirmation' => 'updated-password123'])->assertOk();
         $this->patchJson('/api/account', ['display_name' => 'Updated'])->assertOk();
         $this->assertSame('minimum_age', app(AgeEligibility::class)->reason($user));
         $this->minimum(null);
@@ -178,7 +147,7 @@ class AgeEligibilityTest extends TestCase
     {
         $this->minimum(13);
         $this->get('/terms')->assertOk()->assertSee('at least 13 years old')->assertDontSee('at least 18 years old');
-        $this->get('/register')->assertOk()->assertSee('"minimum_age":13', false)->assertSee('"age_verification_required":false', false);
+        $this->get('/terms')->assertOk()->assertSee('"minimum_age":13', false)->assertSee('"age_verification_required":false', false);
         StaticPage::create(['slug' => 'terms', 'title' => 'Terms', 'body_markdown' => 'You must be at least 18 years old or the age of majority in your local jurisdiction, whichever is higher, and legally able to enter into these terms.', 'is_published' => true]);
         $this->minimum(null);
         app(SettingsService::class)->set(SettingsService::AGE_VERIFICATION_REQUIRED, true);

@@ -5,13 +5,13 @@ taxonomy, and user interest ratings.
 
 ## Features
 
-- **Approval-gated registration**: users register, verify their email, then wait
-  for admin approval before accessing the app.
-- **Account settings**: users can update editable account fields, change
-  password, and manage passkeys. Admins can lock name/email edits and manually
-  record ID verification.
-- **Local or provider sign-in**: each installation either checks passwords,
-  email codes and passkeys itself, or sends people to an OAuth identity provider
+- **Approval-gated accounts**: people are admitted by the identity provider, then
+  wait for admin approval where it applies before accessing the app.
+- **Account settings**: users can update editable account fields; the identity
+  provider manages their password, passkeys and email address. Admins can lock
+  name edits and manually record ID verification.
+- **Provider sign-in**: every installation sends people to an auth-manager
+  identity provider, either a separate one or one embedded under `/auth`
   (see [Sign-in through an identity provider](#sign-in-through-an-identity-provider)).
 - **Admin users**: admins can view users, approve verified users, toggle admin
   and disabled flags, and manage lock/verification fields. Support context
@@ -137,8 +137,8 @@ mobile Chromium journeys. See
 
 ## Key Routes
 
-- `/register`, `/login`, `/email/verify`, `/pending-approval` (`/oauth/callback`
-  under provider sign-in, which turns `/register` off)
+- `/login` (redirects to the identity provider), `/oauth/callback`,
+  `/email/verify`, `/pending-approval`, `/invitations`
 - `/feed`, `/explore`, `/me`, `/me/activity`
 - `/users`, `/users/follow-requests`, `/c/{ulid}`
 - `/messages`, `/messages/{conversation}`
@@ -188,29 +188,29 @@ For the control inventory, designated emergency administrator, delegated
 administrator-role integration and rollout evidence, see
 [provider account-management acceptance](docs/consumer-auth-acceptance.md).
 
-vora has three auth modes: local (the default), external, and opt-in embedded;
-see [docs/auth-modes.md](docs/auth-modes.md) for choosing and switching.
+vora always signs people in through an auth-manager identity provider, which
+owns passwords, passkeys, recovery and email addresses. There are two auth
+modes, and `AUTH_SIGN_IN` must name one: there is no default, and an
+installation without one refuses to serve pages. See
+[docs/auth-modes.md](docs/auth-modes.md) for choosing and switching.
 
-Set `AUTH_SIGN_IN=embedded` to run the packaged identity provider under `/auth` in
-this installation. It owns separate credentials, tables and a session, and vora
-still signs in through OAuth. Its released frontend assets are included in the
-Composer package. Follow the [embedded setup](docs/auth-modes.md#embedded) to create
-its schema and keys, provision identities and register vora's client before use.
-Existing local or external installations keep their configured mode.
+- `AUTH_SIGN_IN=embedded` runs the packaged identity provider under `/auth` in
+  this installation. It owns separate credentials, tables and a session, and vora
+  still signs in through OAuth. Its released frontend assets are included in the
+  Composer package. Follow the [embedded setup](docs/auth-modes.md#embedded) to
+  create its schema and keys, provision identities and register vora's client
+  before use.
+- `AUTH_SIGN_IN=provider` sends people to a separate auth-manager instead.
 
-By default an installation signs people in itself. Set `AUTH_SIGN_IN=provider`
-to send them to an OAuth identity provider instead, which then owns passwords,
-passkeys, recovery and email addresses. Registration, invite links, the waitlist
-and the local password and passkey pages are turned off; the provider admits
-people by granting them this application, or by an invitation sent from here
-(below). The first account to sign in becomes
-an administrator, as with local registration. Accounts created at sign-in are
-approved and email-verified, and enter their birth date once on the age page
-when the site has a minimum age.
+vora has no registration, password, passkey or recovery pages of its own; the
+provider admits people by granting them this application, or by an invitation
+sent from here (below). The first account to sign in becomes an administrator.
+Accounts created at sign-in are approved and email-verified, and enter their
+birth date once on the age page when the site has a minimum age.
 
 Accounts are linked by the provider's name (`OAUTH_PROVIDER`) and its opaque
-subject, never by email. To keep an existing local account, link it before
-switching, or the person's first sign-in is refused because the address is
+subject, never by email. To keep an existing unbound account, link it before
+its owner first signs in, or that sign-in is refused because the address is
 taken:
 
 ```bash
@@ -219,7 +219,7 @@ php artisan oauth:bind-subject <account-id> 1234
 
 Then set `OAUTH_PROVIDER`, `OAUTH_PROVIDER_URL`, `OAUTH_CLIENT_ID`,
 `OAUTH_CLIENT_SECRET` and `OAUTH_REDIRECT_URI` (`https://<site>/oauth/callback`),
-switch `AUTH_SIGN_IN=provider` and rebuild the config cache. Sessions that were
+set `AUTH_SIGN_IN=provider` and rebuild the config cache. Sessions that were
 not made through the provider end at the next request. Once the provider's
 identity-status endpoint answers for this client, set
 `BHERILA_AUTH_PROVIDER_IDENTITY_ENABLED=true` so a session ends within five

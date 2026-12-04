@@ -30,6 +30,26 @@ x-app-environment: &app-environment
   MEDIA_MULTIPART_THRESHOLD_BYTES: ${LOCAL_STAGING_MULTIPART_THRESHOLD_BYTES:-104857600}
   WEBAUTHN_RP_NAME: Vora Local Staging
   WEBAUTHN_ALLOWED_ORIGINS: http://127.0.0.1:18080
+  # People sign in through the identity provider mounted under /auth, with a
+  # password and then a code mailed to Mailpit. initialize.sh registers this
+  # disposable client and seeds the provider's accounts (seed.php).
+  AUTH_SIGN_IN: embedded
+  AUTH_MANAGER_PROFILE: identity
+  AUTH_MANAGER_REQUIRE_CODE_AFTER_PASSWORD: "true"
+  AUTH_MANAGER_ALLOW_CODE_ONLY_SIGN_IN: "false"
+  OAUTH_PROVIDER: local-staging
+  OAUTH_CLIENT_ID: 6f1c2b9e-4d3a-4f7e-9a51-3c8d2e7b1a40
+  OAUTH_CLIENT_SECRET: disposable-local-staging-client-secret
+  # The provider accepts a plain-http issuer only when APP_ENV is local or
+  # testing, and either would change what this stack exercises (testing skips
+  # CSRF; local adds the provider's development sign-in). The issuer is the
+  # provider's name in OAuth responses, not an address anything here fetches:
+  # requests use APP_URL plus /auth over loopback http, and vora expects the same name.
+  AUTH_MANAGER_OAUTH_ISSUER: https://127.0.0.1:18080/auth
+  OAUTH_PROVIDER_ISSUER: https://127.0.0.1:18080/auth
+  # The OAuth callback asks this same server for tokens while the browser's
+  # request waits, so PHP's built-in server needs more than one worker.
+  PHP_CLI_SERVER_WORKERS: "4"
 
 services:
   app:
@@ -42,7 +62,8 @@ services:
       target: app
     environment: *app-environment
     ports:
-      - "127.0.0.1:18080:8080"
+      # The same port inside and out: the OAuth callback reaches the provider at APP_URL.
+      - "127.0.0.1:18080:18080"
       - "127.0.0.1:19000:19000"
       - "127.0.0.1:19001:19001"
     volumes:

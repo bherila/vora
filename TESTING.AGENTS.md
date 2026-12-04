@@ -67,8 +67,8 @@ sequential command for explicitly requested full local runs.
 
 The **Two-account acceptance** workflow runs on pull requests (except those
 that only change `docs/**` or root-level Markdown files) and can also be run
-manually against the branch under review. It checks password/two-factor
-auth and approval gates, authoring identity
+manually against the branch under review. It checks provider sign-in
+and approval gates, authoring identity
 switching, account and persona follows, Separate-persona privacy, blocking,
 discussion contribution ownership, and chat eligibility/history. Its Jest step
 checks navbar identities, profiles, blocking, chat, discussions, and activity.
@@ -89,8 +89,7 @@ php artisan test \
 
 The workflow also runs Playwright journeys in desktop Chromium and mobile
 Chromium emulating a Pixel 7. These use two independent browser sessions for
-registration, email verification and admin approval, password/two-factor login,
-Linked/Separate persona creation and authoring, persona follow privacy, protected
+provider sign-in, Linked/Separate persona creation and authoring, persona follow privacy, protected
 media rendering and access revocation, and private discussion contribution
 ownership after follow access is removed. Additional journeys check Mutuals
 access before and after each follow, Specific people selection and outsider
@@ -128,10 +127,11 @@ The command builds production assets and starts a test-only loopback HTTP bridge
 on `127.0.0.1:4187`. The bridge forwards requests into one long-lived PHPUnit
 worker, retaining SQLite `:memory:` across requests. Database sessions, auth,
 CSRF protection, Laravel routes, and frontend requests run normally. The worker
-creates approved accounts and exposes their actual two-factor codes only through
-test fixture endpoints. The registration journey creates its account through the
-UI, follows the signed verification link from a captured notification, and uses
-an independent admin session for approval. Media fixtures use a tiny image in
+creates approved accounts through test fixture endpoints and plays the identity
+provider's token and account endpoints: each journey signs in through vora's
+real `/login` redirect, state check and `/oauth/callback`, with an authorization
+code that names the account. The provider's own pages are not exercised here;
+`tests/embedded/` covers the embedded provider. Media fixtures use a tiny image in
 fake object storage, served through real protected asset routes and policies.
 Video fixtures have missing transcoder mappings or a deliberately invalid HLS
 manifest to exercise processing and playback failure; they do not encode video.
@@ -156,10 +156,9 @@ development or staging instance. Use an admin session only for approval steps.
 Record the tested commit, browser, viewport, and results. Repeat the navigation
 and chat checks at a narrow mobile viewport.
 
-1. **Auth and approval:** register a test account, verify its email, and confirm
-   it cannot access Feed before admin approval. Complete password/two-factor
-   login after approval; confirm Feed opens. Log out and confirm protected
-   pages require login again.
+1. **Auth and approval:** sign in through the identity provider with a test
+   account and confirm Feed opens. Log out and confirm protected pages require
+   login again.
 2. **Personas:** create Linked and Separate personas. Switch authoring identity
    and publish a post; confirm its byline and the switcher's help text. As the
    second account, confirm the Separate persona's profile, posts, and follow

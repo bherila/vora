@@ -38,8 +38,7 @@ timeout.
 Required Codex secret:
 
 - `GITHUB_TOKEN` - used for GitHub-hosted dependencies. This repo pulls
-  `bherila/auth-laravel` through Composer and `bwh-auth` through a GitHub
-  release tarball. The setup script passes the token to pnpm through a temporary
+  `bherila/auth-laravel` through Composer. The setup script passes the token to pnpm through a temporary
   process-local npm config and to Composer through process-local `COMPOSER_AUTH`;
   it does not write persistent auth files.
 

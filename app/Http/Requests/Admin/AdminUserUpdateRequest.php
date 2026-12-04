@@ -24,7 +24,6 @@ class AdminUserUpdateRequest extends FormRequest
             'is_disabled' => ['sometimes', 'boolean'],
             'id_verified' => ['sometimes', 'boolean'],
             'name_locked' => ['sometimes', 'boolean'],
-            'email_locked' => ['sometimes', 'boolean'],
             'can_receive_invites' => ['sometimes', 'boolean'],
             'trusted_inviter' => ['sometimes', 'boolean'],
             'library_enabled' => ['sometimes', 'boolean'],

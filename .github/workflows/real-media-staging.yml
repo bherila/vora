@@ -13,6 +13,11 @@ on:
       - 'app/Services/Media/**'
       - 'app/Services/FileStorageService.php'
       - 'app/Services/UserAccountService.php'
+      # Sign-in goes through the embedded identity provider.
+      - 'app/Services/Auth/**'
+      - 'app/Providers/EmbeddedAuthServiceProvider.php'
+      - 'config/auth-manager-embedded.php'
+      - 'config/bherila-auth.php'
       - 'app/Http/Controllers/Library*'
       - 'app/Http/Controllers/MediaController.php'
       - 'app/Http/Controllers/VideoChapterController.php'
@@ -160,14 +165,14 @@ jobs:
         run: |
           for endpoint in \
             http://127.0.0.1:18080/up \
-            http://127.0.0.1:18080/login \
+            http://127.0.0.1:18080/auth/login \
             http://127.0.0.1:18025/api/v1/messages \
             http://127.0.0.1:19000/minio/health/ready; do
             curl --fail --silent --show-error --retry 60 --retry-delay 2 --retry-all-errors --max-time 5 "$endpoint" > /dev/null
           done
           node tests/staging/check-startup.mjs
 
-      - name: Run normal SMTP-authenticated real-media acceptance
+      - name: Run real-media acceptance signed in through the embedded provider with emailed codes
         # Event runs the Library journey plus its own membership/retention journey.
         timeout-minutes: 14
         run: pnpm exec playwright test --config tests/staging/playwright.config.mjs

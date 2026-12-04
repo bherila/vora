@@ -1,5 +1,5 @@
 /**
- * Under provider sign-in, POST /logout answers with the identity provider's
+ * POST /logout answers with the identity provider's
  * sign-out address, which the page must visit itself: a fetch cannot follow a
  * redirect to another origin. Only an absolute https: URL is followed.
  */

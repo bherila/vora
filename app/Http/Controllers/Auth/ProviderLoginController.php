@@ -8,7 +8,6 @@ use App\Models\User;
 use App\Services\Auth\EmergencyAccess;
 use App\Services\Auth\InviteLineage;
 use App\Services\Auth\ProviderAccounts;
-use App\Services\Auth\SignIn;
 use BWH\Auth\Contracts\AuthUserPolicy;
 use BWH\Auth\Http\Controllers\RelyingPartyLoginController;
 use BWH\Auth\OAuth\Login\ApplicationAccessDenied;
@@ -20,12 +19,12 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Sign-in and sign-out through the installation's identity provider
- * (AUTH_SIGN_IN=provider). The provider checks credentials; this application
- * still decides, through AuthUserPolicy, whether the account may proceed and
- * where it lands. The account rules are {@see ProviderAccounts}.
+ * Sign-in and sign-out through the installation's identity provider, external
+ * or embedded. The provider checks credentials; this application still
+ * decides, through AuthUserPolicy, whether the account may proceed and where
+ * it lands. The account rules are {@see ProviderAccounts}.
  *
- * `logout` also serves local sign-in, where it ends only the local session.
+ * `logout` also ends an emergency session, which has no provider session.
  */
 class ProviderLoginController extends RelyingPartyLoginController
 {
@@ -66,15 +65,15 @@ class ProviderLoginController extends RelyingPartyLoginController
         }
     }
 
-    /** Under local sign-in there is no provider session to end. */
+    /** An emergency session has no provider session to end. */
     protected function signsOutLocallyOnly(Request $request, ?Authenticatable $user): bool
     {
-        return ! SignIn::usesProvider() || $request->session()->has(EmergencyAccess::SESSION);
+        return $request->session()->has(EmergencyAccess::SESSION);
     }
 
     protected function afterSignOutUrl(Request $request): string
     {
-        return SignIn::usesProvider() ? route('home') : route('login');
+        return route('home');
     }
 
     /**
@@ -83,7 +82,7 @@ class ProviderLoginController extends RelyingPartyLoginController
      */
     protected function logoutResponse(Request $request, RedirectResponse $redirect): Response
     {
-        return $request->expectsJson() && SignIn::usesProvider()
+        return $request->expectsJson()
             ? response()->json(['redirect' => $redirect->getTargetUrl()])
             : parent::logoutResponse($request, $redirect);
     }

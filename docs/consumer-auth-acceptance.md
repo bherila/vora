@@ -1,8 +1,8 @@
 # Provider account-management acceptance
 
 Vora keeps application accounts, approval, age gates, moderation, invitations,
-preferences and historical records. In external or embedded sign-in mode, the
-provider owns credentials and identity. Use this guide with
+preferences and historical records. In both sign-in modes, external and
+embedded, the provider owns credentials and identity. Use this guide with
 [auth modes](auth-modes.md) and the provider's
 [consumer cutover procedure](https://github.com/bherila/auth-manager/blob/main/docs/consumer-account-cutover.md).
 Code availability, reviewed schema updates, feature activation and live account
@@ -30,7 +30,7 @@ independent Vora session; see [synthetic test accounts](auth-modes.md#embedded).
 
 Emergency access is a deliberate exception for an existing, explicitly
 designated, unbound local administrator. It is not an automatic response to a
-provider outage. Configure it privately before retiring ordinary local access:
+provider outage. Configure it privately:
 
 ```dotenv
 AUTH_EMERGENCY_ACCESS_ENABLED=false
@@ -42,7 +42,7 @@ operator must separately provision the local account and credentials through
 an authorized process. The feature never creates an account, grants a role or
 converts a provider-bound person. Keep real identifiers out of public examples.
 
-When intentionally enabled in external or embedded mode, use the explicit
+When intentionally enabled, use the explicit
 `/emergency-login` entry. Normal `/login` continues to use the provider. The
 emergency flow retains the shared password preflight, throttling, audit,
 CSRF and emailed second factor. Keep the host mailer working and verify delivery
@@ -54,10 +54,10 @@ provider binding columns must be null. Recheck designation and eligibility
 during the password step, pending second factor and subsequent requests. Removing
 the designation, disabling the feature, demoting or binding the account ends
 the exception. Emergency sign-out must not depend on a provider response.
-An emergency session cannot change the account's email address, even with the
-password: it is the mailbox the second factor goes to, so the operator
-provisions it like the password.
-Ordinary local accounts and provider-owned accounts never gain this path.
+No session changes an account's email address in vora: the provider owns a
+bound account's address, and an emergency account's is the mailbox the second
+factor goes to, so the operator provisions it like the password.
+Other unbound accounts and provider-owned accounts never gain this path.
 
 Rehearse with isolated accounts while the provider transport is unavailable.
 Record the exact tested revision and private operational recovery procedure;
@@ -181,7 +181,7 @@ recovery delivery remain operator checks when not exercised by the recorded test
 
 To pause delegated edits, turn off writes before disabling the endpoint. A
 navigation rollback does not alter subject bindings or restore deleted records.
-Restore a coherent reviewed auth configuration without exposing ordinary local
-credentials for provider-owned people. Preserve nonce/receipt tables, provider
+Restore a coherent reviewed auth configuration (local sign-in no longer exists to
+fall back to). Preserve nonce/receipt tables, provider
 generation enforcement and historical attribution. Rehearse emergency access
 through rollback, then revoke it explicitly when no longer required.

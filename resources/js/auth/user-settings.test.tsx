@@ -10,11 +10,6 @@ let mockProviderAccountUrl: string | null = null;
 
 import { UserSettingsPage } from './user-settings';
 
-jest.mock('bwh-auth', () => ({
-  ChangePasswordForm: () => <div>Change password form</div>,
-  PasskeySection: () => <div>Passkey settings</div>,
-}));
-
 jest.mock('@/fetchWrapper', () => ({
   fetchWrapper: {
     delete: jest.fn(),
@@ -134,11 +129,11 @@ describe('UserSettingsPage', () => {
     render(<UserSettingsPage />);
 
     expect(screen.getByRole('link', { name: 'Manage sign-in settings' })).toHaveAttribute('href', 'https://id.example.test/settings');
-    expect(screen.queryByText('Change password form')).not.toBeInTheDocument();
-    expect(screen.queryByText('Passkey settings')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: 'Account' }));
-    expect(screen.getByLabelText('Email')).toBeDisabled();
+    expect(screen.getByText('account@example.com')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Email' })).not.toBeInTheDocument();
     expect(screen.getByText('Your email is managed by your sign-in provider.')).toBeInTheDocument();
   });
 
@@ -149,7 +144,8 @@ describe('UserSettingsPage', () => {
     render(<UserSettingsPage />);
 
     expect(screen.queryByRole('link', { name: 'Manage sign-in settings' })).not.toBeInTheDocument();
-    expect(screen.getByText('Change password form')).toBeInTheDocument();
+    expect(screen.getByText('Your password, passkeys and email address are managed by your sign-in provider.')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument();
   });
 
   it('preserves unsaved notification changes while switching tabs', () => {
@@ -181,47 +177,20 @@ describe('UserSettingsPage', () => {
     expect(patch.mock.calls[0]?.[1]).not.toHaveProperty('email');
   });
 
-  it('asks for the current password only when the email changes and shows the pending address', async () => {
+  it('saves the account name without sending an email address or password', async () => {
     patch.mockResolvedValue({
       success: true,
-      message: 'Account updated. Open the link we sent to new@example.com to finish changing your email; until then your current address stays in use.',
-      data: { ...notificationResponse().data, email: 'account@example.com', pending_email: 'new@example.com' },
+      message: 'Account updated.',
+      data: { ...notificationResponse().data, name: 'Renamed Account', email: 'account@example.com' },
     });
     render(<UserSettingsPage />);
 
-    expect(screen.queryByLabelText('Current password')).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'new@example.com' } });
-    fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'secret-password' } });
+    expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Real name'), { target: { value: 'Renamed Account' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save account information' }));
 
-    await waitFor(() => expect(patch).toHaveBeenCalledWith('/api/account', {
-      name: 'Account Name',
-      email: 'new@example.com',
-      current_password: 'secret-password',
-    }));
-    expect(await screen.findByText(/Waiting for confirmation from/)).toHaveTextContent('new@example.com');
-    expect(screen.getByLabelText('Email')).toHaveValue('account@example.com');
-    expect(screen.queryByLabelText('Current password')).not.toBeInTheDocument();
-  });
-
-  it('reports the outcome of an opened email-change link', () => {
-    window.history.replaceState({}, '', '/user/settings?email_change=confirmed');
-    const { unmount } = render(<UserSettingsPage />);
-    expect(screen.getByText('Your email address has been changed.')).toBeInTheDocument();
-    unmount();
-
-    window.history.replaceState({}, '', '/user/settings?email_change=failed');
-    render(<UserSettingsPage />);
-    expect(screen.getByText(/That email change link is no longer valid/)).toBeInTheDocument();
-  });
-
-  it('leaves reactive credential confirmation to the shared passkey settings', () => {
-    window.history.replaceState({}, '', '/user/settings?tab=security');
-    render(<UserSettingsPage />);
-
-    expect(screen.getByText('Passkey settings')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Confirm password' })).toBeNull();
-    expect(screen.queryByText('Enter your current password before adding a passkey.')).toBeNull();
+    await waitFor(() => expect(patch).toHaveBeenCalledWith('/api/account', { name: 'Renamed Account' }));
+    expect(await screen.findByText('Account updated.')).toBeInTheDocument();
   });
 
   it('responds to browser history and supports arrow-key tab navigation', async () => {

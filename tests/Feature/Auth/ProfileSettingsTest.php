@@ -4,8 +4,6 @@ namespace Tests\Feature\Auth;
 
 use App\Enums\Audience;
 use App\Enums\MediaPurpose;
-use App\Mail\ConfirmEmailChangeMail;
-use App\Mail\EmailChangeRequestedMail;
 use App\Models\Media;
 use App\Models\Post;
 use App\Models\PostComment;
@@ -117,7 +115,7 @@ class ProfileSettingsTest extends TestCase
     }
 
     #[Test]
-    public function authenticated_users_can_update_name_and_request_an_email_change(): void
+    public function authenticated_users_can_update_their_name_but_not_the_provider_owned_email(): void
     {
         Mail::fake();
         Notification::fake();
@@ -133,23 +131,28 @@ class ProfileSettingsTest extends TestCase
         $this->actingAs($user)->patchJson('/api/account', $this->profilePayload($user, [
             'name' => 'Updated Name',
             'display_name' => 'Updated Display',
-            'email' => 'updated@example.com',
-            'current_password' => 'password',
         ]))->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.email', 'original@example.com')
-            ->assertJsonPath('data.pending_email', 'updated@example.com');
+            ->assertJsonPath('data.email', 'original@example.com');
 
         $user->refresh();
         $this->assertSame('Updated Name', $user->name);
         $this->assertSame('Updated Display', $user->display_name);
         $this->assertSame('1990-01-15', $user->birth_date?->toDateString());
-        // The verified address stays in use until the new one is confirmed.
+
+        // The identity provider owns the address, so even the account's own
+        // password does not change it here.
+        $this->patchJson('/api/account', $this->profilePayload($user, [
+            'email' => 'updated@example.com',
+            'current_password' => 'password',
+        ]))->assertForbidden()
+            ->assertJsonPath('message', 'Your email is managed by your sign-in provider.');
+
+        $user->refresh();
         $this->assertSame('original@example.com', $user->email);
         $this->assertNotNull($user->email_verified_at);
-        $this->assertSame('updated@example.com', $user->pending_email);
-        Mail::assertSent(ConfirmEmailChangeMail::class, fn (ConfirmEmailChangeMail $mail): bool => $mail->hasTo('updated@example.com'));
-        Mail::assertSent(EmailChangeRequestedMail::class, fn (EmailChangeRequestedMail $mail): bool => $mail->hasTo('original@example.com'));
+        $this->assertNull($user->pending_email);
+        Mail::assertNothingSent();
         Notification::assertNotSentTo($user, VerifyEmail::class);
     }
 
@@ -250,7 +253,7 @@ class ProfileSettingsTest extends TestCase
     }
 
     #[Test]
-    public function users_cannot_change_email_when_email_is_locked(): void
+    public function a_locked_email_is_still_refused_as_provider_owned(): void
     {
         $user = User::factory()->approved()->create([
             'email' => 'original@example.com',
@@ -260,7 +263,8 @@ class ProfileSettingsTest extends TestCase
         $this->actingAs($user)->patchJson('/api/account', $this->profilePayload($user, [
             'email' => 'updated@example.com',
         ]))->assertStatus(403)
-            ->assertJsonPath('message', 'Your email is locked and cannot be changed.');
+            ->assertJsonPath('message', 'Your email is managed by your sign-in provider.');
+        $this->assertSame('original@example.com', $user->fresh()->email);
     }
 
     #[Test]
@@ -272,8 +276,10 @@ class ProfileSettingsTest extends TestCase
         $this->actingAs($user)->patchJson('/api/account', $this->profilePayload($user, [
             'name' => 'Updated Name',
             'email' => 'existing@example.com',
-        ]))->assertStatus(422)
-            ->assertJsonValidationErrors('email');
+        ]))->assertForbidden()
+            ->assertJsonPath('message', 'Your email is managed by your sign-in provider.');
+        $this->assertSame('original@example.com', $user->fresh()->email);
+        $this->assertNotSame('Updated Name', $user->fresh()->name);
     }
 
     #[Test]
@@ -310,8 +316,6 @@ class ProfileSettingsTest extends TestCase
 
         $this->actingAs($user)->patchJson('/api/account', $this->profilePayload($user, [
             'name' => 'Blank Profile Updated',
-            'email' => 'blank-profile-updated@example.com',
-            'current_password' => 'password',
         ]))->assertOk()
             ->assertJsonPath('data.gender', null)
             ->assertJsonPath('data.user_type', null)
@@ -321,7 +325,7 @@ class ProfileSettingsTest extends TestCase
         $user->refresh();
         $this->assertSame('Blank Profile Updated', $user->name);
         $this->assertSame('blank-profile@example.com', $user->email);
-        $this->assertSame('blank-profile-updated@example.com', $user->pending_email);
+        $this->assertNull($user->pending_email);
         $this->assertNull($user->gender);
         $this->assertNull($user->user_type);
         $this->assertNull($user->preferred_user_types);

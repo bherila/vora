@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Character;
+use App\Models\InviteGrant;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -21,7 +22,7 @@ class NavbarHydrationTest extends TestCase
         $this->assertSame(config('app.name'), $navbar['brand']['label']);
         $this->assertSame('/', $navbar['brand']['href']);
         $this->assertSame(['Home'], array_column($navbar['navItems'], 'label'));
-        $this->assertSame(['Log in', 'Sign up'], array_column($navbar['guestMenuItems'], 'label'));
+        $this->assertSame(['Log in'], array_column($navbar['guestMenuItems'], 'label'));
         $this->assertNull($navbar['adminMenu']);
         $this->assertNull($navbar['accountMenu']);
     }
@@ -29,6 +30,8 @@ class NavbarHydrationTest extends TestCase
     public function test_authenticated_navbar_items_are_hydrated_from_blade(): void
     {
         $user = User::factory()->approved()->create(['display_name' => 'Nova Vega']);
+        // Invites appear for whoever can invite: here, from a balance an administrator issued.
+        InviteGrant::factory()->create(['user_id' => $user->id, 'quantity' => 2, 'remaining' => 2]);
 
         $payload = $this->initialData($this->actingAs($user)->get('/me')->assertOk()->getContent());
 
@@ -56,12 +59,27 @@ class NavbarHydrationTest extends TestCase
         $this->assertSame(['Your activity', 'Library', 'Settings', 'Invites', 'Log out'], array_column($navbar['accountMenu']['items'], 'label'));
         $this->assertSame('/me/activity', $navbar['accountMenu']['items'][0]['href']);
         $this->assertSame('/library', $navbar['accountMenu']['items'][1]['href']);
+        $this->assertSame('/invitations', $navbar['accountMenu']['items'][3]['href']);
         $this->assertSame([], $navbar['guestMenuItems']);
+    }
+
+    public function test_the_invites_item_is_offered_only_to_people_who_can_invite_or_have_invited(): void
+    {
+        // Not the first account, which is always an administrator.
+        User::factory()->admin()->create();
+        $user = User::factory()->approved()->create();
+        $labels = fn (): array => array_column($this->initialData($this->actingAs($user)->get('/me')->assertOk()->getContent())['navbar']['accountMenu']['items'], 'label');
+
+        $this->assertNotContains('Invites', $labels());
+
+        InviteGrant::factory()->create(['user_id' => $user->id, 'quantity' => 1, 'remaining' => 1]);
+        $this->assertContains('Invites', $labels());
     }
 
     public function test_persona_user_account_menu_keeps_an_explicit_profile_link(): void
     {
         $user = User::factory()->approved()->create();
+        InviteGrant::factory()->create(['user_id' => $user->id, 'quantity' => 2, 'remaining' => 2]);
         Character::factory()->for($user)->create();
 
         $payload = $this->initialData($this->actingAs($user)->get('/me')->assertOk()->getContent());
@@ -85,7 +103,6 @@ class NavbarHydrationTest extends TestCase
         $this->assertSame([
             'Users',
             'Invites & signups',
-            'Invitation requests',
             'Interests',
             'Media review',
             'Duplicate clusters',

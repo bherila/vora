@@ -9,7 +9,7 @@ const get = jest.mocked(fetchWrapper.get);
 const put = jest.mocked(fetchWrapper.put);
 
 function response(minimum_age: number | null = 18, age_verification_required = false) {
-  return { success: true, data: { settings: { public_signups_enabled: true, default_new_user_invites: 0, default_new_user_invite_expiry_days: null, minimum_age, age_verification_required }, users: [], recent_invites: [] } };
+  return { success: true, data: { settings: { minimum_age, age_verification_required }, users: [] } };
 }
 
 beforeEach(() => {
@@ -24,15 +24,19 @@ beforeEach(() => {
 it('loads policy and saves a younger minimum with separate manual verification', async () => {
   render(<AdminInvitesPage />);
   const minimum = await screen.findByLabelText('Minimum account age (years)');
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Save defaults' })).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save age settings' })).toBeEnabled());
   expect(minimum).toHaveValue(18);
   expect(screen.getByRole('checkbox', { name: 'Require administrator age verification' })).not.toBeChecked();
   fireEvent.change(minimum, { target: { value: '13' } });
   fireEvent.click(screen.getByRole('checkbox', { name: 'Require administrator age verification' }));
   get.mockResolvedValue(response(13, true));
-  fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
-  await waitFor(() => expect(put).toHaveBeenCalledWith('/api/admin/invites/settings', expect.objectContaining({ minimum_age: 13, age_verification_required: true })));
+  fireEvent.click(screen.getByRole('button', { name: 'Save age settings' }));
+  // Only the age policy is saved: sign-ups and invites go through the identity provider.
+  await waitFor(() => expect(put).toHaveBeenCalledWith('/api/admin/invites/settings', { minimum_age: 13, age_verification_required: true }));
   expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
+  expect(screen.queryByRole('checkbox', { name: 'Allow public sign-ups' })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Invites granted to each new user')).not.toBeInTheDocument();
+  expect(screen.queryByText('Recent invites')).not.toBeInTheDocument();
 });
 
 it('sends null when No minimum age is chosen, without implicitly disabling verification', async () => {
@@ -42,7 +46,7 @@ it('sends null when No minimum age is chosen, without implicitly disabling verif
   expect(screen.getByRole('checkbox', { name: 'No minimum age' })).not.toBeChecked();
   fireEvent.click(screen.getByRole('checkbox', { name: 'No minimum age' }));
   expect(screen.getByLabelText('Minimum account age (years)')).toBeDisabled();
-  fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save age settings' }));
   await waitFor(() => expect(put).toHaveBeenCalledWith('/api/admin/invites/settings', expect.objectContaining({ minimum_age: null, age_verification_required: true })));
 });
 
@@ -56,16 +60,16 @@ it('shows a saved No minimum age, and restores a number when it is switched off'
 
   fireEvent.click(none);
   expect(screen.getByLabelText('Minimum account age (years)')).toHaveValue(18);
-  fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save age settings' }));
   await waitFor(() => expect(put).toHaveBeenCalledWith('/api/admin/invites/settings', expect.objectContaining({ minimum_age: 18 })));
 });
 
 it('refuses a blank minimum instead of treating it as no minimum', async () => {
   render(<AdminInvitesPage />);
   const minimum = await screen.findByLabelText('Minimum account age (years)');
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Save defaults' })).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save age settings' })).toBeEnabled());
   fireEvent.change(minimum, { target: { value: '' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save age settings' }));
   expect(await screen.findByText('Enter a minimum age from 1 to 120, or choose No minimum age.')).toBeInTheDocument();
   expect(put).not.toHaveBeenCalled();
 });
@@ -74,6 +78,6 @@ it('does not overwrite an unknown policy after settings fail to load', async () 
   get.mockRejectedValue('Unavailable');
   render(<AdminInvitesPage />);
   expect(await screen.findByText('Unavailable')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Save defaults' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Save age settings' })).toBeDisabled();
   expect(put).not.toHaveBeenCalled();
 });

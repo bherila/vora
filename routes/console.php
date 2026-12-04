@@ -3,7 +3,6 @@
 use App\Console\Commands\QueueHealthCommand;
 use App\Models\MailDelivery;
 use App\Services\Auth\InviteLineage;
-use App\Services\Auth\SignIn;
 use App\Services\Location\PlaceImportRuns;
 use App\Services\SettingsService;
 use Illuminate\Foundation\Inspiring;
@@ -47,12 +46,11 @@ Schedule::command('queue:work database --queue=chat-notifications,default --stop
     ->everyMinute()
     ->withoutOverlapping(2);
 
-// Under provider sign-in, apply people the identity provider deleted. Its lease
-// keeps runs from overlapping; a run with a backlog is paced and takes minutes.
+// Apply people the identity provider deleted. Its lease keeps runs from
+// overlapping; a run with a backlog is paced and takes minutes.
 Schedule::command('bherila-auth:consume-identity-tombstones')
     ->everyFiveMinutes()
-    ->runInBackground()
-    ->when(fn (): bool => SignIn::usesProvider());
+    ->runInBackground();
 
 // Under the provider's invite rules, link accounts to their inviters from its
 // admissions (docs/provider-invites.md).

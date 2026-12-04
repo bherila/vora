@@ -99,7 +99,7 @@ Lowering either the default or an account override preserves existing content;
 new storage and completion of pending uploads use the current effective limit.
 There is no billing integration. Storage creation is also controlled by the
 admin-managed `users.library_enabled` flag, which is off by default and cannot
-be set through registration or ordinary account settings.
+be set through provider sign-in or ordinary account settings.
 
 ## Private Library and durable Save
 

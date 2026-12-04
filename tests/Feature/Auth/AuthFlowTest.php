@@ -3,198 +3,19 @@
 namespace Tests\Feature\Auth;
 
 use App\Models\User;
-use BWH\Auth\Models\TwoFactorAttempt;
-use Illuminate\Auth\Events\Registered;
-use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Event;
-use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\URL;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
+/**
+ * The account gates every signed-in session passes, whichever provider signed it
+ * in. Registration and password sign-in belong to the identity provider
+ * (ProviderSignInTest covers the OAuth flow).
+ */
 class AuthFlowTest extends TestCase
 {
     use RefreshDatabase;
-
-    /**
-     * @param  array<string, mixed>  $overrides
-     * @return array<string, mixed>
-     */
-    private function validRegistrationPayload(array $overrides = []): array
-    {
-        return array_merge([
-            'name' => 'Test User',
-            'display_name' => 'Test',
-            'birth_date' => today()->subYears(21)->toDateString(),
-            'email' => 'test@example.com',
-            'password' => 'password-123',
-            'password_confirmation' => 'password-123',
-        ], $overrides);
-    }
-
-    // ─── Registration ───────────────────────────────────────
-
-    #[Test]
-    public function test_guest_can_register_and_first_user_becomes_approved_admin(): void
-    {
-        Event::fake([Registered::class]);
-
-        $response = $this->post('/register', $this->validRegistrationPayload([
-            'name' => 'First User',
-            'display_name' => 'First',
-            'email' => 'first@example.com',
-        ]));
-
-        $response->assertRedirect(route('verification.notice'));
-        Event::assertDispatched(Registered::class);
-
-        $user = User::firstWhere('email', 'first@example.com');
-        $this->assertNotNull($user);
-        $this->assertTrue($user->isAdmin());
-        $this->assertSame('First', $user->display_name);
-        $this->assertSame(today()->subYears(21)->toDateString(), $user->birth_date?->toDateString());
-        $this->assertNull($user->gender);
-        $this->assertNull($user->user_type);
-        $this->assertNull($user->preferred_user_types);
-        $this->assertNull($user->preferred_genders);
-        $this->assertNotNull($user->approved_at);
-        $this->assertAuthenticatedAs($user);
-    }
-
-    #[Test]
-    public function test_subsequent_registration_is_non_admin_and_pending(): void
-    {
-        User::factory()->admin()->create();
-
-        $this->post('/register', $this->validRegistrationPayload([
-            'name' => 'Second User',
-            'display_name' => 'Second',
-            'email' => 'second@example.com',
-        ]))->assertRedirect(route('verification.notice', ['signup_status' => 'pending-approval']));
-
-        $user = User::firstWhere('email', 'second@example.com');
-        $this->assertFalse($user->isAdmin());
-        $this->assertSame('Second', $user->display_name);
-        $this->assertNull($user->approved_at);
-        $this->assertTrue($user->isPendingApproval());
-    }
-
-    #[Test]
-    public function test_underage_registration_is_rejected(): void
-    {
-        $this->post('/register', $this->validRegistrationPayload([
-            'name' => 'Underage User',
-            'display_name' => 'Too Young',
-            'birth_date' => today()->subYears(18)->addDay()->toDateString(),
-            'email' => 'underage@example.com',
-        ]))->assertSessionHasErrors('birth_date');
-
-        $this->assertDatabaseMissing('users', ['email' => 'underage@example.com']);
-    }
-
-    #[Test]
-    public function test_registration_rejects_timestamp_birth_date(): void
-    {
-        $this->post('/register', $this->validRegistrationPayload([
-            'name' => 'Timestamp User',
-            'display_name' => 'Timestamp',
-            'birth_date' => '1990-01-15T00:00:00Z',
-            'email' => 'timestamp@example.com',
-        ]))->assertSessionHasErrors('birth_date');
-
-        $this->assertDatabaseMissing('users', ['email' => 'timestamp@example.com']);
-    }
-
-    #[Test]
-    public function test_registration_ignores_profile_fields_until_settings(): void
-    {
-        $this->post('/register', $this->validRegistrationPayload([
-            'email' => 'profile-later@example.com',
-            'gender' => 'other',
-            'gender_other' => '',
-            'user_type' => 'other',
-            'user_type_other' => '',
-            'preferred_user_types' => [],
-            'preferred_genders' => [],
-        ]))->assertRedirect(route('verification.notice'));
-
-        $user = User::firstWhere('email', 'profile-later@example.com');
-        $this->assertNotNull($user);
-        $this->assertNull($user->gender);
-        $this->assertNull($user->user_type);
-        $this->assertNull($user->preferred_user_types);
-        $this->assertNull($user->preferred_genders);
-    }
-
-    #[Test]
-    public function test_registration_dispatches_email_verification_notification(): void
-    {
-        Notification::fake();
-
-        $this->post('/register', $this->validRegistrationPayload([
-            'name' => 'Notification User',
-            'display_name' => 'Notify',
-            'email' => 'verifyme@example.com',
-        ]));
-
-        $user = User::firstWhere('email', 'verifyme@example.com');
-        $this->assertNotNull($user);
-        Notification::assertSentTo($user, VerifyEmail::class);
-    }
-
-    // ─── Login + two-factor ─────────────────────────────────
-
-    #[Test]
-    public function test_valid_password_starts_two_factor_challenge_without_logging_in(): void
-    {
-        $user = User::factory()->approved()->create();
-
-        $response = $this->post('/login', [
-            'email' => $user->email,
-            'password' => 'password',
-        ]);
-
-        $response->assertRedirectContains('/login/two-factor/');
-        $this->assertGuest();
-        $this->assertDatabaseHas('auth_two_factor_attempts', ['user_id' => $user->id]);
-    }
-
-    #[Test]
-    public function test_completing_two_factor_logs_the_user_in(): void
-    {
-        $user = User::factory()->approved()->create();
-
-        $this->post('/login', ['email' => $user->email, 'password' => 'password']);
-        $attempt = TwoFactorAttempt::where('user_id', $user->id)->latest('id')->firstOrFail();
-
-        $this->postJson('/api/auth/two-factor/verify', [
-            'attempt_token' => $attempt->token,
-            'code' => $attempt->code,
-        ])->assertOk();
-
-        $this->assertAuthenticatedAs($user);
-    }
-
-    #[Test]
-    public function test_invalid_password_is_rejected(): void
-    {
-        $user = User::factory()->approved()->create();
-
-        $this->post('/login', ['email' => $user->email, 'password' => 'wrong'])
-            ->assertSessionHasErrors('email');
-        $this->assertGuest();
-    }
-
-    #[Test]
-    public function test_disabled_account_cannot_log_in(): void
-    {
-        $user = User::factory()->approved()->disabled()->create();
-
-        $this->post('/login', ['email' => $user->email, 'password' => 'password'])
-            ->assertSessionHasErrors('email');
-        $this->assertGuest();
-    }
 
     // ─── Approval / verification gate ───────────────────────
 
@@ -265,7 +86,8 @@ class AuthFlowTest extends TestCase
     {
         $user = User::factory()->approved()->create();
 
-        $this->actingAs($user)->post('/logout')->assertRedirect(route('login'));
+        // With no provider end-session address configured, sign-out returns home.
+        $this->actingAs($user)->post('/logout')->assertRedirect(route('home'));
         $this->assertGuest();
     }
 }

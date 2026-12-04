@@ -3,21 +3,25 @@
 namespace Tests\Feature\Events;
 
 use App\Models\Event;
-use App\Models\Invite;
 use App\Models\User;
 use App\Services\Auth\VoraAuthUserPolicy;
-use App\Services\SettingsService;
-use BWH\Auth\Models\TwoFactorAttempt;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 class EventJoiningTest extends TestCase
 {
     use RefreshDatabase;
+
+    private const PROVIDER_URL = 'https://id.example.test';
+
+    /** @var array<string, mixed> */
+    private array $identity = ['email_verified' => true, 'sub' => '42', 'name' => 'Attendee Example', 'email' => 'attendee@example.test', 'credential_version' => 1];
 
     protected function setUp(): void
     {
@@ -25,6 +29,27 @@ class EventJoiningTest extends TestCase
         config(['instance.modules.events' => true]);
         Notification::fake();
         User::factory()->admin()->create(['id' => 100]);
+        config([
+            'bherila-auth.oauth_client.provider' => 'example',
+            'bherila-auth.oauth_client.base_url' => self::PROVIDER_URL,
+            'bherila-auth.oauth_client.client_id' => 'client-1',
+            'bherila-auth.oauth_client.client_secret' => 'secret-1',
+            'bherila-auth.oauth_client.redirect_uri' => 'http://localhost/oauth/callback',
+        ]);
+        Http::fake([
+            self::PROVIDER_URL.'/oauth/token' => fn () => Http::response(['access_token' => 'access-1', 'token_type' => 'Bearer', 'expires_in' => 3600]),
+            self::PROVIDER_URL.'/api/oauth/user' => fn () => Http::response($this->identity),
+        ]);
+    }
+
+    /** Runs the provider round trip and returns the callback response. */
+    private function signIn(): TestResponse
+    {
+        $location = (string) $this->get('/login')->assertRedirect()->headers->get('Location');
+        $this->assertStringStartsWith(self::PROVIDER_URL.'/oauth/authorize?', $location);
+        parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
+
+        return $this->get('/oauth/callback?'.http_build_query(['code' => 'code-1', 'state' => $query['state']]));
     }
 
     private function event(string $visibility = 'everyone'): Event
@@ -37,85 +62,39 @@ class EventJoiningTest extends TestCase
         return '/events/join/'.$event->ulid;
     }
 
-    public function test_guest_joining_link_keeps_destination_when_switching_login_and_registration_without_metadata(): void
+    public function test_guest_joining_link_keeps_its_destination_through_the_provider_round_trip_until_event_authorization(): void
     {
         $event = $this->event('specific');
+        $user = User::factory()->approved()->create(['email' => 'attendee@example.test', 'oauth_provider' => 'example', 'oauth_subject' => '42', 'birth_date' => '1990-01-01']);
+        $event->members()->attach($user);
         $join = $this->joinUrl($event);
         $this->get($join.'?next=https://evil.example')->assertRedirect(route('login'))
             ->assertSessionHas('events.join_ulid', $event->ulid);
-        foreach (['/login', '/register', '/login'] as $path) {
-            $this->get($path)->assertOk()->assertViewHas('initialData', fn (array $data): bool => $data['eventJoin']['continue_url'] === $join)
-                ->assertDontSee($event->name)->assertDontSee($event->description);
-        }
-        $this->assertDatabaseCount('event_user', 0);
-    }
+        $this->assertGuest();
 
-    public function test_password_and_two_factor_keep_joining_destination_until_event_authorization(): void
-    {
-        $event = $this->event('specific');
-        $user = User::factory()->approved()->create();
-        $event->members()->attach($user);
-        $join = $this->joinUrl($event);
-        $this->get($join)->assertRedirect(route('login'));
-        $this->postJson('/api/auth/login', ['email' => $user->email, 'password' => 'password'])->assertOk()->assertJsonPath('requires_2fa', true);
-        $this->assertGuest();
-        $attempt = TwoFactorAttempt::where('user_id', $user->id)->latest('id')->firstOrFail();
-        $this->get('/login/two-factor/'.$attempt->token)->assertOk()
-            ->assertViewHas('initialData', fn (array $data): bool => $data['eventJoin']['continue_url'] === $join);
-        $this->postJson('/api/auth/two-factor/verify', ['attempt_token' => $attempt->token, 'code' => 'invalid'])->assertUnprocessable();
-        $this->assertGuest();
-        $this->postJson('/api/auth/two-factor/verify', ['attempt_token' => $attempt->token, 'code' => $attempt->code])
-            ->assertOk()->assertJsonPath('redirect', $join);
+        $this->signIn()->assertRedirect($join);
         $this->assertAuthenticatedAs($user);
         $this->get($join)->assertRedirect(route('events.join.continue'));
         $this->get('/events/continue')->assertRedirect(route('events.index', ['event_ulid' => $event->ulid]))
             ->assertSessionMissing('events.join_ulid')->assertSessionMissing('url.intended');
+        $this->assertDatabaseCount('event_user', 1);
     }
 
-    public function test_personal_signup_invitation_email_verification_and_pending_approval_resume_the_original_event(): void
+    public function test_a_first_provider_sign_in_from_an_event_link_grants_no_restricted_membership(): void
     {
-        $event = $this->event();
+        $event = $this->event('specific');
         $join = $this->joinUrl($event);
-        $this->get($join);
-        app(SettingsService::class)->set(SettingsService::PUBLIC_SIGNUPS_ENABLED, false);
-        $inviter = User::factory()->approved()->create();
-        $invite = Invite::factory()->create(['inviter_user_id' => $inviter->id, 'auto_approve' => false]);
-        $this->get('/i/'.$invite->uuid)->assertRedirect(route('register', ['invite' => $invite->uuid]));
-        $this->get('/register?invite='.$invite->uuid)->assertOk()
-            ->assertViewHas('initialData', fn (array $data): bool => $data['eventJoin']['continue_url'] === $join && $data['register']['invite_valid']);
-        $redirect = $this->postJson('/api/auth/register', [
-            'name' => 'New attendee', 'display_name' => 'Attendee', 'email' => 'attendee@example.test',
-            'birth_date' => '1990-01-01', 'password' => 'password-123', 'password_confirmation' => 'password-123', 'invite' => $invite->uuid,
-        ])->assertOk()->json('redirect');
+        $this->get($join)->assertRedirect(route('login'));
+
+        $this->signIn()->assertRedirect();
         $user = User::where('email', 'attendee@example.test')->firstOrFail();
         $this->assertFalse($user->isAdmin());
-        $this->assertNull($user->email_verified_at);
-        $this->assertNull($user->approved_at);
-        $this->get($redirect)->assertOk()->assertViewHas('initialData', fn (array $data): bool => $data['eventJoin']['continue_url'] === $join);
-        $this->get('/events/continue')->assertRedirect(route('verification.notice'));
-        $verification = URL::temporarySignedRoute('verification.verify', now()->addMinutes(60), ['id' => $user->id, 'hash' => sha1($user->email)]);
-        $this->get($verification)->assertRedirect(route('approval.pending'));
-        $this->get('/pending-approval')->assertOk()->assertViewHas('initialData', fn (array $data): bool => $data['eventJoin']['continue_url'] === $join);
-        $this->get('/events/continue')->assertRedirect(route('approval.pending', ['source' => 'login']));
-        $this->getJson('/api/events')->assertForbidden();
-        $user->forceFill(['approved_at' => now()])->save();
-        $this->actingAs($user->fresh())->get('/pending-approval')->assertRedirect($join);
-        $this->get($join)->assertRedirect(route('events.join.continue'));
-        $this->get('/events/continue')->assertRedirect(route('events.index', ['event_ulid' => $event->ulid]));
-        $this->assertDatabaseCount('event_user', 0);
-    }
+        $this->assertAuthenticatedAs($user);
+        $user->forceFill(['birth_date' => '1990-01-01', 'id_verified_at' => now()])->save();
 
-    public function test_event_link_does_not_bypass_closed_signups_without_a_personal_invitation(): void
-    {
-        app(SettingsService::class)->set(SettingsService::PUBLIC_SIGNUPS_ENABLED, false);
-        $event = $this->event();
-        $this->get($this->joinUrl($event))->assertRedirect(route('login'));
-        $this->get('/register')->assertOk()->assertViewHas('initialData', fn (array $data): bool => ! $data['register']['public_signups_enabled'] && ! $data['register']['invite_valid']);
-        $this->postJson('/api/auth/register', [
-            'name' => 'Uninvited attendee', 'display_name' => 'Attendee', 'email' => 'uninvited@example.test',
-            'birth_date' => '1990-01-01', 'password' => 'password-123', 'password_confirmation' => 'password-123',
-        ])->assertUnprocessable();
-        $this->assertDatabaseMissing('users', ['email' => 'uninvited@example.test']);
+        $this->actingAs($user->fresh())->get($join)->assertRedirect(route('events.join.continue'));
+        $this->get('/events/continue')->assertNotFound()->assertViewIs('events.unavailable')
+            ->assertDontSee($event->name)->assertDontSee($event->description);
         $this->assertDatabaseCount('event_user', 0);
     }
 
@@ -148,35 +127,38 @@ class EventJoiningTest extends TestCase
         $event = $this->event();
         config(['instance.modules.events' => false]);
         $this->get($this->joinUrl($event))->assertNotFound()->assertSessionMissing('events.join_ulid');
-        $this->withSession(['events.join_ulid' => 'https://evil.example'])->get('/login')->assertOk()
-            ->assertViewHas('initialData', fn (array $data): bool => $data['eventJoin']['continue_url'] === null)
-            ->assertSessionMissing('events.join_ulid');
+        User::factory()->approved()->create(['email' => 'attendee@example.test', 'oauth_provider' => 'example', 'oauth_subject' => '42', 'birth_date' => '1990-01-01']);
+        $this->withSession(['events.join_ulid' => 'https://evil.example']);
+        $this->signIn()->assertRedirect('/')->assertSessionMissing('events.join_ulid');
     }
 
-    public function test_joining_preserves_required_password_change_and_disabled_account_gate(): void
+    public function test_joining_preserves_the_disabled_account_gate(): void
     {
         $event = $this->event();
         $user = User::factory()->approved()->create(['force_change_pw' => true]);
+        // The provider owns passwords, so a leftover forced-change flag no
+        // longer detours the return to the event.
         $this->actingAs($user)->get($this->joinUrl($event))->assertRedirect(route('events.join.continue'));
-        $this->get('/events/continue')->assertRedirect(route('user.settings'))->assertSessionHas('events.join_ulid', $event->ulid);
+        $this->get('/events/continue')->assertRedirect(route('events.index', ['event_ulid' => $event->ulid]));
+        $this->actingAs($user)->get($this->joinUrl($event))->assertRedirect(route('events.join.continue'));
         $user->forceFill(['is_disabled' => true])->save();
         $this->actingAs($user->fresh())->get('/events/continue')->assertRedirect(route('login'));
         $this->assertGuest();
     }
 
-    public function test_email_verification_preserves_password_change_before_event_return(): void
+    public function test_email_verification_returns_to_the_event_link(): void
     {
         $event = $this->event();
-        $user = User::factory()->approved()->unverified()->create(['force_change_pw' => true]);
+        $user = User::factory()->approved()->unverified()->create();
         $this->actingAs($user)->get($this->joinUrl($event));
         $verification = URL::temporarySignedRoute('verification.verify', now()->addMinutes(60), ['id' => $user->id, 'hash' => sha1($user->email)]);
-        $this->get($verification)->assertRedirect(route('user.settings'))->assertSessionHas('events.join_ulid', $event->ulid);
+        $this->get($verification)->assertRedirect($this->joinUrl($event))->assertSessionHas('events.join_ulid', $event->ulid);
     }
 
     public function test_auth_redirects_reject_external_and_encoded_redirects_but_preserve_safe_local_destinations(): void
     {
         $user = User::factory()->approved()->create();
-        $request = Request::create('http://localhost/api/auth/two-factor/verify', 'POST');
+        $request = Request::create('http://localhost/oauth/callback');
         $request->setLaravelSession(app('session')->driver());
         $policy = app(VoraAuthUserPolicy::class);
         foreach (['https://evil.example', '//evil.example', '///evil.example', '/\\evil.example', '/%5cevil.example', '/%2f%2fevil.example',

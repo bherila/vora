@@ -19,17 +19,14 @@ it('explains saved same-browser continuation and restricted Event membership', (
 
 it.each(['https://evil.example', '//evil.example', '/events/join/../logout', `${joiningUrl}?next=https://evil.example`, null])('rejects malformed joining data %s', (continue_url) => {
   initialData.mockReturnValue({ eventJoin: { continue_url } });
-  const { container } = render(<EventJoiningNotice stage="sign-in" />);
+  const { container } = render(<EventJoiningNotice stage="verify" />);
   expect(container).toBeEmptyDOMElement();
   expect(getEventJoiningUrl()).toBeNull();
 });
 
-it.each(['sign-in', 'verify', 'two-factor'] as const)('explains the %s admission stage without Event metadata', (stage) => {
+it.each(['verify', 'approval'] as const)('explains the %s admission stage without Event metadata', (stage) => {
   initialData.mockReturnValue({ eventJoin: { continue_url: joiningUrl } });
   render(<EventJoiningNotice stage={stage} />);
   expect(screen.getByRole('alert')).toHaveTextContent(/event/i);
-  if (stage === 'sign-in') {
-    expect(screen.getByRole('alert')).toHaveTextContent('keep your place in this browser');
-    expect(screen.getByRole('alert')).not.toHaveTextContent('invitation');
-  }
+  expect(screen.getByRole('alert')).not.toHaveTextContent('invitation');
 });

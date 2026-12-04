@@ -5,7 +5,6 @@ namespace Tests\Feature\Auth;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Mail;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -25,26 +24,6 @@ class SessionSecurityTest extends TestCase
 
         $this->get('/user/settings')->assertRedirect(route('login'));
         $this->assertGuest();
-    }
-
-    #[Test]
-    public function the_session_that_changes_the_password_stays_signed_in(): void
-    {
-        Mail::fake();
-        $user = User::factory()->approved()->create();
-        $rememberToken = $user->remember_token;
-
-        $this->actingAs($user)->get('/user/settings')->assertOk();
-        $this->postJson('/api/change-password', [
-            'current_password' => 'password',
-            'password' => 'a-new-password-123',
-            'password_confirmation' => 'a-new-password-123',
-        ])->assertOk();
-
-        $this->get('/user/settings')->assertOk();
-        $this->assertAuthenticatedAs($user);
-        // Remember-me cookies issued under the old password stop working too.
-        $this->assertNotSame($rememberToken, $user->fresh()->remember_token);
     }
 
     #[Test]
@@ -87,7 +66,7 @@ class SessionSecurityTest extends TestCase
     {
         $user = User::factory()->approved()->disabled()->create();
 
-        $this->actingAs($user)->post('/logout')->assertRedirect(route('login'));
+        $this->actingAs($user)->post('/logout')->assertRedirect(route('home'));
         $this->assertGuest();
     }
 }

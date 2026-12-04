@@ -16,12 +16,8 @@ overrides:
 allowBuilds:
   '@swc/core': true
   '@parcel/watcher': true
-  bwh-auth: true
   unrs-resolver: true
-# bwh-auth is a first-party package; skip the release-age supply-chain gate so a
-# freshly published version installs immediately in policy-enabled environments.
 minimumReleaseAgeExclude:
-  - bwh-auth
   - react-hook-form@7.90.0
 # No upstream release fixes GHSA-gcqx-w48m-w2h4 yet. Keep the real version
 # visible to audits while patching all published merge implementations.

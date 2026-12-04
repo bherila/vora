@@ -1,14 +1,13 @@
 <?php
 
 use App\Http\Controllers\Auth\EmergencyLoginController;
-use App\Http\Controllers\Auth\LoginController;
 use App\Http\Middleware\EmergencySignIn;
 use BWH\Auth\Http\Controllers\TwoFactorController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('emergency-login')->name('emergency.')->middleware([EmergencySignIn::class, 'guest:web'])->group(function (): void {
     Route::get('/', [EmergencyLoginController::class, 'show'])->name('show');
-    Route::post('/', [LoginController::class, 'store'])->name('store');
+    Route::post('/', [EmergencyLoginController::class, 'store'])->name('store');
     Route::get('/two-factor/{token}', [EmergencyLoginController::class, 'twoFactor'])->name('challenge');
     Route::middleware('throttle:6,1,emergency-two-factor')->group(function (): void {
         Route::post('/verify', [TwoFactorController::class, 'verify'])->name('verify');

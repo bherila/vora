@@ -5,7 +5,6 @@ namespace App\Http\Requests\Profile;
 use App\Enums\Audience;
 use App\Http\Requests\Concerns\CapsArrayInput;
 use App\Rules\AllExist;
-use App\Services\Account\EmailChangeService;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -51,31 +50,10 @@ class UpdateProfileRequest extends FormRequest
             'notify_co_author_invite_accepted' => ['sometimes', 'boolean'],
             'notify_favorite' => ['sometimes', 'boolean'],
             'notify_message' => ['sometimes', 'boolean'],
-            'email' => [
-                'sometimes',
-                'required',
-                'string',
-                'email',
-                'max:255',
-                Rule::unique('users', 'email')->ignore($userId),
-            ],
-            // Changing the address that receives password resets is a credential
-            // change: a hijacked session alone must not be able to make it. Any
-            // other save drops the field unchecked, so it is no password oracle;
-            // every check that does run spends the `password-check` budget.
-            'current_password' => $this->changesEmail()
-                ? ['required', 'string', 'current_password:web']
-                : ['exclude'],
+            // The identity provider owns the address; the controller refuses a
+            // different one with a message saying where to change it.
+            'email' => ['sometimes', 'nullable', 'string', 'max:255'],
         ];
-    }
-
-    /** Whether this request asks to change the account's own email address. */
-    public function changesEmail(): bool
-    {
-        // Refused changes (bound, locked, provider sign-in) are answered by the
-        // controller with their own message; asking for a password first would
-        // hide it, and checking one would only help someone guess it.
-        return EmailChangeService::changes($this->user(), $this->input('email'));
     }
 
     /**

@@ -45,10 +45,8 @@ class AdminUserIdentityContextTest extends TestCase
         $response = $this->getJson('/api/admin/users')->assertOk();
         $users = collect($response->json('data'))->keyBy('id');
         $this->assertSame(['sign_in_mode' => $mode, 'configured_provider' => 'example', 'binding' => 'configured_provider',
-            'provider' => 'example', 'subject' => 'Opaque/Subject?x=<example>', 'provider_account_url' => $base.'/settings',
-            'local_email_lock_available' => false], $users[$bound->id]['identity']);
+            'provider' => 'example', 'subject' => 'Opaque/Subject?x=<example>', 'provider_account_url' => $base.'/settings'], $users[$bound->id]['identity']);
         $this->assertSame('local', $users[$local->id]['identity']['binding']);
-        $this->assertTrue($users[$local->id]['identity']['local_email_lock_available']);
         foreach ([$foreign, $differentCase] as $user) {
             $this->assertSame('other_provider', $users[$user->id]['identity']['binding']);
             $this->assertNull($users[$user->id]['identity']['provider_account_url']);
@@ -60,16 +58,13 @@ class AdminUserIdentityContextTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_local_mode_keeps_local_email_controls_and_does_not_offer_provider_handoffs(): void
+    public function test_an_unbound_account_is_offered_no_provider_handoff(): void
     {
-        config(['auth.sign_in' => 'local']);
-        $local = User::factory()->approved()->create(['email_locked' => true]);
+        config(['auth.sign_in' => 'provider', 'bherila-auth.oauth_client.base_url' => 'https://identity.example.test']);
+        $unbound = User::factory()->approved()->create();
         $users = collect($this->getJson('/api/admin/users')->assertOk()->json('data'))->keyBy('id');
-        $this->assertSame('local', $users[$local->id]['identity']['sign_in_mode']);
-        $this->assertTrue($users[$local->id]['identity']['local_email_lock_available']);
-        $this->assertNull($users[$local->id]['identity']['configured_provider']);
-        $this->assertNull($users[1]['identity']['provider_account_url']);
-        $this->assertFalse($users[1]['identity']['local_email_lock_available']);
+        $this->assertSame('local', $users[$unbound->id]['identity']['binding']);
+        $this->assertNull($users[$unbound->id]['identity']['provider_account_url']);
     }
 
     /** @return array<string, array{string, string}> */

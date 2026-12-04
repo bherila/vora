@@ -28,7 +28,7 @@ final readonly class DelegatedApplicationAccess implements ApplicationAccessAdap
 
     public function handle(string $actorSubject, array $payload): array
     {
-        if (! SignIn::usesProvider() || $this->context->subject !== $actorSubject
+        if ($this->context->subject !== $actorSubject
             || (SignIn::mode() === SignIn::EMBEDDED && app(EmbeddedContext::class)->active())) {
             throw DelegatedRefusal::of(DelegatedRefusal::NOT_AUTHORIZED);
         }
