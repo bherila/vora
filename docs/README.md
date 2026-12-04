@@ -25,6 +25,23 @@ new surface.
   SQLite + MariaDB rules, nullable-unique instead of partial indexes, keyset
   pagination indexes, FK delete behaviour
 
+## Sign-in and accounts
+
+- [Authentication modes](auth-modes.md) — `AUTH_SIGN_IN` is `embedded` or
+  `provider`, setup, switching, and the removal of local sign-in
+- [Provider account-management acceptance](consumer-auth-acceptance.md) —
+  control inventory, designated emergency administrator, delegated
+  administrator management
+- [The identity provider's invite rules](provider-invites.md) — who may invite,
+  allowances, and the invite tree
+
+## Event instances
+
+- [Event instances](event-instances.md) — the `event` profile, attendee
+  admission, and deploying additional instances
+- [Event photo versions](event-photo-versions.md)
+- [Event attendee UX validation](event-ux-validation.md)
+
 ## Social
 
 - [Posts, discussions, and Interest contexts](social/discussions.md)
@@ -39,10 +56,12 @@ new surface.
 User-uploaded photos and videos with admin review and privacy controls.
 
 - [Overview](media/overview.md)
+- [Media storage invariants](media/invariants.md)
 - [Storage and buckets](media/storage-and-buckets.md)
 - [s3-hls video integration (app contract)](media/s3-hls-integration.md)
 - [Moderation and privacy](media/moderation-and-privacy.md)
 - [Video chapters, moments, and scene suggestions (design)](media/video-annotations.md)
+- [Private Library rollout checks](media/library-rollout.md)
 
 See also [s3-hls-integration.md](s3-hls-integration.md) for the infrastructure
 overview (buckets, token scopes, transcoder host).
