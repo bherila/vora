@@ -48,6 +48,14 @@ interface ProcessingState {
   cross_account_duplicates?: AdminMediaItem['cross_account_duplicates'];
 }
 
+type ModerationAction = 'approve' | 'reject';
+
+/** The status a moderation is expected to leave, shown before the server answers. */
+const EXPECTED_STATUS: Record<ModerationAction, ModerationStatusValue> = { approve: 'approved', reject: 'rejected' };
+
+/** Moderation requests a bulk action keeps open at once. */
+export const BULK_CONCURRENCY = 4;
+
 /** How often, and how many times, to re-check rows refreshing in the background. */
 export const PROCESSING_POLL_MS = 8000;
 export const PROCESSING_POLL_ATTEMPTS = 6;
@@ -88,6 +96,10 @@ export function AdminMediaPage() {
   const [scanStatus, setScanStatus] = useState<DuplicateScanStatus | null>(null);
   const [settings, setSettings] = useState<MediaSettings | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [bulkRunning, setBulkRunning] = useState(false);
+  // Moderations not answered yet, as state so the empty-page refill waits for them.
+  const [inFlight, setInFlight] = useState(0);
 
   // Each load gets a number; a response for an older load (the filter changed
   // meanwhile) is dropped instead of overwriting the newer list.
@@ -215,6 +227,7 @@ export function AdminMediaPage() {
     } else {
       stopPolling();
       heldIds.current = new Set();
+      setSelected(new Set());
       setCheckedOriginals({});
       setReviewEpoch((value) => value + 1);
       setLoadFailed(false);
@@ -267,9 +280,11 @@ export function AdminMediaPage() {
   // Moderating the last shown rows away leaves an empty page while more rows
   // exist: fetch the list again rather than show "Nothing to review". Once
   // only: a failed refill leaves the error shown instead of retrying in a loop.
+  // It waits for moderations still in flight: rows removed ahead of their
+  // answer come back if it fails, and the refill would race them.
   useEffect(() => {
-    if (!loading && !loadingMore && !loadFailed && items.length === 0 && hasMore) void load(filter);
-  }, [items.length, hasMore, loading, loadingMore, loadFailed, filter]);
+    if (!loading && !loadingMore && !loadFailed && inFlight === 0 && items.length === 0 && hasMore) void load(filter);
+  }, [items.length, hasMore, loading, loadingMore, loadFailed, inFlight, filter]);
 
   useEffect(() => {
     void load(filter);
@@ -288,25 +303,57 @@ export function AdminMediaPage() {
     }
   };
 
-  const moderate = async (item: AdminMediaItem, action: 'approve' | 'reject'): Promise<void> => {
-    if (action === 'approve' && isHeifMimeType(item.mime_type) && checkedOriginals[item.id] !== `${reviewEpoch}:${item.download_url}`) {
-      toast.error('Check the stored original before approving this HEIC/HEIF photo.');
-      return;
-    }
-    setBusy((current) => ({ ...current, [item.id]: true }));
+  const needsOriginalCheck = (item: AdminMediaItem): boolean => isHeifMimeType(item.mime_type)
+    && checkedOriginals[item.id] !== `${reviewEpoch}:${item.download_url}`;
+
+  // Show the expected outcome at once: the row leaves a filter it no longer
+  // matches, or (under "all") shows its new status. Returns how to put the row
+  // back if the server refuses.
+  const applyExpected = (item: AdminMediaItem, action: ModerationAction): (() => void) => {
+    const seq = loadSeq.current;
+    const expected: AdminMediaItem = { ...item, moderation_status: EXPECTED_STATUS[action] };
+    const keep = matchesFilter(expected, filterRef.current);
+    const index = itemsRef.current.findIndex((row) => row.id === item.id);
     moderationsInFlight.current += 1;
     moderationStarts.current += 1;
+    setInFlight((count) => count + 1);
+    setBusy((current) => ({ ...current, [item.id]: true }));
+    setSelected((current) => {
+      if (!current.has(item.id)) return current;
+      const next = new Set(current);
+      next.delete(item.id);
+      return next;
+    });
+    setItems((current) => (keep
+      ? current.map((row) => (row.id === item.id ? expected : row))
+      : current.filter((row) => row.id !== item.id)));
+
+    return () => {
+      // A list loaded since shows the row as the server has it.
+      if (seq !== loadSeq.current) return;
+      setItems((current) => {
+        if (keep) return current.map((row) => (row.id === item.id ? item : row));
+        if (current.some((row) => row.id === item.id)) return current;
+        const next = [...current];
+        next.splice(index < 0 ? next.length : Math.min(index, next.length), 0, item);
+        return next;
+      });
+    };
+  };
+
+  // Sends one moderation whose expected outcome is already shown. Resolves to
+  // null on success, or the error message after putting the row back.
+  const send = async (item: AdminMediaItem, action: ModerationAction, undo: () => void): Promise<string | null> => {
     try {
       const response = (await fetchWrapper.post(`/api/admin/media/${item.id}/moderate`, {
         action,
         notes: notes[item.id]?.trim() || null,
         review_version: item.review_version,
       })) as ModerateResponse;
-      toast.success(`Media ${action === 'approve' ? 'approved' : 'rejected'}.`);
       if (!response?.data) {
         // No row came back to update in place: fall back to a fresh list.
         await load(filterRef.current);
-        return;
+        return null;
       }
       // Applied to the list shown now, which may be another filter's by now.
       const { refreshing, ...updated } = response.data;
@@ -330,12 +377,76 @@ export function AdminMediaPage() {
       });
       if (keep && refreshing && itemsRef.current.some((row) => row.id === item.id)) watch([item.id]);
       if (!keep) polling.current.ids.delete(item.id);
+      return null;
     } catch (err) {
-      // The row stays as it was, so the action can be retried.
-      toast.error(getErrorMessage(err));
+      // The row comes back as it was, so the action can be retried.
+      undo();
+      return getErrorMessage(err);
     } finally {
       moderationsInFlight.current -= 1;
+      setInFlight((count) => count - 1);
       setBusy((current) => ({ ...current, [item.id]: false }));
+    }
+  };
+
+  const moderate = async (item: AdminMediaItem, action: ModerationAction): Promise<void> => {
+    if (action === 'approve' && needsOriginalCheck(item)) {
+      toast.error('Check the stored original before approving this HEIC/HEIF photo.');
+      return;
+    }
+    const error = await send(item, action, applyExpected(item, action));
+    if (error === null) toast.success(`Media ${action === 'approve' ? 'approved' : 'rejected'}.`);
+    else toast.error(error);
+  };
+
+  const shownSelected = items.filter((item) => selected.has(item.id));
+  const allSelected = items.length > 0 && shownSelected.length === items.length;
+
+  const setRowSelected = (id: number, on: boolean): void => {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
+
+  // Every selected row is updated at once; the requests go out at most
+  // BULK_CONCURRENCY at a time through the same per-row endpoint, so each keeps
+  // its own lock, review-version check and error. Failed rows come back.
+  const moderateSelected = async (action: ModerationAction): Promise<void> => {
+    const targets = shownSelected.filter((item) => !busy[item.id]);
+    const unchecked = action === 'approve' ? targets.filter(needsOriginalCheck) : [];
+    const run = targets.filter((item) => !unchecked.includes(item));
+    if (unchecked.length > 0) {
+      toast.error(`${unchecked.length} HEIC/HEIF ${unchecked.length === 1 ? 'photo was' : 'photos were'} left selected: check the stored original before approving.`);
+    }
+    if (run.length === 0) return;
+    if (action === 'reject' && run.length > 1 && !window.confirm(`Reject ${run.length} items? Rejected uploads are hidden and their processing copies deleted.`)) {
+      return;
+    }
+
+    setBulkRunning(true);
+    const undos = new Map(run.map((item) => [item.id, applyExpected(item, action)]));
+    const errors: string[] = [];
+    let next = 0;
+    const worker = async (): Promise<void> => {
+      while (next < run.length) {
+        const item = run[next]!;
+        next += 1;
+        const error = await send(item, action, undos.get(item.id)!);
+        if (error !== null) errors.push(error);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(BULK_CONCURRENCY, run.length) }, worker));
+    setBulkRunning(false);
+
+    const verb = action === 'approve' ? 'Approved' : 'Rejected';
+    const done = run.length - errors.length;
+    if (errors.length === 0) {
+      toast.success(`${verb} ${done} ${done === 1 ? 'item' : 'items'}.`);
+    } else {
+      toast.error(`${verb} ${done} of ${run.length}. ${errors.length} failed and ${errors.length === 1 ? 'is' : 'are'} back in the list: ${[...new Set(errors)].join(' ')}`);
     }
   };
 
@@ -395,12 +506,38 @@ export function AdminMediaPage() {
       ) : items.length === 0 ? (
         <p className="text-muted-foreground">Nothing to review here.</p>
       ) : (
+        <>
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-md border border-border p-3">
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <Checkbox
+              checked={allSelected}
+              indeterminate={shownSelected.length > 0 && !allSelected}
+              onCheckedChange={(checked) => setSelected(checked === true ? new Set(items.map((item) => item.id)) : new Set())}
+            />
+            Select all on page
+          </label>
+          <span className="text-sm text-muted-foreground" aria-live="polite">
+            {shownSelected.length} selected
+          </span>
+          <Button type="button" size="sm" disabled={shownSelected.length === 0 || bulkRunning} onClick={() => void moderateSelected('approve')}>
+            Approve selected
+          </Button>
+          <Button type="button" size="sm" variant="destructive" disabled={shownSelected.length === 0 || bulkRunning} onClick={() => void moderateSelected('reject')}>
+            Reject selected
+          </Button>
+        </div>
         <div className="grid gap-4 md:grid-cols-2">
           {items.map((item) => (
             <Card key={item.id} id={`media-${item.id}`}>
               <CardHeader>
-                <CardTitle className="flex items-center justify-between text-base">
-                  <span className="truncate">{item.title || item.original_filename}</span>
+                <CardTitle className="flex items-center justify-between gap-2 text-base">
+                  <Checkbox
+                    checked={selected.has(item.id)}
+                    disabled={busy[item.id]}
+                    onCheckedChange={(checked) => setRowSelected(item.id, checked === true)}
+                    aria-label={`Select ${item.title || item.original_filename}`}
+                  />
+                  <span className="min-w-0 flex-1 truncate">{item.title || item.original_filename}</span>
                   <span className={`text-xs uppercase ${badgeClass(item.moderation_status)}`}>
                     {item.moderation_status}
                   </span>
@@ -488,7 +625,7 @@ export function AdminMediaPage() {
                   placeholder="Review notes (optional)"
                 />
                 <div className="flex gap-2">
-                  <Button type="button" size="sm" disabled={busy[item.id] || (isHeifMimeType(item.mime_type) && checkedOriginals[item.id] !== `${reviewEpoch}:${item.download_url}`)} onClick={() => void moderate(item, 'approve')}>
+                  <Button type="button" size="sm" disabled={busy[item.id] || needsOriginalCheck(item)} onClick={() => void moderate(item, 'approve')}>
                     Approve
                   </Button>
                   <Button
@@ -505,6 +642,7 @@ export function AdminMediaPage() {
             </Card>
           ))}
         </div>
+        </>
       )}
       {hasMore && (
         <div className="mt-6 flex justify-center">

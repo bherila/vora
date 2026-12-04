@@ -61,9 +61,22 @@ photo's PDQ hash that raises duplicate flags) are read in the background:
   when it stays on screen, because under **all** (pending rows first) it moves
   behind the rows not loaded yet. Load more asks again if a moderation starts
   while it is in flight, so moderating cannot make it skip a row. Responses for
-  an earlier filter are discarded, a failed action leaves its row untouched, and
-  a page emptied by moderation is fetched again once; if that fails, the page
-  says so and offers **Try again** instead of retrying in a loop.
+  an earlier filter are discarded, and a page emptied by moderation is fetched
+  again once, after every moderation in flight has answered; if that fails, the
+  page says so and offers **Try again** instead of retrying in a loop.
+- Moderation is optimistic: the row leaves the filter (or, under **all**, shows
+  its new status) as soon as Approve or Reject is clicked. If the server
+  refuses, the row comes back where it was, as it was, with the error, so the
+  action can be retried. The server's answer replaces the row when it arrives.
+- Bulk actions: each card has a checkbox, and **Select all on page** selects
+  (or clears) every loaded row. **Approve selected** and **Reject selected**
+  update every selected row at once and send them through the same per-row
+  endpoint, at most `BULK_CONCURRENCY` (4) at a time, so each row keeps its own
+  lock, review-version check and error. One summary says how many succeeded;
+  failed rows come back. Rejecting more than one asks for confirmation first,
+  and a HEIC/HEIF photo whose stored original has not been checked is left
+  selected rather than approved. A filter change or reload clears the
+  selection; the write backstop (`throttle:web-writes`) bounds the requests.
 - A background result is applied only to the row it was read for: not after
   the row was rejected, and not after its review copy changed
   (`HlsService::ensureResolved()`).
