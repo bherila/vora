@@ -13,8 +13,11 @@ use Illuminate\Console\Command;
  * upload is never processed again and the transcoder's cleanup can reclaim
  * its unshared output. Runs on a schedule rather than inside the rejection
  * (which holds the row lock): bounded per run, idempotent, and a failed write
- * is retried next run. The first run also marks videos rejected before this
- * existed; --dry-run reports what it would mark without writing.
+ * is retried on a later run. Rows are taken least recently attempted first
+ * (`processing_exclusion_attempted_at`, stamped whatever the outcome), so
+ * writes that keep failing cannot starve the rest of the backlog. The first
+ * run also marks videos rejected before this existed; --dry-run reports what
+ * it would mark without writing.
  */
 class ExcludeRejectedVideos extends Command
 {
@@ -36,6 +39,8 @@ class ExcludeRejectedVideos extends Command
             ->where('type', MediaType::Video->value)
             ->where('moderation_status', ModerationStatus::Rejected->value)
             ->whereNull('processing_excluded_at')
+            // Never attempted first (NULL sorts first), then least recently.
+            ->orderBy('processing_exclusion_attempted_at')
             ->orderBy('id');
 
         if ($this->option('dry-run')) {
@@ -48,7 +53,11 @@ class ExcludeRejectedVideos extends Command
 
         $marked = 0;
         $failed = 0;
-        foreach ($query->limit(max(1, (int) $this->option('limit')))->get() as $video) {
+        $videos = $query->limit(max(1, (int) $this->option('limit')))->get();
+        if ($videos->isNotEmpty()) {
+            Media::withTrashed()->whereKey($videos->modelKeys())->toBase()->update(['processing_exclusion_attempted_at' => now()]);
+        }
+        foreach ($videos as $video) {
             try {
                 $ok = $exclusions->exclude($video);
             } catch (\Throwable $e) {
@@ -69,7 +78,7 @@ class ExcludeRejectedVideos extends Command
             $marked++;
         }
 
-        $this->info("Marked {$marked} rejected video(s) for the transcoder to skip; {$failed} failed (retried next run).");
+        $this->info("Marked {$marked} rejected video(s) for the transcoder to skip; {$failed} failed (retried on a later run).");
 
         return $failed > 0 ? self::FAILURE : self::SUCCESS;
     }

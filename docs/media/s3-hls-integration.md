@@ -152,7 +152,7 @@ deleted) and output another live video shares stays playable.
 |---|---|
 | Rejection | Deletes the review copy and its thumbnail, clears `hls_content_id`, `hls_checked_at`, `hls_similar_content_ids`, `hls_similarity_checked_at`. Playback and manifests return 404 to everyone, admins included. |
 | App reads | `HlsService` refuses rejected rows, and applies a lookup result only if the row was not rejected and kept its review copy while the lookup ran; `media:resolve-derived` and the admin refresh skip rejected rows. |
-| `media:exclude-rejected` (every 5 min) | Writes `<MEDIA_TRANSCODE_EXCLUDE_PREFIX>/<original key>.json` into the upload bucket for each rejected video not yet marked (`processing_excluded_at`), at most `--limit` (200) per run; a failed write is retried next run. |
+| `media:exclude-rejected` (every 5 min) | Writes `<MEDIA_TRANSCODE_EXCLUDE_PREFIX>/<original key>.json` into the upload bucket for each rejected video not yet marked (`processing_excluded_at`), at most `--limit` (200) per run, least recently attempted first (`processing_exclusion_attempted_at`), so a write that keeps failing is retried on later runs without holding back the rest of the backlog. |
 | Transcoder, next pass | Skips the marked original (no transcode, mapping or fingerprint), and its cleanup (`CLEANUP_DELETED_SOURCES=true`) treats it as deleted: the mapping goes, and the output and fingerprint go only when no other live mapping uses the same content. If listing markers fails it skips the pass for that bucket instead of processing without them. |
 | Later approval | Publishes a fresh review copy (not marked), which is processed normally. The original stays marked. |
 | Final purge | Deletes the original and its marker. |

@@ -15,7 +15,7 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('media', function (Blueprint $table): void {
-            $table->timestamp('derived_lookup_attempted_at')->nullable()->after('processing_excluded_at');
+            $table->timestamp('derived_lookup_attempted_at')->nullable()->after('processing_exclusion_attempted_at');
         });
     }
 

@@ -150,6 +150,29 @@ class RejectedVideoLifecycleTest extends TestCase
         $this->assertNotNull($video->fresh()->processing_excluded_at);
     }
 
+    public function test_failing_marker_writes_rotate_behind_the_rest_of_the_backlog(): void
+    {
+        $owner = User::factory()->approved()->create();
+        $failing = $this->pendingVideo($owner);
+        $healthy = $this->pendingVideo($owner);
+        $this->reject($failing);
+        $this->reject($healthy);
+        $this->partialMock(FileStorageService::class, function ($mock) use ($failing): void {
+            $mock->shouldReceive('putString')->andReturnUsing(
+                fn (string $disk, string $key): bool => ! str_contains($key, $failing->object_key) && Storage::disk($disk)->put($key, '{}'),
+            );
+        });
+
+        $this->artisan('media:exclude-rejected', ['--limit' => 1])->expectsOutputToContain('1 failed')->assertFailed();
+        $this->travel(1)->minutes();
+        // The failed row moved behind the backlog: the next run reaches the healthy one.
+        $this->artisan('media:exclude-rejected', ['--limit' => 1])->expectsOutputToContain('Marked 1 rejected video(s)')->assertSuccessful();
+
+        $this->assertNotNull($healthy->fresh()->processing_excluded_at);
+        $this->assertNull($failing->fresh()->processing_excluded_at);
+        $this->assertNotNull($failing->fresh()->processing_exclusion_attempted_at);
+    }
+
     public function test_marking_is_off_without_a_prefix(): void
     {
         config(['media.transcode_exclude_prefix' => '']);
