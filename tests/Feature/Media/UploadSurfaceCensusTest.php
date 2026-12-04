@@ -1,0 +1,191 @@
+<?php
+
+namespace Tests\Feature\Media;
+
+use App\Enums\MediaPurpose;
+use App\Enums\MediaType;
+use App\Models\Media;
+use App\Models\User;
+use App\Services\Media\MediaDuplicateService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Route;
+use ReflectionMethod;
+use Symfony\Component\Finder\Finder;
+use Tests\TestCase;
+
+/**
+ * Upload surface census: every place that can make the browser send bytes to
+ * storage, and the duplicate policy each one follows (docs/media/invariants.md).
+ *
+ * 1. **Presign call sites.** Every call to FileStorageService's upload
+ *    presigners outside FileStorageService itself is listed in PRESIGN_SITES.
+ * 2. **Upload surfaces.** Every method that calls
+ *    MediaUploadService::createPendingUpload() is a routed controller action
+ *    listed in UPLOAD_SURFACES with the exact-duplicate check it runs *before*
+ *    the call (so a duplicate is refused before a URL is signed), or with an
+ *    exemption and its reason.
+ * 3. **Similarity scope.** Every MediaPurpose says which of the owner's media
+ *    its near-duplicate flags compare against, or why it is never flagged, and
+ *    MediaDuplicateService::similarityScope() agrees.
+ *
+ * A new upload endpoint, presigner call or media purpose fails this census
+ * until it is classified here. Entries that no longer match code fail too, so
+ * the lists cannot rot.
+ */
+final class UploadSurfaceCensusTest extends TestCase
+{
+    use RefreshDatabase;
+
+    /**
+     * Calls of the upload presigners outside FileStorageService, keyed
+     * "Class@method", with what reserves the upload and enforces its policy.
+     *
+     * @var array<string, string>
+     */
+    private const PRESIGN_SITES = [
+        'App\Services\Media\MediaUploadService@createPendingUpload' => 'The original and its thumbnail for every '
+            .'media upload; each surface that reaches it is classified in UPLOAD_SURFACES.',
+        'App\Services\Media\MediaUploadService@signedMultipartPartUrls' => 'Parts of an upload whose media row '
+            .'createPendingUpload already reserved, so its duplicate check already ran.',
+        'App\Services\Media\MediaUploadService@initMultipartUploadLocked' => 'Starts the multipart session for a '
+            .'media row createPendingUpload already reserved; same as above.',
+        'App\Services\Media\VideoMomentService@create' => 'A single still frame the browser captures from a video '
+            .'while marking a moment, not a file the user chose; bounded and checked on acceptance. Exempt from '
+            .'duplicate checks.',
+    ];
+
+    /**
+     * Controller actions that call createPendingUpload(), keyed "Class@method".
+     * `exact` names the MediaDuplicateService method the action calls before
+     * createPendingUpload(); null needs an `exempt` reason.
+     *
+     * @var array<string, array{exact: ?string, exempt?: string}>
+     */
+    private const UPLOAD_SURFACES = [
+        'App\Http\Controllers\MediaController@store' => ['exact' => 'findExactDuplicate'],
+        'App\Http\Controllers\Events\EventMediaController@upload' => ['exact' => 'findExactDuplicateInEvent'],
+        'App\Http\Controllers\LibraryController@upload' => ['exact' => 'findExactDuplicateInLibrary'],
+        'App\Http\Controllers\ProfileController@storeProfilePicture' => ['exact' => null, 'exempt' => 'One small '
+            .'avatar that replaces the previous one, which is deleted once unreferenced; the client sends no hash.'],
+        'App\Http\Controllers\CharacterController@storeProfilePicture' => ['exact' => null, 'exempt' => 'A '
+            .'character avatar, replacing the previous one like the account avatar; the client sends no hash.'],
+    ];
+
+    /**
+     * What each purpose's near-duplicate flags compare against: a description,
+     * or null when the purpose is never flagged (reason in the comment).
+     *
+     * @var array<string, ?string>
+     */
+    private const SIMILARITY_BY_PURPOSE = [
+        'gallery' => "The owner's gallery media.",
+        'library' => "The owner's own uploads that are in their Library.",
+        // Grouped as versions of one another by EventPhotoVersions instead.
+        'event' => null,
+        // A replacement avatar is meant to resemble the one it replaces.
+        'profile_picture' => null,
+    ];
+
+    private const PRESIGNERS = ['getSignedUploadUrl', 'getSignedMultipartUploadPartUrl', 'createMultipartUpload'];
+
+    public function test_every_presign_call_site_is_classified(): void
+    {
+        $found = $this->callSites(self::PRESIGNERS, exclude: 'App\Services\FileStorageService');
+
+        $this->assertSame([], array_values(array_diff($found, array_keys(self::PRESIGN_SITES))),
+            'These methods presign browser uploads but are not in UploadSurfaceCensusTest::PRESIGN_SITES. Add each '
+            .'with how its upload is reserved and which duplicate policy covers it (docs/media/invariants.md).');
+        $this->assertSame([], array_values(array_diff(array_keys(self::PRESIGN_SITES), $found)),
+            'These PRESIGN_SITES entries no longer presign an upload; remove them.');
+    }
+
+    public function test_every_upload_surface_checks_for_an_exact_duplicate_before_presigning_or_is_exempt(): void
+    {
+        $found = $this->callSites(['createPendingUpload'], exclude: 'App\Services\Media\MediaUploadService');
+
+        $this->assertSame([], array_values(array_diff($found, array_keys(self::UPLOAD_SURFACES))),
+            'These methods reserve uploads (createPendingUpload) but are not in UploadSurfaceCensusTest::'
+            .'UPLOAD_SURFACES. Call a MediaDuplicateService exact check scoped to the destination before '
+            .'createPendingUpload() and list it, or list it as exempt with a reason.');
+        $this->assertSame([], array_values(array_diff(array_keys(self::UPLOAD_SURFACES), $found)),
+            'These UPLOAD_SURFACES entries no longer reserve uploads; remove them.');
+
+        $routed = collect(Route::getRoutes()->getRoutes())->map(fn ($route): string => ltrim((string) $route->getActionName(), '\\'))->all();
+        foreach (self::UPLOAD_SURFACES as $site => $policy) {
+            $this->assertContains($site, $routed, "{$site} reserves uploads but is not a route action; uploads must be reserved by a routed, throttled endpoint.");
+
+            [$class, $method] = explode('@', $site);
+            $body = $this->methodSource($class, $method);
+            if ($policy['exact'] === null) {
+                $this->assertNotEmpty($policy['exempt'] ?? '', "{$site} has no exact check and no exemption reason.");
+
+                continue;
+            }
+            $this->assertTrue(method_exists(MediaDuplicateService::class, $policy['exact']), "{$site}: MediaDuplicateService::{$policy['exact']}() does not exist.");
+            $check = strpos($body, '->'.$policy['exact'].'(');
+            $this->assertNotFalse($check, "{$site} must call MediaDuplicateService::{$policy['exact']}() before createPendingUpload().");
+            $this->assertLessThan(strpos($body, 'createPendingUpload('), $check,
+                "{$site} calls {$policy['exact']}() after createPendingUpload(): the duplicate must be refused before a URL is signed.");
+        }
+    }
+
+    public function test_every_media_purpose_declares_its_similarity_scope(): void
+    {
+        $purposes = MediaPurpose::values();
+        sort($purposes);
+        $declared = array_keys(self::SIMILARITY_BY_PURPOSE);
+        sort($declared);
+        $this->assertSame($purposes, $declared,
+            'Every MediaPurpose must be in UploadSurfaceCensusTest::SIMILARITY_BY_PURPOSE, with what its near-duplicate '
+            .'flags compare against (and MediaDuplicateService::similarityScope() handling it), or null with a reason.');
+
+        $owner = User::factory()->create();
+        foreach (self::SIMILARITY_BY_PURPOSE as $purpose => $scope) {
+            $media = Media::factory()->for($owner)->make(['id' => 1, 'type' => MediaType::Photo, 'purpose' => MediaPurpose::from($purpose)]);
+            $this->assertSame($scope === null, app(MediaDuplicateService::class)->similarityScope($media) === null,
+                "MediaDuplicateService::similarityScope() disagrees with the census for purpose '{$purpose}'.");
+        }
+    }
+
+    /**
+     * "Class@method" of every method under app/ that calls one of $names
+     * as a method (`->name(`), excluding the class that defines them.
+     *
+     * @param  list<string>  $names
+     * @return list<string>
+     */
+    private function callSites(array $names, string $exclude): array
+    {
+        $pattern = '/->('.implode('|', array_map('preg_quote', $names)).')\s*\(/';
+        $sites = [];
+        foreach (Finder::create()->files()->in(app_path())->name('*.php') as $file) {
+            $source = $file->getContents();
+            if (preg_match($pattern, $source) !== 1) {
+                continue;
+            }
+            preg_match('/^namespace\s+([^;]+);/m', $source, $namespace);
+            preg_match('/^(?:final\s+|abstract\s+|readonly\s+)*class\s+(\w+)/m', $source, $class);
+            $fqcn = ($namespace[1] ?? '').'\\'.($class[1] ?? '');
+            if ($fqcn === $exclude) {
+                continue;
+            }
+            preg_match_all($pattern, $source, $calls, PREG_OFFSET_CAPTURE);
+            foreach ($calls[0] as [, $offset]) {
+                preg_match_all('/function\s+(\w+)\s*\(/', substr($source, 0, $offset), $functions);
+                $sites[] = $fqcn.'@'.end($functions[1]);
+            }
+        }
+        $sites = array_values(array_unique($sites));
+        sort($sites);
+
+        return $sites;
+    }
+
+    private function methodSource(string $class, string $method): string
+    {
+        $reflection = new ReflectionMethod($class, $method);
+        $lines = file((string) $reflection->getFileName());
+
+        return implode('', array_slice($lines, $reflection->getStartLine() - 1, $reflection->getEndLine() - $reflection->getStartLine() + 1));
+    }
+}

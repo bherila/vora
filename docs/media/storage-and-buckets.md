@@ -158,7 +158,8 @@ sends it as `file_hash`. A byte-identical file the owner already finished
 uploading to the same destination is refused with `409` before any URL is
 signed, so its bytes are never sent: the owner's media for the gallery, that
 event for an Event upload, and their own uploads in their Library for a Library
-upload. Matching is always scoped to the owner.
+upload. Matching is always scoped to the owner. Profile pictures are exempt (an
+avatar replaces the previous one).
 
 `file_hash` is the browser's claim. With `MEDIA_UPLOAD_CHECKSUMS=true` it is
 also signed into a single PUT as `x-amz-checksum-sha256`, so storage refuses a
@@ -169,6 +170,31 @@ turning it on, add `x-amz-checksum-sha256` to the upload bucket's CORS
 `AllowedHeaders` (or allow `*`); without it the browser's preflight fails and
 photo uploads stop working. The staging browser journey exercises real CORS and
 is the place to confirm it.
+
+### Near-duplicates
+
+Similar (not identical) items are flagged for admin review through
+`duplicate_of_media_id` and never block an upload. Each flag compares an item
+only with the owner's media in the same destination
+(`MediaDuplicateService::similarityScope()`): gallery items with the owner's
+gallery, Library uploads with the owner's own uploads that are in their
+Library. Event photos are grouped as versions of one another
+(`EventPhotoVersions`) instead, and profile pictures are never flagged. The
+newer item of a pair always points at the older one.
+
+| Signal | Source | When it is compared |
+|---|---|---|
+| Photo blockhash (`perceptual_hash`) | The browser, sent with the upload | When the upload is reserved |
+| Photo PDQ hash (`pdq_hash`) | The image-hashing worker (`image-mappings/`) | When resolved |
+| Video content ID (`hls_content_id`) | The transcoder's SHA-256 of the source bytes | When resolved |
+| Video perceptual matches (`hls_similar_content_ids`) | The transcoder's `metadata.json` | When resolved, in both directions |
+
+"When resolved" is the first play, an admin moderation view, or the scheduled
+`media:resolve-derived` run (every five minutes, `MEDIA_RESOLVE_BATCH_SIZE`
+rows of each kind per run, least recently checked first), whichever comes first.
+
+The rules every upload surface follows, and the census that enforces them, are
+in [invariants.md](invariants.md).
 
 ## Orphan cleanup
 

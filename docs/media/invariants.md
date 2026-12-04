@@ -1,0 +1,59 @@
+# Media storage invariants
+
+Rules every media upload path follows. `tests/Feature/Media/UploadSurfaceCensusTest.php`
+enforces the first three in CI: a new upload endpoint, presigner call or media
+purpose fails the census until it is classified there, and an entry that no
+longer matches code fails too. The others are covered by the tests named with
+them.
+
+1. **Every upload surface is in the census.** Any method that presigns a
+   browser upload (`FileStorageService::getSignedUploadUrl`,
+   `getSignedMultipartUploadPartUrl`, `createMultipartUpload`) is listed in
+   `PRESIGN_SITES` with how its upload is reserved. Any method that reserves an
+   upload (`MediaUploadService::createPendingUpload`) is a routed controller
+   action listed in `UPLOAD_SURFACES`.
+2. **Exact duplicates are refused before a URL is signed.** Each listed upload
+   action calls its destination's `MediaDuplicateService` exact check before
+   `createPendingUpload()`, so a byte-identical file is refused with `409` and its
+   bytes are never sent: `findExactDuplicate` (gallery),
+   `findExactDuplicateInEvent` (that event), `findExactDuplicateInLibrary` (the
+   owner's own uploads in their Library). An exemption needs a written reason;
+   today only the account and character avatars are exempt. Multipart part URLs
+   belong to a row that was already checked when it was reserved.
+3. **Near-duplicate flags stay in their destination.** Every `MediaPurpose`
+   declares what its flags compare against, and
+   `MediaDuplicateService::similarityScope()` must agree: gallery with the
+   owner's gallery, Library with the owner's own uploads in their Library,
+   Event never (`EventPhotoVersions` groups versions instead), profile pictures
+   never. A flagged pair always points the newer item at the older one, only
+   when the older item is in the newer item's own scope, and an existing flag is
+   never replaced (`MediaSimilarityScopeTest`).
+4. **Matching never crosses owners.** Exact checks and similarity flags only
+   consider the uploader's own media. The transcoder's perceptual matches cover
+   the whole bucket, so a match naming another account's video is dropped
+   (`MediaSimilarityScopeTest`, `DestinationDedupTest`, `MediaDedupTest`). A
+   duplicate response names only the uploader's own item.
+5. **Flags never block.** Near-duplicates are advisory: they set
+   `duplicate_of_media_id` for admin review and the upload proceeds.
+6. **A stored object matches its hash when checksums are on.** With
+   `MEDIA_UPLOAD_CHECKSUMS=true`, single-PUT uploads are signed with
+   `x-amz-checksum-sha256` from `file_hash`, so storage rejects a body that does
+   not match. The upload bucket's CORS must allow that header first, or browser
+   uploads fail at preflight. Multipart uploads are not covered (see
+   [storage-and-buckets.md](storage-and-buckets.md#duplicate-uploads-and-signed-checksums)).
+7. **Worker output is read back without a viewer.** The scheduled
+   `media:resolve-derived` command (every five minutes, `MEDIA_RESOLVE_BATCH_SIZE`
+   rows of each kind) resolves PDQ hashes and HLS content IDs, with their
+   perceptual matches, for finished uploads, least recently checked first, and
+   raises their flags (`ResolveDerivedMediaTest`).
+
+## Adding an upload path
+
+- Reserve the upload through `MediaUploadService::createPendingUpload()` from a
+  routed, throttled controller action.
+- Before that call, refuse an exact duplicate scoped to the owner and the
+  destination. If the destination is new, add a `findExactDuplicateIn…` method
+  to `MediaDuplicateService`.
+- For a new `MediaPurpose`, add a `similarityScope()` arm, or decide it is never
+  flagged.
+- Classify the method in the census with the reason.
