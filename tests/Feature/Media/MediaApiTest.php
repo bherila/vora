@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\FileStorageService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Mockery\MockInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class MediaApiTest extends TestCase
@@ -647,20 +648,31 @@ class MediaApiTest extends TestCase
             ->assertJsonPath('data.video.status', 'processing');
     }
 
-    public function test_multipart_upload_can_init_presign_and_complete(): void
+    /** @return array<string, array{string}> */
+    public static function multipartUploadIdentifiers(): array
     {
-        $this->mock(FileStorageService::class, function (MockInterface $mock): void {
+        return [
+            'short identifier' => ['upload-123'],
+            'opaque storage identifier' => [str_repeat('r', 343)],
+            'API length limit' => [str_repeat('r', 1024)],
+        ];
+    }
+
+    #[DataProvider('multipartUploadIdentifiers')]
+    public function test_multipart_upload_can_init_presign_and_complete(string $uploadId): void
+    {
+        $this->mock(FileStorageService::class, function (MockInterface $mock) use ($uploadId): void {
             $mock->shouldReceive('createMultipartUpload')
                 ->once()
                 ->with('s3', 'uploads/0/video.mp4', 'video/mp4')
-                ->andReturn('upload-123');
+                ->andReturn($uploadId);
             $mock->shouldReceive('getSignedMultipartUploadPartUrl')
                 ->once()
-                ->with('s3', 'uploads/0/video.mp4', 'upload-123', 1, 1024, 30)
+                ->with('s3', 'uploads/0/video.mp4', $uploadId, 1, 1024, 30)
                 ->andReturn(['url' => 'https://r2.example/part/1', 'headers' => []]);
             $mock->shouldReceive('completeMultipartUpload')
                 ->once()
-                ->with('s3', 'uploads/0/video.mp4', 'upload-123', [['part_number' => 1, 'etag' => '"etag-1"']])
+                ->with('s3', 'uploads/0/video.mp4', $uploadId, [['part_number' => 1, 'etag' => '"etag-1"']])
                 ->andReturn(true);
             $mock->shouldReceive('fileExists')->with('s3', 'uploads/0/video.mp4')->andReturn(true);
             $mock->shouldReceive('getFileSize')->with('s3', 'uploads/0/video.mp4')->andReturn(1024);
@@ -678,12 +690,14 @@ class MediaApiTest extends TestCase
 
         $this->actingAs($user)->postJson("/api/media/{$media->id}/multipart/init")
             ->assertOk()
-            ->assertJsonPath('data.upload_id', 'upload-123')
+            ->assertJsonPath('data.upload_id', $uploadId)
             ->assertJsonPath('data.part_size_bytes', 16 * 1024 * 1024)
             ->assertJsonPath('data.max_part_number', 1);
 
+        $this->assertSame($uploadId, $media->fresh()->multipart_upload_id);
+
         $this->actingAs($user)->postJson("/api/media/{$media->id}/multipart/parts", [
-            'upload_id' => 'upload-123',
+            'upload_id' => $uploadId,
             'part_numbers' => [1],
             'part_sizes' => [1 => 1024],
         ])->assertOk()
@@ -691,7 +705,7 @@ class MediaApiTest extends TestCase
             ->assertJsonPath('data.0.url', 'https://r2.example/part/1');
 
         $this->actingAs($user)->postJson("/api/media/{$media->id}/multipart/complete", [
-            'upload_id' => 'upload-123',
+            'upload_id' => $uploadId,
             'parts' => [
                 ['part_number' => 1, 'etag' => '"etag-1"'],
             ],
@@ -733,12 +747,13 @@ class MediaApiTest extends TestCase
         ])->assertNotFound();
     }
 
-    public function test_multipart_upload_can_be_aborted(): void
+    #[DataProvider('multipartUploadIdentifiers')]
+    public function test_multipart_upload_can_be_aborted(string $uploadId): void
     {
-        $this->mock(FileStorageService::class, function (MockInterface $mock): void {
+        $this->mock(FileStorageService::class, function (MockInterface $mock) use ($uploadId): void {
             $mock->shouldReceive('abortMultipartUpload')
                 ->once()
-                ->with('s3', 'uploads/0/video.mp4', 'upload-123')
+                ->with('s3', 'uploads/0/video.mp4', $uploadId)
                 ->andReturn(true);
         });
 
@@ -746,16 +761,52 @@ class MediaApiTest extends TestCase
         $media = Media::factory()->for($user)->video()->pendingUpload()->create([
             'disk' => 's3',
             'object_key' => 'uploads/0/video.mp4',
-            'multipart_upload_id' => 'upload-123',
+            'multipart_upload_id' => $uploadId,
             'multipart_part_size_bytes' => 16 * 1024 * 1024,
             'multipart_initiated_at' => now(),
         ]);
 
         $this->actingAs($user)->postJson("/api/media/{$media->id}/multipart/abort", [
-            'upload_id' => 'upload-123',
+            'upload_id' => $uploadId,
         ])->assertOk();
 
         $this->assertNull($media->fresh()->multipart_upload_id);
+    }
+
+    /** @return array<string, array{string, array<string, mixed>}> */
+    public static function multipartRequests(): array
+    {
+        return [
+            'parts' => ['parts', ['part_numbers' => [1], 'part_sizes' => [1 => 1024]]],
+            'complete' => ['complete', ['parts' => [['part_number' => 1, 'etag' => 'synthetic-etag']]]],
+            'abort' => ['abort', []],
+        ];
+    }
+
+    #[DataProvider('multipartRequests')]
+    public function test_multipart_identifier_input_remains_bounded(string $action, array $payload): void
+    {
+        $this->mock(FileStorageService::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('getSignedMultipartUploadPartUrl')->andReturn(['url' => 'https://storage.example.test/part', 'headers' => []]);
+            $mock->shouldReceive('completeMultipartUpload')->andReturn(true);
+            $mock->shouldReceive('abortMultipartUpload')->andReturn(true);
+            $mock->shouldReceive('fileExists')->andReturn(true);
+            $mock->shouldReceive('getFileSize')->andReturn(1024);
+            $mock->shouldReceive('getSignedViewUrl')->andReturn('https://storage.example.test/view');
+            $mock->shouldReceive('get')->andReturn(null);
+        });
+        $owner = User::factory()->approved()->create();
+        $media = Media::factory()->for($owner)->video()->pendingUpload()->create([
+            'multipart_upload_id' => str_repeat('r', 1025),
+            'multipart_expected_size_bytes' => 1024,
+            'multipart_part_size_bytes' => 16 * 1024 * 1024,
+            'multipart_max_part_number' => 1,
+        ]);
+        $this->actingAs($owner)->postJson("/api/media/{$media->id}/multipart/{$action}", [
+            ...$payload,
+            'upload_id' => str_repeat('r', 1025),
+        ])->assertUnprocessable()->assertJsonValidationErrors('upload_id');
+        $this->assertSame(str_repeat('r', 1025), $media->fresh()->multipart_upload_id);
     }
 
     public function test_media_from_a_disabled_owner_is_hidden_from_other_viewers(): void

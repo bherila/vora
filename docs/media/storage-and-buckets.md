@@ -26,6 +26,13 @@ columns without changing existing rows or metadata; it also accepts fresh or
 partially repaired schemas. Its rollback keeps the columns because the original
 migration can already own them.
 
+Storage multipart identifiers are opaque and can exceed 255 characters. The
+`2026_12_04_033624_widen_media_multipart_upload_identifier` migration widens their
+column to nullable text, preserving existing sessions. The parts, completion and
+abort APIs retain their 1,024-character input bound. Verify multipart initialization,
+part signing and completion against the actual storage provider as well as direct
+uploads: a small direct-upload smoke test does not exercise this path.
+
 A clean `migrate:status` alone cannot prove a deployed schema matches code. After
 upgrading an older installation, verify these two columns exist and a synthetic
 upload can create its pending record and signed upload URL. Run the repair
