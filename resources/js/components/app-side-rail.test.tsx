@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { fetchWrapper } from '@/fetchWrapper';
 import { hydrateIdentityStore } from '@/identity';
 
-import { AppSideRail, SideRailLayout } from './app-side-rail';
+import { AppSideRail, SideRailLayout, SuggestedPeopleStrip } from './app-side-rail';
 
 jest.mock('@/fetchWrapper', () => ({
   fetchWrapper: {
@@ -216,4 +216,41 @@ it('does not turn server-returned script URLs into links', async () => {
   expect(screen.getByText('Unsafe suggestion')).toBeInTheDocument();
   expect(screen.getByText('Unsafe history')).toBeInTheDocument();
   expect(screen.queryAllByRole('link')).toHaveLength(0);
+});
+
+describe('SuggestedPeopleStrip', () => {
+  const suggestions = {
+    data: {
+      ...emptyPayload.data,
+      suggested_people: [
+        { id: 4, display_name: 'Ana', avatar_url: null, href: '/users/4', interest_match_score: 2, matching_interests_count: 2 },
+      ],
+    },
+  };
+
+  beforeEach(() => window.sessionStorage.clear());
+
+  it('renders nothing when there is nobody to suggest', async () => {
+    const { container } = render(<SuggestedPeopleStrip />);
+    await waitFor(() => expect(fetchWrapper.get).toHaveBeenCalledWith('/api/side-rail'));
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('shows suggestions in one row and stays hidden for the session once dismissed', async () => {
+    jest.mocked(fetchWrapper.get).mockResolvedValue(suggestions);
+    const { unmount } = render(<SuggestedPeopleStrip />);
+
+    const strip = await screen.findByRole('region', { name: 'People to discover' });
+    expect(within(strip).getByText('2 shared interests')).toBeInTheDocument();
+    expect(within(strip).getByRole('button', { name: 'Follow Ana' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hide people to discover' }));
+    expect(screen.queryByRole('region', { name: 'People to discover' })).toBeNull();
+    unmount();
+
+    jest.mocked(fetchWrapper.get).mockClear();
+    render(<SuggestedPeopleStrip />);
+    expect(screen.queryByRole('region', { name: 'People to discover' })).toBeNull();
+    expect(fetchWrapper.get).not.toHaveBeenCalled();
+  });
 });

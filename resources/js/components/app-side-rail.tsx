@@ -1,4 +1,4 @@
-import { Clock3, UserRoundPlus } from 'lucide-react';
+import { Clock3, UserRoundPlus, X } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 
 import { Avatar } from '@/components/avatar';
@@ -236,6 +236,84 @@ export function AppSideRail() {
         </Card>
       )}
     </aside>
+  );
+}
+
+const PEOPLE_STRIP_DISMISSED_KEY = 'vora:people-strip:dismissed';
+
+function readStripDismissed(): boolean {
+  try {
+    return window.sessionStorage.getItem(PEOPLE_STRIP_DISMISSED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The rail's "People to discover" card as one slim row, for full-width
+ * browsing pages that leave the side rail out. Hidden for the rest of the
+ * session once dismissed, and absent when there is nobody to suggest.
+ */
+export function SuggestedPeopleStrip() {
+  const [people, setPeople] = useState<SuggestedPerson[]>([]);
+  const [dismissed, setDismissed] = useState(readStripDismissed);
+
+  useEffect(() => {
+    if (dismissed) return undefined;
+    let active = true;
+    fetchWrapper
+      .get('/api/side-rail')
+      .then((response) => {
+        if (active) setPeople((response as SideRailResponse).data?.suggested_people ?? []);
+      })
+      .catch(() => {
+        if (active) setPeople([]);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [dismissed]);
+
+  const dismiss = (): void => {
+    try {
+      window.sessionStorage.setItem(PEOPLE_STRIP_DISMISSED_KEY, '1');
+    } catch {
+      // Still hide it for this page view.
+    }
+    setDismissed(true);
+  };
+
+  if (dismissed || people.length === 0) return null;
+
+  return (
+    <section aria-labelledby="people-strip-heading" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border bg-card px-3 py-2">
+      <h2 id="people-strip-heading" className="order-1 flex shrink-0 items-center gap-1.5 text-sm font-medium">
+        <UserRoundPlus className="h-4 w-4" aria-hidden="true" />
+        People to discover
+      </h2>
+      {/* Phones: heading and dismiss share the first line; the list scrolls below. */}
+      <ul className="order-3 flex w-full min-w-0 gap-4 overflow-x-auto sm:order-2 sm:w-auto sm:flex-1">
+        {people.map((person) => (
+          <li key={person.id} className="flex shrink-0 items-center gap-1">
+            <PersonLink
+              name={person.display_name}
+              avatarUrl={person.avatar_url}
+              href={person.href}
+              detail={
+                person.matching_interests_count > 0
+                  ? `${person.matching_interests_count} shared ${person.matching_interests_count === 1 ? 'interest' : 'interests'}`
+                  : undefined
+              }
+            />
+            <FollowSuggestionButton person={person} />
+          </li>
+        ))}
+      </ul>
+      <Button type="button" size="sm" variant="ghost" aria-label="Hide people to discover" onClick={dismiss} className="order-2 ml-auto sm:order-3">
+        <X className="h-4 w-4" aria-hidden="true" />
+      </Button>
+    </section>
   );
 }
 

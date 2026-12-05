@@ -175,7 +175,7 @@ All three asks are well-supported by existing code — the data and helpers are 
 |------|-------|-------|
 | Hierarchical `InterestPicker` | `components/interest-picker.tsx` (+ `interests/tree.ts`) | Tree render; benefits media uploader too. |
 | Default-to-profile-interests | `ExploreController.php`, `explore.tsx` | Hydrate `defaultInterestIds`; seed `interestIds`. |
-| Reset / clear affordances | `explore.tsx`, `MediaFilters.tsx` | "Showing your interests · Reset · Clear". |
+| Reset / clear affordances | `explore.tsx`, `explore/ExploreFilters.tsx` | "Showing your interests · Reset · Clear". |
 | Explore infinite scroll + creator attribution | `explore.tsx`, `useMediaListing`, `MediaGrid` | Match Feed's `IntersectionObserver`. |
 | Reconcile bell vs Requests badge | `follow-requests.tsx`, NotificationBell | Bell = activity only; optional inbox sectioning. |
 
