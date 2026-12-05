@@ -35,6 +35,23 @@ export interface EventUploadOption {
   visibility: 'everyone' | 'specific';
 }
 
+const AUDIENCE_READERS: Record<Exclude<Audience, 'specific'>, (owner: string) => string> = {
+  everyone: () => 'anyone signed in',
+  followers: (owner) => `people who follow ${owner}`,
+  mutuals: (owner) => `${owner === 'you' ? 'your' : `${owner}'s`} mutuals`,
+};
+
+function audienceReaders(audience: Audience, pickedCount: number, owner: string): string {
+  if (audience === 'specific') return pickedCount === 1 ? 'the person you picked' : `the ${pickedCount} people you picked`;
+  return AUDIENCE_READERS[audience](owner);
+}
+
+const PERSONA_AUDIENCE_LABELS: Record<Exclude<Audience, 'specific'>, string> = {
+  everyone: 'Everyone',
+  followers: 'Followers',
+  mutuals: 'Mutuals',
+};
+
 function defaultTitleForFile(file: File): string {
   const lastDot = file.name.lastIndexOf('.');
   return lastDot > 0 ? file.name.slice(0, lastDot) : file.name;
@@ -114,6 +131,24 @@ export function MediaUploadDialog({
   const activeItem = pending[activeIndex];
   const uploadLabel = activeItem ? `${activeItem.status === 'preparing' ? 'Preparing' : 'Uploading'} ${activeIndex + 1} of ${pending.length}: ${activeItem.file.name}` : 'Uploading…';
   const uploadAbortRef = useRef<AbortController | null>(null);
+  // Uploads go to the profile this dialog was opened for (or the navbar's
+  // active identity); a persona's own privacy setting then applies.
+  const uploadPersona = characterId === '' ? undefined : characters.find((character) => String(character.id) === characterId);
+  const uploaderName = characterId === '' ? null : uploadPersona?.display_name ?? 'a persona';
+  const privacyKnown = characterId === '' || uploadPersona !== undefined;
+  const effectiveAudience = uploadPersona?.audience ?? audience;
+  const effectiveAudienceUserIds = uploadPersona?.audience_user_ids ?? audienceUserIds;
+  const onlyMe = privacyKnown && effectiveAudience === 'specific' && effectiveAudienceUserIds.length === 0;
+  const owner = uploaderName ?? 'you';
+  const ownerPossessive = uploaderName === null ? 'your' : `${uploaderName}'s`;
+  const plural = pending.length > 1;
+  const sharingSummary = onlyMe
+    ? `Only you can see ${plural ? 'these uploads' : 'this upload'}. Nothing is posted to the feed.`
+    : [
+      `After review, ${privacyKnown ? audienceReaders(effectiveAudience, effectiveAudienceUserIds.length, owner) : 'people allowed by its privacy setting'} can see ${plural ? 'these uploads' : 'this upload'} on ${ownerPossessive} profile.`,
+      announce ? `${plural ? 'They are' : 'It is'} also posted to the feed.` : `${plural ? 'They are' : 'It is'} not posted to the feed.`,
+      ...(characterId === '' ? [discoverable ? `${plural ? 'They are' : 'It is'} listed in Explore.` : `${plural ? 'They are' : 'It is'} not listed in Explore.`] : []),
+    ].join(' ');
 
   // Re-scope to the active identity each time the dialog opens.
   useEffect(() => {
@@ -221,7 +256,8 @@ export function MediaUploadDialog({
 
     const destination: MediaUploadDestination = isEvent ? { kind: 'event', ulid: selectedEventUlid }
       : isLibrary ? { kind: 'library', collectionUlid: libraryCollectionUlid ?? null }
-        : { kind: 'gallery', characterId: characterId === '' ? null : Number(characterId), audience, audienceUserIds, discoverable, announce, interestIds: uploadInterestIds };
+        : { kind: 'gallery', characterId: characterId === '' ? null : Number(characterId), audience, audienceUserIds,
+          discoverable: discoverable && !(characterId === '' && onlyMe), announce: announce && !onlyMe, interestIds: uploadInterestIds };
     const controller = new AbortController();
     uploadAbortRef.current = controller;
     setUploading(true);
@@ -318,21 +354,13 @@ export function MediaUploadDialog({
             <p role="status" className="text-sm">{completed} of {pending.length} uploaded</p>
             <UploadQueue items={pending} locked={locked} busy={uploading || discarding} onRemove={(id) => void removeItem(id)} onTitleChange={(id, title) => updateItem(id, { title })} />
           </>}
-          {!isEvent && characters.length > 0 && (
-            <label className="grid gap-1">
-              <span className="text-sm">Character</span>
-              <select
-                value={characterId}
-                onChange={(event) => setCharacterId(event.target.value)}
-                disabled={locked}
-                className="w-full rounded-md border border-input bg-background px-3 py-2"
-              >
-                <option value="">No character</option>
-                {characters.map((character) => (
-                  <option key={character.id} value={character.id}>{character.display_name}</option>
-                ))}
-              </select>
-            </label>
+          {!isEvent && !isLibrary && uploaderName !== null && (
+            <p className="rounded-md bg-muted px-3 py-2 text-sm">
+              <span className="font-medium">Uploading as {uploaderName}.</span>{' '}
+              {uploadPersona
+                ? `${uploaderName}'s privacy setting applies: ${uploadPersona.audience === 'specific' ? (uploadPersona.audience_user_ids.length === 0 ? 'Only me' : 'Specific people') : PERSONA_AUDIENCE_LABELS[uploadPersona.audience]}. Change it on ${uploaderName}'s profile.`
+                : "The persona's privacy setting applies."}
+            </p>
           )}
           {isEvent ? (
             <p className="text-sm text-muted-foreground">{eventUploadsRequireReview ? 'Uploads are shared with people who can access this event after review.' : 'Your account can publish completed Event uploads without review. Each item shows its current status.'} Event access controls who can view them.</p>
@@ -341,43 +369,54 @@ export function MediaUploadDialog({
               Uploads stay in your private Library. If you selected a shared collection, its recipients can view and save new uploads after review.
             </p>
           ) : characterId === '' ? (
-            <>
-              <AudienceField
-                audience={audience}
-                onAudienceChange={setAudience}
-                selectedUserIds={audienceUserIds}
-                onSelectedUserIdsChange={setAudienceUserIds}
-                disabled={locked}
-                specificRelationship="mutuals"
-              />
-              <label className="flex items-start gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={discoverable}
-                  onChange={(event) => setDiscoverable(event.target.checked)}
-                  disabled={locked}
-                  className="mt-0.5"
-                />
-                <span>List in discovery — otherwise only people with the link can find it.</span>
-              </label>
-            </>
-          ) : (
-            <p className="text-sm text-muted-foreground">This upload uses the selected character's privacy setting.</p>
-          )}
-          {!isLibrary && !isEvent && <><div className="grid gap-1">
-            <span className="text-sm">Interests</span>
-            <InterestPicker value={uploadInterestIds} onChange={setUploadInterestIds} disabled={locked} />
-          </div>
-          <label className="flex items-start gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={announce}
-              onChange={(event) => setAnnounce(event.target.checked)}
+            <AudienceField
+              audience={audience}
+              onAudienceChange={setAudience}
+              selectedUserIds={audienceUserIds}
+              onSelectedUserIdsChange={setAudienceUserIds}
               disabled={locked}
-              className="mt-0.5"
+              specificRelationship="mutuals"
+              offerOnlyMe
             />
-            <span>Share this to your followers&apos; feeds. Unchecking keeps the upload private to your profile.</span>
-          </label></>}
+          ) : null}
+          {!isLibrary && !isEvent && <>
+            {!onlyMe && <fieldset className="grid gap-3">
+              <legend className="mb-1 text-sm font-medium">Where it shows up</legend>
+              <div className="grid gap-0.5 text-sm">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={announce}
+                    onChange={(event) => setAnnounce(event.target.checked)}
+                    disabled={locked}
+                    aria-describedby="upload-feed-help"
+                  />
+                  Post to the feed
+                </label>
+                <p id="upload-feed-help" className="pl-6 text-muted-foreground">
+                  Adds a feed post and notifies {ownerPossessive} followers who can see it. This doesn&apos;t change who can see it.
+                </p>
+              </div>
+              {characterId === '' && <div className="grid gap-0.5 text-sm">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={discoverable}
+                    onChange={(event) => setDiscoverable(event.target.checked)}
+                    disabled={locked}
+                    aria-describedby="upload-explore-help"
+                  />
+                  Show in Explore
+                </label>
+                <p id="upload-explore-help" className="pl-6 text-muted-foreground">Otherwise people find it on your profile or by direct link.</p>
+              </div>}
+            </fieldset>}
+            <div className="grid gap-1">
+              <span className="text-sm">Interests</span>
+              <InterestPicker value={uploadInterestIds} onChange={setUploadInterestIds} disabled={locked} />
+            </div>
+            <p className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-950 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-100">{sharingSummary}</p>
+          </>}
           <p className="text-xs text-muted-foreground">{screenAwake ? 'Your screen stays on while this window is open. Stay on this page until uploads finish.' : 'Keep this page open and your device awake until uploads finish.'} Use Continue unfinished or Retry failed to retry this queue without adding the same files again. After reloading the page, choose the same files and destination: videos may resume uploaded parts. Photos and some videos restart. Uploaded files are kept when you retry.</p>
           <div className="flex flex-wrap items-center gap-3">
             <Button type="submit" disabled={uploading || discarding || (isEvent && !hasEvent) || pending.length === 0}>

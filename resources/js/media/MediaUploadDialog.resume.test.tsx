@@ -271,16 +271,19 @@ describe('MediaUploadDialog content-verified resume', () => {
     },
   );
 
-  it('recreates an Everyone upload when the user switches to Specific people before retrying', async () => {
+  it('recreates an Everyone upload as Only me, without a feed post or Explore listing, before retrying', async () => {
     storage.saveMultipartSession(resumeKey, existingSession);
     const refresh = startUpload(undefined, () => {
       fireEvent.change(screen.getByLabelText('Upload audience'), { target: { value: 'specific' } });
     });
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
     expect(post.mock.calls.map(([url]) => url).slice(0, 2)).toEqual(['/api/media/17/cancel-upload', '/api/media']);
-    expect(post).toHaveBeenCalledWith('/api/media', expect.objectContaining({ audience: 'specific', audience_user_ids: [] }), expect.any(AbortSignal));
+    expect(post).toHaveBeenCalledWith('/api/media', expect.objectContaining({
+      audience: 'specific', audience_user_ids: [], discoverable: false, announce: false,
+    }), expect.any(AbortSignal));
     expect(multipart).toHaveBeenCalledWith(expect.any(File), expect.objectContaining({ session: expect.objectContaining({
-      mediaId: 41, context: matchingContext.replace('"audience":"everyone"', '"audience":"specific"'),
+      mediaId: 41, context: matchingContext.replace('"audience":"everyone"', '"audience":"specific"')
+        .replace('"discoverable":true,"announce":true', '"discoverable":false,"announce":false'),
     }) }));
   });
 

@@ -54,7 +54,7 @@ describe('MediaUploadDialog identity and announcement defaults', () => {
     expect(screen.getByText(/Unsafe uploads/)).toBeInTheDocument();
   });
 
-  it('opens with the server-hydrated active identity selected', () => {
+  it('opens as the server-hydrated active identity and names its privacy setting', () => {
     render(
       <MediaUploadDialog
         characters={characters}
@@ -65,11 +65,13 @@ describe('MediaUploadDialog identity and announcement defaults', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Upload media' }));
 
-    expect(screen.getByRole('combobox', { name: 'Character' })).toHaveValue('17');
-    expect(screen.getByText("This upload uses the selected character's privacy setting.")).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Character' })).toBeNull();
+    expect(screen.getByText('Uploading as Kira.')).toBeInTheDocument();
+    expect(screen.getByText(/Kira's privacy setting applies: Followers\./)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Who can see this?')).toBeNull();
   });
 
-  it('defaults the announcement checkbox on and explains its effect', async () => {
+  it('defaults posting to the feed on and says it does not change who can see the upload', async () => {
     render(
       <MediaUploadDialog
         characters={characters}
@@ -80,10 +82,30 @@ describe('MediaUploadDialog identity and announcement defaults', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Upload media' }));
 
-    expect(await screen.findByRole('checkbox', {
-      name: "Share this to your followers' feeds. Unchecking keeps the upload private to your profile.",
-    })).toBeChecked();
+    const feed = await screen.findByRole('checkbox', { name: 'Post to the feed' });
+    expect(feed).toBeChecked();
+    expect(feed).toHaveAccessibleDescription("Adds a feed post and notifies Kira's followers who can see it. This doesn't change who can see it.");
+    expect(screen.getByText('After review, people who follow Kira can see this upload on Kira\'s profile. It is also posted to the feed.')).toBeInTheDocument();
   });
+
+  it('summarizes sharing for the account and offers Only me as its own choice', () => {
+    render(<MediaUploadDialog characters={characters} defaultCharacterId={null} lastInterestIds={[]} onUploaded={jest.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Upload media' }));
+
+    expect(screen.getByRole('checkbox', { name: 'Show in Explore' })).toHaveAccessibleDescription('Otherwise people find it on your profile or by direct link.');
+    expect(screen.getByText('After review, anyone signed in can see this upload on your profile. It is also posted to the feed. It is listed in Explore.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Post to the feed' }));
+    fireEvent.change(screen.getByLabelText('Who can see this?'), { target: { value: 'followers' } });
+    expect(screen.getByText('After review, people who follow you can see this upload on your profile. It is not posted to the feed. It is listed in Explore.')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Who can see this?'), { target: { value: 'only-me' } });
+    expect(screen.getByLabelText('Who can see this?')).toHaveValue('only-me');
+    expect(screen.queryByRole('checkbox', { name: 'Post to the feed' })).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: 'Show in Explore' })).toBeNull();
+    expect(screen.getByText('Only you can see this upload. Nothing is posted to the feed.')).toBeInTheDocument();
+  });
+
   it('hides identity and publication settings when uploads inherit event access', () => {
     render(<MediaUploadDialog characters={characters} lastInterestIds={[1]} eventUlid="event-one" onUploaded={jest.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Upload media' }));
