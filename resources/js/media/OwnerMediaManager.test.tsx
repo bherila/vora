@@ -7,9 +7,6 @@ import { useMediaListing } from '@/media/useMediaListing';
 jest.mock('@/components/protected-image', () => ({
   ProtectedImage: ({ alt }: { alt: string }) => <img alt={alt} />,
 }));
-jest.mock('@/media/MediaUploadDialog', () => ({
-  MediaUploadDialog: () => <button type="button">Upload media</button>,
-}));
 jest.mock('@/media/useMediaListing', () => ({
   useMediaListing: jest.fn(),
 }));
@@ -53,13 +50,13 @@ it('keeps bulk management while removing single-item Edit and Delete from grid t
       userId={3}
       identity={null}
       characters={[]}
-      lastInterestIds={[]}
     />,
   );
 
   expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
   expect(screen.getByRole('link', { name: 'Open Gallery item' })).toHaveAttribute('href', '/m/01HZX5MEDIA');
+  expect(screen.getByRole('link', { name: 'Upload media' })).toHaveAttribute('href', '/upload');
   expect(document.querySelector('[data-layout="media-grid"]')).toHaveClass(
     'lg:grid-cols-3',
     '2xl:grid-cols-4',
