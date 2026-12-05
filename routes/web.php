@@ -41,6 +41,7 @@ use App\Http\Controllers\LibraryContentController;
 use App\Http\Controllers\LibraryController;
 use App\Http\Controllers\MediaAssetController;
 use App\Http\Controllers\MediaController;
+use App\Http\Controllers\MediaUploadPageController;
 use App\Http\Controllers\MuteController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\OnboardingController;
@@ -234,6 +235,7 @@ Route::middleware(['auth', 'approved'])->group(function () {
     // Explore is the cross-profile browse. Redirect old links/bookmarks there.
     Route::get('/media', fn () => redirect()->route('explore'))->name('media');
     Route::get('/m/{ulid}', [MediaController::class, 'viewPage'])->name('media.view');
+    Route::get('/upload', MediaUploadPageController::class)->name('media.upload');
 
     Route::get('/library', [LibraryController::class, 'page'])->name('library');
     Route::get('/api/bulk-downloads/{token}', [BulkTransferController::class, 'download'])->where('token', '[A-Za-z0-9]{48}')->middleware('throttle:10,1,bulk-download')->name('bulk-transfer.download');

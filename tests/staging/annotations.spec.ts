@@ -87,21 +87,22 @@ async function login(page: Page, request: APIRequestContext, email: string): Pro
   await expect(page).toHaveURL((url) => url.pathname === '/feed');
 }
 
-/** Upload the two-shot fixture to the uploader's gallery through the normal dialog. */
+/** Upload the two-shot fixture to the uploader's gallery through the profile's upload page. */
 async function uploadGalleryVideo(page: Page, title: string): Promise<{ id: number; ulid: string }> {
   await page.goto('/me');
-  await page.getByRole('button', { name: 'Upload media', exact: true }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.locator('input[type="file"]').setInputFiles(new URL('./.fixtures/scenes.mp4', import.meta.url).pathname);
-  await dialog.getByPlaceholder('Title (optional)', { exact: true }).fill(title);
+  await page.getByRole('link', { name: 'Upload media', exact: true }).click();
+  await expect(page).toHaveURL((url) => url.pathname === '/upload');
+  const form = page.locator('#media-upload');
+  await form.locator('input[type="file"]').setInputFiles(new URL('./.fixtures/scenes.mp4', import.meta.url).pathname);
+  await form.getByPlaceholder('Title (optional)', { exact: true }).fill(title);
   const created = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/media' && response.request().method() === 'POST');
   const completed = page.waitForResponse((response) => /\/api\/media\/[0-9]+\/(?:multipart\/)?complete$/.test(response.url()) && response.request().method() === 'POST');
-  await dialog.getByRole('button', { name: 'Upload', exact: true }).click();
+  await form.getByRole('button', { name: 'Upload', exact: true }).click();
   const reservation = await created;
   expect(reservation.ok(), 'Gallery upload reservation').toBeTruthy();
   expect((await completed).ok(), 'Gallery upload completion').toBeTruthy();
-  await expect(dialog.getByRole('button', { name: 'Done', exact: true })).toBeEnabled({ timeout: 30_000 });
-  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(form.getByRole('button', { name: 'Done', exact: true })).toBeEnabled({ timeout: 30_000 });
+  await form.getByRole('button', { name: 'Done', exact: true }).click();
   return ((await reservation.json()) as { data: { id: number; ulid: string } }).data;
 }
 

@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/dialog';
 import { useActiveIdentityId } from '@/identity';
 import { type Audience } from '@/media/types';
+import { UploadIdentityChips } from '@/media/UploadIdentityChips';
 import { discardUploadReservation, type MediaUploadDestination, UploadAttemptError, uploadMediaFile } from '@/media/uploadMediaFile';
 import { type QueuedUpload,UploadQueue } from '@/media/UploadQueue';
 import { useScreenWakeLock } from '@/media/useScreenWakeLock';
@@ -79,12 +80,15 @@ interface MediaUploadDialogProps {
   eventUploadsRequireReview?: boolean;
   /** Files shared to the app from another app; opens the dialog with them queued. */
   sharedFiles?: File[] | undefined;
+  /** `page` renders the same uploader inline in two columns instead of behind a trigger. */
+  presentation?: 'dialog' | 'page';
 }
 
 /**
- * The media upload flow as a self-contained dialog. Media is uploaded *on* a
- * profile (the user's own or one of their characters), so this lives next to the
- * profile container and is reused wherever an owner can add media.
+ * The media upload flow as a self-contained dialog, or inline on the /upload
+ * page. Media is uploaded *on* a profile (the user's own or one of their
+ * characters), so this lives next to the profile container and is reused
+ * wherever an owner can add media.
  */
 export function MediaUploadDialog({
   characters,
@@ -99,13 +103,16 @@ export function MediaUploadDialog({
   eventOptions,
   eventUploadsRequireReview = true,
   sharedFiles,
+  presentation = 'dialog',
 }: MediaUploadDialogProps) {
+  const isPage = presentation === 'page';
   const uploadRestriction = activeRestriction('media.upload');
   const activeIdentityId = useActiveIdentityId();
   const isEvent = eventOptions !== undefined || eventUlid !== undefined;
   const isLibrary = !isEvent && libraryCollectionUlid !== undefined;
   const resolvedDefaultCharacterId = isLibrary || isEvent ? null : defaultCharacterId === undefined ? activeIdentityId : defaultCharacterId;
-  const [open, setOpen] = useState(false);
+  // The page is always "open": that keeps the wake lock and identity re-scoping on.
+  const [open, setOpen] = useState(isPage);
   const [selectedEventUlid, setSelectedEventUlid] = useState(eventUlid ?? '');
   const [batchStarted, setBatchStarted] = useState(false);
   const [discarding, setDiscarding] = useState(false);
@@ -249,7 +256,7 @@ export function MediaUploadDialog({
     if (isEvent && !hasEvent) { toast.error('Choose an available event before uploading.'); return; }
     if (pending.length === 0) { toast.error('Choose at least one file to upload.'); return; }
     if (completed === pending.length) {
-      setOpen(false);
+      if (!isPage) setOpen(false);
       resetForm();
       return;
     }
@@ -317,6 +324,140 @@ export function MediaUploadDialog({
     return <RestrictionNotice restriction={uploadRestriction} />;
   }
 
+  const personaPrivacy = uploadPersona
+    ? `${uploadPersona.display_name}'s privacy setting applies: ${uploadPersona.audience === 'specific' ? (uploadPersona.audience_user_ids.length === 0 ? 'Only me' : 'Specific people') : PERSONA_AUDIENCE_LABELS[uploadPersona.audience]}. Change it on ${uploadPersona.display_name}'s profile.`
+    : null;
+
+  const filesSection = <>
+    <FileDropzone
+      accept="image/*,video/*,.heic,.heif"
+      files={pending.map((item) => item.file)}
+      label={pending.length > 0 ? 'Add more photos or videos' : 'Drop photos or videos here'}
+      multiple
+      onFilesChange={handleFilesChange}
+      disabled={discarding}
+      browseLabel={pending.length > 0 ? 'Add more files' : 'Browse files'}
+      helperText="Choose photos and videos together. Each selection adds to your queue. HEIC/HEIF originals are kept with JPEG previews."
+    />
+    {!isPage && <p className="text-sm text-muted-foreground">If iCloud photo selection is slow, choose 1–2 photos at a time and add more while uploads run. Your device may need to download photos before returning here. Vora keeps the original files your device supplies; previews are separate.</p>}
+    {isEvent && <div className="grid gap-2 rounded-md border p-3">
+      {eventOptions !== undefined ? <label className="grid gap-1 text-sm">Destination event
+        <select value={hasEvent ? selectedEventUlid : ''} onChange={(event) => setSelectedEventUlid(event.target.value)} disabled={locked || eventOptions.length === 0}
+          className="w-full rounded-md border border-input bg-background px-3 py-2">
+          <option value="">Choose an event</option>
+          {eventOptions.map((option) => <option key={option.ulid} value={option.ulid}>{option.name}</option>)}
+        </select>
+      </label> : <p className="text-sm font-medium">Destination: this event</p>}
+      {selectedEvent ? <p className="text-sm text-muted-foreground">{selectedEvent.name}: {selectedEvent.visibility === 'specific' ? 'Only selected attendees can view uploads.' : 'All approved attendees can view uploads.'}</p>
+        : eventOptions?.length === 0 ? <p className="text-sm text-muted-foreground">No events are available for uploads. Ask an administrator to add an event or grant access.</p>
+          : !hasEvent && <p className="text-sm text-muted-foreground">{selectedEventUlid ? 'The selected event is no longer available. Choose another event.' : 'Choose where these photos and videos belong.'}</p>}
+    </div>}
+    {pending.length > 0 && <>
+      <p role="status" className="text-sm">{completed} of {pending.length} uploaded</p>
+      <UploadQueue items={pending} locked={locked} busy={uploading || discarding} onRemove={(id) => void removeItem(id)} onTitleChange={(id, title) => updateItem(id, { title })} />
+    </>}
+  </>;
+
+  const sharingSection = <>
+    {isEvent ? (
+      <p className="text-sm text-muted-foreground">{eventUploadsRequireReview ? 'Uploads are shared with people who can access this event after review.' : 'Your account can publish completed Event uploads without review. Each item shows its current status.'} Event access controls who can view them.</p>
+    ) : isLibrary ? (
+      <p className="text-sm text-muted-foreground">
+        Uploads stay in your private Library. If you selected a shared collection, its recipients can view and save new uploads after review.
+      </p>
+    ) : characterId === '' ? (
+      <AudienceField
+        audience={audience}
+        onAudienceChange={setAudience}
+        selectedUserIds={audienceUserIds}
+        onSelectedUserIdsChange={setAudienceUserIds}
+        disabled={locked}
+        specificRelationship="mutuals"
+        offerOnlyMe
+      />
+    ) : null}
+    {!isLibrary && !isEvent && <>
+      {!onlyMe && <fieldset className="grid gap-3">
+        <legend className="mb-1 text-sm font-medium">Where it shows up</legend>
+        <div className="grid gap-0.5 text-sm">
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={announce}
+              onChange={(event) => setAnnounce(event.target.checked)}
+              disabled={locked}
+              aria-describedby="upload-feed-help"
+            />
+            Post to the feed
+          </label>
+          <p id="upload-feed-help" className="pl-6 text-muted-foreground">
+            Adds a feed post and notifies {ownerPossessive} followers who can see it. This doesn&apos;t change who can see it.
+          </p>
+        </div>
+        {characterId === '' && <div className="grid gap-0.5 text-sm">
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={discoverable}
+              onChange={(event) => setDiscoverable(event.target.checked)}
+              disabled={locked}
+              aria-describedby="upload-explore-help"
+            />
+            Show in Explore
+          </label>
+          <p id="upload-explore-help" className="pl-6 text-muted-foreground">Otherwise people find it on your profile or by direct link.</p>
+        </div>}
+      </fieldset>}
+      <div className="grid gap-1">
+        <span className="text-sm">Interests</span>
+        <InterestPicker value={uploadInterestIds} onChange={setUploadInterestIds} disabled={locked} />
+      </div>
+      <p className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-950 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-100">{sharingSummary}</p>
+    </>}
+  </>;
+
+  const actionsSection = <>
+    <div className="flex flex-wrap items-center gap-3">
+      <Button type="submit" disabled={uploading || discarding || (isEvent && !hasEvent) || pending.length === 0}>
+        {uploading ? 'Uploading…' : batchStarted ? (completed === pending.length ? 'Done' : pending.some((item) => item.status === 'queued' || item.status === 'canceled') ? 'Continue unfinished' : 'Retry failed') : 'Upload'}
+      </Button>
+      {!batchStarted && pending.length > 0 && <Button type="button" variant="outline" disabled={discarding} onClick={() => updateQueue(() => [])}>Clear selected files</Button>}
+      {batchStarted && !uploading && <Button type="button" variant="outline" disabled={discarding} onClick={() => void discardBatch()}>{discarding ? 'Clearing…' : 'Choose different files'}</Button>}
+    </div>
+    {uploading && (
+      <UploadProgress
+        label={uploadLabel}
+        progress={progress}
+        onCancel={() => uploadAbortRef.current?.abort()}
+      />
+    )}
+  </>;
+
+  if (isPage) {
+    const allDone = batchStarted && pending.length > 0 && completed === pending.length;
+    return (
+      <form onSubmit={(event) => void upload(event)} className="flex flex-wrap items-start gap-6">
+        <div className="grid min-w-0 flex-[999_1_32rem] gap-4">
+          {filesSection}
+          <details className="rounded-md border border-border bg-card px-3 py-2 text-sm text-muted-foreground">
+            <summary className="cursor-pointer text-foreground">Tips for large batches and iCloud photos</summary>
+            <div className="mt-2 grid gap-2">
+              <p className="text-sm text-muted-foreground">If iCloud photo selection is slow, choose 1–2 photos at a time and add more while uploads run. Your device may need to download photos before returning here. Vora keeps the original files your device supplies; previews are separate.</p>
+              <p className="text-xs text-muted-foreground">{screenAwake ? 'Your screen stays on while this window is open. Stay on this page until uploads finish.' : 'Keep this page open and your device awake until uploads finish.'} Use Continue unfinished or Retry failed to retry this queue without adding the same files again. After reloading the page, choose the same files and destination: videos may resume uploaded parts. Photos and some videos restart. Uploaded files are kept when you retry.</p>
+            </div>
+          </details>
+        </div>
+        <section aria-label="Sharing" className="grid min-w-0 flex-[1_1_22rem] gap-4 rounded-lg border border-border bg-card p-4">
+          {!isEvent && !isLibrary && <UploadIdentityChips disabled={locked} />}
+          {personaPrivacy !== null && <p className="rounded-md bg-muted px-3 py-2 text-sm">{personaPrivacy}</p>}
+          {sharingSection}
+          {actionsSection}
+          {allDone && !isEvent && !isLibrary && <p className="text-sm"><a href="/me" className="font-medium underline underline-offset-4">See your uploads on your profile</a></p>}
+        </section>
+      </form>
+    );
+  }
+
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!uploading && !discarding) setOpen(next); }}>
       <DialogTrigger asChild>
@@ -327,111 +468,16 @@ export function MediaUploadDialog({
           <DialogTitle>Upload media</DialogTitle>
         </DialogHeader>
         <form onSubmit={(event) => void upload(event)} className="grid min-w-0 grid-cols-1 gap-4">
-          <FileDropzone
-            accept="image/*,video/*,.heic,.heif"
-            files={pending.map((item) => item.file)}
-            label={pending.length > 0 ? 'Add more photos or videos' : 'Drop photos or videos here'}
-            multiple
-            onFilesChange={handleFilesChange}
-            disabled={discarding}
-            browseLabel={pending.length > 0 ? 'Add more files' : 'Browse files'}
-            helperText="Choose photos and videos together. Each selection adds to your queue. HEIC/HEIF originals are kept with JPEG previews."
-          />
-          <p className="text-sm text-muted-foreground">If iCloud photo selection is slow, choose 1–2 photos at a time and add more while uploads run. Your device may need to download photos before returning here. Vora keeps the original files your device supplies; previews are separate.</p>
-          {isEvent && <div className="grid gap-2 rounded-md border p-3">
-            {eventOptions !== undefined ? <label className="grid gap-1 text-sm">Destination event
-              <select value={hasEvent ? selectedEventUlid : ''} onChange={(event) => setSelectedEventUlid(event.target.value)} disabled={locked || eventOptions.length === 0}
-                className="w-full rounded-md border border-input bg-background px-3 py-2">
-                <option value="">Choose an event</option>
-                {eventOptions.map((option) => <option key={option.ulid} value={option.ulid}>{option.name}</option>)}
-              </select>
-            </label> : <p className="text-sm font-medium">Destination: this event</p>}
-            {selectedEvent ? <p className="text-sm text-muted-foreground">{selectedEvent.name}: {selectedEvent.visibility === 'specific' ? 'Only selected attendees can view uploads.' : 'All approved attendees can view uploads.'}</p>
-              : eventOptions?.length === 0 ? <p className="text-sm text-muted-foreground">No events are available for uploads. Ask an administrator to add an event or grant access.</p>
-                : !hasEvent && <p className="text-sm text-muted-foreground">{selectedEventUlid ? 'The selected event is no longer available. Choose another event.' : 'Choose where these photos and videos belong.'}</p>}
-          </div>}
-          {pending.length > 0 && <>
-            <p role="status" className="text-sm">{completed} of {pending.length} uploaded</p>
-            <UploadQueue items={pending} locked={locked} busy={uploading || discarding} onRemove={(id) => void removeItem(id)} onTitleChange={(id, title) => updateItem(id, { title })} />
-          </>}
+          {filesSection}
           {!isEvent && !isLibrary && uploaderName !== null && (
             <p className="rounded-md bg-muted px-3 py-2 text-sm">
               <span className="font-medium">Uploading as {uploaderName}.</span>{' '}
-              {uploadPersona
-                ? `${uploaderName}'s privacy setting applies: ${uploadPersona.audience === 'specific' ? (uploadPersona.audience_user_ids.length === 0 ? 'Only me' : 'Specific people') : PERSONA_AUDIENCE_LABELS[uploadPersona.audience]}. Change it on ${uploaderName}'s profile.`
-                : "The persona's privacy setting applies."}
+              {personaPrivacy ?? "The persona's privacy setting applies."}
             </p>
           )}
-          {isEvent ? (
-            <p className="text-sm text-muted-foreground">{eventUploadsRequireReview ? 'Uploads are shared with people who can access this event after review.' : 'Your account can publish completed Event uploads without review. Each item shows its current status.'} Event access controls who can view them.</p>
-          ) : isLibrary ? (
-            <p className="text-sm text-muted-foreground">
-              Uploads stay in your private Library. If you selected a shared collection, its recipients can view and save new uploads after review.
-            </p>
-          ) : characterId === '' ? (
-            <AudienceField
-              audience={audience}
-              onAudienceChange={setAudience}
-              selectedUserIds={audienceUserIds}
-              onSelectedUserIdsChange={setAudienceUserIds}
-              disabled={locked}
-              specificRelationship="mutuals"
-              offerOnlyMe
-            />
-          ) : null}
-          {!isLibrary && !isEvent && <>
-            {!onlyMe && <fieldset className="grid gap-3">
-              <legend className="mb-1 text-sm font-medium">Where it shows up</legend>
-              <div className="grid gap-0.5 text-sm">
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={announce}
-                    onChange={(event) => setAnnounce(event.target.checked)}
-                    disabled={locked}
-                    aria-describedby="upload-feed-help"
-                  />
-                  Post to the feed
-                </label>
-                <p id="upload-feed-help" className="pl-6 text-muted-foreground">
-                  Adds a feed post and notifies {ownerPossessive} followers who can see it. This doesn&apos;t change who can see it.
-                </p>
-              </div>
-              {characterId === '' && <div className="grid gap-0.5 text-sm">
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={discoverable}
-                    onChange={(event) => setDiscoverable(event.target.checked)}
-                    disabled={locked}
-                    aria-describedby="upload-explore-help"
-                  />
-                  Show in Explore
-                </label>
-                <p id="upload-explore-help" className="pl-6 text-muted-foreground">Otherwise people find it on your profile or by direct link.</p>
-              </div>}
-            </fieldset>}
-            <div className="grid gap-1">
-              <span className="text-sm">Interests</span>
-              <InterestPicker value={uploadInterestIds} onChange={setUploadInterestIds} disabled={locked} />
-            </div>
-            <p className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-950 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-100">{sharingSummary}</p>
-          </>}
+          {sharingSection}
           <p className="text-xs text-muted-foreground">{screenAwake ? 'Your screen stays on while this window is open. Stay on this page until uploads finish.' : 'Keep this page open and your device awake until uploads finish.'} Use Continue unfinished or Retry failed to retry this queue without adding the same files again. After reloading the page, choose the same files and destination: videos may resume uploaded parts. Photos and some videos restart. Uploaded files are kept when you retry.</p>
-          <div className="flex flex-wrap items-center gap-3">
-            <Button type="submit" disabled={uploading || discarding || (isEvent && !hasEvent) || pending.length === 0}>
-              {uploading ? 'Uploading…' : batchStarted ? (completed === pending.length ? 'Done' : pending.some((item) => item.status === 'queued' || item.status === 'canceled') ? 'Continue unfinished' : 'Retry failed') : 'Upload'}
-            </Button>
-            {!batchStarted && pending.length > 0 && <Button type="button" variant="outline" disabled={discarding} onClick={() => updateQueue(() => [])}>Clear selected files</Button>}
-            {batchStarted && !uploading && <Button type="button" variant="outline" disabled={discarding} onClick={() => void discardBatch()}>{discarding ? 'Clearing…' : 'Choose different files'}</Button>}
-          </div>
-          {uploading && (
-            <UploadProgress
-              label={uploadLabel}
-              progress={progress}
-              onCancel={() => uploadAbortRef.current?.abort()}
-            />
-          )}
+          {actionsSection}
         </form>
       </DialogContent>
     </Dialog>
