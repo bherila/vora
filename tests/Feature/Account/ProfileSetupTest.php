@@ -10,8 +10,8 @@ use Tests\TestCase;
 
 /**
  * New accounts browse without setting up a profile. /upload asks before an
- * upload until the account saves the step; saving is recorded so it is not
- * asked again.
+ * upload, and pages ask before a post, comment or follow request, until the
+ * account saves the step; saving is recorded so it is not asked again.
  */
 class ProfileSetupTest extends TestCase
 {
@@ -68,5 +68,39 @@ class ProfileSetupTest extends TestCase
     public function test_a_guest_cannot_record_the_step(): void
     {
         $this->postJson('/api/account/profile-setup')->assertUnauthorized();
+    }
+
+    public function test_pages_tell_the_browser_whether_the_step_is_still_needed(): void
+    {
+        $user = User::factory()->approved()->create();
+
+        $this->assertTrue($this->initialData($this->actingAs($user)->get('/explore')->assertOk())['profileSetupNeeded']);
+
+        $this->postJson('/api/account/profile-setup')->assertOk();
+
+        $this->assertFalse($this->initialData($this->get('/explore')->assertOk())['profileSetupNeeded']);
+    }
+
+    public function test_the_dialog_loads_the_step_until_it_is_saved(): void
+    {
+        $user = User::factory()->approved()->create(['display_name' => 'Ada Guest', 'profile_audience' => 'followers']);
+
+        $this->actingAs($user)->getJson('/api/account/profile-setup')
+            ->assertOk()
+            ->assertExactJson(['data' => [
+                'display_name' => 'Ada Guest',
+                'avatar_url' => null,
+                'profile_audience' => 'followers',
+                'audience_user_ids' => [],
+            ]]);
+
+        $this->postJson('/api/account/profile-setup')->assertOk();
+
+        $this->getJson('/api/account/profile-setup')->assertOk()->assertExactJson(['data' => null]);
+    }
+
+    public function test_a_guest_cannot_load_the_step(): void
+    {
+        $this->getJson('/api/account/profile-setup')->assertUnauthorized();
     }
 }

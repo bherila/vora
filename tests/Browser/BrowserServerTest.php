@@ -252,6 +252,9 @@ class BrowserServerTest extends TestCase
                     $user = User::factory()->approved()->create([
                         'display_name' => trim($name.' '.$suffix),
                         'is_admin' => false,
+                        // Journeys share as accounts that have already said how
+                        // people see them, unless they test that first step.
+                        'profile_setup_at' => ($input['headers']['x-browser-profile-setup'] ?? '') === 'pending' ? null : now(),
                     ]);
                     $users[strtolower($name)] = ['id' => $user->id, 'email' => $user->email];
                 }

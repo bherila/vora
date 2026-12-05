@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { COMMENT_THREAD_POLL_MS, useAdaptivePolling } from '@/lib/useAdaptivePolling';
 import { activeRestriction } from '@/restrictions';
+import { useProfileSetupGate } from '@/user/profile-setup-gate';
 
 import { CommentApiError, communityApi } from './api';
 import type { PostComment } from './types';
@@ -33,6 +34,7 @@ export function CommentThread({ postId, initialCount, enabled = true }: CommentT
   const [saving, setSaving] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<PostComment | null>(null);
   const [accessible, setAccessible] = useState(true);
+  const { gate, dialog: profileSetupDialog } = useProfileSetupGate('Post comment');
   const etagRef = useRef<string | null>(null);
   const draftRevisionRef = useRef(0);
 
@@ -84,15 +86,18 @@ export function CommentThread({ postId, initialCount, enabled = true }: CommentT
     }
   };
 
-  const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
+  const submit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
-    const submittedBody = body;
+    if (!body.trim()) return;
+    gate(() => send(body, replyTo));
+  };
+
+  const send = async (submittedBody: string, replyingTo: typeof replyTo): Promise<void> => {
     const submittedRevision = draftRevisionRef.current;
     const trimmed = submittedBody.trim();
-    if (!trimmed) return;
     setSaving(true);
     try {
-      const created = await communityApi.comment(postId, trimmed, replyTo?.id ?? null);
+      const created = await communityApi.comment(postId, trimmed, replyingTo?.id ?? null);
       setComments((current) => [...current, created]);
       // Posting must not discard a follow-up draft or reply choice made in flight.
       setBody((current) => current === submittedBody ? '' : current);
@@ -160,7 +165,7 @@ export function CommentThread({ postId, initialCount, enabled = true }: CommentT
       {commentRestriction ? (
         <RestrictionNotice restriction={commentRestriction} />
       ) : (
-        <form className="space-y-2" onSubmit={(event) => void submit(event)}>
+        <form className="space-y-2" onSubmit={submit}>
           {replyTo && <div className="flex items-center justify-between rounded-md bg-muted px-3 py-2 text-sm"><span>Replying to {replyTo.author?.display_name ?? 'comment'}</span><Button type="button" size="sm" variant="ghost" onClick={() => { draftRevisionRef.current += 1; setReplyTo(null); }}>Cancel</Button></div>}
           <Textarea value={body} onChange={(event) => { draftRevisionRef.current += 1; setBody(event.target.value); }} placeholder="Write a comment" rows={3} />
           <Button type="submit" disabled={saving || body.trim().length === 0}>{saving ? 'Posting...' : 'Post comment'}</Button>
@@ -169,6 +174,7 @@ export function CommentThread({ postId, initialCount, enabled = true }: CommentT
       <AlertDialog open={pendingDelete !== null} onOpenChange={(open) => { if (!open) setPendingDelete(null); }}>
         <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Delete this comment?</AlertDialogTitle><AlertDialogDescription>Your contribution will be removed. Replies by other people will remain.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction onClick={() => void confirmDelete()}>Delete</AlertDialogAction></AlertDialogFooter></AlertDialogContent>
       </AlertDialog>
+      {profileSetupDialog}
     </div>
   );
 }

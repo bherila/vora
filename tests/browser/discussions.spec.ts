@@ -83,3 +83,35 @@ test('contributors can delete their comments and replies after losing private di
     await bobContext.close();
   }
 });
+
+test('a new account browses freely and is asked how people see it once, before its first post', async ({ page, request }) => {
+  const suffix = `setup-${test.info().project.name}-${Date.now()}`;
+  const fixture = await request.get('/__browser/fixtures', { headers: { 'x-browser-name-suffix': suffix, 'x-browser-profile-setup': 'pending' } });
+  expect(fixture.ok()).toBeTruthy();
+  const accounts = await fixture.json() as TestAccounts;
+  await login(page, accounts.alice, `Alice ${suffix}`);
+  const setup = page.getByRole('dialog', { name: 'How people will see you' });
+
+  await page.goto('/explore');
+  await expect(page.getByRole('heading', { name: 'Explore' }).first()).toBeVisible();
+  await expect(setup).toHaveCount(0);
+
+  await page.goto('/feed');
+  await page.getByLabel('Share an update', { exact: true }).fill('First words from Alice');
+  await page.getByRole('button', { name: 'Post', exact: true }).click();
+  await expect(setup).toBeVisible();
+  await setup.getByLabel('Your name', { exact: true }).fill('Alice Setup');
+  const published = page.waitForResponse((response) => response.url().endsWith('/api/posts') && response.request().method() === 'POST');
+  await setup.getByRole('button', { name: 'Publish post', exact: true }).click();
+  expect((await published).status()).toBe(201);
+  await expect(setup).toHaveCount(0);
+
+  // Saved once, for every place: a later post on a new page goes straight out.
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Account and identity menu (currently Alice Setup)' })).toBeVisible();
+  await page.getByLabel('Share an update', { exact: true }).fill('Second words from Alice');
+  const again = page.waitForResponse((response) => response.url().endsWith('/api/posts') && response.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Post', exact: true }).click();
+  expect((await again).status()).toBe(201);
+  await expect(setup).toHaveCount(0);
+});

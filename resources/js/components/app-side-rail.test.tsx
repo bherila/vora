@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 
 import { fetchWrapper } from '@/fetchWrapper';
 import { hydrateIdentityStore } from '@/identity';
+import { resetProfileSetupGate } from '@/user/profile-setup-gate';
 
 import { AppSideRail, SideRailLayout, SuggestedPeopleStrip } from './app-side-rail';
 
@@ -9,9 +10,13 @@ jest.mock('@/fetchWrapper', () => ({
   fetchWrapper: {
     get: jest.fn(),
     post: jest.fn(),
+    patch: jest.fn(),
     delete: jest.fn(),
   },
 }));
+
+let mockProfileSetupNeeded = false;
+jest.mock('@/initialData', () => ({ readInitialData: () => ({ profileSetupNeeded: mockProfileSetupNeeded }) }));
 
 const emptyPayload = {
   data: {
@@ -42,6 +47,8 @@ beforeEach(() => {
   jest.mocked(fetchWrapper.post).mockResolvedValue({ data: { active_identity_id: 17 } });
   jest.mocked(fetchWrapper.delete).mockResolvedValue({ success: true });
   hydrateIdentityStore([], null);
+  mockProfileSetupNeeded = false;
+  resetProfileSetupGate();
 });
 
 const waitingPayload = {
@@ -135,6 +142,33 @@ it('sends a follow request from a suggestion', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Follow Priya' }));
 
   await waitFor(() => expect(fetchWrapper.post).toHaveBeenCalledWith('/api/users/8/follow-requests', {}));
+  expect(await screen.findByRole('button', { name: 'Follow request sent to Priya' })).toBeDisabled();
+});
+
+it('asks for the profile before a first follow request, then sends it', async () => {
+  mockProfileSetupNeeded = true;
+  jest.mocked(fetchWrapper.get).mockImplementation((url: string) => Promise.resolve(url === '/api/account/profile-setup'
+    ? { data: { display_name: 'Ada Guest', avatar_url: null, profile_audience: 'everyone', audience_user_ids: [] } }
+    : {
+        data: {
+          ...emptyPayload.data,
+          suggested_people: [
+            { id: 8, display_name: 'Priya', avatar_url: null, href: '/users/8', interest_match_score: 50, matching_interests_count: 2 },
+          ],
+        },
+      }));
+  jest.mocked(fetchWrapper.patch).mockResolvedValue({ success: true });
+  jest.mocked(fetchWrapper.post).mockResolvedValue({ success: true });
+  render(<AppSideRail />);
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Follow Priya' }));
+  const dialog = await screen.findByRole('dialog', { name: 'How people will see you' });
+  expect(fetchWrapper.post).not.toHaveBeenCalledWith('/api/users/8/follow-requests', {});
+
+  fireEvent.click(await within(dialog).findByRole('button', { name: 'Send follow request' }));
+
+  await waitFor(() => expect(fetchWrapper.post).toHaveBeenCalledWith('/api/users/8/follow-requests', {}));
+  expect(fetchWrapper.post).toHaveBeenCalledWith('/api/account/profile-setup', {});
   expect(await screen.findByRole('button', { name: 'Follow request sent to Priya' })).toBeDisabled();
 });
 

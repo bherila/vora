@@ -131,7 +131,7 @@
       $__guestMenuItems = $__isAuthenticated ? [] : [
         ['label' => 'Log in', 'href' => route('login', [], false), 'variant' => 'link'],
       ];
-      $__payload = ['agePolicy' => app(\App\Services\Auth\AgeEligibility::class)->policy(), 'instance' => ['profile' => config('instance.profile'), 'modules' => config('instance.modules'), 'home_path' => \App\Support\InstanceFeatures::homePath()], 'restrictions' => $__restrictions, 'navbar' => [
+      $__payload = ['agePolicy' => app(\App\Services\Auth\AgeEligibility::class)->policy(), 'instance' => ['profile' => config('instance.profile'), 'modules' => config('instance.modules'), 'home_path' => \App\Support\InstanceFeatures::homePath()], 'restrictions' => $__restrictions, 'profileSetupNeeded' => $__currentUser instanceof \App\Models\User && \App\Support\ProfileSetup::needed($__currentUser), 'navbar' => [
         'brand' => ['label' => config('app.name'), 'href' => route('home', [], false)],
         'authenticated' => $__isAuthenticated,
         'isAdmin' => $__isAdmin,

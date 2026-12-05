@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { fetchWrapper } from '@/fetchWrapper';
 import { safeInternalUrl } from '@/security/dom-url';
+import { useProfileSetupGate } from '@/user/profile-setup-gate';
 
 interface PendingAction {
   label: string;
@@ -81,6 +82,7 @@ interface FollowSuggestionButtonProps {
 export function FollowSuggestionButton({ person }: FollowSuggestionButtonProps) {
   const [state, setState] = useState<'idle' | 'busy' | 'requested'>('idle');
   const [error, setError] = useState('');
+  const { gate, dialog: profileSetupDialog } = useProfileSetupGate('Send follow request');
 
   const follow = async (): Promise<void> => {
     setState('busy');
@@ -102,11 +104,12 @@ export function FollowSuggestionButton({ person }: FollowSuggestionButtonProps) 
         variant="outline"
         disabled={state !== 'idle'}
         aria-label={state === 'requested' ? `Follow request sent to ${person.display_name}` : `Follow ${person.display_name}`}
-        onClick={() => void follow()}
+        onClick={() => gate(follow)}
       >
         {state === 'requested' ? 'Requested' : 'Follow'}
       </Button>
       {error && <span role="alert" className="mt-1 max-w-32 text-right text-xs text-destructive">{error}</span>}
+      {profileSetupDialog}
     </div>
   );
 }
