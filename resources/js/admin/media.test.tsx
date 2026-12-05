@@ -243,6 +243,34 @@ describe('moderating in place', () => {
     }
   });
 
+  it('reads past the first page so prepared videos leave no gap before Load more', async () => {
+    jest.useFakeTimers();
+    try {
+      const meta = { current_page: 1, last_page: 2, per_page: 2, total: 5, has_more: true };
+      jest.mocked(fetchWrapper.get)
+        .mockResolvedValueOnce({ ...page([row(1), row(2)], true), meta: { ...meta, total: 3 }, preparing_videos: 2 })
+        // Two videos were prepared: one sorts before row 1, one between rows 1 and 2.
+        .mockResolvedValueOnce({ ...page([row(8), row(1)], true), meta, preparing_videos: 0 })
+        .mockResolvedValueOnce({ ...page([row(9), row(2)], true), meta, preparing_videos: 0 })
+        .mockResolvedValueOnce(page([row(3)]));
+
+      render(<AdminMediaPage />);
+      await screen.findByText('Row 1');
+
+      await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS);
+      await waitFor(() => expect(screen.getByText('Row 9')).toBeInTheDocument());
+      expect(listCalls().slice(1)).toEqual([expect.stringContaining('offset=0'), expect.stringContaining('offset=2')]);
+      expect(screen.queryAllByText(/^Row \d+$/).map((node) => node.textContent)).toEqual(['Row 8', 'Row 1', 'Row 9', 'Row 2']);
+
+      // "Load more" asks for the rows after the four held ones.
+      fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+      await waitFor(() => expect(screen.getByText('Row 3')).toBeInTheDocument());
+      expect(listCalls()[3]).toContain('offset=4');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('keeps polling a photo until its hash lookup is done', async () => {
     jest.useFakeTimers();
     try {

@@ -72,9 +72,11 @@ photo's PDQ hash that raises duplicate flags) are read in the background:
   completes (the `PrepareVideoForReview` job, with the scheduled
   `media:prepare-videos-for-review` run every minute as the fallback). It is
   listed only once the copy exists; until then the list's `preparing_videos`
-  counts it and the page says how many are being prepared (re-reading the
-  first page every 8 s, for about two minutes, and adding the rows that have
-  appeared in place), and approving it is
+  counts it and the page says how many are being prepared (every 8 s, for
+  about two minutes, it re-reads the order from the top until it has seen
+  every row it holds, and adds the new rows up to the last of them in place,
+  so the held rows stay the start of the order and "Load more" skips none),
+  and approving it is
   refused with 409 `review_copy_pending` (the Event viewer shows it with
   Approve off). A listed video's review version therefore does not change
   while the page shows it.

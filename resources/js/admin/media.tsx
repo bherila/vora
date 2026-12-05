@@ -65,6 +65,8 @@ export const PROCESSING_POLL_MS = 8000;
 export const PROCESSING_POLL_ATTEMPTS = 6;
 /** Checks for videos whose review copy is made, every PROCESSING_POLL_MS (about two minutes). */
 export const PREPARING_POLL_ATTEMPTS = 15;
+/** Most list pages one check reads to find every held row. */
+export const PREPARING_READ_LIMIT = 10;
 /** The processing-state endpoint's limit (MediaProcessingRefresh::MAX_PER_REFRESH). */
 export const PROCESSING_STATE_BATCH = 50;
 
@@ -298,9 +300,33 @@ export function AdminMediaPage() {
     stopPreparingChecks();
   }, []);
 
-  // Adds rows of the first page that are not shown, each after the shown row
-  // that precedes it in the server's order (at the top when none does). They
-  // count as held, so "Load more" still asks for the rows after them.
+  // Reads the server's order from the top until it has seen every held row
+  // (bounded), so rows prepared since are found wherever they sort.
+  const readThroughHeld = async (): Promise<{ rows: AdminMediaItem[]; refreshing: number[]; response: AdminMediaResponse } | null> => {
+    const rows: AdminMediaItem[] = [];
+    const refreshing: number[] = [];
+    const seen = new Set<number>();
+    let first: AdminMediaResponse | null = null;
+    for (let read = 0; read < PREPARING_READ_LIMIT; read += 1) {
+      const response = await fetchList(filterRef.current, new URLSearchParams({ offset: String(rows.length) }));
+      first ??= response;
+      refreshing.push(...(response.refreshing ?? []));
+      const batch = (response.data ?? []).filter((row) => !seen.has(row.id));
+      batch.forEach((row) => {
+        seen.add(row.id);
+        rows.push(row);
+      });
+      const allHeldSeen = [...heldIds.current].every((id) => seen.has(id));
+      if (allHeldSeen || batch.length === 0 || response.meta?.has_more === false) return { rows, refreshing, response: first };
+    }
+    return null;
+  };
+
+  // Adds rows that are not shown, each after the shown row that precedes it
+  // in the server's order (at the top when none does). Only rows up to the
+  // last held one are added, so the held rows stay the start of the server's
+  // order and "Load more" (which asks from that count) skips none; later rows
+  // are left to "Load more".
   const checkPrepared = async (seq: number): Promise<void> => {
     preparing.current.timer = null;
     if (seq !== loadSeq.current) return;
@@ -312,23 +338,40 @@ export function AdminMediaPage() {
     preparing.current.attempts += 1;
     try {
       const started = moderationStarts.current;
-      const response = await fetchList(filterRef.current, new URLSearchParams({ page: '1' }));
+      const read = await readThroughHeld();
       if (seq !== loadSeq.current) return;
+      if (read === null) {
+        schedulePreparingCheck(seq);
+        return;
+      }
+      const { rows, refreshing, response } = read;
       const remaining = response.preparing_videos ?? 0;
       setPreparingVideos(remaining);
       if (remaining > 0) schedulePreparingCheck(seq);
       if (moderationStarts.current === started) {
-        const rows = response.data ?? [];
+        let lastHeld = -1;
+        rows.forEach((row, index) => {
+          if (heldIds.current.has(row.id)) lastHeld = index;
+        });
+        if (lastHeld < 0 && heldIds.current.size > 0) {
+          // None of the held rows are in the order any more (moderated
+          // elsewhere): the shown rows say nothing about where to add.
+          await load(filterRef.current);
+          return;
+        }
+        // Nothing held: the first page is the start of the order.
+        const end = lastHeld < 0 ? (response.data ?? []).length : lastHeld + 1;
+        const candidates = rows.slice(0, end);
         const shown = new Set(itemsRef.current.map((item) => item.id));
-        const added = rows.filter((row) => !shown.has(row.id) && !heldIds.current.has(row.id));
+        const added = candidates.filter((row) => !shown.has(row.id) && !heldIds.current.has(row.id));
         if (added.length > 0) {
           added.forEach((row) => heldIds.current.add(row.id));
           setItems((current) => {
             const next = [...current];
             const ids = new Set(next.map((item) => item.id));
-            rows.forEach((row, index) => {
+            candidates.forEach((row, index) => {
               if (!added.includes(row) || ids.has(row.id)) return;
-              const before = rows.slice(0, index).reverse().find((candidate) => ids.has(candidate.id));
+              const before = candidates.slice(0, index).reverse().find((candidate) => ids.has(candidate.id));
               const at = before === undefined ? 0 : next.findIndex((item) => item.id === before.id) + 1;
               next.splice(at, 0, row);
               ids.add(row.id);
@@ -336,10 +379,10 @@ export function AdminMediaPage() {
             return next;
           });
           const addedIds = new Set(added.map((row) => row.id));
-          watch((response.refreshing ?? []).filter((id) => addedIds.has(id)));
+          watch(refreshing.filter((id) => addedIds.has(id)));
         }
-        // More rows than are held now (more were prepared than one page
-        // shows): offer "Load more", which asks for the rows after them.
+        // More rows than are held now: offer "Load more", which asks for the
+        // rows after them.
         if (typeof response.meta?.total === 'number' && response.meta.total > heldIds.current.size) setHasMore(true);
       }
     } catch {
