@@ -156,6 +156,7 @@ deleted) and output another live video shares stays playable.
 | Transcoder, next pass | Skips the marked original (no transcode, mapping or fingerprint), and its cleanup (`CLEANUP_DELETED_SOURCES=true`) treats it as deleted: the mapping goes, and the output and fingerprint go only when no other live mapping uses the same content. If listing markers fails it skips the pass for that bucket instead of processing without them. |
 | Later approval | Publishes a fresh review copy (not marked), which is processed normally. The original stays marked. |
 | Final purge | Deletes the original and its marker. |
+| `media:exclude-reviewed-originals` (once, by hand) | Before the transcoder is narrowed to review copies: marks the original of every video reviewed from a copy (`processing_excluded_at`, marker reason `reviewed-from-copy`), so the transcoder's cleanup removes the mappings it made from originals. See the rollout steps below. |
 
 Only the original is marked. The review copy is deleted at rejection, so the
 transcoder's normal deleted-source cleanup handles it, and its key is reused by
@@ -188,8 +189,18 @@ from the new review copy.
 Point the transcoder's `SOURCE_PREFIX` at `MEDIA_REVIEWED_KEY_PREFIX` so it
 only ever sees review copies: the app never looks up a stream for an original,
 so processing originals only costs a second transcode. Originals are then never
-processed and markers are a safety net. Keep the markers while older mappings
-of originals exist.
+processed and markers are a safety net. End the value with `/`: the transcoder
+matches it as a plain string, so `videos/reviewed` would also match
+`videos/reviewed-old/…`.
+
+Once the prefix is narrowed, the transcoder never cleans up a mapping outside
+it, and such a mapping still counts as a user of its output. A mapping it made
+from an original while it scanned the whole bucket would keep that output in the
+bucket after the video is rejected or deleted (not served: playback goes through
+the app's proxy). So retire those mappings before narrowing, while the
+transcoder still scans the whole bucket (see the transcoder's
+[integration guide](https://github.com/bherila/s3-hls-transcoder/blob/main/docs/INTEGRATION.md),
+§1a).
 
 Switching an installation whose transcoder scans originals:
 
@@ -203,10 +214,30 @@ Switching an installation whose transcoder scans originals:
    awaiting review has a review copy (the scheduled run prepares 25 a minute,
    least recently attempted first); `php artisan media:prepare-videos-for-review`
    can be run by hand to hurry a backlog.
-3. Set the transcoder's `SOURCE_PREFIX` to that same prefix and deploy the
-   transcoder.
-4. Leave `MEDIA_TRANSCODE_EXCLUDE_PREFIX` and the transcoder's exclude prefix in
-   place until the transcoder's cleanup has removed the mappings of originals.
+3. With `MEDIA_TRANSCODE_EXCLUDE_PREFIX` set (and the transcoder's exclude
+   prefix matching it), run `php artisan media:exclude-reviewed-originals
+   --dry-run`, then without `--dry-run`. It marks the original of every video
+   reviewed from a copy (pending, approved, or deleted but retained), once;
+   rejected videos are already marked by `media:exclude-rejected`, and videos
+   approved before review copies existed, still streamed from their original,
+   are never marked. Playback is unaffected: those videos stream from their
+   copy's mapping. An original that already has a mapping while its copy does
+   not is held back: the copy (same bytes) will reuse that output, which
+   cleanup would otherwise delete first. Marking the rest also stops the
+   transcoder spending time on originals, which it lists before
+   `<prefix>/reviewed/` copies.
+4. Let the transcoder run passes with `CLEANUP_DELETED_SOURCES=true` (a pass
+   with `CLEANUP_DRY_RUN=true` first shows what it would remove). Cleanup
+   deletes the marked originals' mappings, and their output only where no
+   copy's mapping uses the same content. Run the command again after each pass
+   until it reports nothing marked and none held back.
+5. Set the transcoder's `SOURCE_PREFIX` to the review prefix (with a trailing
+   `/`) and deploy it. A video uploaded between the last run and the switch can
+   keep its original's mapping; that only costs storage if it is later rejected
+   or deleted.
+6. Leave `MEDIA_TRANSCODE_EXCLUDE_PREFIX` and the transcoder's exclude prefix
+   set. With the narrowed prefix the markers have no effect, but rejected
+   originals stay marked, which matters again if the prefix is ever widened.
 
 ### Limits
 
