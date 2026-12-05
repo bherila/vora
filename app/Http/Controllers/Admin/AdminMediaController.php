@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\MediaType;
 use App\Enums\ModerationStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\MediaProcessingStateRequest;
@@ -10,7 +11,6 @@ use App\Models\Media;
 use App\Services\Media\AdminMediaResponseService;
 use App\Services\Media\GlobalMediaDuplicateService;
 use App\Services\Media\MediaModerationService;
-use App\Services\SettingsService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -24,7 +24,6 @@ class AdminMediaController extends Controller
         private readonly AdminMediaResponseService $responder,
         private readonly GlobalMediaDuplicateService $duplicates,
         private readonly MediaModerationService $moderation,
-        private readonly SettingsService $settings,
     ) {}
 
     /**
@@ -51,6 +50,10 @@ class AdminMediaController extends Controller
             // PUT must never be approvable (the owner could complete the upload
             // afterwards and make unreviewed content visible).
             ->where('upload_status', 'ready')
+            // A video is reviewed from its review copy, made moments after the
+            // upload completes; it enters the queue once the copy exists, so
+            // its review version never changes while a page shows it.
+            ->where(fn (Builder $q) => $this->reviewable($q))
             ->when(in_array($status, ModerationStatus::values(), true), function (Builder $q) use ($status): void {
                 $q->where('moderation_status', $status);
             })
@@ -89,7 +92,10 @@ class AdminMediaController extends Controller
         return response()->json([
             'success' => true,
             'duplicate_scan' => $this->duplicates->scanStatus(),
-            'settings' => ['pre_review_video_processing' => $this->settings->preReviewVideoProcessing()],
+            // Videos still being copied for review, not listed yet.
+            'preparing_videos' => in_array($status, [ModerationStatus::Approved->value, ModerationStatus::Rejected->value], true)
+                ? 0
+                : $this->preparing()->count(),
             // Rows whose worker results are being read in the background; poll
             // their state with GET /api/admin/media/processing-state.
             'refreshing' => $this->responder->refreshUnresolved($paginator->items()),
@@ -144,6 +150,15 @@ class AdminMediaController extends Controller
             $notes = $request->validated()['notes'] ?? null;
 
             if ($request->validated()['action'] === 'approve') {
+                // Never publish bytes the reviewer could not have seen: a video
+                // is approved only from its review copy.
+                if ($media->type->isVideo() && $media->isPendingReview() && $media->reviewed_object_key === null) {
+                    return response()->json([
+                        'success' => false,
+                        'code' => 'review_copy_pending',
+                        'message' => 'This video is still being prepared for review. Try again in a minute.',
+                    ], 409);
+                }
                 $reviewed = $request->validated()['review_version'] ?? null;
                 if ($reviewed !== null && ! hash_equals($media->reviewVersion(), $reviewed)) {
                     // Answered with the row as it is now (below), so the page
@@ -180,6 +195,29 @@ class AdminMediaController extends Controller
         // Answer from the row as moderated; a newly published copy's stream is
         // read in the background (outside the row lock), never awaited here.
         return response()->json(['success' => true, 'data' => $this->adminRow($moderated)]);
+    }
+
+    /**
+     * Rows the queue lists: everything except a video awaiting review whose
+     * review copy has not been made yet.
+     *
+     * @param  Builder<Media>  $query
+     */
+    private function reviewable(Builder $query): void
+    {
+        $query->where('type', '!=', MediaType::Video->value)
+            ->orWhere('moderation_status', '!=', ModerationStatus::Pending->value)
+            ->orWhereNotNull('reviewed_object_key');
+    }
+
+    /** @return Builder<Media> */
+    private function preparing(): Builder
+    {
+        return Media::query()
+            ->where('upload_status', 'ready')
+            ->where('type', MediaType::Video->value)
+            ->where('moderation_status', ModerationStatus::Pending->value)
+            ->whereNull('reviewed_object_key');
     }
 
     /**

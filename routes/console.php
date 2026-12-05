@@ -4,7 +4,6 @@ use App\Console\Commands\QueueHealthCommand;
 use App\Models\MailDelivery;
 use App\Services\Auth\InviteLineage;
 use App\Services\Location\PlaceImportRuns;
-use App\Services\SettingsService;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
@@ -24,11 +23,11 @@ Schedule::command('media:exclude-rejected')->everyFiveMinutes()->withoutOverlapp
 // Publish frames the transcoder's frame worker has written for new moments.
 Schedule::command('media:sync-moment-frames')->everyMinute()->withoutOverlapping();
 
-// When enabled, copy videos awaiting review for transcoding before approval.
+// Fallback for the job queued when a video upload completes: copy videos
+// awaiting review into reviewed storage, which review and transcoding use.
 Schedule::command('media:prepare-videos-for-review')
-    ->everyFiveMinutes()
-    ->withoutOverlapping()
-    ->when(fn (): bool => app(SettingsService::class)->preReviewVideoProcessing());
+    ->everyMinute()
+    ->withoutOverlapping();
 
 // Email delivery records are operational evidence, not history: keep 90 days.
 Schedule::command('model:prune', ['--model' => [MailDelivery::class]])->daily();

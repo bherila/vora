@@ -14,13 +14,14 @@ use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 /**
  * The review queue and moderation actions answer from cached state and never
  * wait on the results bucket; worker results are read by a bounded,
- * coalesced background refresh that still discovers every kind of pending
- * preview (an original processed directly, or a prepared review copy).
+ * coalesced background refresh. A video is listed (and its stream looked up)
+ * once its review copy exists.
  */
 class AdminReviewLatencyTest extends TestCase
 {
@@ -42,8 +43,10 @@ class AdminReviewLatencyTest extends TestCase
         });
     }
 
-    private function pendingVideo(User $owner, ?string $reviewedKey = null): Media
+    /** A video awaiting review; its review copy exists unless $reviewedKey is false. */
+    private function pendingVideo(User $owner, string|false|null $reviewedKey = null): Media
     {
+        $reviewedKey = $reviewedKey === false ? null : ($reviewedKey ?? 'videos/'.$owner->id.'/'.Str::ulid().'.mp4');
         $video = Media::factory()->for($owner)->video()->create([
             'upload_status' => 'ready',
             'reviewed_object_key' => $reviewedKey,
@@ -161,22 +164,25 @@ class AdminReviewLatencyTest extends TestCase
         $this->assertSame($this->admin->id, $logged[0]['user_id']);
     }
 
-    public function test_a_pending_original_processed_directly_is_discovered(): void
+    public function test_a_video_awaiting_its_review_copy_is_neither_listed_nor_looked_up(): void
     {
-        // Installations whose transcoder scans originals produce a preview
-        // without any review copy: the refresh must still find it.
+        // The transcoder reads only review copies: an output mapped for the
+        // original (older installations) is never used for a pending video.
         $owner = User::factory()->approved()->create();
-        $video = $this->pendingVideo($owner);
+        $video = $this->pendingVideo($owner, reviewedKey: false);
         $this->mapped($video, 'sha256:original');
 
-        $this->actingAs($this->admin)->getJson('/api/admin/media?status=pending')->assertOk()
-            ->assertJsonPath('refreshing', [$video->id]);
+        $response = $this->actingAs($this->admin)->getJson('/api/admin/media?status=pending')->assertOk()
+            ->assertJsonPath('preparing_videos', 1)
+            ->assertJsonPath('refreshing', []);
+        $this->assertSame([], $response->json('data'));
 
-        $this->assertSame('ready', $this->processingState($video)[0]['video']['status']);
-        $this->assertSame('sha256:original', $video->fresh()->hls_content_id);
+        $this->assertFalse(app(HlsService::class)->ensureResolved($video->fresh()));
+        $this->assertNull($video->fresh()->hls_checked_at);
+        $this->assertSame('processing', $this->processingState($video)[0]['video']['status']);
     }
 
-    public function test_a_prepared_copy_is_discovered_with_pre_review_processing_off(): void
+    public function test_a_prepared_copy_is_discovered(): void
     {
         $owner = User::factory()->approved()->create();
         $video = $this->pendingVideo($owner, reviewedKey: 'videos/prepared.mp4');

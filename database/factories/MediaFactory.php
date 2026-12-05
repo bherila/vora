@@ -78,6 +78,17 @@ class MediaFactory extends Factory
         return $this->state(fn (): array => ['discoverable' => false]);
     }
 
+    /**
+     * A video awaiting review whose review copy has been made (moments after
+     * its upload completes): it is listed for review and transcoded from it.
+     */
+    public function preparedForReview(): static
+    {
+        return $this->state(fn (array $attributes): array => [
+            'reviewed_object_key' => 'videos/0/'.pathinfo((string) $attributes['object_key'], PATHINFO_BASENAME),
+        ]);
+    }
+
     public function pendingUpload(): static
     {
         return $this->state(fn (): array => ['upload_status' => 'pending', 'size_bytes' => null]);

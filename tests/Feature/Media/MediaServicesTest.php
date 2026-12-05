@@ -328,13 +328,13 @@ class MediaServicesTest extends TestCase
     {
         Storage::fake('hls');
         URL::forceRootUrl('https://configured-host.example');
-        $media = Media::factory()->video()->create(['disk' => 's3']);
+        $media = Media::factory()->video()->preparedForReview()->create(['disk' => 's3']);
         $service = app(HlsService::class);
 
         $this->assertSame('processing', $service->status($media)['status']);
 
         Storage::disk('hls')->put(
-            'mappings/'.$media->object_key.'.json',
+            'mappings/'.$media->playbackObjectKey().'.json',
             json_encode(['contentId' => 'sha256:abc']),
         );
 
@@ -366,8 +366,8 @@ class MediaServicesTest extends TestCase
     public function test_hls_manifest_rewrites_child_uris_and_segments_presign(): void
     {
         Storage::fake('hls');
-        $media = Media::factory()->video()->create(['disk' => 's3']);
-        Storage::disk('hls')->put('mappings/'.$media->object_key.'.json', json_encode(['contentId' => 'sha256:abc']));
+        $media = Media::factory()->video()->preparedForReview()->create(['disk' => 's3']);
+        Storage::disk('hls')->put('mappings/'.$media->playbackObjectKey().'.json', json_encode(['contentId' => 'sha256:abc']));
         Storage::disk('hls')->put('by-id/sha256:abc/master.m3u8', "#EXTM3U\n720p/index.m3u8\n");
 
         $service = app(HlsService::class);

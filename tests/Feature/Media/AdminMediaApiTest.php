@@ -62,7 +62,7 @@ class AdminMediaApiTest extends TestCase
         $this->fakeStorage();
         $admin = User::factory()->admin()->create();
         $owner = User::factory()->approved()->create();
-        Media::factory()->for($owner)->video()->create();
+        Media::factory()->for($owner)->video()->preparedForReview()->create();
 
         $this->actingAs($admin)->getJson('/api/admin/media')
             ->assertOk()

@@ -75,6 +75,12 @@ class HlsService
             return true;
         }
 
+        // The transcoder reads only review copies: a video awaiting review has
+        // no output to look for until its copy exists.
+        if ($video->isPendingReview() && $video->reviewed_object_key === null) {
+            return false;
+        }
+
         if (! $this->isRecheckDue($video)) {
             return false;
         }

@@ -24,13 +24,10 @@ interface DuplicateScanStatus {
   scan_limit: number;
 }
 
-interface MediaSettings {
-  pre_review_video_processing: boolean;
-}
-
 interface AdminMediaResponse extends PagedResponse<AdminMediaItem> {
   duplicate_scan?: DuplicateScanStatus;
-  settings?: MediaSettings;
+  /** Videos awaiting review whose review copy is still being made (not listed yet). */
+  preparing_videos?: number;
   /** Rows whose worker results the server is reading in the background. */
   refreshing?: number[];
 }
@@ -101,8 +98,7 @@ export function AdminMediaPage() {
   const [checkedOriginals, setCheckedOriginals] = useState<Record<number, string>>({});
   const [reviewEpoch, setReviewEpoch] = useState(0);
   const [scanStatus, setScanStatus] = useState<DuplicateScanStatus | null>(null);
-  const [settings, setSettings] = useState<MediaSettings | null>(null);
-  const [savingSettings, setSavingSettings] = useState(false);
+  const [preparingVideos, setPreparingVideos] = useState(0);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   // Rows whose stored copy changed after the page showed them (an approval was
   // refused for it); they are shown as they are now, to be checked again.
@@ -270,7 +266,7 @@ export function AdminMediaPage() {
       });
       setHasMore(response.meta?.has_more ?? false);
       setScanStatus(response.duplicate_scan ?? null);
-      if (response.settings) setSettings(response.settings);
+      setPreparingVideos(response.preparing_videos ?? 0);
       setPage(nextPage);
       watch(response.refreshing ?? []);
     } catch (err) {
@@ -300,19 +296,6 @@ export function AdminMediaPage() {
   useEffect(() => {
     void load(filter);
   }, [filter]);
-
-  const savePreReviewProcessing = async (enabled: boolean): Promise<void> => {
-    setSavingSettings(true);
-    try {
-      const response = (await fetchWrapper.put('/api/admin/media-settings', { pre_review_video_processing: enabled })) as { data: MediaSettings };
-      setSettings(response.data);
-      toast.success(enabled ? 'Videos will be processed before review.' : 'Videos will be processed after approval.');
-    } catch (err) {
-      toast.error(getErrorMessage(err));
-    } finally {
-      setSavingSettings(false);
-    }
-  };
 
   const needsOriginalCheck = (item: AdminMediaItem): boolean => isHeifMimeType(item.mime_type)
     && checkedOriginals[item.id] !== `${reviewEpoch}:${item.download_url}`;
@@ -506,20 +489,11 @@ export function AdminMediaPage() {
       <Button asChild type="button" size="sm" variant="outline" className="mb-6">
         <a href="/admin/media-duplicates">Review cross-account duplicate clusters</a>
       </Button>
-      <div className="mb-6 space-y-1">
-        <label className="flex items-center gap-2 text-sm font-medium">
-          <Checkbox
-            checked={settings?.pre_review_video_processing ?? false}
-            onCheckedChange={(checked) => void savePreReviewProcessing(checked === true)}
-            disabled={settings === null || savingSettings}
-          />
-          Process videos before review
-        </label>
-        <p className="text-sm text-muted-foreground">
-          Starts transcoding each uploaded video while it awaits review, so it can play as soon as you approve it.
-          Videos stay hidden from other people until approved, and rejecting one deletes the copy made for processing.
+      {preparingVideos > 0 && (
+        <p role="status" className="mb-6 text-sm text-muted-foreground">
+          {preparingVideos} {preparingVideos === 1 ? 'video is' : 'videos are'} being prepared for review and will appear here shortly.
         </p>
-      </div>
+      )}
       {scanStatus?.truncated && (
         <p role="alert" className="mb-6 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-800">
           Duplicate signals cover only the newest {scanStatus.scanned_media_count} eligible photos.

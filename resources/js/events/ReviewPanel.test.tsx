@@ -34,6 +34,16 @@ describe('ReviewPanel', () => {
     expect(fetchWrapper.post).toHaveBeenLastCalledWith('/api/admin/media/41/moderate', { action: 'reject', notes: 'Blurry', review_version: 'v1' });
   });
 
+  it('keeps Approve disabled while a video is being prepared for review, and still allows Reject', async () => {
+    jest.mocked(fetchWrapper.post).mockResolvedValue({ success: true });
+    const onModerated = jest.fn();
+    render(<ReviewPanel item={pending({ preparing: true })} onModerated={onModerated} />);
+    expect(screen.getByText(/Preparing this video for review/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+    await waitFor(() => expect(onModerated).toHaveBeenCalledWith('reject'));
+  });
+
   it('keeps Approve disabled until a HEIC original has been checked, and reports failures', async () => {
     jest.mocked(fetchWrapper.post).mockRejectedValue('Media could not be copied into reviewed storage.');
     const onModerated = jest.fn();

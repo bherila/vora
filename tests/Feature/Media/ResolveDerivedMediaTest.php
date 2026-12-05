@@ -196,8 +196,8 @@ class ResolveDerivedMediaTest extends TestCase
     public function test_a_video_awaiting_review_without_a_copy_the_transcoder_reads_is_not_stuck(): void
     {
         Exceptions::fake();
-        // The transcoder reads only reviewed copies, and none was made: its
-        // output cannot appear before approval.
+        // The transcoder reads only review copies, and none was made yet: its
+        // output cannot appear before the copy exists.
         config(['media.reviewed_key_prefix' => 'videos']);
         $owner = User::factory()->approved()->create();
         $awaiting = Media::factory()->for($owner)->video()->create(['created_at' => now()->subDays(2)]);

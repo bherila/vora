@@ -68,15 +68,13 @@ class ResolveDerivedMedia extends Command
         $hlsDisk = (string) config('media.hls_disk', 'hls');
         $hlsConfigured = (string) config("filesystems.disks.{$hlsDisk}.bucket", '') !== '';
 
-        // A video awaiting review only reaches the transcoder once it has a
-        // reviewed copy when the transcoder reads just the reviewed prefix
-        // (pre-review processing off): not an output that failed to appear,
-        // so it never counts towards a stuck alert until the copy exists.
-        $transcoderReadsOriginals = (string) config('media.reviewed_key_prefix', '') === '';
+        // A video reaches the transcoder only through its review copy: one
+        // still without a copy has no output that failed to appear, so it
+        // never counts towards a stuck alert until the copy exists.
         $videos = ! $hlsConfigured ? [0, 0] : $this->resolve(
             Media::query()->where('type', MediaType::Video->value)->whereNull('hls_content_id'),
             'hls_checked_at', $limit, fn (Media $video): bool => $hls->ensureResolved($video), 'video content id',
-            fn (Media $video): bool => $transcoderReadsOriginals || $video->reviewed_object_key !== null,
+            fn (Media $video): bool => $video->reviewed_object_key !== null || ! $video->isPendingReview(),
         );
 
         // Resolved videos whose perceptual matches have not been read (or whose
