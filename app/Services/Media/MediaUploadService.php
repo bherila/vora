@@ -30,8 +30,9 @@ class MediaUploadService
     ) {}
 
     /**
-     * Map of known MIME types to a canonical file extension, used to build the
-     * stored object key independent of the client-supplied filename.
+     * Map of every allowed MIME type to its canonical file extension, used to
+     * build the stored object key independent of the client-supplied filename.
+     * Each extension must be one the transcoder or image-hashing worker scans.
      */
     private const EXTENSION_BY_MIME = [
         'image/jpeg' => 'jpg',
@@ -602,16 +603,27 @@ class MediaUploadService
         return $prefix.'/thumbnails/'.$user->id.'/'.$ulid.'.jpg';
     }
 
+    /**
+     * The key's extension comes from the validated MIME type, never the
+     * client's filename. The transcoder and the image-hashing worker only scan
+     * keys with an extension they recognise, so a JPEG named `photo.jfif` or
+     * `pic.jpg_large` would otherwise be stored where neither ever looks: no
+     * stream, no PDQ hash, and no error anywhere. The original filename is kept
+     * on the row for downloads.
+     */
     private function extensionFor(string $filename, string $mimeType): string
     {
+        $canonical = self::EXTENSION_BY_MIME[strtolower(trim($mimeType))] ?? null;
+        if ($canonical !== null) {
+            return $canonical;
+        }
+
+        // Unreachable for an allowed type (each has a mapping above); kept so
+        // a type added to config without one still gets a stable key.
         $ext = strtolower((string) pathinfo($filename, PATHINFO_EXTENSION));
         $ext = preg_replace('/[^a-z0-9]/', '', $ext) ?? '';
 
-        if ($ext !== '') {
-            return $ext;
-        }
-
-        return self::EXTENSION_BY_MIME[strtolower($mimeType)] ?? 'bin';
+        return $ext !== '' ? $ext : 'bin';
     }
 
     private function multipartPartSizeBytes(): int
