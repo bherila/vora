@@ -33,6 +33,7 @@ import { OwnerStoriesManager } from '@/stories/OwnerStoriesManager';
 import type { CharacterRecord } from '@/user/persona-editor';
 import { type PersonaProfileData, PersonaProfileView } from '@/user/persona-profile';
 import { type ProfileEditable, ProfileIdentityEditor } from '@/user/profile-identity-editor';
+import { useProfileSetupGate } from '@/user/profile-setup-gate';
 import { GridSkeleton, MediaListTab, PostsListTab, StoriesListTab, TabEmpty, TabError, useProfileList } from '@/user/profile-tabs';
 import { type ProfileViewAs, ViewAsBanner, ViewAsControl } from '@/user/view-as-control';
 
@@ -303,6 +304,7 @@ export function FollowProfilePage() {
   const [profileCharacters, setProfileCharacters] = useState<CharacterRecord[]>(getProfileCharacters);
   const [identityCounts] = useState<IdentityCounts | null>(getIdentityCounts);
   const [message, setMessage] = useState('');
+  const { gate, dialog: profileSetupDialog } = useProfileSetupGate('Send follow request');
   const [startingMessage, setStartingMessage] = useState(false);
   const [error, setError] = useState('');
   const { activeIdentityId } = useIdentityStore();
@@ -494,7 +496,7 @@ export function FollowProfilePage() {
               />
               <ReportButton type="user" id={profile.id} variant="ghost" />
               {profile.viewer_block_id != null ? null : !hasActiveRequest ? (
-                <Button onClick={() => void sendRequest()}>{profile.can_follow_back ? 'Follow back' : 'Send follow request'}</Button>
+                <Button onClick={() => gate(sendRequest)}>{profile.can_follow_back ? 'Follow back' : 'Send follow request'}</Button>
               ) : (
                 <span className="text-sm text-muted-foreground">Request: <strong>{profile.follow_request?.status}</strong></span>
               )}
@@ -652,6 +654,7 @@ export function FollowProfilePage() {
           </DialogContent>
         </Dialog>
       )}
+      {profileSetupDialog}
       {!isPreview && <Toaster position="top-right" richColors closeButton />}
     </div>
   );

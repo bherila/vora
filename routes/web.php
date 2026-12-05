@@ -115,6 +115,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/api/account/profile-picture', [ProfileController::class, 'storeProfilePicture']);
     Route::post('/api/account/profile-picture/{media}/complete', [ProfileController::class, 'completeProfilePicture']);
     Route::delete('/api/account/profile-picture', [ProfileController::class, 'removeProfilePicture']);
+    Route::get('/api/account/profile-setup', [ProfileSetupController::class, 'show']);
     Route::post('/api/account/profile-setup', [ProfileSetupController::class, 'complete'])
         ->middleware('throttle:30,1,profile-setup')->name('account.profile-setup');
     // Rebuilds the whole account export on every request.

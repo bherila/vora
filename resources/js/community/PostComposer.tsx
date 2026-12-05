@@ -21,6 +21,7 @@ import { moduleEnabled } from '@/instance';
 import { type Audience } from '@/lib/audience';
 import type { MediaItem, PagedResponse } from '@/media/types';
 import type { StorySummary } from '@/stories/types';
+import { useProfileSetupGate } from '@/user/profile-setup-gate';
 
 import { communityApi } from './api';
 import { AudienceField } from './AudienceField';
@@ -104,6 +105,7 @@ export function PostComposer({ onCreated, contextInterest = null, lockContext = 
   const [saving, setSaving] = useState(false);
   const [showAudience, setShowAudience] = useState(false);
   const [showAttachments, setShowAttachments] = useState(false);
+  const { gate, dialog: profileSetupDialog } = useProfileSetupGate('Publish post');
 
   const postingAs = identities.find((identity) => identity.id === (characterId === '' ? null : characterId))
     ?? identities.find((identity) => identity.id === null)
@@ -178,7 +180,7 @@ export function PostComposer({ onCreated, contextInterest = null, lockContext = 
     setAttachmentId('');
   };
 
-  const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
+  const submit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
     const trimmed = body.trim();
     if (!trimmed) {
@@ -190,6 +192,12 @@ export function PostComposer({ onCreated, contextInterest = null, lockContext = 
       return;
     }
 
+    // A post from a persona shows the persona, not the account's profile.
+    if (characterId === '') gate(() => publish(trimmed));
+    else void publish(trimmed);
+  };
+
+  const publish = async (trimmed: string): Promise<void> => {
     setSaving(true);
     try {
       const created = await communityApi.createPost({
@@ -223,10 +231,11 @@ export function PostComposer({ onCreated, contextInterest = null, lockContext = 
   const avatar = <Avatar name={postingAsName} src={postingAs?.avatarUrl ?? null} sizeClassName="h-10 w-10" />;
 
   return (
+    <>
     <form
       aria-label="New post"
       className="space-y-3 rounded-xl border bg-card p-3 text-card-foreground sm:p-4"
-      onSubmit={(event) => void submit(event)}
+      onSubmit={submit}
     >
       <div className="flex items-start gap-3">
         {personasEnabled && identities.length > 1 ? (
@@ -405,5 +414,8 @@ export function PostComposer({ onCreated, contextInterest = null, lockContext = 
         </div>
       )}
     </form>
+    {/* Outside the form: React bubbles the dialog's own submit through portals. */}
+    {profileSetupDialog}
+    </>
   );
 }

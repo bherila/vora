@@ -3,10 +3,13 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { CommentApiError, communityApi } from '@/community/api';
 import { CommentThread } from '@/community/CommentThread';
 import type { PostComment } from '@/community/types';
+import { fetchWrapper } from '@/fetchWrapper';
+import { resetProfileSetupGate } from '@/user/profile-setup-gate';
 
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 let mockRestrictions: Array<{ capability: string; label: string; reason: string | null; expires_at: string | null }> = [];
-jest.mock('@/initialData', () => ({ readInitialData: () => ({ restrictions: mockRestrictions }) }));
+let mockProfileSetupNeeded = false;
+jest.mock('@/initialData', () => ({ readInitialData: () => ({ restrictions: mockRestrictions, profileSetupNeeded: mockProfileSetupNeeded }) }));
 
 function comment(id: number, overrides: Partial<PostComment> = {}): PostComment {
   return {
@@ -33,6 +36,8 @@ function setVisibility(visibilityState: DocumentVisibilityState): void {
 describe('CommentThread', () => {
   beforeEach(() => {
     mockRestrictions = [];
+    mockProfileSetupNeeded = false;
+    resetProfileSetupGate();
     jest.useFakeTimers();
     jest.spyOn(Math, 'random').mockReturnValue(0.5);
     setOnline(true);
@@ -114,6 +119,35 @@ describe('CommentThread', () => {
     expect(screen.queryByText('Replying to Reader')).not.toBeInTheDocument();
     expect(screen.getByText('Submitted reply', { selector: 'p' })).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: 'Post comment' })).toBeDisabled();
+  });
+
+  it('asks for the profile before a first comment, then posts the reply it held', async () => {
+    mockProfileSetupNeeded = true;
+    const root = comment(1);
+    const created = comment(2, { body: 'First words', parent_id: root.id });
+    jest.spyOn(communityApi, 'comments')
+      .mockResolvedValueOnce({ changed: true, etag: '"initial"', data: [root] })
+      .mockResolvedValue({ changed: true, etag: '"created"', data: [root, created] });
+    const create = jest.spyOn(communityApi, 'comment').mockResolvedValue(created);
+    jest.spyOn(fetchWrapper, 'get').mockResolvedValue({
+      data: { display_name: 'Ada Guest', avatar_url: null, profile_audience: 'everyone', audience_user_ids: [] },
+    });
+    const patch = jest.spyOn(fetchWrapper, 'patch').mockResolvedValue({ success: true });
+    jest.spyOn(fetchWrapper, 'post').mockResolvedValue({ success: true });
+    render(<CommentThread postId={10} initialCount={1} />);
+    await screen.findByText('Comment 1');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
+    fireEvent.change(screen.getByPlaceholderText('Write a comment'), { target: { value: 'First words' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Post comment' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'How people will see you' });
+    expect(create).not.toHaveBeenCalled();
+    fireEvent.change(await within(dialog).findByLabelText('Your name'), { target: { value: 'Ada L.' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Post comment' }));
+
+    await waitFor(() => expect(create).toHaveBeenCalledWith(10, 'First words', root.id));
+    expect(patch).toHaveBeenCalledWith('/api/account', expect.objectContaining({ display_name: 'Ada L.' }));
   });
 
   it('preserves a follow-up draft and its reply context while a previous comment is posting', async () => {

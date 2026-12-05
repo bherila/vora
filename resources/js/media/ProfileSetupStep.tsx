@@ -20,20 +20,34 @@ export interface ProfileSetupData {
   audience_user_ids: number[];
 }
 
+/** The step's opening line, shared by the /upload card and the dialog. */
+export const PROFILE_SETUP_INTRO = 'Your name and picture appear next to what you share.';
+
 interface ProfileSetupStepProps {
   setup: ProfileSetupData;
-  /** Go on to choosing files, whether the person saved or skipped. */
+  /** Go on with what the person was doing, once the profile is saved. */
   onDone: () => void;
+  /** Go on without saving; defaults to onDone. Nothing is recorded. */
+  onSkip?: () => void;
+  /** The save button's label: what happens next. */
+  continueLabel?: string;
+  /**
+   * 'card' stands alone on a page with its own heading; 'dialog' sits inside a
+   * dialog that supplies the title and description.
+   */
+  variant?: 'card' | 'dialog';
 }
 
 /**
- * The step before an account uploads, until it saves it: the name and picture
+ * The step before an account shares something, until it saves it: the name and picture
  * shown beside what it shares, and who can see its profile. Browsing never
  * asks for this; sharing is the first time other people see the account.
  * Saving records it, so it is not asked again; skipping records nothing, so
- * the next visit to /upload asks again.
+ * the next share asks again. /upload shows it as a card before the file
+ * picker; posts, comments and follow requests show it in a dialog
+ * (useProfileSetupGate).
  */
-export function ProfileSetupStep({ setup, onDone }: ProfileSetupStepProps) {
+export function ProfileSetupStep({ setup, onDone, onSkip = onDone, continueLabel = 'Continue to upload', variant = 'card' }: ProfileSetupStepProps) {
   const uploadRestriction = activeRestriction('media.upload');
   const [displayName, setDisplayName] = useState(setup.display_name);
   const [audience, setAudience] = useState<Audience>(setup.profile_audience);
@@ -105,14 +119,20 @@ export function ProfileSetupStep({ setup, onDone }: ProfileSetupStepProps) {
   };
 
   return (
-    <section aria-labelledby="profile-setup-title" className="max-w-xl space-y-5 rounded-xl border bg-card p-5 text-card-foreground">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Before you share</p>
-        <h2 id="profile-setup-title" className="mt-1 text-xl font-semibold">How people will see you</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Your name and picture appear next to what you share. You choose who sees each upload on the next step.
-        </p>
-      </div>
+    <section
+      aria-labelledby={variant === 'card' ? 'profile-setup-title' : undefined}
+      aria-label={variant === 'dialog' ? 'Profile' : undefined}
+      className={variant === 'card' ? 'max-w-xl space-y-5 rounded-xl border bg-card p-5 text-card-foreground' : 'space-y-5'}
+    >
+      {variant === 'card' && (
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Before you share</p>
+          <h2 id="profile-setup-title" className="mt-1 text-xl font-semibold">How people will see you</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {PROFILE_SETUP_INTRO} You choose who sees each upload on the next step.
+          </p>
+        </div>
+      )}
 
       <div className="space-y-3">
         <div className="flex items-center gap-4">
@@ -158,8 +178,8 @@ export function ProfileSetupStep({ setup, onDone }: ProfileSetupStepProps) {
           <p className="text-sm text-muted-foreground">Restricted profiles stay listed so people can ask to follow you; only your details are hidden.</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <Button type="submit" disabled={saving || pictureUploading}>{saving ? 'Saving…' : 'Continue to upload'}</Button>
-          <Button type="button" variant="ghost" disabled={saving || pictureUploading} onClick={onDone}>Skip for now</Button>
+          <Button type="submit" disabled={saving || pictureUploading}>{saving ? 'Saving…' : continueLabel}</Button>
+          <Button type="button" variant="ghost" disabled={saving || pictureUploading} onClick={onSkip}>Skip for now</Button>
         </div>
       </form>
     </section>
