@@ -8,6 +8,7 @@ use App\Models\Interest;
 use App\Models\Media;
 use App\Models\User;
 use App\Services\FileStorageService;
+use App\Services\Media\MediaUploadService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -65,6 +66,59 @@ class MediaApiTest extends TestCase
             'announce_on_approval' => true,
         ]);
         $this->assertSame([$interest->id], $user->fresh()->last_media_interest_ids);
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: string, 2: string, 3: string}>
+     */
+    public static function storedKeyExtensions(): array
+    {
+        return [
+            'jfif download' => ['photo', 'photo.jfif', 'image/jpeg', 'jpg'],
+            'jpe' => ['photo', 'IMG_0001.jpe', 'image/jpeg', 'jpg'],
+            'suffixed download' => ['photo', 'pic.jpg_large', 'image/jpeg', 'jpg'],
+            'copy suffix' => ['photo', 'IMG_0002.jpg (1)', 'image/jpeg', 'jpg'],
+            'jpeg spelling' => ['photo', 'IMG_9850.jpeg', 'image/jpeg', 'jpg'],
+            'wrong extension' => ['photo', 'scan.jpg', 'image/png', 'png'],
+            'no extension' => ['photo', 'IMG_0003', 'image/webp', 'webp'],
+            'upper-case extension' => ['photo', 'IMG_0004.PNG', 'image/png', 'png'],
+            'quicktime' => ['video', 'clip.qt', 'video/quicktime', 'mov'],
+        ];
+    }
+
+    /**
+     * The transcoder and the image-hashing worker skip keys whose extension
+     * they do not recognise, so the key's extension must come from the
+     * validated type rather than whatever the uploader's file was called.
+     */
+    #[DataProvider('storedKeyExtensions')]
+    public function test_store_names_the_object_by_its_type_not_its_filename(string $type, string $filename, string $contentType, string $extension): void
+    {
+        $this->fakeStorage();
+        $user = User::factory()->approved()->create();
+
+        $this->actingAs($user)->postJson('/api/media', [
+            'type' => $type,
+            'filename' => $filename,
+            'content_type' => $contentType,
+            'size' => 2048,
+            'audience' => 'everyone',
+        ])->assertCreated();
+
+        $media = Media::query()->where('user_id', $user->id)->sole();
+        $this->assertSame("uploads/{$user->id}/{$media->ulid}.{$extension}", $media->object_key);
+        $this->assertSame($filename, $media->original_filename);
+    }
+
+    public function test_every_allowed_type_has_a_canonical_key_extension(): void
+    {
+        $map = (new \ReflectionClassConstant(MediaUploadService::class, 'EXTENSION_BY_MIME'))->getValue();
+
+        foreach (['photo', 'video'] as $type) {
+            foreach ((array) config("media.{$type}.mime_types") as $mime) {
+                $this->assertArrayHasKey($mime, $map, "{$mime} has no canonical key extension");
+            }
+        }
     }
 
     public function test_store_allows_the_default_announcement_to_be_disabled(): void

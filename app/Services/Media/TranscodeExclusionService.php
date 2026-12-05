@@ -6,8 +6,10 @@ use App\Models\Media;
 use App\Services\FileStorageService;
 
 /**
- * Marks a rejected video's original upload for the transcoder to skip. The
- * marker is an object in the upload (source) bucket at
+ * Marks a video's original upload for the transcoder to skip: a rejected
+ * video's, or (once, before the transcoder is narrowed to review copies) the
+ * original of every video reviewed from a copy; see ExcludeReviewedOriginals.
+ * The marker is an object in the upload (source) bucket at
  * `<transcode_exclude_prefix>/<object key>.json`; the transcoder lists those
  * markers once per pass, stops processing the marked source, and its
  * reference-counted cleanup treats it as deleted, reclaiming output no other
@@ -34,8 +36,11 @@ class TranscodeExclusionService
         return $this->prefix().'/'.ltrim($media->object_key, '/').'.json';
     }
 
-    /** Write the marker; true once it is stored. Idempotent. */
-    public function exclude(Media $media): bool
+    /**
+     * Write the marker; true once it is stored. Idempotent. The reason is only
+     * recorded in the marker for operators; the transcoder ignores its body.
+     */
+    public function exclude(Media $media, string $reason = 'rejected'): bool
     {
         $key = $this->markerKey($media);
         if ($key === null) {
@@ -43,7 +48,7 @@ class TranscodeExclusionService
         }
 
         return $this->storage->putString($media->disk, $key, (string) json_encode([
-            'reason' => 'rejected',
+            'reason' => $reason,
             'excludedAt' => now()->toIso8601String(),
         ]), 'application/json');
     }
