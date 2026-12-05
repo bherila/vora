@@ -65,6 +65,11 @@ interface ProfileData {
 interface ProfileResponse { success: boolean; data: ProfileData; }
 
 type TabKey = 'media' | 'stories' | 'posts' | 'favorites';
+
+/** Whether the profile shows anything others could see; favorites are private. */
+function hasSharedContent(counts: Record<TabKey, number> | null): boolean {
+  return counts !== null && (counts.media > 0 || counts.stories > 0 || counts.posts > 0);
+}
 interface FavoriteCard { type: string; id: number; label: string; subtitle: string; href: string; thumbnail_url: string | null; }
 
 /** One entry in the combined "Latest" strip (media, story, or post). */
@@ -442,7 +447,8 @@ export function FollowProfilePage() {
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
       {message && <Alert><AlertDescription>{message}</AlertDescription></Alert>}
 
-      <SideRailLayout enabled={profile.is_self && !isPreview}>
+      {/* Your own profile is about you: people to follow live on Feed and Explore. */}
+      <SideRailLayout enabled={profile.is_self && !isPreview} suggestions={false}>
         <div data-profile-layout="summary-and-content" className={!profile.restricted && userId
         ? 'grid gap-6 lg:grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)] lg:items-start'
         : undefined}
@@ -470,7 +476,8 @@ export function FollowProfilePage() {
             <div className="flex flex-wrap items-center gap-2" data-profile-actions>
               {editable && <Button onClick={() => setEditOpen(true)}>Edit profile</Button>}
               <Button variant="outline" asChild><a href="/user/settings">Account settings</a></Button>
-              <ViewAsControl />
+              {/* Previewing an empty profile shows nothing: offer it once there is something to see. */}
+              {hasSharedContent(counts) && <ViewAsControl />}
             </div>
           ) : isPreview ? null : (
             <div className="flex flex-wrap items-center gap-2">

@@ -15,6 +15,8 @@ let mediaItems: unknown[] = [];
 jest.mock('@/initialData', () => ({
   readInitialData: () => ({ explore: { default_interest_ids: [1, 2] } }),
 }));
+let mockProfilesEnabled = true;
+jest.mock('@/instance', () => ({ moduleEnabled: (module: string) => module !== 'profiles' || mockProfilesEnabled }));
 jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.fn() } }));
 jest.mock('@/media/useMediaListing', () => ({
   useMediaListing: (_endpoint: string, filters: { type: MediaTypeFilter; interestIds: number[] }) => {
@@ -33,6 +35,7 @@ const lastFilters = () => mediaFilters[mediaFilters.length - 1];
 
 beforeEach(() => {
   mediaFilters.length = 0;
+  mockProfilesEnabled = true;
   mediaItems = [{ id: 1 }];
   window.sessionStorage.clear();
   jest.mocked(fetchWrapper.get).mockImplementation(async (url: string) => {
@@ -100,5 +103,16 @@ it('offers to show everything when the interest filter matches nothing', async (
   expect(screen.getByText(/Nothing matches these interests yet/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Show everything' }));
   await waitFor(() => expect(lastFilters()?.interestIds).toEqual([]));
-  expect(screen.getByText('Nothing to explore yet. Check back soon.')).toBeInTheDocument();
+  expect(screen.getByText(/Nothing shared here yet/)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Find people to follow' })).toHaveAttribute('href', '/users');
+});
+
+it('leaves out the People pointer when the instance has no profiles', () => {
+  mediaItems = [];
+  mockProfilesEnabled = false;
+  render(<ExplorePage />);
+  fireEvent.click(screen.getByRole('button', { name: 'Show everything' }));
+
+  expect(screen.getByText('Nothing shared here yet.')).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Find people to follow' })).toBeNull();
 });

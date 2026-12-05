@@ -119,7 +119,12 @@ export function FollowSuggestionButton({ person }: FollowSuggestionButtonProps) 
  * say: pending actions with nothing waiting are left out instead of listed at
  * zero. Choosing who you create as lives in the navbar and the post composer.
  */
-export function AppSideRail() {
+interface AppSideRailProps {
+  /** Offer people to follow. Off where suggestions would repeat or distract, such as your own profile. */
+  suggestions?: boolean;
+}
+
+export function AppSideRail({ suggestions = true }: AppSideRailProps) {
   const [payload, setPayload] = useState<SideRailPayload | null>(null);
 
   useEffect(() => {
@@ -185,7 +190,7 @@ export function AppSideRail() {
         </Card>
       )}
 
-      {(payload?.suggested_people.length ?? 0) > 0 && (
+      {suggestions && (payload?.suggested_people.length ?? 0) > 0 && (
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-1.5 text-sm">
@@ -323,16 +328,18 @@ export function SuggestedPeopleStrip() {
 export function SideRailLayout({
   children,
   enabled = true,
+  suggestions = true,
 }: {
   children: ReactNode;
   enabled?: boolean;
+  suggestions?: boolean;
 }) {
   if (!enabled) return <>{children}</>;
 
   return (
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start">
       <div className="min-w-0">{children}</div>
-      <AppSideRail />
+      <AppSideRail suggestions={suggestions} />
     </div>
   );
 }

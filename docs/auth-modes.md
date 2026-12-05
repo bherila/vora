@@ -241,6 +241,14 @@ embedded provider routes.
    Grant intended people this client in `/auth/admin/users`. The provider's
    [application connection guide](https://github.com/bherila/auth-manager/blob/v0.1.24/docs/connecting-an-application.md)
    explains client grants and optional application registration.
+   Then register vora as an application in `/auth/admin/applications` with the key
+   `vora`, launch URL `https://app.example.test/login`, and this client attached. A
+   member who signs in at `/auth/login` directly, opens the provider's home, or
+   finishes a password reset then goes on to vora instead of an empty application
+   list (`AUTH_MANAGER_DEFAULT_APPLICATION`, default `vora`). Administrators still
+   see the provider home. The provider's pages use vora's colours
+   (`routes/embedded-branding.php`); a deployment's own `AUTH_BRANDING_*` settings
+   replace them.
 6. Verify a granted account can complete `/login` → `/auth/...` → `/oauth/callback`
    and reach vora, and an ungranted account cannot. Log out and check both sessions
    end. Confirm provider settings and vora settings open their respective surfaces.
