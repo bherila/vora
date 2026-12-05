@@ -16,7 +16,6 @@ import {
 import { fetchWrapper } from '@/fetchWrapper';
 import { MediaGrid } from '@/media/MediaGrid';
 import type { CharacterOption } from '@/media/MediaUploadDialog';
-import { MediaUploadDialog } from '@/media/MediaUploadDialog';
 import type { Audience } from '@/media/types';
 import { useMediaListing } from '@/media/useMediaListing';
 
@@ -29,7 +28,6 @@ interface OwnerMediaManagerProps {
   /** null = the main-user identity; a number = one of the user's characters. */
   identity: number | null;
   characters: CharacterOption[];
-  lastInterestIds: number[];
 }
 
 /**
@@ -37,7 +35,7 @@ interface OwnerMediaManagerProps {
  * Media tab. Media is uploaded *on* the active identity (the user or one of
  * their characters), and managed in place — there is no separate library page.
  */
-export function OwnerMediaManager({ userId, identity, characters, lastInterestIds }: OwnerMediaManagerProps) {
+export function OwnerMediaManager({ userId, identity, characters }: OwnerMediaManagerProps) {
   const listing = useMediaListing(`/api/users/${userId}/media`, {
     type: 'all',
     interestIds: [],
@@ -152,13 +150,10 @@ export function OwnerMediaManager({ userId, identity, characters, lastInterestId
             </Button>
           </div>
         ) : <span />}
-        <MediaUploadDialog
-          characters={characters}
-          {...(identity === null ? {} : { defaultCharacterId: identity })}
-          lastInterestIds={lastInterestIds}
-          onUploaded={listing.reload}
-          triggerSize="sm"
-        />
+        {/* The owner's profile always shows the active identity, which /upload also uploads as. */}
+        <Button asChild size="sm">
+          <a href="/upload">Upload media</a>
+        </Button>
       </div>
 
       {listing.loading ? (

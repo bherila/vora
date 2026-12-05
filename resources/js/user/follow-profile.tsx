@@ -580,7 +580,7 @@ export function FollowProfilePage() {
             ))}
           </div>
           {activeTab === 'media' && (profile.is_self && !isPreview
-            ? <OwnerMediaManager userId={userId} identity={identity} characters={profileMedia.characters} lastInterestIds={profileMedia.last_interest_ids} />
+            ? <OwnerMediaManager userId={userId} identity={identity} characters={profileMedia.characters} />
             : (
               <MediaListTab
                 endpoint={`/api/users/${userId}/media${profileQuery(identity, viewAs)}`}
