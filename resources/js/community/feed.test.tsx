@@ -27,7 +27,7 @@ describe('FeedPage', () => {
   });
 
   it('opens a brand-new account on the first-run page without the rail', () => {
-    mockOnboarding = { display_name: 'Avery', has_personas: false, steps: { has_avatar: false, is_following: false, has_posted: false } };
+    mockOnboarding = { display_name: 'Avery', has_personas: false, steps: { is_following: false, has_posted: false } };
     render(<FeedPage />);
 
     expect(screen.getByTestId('without-rail')).toBeInTheDocument();
@@ -40,7 +40,7 @@ describe('FeedPage', () => {
   });
 
   it('shows the ordinary feed once the account follows someone', () => {
-    mockOnboarding = { display_name: 'Avery', has_personas: false, steps: { has_avatar: false, is_following: true, has_posted: false } };
+    mockOnboarding = { display_name: 'Avery', has_personas: false, steps: { is_following: true, has_posted: false } };
     render(<FeedPage />);
 
     expect(screen.getByTestId('with-rail')).toBeInTheDocument();
@@ -50,7 +50,7 @@ describe('FeedPage', () => {
 
   it('opens the Following feed for an account that follows only personas', () => {
     mockHasFollowing = true;
-    mockOnboarding = { display_name: 'Avery', has_personas: false, steps: { has_avatar: false, is_following: false, has_posted: false } };
+    mockOnboarding = { display_name: 'Avery', has_personas: false, steps: { is_following: false, has_posted: false } };
     render(<FeedPage />);
 
     expect(screen.queryByRole('button', { name: 'Day one skip' })).toBeNull();

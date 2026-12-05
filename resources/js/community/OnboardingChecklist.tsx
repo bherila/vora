@@ -8,7 +8,6 @@ import { moduleEnabled } from '@/instance';
 import { communityApi } from './api';
 
 export interface OnboardingSteps {
-  has_avatar: boolean;
   has_interests: boolean;
   is_following: boolean;
   has_posted: boolean;
@@ -32,14 +31,6 @@ interface StepDef {
 }
 
 const STEPS: StepDef[] = [
-  {
-    key: 'has_avatar',
-    label: 'Add a profile photo',
-    why: 'Help people recognize you when you follow them.',
-    href: '/me',
-    cta: 'Edit your profile photo',
-    next: 'Add photo',
-  },
   {
     key: 'has_interests',
     label: 'Choose your interests',

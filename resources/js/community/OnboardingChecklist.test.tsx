@@ -19,7 +19,6 @@ function onboarding(overrides: Partial<OnboardingData> = {}): OnboardingData {
     display_name: 'Avery',
     has_personas: false,
     steps: {
-      has_avatar: false,
       has_interests: true,
       is_following: false,
       has_posted: false,
@@ -42,7 +41,6 @@ describe('OnboardingChecklist', () => {
   it('welcomes the user and gives every incomplete required step an action', () => {
     render(<OnboardingChecklist onboarding={onboarding({
       steps: {
-        has_avatar: false,
         has_interests: false,
         is_following: false,
         has_posted: false,
@@ -53,8 +51,9 @@ describe('OnboardingChecklist', () => {
     expandSteps();
 
     const list = screen.getByRole('list', { name: 'Getting started steps' });
-    expect(within(list).getAllByRole('listitem')).toHaveLength(4);
-    expect(screen.getByRole('link', { name: 'Edit your profile photo' })).toHaveAttribute('href', '/me');
+    expect(within(list).getAllByRole('listitem')).toHaveLength(3);
+    // The name and picture are asked for at the first share, not as a step.
+    expect(screen.queryByText(/profile photo/i)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Choose your interests' })).toHaveAttribute('href', '/me');
     expect(screen.getByRole('link', { name: 'Browse people' })).toHaveAttribute('href', '/users');
     expect(screen.getByRole('button', { name: 'Write your first post' })).toBeInTheDocument();
@@ -66,7 +65,7 @@ describe('OnboardingChecklist', () => {
 
     const list = screen.getByRole('list', { name: 'Getting started steps' });
     expect(within(list).getAllByText('Completed')).toHaveLength(1);
-    expect(within(list).getAllByText('Not completed')).toHaveLength(3);
+    expect(within(list).getAllByText('Not completed')).toHaveLength(2);
   });
 
   it('focuses the composer from the first-post action', () => {
@@ -74,7 +73,7 @@ describe('OnboardingChecklist', () => {
     composer.id = 'post-composer-body';
     document.body.appendChild(composer);
 
-    render(<OnboardingChecklist onboarding={onboarding({ steps: { has_avatar: true, has_interests: true, is_following: true, has_posted: false } })} />);
+    render(<OnboardingChecklist onboarding={onboarding({ steps: { has_interests: true, is_following: true, has_posted: false } })} />);
     // The strip's single next step reaches the composer without expanding.
     fireEvent.click(screen.getByRole('button', { name: 'Write a post' }));
 
@@ -115,9 +114,9 @@ describe('OnboardingChecklist', () => {
   it('rests as one strip with progress and only the next step', () => {
     render(<OnboardingChecklist onboarding={onboarding()} />);
 
-    expect(screen.getByText('1 of 4 done.')).toBeInTheDocument();
-    expect(screen.getByText(/Next: add a profile photo/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Add photo' })).toHaveAttribute('href', '/me');
+    expect(screen.getByText('1 of 3 done.')).toBeInTheDocument();
+    expect(screen.getByText(/Next: follow a few people/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Find people' })).toHaveAttribute('href', '/users');
     expect(screen.queryByRole('list', { name: 'Getting started steps' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'See all' })).toHaveAttribute('aria-expanded', 'false');
 
@@ -126,11 +125,11 @@ describe('OnboardingChecklist', () => {
   });
 
   it('counts only the steps this instance offers', () => {
-    render(<OnboardingChecklist onboarding={onboarding({ steps: { has_avatar: true, is_following: false, has_posted: false } })} />);
+    render(<OnboardingChecklist onboarding={onboarding({ steps: { is_following: true, has_posted: false } })} />);
 
-    expect(screen.getByText('1 of 3 done.')).toBeInTheDocument();
+    expect(screen.getByText('1 of 2 done.')).toBeInTheDocument();
     expandSteps();
-    expect(within(screen.getByRole('list', { name: 'Getting started steps' })).getAllByRole('listitem')).toHaveLength(3);
+    expect(within(screen.getByRole('list', { name: 'Getting started steps' })).getAllByRole('listitem')).toHaveLength(2);
     expect(screen.queryByText('Choose your interests')).not.toBeInTheDocument();
   });
 
@@ -143,7 +142,7 @@ describe('OnboardingChecklist', () => {
   });
 
   it('disappears once every offered step is complete', () => {
-    const { container } = render(<OnboardingChecklist onboarding={onboarding({ steps: { has_avatar: true, has_posted: true } })} />);
+    const { container } = render(<OnboardingChecklist onboarding={onboarding({ steps: { is_following: true, has_posted: true } })} />);
 
     expect(container).toBeEmptyDOMElement();
   });

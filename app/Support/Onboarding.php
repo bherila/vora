@@ -15,6 +15,9 @@ use App\Models\User;
  * A step whose module is disabled on this instance is omitted rather than left
  * incomplete: its page does not exist, so it could never be finished and the
  * guide would never go away.
+ *
+ * A profile picture is not a step: the account is asked for its name and
+ * picture when it first shares something (ProfileSetup), not before.
  */
 class Onboarding
 {
@@ -23,7 +26,6 @@ class Onboarding
      *     display_name: string,
      *     has_personas: bool,
      *     steps: array{
-     *         has_avatar?: bool,
      *         has_interests?: bool,
      *         is_following?: bool,
      *         has_posted: bool
@@ -38,8 +40,6 @@ class Onboarding
 
         $profiles = InstanceFeatures::enabled('profiles');
         $steps = array_filter([
-            // The photo editor and people directory are profile pages.
-            'has_avatar' => $profiles ? $viewer->profile_picture_media_id !== null : null,
             'has_interests' => InstanceFeatures::enabled('interests')
                 ? InterestRating::query()
                     ->where('user_id', $viewer->id)
@@ -47,6 +47,7 @@ class Onboarding
                     ->where('level', '>', 0)
                     ->exists()
                 : null,
+            // The people directory is a profile page.
             'is_following' => $profiles
                 ? FollowRequest::query()
                     ->where('requester_id', $viewer->id)

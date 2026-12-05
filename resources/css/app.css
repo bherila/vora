@@ -105,6 +105,19 @@
 
 /* Apply globally so individual pages/components don't repeat classes */
 @layer base {
+  /*
+   * Tailwind v4 draws a bare `border` in currentColor, so without this every
+   * card, tab and outline button gets a near-black frame. Default to the
+   * theme's soft border instead; `border-current` etc. still opt back in.
+   */
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-border, currentColor);
+  }
+
   body {
     @apply bg-background text-foreground;
   }

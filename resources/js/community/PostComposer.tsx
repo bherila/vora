@@ -17,6 +17,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { fetchWrapper } from '@/fetchWrapper';
 import { useIdentityStore } from '@/identity';
+import { readInitialData } from '@/initialData';
 import { moduleEnabled } from '@/instance';
 import { type Audience } from '@/lib/audience';
 import type { MediaItem, PagedResponse } from '@/media/types';
@@ -78,6 +79,16 @@ function identityValue(id: number | null | ''): string {
   return id === null || id === '' ? 'user' : String(id);
 }
 
+interface AccountMenuData {
+  navbar?: { accountMenu?: { label?: string; avatarUrl?: string | null } | null };
+}
+
+/** The signed-in account as the navbar shows it, for accounts without personas. */
+function accountIdentity(): { displayName: string; avatarUrl: string | null } | null {
+  const menu = readInitialData<AccountMenuData>().navbar?.accountMenu;
+  return menu?.label ? { displayName: menu.label, avatarUrl: menu.avatarUrl ?? null } : null;
+}
+
 /**
  * One-line composer that grows while writing. Who you post as lives on the
  * avatar, who can see it on the audience chip, and attachments behind the
@@ -107,11 +118,12 @@ export function PostComposer({ onCreated, contextInterest = null, lockContext = 
   const [showAttachments, setShowAttachments] = useState(false);
   const { gate, dialog: profileSetupDialog } = useProfileSetupGate('Publish post');
 
+  // A persona-free account has no switcher identities; it posts as the account.
+  const account = identities.find((identity) => identity.id === null) ?? accountIdentity();
   const postingAs = identities.find((identity) => identity.id === (characterId === '' ? null : characterId))
-    ?? identities.find((identity) => identity.id === null)
-    ?? null;
+    ?? account;
   const postingAsName = postingAs?.displayName ?? 'you';
-  const firstName = identities.find((identity) => identity.id === null)?.displayName.split(' ')[0];
+  const firstName = account?.displayName.split(' ')[0];
   const context = interests.find((interest) => interest.slug === contextInterestSlug) ?? null;
 
   useEffect(() => {

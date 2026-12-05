@@ -6,10 +6,8 @@ use App\Models\Character;
 use App\Models\FollowRequest;
 use App\Models\Interest;
 use App\Models\InterestRating;
-use App\Models\Media;
 use App\Models\Post;
 use App\Models\User;
-use App\Services\FileStorageService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -30,7 +28,6 @@ class FeedOnboardingTest extends TestCase
             'display_name' => $user->display_name,
             'has_personas' => false,
             'steps' => [
-                'has_avatar' => false,
                 'has_interests' => false,
                 'is_following' => false,
                 'has_posted' => false,
@@ -41,19 +38,11 @@ class FeedOnboardingTest extends TestCase
 
     public function test_onboarding_disappears_once_every_step_is_complete(): void
     {
-        // Rendering the feed signs the current user's nav avatar; stub the
-        // storage layer so the thumbnail URL resolves without a real bucket.
-        $this->mock(FileStorageService::class, function ($mock): void {
-            $mock->shouldReceive('getSignedViewUrl')->andReturn('https://r2.example/avatar.jpg');
-        });
-
         User::factory()->approved()->create();
         $user = User::factory()->approved()->create();
         $other = User::factory()->approved()->create();
 
-        // Avatar.
-        $avatar = Media::factory()->for($user)->profilePicture()->create();
-        $user->forceFill(['profile_picture_media_id' => $avatar->id])->save();
+        // No profile picture: it is asked for at the first share, not here.
 
         // Interest.
         $interest = Interest::query()->create(['name' => 'Hiking']);
@@ -110,7 +99,7 @@ class FeedOnboardingTest extends TestCase
         $onboarding = $this->onboarding($user);
 
         $this->assertTrue($onboarding['has_personas']);
-        $this->assertCount(4, $onboarding['steps']);
+        $this->assertCount(3, $onboarding['steps']);
     }
 
     public function test_steps_for_disabled_modules_are_omitted_so_the_guide_can_finish(): void
@@ -120,7 +109,7 @@ class FeedOnboardingTest extends TestCase
         $user = User::factory()->approved()->create();
 
         $this->assertSame(
-            ['has_avatar', 'is_following', 'has_posted'],
+            ['is_following', 'has_posted'],
             array_keys($this->onboarding($user)['steps']),
         );
 
