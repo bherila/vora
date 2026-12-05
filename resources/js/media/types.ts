@@ -71,6 +71,8 @@ export interface PageMeta {
   per_page: number;
   total: number;
   has_more: boolean;
+  /** Owner listing only: how many items each "who can see it" choice would list. */
+  audience_counts?: Record<'only_me' | 'specific' | 'mutuals' | 'followers' | 'everyone', number>;
 }
 
 export interface PagedResponse<T> {
@@ -94,6 +96,8 @@ export interface MediaItem {
   upload_status: string;
   /** Owner-only signal that the item isn't visible to others yet (awaiting review). */
   under_review?: boolean;
+  /** Owner listing only: how many people a Specific-people item is shared with (0 = only you). */
+  audience_member_count?: number;
   url: string | null;
   /** Signed URL of the small JPEG thumbnail/poster, when one was generated. */
   thumbnail_url: string | null;

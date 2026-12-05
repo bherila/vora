@@ -17,6 +17,7 @@ import { instanceProfile, moduleEnabled } from '@/instance';
 import { LibraryBulkActions } from '@/library/LibraryBulkActions';
 import { LibraryCollectionDialog, LibraryNoteDialog, LibraryShareDialog, type ShareTarget } from '@/library/LibraryDialogs';
 import { LibraryItemDialog, LibraryItemPreview } from '@/library/LibraryItemDialog';
+import { ProfileMediaView } from '@/library/ProfileMediaView';
 import { StorageQuotaSummary } from '@/library/StorageQuotaSummary';
 import { type AccountStorageUsage, EMPTY_STORAGE_USAGE, type LibraryCollection, libraryError, type LibraryItem } from '@/library/types';
 import { BulkTransferActions } from '@/media/BulkTransferActions';
@@ -24,7 +25,7 @@ import { MediaUploadDialog } from '@/media/MediaUploadDialog';
 import { formatBytes, type PagedResponse } from '@/media/types';
 
 interface LibraryBootstrap {
-  library?: { enabled: boolean; storage_usage: AccountStorageUsage };
+  library?: { enabled: boolean; storage_usage: AccountStorageUsage; characters?: { id: number; display_name: string }[] };
 }
 
 const SECTIONS = [
@@ -33,6 +34,8 @@ const SECTIONS = [
   { key: 'saved', label: 'Saved' },
   { key: 'notes', label: 'Notes' },
   { key: 'shared', label: 'Shared with me' },
+  // Profile and persona uploads: a different store, listed by its own API.
+  { key: 'media', label: 'Profile media' },
 ];
 
 export function LibraryPage() {
@@ -41,6 +44,7 @@ export function LibraryPage() {
   const eventInstance = instanceProfile() === 'event';
   const homeName = eventInstance ? 'My collection' : 'Library';
   const personasEnabled = moduleEnabled('personas');
+  const sections = SECTIONS.filter((entry) => entry.key !== 'media' || moduleEnabled('profiles'));
   const [usage, setUsage] = useState(initial?.storage_usage ?? EMPTY_STORAGE_USAGE);
   const [collections, setCollections] = useState<LibraryCollection[]>([]);
   const [items, setItems] = useState<LibraryItem[]>([]);
@@ -58,8 +62,9 @@ export function LibraryPage() {
   const [removeCollection, setRemoveCollection] = useState<LibraryCollection | null>(null);
   const [removingCollection, setRemovingCollection] = useState(false);
   const params = new URLSearchParams(window.location.search);
-  const section = SECTIONS.some((entry) => entry.key === params.get('section')) ? params.get('section') ?? 'all' : 'all';
+  const section = sections.some((entry) => entry.key === params.get('section')) ? params.get('section') ?? 'all' : 'all';
   const collectionUlid = params.get('collection') ?? '';
+  const showProfileMedia = section === 'media' && !collectionUlid;
   const selectedCollection = collections.find((entry) => entry.ulid === collectionUlid);
   const [initialItemUlid] = useState(params.get('item'));
   const canAddHere = enabled && (!selectedCollection || selectedCollection.owned) && section !== 'shared';
@@ -85,6 +90,7 @@ export function LibraryPage() {
   }, [revision]);
 
   useEffect(() => {
+    if (showProfileMedia) return;
     let active = true;
     setLoading(true);
     setError('');
@@ -100,7 +106,7 @@ export function LibraryPage() {
         .finally(() => { if (active) setLoading(false); });
     }, query ? 250 : 0);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [section, collectionUlid, query, page, revision]);
+  }, [section, collectionUlid, query, page, revision, showProfileMedia]);
 
   useEffect(() => {
     if (!initialItemUlid) return;
@@ -173,7 +179,7 @@ export function LibraryPage() {
     <div className="grid gap-6 md:grid-cols-[220px_minmax(0,1fr)]">
       <aside className="space-y-5">
         <nav aria-label="Library sections" className="flex flex-wrap gap-1 md:flex-col">
-          {SECTIONS.map((entry) => <a key={entry.key} href={`/library?section=${entry.key}`} aria-current={!collectionUlid && section === entry.key ? 'page' : undefined} className={`rounded-md px-3 py-2 text-sm ${!collectionUlid && section === entry.key ? 'bg-muted font-medium' : 'hover:bg-muted'}`}>{entry.label}</a>)}
+          {sections.map((entry) => <a key={entry.key} href={`/library?section=${entry.key}`} aria-current={!collectionUlid && section === entry.key ? 'page' : undefined} className={`rounded-md px-3 py-2 text-sm ${!collectionUlid && section === entry.key ? 'bg-muted font-medium' : 'hover:bg-muted'}`}>{entry.label}</a>)}
         </nav>
         <nav aria-label="Collections" className="space-y-1">
           <h2 className="px-3 text-sm font-medium">Collections</h2>
@@ -181,9 +187,9 @@ export function LibraryPage() {
           {collections.length === 0 && <p className="px-3 text-sm text-muted-foreground">No collections yet.</p>}
         </nav>
       </aside>
-      <section className="min-w-0 space-y-4" aria-label="Library items">
+      {showProfileMedia ? <ProfileMediaView characters={personasEnabled ? initial?.characters ?? [] : []} /> : <section className="min-w-0 space-y-4" aria-label="Library items">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold">{selectedCollection?.name ?? SECTIONS.find((entry) => entry.key === section)?.label}</h2>
+          <h2 className="text-lg font-semibold">{selectedCollection?.name ?? sections.find((entry) => entry.key === section)?.label}</h2>
           <div className="flex flex-wrap gap-2">
             {canAddHere && <><MediaUploadDialog key={collectionUlid || 'all'} characters={[]} defaultCharacterId={null} lastInterestIds={[]} libraryCollectionUlid={collectionUlid || null} onUploaded={refresh} /><Button variant="outline" onClick={() => setNoteOpen(true)}>Add note</Button></>}
             {selectedCollection?.owned && <>
@@ -212,7 +218,7 @@ export function LibraryPage() {
           </Card>)}
         </div>}
         {(page > 1 || hasMore) && <div className="flex items-center justify-between"><Button variant="outline" disabled={loading || page === 1} onClick={() => setPage((value) => value - 1)}>Previous</Button><span className="text-sm">Page {page}</span><Button variant="outline" disabled={loading || !hasMore} onClick={() => setPage((value) => value + 1)}>Next</Button></div>}
-      </section>
+      </section>}
     </div>
     {activeItem && <LibraryItemDialog key={activeItem.ulid} item={activeItem} collections={collections} enabled={enabled} onClose={closeItem} onChanged={refresh} onShare={setShareTarget} />}
     {collectionEditor !== undefined && <LibraryCollectionDialog personasEnabled={personasEnabled} collection={collectionEditor} onClose={() => setCollectionEditor(undefined)} onChanged={refresh} />}

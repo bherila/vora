@@ -269,4 +269,17 @@ describe('LibraryPage', () => {
     expect(screen.queryByRole('link', { name: 'Lyra' })).toBeNull();
   });
 
+  it('lists profile media in its own section without loading Library items', async () => {
+    window.history.replaceState({}, '', '/library?section=media');
+    bootstrap.mockReturnValue({ library: { enabled: true, storage_usage: EMPTY_STORAGE_USAGE, characters: [{ id: 9, display_name: 'Kira' }] } });
+    const originalGet = get.getMockImplementation()!;
+    get.mockImplementation(async (url) => String(url).startsWith('/api/media?') ? { data: [], meta: { current_page: 1, last_page: 1, per_page: 24, total: 0, has_more: false } } : originalGet(url));
+    render(<LibraryPage />);
+
+    expect(screen.getByRole('link', { name: 'Profile media' })).toHaveAttribute('aria-current', 'page');
+    expect(await screen.findByRole('heading', { name: 'Profile media' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Posted as')).toBeInTheDocument();
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/api/media?page=1'));
+    expect(get.mock.calls.some(([url]) => String(url).startsWith('/api/library/items'))).toBe(false);
+  });
 });
