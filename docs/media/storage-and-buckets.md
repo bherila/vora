@@ -10,11 +10,28 @@ hard-code them.
 | Role | Disk | Written by | Read by | Env prefix |
 | --- | --- | --- | --- | --- |
 | Video source | `s3` | the app (uploads) | the transcoder (read-only) | `AWS_*` |
-| Photo store | `photos` | the app (uploads) | the app (signed views) | `PHOTOS_*` |
-| HLS output | `hls` | the transcoder | the app (read; deletes only PDQ image mappings) | `HLS_*` |
+| Photo store | `photos` | the app (uploads) | the app (signed views); the image-hashing worker (read-only) | `PHOTOS_*` |
+| HLS output | `hls` | the transcoder; the image-hashing worker (`image-mappings/`) | the app (read; deletes only PDQ image mappings) | `HLS_*` |
 
 Photos live in their own bucket so the video transcoder never wastes work
 scanning images it would ignore.
+
+### Photo hashes need their own worker
+
+Photo PDQ hashes, and with them every photo near-duplicate flag, come from the
+s3-hls-transcoder project's `imagehasher`, a separate process from the video
+transcoder. Each deployment needs one bucket pair for its own photos:
+
+- source: this site's `PHOTOS_BUCKET`, with `SOURCE_PREFIX` set to
+  `MEDIA_KEY_PREFIX` plus a trailing `/` (for example `uploads/`);
+- destination: the bucket `MEDIA_PDQ_DISK` reads, which is the HLS output bucket
+  (`HLS_BUCKET`) unless overridden.
+
+A hasher serving another site's photo bucket does nothing for this one. Without
+a pair, no photo is ever hashed: `media:resolve-derived` keeps checking, and
+after 24 hours it reports each photo as a stuck `photo hash` lookup. The
+thumbnails, kept in the same bucket by default, get hashed as well, which costs a little
+work and has no other effect.
 
 ## Existing-installation schema compatibility
 
@@ -74,6 +91,14 @@ Uploads are stored as:
 The `ulid` is the media row's public identifier (also used in share links), so
 keys are unguessable and don't leak sequential ids. The prefix defaults to
 `uploads` (`MEDIA_KEY_PREFIX`).
+
+`<ext>` comes from the validated MIME type (`jpg`, `png`, `webp`, `gif`, `avif`,
+`heic`, `heif`, `mp4`, `mov`, `webm`, `mkv`), never from the uploaded file's
+name, which is kept in `original_filename` for downloads. The transcoder and the
+image-hashing worker only scan keys with an extension they recognise, so a key
+named after a file such as `photo.jfif` or `pic.jpg_large` would never get a
+stream or a PDQ hash, and nothing would report an error. Uploads made before
+this rule may still carry the filename's extension.
 
 When an admin approves media, the app copies the reviewed source object to:
 
