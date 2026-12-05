@@ -338,6 +338,9 @@ export function AdminMediaPage() {
           const addedIds = new Set(added.map((row) => row.id));
           watch((response.refreshing ?? []).filter((id) => addedIds.has(id)));
         }
+        // More rows than are held now (more were prepared than one page
+        // shows): offer "Load more", which asks for the rows after them.
+        if (typeof response.meta?.total === 'number' && response.meta.total > heldIds.current.size) setHasMore(true);
       }
     } catch {
       // Advisory: a later check (or a reload) shows them.

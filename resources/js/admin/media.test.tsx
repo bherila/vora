@@ -220,6 +220,29 @@ describe('moderating in place', () => {
     }
   });
 
+  it('offers Load more when more videos were prepared than one page shows', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.mocked(fetchWrapper.get)
+        .mockResolvedValueOnce({ ...page([]), preparing_videos: 3 })
+        .mockResolvedValueOnce({ ...page([row(1), row(2)], true), meta: { current_page: 1, last_page: 2, per_page: 2, total: 3, has_more: true }, preparing_videos: 0 })
+        .mockResolvedValueOnce(page([row(3)]));
+
+      render(<AdminMediaPage />);
+      await screen.findByText(/3 videos are being prepared/);
+      expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+
+      await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS);
+      await waitFor(() => expect(screen.getByText('Row 2')).toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+
+      await waitFor(() => expect(screen.getByText('Row 3')).toBeInTheDocument());
+      expect(listCalls()[2]).toContain('offset=2');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('keeps polling a photo until its hash lookup is done', async () => {
     jest.useFakeTimers();
     try {
