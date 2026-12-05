@@ -52,12 +52,14 @@ describe('DayOne', () => {
     jest.mocked(fetchWrapper.post).mockResolvedValue({ success: true, data: { status: 'pending' } });
   });
 
-  it('turns the remaining steps into cards finished in place', async () => {
+  it('lays out the remaining steps plainly, each finished in place', async () => {
     render(<DayOne onboarding={fresh} onContinue={jest.fn()} onPosted={jest.fn()} />);
 
     expect(screen.getByRole('heading', { name: 'Welcome, Avery' })).toBeInTheDocument();
     expect(screen.getByText('Interests chosen.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Explore first' })).toHaveAttribute('href', '/explore');
+    // No pitch: new accounts already land on Explore, and steps are not counted.
+    expect(screen.queryByRole('link', { name: 'Explore first' })).toBeNull();
+    expect(screen.queryByText(/Step \d of \d/)).toBeNull();
     // The name and picture are asked for at the first share, not here.
     expect(screen.queryByRole('region', { name: 'Add a face' })).toBeNull();
 
@@ -69,7 +71,6 @@ describe('DayOne', () => {
     await waitFor(() => expect(fetchWrapper.post).toHaveBeenCalledWith('/api/users/8/follow-requests', {}));
 
     expect(within(screen.getByRole('region', { name: 'Say hello' })).getByRole('button', { name: 'Publish hello' })).toBeInTheDocument();
-    expect(screen.getByText('Step 2 of 2')).toBeInTheDocument();
   });
 
   it('hands off to the ordinary feed on skip and after the first post', () => {
@@ -77,7 +78,7 @@ describe('DayOne', () => {
     const onPosted = jest.fn();
     render(<DayOne onboarding={fresh} onContinue={onContinue} onPosted={onPosted} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show the feed' }));
     expect(onContinue).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Publish hello' }));
     expect(onPosted).toHaveBeenCalledWith({ id: 1 });
@@ -87,7 +88,7 @@ describe('DayOne', () => {
     mockProfilesEnabled = false;
     render(<DayOne onboarding={onboarding({ has_posted: false })} onContinue={jest.fn()} onPosted={jest.fn()} />);
 
-    expect(screen.getByText('One quick thing and your home fills up with people you care about.')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Say hello' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Follow a few people' })).toBeNull();
     expect(screen.queryByText('Interests chosen.')).toBeNull();
     expect(fetchWrapper.get).not.toHaveBeenCalled();

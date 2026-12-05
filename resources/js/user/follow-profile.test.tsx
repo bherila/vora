@@ -161,6 +161,18 @@ describe('FollowProfilePage (/me)', () => {
     expect(page?.querySelector('[data-profile-actions]')).toHaveClass('flex-wrap');
   });
 
+  it('offers View as once the profile has something others could see', async () => {
+    (fetchWrapper.get as jest.Mock).mockImplementation((url: string) => Promise.resolve(
+      url.includes('content-counts')
+        ? { data: { media: 2, stories: 0, posts: 0, favorites: 0 } }
+        : { data: [] },
+    ));
+    setInitialData(ownerInitialData());
+    render(<FollowProfilePage />);
+
+    expect(await screen.findByRole('button', { name: 'View as' })).toBeInTheDocument();
+  });
+
   it('renders a persona-free owner with no persona affordances beyond the single quiet entry point', async () => {
     setInitialData(ownerInitialData());
     render(<FollowProfilePage />);
@@ -178,7 +190,8 @@ describe('FollowProfilePage (/me)', () => {
     // help hint. No other control on the page mentions personas.
     expect(screen.getByRole('link', { name: 'Create a persona' })).toHaveAttribute('href', '/personas/new');
     expect(screen.getAllByRole('button', { name: /persona/i })).toHaveLength(1);
-    expect(screen.getByRole('button', { name: 'View as' })).toBeInTheDocument();
+    // Nothing shared yet, so nothing to preview.
+    expect(screen.queryByRole('button', { name: 'View as' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Personas' }));
     expect(await screen.findByText(

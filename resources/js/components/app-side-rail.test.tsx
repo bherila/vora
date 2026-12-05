@@ -172,6 +172,21 @@ it('asks for the profile before a first follow request, then sends it', async ()
   expect(await screen.findByRole('button', { name: 'Follow request sent to Priya' })).toBeDisabled();
 });
 
+it('leaves out suggestions where the page asks it to', async () => {
+  jest.mocked(fetchWrapper.get).mockResolvedValue({
+    data: {
+      ...waitingPayload.data,
+      suggested_people: [
+        { id: 8, display_name: 'Priya', avatar_url: null, href: '/users/8', interest_match_score: 50, matching_interests_count: 2 },
+      ],
+    },
+  });
+  render(<AppSideRail suggestions={false} />);
+
+  expect(await screen.findByText('Needs you')).toBeInTheDocument();
+  expect(screen.queryByText('People to discover')).toBeNull();
+});
+
 it('keeps the suggestion followable and explains a failed request', async () => {
   jest.mocked(fetchWrapper.get).mockResolvedValue({
     data: {

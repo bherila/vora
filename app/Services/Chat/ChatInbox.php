@@ -4,12 +4,36 @@ namespace App\Services\Chat;
 
 use App\Models\ChatConversation;
 use App\Models\ChatParticipant;
+use App\Models\FollowRequest;
 use App\Models\User;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 
 final class ChatInbox
 {
     public function __construct(private readonly ChatGate $gate) {}
+
+    /**
+     * Whether Messages has anything for the viewer: a conversation it can see,
+     * or someone it may start one with (a mutual account follow). The navbar
+     * leaves Messages out until then.
+     */
+    public function hasAnyone(User $viewer): bool
+    {
+        return $this->gate->constrainVisibleConversations(ChatConversation::query(), $viewer)->exists()
+            || FollowRequest::query()
+                ->where('requester_id', $viewer->id)
+                ->whereNull('recipient_character_id')
+                ->where('status', FollowRequest::STATUS_ACCEPTED)
+                ->whereExists(function (QueryBuilder $back) use ($viewer): void {
+                    $back->selectRaw('1')
+                        ->from('follow_requests as back_follows')
+                        ->whereColumn('back_follows.requester_id', 'follow_requests.recipient_id')
+                        ->where('back_follows.recipient_id', $viewer->id)
+                        ->whereNull('back_follows.recipient_character_id')
+                        ->where('back_follows.status', FollowRequest::STATUS_ACCEPTED);
+                })
+                ->exists();
+    }
 
     public function unreadCount(User $viewer): int
     {

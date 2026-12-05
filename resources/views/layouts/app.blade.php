@@ -70,9 +70,11 @@
       // never includes invites the inbox hides (owner since gone inactive).
       $__authorshipInviteCount = $__isAuthenticated && $__enabled('stories') ? $__currentUser->storyAuthorships()->pendingForActiveOwner()->count() : 0;
       $__requestCount = $__followRequestCount + $__authorshipInviteCount;
-      $__chatUnreadCount = $__isAuthenticated && $__enabled('chat') && $__currentUser->isApproved() && $__currentUser->isActive()
-        ? app(\App\Services\Chat\ChatInbox::class)->unreadCount($__currentUser)
-        : 0;
+      $__chatAvailable = $__isAuthenticated && $__enabled('chat') && $__currentUser->isApproved() && $__currentUser->isActive();
+      $__chatUnreadCount = $__chatAvailable ? app(\App\Services\Chat\ChatInbox::class)->unreadCount($__currentUser) : 0;
+      // Messages appears once there is a conversation or someone to start one
+      // with; until then it is a page that can only say "nothing here".
+      $__showMessages = $__chatAvailable && ($__chatUnreadCount > 0 || app(\App\Services\Chat\ChatInbox::class)->hasAnyone($__currentUser));
       $__navItems = array_values(array_filter([
         // Guests see the marketing home; logged-in users land on the feed, so
         // "Home" would just be a redirect — drop it from the authed nav.
@@ -80,7 +82,7 @@
         $__isAuthenticated && $__enabled('events') ? ['label' => 'Events', 'href' => '/events'] : null,
         $__isAuthenticated && $__enabled('events') ? ['label' => 'Attendees', 'href' => '/attendees'] : null,
         $__isAuthenticated && $__enabled('community') ? ['label' => 'Feed', 'href' => route('feed', [], false)] : null,
-        $__isAuthenticated && $__enabled('chat') ? ['label' => 'Messages', 'href' => route('chat.index', [], false), 'badge' => $__chatUnreadCount] : null,
+        $__showMessages ? ['label' => 'Messages', 'href' => route('chat.index', [], false), 'badge' => $__chatUnreadCount] : null,
         // The profile (/me) hosts the user's media, stories, characters, posts,
         // and favorites.
         $__isAuthenticated && $__enabled('profiles') ? ['label' => 'Profile', 'href' => route('me', [], false)] : null,
@@ -88,7 +90,8 @@
         // Media, characters, and stories are all created and managed on the
         // profile now, so the standalone "Create" nav entry is gone.
         $__isAuthenticated && $__enabled('profiles') ? ['label' => 'People', 'href' => route('users.directory', [], false)] : null,
-        $__isAuthenticated && $__enabled('profiles') ? ['label' => 'Requests', 'href' => route('users.follow-requests', [], false), 'badge' => $__requestCount] : null,
+        // Only incoming requests live there: leave it out while none wait.
+        $__isAuthenticated && $__enabled('profiles') && $__requestCount > 0 ? ['label' => 'Requests', 'href' => route('users.follow-requests', [], false), 'badge' => $__requestCount] : null,
       ]));
       // Open abuse reports awaiting review, shown as a count on the admin link.
       $__openReportCount = $__isAdmin ? \App\Models\Report::open()->count() : 0;

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Character;
+use App\Models\FollowRequest;
 use App\Models\InviteGrant;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -38,20 +39,15 @@ class NavbarHydrationTest extends TestCase
         $navbar = $payload['navbar'];
 
         $this->assertTrue($navbar['authenticated']);
+        // A new account has no one to message and no requests waiting.
         $this->assertSame([
             'Feed',
-            'Messages',
             'Profile',
             'Explore',
             'People',
-            'Requests',
         ], array_column($navbar['navItems'], 'label'));
         $this->assertSame('/feed', $navbar['navItems'][0]['href']);
-        $this->assertSame('/messages', $navbar['navItems'][1]['href']);
-        $this->assertSame(0, $navbar['navItems'][1]['badge']);
-        $this->assertSame('/me', $navbar['navItems'][2]['href']);
-        $this->assertSame('/users/follow-requests', $navbar['navItems'][5]['href']);
-        $this->assertSame(0, $navbar['navItems'][5]['badge']);
+        $this->assertSame('/me', $navbar['navItems'][1]['href']);
         // Persona-free users retain the direct avatar/profile link.
         $this->assertSame('Nova Vega', $navbar['accountMenu']['label']);
         $this->assertNull($navbar['accountMenu']['avatarUrl']);
@@ -61,6 +57,28 @@ class NavbarHydrationTest extends TestCase
         $this->assertSame('/library', $navbar['accountMenu']['items'][1]['href']);
         $this->assertSame('/invitations', $navbar['accountMenu']['items'][3]['href']);
         $this->assertSame([], $navbar['guestMenuItems']);
+    }
+
+    public function test_messages_appears_once_there_is_a_mutual_follow_and_requests_while_one_waits(): void
+    {
+        User::factory()->admin()->create();
+        $user = User::factory()->approved()->create();
+        $other = User::factory()->approved()->create();
+        $items = fn (): array => array_column($this->initialData($this->actingAs($user)->get('/me')->assertOk()->getContent())['navbar']['navItems'], 'badge', 'label');
+
+        $this->assertArrayNotHasKey('Messages', $items());
+        $this->assertArrayNotHasKey('Requests', $items());
+
+        FollowRequest::query()->create(['requester_id' => $other->id, 'recipient_id' => $user->id, 'status' => FollowRequest::STATUS_PENDING]);
+        $this->assertSame(1, $items()['Requests']);
+
+        FollowRequest::query()->where('requester_id', $other->id)->update(['status' => FollowRequest::STATUS_ACCEPTED, 'responded_at' => now()]);
+        // One-way: no one to message yet.
+        $this->assertArrayNotHasKey('Messages', $items());
+        $this->assertArrayNotHasKey('Requests', $items());
+
+        FollowRequest::query()->create(['requester_id' => $user->id, 'recipient_id' => $other->id, 'status' => FollowRequest::STATUS_ACCEPTED, 'responded_at' => now()]);
+        $this->assertSame(0, $items()['Messages']);
     }
 
     public function test_the_invites_item_is_offered_only_to_people_who_can_invite_or_have_invited(): void

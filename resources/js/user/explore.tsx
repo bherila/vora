@@ -14,6 +14,7 @@ import { StoryGrid } from '@/explore/StoryGrid';
 import { usePersonaListing } from '@/explore/usePersonaListing';
 import { useStoryListing } from '@/explore/useStoryListing';
 import { readInitialData } from '@/initialData';
+import { moduleEnabled } from '@/instance';
 import { MediaGrid } from '@/media/MediaGrid';
 import type { MediaItem, MediaTypeFilter, PagedResponse } from '@/media/types';
 import { useMediaListing } from '@/media/useMediaListing';
@@ -117,7 +118,16 @@ export function ExplorePage() {
             </button>
           </p>
         ) : (
-          <p className="text-muted-foreground">Nothing to explore yet. Check back soon.</p>
+          <p className="text-muted-foreground">
+            Nothing shared here yet.
+            {moduleEnabled('profiles') && (
+              <>
+                {' '}
+                <a href="/users" className="font-medium text-foreground underline underline-offset-4">Find people to follow</a>
+                {' '}to see what they share.
+              </>
+            )}
+          </p>
         )
       ) : tab === 'media' ? (
         <MediaGrid
