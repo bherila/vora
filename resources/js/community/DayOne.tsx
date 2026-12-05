@@ -127,21 +127,8 @@ export function DayOne({ onboarding, onContinue, onPosted }: DayOneProps) {
         </p>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4">
         {ordered.map((step) => {
-          if (step.key === 'has_avatar') {
-            return (
-              <StepCard key={step.key} index={stepNumber(step.key)} total={ordered.length} title="Add a face" why="People follow back faster when they recognize you." complete={step.complete}>
-                <div className="flex items-center gap-4 rounded-lg border border-dashed p-4">
-                  <Avatar name={onboarding.display_name} src={null} sizeClassName="h-14 w-14" />
-                  <a href="/me" className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90">
-                    Upload photo
-                  </a>
-                </div>
-              </StepCard>
-            );
-          }
-
           if (step.key === 'is_following') {
             return (
               <StepCard key={step.key} index={stepNumber(step.key)} total={ordered.length} title="Follow a few people" why="Picked from your interests. Following builds your home feed." complete={step.complete}>
@@ -179,11 +166,9 @@ export function DayOne({ onboarding, onContinue, onPosted }: DayOneProps) {
           }
 
           return (
-            <div key={step.key} className="sm:col-span-2">
-              <StepCard index={stepNumber(step.key)} total={ordered.length} title="Say hello" why="A first post helps people decide to follow back." complete={step.complete}>
-                <PostComposer onCreated={onPosted} />
-              </StepCard>
-            </div>
+            <StepCard key={step.key} index={stepNumber(step.key)} total={ordered.length} title="Say hello" why="A first post helps people decide to follow back." complete={step.complete}>
+              <PostComposer onCreated={onPosted} />
+            </StepCard>
           );
         })}
       </div>

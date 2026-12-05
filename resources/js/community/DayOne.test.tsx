@@ -19,7 +19,7 @@ function onboarding(steps: OnboardingData['steps']): OnboardingData {
   return { display_name: 'Avery Example', has_personas: false, steps };
 }
 
-const fresh = onboarding({ has_avatar: false, has_interests: true, is_following: false, has_posted: false });
+const fresh = onboarding({ has_interests: true, is_following: false, has_posted: false });
 
 describe('isDayOne', () => {
   it('opens the first-run page only before the account has posted or followed', () => {
@@ -58,7 +58,8 @@ describe('DayOne', () => {
     expect(screen.getByRole('heading', { name: 'Welcome, Avery' })).toBeInTheDocument();
     expect(screen.getByText('Interests chosen.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Explore first' })).toHaveAttribute('href', '/explore');
-    expect(within(screen.getByRole('region', { name: 'Add a face' })).getByRole('link', { name: 'Upload photo' })).toHaveAttribute('href', '/me');
+    // The name and picture are asked for at the first share, not here.
+    expect(screen.queryByRole('region', { name: 'Add a face' })).toBeNull();
 
     const follow = screen.getByRole('region', { name: 'Follow a few people' });
     expect(await within(follow).findByText('2 shared interests')).toBeInTheDocument();
@@ -68,7 +69,7 @@ describe('DayOne', () => {
     await waitFor(() => expect(fetchWrapper.post).toHaveBeenCalledWith('/api/users/8/follow-requests', {}));
 
     expect(within(screen.getByRole('region', { name: 'Say hello' })).getByRole('button', { name: 'Publish hello' })).toBeInTheDocument();
-    expect(screen.getByText('Step 3 of 3')).toBeInTheDocument();
+    expect(screen.getByText('Step 2 of 2')).toBeInTheDocument();
   });
 
   it('hands off to the ordinary feed on skip and after the first post', () => {
@@ -87,7 +88,6 @@ describe('DayOne', () => {
     render(<DayOne onboarding={onboarding({ has_posted: false })} onContinue={jest.fn()} onPosted={jest.fn()} />);
 
     expect(screen.getByText('One quick thing and your home fills up with people you care about.')).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Add a face' })).toBeNull();
     expect(screen.queryByRole('region', { name: 'Follow a few people' })).toBeNull();
     expect(screen.queryByText('Interests chosen.')).toBeNull();
     expect(fetchWrapper.get).not.toHaveBeenCalled();
