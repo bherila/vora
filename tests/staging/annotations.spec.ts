@@ -35,6 +35,22 @@ async function success<T>(page: Page, method: string, path: string, body?: unkno
   return response.body;
 }
 
+/**
+ * Approves a video once its review copy exists. The copy is made after the
+ * upload completes (the stack's scheduler drains the queue and runs the
+ * fallback every minute); until then approval answers 409 review_copy_pending.
+ */
+async function approveVideo(admin: Page, mediaId: number): Promise<void> {
+  const path = `/api/admin/media/${mediaId}/moderate`;
+  let response: Result<{ code?: string }> | undefined;
+  await expect.poll(async () => {
+    response = await api<{ code?: string }>(admin, 'POST', path, { action: 'approve' });
+    return response.status === 409 && response.body.code === 'review_copy_pending';
+  }, { timeout: 150_000, intervals: [3_000], message: 'The video review copy is made shortly after upload' }).toBe(false);
+  expect(response?.status, `POST ${path}`).toBeGreaterThanOrEqual(200);
+  expect(response?.status, `POST ${path}`).toBeLessThan(300);
+}
+
 async function mailIds(request: APIRequestContext): Promise<MailSummary[]> {
   const response = await request.get(`${mailUrl}/api/v1/messages?limit=100`);
   expect(response.ok(), 'Mailpit must be reachable').toBeTruthy();
@@ -138,7 +154,7 @@ test('chapters, scene suggestions, frame stepping, and moments with reports on a
     const title = `Annotations run ${Date.now()}`;
     const media = await uploadGalleryVideo(uploader, title);
     mediaId = media.id;
-    await success(admin, 'POST', `/api/admin/media/${media.id}/moderate`, { action: 'approve' });
+    await approveVideo(admin, media.id);
     await waitUntilPlayable(uploader, media.ulid);
 
     // Deep link and frame stepping: #t= opens at that time, and "." moves

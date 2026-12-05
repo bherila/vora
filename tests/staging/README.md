@@ -85,7 +85,7 @@ running app's threshold. No larger media fixtures are needed.
 
 `annotations.spec.ts` covers chapters and moments on a real gallery video. The
 seeded uploader uploads a two-shot fixture (8 s of red, then 8 s of blue) and
-the admin approves it. The journey then checks:
+the admin approves it once its review copy exists. The journey then checks:
 
 - `#t=` deep links and one-frame stepping with `.`.
 - Accepting the scene suggestion at the 8 s cut, saving chapters, and the
@@ -121,7 +121,8 @@ docker compose -f docker/local/compose.yaml stop
 `admin-review.spec.ts` seeds bounded synthetic media through a staging-only CLI
 fixture, then uses the real admin UI and embedded sign-in. It holds a real
 pagination response captured before moderation, approves a photo and rejects a
-pending video while Load more is in flight, then checks the complete remaining
+pending video (whose review copy the fixture makes, as the upload would) while
+Load more is in flight, then checks the complete remaining
 row set without duplicates. It verifies the rejected row leaves the processing
 watch and its playback returns 404. The normal five-minute scheduler must write
 the exclusion marker; the test never invokes that command itself. The original

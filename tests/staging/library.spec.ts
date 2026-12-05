@@ -88,6 +88,22 @@ async function success<T>(page: Page, method: string, path: string, body?: unkno
   return response.body;
 }
 
+/**
+ * Approves a video once its review copy exists. The copy is made after the
+ * upload completes (the stack's scheduler drains the queue and runs the
+ * fallback every minute); until then approval answers 409 review_copy_pending.
+ */
+async function approveVideo(admin: Page, mediaId: number): Promise<void> {
+  const path = `/api/admin/media/${mediaId}/moderate`;
+  let response: Result<{ code?: string }> | undefined;
+  await expect.poll(async () => {
+    response = await api<{ code?: string }>(admin, 'POST', path, { action: 'approve' });
+    return response.status === 409 && response.body.code === 'review_copy_pending';
+  }, { timeout: 150_000, intervals: [3_000], message: 'The video review copy is made shortly after upload' }).toBe(false);
+  expect(response?.status, `POST ${path}`).toBeGreaterThanOrEqual(200);
+  expect(response?.status, `POST ${path}`).toBeLessThan(300);
+}
+
 async function accountByEmail(admin: Page, email: string): Promise<Account> {
   const accounts = (await success<{ data: Account[] }>(admin, 'GET', `/api/admin/users?search=${encodeURIComponent(email)}`)).data;
   const account = accounts.find((entry) => entry.email === email);
@@ -397,7 +413,7 @@ test('real private upload, reviewed HLS, quotas, bulk organization and durable S
     expect((await api(recipient, 'GET', `/api/library/items/${photoItem.ulid}`)).status).toBe(404);
     expect((await api(outsider, 'GET', `/api/library/items/${videoItem.ulid}`)).status).toBe(404);
     await approveHeicOriginal(admin, photo.data.id);
-    await success(admin, 'POST', `/api/admin/media/${video.data.id}/moderate`, { action: 'approve' });
+    await approveVideo(admin, video.data.id);
     await recipient.goto(`/library?item=${photoItem.ulid}`);
     const image = recipient.getByRole('dialog').getByRole('img', { name: photoTitle, exact: true });
     await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0);
@@ -620,7 +636,7 @@ test('Event profile real media inherits restricted access, visible favorites and
       'An admin-exempt attendee publishes new Event uploads without a manual review action').toBe(200);
     await checkPhotoVersions(admin, uploader, recipient, recipientId, suffix);
     await approveHeicOriginal(admin, photo.data.id);
-    await success(admin, 'POST', `/api/admin/media/${video.data.id}/moderate`, { action: 'approve' });
+    await approveVideo(admin, video.data.id);
     const photoDetail = (await success<{ data: EventMedia }>(recipient, 'GET', `/api/events/media/${photo.data.ulid}`)).data;
     await recipient.goto(`/events?media=${photo.data.ulid}`);
     await expect.poll(() => recipient.getByRole('dialog').getByRole('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
