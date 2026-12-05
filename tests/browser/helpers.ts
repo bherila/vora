@@ -77,9 +77,10 @@ export async function expectSentToProvider(page: Page, path: string, providerPat
  * authorization request and its state, and /oauth/callback checks that state.
  * The test worker plays the identity provider, so the authorization code just
  * names the account (base64url of its email). `destination` is the path the
- * sign-in should land on; its query string is not compared.
+ * sign-in should land on; its query string is not compared. By default that is
+ * the account's home: its feed, or Explore while the feed is empty.
  */
-export async function login(page: Page, account: Pick<TestAccount, 'email'>, name: string, destination: string | RegExp = '/feed'): Promise<void> {
+export async function login(page: Page, account: Pick<TestAccount, 'email'>, name: string, destination: string | RegExp = /^\/(?:feed|explore)$/): Promise<void> {
   page.on('pageerror', (error) => console.error(error));
   await stubProvider(page.context());
   const start = await page.request.get('/login', { maxRedirects: 0 });

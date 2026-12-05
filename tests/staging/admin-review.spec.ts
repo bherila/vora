@@ -30,7 +30,8 @@ async function login(page: Page, request: APIRequestContext, mailUrl: string): P
   }, { timeout: 30_000 }).toBeTruthy();
   await page.getByLabel('Verification code', { exact: true }).fill(code);
   await page.getByRole('button', { name: 'Verify and sign in', exact: true }).click();
-  await expect(page).toHaveURL((url) => url.pathname === '/feed');
+  // An account starts on its feed, or in Explore while that feed is empty.
+  await expect(page).toHaveURL((url) => ['/feed', '/explore'].includes(url.pathname));
 }
 
 test('moderation during pagination loses no rows and scheduled rejection excludes the pending original', async ({ page, request }, testInfo) => {

@@ -95,7 +95,8 @@ test('mounted provider signs in over OAuth, keeps separate cookies and ends both
   await page.getByLabel('Email', { exact: true }).fill('person@example.test');
   await page.getByLabel('Password', { exact: true }).fill('correct horse battery staple');
   await page.locator('#password-login-form').getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page).toHaveURL(/\/feed(?:\?|$)/);
+  // A brand-new account has an empty feed, so it starts in Explore.
+  await expect(page).toHaveURL(/\/explore(?:\?|$)/);
   await expect(page.getByRole('link', { name: 'Log in', exact: true })).toHaveCount(0);
 
   const account = await (await page.request.get('/__embedded/account')).json();

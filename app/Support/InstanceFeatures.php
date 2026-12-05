@@ -2,6 +2,9 @@
 
 namespace App\Support;
 
+use App\Models\FollowRequest;
+use App\Models\Post;
+use App\Models\User;
 use Illuminate\Support\Str;
 
 /** Deployment capabilities are independent of per-account storage entitlements. */
@@ -15,6 +18,27 @@ final class InstanceFeatures
     public static function homePath(): string
     {
         return self::enabled('events') ? '/events' : (self::enabled('community') ? '/feed' : '/user/settings');
+    }
+
+    /**
+     * Where a signed-in account starts. An account that follows no one and has
+     * not posted has an empty feed, so it starts in Explore, where there is
+     * something to look at; nothing asks it to build a profile first.
+     */
+    public static function homePathFor(User $user): string
+    {
+        $home = self::homePath();
+        if ($home !== '/feed') {
+            return $home;
+        }
+
+        $hasFeed = FollowRequest::query()
+            ->where('requester_id', $user->id)
+            ->where('status', FollowRequest::STATUS_ACCEPTED)
+            ->exists()
+            || Post::query()->where('user_id', $user->id)->exists();
+
+        return $hasFeed ? $home : '/explore';
     }
 
     /** @return list<string> */

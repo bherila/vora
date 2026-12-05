@@ -83,8 +83,8 @@ async function login(page: Page, request: APIRequestContext, email: string): Pro
   }, { timeout: 30_000, message: `Real SMTP sign-in code for ${email}` }).toBeTruthy();
   await page.getByLabel('Verification code', { exact: true }).fill(code);
   await page.getByRole('button', { name: 'Verify and sign in', exact: true }).click();
-  // The feed adds its scope to the query string.
-  await expect(page).toHaveURL((url) => url.pathname === '/feed');
+  // An account starts on its feed, or in Explore while that feed is empty.
+  await expect(page).toHaveURL((url) => ['/feed', '/explore'].includes(url.pathname));
 }
 
 /** Upload the two-shot fixture to the uploader's gallery through the profile's upload page. */
@@ -93,6 +93,13 @@ async function uploadGalleryVideo(page: Page, title: string): Promise<{ id: numb
   await page.getByRole('link', { name: 'Upload media', exact: true }).click();
   await expect(page).toHaveURL((url) => url.pathname === '/upload');
   const form = page.locator('#media-upload');
+  // An account that has not set up its profile is asked once, before its first upload.
+  const setup = form.getByRole('region', { name: 'How people will see you' });
+  await expect(setup.or(form.getByRole('region', { name: 'Sharing' }))).toBeVisible();
+  if (await setup.isVisible()) {
+    await setup.getByRole('button', { name: 'Continue to upload', exact: true }).click();
+    await expect(form.getByRole('region', { name: 'Sharing' })).toBeVisible();
+  }
   await form.locator('input[type="file"]').setInputFiles(new URL('./.fixtures/scenes.mp4', import.meta.url).pathname);
   await form.getByPlaceholder('Title (optional)', { exact: true }).fill(title);
   const created = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/media' && response.request().method() === 'POST');

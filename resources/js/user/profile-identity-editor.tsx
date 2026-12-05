@@ -16,9 +16,9 @@ import { loadInterests, persistRatings } from '@/interests/api';
 import { InterestRatingList, type RatableInterest } from '@/interests/interest-rating-list';
 import { type Audience } from '@/lib/audience';
 import { type LocationSettings } from '@/location/types';
-import { putToSignedUrl } from '@/media/upload';
 import { GENDER_OPTIONS, normalizeProfileOptionValue, normalizeProfileSelections, USER_TYPE_OPTIONS } from '@/profile-options';
 import { activeRestriction } from '@/restrictions';
+import { uploadProfilePicture } from '@/user/profile-picture';
 
 export interface ProfileEditable {
   name: string;
@@ -57,8 +57,6 @@ interface AccountUpdateResponse {
   data?: ProfileSummary;
   message?: string;
 }
-interface ProfilePictureUploadResponse { success: boolean; data: { id: number }; upload_url: string; upload_headers: Record<string, string> }
-interface ProfilePictureCompleteResponse { success: boolean; data: { upload_status: string } }
 
 function blankToNull(value: string): string | null {
   const trimmed = value.trim();
@@ -187,16 +185,7 @@ export function ProfileIdentityEditor({ editable, onSaved }: ProfileIdentityEdit
     setPictureMessage('');
 
     try {
-      const created = await fetchWrapper.post('/api/account/profile-picture', {
-        filename: file.name,
-        content_type: file.type,
-        size: file.size,
-      }) as ProfilePictureUploadResponse;
-      await putToSignedUrl(created.upload_url, file, created.upload_headers, (fraction) => setPictureProgress(fraction * 100), { signal: abortController.signal });
-      const completed = await fetchWrapper.post(`/api/account/profile-picture/${created.data.id}/complete`, {}) as ProfilePictureCompleteResponse;
-      setPictureMessage(completed.data.upload_status === 'ready'
-        ? 'Profile picture uploaded and waiting for admin review.'
-        : 'Profile picture upload started.');
+      setPictureMessage(await uploadProfilePicture(file, setPictureProgress, abortController.signal));
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         setPictureError('Profile picture upload canceled.');
