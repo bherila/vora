@@ -17,6 +17,7 @@ const JSON_HEADERS = {
 export const fetchWrapper = {
   get,
   post,
+  postResponse,
   patch,
   put,
   delete: _delete,
@@ -42,6 +43,31 @@ function post(url: string, body: any) {
     body: isFormData ? body : JSON.stringify(body),
   }
   return fetch(url, requestOptions).then(handleResponse)
+}
+
+/**
+ * POSTs JSON and resolves with the status and parsed body whatever the HTTP
+ * status, for callers that act on an error's body (e.g. a 409 that carries the
+ * current state). Rejects only when the request itself fails.
+ */
+function postResponse(url: string, body: any): Promise<{ ok: boolean; status: number; data: any }> {
+  const requestOptions: RequestInit = {
+    method: 'POST',
+    headers: { ...JSON_HEADERS, 'Content-Type': 'application/json', 'X-CSRF-TOKEN': getCsrfToken() || '' },
+    credentials: 'include' as RequestCredentials,
+    body: JSON.stringify(body),
+  }
+  return fetch(url, requestOptions).then((response) => response.text().then((text) => {
+    let data: any = null
+    if (text) {
+      try {
+        data = JSON.parse(text)
+      } catch (e) {
+        data = text
+      }
+    }
+    return { ok: response.ok, status: response.status, data }
+  }))
 }
 
 function put(url: string, body: any) {

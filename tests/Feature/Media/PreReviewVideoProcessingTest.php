@@ -164,12 +164,20 @@ class PreReviewVideoProcessingTest extends TestCase
         $this->prepare();
         Storage::disk('s3')->put($video->object_key, 'replaced after preparation');
 
-        $this->actingAs($this->admin)->postJson("/api/admin/media/{$video->id}/moderate", ['action' => 'approve', 'review_version' => $stale])
-            ->assertStatus(409);
+        // The refusal carries the row as it is now, so the page can show the
+        // new copy (and drop a stream that belonged to the original).
+        $refused = $this->actingAs($this->admin)->postJson("/api/admin/media/{$video->id}/moderate", ['action' => 'approve', 'review_version' => $stale])
+            ->assertStatus(409)
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('code', 'review_version_changed')
+            ->assertJsonPath('data.id', $video->id)
+            ->assertJsonPath('data.moderation_status', 'pending')
+            ->assertJsonPath('data.video.master_url', null);
         $this->assertTrue($video->fresh()->isPendingReview());
 
         $current = $this->actingAs($this->admin)->getJson("/api/events/media/{$video->ulid}")->json('data.review.review_version');
         $this->assertNotSame($stale, $current);
+        $this->assertSame($current, $refused->json('data.review_version'));
         $this->actingAs($this->admin)->postJson("/api/admin/media/{$video->id}/moderate", ['action' => 'approve', 'review_version' => $current])
             ->assertOk()->assertJsonPath('data.review_version', $current);
         $this->assertTrue($video->fresh()->isApprovedContent());

@@ -68,6 +68,14 @@ photo's PDQ hash that raises duplicate flags) are read in the background:
   its new status) as soon as Approve or Reject is clicked. If the server
   refuses, the row comes back where it was, as it was, with the error, so the
   action can be retried. The server's answer replaces the row when it arrives.
+- An approval carries the row's `review_version`. If the stored copy changed
+  after the page loaded, most often because the scheduled
+  `media:prepare-videos-for-review` run (every five minutes while **Process
+  videos before review** is on) copied a video into reviewed storage, the
+  server refuses with 409 `review_version_changed` and returns the row as it is
+  now. The page shows that row (new review version, and no stream left over
+  from the copy it replaced, which would otherwise request a playlist that now
+  answers 404) with a note to check it again, then approve.
 - Bulk actions: each card has a checkbox, and **Select all on page** selects
   (or clears) every loaded row. **Approve selected** and **Reject selected**
   update every selected row at once and send them through the same per-row

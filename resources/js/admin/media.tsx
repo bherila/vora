@@ -39,6 +39,13 @@ interface ModerateResponse {
   data: AdminMediaItem & { refreshing?: boolean };
 }
 
+/** A refused moderation; a changed review copy comes with the row as it is now. */
+interface ModerateRefusal {
+  message?: string;
+  code?: string;
+  data?: AdminMediaItem & { refreshing?: boolean };
+}
+
 interface ProcessingState {
   id: number;
   /** A worker result (stream, PDQ hash) is still expected for this row. */
@@ -97,6 +104,9 @@ export function AdminMediaPage() {
   const [settings, setSettings] = useState<MediaSettings | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  // Rows whose stored copy changed after the page showed them (an approval was
+  // refused for it); they are shown as they are now, to be checked again.
+  const [changed, setChanged] = useState<Set<number>>(new Set());
   const [bulkRunning, setBulkRunning] = useState(false);
   // Moderations not answered yet, as state so the empty-page refill waits for them.
   const [inFlight, setInFlight] = useState(0);
@@ -228,6 +238,7 @@ export function AdminMediaPage() {
       stopPolling();
       heldIds.current = new Set();
       setSelected(new Set());
+      setChanged(new Set());
       setCheckedOriginals({});
       setReviewEpoch((value) => value + 1);
       setLoadFailed(false);
@@ -308,8 +319,8 @@ export function AdminMediaPage() {
 
   // Show the expected outcome at once: the row leaves a filter it no longer
   // matches, or (under "all") shows its new status. Returns how to put the row
-  // back if the server refuses.
-  const applyExpected = (item: AdminMediaItem, action: ModerationAction): (() => void) => {
+  // back if the server refuses (false when a list loaded since replaced it).
+  const applyExpected = (item: AdminMediaItem, action: ModerationAction): (() => boolean) => {
     const seq = loadSeq.current;
     const expected: AdminMediaItem = { ...item, moderation_status: EXPECTED_STATUS[action] };
     const keep = matchesFilter(expected, filterRef.current);
@@ -330,7 +341,7 @@ export function AdminMediaPage() {
 
     return () => {
       // A list loaded since shows the row as the server has it.
-      if (seq !== loadSeq.current) return;
+      if (seq !== loadSeq.current) return false;
       setItems((current) => {
         if (keep) return current.map((row) => (row.id === item.id ? item : row));
         if (current.some((row) => row.id === item.id)) return current;
@@ -338,18 +349,32 @@ export function AdminMediaPage() {
         next.splice(index < 0 ? next.length : Math.min(index, next.length), 0, item);
         return next;
       });
+      return true;
     };
   };
 
   // Sends one moderation whose expected outcome is already shown. Resolves to
   // null on success, or the error message after putting the row back.
-  const send = async (item: AdminMediaItem, action: ModerationAction, undo: () => void): Promise<string | null> => {
+  const send = async (item: AdminMediaItem, action: ModerationAction, undo: () => boolean): Promise<string | null> => {
     try {
-      const response = (await fetchWrapper.post(`/api/admin/media/${item.id}/moderate`, {
+      const result = await fetchWrapper.postResponse(`/api/admin/media/${item.id}/moderate`, {
         action,
         notes: notes[item.id]?.trim() || null,
         review_version: item.review_version,
-      })) as ModerateResponse;
+      });
+      if (!result.ok) {
+        const refusal = (result.data ?? {}) as ModerateRefusal;
+        // The row comes back, so the action can be retried.
+        const restored = undo();
+        if (restored && result.status === 409 && refusal.code === 'review_version_changed' && refusal.data) {
+          // Its stored copy changed since the page loaded (most often the
+          // scheduled pre-review copy of a video): show it as it is now (new
+          // review version, no stream from the old copy) to be checked again.
+          showChanged(item.id, refusal.data);
+        }
+        return typeof refusal.message === 'string' && refusal.message !== '' ? refusal.message : 'Request failed.';
+      }
+      const response = result.data as ModerateResponse | null;
       if (!response?.data) {
         // No row came back to update in place: fall back to a fresh list.
         await load(filterRef.current);
@@ -366,6 +391,12 @@ export function AdminMediaPage() {
       setItems((current) => (keep
         ? current.map((row) => (row.id === item.id ? updated : row))
         : current.filter((row) => row.id !== item.id)));
+      setChanged((current) => {
+        if (!current.has(item.id)) return current;
+        const next = new Set(current);
+        next.delete(item.id);
+        return next;
+      });
       setNotes((current) => {
         const { [item.id]: _removed, ...rest } = current;
         return rest;
@@ -379,7 +410,7 @@ export function AdminMediaPage() {
       if (!keep) polling.current.ids.delete(item.id);
       return null;
     } catch (err) {
-      // The row comes back as it was, so the action can be retried.
+      // The request itself failed: the row comes back as it was.
       undo();
       return getErrorMessage(err);
     } finally {
@@ -387,6 +418,22 @@ export function AdminMediaPage() {
       setInFlight((count) => count - 1);
       setBusy((current) => ({ ...current, [item.id]: false }));
     }
+  };
+
+  // Replaces a row (put back by its undo) with the server's current copy.
+  const showChanged = (id: number, row: AdminMediaItem & { refreshing?: boolean }): void => {
+    const { refreshing, ...fresh } = row;
+    if (!matchesFilter(fresh, filterRef.current)) {
+      setItems((current) => current.filter((item) => item.id !== id));
+      return;
+    }
+    setItems((current) => current.map((item) => (item.id === id ? fresh : item)));
+    setChanged((current) => new Set(current).add(id));
+    setCheckedOriginals((current) => {
+      const { [id]: _removed, ...rest } = current;
+      return rest;
+    });
+    if (refreshing) watch([id]);
   };
 
   const moderate = async (item: AdminMediaItem, action: ModerationAction): Promise<void> => {
@@ -544,6 +591,11 @@ export function AdminMediaPage() {
                 </CardTitle>
               </CardHeader>
               <CardContent className="grid gap-3">
+                {changed.has(item.id) && (
+                  <p role="status" className="rounded-md border border-amber-600/40 bg-amber-600/10 p-2 text-xs text-amber-700">
+                    This item changed after the page loaded (for a video, usually its copy for processing before review), so it was not approved. It is shown as it is now: check it again, then approve.
+                  </p>
+                )}
                 <div className="overflow-hidden rounded-md bg-muted">
                   {isHeifMimeType(item.mime_type)
                     ? <HeifOriginalReview key={`${reviewEpoch}:${item.download_url}`} item={item} onVerified={() => { if (item.download_url !== null) setCheckedOriginals((current) => ({ ...current, [item.id]: `${reviewEpoch}:${item.download_url}` })); }} />
