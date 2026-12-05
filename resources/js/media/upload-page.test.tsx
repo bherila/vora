@@ -4,8 +4,11 @@ import { fetchWrapper } from '@/fetchWrapper';
 
 import { MediaUploadPage } from './upload-page';
 
+let mockProfileSetup: object | null = null;
+
 jest.mock('@/initialData', () => ({
   readInitialData: () => ({
+    profileSetup: mockProfileSetup,
     navbar: {
       activeIdentityId: 17,
       identities: [
@@ -19,12 +22,13 @@ jest.mock('@/initialData', () => ({
     },
   }),
 }));
-jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.fn() } }));
+jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.fn(), patch: jest.fn() } }));
 jest.mock('@/restrictions', () => ({ activeRestriction: () => null }));
 jest.mock('@/components/interest-picker', () => ({ InterestPicker: () => null }));
 jest.mock('@/components/media/FileDropzone', () => ({ FileDropzone: () => <p>Drop zone</p> }));
 
 beforeEach(() => {
+  mockProfileSetup = null;
   jest.mocked(fetchWrapper.post).mockResolvedValue({ data: {} });
 });
 
@@ -54,4 +58,18 @@ it('switches "Creating as" from the Post as chips and follows it', async () => {
   expect(fetchWrapper.post).toHaveBeenCalledWith('/api/identity', { character_id: null });
   expect(screen.getByLabelText('Who can see this?')).toBeInTheDocument();
   expect(screen.getByText('After review, anyone signed in can see this upload on your profile. It is also posted to the feed. It is listed in Explore.')).toBeInTheDocument();
+});
+
+it('asks for the profile once before the first upload, then shows the uploader', async () => {
+  mockProfileSetup = { display_name: 'Human Name', avatar_url: null, profile_audience: 'everyone', audience_user_ids: [] };
+  render(<MediaUploadPage />);
+
+  expect(screen.getByRole('region', { name: 'How people will see you' })).toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'Sharing' })).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+
+  expect(await screen.findByRole('region', { name: 'Sharing' })).toBeInTheDocument();
+  expect(fetchWrapper.post).toHaveBeenCalledWith('/api/account/profile-setup', {});
+  expect(fetchWrapper.patch).not.toHaveBeenCalled();
 });

@@ -100,9 +100,14 @@ export function DayOne({ onboarding, onContinue, onPosted }: DayOneProps) {
             {ordered.length === 1 ? 'One quick thing' : `${ordered.length} quick things`} and your home fills up with people you care about.
           </p>
         </div>
-        <button type="button" className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" onClick={onContinue}>
-          Skip for now
-        </button>
+        <div className="flex items-center gap-4">
+          <a href="/explore" className="inline-flex h-9 items-center rounded-md border px-4 text-sm font-medium hover:bg-accent">
+            Explore first
+          </a>
+          <button type="button" className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" onClick={onContinue}>
+            Skip for now
+          </button>
+        </div>
       </div>
 
       {onboarding.steps.has_interests !== undefined && (

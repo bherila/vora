@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\StaticPage;
+use App\Models\User;
 use App\Support\DefaultStaticPages;
 use App\Support\InstanceFeatures;
 use App\Support\StaticPageRenderer;
@@ -14,8 +15,9 @@ class StaticPageController extends Controller
 {
     public function home(): View|RedirectResponse
     {
-        if (auth()->check()) {
-            return redirect(InstanceFeatures::homePath());
+        $user = auth()->user();
+        if ($user instanceof User) {
+            return redirect(InstanceFeatures::homePathFor($user));
         }
 
         if (config('instance.profile') === 'event') {

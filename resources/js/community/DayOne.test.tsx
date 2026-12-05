@@ -57,6 +57,7 @@ describe('DayOne', () => {
 
     expect(screen.getByRole('heading', { name: 'Welcome, Avery' })).toBeInTheDocument();
     expect(screen.getByText('Interests chosen.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Explore first' })).toHaveAttribute('href', '/explore');
     expect(within(screen.getByRole('region', { name: 'Add a face' })).getByRole('link', { name: 'Upload photo' })).toHaveAttribute('href', '/me');
 
     const follow = screen.getByRole('region', { name: 'Follow a few people' });

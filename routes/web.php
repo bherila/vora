@@ -50,6 +50,7 @@ use App\Http\Controllers\PostController;
 use App\Http\Controllers\PostReactionController;
 use App\Http\Controllers\ProfileContentController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\ProfileSetupController;
 use App\Http\Controllers\PushSubscriptionController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SideRailController;
@@ -114,6 +115,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/api/account/profile-picture', [ProfileController::class, 'storeProfilePicture']);
     Route::post('/api/account/profile-picture/{media}/complete', [ProfileController::class, 'completeProfilePicture']);
     Route::delete('/api/account/profile-picture', [ProfileController::class, 'removeProfilePicture']);
+    Route::post('/api/account/profile-setup', [ProfileSetupController::class, 'complete'])
+        ->middleware('throttle:30,1,profile-setup')->name('account.profile-setup');
     // Rebuilds the whole account export on every request.
     Route::get('/api/account/export', [ProfileController::class, 'export'])->middleware('throttle:3,10,export')->name('account.export');
     Route::get('/api/account/storage', [ProfileController::class, 'storageUsage']);

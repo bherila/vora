@@ -16,8 +16,11 @@
 
 ## TL;DR
 
-The redesign is shipped. `/feed` is the post-login landing page; `/me` is the
-self-profile. Personas have their own pages, follow scopes, content identity,
+The redesign is shipped. `/feed` is the post-login landing page, except that
+an account whose feed would be empty (it follows no one and has not posted)
+starts in `/explore`; `/me` is the self-profile. New accounts are not asked to
+set up a profile until they first upload: `/upload` asks once for their name,
+picture and profile audience. Personas have their own pages, follow scopes, content identity,
 and privacy boundary.
 
 The implementation rests on six moves:
