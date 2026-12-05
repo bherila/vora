@@ -81,7 +81,7 @@ interface IdentityOwnershipProps {
 function IdentityOwnership({ identity }: IdentityOwnershipProps) {
   const mode = { provider: 'External provider sign-in', embedded: 'Embedded provider sign-in' }[identity.sign_in_mode];
   const binding = {
-    local: 'Unbound account — no provider binding (emergency access only)',
+    local: 'Unbound account — no provider binding (break-glass sign-in link only)',
     configured_provider: 'Bound to the configured provider',
     other_provider: 'Bound to a different provider',
     incomplete: 'Incomplete provider binding',

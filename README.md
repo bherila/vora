@@ -188,7 +188,7 @@ name** can be set on the same page for the label under the icon.
 
 ### Sign-in through an identity provider
 
-For the control inventory, designated emergency administrator, delegated
+For the control inventory, break-glass access, delegated
 administrator-role integration and rollout evidence, see
 [provider account-management acceptance](docs/consumer-auth-acceptance.md).
 
@@ -247,10 +247,11 @@ invitations for this application and allows the client credentials grant on its
 client. To let the provider decide who may invite, see
 [provider invite rules](docs/provider-invites.md).
 
-**Emergency sign-in.** Designated, unbound administrators can sign in at
-`/emergency-login` with a password and an emailed code while the provider is
-unreachable, when `AUTH_EMERGENCY_ACCESS_ENABLED` is on. It is the only password
-check in vora; see [provider account-management acceptance](docs/consumer-auth-acceptance.md#designated-emergency-administrator).
+**Break-glass sign-in.** While the provider is unreachable, an operator with shell
+access runs `php artisan bherila-auth:sign-in-link <account> --reason="..."` and
+opens the single-use link it prints; only administrators can use one, and the
+session lasts an hour. Needs `BHERILA_AUTH_SIGN_IN_LINKS_ENABLED=true`; see
+[break-glass sign-in](docs/auth-modes.md#break-glass-sign-in). vora checks no passwords.
 
 **Deletions.** Every five minutes the scheduler reads the provider's feed of
 people it deleted (`bherila-auth:consume-identity-tombstones`) and deletes each

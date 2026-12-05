@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Services\Events\EventJoining;
 use BWH\Auth\Contracts\AuthUserPolicy;
 use BWH\Auth\Services\DefaultAuthUserPolicy;
+use BWH\Auth\SignInLinks\SignInLinks;
 use BWH\Auth\Support\IntendedUrl;
 use BWH\AuthManager\Embedded\EmbeddedContext;
 use BWH\AuthManager\Models\User as ProviderUser;
@@ -28,8 +29,11 @@ class VoraAuthUserPolicy implements AuthUserPolicy
             return false;
         }
 
-        if ($request->routeIs('emergency.*')) {
-            return app(EmergencyAccess::class)->eligible($user) !== null;
+        // Break-glass links are for administrators only. The command will issue one
+        // for any account; spending it checks the account as it stands now.
+        if ($request->routeIs(SignInLinks::ROUTE_CONSUME)) {
+            return ! $user->trashed() && $user->canLogin() && $user->isAdmin() && $user->isApproved()
+                && $user->hasVerifiedEmail() && ! $user->isBanned() && ! $user->isDeactivated();
         }
 
         // A deleted account stays bound to its subject but cannot sign in.

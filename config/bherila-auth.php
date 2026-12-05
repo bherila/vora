@@ -4,8 +4,9 @@ use App\Models\User;
 use App\Services\Auth\ProviderAccounts;
 
 // The identity provider owns passwords, passkeys and recovery, so the
-// package's local credential endpoints are never registered. Emergency access
-// (routes/emergency.php) registers its own email-code routes.
+// package's local credential endpoints are never registered. Break-glass access is
+// a single-use link an operator issues on the application host (sign_in_links;
+// routes/sign-in-links.php registers its routes in embedded mode).
 $embedded = env('AUTH_SIGN_IN') === 'embedded';
 
 return [
@@ -96,6 +97,21 @@ return [
         'private_key_passphrase' => env('BHERILA_AUTH_INVITATION_PRIVATE_KEY_PASSPHRASE'),
         'timeout_seconds' => (int) env('BHERILA_AUTH_INVITATION_TIMEOUT_SECONDS', 10),
         'token_cache_store' => env('BHERILA_AUTH_INVITATION_TOKEN_CACHE_STORE'),
+    ],
+
+    // Break-glass access while the provider is unreachable: an operator with shell
+    // access runs `php artisan bherila-auth:sign-in-link <id or email> --reason=...`
+    // and opens the single-use link it prints. Only administrators can spend one
+    // (VoraAuthUserPolicy). The session lasts at most session_lifetime_minutes and
+    // never touches the provider. Off unless BHERILA_AUTH_SIGN_IN_LINKS_ENABLED.
+    'sign_in_links' => [
+        'enabled' => (bool) env('BHERILA_AUTH_SIGN_IN_LINKS_ENABLED', false),
+        'ttl_minutes' => (int) env('BHERILA_AUTH_SIGN_IN_LINK_TTL_MINUTES', 10),
+        'max_ttl_minutes' => (int) env('BHERILA_AUTH_SIGN_IN_LINK_MAX_TTL_MINUTES', 30),
+        'session_lifetime_minutes' => env('BHERILA_AUTH_SIGN_IN_LINK_SESSION_LIFETIME_MINUTES', 60),
+        'redirect' => env('BHERILA_AUTH_SIGN_IN_LINK_REDIRECT'),
+        'guard' => 'web',
+        'middleware_group' => 'web',
     ],
 
     'migrations' => [

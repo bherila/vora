@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Middleware\RequireProviderAccount;
 use App\Models\ProviderInvitation;
 use App\Models\User;
-use App\Services\Auth\EmergencyAccess;
 use App\Services\Auth\InviteLineage;
 use App\Services\Auth\ProviderAccounts;
 use BWH\Auth\Contracts\AuthUserPolicy;
@@ -24,7 +23,8 @@ use Symfony\Component\HttpFoundation\Response;
  * decides, through AuthUserPolicy, whether the account may proceed and where
  * it lands. The account rules are {@see ProviderAccounts}.
  *
- * `logout` also ends an emergency session, which has no provider session.
+ * `logout` ends a break-glass session locally: it has no provider session (the
+ * package's signsOutLocallyOnly()).
  */
 class ProviderLoginController extends RelyingPartyLoginController
 {
@@ -63,12 +63,6 @@ class ProviderLoginController extends RelyingPartyLoginController
         if (InviteLineage::enabled()) {
             app(InviteLineage::class)->linkFromAdmission($account);
         }
-    }
-
-    /** An emergency session has no provider session to end. */
-    protected function signsOutLocallyOnly(Request $request, ?Authenticatable $user): bool
-    {
-        return $request->session()->has(EmergencyAccess::SESSION);
     }
 
     protected function afterSignOutUrl(Request $request): string

@@ -14,11 +14,34 @@ the application refuses to serve pages (`App\Services\Auth\SignIn` throws a
 configuration error) and the deploy script stops before migrating. `.env.example`
 sets `embedded`, the self-contained choice for a new installation.
 
-Designated operators keep an [emergency sign-in](consumer-auth-acceptance.md#designated-emergency-administrator)
-(`/emergency-login`) for when the provider is unreachable. Its accounts stay unbound
-to the provider and use a password and an emailed code checked here; nothing else in
-vora checks passwords. A correct password for an account that is not designated gets
-the same answer as a wrong one.
+vora checks no passwords. When the provider is unreachable, an operator with shell
+access signs an administrator in with a [break-glass link](#break-glass-sign-in).
+
+## Break-glass sign-in
+
+With `BHERILA_AUTH_SIGN_IN_LINKS_ENABLED=true` (set it on every deployed instance),
+an operator on the application host runs:
+
+```bash
+php artisan bherila-auth:sign-in-link <account id or exact email> --reason="Provider outage"
+```
+
+It prints a single-use link to `/api/auth/sign-in-link/<secret>` that lives ten
+minutes (`--ttl` up to thirty). Opening it shows a confirmation page, which spends
+nothing; the button on it signs in. Only an approved, verified, enabled administrator
+who is not banned or deactivated can spend a link (`VoraAuthUserPolicy`); a refused
+link is spent anyway. The session:
+
+- gets through `RequireProviderAccount` without asking the provider, bound or not;
+- ends after 60 minutes (`BHERILA_AUTH_SIGN_IN_LINK_SESSION_LIFETIME_MINUTES`), or at
+  the next request once the feature is turned off;
+- signs out locally, without contacting the provider.
+
+Issuing, using and refusing a link are written to the auth audit log, and a used
+link is logged at warning level. `--revoke` cancels an account's unused links.
+Embedded mode turns the package's own routes off, so `routes/sign-in-links.php`
+registers the link routes there. The `auth_sign_in_links` table ships with the
+release's migrations.
 
 ## Local sign-in was removed
 
@@ -33,7 +56,7 @@ upgrading: set up an [embedded](#embedded) or [external](#external) provider,
 recreate or import the accounts there, and bind each existing vora account with
 `php artisan oauth:bind-subject <account-id> <subject>` (or let a person's first
 provider sign-in create a new account). Unbound accounts can no longer sign in,
-except designated emergency administrators.
+except through a [break-glass link](#break-glass-sign-in).
 
 Set `AUTH_SIGN_IN` to `embedded` or `provider` in the instance's `.env` **before**
 deploying this release. Deployment stages the tested release privately and reads
@@ -64,8 +87,8 @@ kept until a later schema clean-up: the `invites` and `waitlist_requests` tables
 `users.referred_by_invite_id`, `users.pending_email`/`pending_email_requested_at`,
 `users.email_locked`, `users.force_change_pw`, the local passkeys table and the
 `public_signups_enabled`, `default_new_user_invites` and
-`default_new_user_invite_expiry_days` settings rows. Passwords stay: emergency
-access uses them.
+`default_new_user_invite_expiry_days` settings rows. `users.password` stays (the column
+is not nullable; accounts made at sign-in get a random value) but nothing checks it.
 
 ## External
 
@@ -331,8 +354,7 @@ then run the host and embedded CI checks against the resulting lock file.
 The shared `auth-laravel` client uses the tagged `0.32.6` release. Mailed
 confirmation/report links require the independent secret captured from the email;
 the public challenge token cannot finish sign-in or claim a mailbox-owner report.
-The package retains a five-wrong-code challenge cap and named endpoint rate limits,
-which emergency sign-in uses. vora's settings link to the provider and expose no
+vora uses none of the package's email-code or password routes. vora's settings link to the provider and expose no
 credential controls of their own.
 The Composer lock fixes the exact installed release; no development alias is
 needed for the client.
@@ -361,7 +383,7 @@ directories. Copying an existing provider directory preserves subjects; keep
 ## Moving between modes
 
 Follow [provider account-management acceptance](consumer-auth-acceptance.md) for
-the explicit emergency administrator, lifecycle/outage evidence and optional
+break-glass access, lifecycle/outage evidence and optional
 delegated administrator management. Both auth modes have their own configuration
 prerequisites; deployment health alone does not approve cutover.
 
@@ -384,10 +406,11 @@ release performs no account migration.
 
 `tests/Feature/Auth/AuthModesTest.php` covers mode selection, the refusal of a
 missing or removed mode, and route resolution. `ProviderSignInTest` covers the OAuth
-sign-in flow and `EmergencyAccessTest` the emergency sign-in. PHPUnit runs in
+sign-in flow and `SignInLinkAccessTest` (with `EmbeddedSignInLinkAccessTest`) break-glass
+sign-in. `phpunit.xml` turns sign-in links on. PHPUnit runs in
 external mode (`phpunit.xml`); `Tests\TestCase::be()` (and so `actingAs()`) binds
 signed-in test accounts to the provider the way a first provider sign-in would, and
-`actingAsUnbound()` signs in without a binding, for tests of a refused or emergency
+`actingAsUnbound()` signs in without a binding, for tests of a refused or break-glass
 session. The Playwright browser harness (`tests/browser`) signs in through vora's
 real `/login` and `/oauth/callback`, with the PHPUnit worker playing the provider.
 `tests/Feature/Auth/EmbeddedAuthTest.php` covers the mounted provider's isolation;
