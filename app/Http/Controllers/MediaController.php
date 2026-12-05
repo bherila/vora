@@ -12,7 +12,7 @@ use App\Http\Requests\Media\BulkUpdateMediaRequest;
 use App\Http\Requests\Media\CompleteMediaUploadRequest;
 use App\Http\Requests\Media\CompleteMultipartMediaUploadRequest;
 use App\Http\Requests\Media\InitMultipartMediaUploadRequest;
-use App\Http\Requests\Media\ListMediaRequest;
+use App\Http\Requests\Media\ListOwnMediaRequest;
 use App\Http\Requests\Media\PresignMultipartMediaPartsRequest;
 use App\Http\Requests\Media\StoreMediaRequest;
 use App\Http\Requests\Media\UpdateMediaRequest;
@@ -34,6 +34,7 @@ use App\Services\Moderation\RestrictionGate;
 use App\Services\Privacy\PrivacyAuditor;
 use App\Support\MediaFilter;
 use App\Support\UserPresenter;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -84,7 +85,7 @@ class MediaController extends Controller implements HasMiddleware
      * List the current user's own media (every status), newest first, paginated.
      * Accepts the shared type/interest discovery filters.
      */
-    public function index(ListMediaRequest $request): JsonResponse
+    public function index(ListOwnMediaRequest $request): JsonResponse
     {
         return response()->json([
             'success' => true,
@@ -93,21 +94,51 @@ class MediaController extends Controller implements HasMiddleware
     }
 
     /**
+     * The owner's profile media, filtered and sorted for the Library's
+     * "Profile media" view. Counts per audience share every filter except the
+     * audience itself, so each choice shows how many items it would list.
+     *
      * @return array<string, mixed>
      */
-    private function indexPayload(ListMediaRequest|Request $request): array
+    private function indexPayload(ListOwnMediaRequest $request): array
     {
-        $query = Media::query()
-            ->where('purpose', MediaPurpose::Gallery->value)
-            ->where('user_id', $request->user()->id)
+        $filter = MediaFilter::fromRequest($request);
+        $scoped = fn () => $request->applyScopeFilters($filter->applyTo(
+            Media::query()
+                ->where('purpose', MediaPurpose::Gallery->value)
+                ->where('user_id', $request->user()->id),
+        ));
+
+        $query = $request->applySort($request->applyAudienceFilter($scoped()))
             ->with(['character:id,display_name', 'interests'])
-            ->latest();
+            ->withCount('audienceMembers');
 
-        $paginator = MediaFilter::fromRequest($request)
-            ->applyTo($query)
-            ->paginate((int) config('media.page_size', 24));
+        $payload = $this->responder->page($query->paginate((int) config('media.page_size', 24)), includeOriginalVideoUrls: true);
+        $payload['meta']['audience_counts'] = $this->audienceCounts($scoped());
 
-        return $this->responder->page($paginator, includeOriginalVideoUrls: true);
+        return $payload;
+    }
+
+    /**
+     * @param  Builder<Media>  $query
+     * @return array<string, int>
+     */
+    private function audienceCounts(Builder $query): array
+    {
+        $byAudience = (clone $query)->toBase()
+            ->select('audience', DB::raw('COUNT(*) AS total'))
+            ->groupBy('audience')
+            ->pluck('total', 'audience')
+            ->map(fn (mixed $total): int => (int) $total);
+        $onlyMe = (clone $query)->where('audience', Audience::SpecificPeople->value)->doesntHave('audienceMembers')->count();
+
+        return [
+            'only_me' => $onlyMe,
+            'specific' => ($byAudience[Audience::SpecificPeople->value] ?? 0) - $onlyMe,
+            'mutuals' => $byAudience[Audience::Mutuals->value] ?? 0,
+            'followers' => $byAudience[Audience::Followers->value] ?? 0,
+            'everyone' => $byAudience[Audience::Everyone->value] ?? 0,
+        ];
     }
 
     /**
