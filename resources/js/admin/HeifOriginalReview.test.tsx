@@ -7,7 +7,7 @@ import { type AdminMediaItem } from '@/media/types';
 import { AdminMediaPage } from './media';
 
 jest.mock('@/media/heifPhoto', () => ({ ...jest.requireActual<typeof import('@/media/heifPhoto')>('@/media/heifPhoto'), prepareHeifPreview: jest.fn() }));
-jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.fn() } }));
+jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.fn(), postResponse: jest.fn() } }));
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() }, Toaster: () => null }));
 
 const item: AdminMediaItem = {
@@ -25,7 +25,7 @@ const fetchOriginal = jest.fn();
 beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(fetchWrapper.get).mockResolvedValue({ data: [item], meta: { has_more: false } });
-  jest.mocked(fetchWrapper.post).mockResolvedValue({ success: true });
+  jest.mocked(fetchWrapper.postResponse).mockResolvedValue({ ok: true, status: 200, data: { success: true } });
   jest.mocked(prepareHeifPreview).mockResolvedValue(new Blob(['verified-preview'], { type: 'image/jpeg' }));
   fetchOriginal.mockResolvedValue({ ok: true, headers: { get: () => '15' }, body: null, blob: async () => new Blob(['actual-original']) });
   Object.defineProperty(globalThis, 'fetch', { configurable: true, value: fetchOriginal });
@@ -48,7 +48,7 @@ test('approval requires independently fetching, decoding and displaying the stor
   fireEvent.load(decoded);
   await waitFor(() => expect(approve).toBeEnabled());
   fireEvent.click(approve);
-  await waitFor(() => expect(fetchWrapper.post).toHaveBeenCalledWith('/api/admin/media/41/moderate', { action: 'approve', notes: null, review_version: 'v1' }));
+  await waitFor(() => expect(fetchWrapper.postResponse).toHaveBeenCalledWith('/api/admin/media/41/moderate', { action: 'approve', notes: null, review_version: 'v1' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled());
   expect(await screen.findByRole('button', { name: 'Check original' })).toBeEnabled();
   view.unmount();

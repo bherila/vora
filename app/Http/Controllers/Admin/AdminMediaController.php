@@ -125,7 +125,7 @@ class AdminMediaController extends Controller
         // Moderate a fresh, locked row: the scheduled pre-review preparation
         // copies objects under the same lock, and a route-bound model loaded
         // before it finished would miss (and so never delete) those copies.
-        $moderated = DB::transaction(function () use ($request, $media): JsonResponse|Media {
+        $moderated = DB::transaction(function () use ($request, $media): JsonResponse|Media|array {
             $media = Media::withTrashed()->whereKey($media->id)->lockForUpdate()->first();
             if (! $media instanceof Media) {
                 abort(404);
@@ -146,10 +146,9 @@ class AdminMediaController extends Controller
             if ($request->validated()['action'] === 'approve') {
                 $reviewed = $request->validated()['review_version'] ?? null;
                 if ($reviewed !== null && ! hash_equals($media->reviewVersion(), $reviewed)) {
-                    return response()->json([
-                        'success' => false,
-                        'message' => 'This media changed after you opened it. Reload and review it again before approving.',
-                    ], 409);
+                    // Answered with the row as it is now (below), so the page
+                    // can show what changed instead of the copy it had.
+                    return ['changed' => $media];
                 }
                 if (! $this->moderation->approve($media, $admin, $notes)) {
                     return response()->json([
@@ -166,15 +165,36 @@ class AdminMediaController extends Controller
         if ($moderated instanceof JsonResponse) {
             return $moderated;
         }
-
-        $moderated->load(['interests', 'user']);
+        if (is_array($moderated)) {
+            // The stored bytes changed after the page loaded (most often the
+            // scheduled pre-review copy of a video): refuse, and send the row
+            // as it is now, with its new review version and stream state.
+            return response()->json([
+                'success' => false,
+                'code' => 'review_version_changed',
+                'message' => 'This media changed after you opened it. Review it again before approving.',
+                'data' => $this->adminRow($moderated['changed']),
+            ], 409);
+        }
 
         // Answer from the row as moderated; a newly published copy's stream is
         // read in the background (outside the row lock), never awaited here.
-        $data = $this->responder->item($moderated);
-        $data['refreshing'] = $this->responder->refreshUnresolved([$moderated]) !== [];
-        $data['cross_account_duplicates'] = $this->duplicates->summariesFor(collect([$moderated]))[$moderated->id];
+        return response()->json(['success' => true, 'data' => $this->adminRow($moderated)]);
+    }
 
-        return response()->json(['success' => true, 'data' => $data]);
+    /**
+     * One review-queue row as the list shows it, outside the row lock.
+     *
+     * @return array<string, mixed>
+     */
+    private function adminRow(Media $media): array
+    {
+        $media->load(['interests', 'user']);
+
+        $data = $this->responder->item($media);
+        $data['refreshing'] = $this->responder->refreshUnresolved([$media]) !== [];
+        $data['cross_account_duplicates'] = $this->duplicates->summariesFor(collect([$media]))[$media->id];
+
+        return $data;
     }
 }
