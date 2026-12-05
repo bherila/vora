@@ -494,9 +494,15 @@ First-run persona explainer (the only persona copy a persona-free user sees).
 > gets its own page, its own followers, and its own media. Your real profile
 > stays separate. Most people never need one.
 
-**H3 — auto-posts.** Fires for everyone:
-> Share this to your followers' feeds. Unchecking keeps the upload private to your
-> profile.
+**H3 — auto-posts.** Fires for everyone, under "Where it shows up", apart from
+"Who can see this?" so it never reads as a privacy setting:
+> **Post to the feed** — Adds a feed post and notifies your followers who can see
+> it. This doesn't change who can see it.
+
+The dialog ends with a plain summary of the result, e.g. "After review, people who
+follow you can see this upload on your profile. It is also posted to the feed. It
+is not listed in Explore." Choosing **Only me** hides both switches and posts
+nothing.
 
 On delete:
 > This removes the post from feeds. Your photo stays in your library.
