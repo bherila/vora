@@ -37,6 +37,11 @@ class MediaPresenter
             // Derived "not yet visible to others" flag (no decision/notes leaked).
             'under_review' => $media->moderation_status !== ModerationStatus::Approved,
         ];
+        // Owner listings count the allowlist so an empty one can read "Only me".
+        $memberCount = $media->getAttribute('audience_members_count');
+        if ($memberCount !== null) {
+            $payload['audience_member_count'] = (int) $memberCount;
+        }
         $editable = self::editable($media);
 
         return $editable === null ? $payload : $payload + ['editable' => $editable];

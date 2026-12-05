@@ -37,6 +37,7 @@ beforeEach(() => {
     loading: false,
     loadingMore: false,
     error: null,
+    meta: null,
     hasMore: false,
     reload: jest.fn(),
     loadMore: jest.fn(),

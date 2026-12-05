@@ -25,6 +25,7 @@ use App\Services\Media\MediaDuplicateService;
 use App\Services\Media\MediaResponseService;
 use App\Services\Media\MediaUploadService;
 use App\Services\Moderation\RestrictionGate;
+use App\Support\MediaUploadContext;
 use App\Support\PaginationMeta;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -48,6 +49,8 @@ class LibraryController extends Controller
         return view('library.index', ['initialData' => ['library' => [
             'enabled' => (bool) $request->user()->canUseLibrary(),
             'storage_usage' => $usage->forUser($request->user()),
+            // Persona options for the Profile media view's filter and bulk edit.
+            'characters' => MediaUploadContext::forUser($request->user())['characters'],
         ]]]);
     }
 

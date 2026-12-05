@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { fetchWrapper } from '@/fetchWrapper';
-import type { MediaItem, MediaTypeFilter, PagedResponse } from '@/media/types';
+import type { MediaItem, MediaTypeFilter, PagedResponse,PageMeta } from '@/media/types';
 
 interface MediaListingFilters {
   type: MediaTypeFilter;
@@ -39,6 +39,8 @@ interface UseMediaListing {
   loadingMore: boolean;
   hasMore: boolean;
   error: string | null;
+  /** The first page's meta, e.g. the owner listing's audience counts. */
+  meta: PageMeta | null;
   loadMore: () => void;
   /** Reload from page 1 (e.g. after an upload or filter change). */
   reload: () => void;
@@ -63,7 +65,11 @@ export function useMediaListing(endpoint: string, filters: MediaListingFilters, 
   const [hasMore, setHasMore] = useState(initial?.meta?.has_more ?? false);
   const [page, setPage] = useState(1);
   const [error, setError] = useState<string | null>(null);
+  const [meta, setMeta] = useState<PageMeta | null>(initial?.meta ?? null);
   const skipInitialLoadRef = useRef(initial !== undefined);
+  // Only the latest request may write state, so a slow response for old
+  // filters cannot replace the results for the current ones.
+  const requestRef = useRef(0);
 
   const { type, interestIds, extraParams } = filters;
   // Serialize the interest list so the effect re-runs on content change, not identity.
@@ -79,18 +85,24 @@ export function useMediaListing(endpoint: string, filters: MediaListingFilters, 
         setLoading(true);
       }
       setError(null);
+      const request = ++requestRef.current;
       try {
         const query = buildListingQuery({ type, interestIds, extraParams: extraParams ?? {} }, target);
         const response = (await fetchWrapper.get(`${endpoint}?${query}`)) as PagedResponse<MediaItem>;
+        if (request !== requestRef.current) return;
         const next = response.data ?? [];
         setItems((current) => (target > 1 ? [...current, ...next] : next));
         setHasMore(response.meta?.has_more ?? false);
+        if (target === 1) setMeta(response.meta ?? null);
         setPage(target);
       } catch (err) {
+        if (request !== requestRef.current) return;
         setError(getErrorMessage(err));
       } finally {
-        setLoading(false);
-        setLoadingMore(false);
+        if (request === requestRef.current) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
       }
     },
     // interestKey/extraKey stand in for the object deps; endpoint/type are primitives.
@@ -122,5 +134,5 @@ export function useMediaListing(endpoint: string, filters: MediaListingFilters, 
     setItems((current) => current.filter((m) => m.id !== id));
   }, []);
 
-  return { items, loading, loadingMore, hasMore, error, loadMore, reload, removeLocal };
+  return { items, loading, loadingMore, hasMore, error, meta, loadMore, reload, removeLocal };
 }
