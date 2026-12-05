@@ -188,6 +188,38 @@ describe('moderating in place', () => {
     }
   });
 
+  it('adds videos to the list once their review copy is made', async () => {
+    jest.useFakeTimers();
+    try {
+      const video = row(9, { type: 'video', mime_type: 'video/mp4', title: 'Prepared video', video: { status: 'processing', master_url: null } });
+      jest.mocked(fetchWrapper.get)
+        .mockResolvedValueOnce({ ...page([row(1), row(2)]), preparing_videos: 1 })
+        .mockResolvedValueOnce({ ...page([row(1), row(2)]), preparing_videos: 1 })
+        .mockResolvedValueOnce({ ...page([row(1), video, row(2)], false, [9]), preparing_videos: 0 })
+        .mockResolvedValue({ success: true, data: [] });
+
+      render(<AdminMediaPage />);
+      await screen.findByText('Row 1');
+      expect(screen.getByText(/1 video is being prepared for review/)).toBeInTheDocument();
+
+      await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS);
+      expect(listCalls()).toHaveLength(2);
+      expect(screen.queryByText('Prepared video')).not.toBeInTheDocument();
+
+      await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS);
+      expect(listCalls()).toHaveLength(3);
+      await waitFor(() => expect(screen.getByText('Prepared video')).toBeInTheDocument());
+      expect(screen.queryAllByText(/^(Row \d+|Prepared video)$/).map((node) => node.textContent)).toEqual(['Row 1', 'Prepared video', 'Row 2']);
+      expect(screen.queryByText(/being prepared for review/)).not.toBeInTheDocument();
+
+      // Nothing left to prepare: the list is not read again.
+      await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS * 3);
+      expect(listCalls()).toHaveLength(3);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('keeps polling a photo until its hash lookup is done', async () => {
     jest.useFakeTimers();
     try {

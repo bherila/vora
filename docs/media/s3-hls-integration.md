@@ -193,13 +193,19 @@ of originals exist.
 
 Switching an installation whose transcoder scans originals:
 
-1. Deploy the app (with its migration). Within a few minutes every video
+1. Choose the review prefix first: set `MEDIA_REVIEWED_KEY_PREFIX` (for example
+   `videos/reviewed`) before deploying this version, or keep it unset for good
+   and use the fallback `<MEDIA_KEY_PREFIX>/reviewed`. Copies are made under the
+   prefix in effect when they are made and are not moved later, so a prefix
+   changed after the backlog was prepared would leave those copies outside the
+   transcoder's scan.
+2. Deploy the app (with its migration). Within a few minutes every video
    awaiting review has a review copy (the scheduled run prepares 25 a minute,
    least recently attempted first); `php artisan media:prepare-videos-for-review`
    can be run by hand to hurry a backlog.
-2. Set `MEDIA_REVIEWED_KEY_PREFIX` if it is unset, then the transcoder's
-   `SOURCE_PREFIX` to the same value, and deploy the transcoder.
-3. Leave `MEDIA_TRANSCODE_EXCLUDE_PREFIX` and the transcoder's exclude prefix in
+3. Set the transcoder's `SOURCE_PREFIX` to that same prefix and deploy the
+   transcoder.
+4. Leave `MEDIA_TRANSCODE_EXCLUDE_PREFIX` and the transcoder's exclude prefix in
    place until the transcoder's cleanup has removed the mappings of originals.
 
 ### Limits

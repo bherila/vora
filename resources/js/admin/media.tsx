@@ -63,6 +63,8 @@ export const BULK_CONCURRENCY = 4;
 /** How often, and how many times, to re-check rows refreshing in the background. */
 export const PROCESSING_POLL_MS = 8000;
 export const PROCESSING_POLL_ATTEMPTS = 6;
+/** Checks for videos whose review copy is made, every PROCESSING_POLL_MS (about two minutes). */
+export const PREPARING_POLL_ATTEMPTS = 15;
 /** The processing-state endpoint's limit (MediaProcessingRefresh::MAX_PER_REFRESH). */
 export const PROCESSING_STATE_BATCH = 50;
 
@@ -130,6 +132,14 @@ export function AdminMediaPage() {
     attempts: 0,
     timer: null,
   });
+
+  // Videos still being copied for review are not listed: the first page is
+  // read again (bounded) and rows that have appeared are added in place.
+  const preparing = useRef<{ attempts: number; timer: ReturnType<typeof setTimeout> | null }>({ attempts: 0, timer: null });
+  const stopPreparingChecks = (): void => {
+    if (preparing.current.timer !== null) clearTimeout(preparing.current.timer);
+    preparing.current = { attempts: 0, timer: null };
+  };
 
   const stopPolling = (): void => {
     if (polling.current.timer !== null) clearTimeout(polling.current.timer);
@@ -232,6 +242,7 @@ export function AdminMediaPage() {
       setLoadingMore(true);
     } else {
       stopPolling();
+      stopPreparingChecks();
       heldIds.current = new Set();
       setSelected(new Set());
       setChanged(new Set());
@@ -282,7 +293,66 @@ export function AdminMediaPage() {
     }
   };
 
-  useEffect(() => () => stopPolling(), []);
+  useEffect(() => () => {
+    stopPolling();
+    stopPreparingChecks();
+  }, []);
+
+  // Adds rows of the first page that are not shown, each after the shown row
+  // that precedes it in the server's order (at the top when none does). They
+  // count as held, so "Load more" still asks for the rows after them.
+  const checkPrepared = async (seq: number): Promise<void> => {
+    preparing.current.timer = null;
+    if (seq !== loadSeq.current) return;
+    // A moderation or "Load more" in flight moves rows; look again later.
+    if (moderationsInFlight.current > 0) {
+      schedulePreparingCheck(seq);
+      return;
+    }
+    preparing.current.attempts += 1;
+    try {
+      const started = moderationStarts.current;
+      const response = await fetchList(filterRef.current, new URLSearchParams({ page: '1' }));
+      if (seq !== loadSeq.current) return;
+      const remaining = response.preparing_videos ?? 0;
+      setPreparingVideos(remaining);
+      if (remaining > 0) schedulePreparingCheck(seq);
+      if (moderationStarts.current === started) {
+        const rows = response.data ?? [];
+        const shown = new Set(itemsRef.current.map((item) => item.id));
+        const added = rows.filter((row) => !shown.has(row.id) && !heldIds.current.has(row.id));
+        if (added.length > 0) {
+          added.forEach((row) => heldIds.current.add(row.id));
+          setItems((current) => {
+            const next = [...current];
+            const ids = new Set(next.map((item) => item.id));
+            rows.forEach((row, index) => {
+              if (!added.includes(row) || ids.has(row.id)) return;
+              const before = rows.slice(0, index).reverse().find((candidate) => ids.has(candidate.id));
+              const at = before === undefined ? 0 : next.findIndex((item) => item.id === before.id) + 1;
+              next.splice(at, 0, row);
+              ids.add(row.id);
+            });
+            return next;
+          });
+          const addedIds = new Set(added.map((row) => row.id));
+          watch((response.refreshing ?? []).filter((id) => addedIds.has(id)));
+        }
+      }
+    } catch {
+      // Advisory: a later check (or a reload) shows them.
+      schedulePreparingCheck(seq);
+    }
+  };
+
+  const schedulePreparingCheck = (seq: number): void => {
+    if (preparing.current.timer !== null || preparing.current.attempts >= PREPARING_POLL_ATTEMPTS) return;
+    preparing.current.timer = setTimeout(() => void checkPrepared(seq), PROCESSING_POLL_MS);
+  };
+
+  useEffect(() => {
+    if (!loading && !loadFailed && preparingVideos > 0) schedulePreparingCheck(loadSeq.current);
+  }, [preparingVideos, loading, loadFailed]);
 
   // Moderating the last shown rows away leaves an empty page while more rows
   // exist: fetch the list again rather than show "Nothing to review". Once
@@ -525,7 +595,7 @@ export function AdminMediaPage() {
           </Button>
         </div>
       ) : items.length === 0 ? (
-        <p className="text-muted-foreground">Nothing to review here.</p>
+        preparingVideos > 0 ? null : <p className="text-muted-foreground">Nothing to review here.</p>
       ) : (
         <>
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-md border border-border p-3">
