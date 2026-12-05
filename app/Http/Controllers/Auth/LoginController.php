@@ -9,8 +9,9 @@ use Illuminate\Http\Request;
 
 /**
  * /login sends the person to the identity provider (external or embedded),
- * which owns passwords, passkeys and email codes. Designated operators use
- * the separate emergency sign-in when the provider is unreachable.
+ * which owns passwords, passkeys and email codes. When the provider is
+ * unreachable, an operator signs an administrator in with a single-use link
+ * issued on the application host (`php artisan bherila-auth:sign-in-link`).
  */
 class LoginController extends Controller
 {

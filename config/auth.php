@@ -128,10 +128,4 @@ return [
 
     'sign_in' => env('AUTH_SIGN_IN'),
 
-    // Trusted operator designation by immutable local ID; never by email or provider availability.
-    'emergency_access' => [
-        'enabled' => (bool) env('AUTH_EMERGENCY_ACCESS_ENABLED', false),
-        'user_ids' => array_values(array_filter(array_map('trim', explode(',', (string) env('AUTH_EMERGENCY_ACCESS_USER_IDS', ''))), static fn (string $id): bool => $id !== '')),
-    ],
-
 ];

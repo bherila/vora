@@ -3,12 +3,12 @@
 namespace App\Http\Middleware;
 
 use App\Models\User;
-use App\Services\Auth\EmergencyAccess;
 use App\Services\Auth\SignIn;
 use BWH\Auth\OAuth\Session\ProviderIdentityEnforcement;
 use BWH\Auth\OAuth\Session\ProviderSession;
 use BWH\Auth\OAuth\Session\ProviderSessionExpired;
 use BWH\Auth\OAuth\Session\ProviderStatusUnavailable;
+use BWH\Auth\SignInLinks\SignInLinkSession;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -17,8 +17,9 @@ use Symfony\Component\HttpFoundation\Response;
 /**
  * Every signed-in session must belong to an account bound to the configured
  * identity provider and (once enforcement is enabled) to an identity the
- * provider still reports active. The one exception is a designated
- * operator's emergency session ({@see EmergencyAccess}).
+ * provider still reports active. The one exception is a break-glass session
+ * an operator signed in with a single-use link from the application host
+ * (`php artisan bherila-auth:sign-in-link`, {@see SignInLinkSession}).
  *
  * The package's RequireActiveProviderSession re-asks the provider on every
  * unsafe request. Uploads here send many POSTs per file, which would exhaust
@@ -40,8 +41,11 @@ class RequireProviderAccount
             return $next($request);
         }
 
-        if ($request->session()->has(EmergencyAccess::SESSION)) {
-            return ! Auth::guard('web')->viaRemember() && app(EmergencyAccess::class)->hasSession($request, $user) ? $next($request) : $this->end($request);
+        // A break-glass session has no provider binding to check: it must work while
+        // the provider is unreachable. The package ends it when it expires; any other
+        // sign-in on the session, a remember-me cookie included, drops the marker.
+        if (SignInLinkSession::active($request, $user, Auth::guard('web'))) {
+            return $next($request);
         }
 
         // Sessions from before the switch, or an account bound elsewhere, end
