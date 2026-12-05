@@ -68,8 +68,9 @@ sequential command for explicitly requested full local runs.
 PHPUnit runs with `AUTH_SIGN_IN=provider`. `actingAs()`/`be()` in
 `Tests\TestCase` binds the user to the provider and records that binding in the
 session, as a provider sign-in would; `RequireProviderAccount` ends any other
-session. Use `actingAsUnbound()` only to test that a session is refused, or for
-an emergency-access session.
+session. Use `actingAsUnbound()` only to test that a session is refused; for a
+break-glass session, sign in through a link as `SignInLinkAccessTest` does
+(`phpunit.xml` turns sign-in links on).
 
 Browser journeys sign in with `login()` from `tests/browser/helpers.ts`, which
 goes through vora's real `/login` and `/oauth/callback` while the PHPUnit worker

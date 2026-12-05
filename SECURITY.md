@@ -65,9 +65,11 @@ enforces are listed under "Security invariants" in [AGENTS.md](AGENTS.md).
   bound by provider name and the provider's opaque subject, never by email
   ([docs/auth-modes.md](docs/auth-modes.md)). vora relies on the provider never reassigning a
   subject to another person; it decides itself whether an account may proceed.
-- **For emergency sign-in, a mailbox proves ownership of its address.** The designated
-  administrator's second factor is a code sent by email, so whoever reads that mailbox and knows
-  the password can sign in while emergency access is enabled.
+- **Shell access on the application host is administrator access.** With sign-in links enabled,
+  anyone who can run `php artisan` there can issue a break-glass link and sign in as any eligible
+  administrator for up to 60 minutes, without the provider. That was already true of anyone holding
+  the application key or database credentials; the link adds an audit record
+  ([docs/auth-modes.md](docs/auth-modes.md#break-glass-sign-in)).
 - **Embedded auth shares vora's origin.** When the auth manager is served from vora's origin, a
   script injection flaw in either exposes the other; treat them as one trust domain
   ([docs/auth-modes.md](docs/auth-modes.md)).

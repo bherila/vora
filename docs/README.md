@@ -30,7 +30,7 @@ new surface.
 - [Authentication modes](auth-modes.md) — `AUTH_SIGN_IN` is `embedded` or
   `provider`, setup, switching, and the removal of local sign-in
 - [Provider account-management acceptance](consumer-auth-acceptance.md) —
-  control inventory, designated emergency administrator, delegated
+  control inventory, break-glass access, delegated
   administrator management
 - [The identity provider's invite rules](provider-invites.md) — who may invite,
   allowances, and the invite tree

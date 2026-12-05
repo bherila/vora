@@ -26,44 +26,23 @@ Provider status enforcement remains opt-in through
 before enabling it. Provider expiry alone does not instantly terminate an
 independent Vora session; see [synthetic test accounts](auth-modes.md#embedded).
 
-## Designated emergency administrator
+## Break-glass access
 
-Emergency access is a deliberate exception for an existing, explicitly
-designated, unbound local administrator. It is not an automatic response to a
-provider outage. Configure it privately:
+Break-glass access is a single-use link an operator issues from a shell on the
+application host; see [break-glass sign-in](auth-modes.md#break-glass-sign-in). It is
+not an automatic response to a provider outage, and it creates no account, grants no
+role and binds nothing. Only an eligible administrator can spend a link, checked when
+it is spent. The session skips provider checks for at most 60 minutes and signs out
+without contacting the provider. Every issue, use and refusal is audited.
 
-```dotenv
-AUTH_EMERGENCY_ACCESS_ENABLED=false
-AUTH_EMERGENCY_ACCESS_USER_IDS=
-```
-
-The list identifies local account IDs, not emails or provider subjects. An
-operator must separately provision the local account and credentials through
-an authorized process. The feature never creates an account, grants a role or
-converts a provider-bound person. Keep real identifiers out of public examples.
-
-When intentionally enabled, use the explicit
-`/emergency-login` entry. Normal `/login` continues to use the provider. The
-emergency flow retains the shared password preflight, throttling, audit,
-CSRF and emailed second factor. Keep the host mailer working and verify delivery
-during the outage rehearsal. Possession of a local password or a remembered
-browser session alone is insufficient.
-
-The selected person must still be an eligible local administrator and both
-provider binding columns must be null. Recheck designation and eligibility
-during the password step, pending second factor and subsequent requests. Removing
-the designation, disabling the feature, demoting or binding the account ends
-the exception. Emergency sign-out must not depend on a provider response.
-No session changes an account's email address in vora: the provider owns a
-bound account's address, and an emergency account's is the mailbox the second
-factor goes to, so the operator provisions it like the password.
-Other unbound accounts and provider-owned accounts never gain this path: the
-password step answers a correct password for an account that is not designated
-exactly as it answers a wrong one, and records the reason only in the audit log.
+Rollout: set `BHERILA_AUTH_SIGN_IN_LINKS_ENABLED=true` on every instance before the
+release that ships the `auth_sign_in_links` migration, then issue one link to an
+isolated administrator to prove it. The old `AUTH_EMERGENCY_ACCESS_*` variables do
+nothing and can be deleted.
 
 Rehearse with isolated accounts while the provider transport is unavailable.
-Record the exact tested revision and private operational recovery procedure;
-do not treat an enabled switch as evidence of a successful emergency sign-in.
+Record the exact tested revision; an enabled switch is not evidence of a working
+break-glass sign-in.
 
 ## Delegated application administrator management
 
@@ -143,7 +122,7 @@ existing sign-in, account and deletion suites:
 
 | Test | Scope |
 | --- | --- |
-| `EmergencyAccessTest` | Shared password/MFA, explicit designation, fresh local eligibility, no ordinary/remember-cookie bypass, CSRF/throttle, native forms, suspicious-email reporting and outage-independent logout. |
+| `SignInLinkAccessTest`, `EmbeddedSignInLinkAccessTest` | Break-glass link: administrators only, single use, provider never asked, session expiry and switch-off, marker never vouches for another account, local logout, embedded route registration. |
 | `DelegatedApplicationAccessTest` | Shared adapter conformance, actual signed endpoint and durable receipt replay, role/scope/revision safeguards, disclosed removal and transactional audit failures. |
 | `EmbeddedDelegatedApplicationAccessTest` | Host/provider account and context separation with actual mounted-issuer verification. |
 | `EmbeddedDelegationRoundTripTest` | Actual provider login and recent password confirmation, per-application roles/grant/key, signed transport and Vora adapter mutation; independent host authority, replay and wrong-issuer refusal. |
@@ -158,8 +137,7 @@ endpoint, with an in-process network hop that restores each realm. Its nonce
 store is an in-memory test fixture: it tests assertion replay, not durable
 production nonce storage. The pruning fixture exercises actual receipt cleanup
 but skips nonce deletion because the production store correctly refuses SQLite
-`:memory:` as non-durable. The emergency fixture captures mail; it does not prove
-remote mail delivery.
+`:memory:` as non-durable.
 Provider and shared-package fixtures remain responsible for reusable protocol
 failure cases and synthetic workspace adapters.
 
@@ -176,8 +154,8 @@ proves a live directory or consumer switch has been cut over.
 
 Before a live change, record sign-in/security navigation, immutable generation
 and the 60-second boundary, fresh privileged checks, retryable outages,
-password change/reset/disable/delete, cascade-before-acknowledgement and the
-emergency path. Keep private hostnames, accounts, keys and deployment assignments
+password change/reset/disable/delete, cascade-before-acknowledgement and a
+break-glass sign-in. Keep private hostnames, accounts, keys and deployment assignments
 in operational records. Interactive RP-specific passkey enrollment and actual
 recovery delivery remain operator checks when not exercised by the recorded test.
 
@@ -185,5 +163,5 @@ To pause delegated edits, turn off writes before disabling the endpoint. A
 navigation rollback does not alter subject bindings or restore deleted records.
 Restore a coherent reviewed auth configuration (local sign-in no longer exists to
 fall back to). Preserve nonce/receipt tables, provider
-generation enforcement and historical attribution. Rehearse emergency access
-through rollback, then revoke it explicitly when no longer required.
+generation enforcement and historical attribution. Rehearse break-glass access
+through rollback; `php artisan bherila-auth:sign-in-link <account> --revoke` cancels unused links.
