@@ -60,16 +60,16 @@ it('switches "Creating as" from the Post as chips and follows it', async () => {
   expect(screen.getByText('After review, anyone signed in can see this upload on your profile. It is also posted to the feed. It is listed in Explore.')).toBeInTheDocument();
 });
 
-it('asks for the profile once before the first upload, then shows the uploader', async () => {
+it('asks for the profile before uploading, and skipping goes to the uploader', async () => {
   mockProfileSetup = { display_name: 'Human Name', avatar_url: null, profile_audience: 'everyone', audience_user_ids: [] };
   render(<MediaUploadPage />);
 
   expect(screen.getByRole('region', { name: 'How people will see you' })).toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'Sharing' })).toBeNull();
 
-  fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
 
   expect(await screen.findByRole('region', { name: 'Sharing' })).toBeInTheDocument();
-  expect(fetchWrapper.post).toHaveBeenCalledWith('/api/account/profile-setup', {});
+  expect(fetchWrapper.post).not.toHaveBeenCalledWith('/api/account/profile-setup', {});
   expect(fetchWrapper.patch).not.toHaveBeenCalled();
 });

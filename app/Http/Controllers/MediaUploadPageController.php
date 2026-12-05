@@ -31,8 +31,8 @@ class MediaUploadPageController extends Controller
     }
 
     /**
-     * What the one-time profile step before the first upload starts from, or
-     * null once the account has confirmed its profile. Sharing is the first
+     * What the profile step before uploading starts from, or null once the
+     * account has saved it. Sharing is the first
      * time other people see this account, so it is where the app asks.
      *
      * @return array{display_name: string, avatar_url: string|null, profile_audience: string, audience_user_ids: list<int>}|null

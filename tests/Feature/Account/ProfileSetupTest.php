@@ -9,8 +9,8 @@ use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 /**
- * New accounts browse without setting up a profile. /upload asks once, before
- * the first upload, and the answer (saved or skipped) is recorded so it is not
+ * New accounts browse without setting up a profile. /upload asks before an
+ * upload until the account saves the step; saving is recorded so it is not
  * asked again.
  */
 class ProfileSetupTest extends TestCase
@@ -44,7 +44,7 @@ class ProfileSetupTest extends TestCase
         ], $setup);
     }
 
-    public function test_recording_the_step_stops_the_upload_page_asking(): void
+    public function test_saving_the_step_stops_the_upload_page_asking(): void
     {
         $user = User::factory()->approved()->create();
 

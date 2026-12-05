@@ -27,10 +27,11 @@ interface ProfileSetupStepProps {
 }
 
 /**
- * The one-time step before an account's first upload: the name and picture
+ * The step before an account uploads, until it saves it: the name and picture
  * shown beside what it shares, and who can see its profile. Browsing never
  * asks for this; sharing is the first time other people see the account.
- * Saving or skipping both record that it was asked, so it is not asked again.
+ * Saving records it, so it is not asked again; skipping records nothing, so
+ * the next visit to /upload asks again.
  */
 export function ProfileSetupStep({ setup, onDone }: ProfileSetupStepProps) {
   const uploadRestriction = activeRestriction('media.upload');
@@ -80,8 +81,6 @@ export function ProfileSetupStep({ setup, onDone }: ProfileSetupStepProps) {
     }
   };
 
-  const markDone = (): Promise<unknown> => fetchWrapper.post('/api/account/profile-setup', {});
-
   const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
     if (!displayName.trim()) {
@@ -97,24 +96,12 @@ export function ProfileSetupStep({ setup, onDone }: ProfileSetupStepProps) {
         profile_audience: audience,
         audience_user_ids: audience === 'specific' ? audienceUserIds : [],
       });
-      await markDone();
+      await fetchWrapper.post('/api/account/profile-setup', {});
       onDone();
     } catch (err) {
       setError(typeof err === 'string' ? err : 'Failed to save your profile.');
       setSaving(false);
     }
-  };
-
-  const skip = async (): Promise<void> => {
-    setSaving(true);
-    // Skipping must never stand between someone and their upload: if the
-    // record fails, they are simply asked again next time.
-    try {
-      await markDone();
-    } catch {
-      // ignored, see above
-    }
-    onDone();
   };
 
   return (
@@ -172,7 +159,7 @@ export function ProfileSetupStep({ setup, onDone }: ProfileSetupStepProps) {
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <Button type="submit" disabled={saving || pictureUploading}>{saving ? 'Saving…' : 'Continue to upload'}</Button>
-          <Button type="button" variant="ghost" disabled={saving || pictureUploading} onClick={() => void skip()}>Skip</Button>
+          <Button type="button" variant="ghost" disabled={saving || pictureUploading} onClick={onDone}>Skip for now</Button>
         </div>
       </form>
     </section>

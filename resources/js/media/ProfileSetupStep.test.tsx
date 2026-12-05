@@ -58,13 +58,13 @@ it('requires a name', () => {
   expect(fetchWrapper.patch).not.toHaveBeenCalled();
 });
 
-it('lets someone skip straight to their upload even if recording the skip fails', async () => {
-  jest.mocked(fetchWrapper.post).mockRejectedValue('Too many requests.');
+it('skips straight to the upload without recording anything, so the next visit asks again', () => {
   const onDone = jest.fn();
   render(<ProfileSetupStep setup={setup} onDone={onDone} />);
 
-  fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
 
-  await waitFor(() => expect(onDone).toHaveBeenCalled());
+  expect(onDone).toHaveBeenCalledTimes(1);
+  expect(fetchWrapper.post).not.toHaveBeenCalled();
   expect(fetchWrapper.patch).not.toHaveBeenCalled();
 });

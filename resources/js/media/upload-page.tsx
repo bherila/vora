@@ -20,7 +20,7 @@ interface MediaUploadBootstrap {
 export function MediaUploadPage() {
   const initial = readInitialData<{ mediaUpload?: MediaUploadBootstrap; profileSetup?: ProfileSetupData | null }>();
   const context = initial.mediaUpload;
-  // Asked once, before the first upload, never while browsing.
+  // Asked before uploading until the profile is saved, never while browsing.
   const [setup, setSetup] = useState(initial.profileSetup ?? null);
 
   // A split form: the browsing width lets files and sharing sit side by side,
