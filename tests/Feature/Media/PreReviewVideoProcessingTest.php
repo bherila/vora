@@ -3,15 +3,16 @@
 namespace Tests\Feature\Media;
 
 use App\Enums\MediaPurpose;
+use App\Jobs\PrepareVideoForReview;
 use App\Models\Event;
 use App\Models\Media;
 use App\Models\User;
 use App\Services\FileStorageService;
 use App\Services\Media\MediaModerationService;
-use App\Services\SettingsService;
 use Illuminate\Console\Scheduling\Event as ScheduledEvent;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -66,15 +67,22 @@ class PreReviewVideoProcessingTest extends TestCase
         $uploading = $this->upload($owner, state: 'uploading');
         $approved = $this->upload($owner, state: 'approved');
 
-        // Off by default: nothing is copied for the transcoder before approval.
-        $this->prepare();
-        $this->assertNull($video->fresh()->reviewed_object_key);
+        // Until its review copy exists the video is not listed (only counted),
+        // the event viewer shows it as being prepared, and it cannot be
+        // approved: nothing the reviewer could not have seen is published.
+        $listed = $this->actingAs($this->admin)->getJson('/api/admin/media?status=pending')
+            ->assertOk()->assertJsonPath('preparing_videos', 1);
+        $this->assertNotContains($video->id, collect($listed->json('data'))->pluck('id')->all());
+        $this->assertContains($photo->id, collect($listed->json('data'))->pluck('id')->all());
+        $this->actingAs($this->admin)->getJson('/api/admin/media?status=approved')->assertJsonPath('preparing_videos', 0);
+        $this->actingAs($this->admin)->getJson("/api/events/media/{$video->ulid}")->assertJsonPath('data.review.preparing', true);
+        $this->actingAs($this->admin)->postJson("/api/admin/media/{$video->id}/moderate", ['action' => 'approve'])
+            ->assertStatus(409)->assertJsonPath('code', 'review_copy_pending');
+        $this->assertTrue($video->fresh()->isPendingReview());
 
-        $this->actingAs($this->admin)->getJson('/api/admin/media')
-            ->assertJsonPath('settings.pre_review_video_processing', false);
-        $this->actingAs($this->admin)->putJson('/api/admin/media-settings', ['pre_review_video_processing' => true])
-            ->assertOk()->assertJsonPath('data.pre_review_video_processing', true);
         $this->prepare();
+        $this->actingAs($this->admin)->getJson('/api/admin/media?status=pending')->assertJsonPath('preparing_videos', 0);
+        $this->actingAs($this->admin)->getJson("/api/events/media/{$video->ulid}")->assertJsonPath('data.review.preparing', false);
 
         $video->refresh();
         $reviewed = 'videos/'.$owner->id.'/'.$video->ulid.'.mp4';
@@ -117,7 +125,6 @@ class PreReviewVideoProcessingTest extends TestCase
 
     public function test_rejecting_a_prepared_video_deletes_the_copy(): void
     {
-        app(SettingsService::class)->set(SettingsService::PRE_REVIEW_VIDEO_PROCESSING, true);
         $video = $this->upload(User::factory()->approved()->create());
         $this->prepare();
         $reviewed = $video->fresh()->reviewed_object_key;
@@ -134,7 +141,6 @@ class PreReviewVideoProcessingTest extends TestCase
 
     public function test_rejection_deletes_a_copy_prepared_while_the_request_was_loading(): void
     {
-        app(SettingsService::class)->set(SettingsService::PRE_REVIEW_VIDEO_PROCESSING, true);
         $video = $this->upload(User::factory()->approved()->create());
         // Preparation finishes just after the request bound its model.
         $prepared = false;
@@ -155,12 +161,12 @@ class PreReviewVideoProcessingTest extends TestCase
 
     public function test_approval_from_a_review_page_loaded_before_preparation_is_refused(): void
     {
-        app(SettingsService::class)->set(SettingsService::PRE_REVIEW_VIDEO_PROCESSING, true);
         $video = $this->upload(User::factory()->approved()->create());
-        $stale = $this->actingAs($this->admin)->getJson('/api/admin/media?status=pending')->json('data.0.review_version');
+        // The event viewer shows a video awaiting its copy (with Approve off).
+        $stale = $this->actingAs($this->admin)->getJson("/api/events/media/{$video->ulid}")->json('data.review.review_version');
 
-        // The page above links the original. The copy is made afterwards, and
-        // the upload URL can then replace the original the reviewer is shown.
+        // That page links the original. The copy is made afterwards, and the
+        // upload URL can then replace the original the reviewer was shown.
         $this->prepare();
         Storage::disk('s3')->put($video->object_key, 'replaced after preparation');
 
@@ -185,7 +191,6 @@ class PreReviewVideoProcessingTest extends TestCase
 
     public function test_videos_that_keep_failing_do_not_block_newer_ones(): void
     {
-        app(SettingsService::class)->set(SettingsService::PRE_REVIEW_VIDEO_PROCESSING, true);
         $owner = User::factory()->approved()->create();
         $missing = $this->upload($owner);
         Storage::disk('s3')->delete($missing->object_key);
@@ -201,16 +206,34 @@ class PreReviewVideoProcessingTest extends TestCase
         $this->assertNull($missing->fresh()->reviewed_object_key);
     }
 
-    public function test_only_administrators_change_the_setting_and_it_gates_the_schedule(): void
+    public function test_completing_a_video_upload_queues_its_review_copy_and_the_schedule_is_the_fallback(): void
     {
-        $this->actingAs(User::factory()->approved()->create())
-            ->putJson('/api/admin/media-settings', ['pre_review_video_processing' => true])->assertForbidden();
-        $this->actingAs($this->admin)->putJson('/api/admin/media-settings', [])->assertUnprocessable();
+        Queue::fake();
+        $owner = User::factory()->approved()->create();
+        $video = Media::factory()->for($owner)->video()->pendingUpload()
+            ->create(['purpose' => MediaPurpose::Event, 'event_id' => $this->event->id, 'discoverable' => false]);
+        Storage::disk($video->disk)->put($video->object_key, str_repeat('v', (int) $video->size_bytes));
+        $photo = Media::factory()->for($owner)->pendingUpload()
+            ->create(['purpose' => MediaPurpose::Event, 'event_id' => $this->event->id, 'discoverable' => false]);
+        Storage::disk($photo->disk)->put($photo->object_key, str_repeat('p', (int) $photo->size_bytes));
+
+        $this->actingAs($owner)->postJson("/api/media/{$video->id}/complete")->assertOk();
+        $this->actingAs($owner)->postJson("/api/media/{$photo->id}/complete")->assertOk();
+
+        Queue::assertPushed(PrepareVideoForReview::class, fn (PrepareVideoForReview $job): bool => $job->mediaId === $video->id);
+        Queue::assertNotPushed(PrepareVideoForReview::class, fn (PrepareVideoForReview $job): bool => $job->mediaId === $photo->id);
+
+        // The job makes the copy; a run of it for a video already approved,
+        // rejected or prepared changes nothing.
+        (new PrepareVideoForReview($video->id))->handle(app(MediaModerationService::class));
+        $reviewed = $video->fresh()->reviewed_object_key;
+        $this->assertNotNull($reviewed);
+        (new PrepareVideoForReview($video->id))->handle(app(MediaModerationService::class));
+        $this->assertSame($reviewed, $video->fresh()->reviewed_object_key);
 
         $event = collect(app(Schedule::class)->events())
             ->sole(fn (ScheduledEvent $event): bool => str_contains((string) $event->command, 'media:prepare-videos-for-review'));
-        $this->assertFalse($event->filtersPass($this->app));
-        app(SettingsService::class)->set(SettingsService::PRE_REVIEW_VIDEO_PROCESSING, true);
+        $this->assertSame('* * * * *', $event->expression);
         $this->assertTrue($event->filtersPass($this->app));
     }
 }

@@ -6,15 +6,14 @@ use App\Enums\MediaType;
 use App\Enums\ModerationStatus;
 use App\Models\Media;
 use App\Services\Media\MediaModerationService;
-use App\Services\SettingsService;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\DB;
 
 /**
- * When an administrator enables "Process videos before review", copy each
- * completed video awaiting review into reviewed storage so the transcoder can
- * start before approval. Approval then publishes that same copy. Videos that
- * failed to copy are retried on the next run.
+ * Fallback for the PrepareVideoForReview job queued when an upload completes:
+ * copy each completed video awaiting review that still has no review copy into
+ * reviewed storage. The video enters the review queue, and reaches the
+ * transcoder, only through that copy, which approval publishes. Videos that
+ * failed to copy are retried on the next run, least recently attempted first.
  */
 class PrepareVideosForReview extends Command
 {
@@ -22,14 +21,8 @@ class PrepareVideosForReview extends Command
 
     protected $description = 'Copy completed videos awaiting review into reviewed storage so they are transcoded before approval.';
 
-    public function handle(SettingsService $settings, MediaModerationService $moderation): int
+    public function handle(MediaModerationService $moderation): int
     {
-        if (! $settings->preReviewVideoProcessing()) {
-            $this->line('Processing videos before review is turned off.');
-
-            return self::SUCCESS;
-        }
-
         $ids = Media::query()
             ->where('type', MediaType::Video->value)
             ->where('upload_status', 'ready')
@@ -45,27 +38,7 @@ class PrepareVideosForReview extends Command
         $prepared = 0;
         $failed = 0;
         foreach ($ids as $id) {
-            try {
-                // Re-check under the row lock: the video may have been approved,
-                // rejected, or deleted since it was listed.
-                $ok = DB::transaction(function () use ($id, $moderation): bool {
-                    $media = Media::query()->whereKey($id)->lockForUpdate()->first();
-                    if (! $media instanceof Media) {
-                        return false;
-                    }
-                    if ($moderation->prepareForReview($media)) {
-                        return true;
-                    }
-                    $media->touch();
-
-                    return false;
-                });
-            } catch (\Throwable $exception) {
-                report($exception);
-                Media::query()->whereKey($id)->touch();
-                $ok = false;
-            }
-            $ok ? $prepared++ : $failed++;
+            $moderation->prepareForReviewById((int) $id) ? $prepared++ : $failed++;
         }
 
         $this->info("Prepared {$prepared} video(s) for review; {$failed} not prepared.");

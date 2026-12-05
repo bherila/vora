@@ -17,7 +17,7 @@ class MediaHlsProxyTest extends TestCase
     private function seedHls(Media $media): void
     {
         Storage::fake('hls');
-        Storage::disk('hls')->put('mappings/'.$media->object_key.'.json', json_encode(['contentId' => 'sha256:abc']));
+        Storage::disk('hls')->put('mappings/'.$media->playbackObjectKey().'.json', json_encode(['contentId' => 'sha256:abc']));
         Storage::disk('hls')->put('by-id/sha256:abc/master.m3u8', "#EXTM3U\n720p/index.m3u8\n");
         Storage::disk('hls')->put('by-id/sha256:abc/720p/index.m3u8', "#EXTM3U\nseg_0.m4s\n");
 
@@ -30,7 +30,7 @@ class MediaHlsProxyTest extends TestCase
     public function test_manifest_is_served_inline_with_rewritten_child_uris(): void
     {
         $owner = User::factory()->approved()->create();
-        $media = Media::factory()->for($owner)->video()->create(['disk' => 's3']);
+        $media = Media::factory()->for($owner)->video()->preparedForReview()->create(['disk' => 's3']);
         $this->seedHls($media);
 
         $response = $this->actingAs($owner)
@@ -52,7 +52,7 @@ class MediaHlsProxyTest extends TestCase
     public function test_segment_is_redirected_to_presigned_url(): void
     {
         $owner = User::factory()->approved()->create();
-        $media = Media::factory()->for($owner)->video()->create(['disk' => 's3']);
+        $media = Media::factory()->for($owner)->video()->preparedForReview()->create(['disk' => 's3']);
         $this->seedHls($media);
 
         $this->actingAs($owner)
@@ -86,7 +86,7 @@ class MediaHlsProxyTest extends TestCase
     public function test_unsafe_path_is_rejected(): void
     {
         $owner = User::factory()->approved()->create();
-        $media = Media::factory()->for($owner)->video()->create(['disk' => 's3']);
+        $media = Media::factory()->for($owner)->video()->preparedForReview()->create(['disk' => 's3']);
         $this->seedHls($media);
 
         $this->actingAs($owner)->get("/api/media/{$media->id}/hls/..%2Fsecret")->assertStatus(422);
@@ -96,7 +96,7 @@ class MediaHlsProxyTest extends TestCase
     {
         $owner = User::factory()->approved()->create();
         $viewer = User::factory()->approved()->create();
-        $media = Media::factory()->for($owner)->video()->create(['disk' => 's3']); // pending review
+        $media = Media::factory()->for($owner)->video()->preparedForReview()->create(['disk' => 's3']); // pending review
         $this->seedHls($media);
 
         // 404 (not 403): a non-owner can't tell a private/pending video apart

@@ -83,5 +83,9 @@ if (! app(MediaModerationService::class)->approve($control, $admin)) {
     throw new RuntimeException('Could not approve the disposable control.');
 }
 $video = $create('video', $prefix.' pending video');
+// A video enters the review queue once its review copy exists.
+if (! app(MediaModerationService::class)->prepareForReviewById($video->id)) {
+    throw new RuntimeException('Could not prepare the disposable pending video for review.');
+}
 echo json_encode(['photos' => $photos, 'video' => $video->id, 'ulid' => $video->ulid,
     'control' => $control->id, 'control_ulid' => $control->ulid], JSON_THROW_ON_ERROR)."\n";

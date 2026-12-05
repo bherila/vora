@@ -13,12 +13,12 @@ conventions — there is no shared database or API between them.
 
 1. The app uploads a source video to the **video-source** bucket under
    `<prefix>/<user-id>/<ulid>.<ext>`.
-2. When the video is approved, the app copies that exact reviewed object to
-   `<prefix>/reviewed/<user-id>/<ulid>.<ext>`. With **Process videos before
-   review** turned on in **Admin → Media review**, the scheduled
-   `media:prepare-videos-for-review` command makes that copy while the video
-   still awaits review (within about five minutes of the upload finishing), and
-   approval publishes the same copy instead of copying again.
+2. As soon as the upload completes, the app copies it to the review copy key
+   (`<MEDIA_REVIEWED_KEY_PREFIX>/<user-id>/<ulid>.<ext>`, or
+   `<prefix>/reviewed/…` without one): a queued `PrepareVideoForReview` job,
+   with the scheduled `media:prepare-videos-for-review` run every minute as the
+   fallback. The video is reviewed from that copy, which is taken once, and
+   approval publishes it without copying again.
 3. The transcoder polls that bucket on a schedule, transcodes new videos, and
    writes output to the **HLS-output** bucket.
 4. For each source it writes a mapping object:
@@ -137,8 +137,8 @@ guide, §7.
 
 Approved videos resolve HLS from the reviewed copy key. This prevents an uploader
 from overwriting the original presigned PUT key after approval and having a later
-transcode expose unreviewed bytes. A video prepared before review also plays from
-its reviewed copy, so administrators review the bytes that approval publishes;
+transcode expose unreviewed bytes. A video awaiting review also plays from its
+review copy, so administrators review the bytes that approval publishes;
 until approval only the uploader and administrators can play it. Rejection
 deletes the copy, and the transcoder's source cleanup removes its output.
 
@@ -185,11 +185,28 @@ again on its next pass). Deleting the marker objects has the same effect per
 video. Reclaimed output is not restored, but a later approval re-creates it
 from the new review copy.
 
-Recommended scope for new installations: point the transcoder's
-`SOURCE_PREFIX` at `MEDIA_REVIEWED_KEY_PREFIX` so it only ever sees review
-copies, and turn on **Process videos before review** for pre-approval previews.
-Originals are then never processed and markers are a safety net. Keep the
-markers either way while older mappings of originals exist.
+Point the transcoder's `SOURCE_PREFIX` at `MEDIA_REVIEWED_KEY_PREFIX` so it
+only ever sees review copies: the app never looks up a stream for an original,
+so processing originals only costs a second transcode. Originals are then never
+processed and markers are a safety net. Keep the markers while older mappings
+of originals exist.
+
+Switching an installation whose transcoder scans originals:
+
+1. Choose the review prefix first: set `MEDIA_REVIEWED_KEY_PREFIX` (for example
+   `videos/reviewed`) before deploying this version, or keep it unset for good
+   and use the fallback `<MEDIA_KEY_PREFIX>/reviewed`. Copies are made under the
+   prefix in effect when they are made and are not moved later, so a prefix
+   changed after the backlog was prepared would leave those copies outside the
+   transcoder's scan.
+2. Deploy the app (with its migration). Within a few minutes every video
+   awaiting review has a review copy (the scheduled run prepares 25 a minute,
+   least recently attempted first); `php artisan media:prepare-videos-for-review`
+   can be run by hand to hurry a backlog.
+3. Set the transcoder's `SOURCE_PREFIX` to that same prefix and deploy the
+   transcoder.
+4. Leave `MEDIA_TRANSCODE_EXCLUDE_PREFIX` and the transcoder's exclude prefix in
+   place until the transcoder's cleanup has removed the mappings of originals.
 
 ### Limits
 
@@ -199,11 +216,11 @@ markers either way while older mappings of originals exist.
 - Reclaiming output waits for the next transcoder pass (its sweep interval)
   and needs `CLEANUP_DELETED_SOURCES=true`; without it, rejected output stays in
   the bucket but is never served or re-created.
-- Where originals are processed directly (no review copy), approval publishes
-  a copy of the original made at approval time. With `MEDIA_UPLOAD_CHECKSUMS`
-  on, an upload URL can only ever store the declared bytes, so that copy is
-  what the reviewer watched; without it, prefer **Process videos before
-  review**, whose snapshot is taken once and is what approval publishes.
+- A video uploaded and approved before review copies were made on upload (or
+  re-approved after rejection, which deletes the copy) is published from a
+  copy of the original made at approval time. With `MEDIA_UPLOAD_CHECKSUMS` on,
+  an upload URL can only ever store the declared bytes, so that copy is what
+  the reviewer watched.
 
 `resources/js/media/HlsVideoPlayer.tsx` plays the adaptive HLS stream via hls.js
 (native HLS on Safari/iOS) against the proxy `master_url`. Playback failures do

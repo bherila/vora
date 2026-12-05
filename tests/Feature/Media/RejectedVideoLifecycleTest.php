@@ -8,6 +8,7 @@ use App\Models\Event;
 use App\Models\Media;
 use App\Models\User;
 use App\Services\FileStorageService;
+use App\Services\Media\MediaModerationService;
 use App\Services\Media\MediaService;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -55,8 +56,11 @@ class RejectedVideoLifecycleTest extends TestCase
             'purpose' => MediaPurpose::Event, 'event_id' => $this->event->id, 'discoverable' => false,
         ]);
         Storage::disk($video->disk)->put($video->object_key, 'original bytes');
+        // Made moments after an upload completes; the video is reviewed and
+        // transcoded from it.
+        $this->assertTrue(app(MediaModerationService::class)->prepareForReview($video));
 
-        return $video;
+        return $video->refresh();
     }
 
     private function marker(Media $media): string
@@ -73,8 +77,8 @@ class RejectedVideoLifecycleTest extends TestCase
     {
         $owner = User::factory()->approved()->create();
         $video = $this->pendingVideo($owner);
-        // The transcoder scans originals here: the pending original has a stream.
-        Storage::disk('hls')->put('mappings/'.$video->object_key.'.json', json_encode(['contentId' => 'sha256:pending']));
+        // The transcoder processed the review copy: the pending video has a stream.
+        Storage::disk('hls')->put('mappings/'.$video->reviewed_object_key.'.json', json_encode(['contentId' => 'sha256:pending']));
         Storage::disk('hls')->put('by-id/sha256:pending/master.m3u8', "#EXTM3U\n720p/index.m3u8\n");
         Storage::disk('hls')->put('by-id/sha256:pending/720p/seg_00000.m4s', 'segment');
         $this->artisan('media:resolve-derived')->assertSuccessful();

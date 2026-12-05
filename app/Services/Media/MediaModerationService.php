@@ -5,6 +5,7 @@ namespace App\Services\Media;
 use App\Models\Media;
 use App\Models\User;
 use App\Services\FileStorageService;
+use Illuminate\Support\Facades\DB;
 
 class MediaModerationService
 {
@@ -30,9 +31,40 @@ class MediaModerationService
     }
 
     /**
-     * Copy a video awaiting review into reviewed storage without approving it,
-     * so the transcoder can process it before an administrator decides. The
-     * video stays visible only to its uploader and administrators.
+     * Prepare one video by id under its row lock (it may have been approved,
+     * rejected or deleted since it was queued). A failed attempt touches the
+     * row so the scheduled retry takes the least recently attempted first.
+     */
+    public function prepareForReviewById(int $id): bool
+    {
+        try {
+            return DB::transaction(function () use ($id): bool {
+                $media = Media::query()->whereKey($id)->lockForUpdate()->first();
+                if (! $media instanceof Media) {
+                    return false;
+                }
+                if ($this->prepareForReview($media)) {
+                    return true;
+                }
+                if ($media->isReady() && $media->isPendingReview() && $media->type->isVideo() && $media->reviewed_object_key === null) {
+                    $media->touch();
+                }
+
+                return false;
+            });
+        } catch (\Throwable $exception) {
+            report($exception);
+            Media::query()->whereKey($id)->touch();
+
+            return false;
+        }
+    }
+
+    /**
+     * Copy a video awaiting review into reviewed storage without approving it.
+     * Every video is reviewed (and transcoded) from this immutable copy, which
+     * approval then publishes; the original is never processed. The video stays
+     * visible only to its uploader and administrators.
      */
     public function prepareForReview(Media $media): bool
     {

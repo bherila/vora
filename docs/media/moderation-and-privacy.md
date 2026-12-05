@@ -68,14 +68,25 @@ photo's PDQ hash that raises duplicate flags) are read in the background:
   its new status) as soon as Approve or Reject is clicked. If the server
   refuses, the row comes back where it was, as it was, with the error, so the
   action can be retried. The server's answer replaces the row when it arrives.
-- An approval carries the row's `review_version`. If the stored copy changed
-  after the page loaded, most often because the scheduled
-  `media:prepare-videos-for-review` run (every five minutes while **Process
-  videos before review** is on) copied a video into reviewed storage, the
-  server refuses with 409 `review_version_changed` and returns the row as it is
-  now. The page shows that row (new review version, and no stream left over
-  from the copy it replaced, which would otherwise request a playlist that now
-  answers 404) with a note to check it again, then approve.
+- A video is reviewed from its review copy, made as soon as its upload
+  completes (the `PrepareVideoForReview` job, with the scheduled
+  `media:prepare-videos-for-review` run every minute as the fallback). It is
+  listed only once the copy exists; until then the list's `preparing_videos`
+  counts it and the page says how many are being prepared (every 8 s, for
+  about two minutes, it re-reads the order from the top until it has seen
+  every row it holds, and adds the new rows up to the last of them in place,
+  so the held rows stay the start of the order and "Load more" skips none),
+  and approving it is
+  refused with 409 `review_copy_pending` (the Event viewer shows it with
+  Approve off). A listed video's review version therefore does not change
+  while the page shows it.
+- An approval carries the row's `review_version`. If the stored bytes changed
+  after the page loaded anyway (a re-upload, a new cover, or a page loaded from
+  an Event viewer before the copy existed), the server refuses with 409
+  `review_version_changed` and returns the row as it is now. The page shows
+  that row (new review version, and no stream left over from the copy it
+  replaced, which would otherwise request a playlist that now answers 404) with
+  a note to check it again, then approve.
 - Bulk actions: each card has a checkbox, and **Select all on page** selects
   (or clears) every loaded row. **Approve selected** and **Reject selected**
   update every selected row at once and send them through the same per-row
@@ -89,9 +100,8 @@ photo's PDQ hash that raises duplicate flags) are read in the background:
   the row was rejected, and not after its review copy changed
   (`HlsService::ensureResolved()`).
 
-Both pending-preview sources are discovered: a prepared review copy (also
-after **Process videos before review** is switched off) and, where the
-transcoder scans originals, the original itself.
+A pending video's stream is looked up only from its review copy; an output
+mapped for the original by an older transcoder configuration is not used.
 
 ### Rejected videos
 

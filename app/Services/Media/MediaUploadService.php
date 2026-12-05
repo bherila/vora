@@ -6,6 +6,7 @@ use App\Enums\Audience;
 use App\Enums\MediaPurpose;
 use App\Enums\MediaType;
 use App\Enums\ModerationStatus;
+use App\Jobs\PrepareVideoForReview;
 use App\Models\Event;
 use App\Models\Media;
 use App\Models\User;
@@ -298,7 +299,33 @@ class MediaUploadService
 
         app(EventPhotoVersions::class)->groupCompletedPhoto($media);
 
+        if ($media->type->isVideo() && $media->isPendingReview()) {
+            $this->queueReviewCopy($media);
+        }
+
         return true;
+    }
+
+    /**
+     * A video is reviewed from its review copy, so make it now rather than
+     * wait for the scheduled run. After commit: the job locks the row this
+     * transaction holds. A queue failure must not fail the upload; the
+     * scheduled media:prepare-videos-for-review run makes the copy instead.
+     */
+    private function queueReviewCopy(Media $media): void
+    {
+        $id = $media->id;
+        DB::afterCommit(function () use ($id): void {
+            try {
+                // With the sync driver a plain dispatch would copy the video
+                // inside the request; run it after the response instead.
+                config('queue.default') === 'sync'
+                    ? PrepareVideoForReview::dispatchAfterResponse($id)
+                    : PrepareVideoForReview::dispatch($id);
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
+        });
     }
 
     /**

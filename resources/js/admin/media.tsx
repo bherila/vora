@@ -24,13 +24,10 @@ interface DuplicateScanStatus {
   scan_limit: number;
 }
 
-interface MediaSettings {
-  pre_review_video_processing: boolean;
-}
-
 interface AdminMediaResponse extends PagedResponse<AdminMediaItem> {
   duplicate_scan?: DuplicateScanStatus;
-  settings?: MediaSettings;
+  /** Videos awaiting review whose review copy is still being made (not listed yet). */
+  preparing_videos?: number;
   /** Rows whose worker results the server is reading in the background. */
   refreshing?: number[];
 }
@@ -66,6 +63,10 @@ export const BULK_CONCURRENCY = 4;
 /** How often, and how many times, to re-check rows refreshing in the background. */
 export const PROCESSING_POLL_MS = 8000;
 export const PROCESSING_POLL_ATTEMPTS = 6;
+/** Checks for videos whose review copy is made, every PROCESSING_POLL_MS (about two minutes). */
+export const PREPARING_POLL_ATTEMPTS = 15;
+/** Most list pages one check reads to find every held row. */
+export const PREPARING_READ_LIMIT = 10;
 /** The processing-state endpoint's limit (MediaProcessingRefresh::MAX_PER_REFRESH). */
 export const PROCESSING_STATE_BATCH = 50;
 
@@ -101,8 +102,7 @@ export function AdminMediaPage() {
   const [checkedOriginals, setCheckedOriginals] = useState<Record<number, string>>({});
   const [reviewEpoch, setReviewEpoch] = useState(0);
   const [scanStatus, setScanStatus] = useState<DuplicateScanStatus | null>(null);
-  const [settings, setSettings] = useState<MediaSettings | null>(null);
-  const [savingSettings, setSavingSettings] = useState(false);
+  const [preparingVideos, setPreparingVideos] = useState(0);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   // Rows whose stored copy changed after the page showed them (an approval was
   // refused for it); they are shown as they are now, to be checked again.
@@ -134,6 +134,14 @@ export function AdminMediaPage() {
     attempts: 0,
     timer: null,
   });
+
+  // Videos still being copied for review are not listed: the first page is
+  // read again (bounded) and rows that have appeared are added in place.
+  const preparing = useRef<{ attempts: number; timer: ReturnType<typeof setTimeout> | null }>({ attempts: 0, timer: null });
+  const stopPreparingChecks = (): void => {
+    if (preparing.current.timer !== null) clearTimeout(preparing.current.timer);
+    preparing.current = { attempts: 0, timer: null };
+  };
 
   const stopPolling = (): void => {
     if (polling.current.timer !== null) clearTimeout(polling.current.timer);
@@ -236,6 +244,7 @@ export function AdminMediaPage() {
       setLoadingMore(true);
     } else {
       stopPolling();
+      stopPreparingChecks();
       heldIds.current = new Set();
       setSelected(new Set());
       setChanged(new Set());
@@ -270,7 +279,7 @@ export function AdminMediaPage() {
       });
       setHasMore(response.meta?.has_more ?? false);
       setScanStatus(response.duplicate_scan ?? null);
-      if (response.settings) setSettings(response.settings);
+      setPreparingVideos(response.preparing_videos ?? 0);
       setPage(nextPage);
       watch(response.refreshing ?? []);
     } catch (err) {
@@ -286,7 +295,114 @@ export function AdminMediaPage() {
     }
   };
 
-  useEffect(() => () => stopPolling(), []);
+  useEffect(() => () => {
+    stopPolling();
+    stopPreparingChecks();
+  }, []);
+
+  // Reads the server's order from the top until it has seen every held row
+  // (bounded), so rows prepared since are found wherever they sort.
+  const readThroughHeld = async (): Promise<{ rows: AdminMediaItem[]; refreshing: number[]; response: AdminMediaResponse } | null> => {
+    const rows: AdminMediaItem[] = [];
+    const refreshing: number[] = [];
+    const seen = new Set<number>();
+    let first: AdminMediaResponse | null = null;
+    for (let read = 0; read < PREPARING_READ_LIMIT; read += 1) {
+      const response = await fetchList(filterRef.current, new URLSearchParams({ offset: String(rows.length) }));
+      first ??= response;
+      refreshing.push(...(response.refreshing ?? []));
+      const batch = (response.data ?? []).filter((row) => !seen.has(row.id));
+      batch.forEach((row) => {
+        seen.add(row.id);
+        rows.push(row);
+      });
+      const allHeldSeen = [...heldIds.current].every((id) => seen.has(id));
+      if (allHeldSeen || batch.length === 0 || response.meta?.has_more === false) return { rows, refreshing, response: first };
+    }
+    return null;
+  };
+
+  // Adds rows that are not shown, each after the shown row that precedes it
+  // in the server's order (at the top when none does). Only rows up to the
+  // last held one are added, so the held rows stay the start of the server's
+  // order and "Load more" (which asks from that count) skips none; later rows
+  // are left to "Load more".
+  const checkPrepared = async (seq: number): Promise<void> => {
+    preparing.current.timer = null;
+    if (seq !== loadSeq.current) return;
+    // A moderation or "Load more" in flight moves rows; look again later.
+    if (moderationsInFlight.current > 0) {
+      schedulePreparingCheck(seq);
+      return;
+    }
+    preparing.current.attempts += 1;
+    try {
+      const started = moderationStarts.current;
+      const read = await readThroughHeld();
+      if (seq !== loadSeq.current) return;
+      if (read === null) {
+        schedulePreparingCheck(seq);
+        return;
+      }
+      const { rows, refreshing, response } = read;
+      const remaining = response.preparing_videos ?? 0;
+      setPreparingVideos(remaining);
+      if (remaining > 0) schedulePreparingCheck(seq);
+      if (moderationStarts.current === started) {
+        let lastHeld = -1;
+        rows.forEach((row, index) => {
+          if (heldIds.current.has(row.id)) lastHeld = index;
+        });
+        if (lastHeld < 0 && heldIds.current.size > 0) {
+          // None of the held rows are in the order any more (moderated
+          // elsewhere): the shown rows say nothing about where to add.
+          await load(filterRef.current);
+          return;
+        }
+        // Nothing held: the first page is the start of the order.
+        const end = lastHeld < 0 ? (response.data ?? []).length : lastHeld + 1;
+        const candidates = rows.slice(0, end);
+        const shown = new Set(itemsRef.current.map((item) => item.id));
+        const added = candidates.filter((row) => !shown.has(row.id) && !heldIds.current.has(row.id));
+        if (added.length > 0) {
+          added.forEach((row) => heldIds.current.add(row.id));
+          setItems((current) => {
+            const next = [...current];
+            const ids = new Set(next.map((item) => item.id));
+            candidates.forEach((row, index) => {
+              if (!added.includes(row) || ids.has(row.id)) return;
+              const before = candidates.slice(0, index).reverse().find((candidate) => ids.has(candidate.id));
+              const at = before === undefined ? 0 : next.findIndex((item) => item.id === before.id) + 1;
+              next.splice(at, 0, row);
+              ids.add(row.id);
+            });
+            return next;
+          });
+          const addedIds = new Set(added.map((row) => row.id));
+          watch(refreshing.filter((id) => addedIds.has(id)));
+        }
+        // More rows than are held now: offer "Load more", which asks for the
+        // rows after them.
+        if (typeof response.meta?.total === 'number' && response.meta.total > heldIds.current.size) setHasMore(true);
+      } else {
+        // A moderation started while reading moved rows: read again, even if
+        // nothing is left to prepare, so rows prepared meanwhile still appear.
+        schedulePreparingCheck(seq);
+      }
+    } catch {
+      // Advisory: a later check (or a reload) shows them.
+      schedulePreparingCheck(seq);
+    }
+  };
+
+  const schedulePreparingCheck = (seq: number): void => {
+    if (preparing.current.timer !== null || preparing.current.attempts >= PREPARING_POLL_ATTEMPTS) return;
+    preparing.current.timer = setTimeout(() => void checkPrepared(seq), PROCESSING_POLL_MS);
+  };
+
+  useEffect(() => {
+    if (!loading && !loadFailed && preparingVideos > 0) schedulePreparingCheck(loadSeq.current);
+  }, [preparingVideos, loading, loadFailed]);
 
   // Moderating the last shown rows away leaves an empty page while more rows
   // exist: fetch the list again rather than show "Nothing to review". Once
@@ -300,19 +416,6 @@ export function AdminMediaPage() {
   useEffect(() => {
     void load(filter);
   }, [filter]);
-
-  const savePreReviewProcessing = async (enabled: boolean): Promise<void> => {
-    setSavingSettings(true);
-    try {
-      const response = (await fetchWrapper.put('/api/admin/media-settings', { pre_review_video_processing: enabled })) as { data: MediaSettings };
-      setSettings(response.data);
-      toast.success(enabled ? 'Videos will be processed before review.' : 'Videos will be processed after approval.');
-    } catch (err) {
-      toast.error(getErrorMessage(err));
-    } finally {
-      setSavingSettings(false);
-    }
-  };
 
   const needsOriginalCheck = (item: AdminMediaItem): boolean => isHeifMimeType(item.mime_type)
     && checkedOriginals[item.id] !== `${reviewEpoch}:${item.download_url}`;
@@ -506,20 +609,11 @@ export function AdminMediaPage() {
       <Button asChild type="button" size="sm" variant="outline" className="mb-6">
         <a href="/admin/media-duplicates">Review cross-account duplicate clusters</a>
       </Button>
-      <div className="mb-6 space-y-1">
-        <label className="flex items-center gap-2 text-sm font-medium">
-          <Checkbox
-            checked={settings?.pre_review_video_processing ?? false}
-            onCheckedChange={(checked) => void savePreReviewProcessing(checked === true)}
-            disabled={settings === null || savingSettings}
-          />
-          Process videos before review
-        </label>
-        <p className="text-sm text-muted-foreground">
-          Starts transcoding each uploaded video while it awaits review, so it can play as soon as you approve it.
-          Videos stay hidden from other people until approved, and rejecting one deletes the copy made for processing.
+      {preparingVideos > 0 && (
+        <p role="status" className="mb-6 text-sm text-muted-foreground">
+          {preparingVideos} {preparingVideos === 1 ? 'video is' : 'videos are'} being prepared for review and will appear here shortly.
         </p>
-      </div>
+      )}
       {scanStatus?.truncated && (
         <p role="alert" className="mb-6 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-800">
           Duplicate signals cover only the newest {scanStatus.scanned_media_count} eligible photos.
@@ -551,7 +645,7 @@ export function AdminMediaPage() {
           </Button>
         </div>
       ) : items.length === 0 ? (
-        <p className="text-muted-foreground">Nothing to review here.</p>
+        preparingVideos > 0 ? null : <p className="text-muted-foreground">Nothing to review here.</p>
       ) : (
         <>
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-md border border-border p-3">

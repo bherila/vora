@@ -26,8 +26,9 @@ export function ReviewPanel({ item, onModerated }: ReviewPanelProps) {
   const [busy, setBusy] = useState<ReviewAction | null>(null);
   const [error, setError] = useState('');
 
+  const preparing = item.review.preparing === true;
   const moderate = async (action: ReviewAction): Promise<void> => {
-    if (action === 'approve' && !originalChecked) return;
+    if (action === 'approve' && (!originalChecked || preparing)) return;
     setBusy(action);
     setError('');
     try {
@@ -46,13 +47,14 @@ export function ReviewPanel({ item, onModerated }: ReviewPanelProps) {
       <HeifOriginalReview item={{ download_url: item.review.original_url, url: item.url, size_bytes: item.review.original_size_bytes, original_filename: item.review.original_filename, mime_type: item.mime_type }} onVerified={() => setOriginalChecked(true)} />
       {!originalChecked && <p className="text-xs text-muted-foreground">Check the stored HEIC original before approving.</p>}
     </>}
+    {preparing && <p className="text-xs text-muted-foreground">Preparing this video for review. Approval opens in a moment.</p>}
     {noteOpen
       ? <div className="grid gap-1"><Label htmlFor="review-note">Note for the review record (optional)</Label><Input id="review-note" maxLength={2000} value={note} onChange={(event) => setNote(event.target.value)} /></div>
       : <button type="button" className="w-fit text-xs underline underline-offset-4" onClick={() => setNoteOpen(true)}>Add a note</button>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     <div className="grid grid-cols-2 gap-2">
       <Button variant="outline" disabled={busy !== null} onClick={() => void moderate('reject')}>{busy === 'reject' ? 'Rejecting…' : 'Reject'}</Button>
-      <Button disabled={busy !== null || !originalChecked} onClick={() => void moderate('approve')}>{busy === 'approve' ? 'Approving…' : 'Approve'}</Button>
+      <Button disabled={busy !== null || !originalChecked || preparing} onClick={() => void moderate('approve')}>{busy === 'approve' ? 'Approving…' : 'Approve'}</Button>
     </div>
   </section>;
 }

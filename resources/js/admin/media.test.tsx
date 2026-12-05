@@ -51,26 +51,18 @@ it('warns when duplicate summaries come from a truncated scan', async () => {
   );
 });
 
-it('turns on processing videos before review', async () => {
-  // Base UI forwards checkbox clicks as PointerEvent, which jsdom lacks.
-  Object.defineProperty(window, 'PointerEvent', { configurable: true, value: MouseEvent });
+it('says how many videos are still being prepared for review', async () => {
   jest.mocked(fetchWrapper.get).mockResolvedValue({
     success: true,
     data: [],
     meta: { current_page: 1, last_page: 1, per_page: 24, total: 0, has_more: false },
-    settings: { pre_review_video_processing: false },
+    preparing_videos: 2,
   });
-  jest.mocked(fetchWrapper.put).mockResolvedValue({ success: true, data: { pre_review_video_processing: true } });
 
   render(<AdminMediaPage />);
-  const toggle = await screen.findByRole('checkbox', { name: 'Process videos before review' });
-  await waitFor(() => expect(toggle).toBeEnabled());
-  expect(toggle).not.toBeChecked();
 
-  fireEvent.click(toggle);
-
-  await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Process videos before review' })).toBeChecked());
-  expect(fetchWrapper.put).toHaveBeenCalledWith('/api/admin/media-settings', { pre_review_video_processing: true });
+  expect(await screen.findByText('2 videos are being prepared for review and will appear here shortly.')).toBeInTheDocument();
+  expect(screen.queryByRole('checkbox', { name: 'Process videos before review' })).not.toBeInTheDocument();
 });
 
 describe('moderating in place', () => {
@@ -191,6 +183,122 @@ describe('moderating in place', () => {
       await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS * 2);
       expect(jest.mocked(fetchWrapper.get).mock.calls[2]?.[0]).toBe('/api/admin/media/processing-state?ids%5B%5D=6');
       expect(fetchWrapper.get).toHaveBeenCalledTimes(3);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('adds videos to the list once their review copy is made', async () => {
+    jest.useFakeTimers();
+    try {
+      const video = row(9, { type: 'video', mime_type: 'video/mp4', title: 'Prepared video', video: { status: 'processing', master_url: null } });
+      jest.mocked(fetchWrapper.get)
+        .mockResolvedValueOnce({ ...page([row(1), row(2)]), preparing_videos: 1 })
+        .mockResolvedValueOnce({ ...page([row(1), row(2)]), preparing_videos: 1 })
+        .mockResolvedValueOnce({ ...page([row(1), video, row(2)], false, [9]), preparing_videos: 0 })
+        .mockResolvedValue({ success: true, data: [] });
+
+      render(<AdminMediaPage />);
+      await screen.findByText('Row 1');
+      expect(screen.getByText(/1 video is being prepared for review/)).toBeInTheDocument();
+
+      await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS);
+      expect(listCalls()).toHaveLength(2);
+      expect(screen.queryByText('Prepared video')).not.toBeInTheDocument();
+
+      await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS);
+      expect(listCalls()).toHaveLength(3);
+      await waitFor(() => expect(screen.getByText('Prepared video')).toBeInTheDocument());
+      expect(screen.queryAllByText(/^(Row \d+|Prepared video)$/).map((node) => node.textContent)).toEqual(['Row 1', 'Prepared video', 'Row 2']);
+      expect(screen.queryByText(/being prepared for review/)).not.toBeInTheDocument();
+
+      // Nothing left to prepare: the list is not read again.
+      await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS * 3);
+      expect(listCalls()).toHaveLength(3);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('offers Load more when more videos were prepared than one page shows', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.mocked(fetchWrapper.get)
+        .mockResolvedValueOnce({ ...page([]), preparing_videos: 3 })
+        .mockResolvedValueOnce({ ...page([row(1), row(2)], true), meta: { current_page: 1, last_page: 2, per_page: 2, total: 3, has_more: true }, preparing_videos: 0 })
+        .mockResolvedValueOnce(page([row(3)]));
+
+      render(<AdminMediaPage />);
+      await screen.findByText(/3 videos are being prepared/);
+      expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+
+      await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS);
+      await waitFor(() => expect(screen.getByText('Row 2')).toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+
+      await waitFor(() => expect(screen.getByText('Row 3')).toBeInTheDocument());
+      expect(listCalls()[2]).toContain('offset=2');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('reads past the first page so prepared videos leave no gap before Load more', async () => {
+    jest.useFakeTimers();
+    try {
+      const meta = { current_page: 1, last_page: 2, per_page: 2, total: 5, has_more: true };
+      jest.mocked(fetchWrapper.get)
+        .mockResolvedValueOnce({ ...page([row(1), row(2)], true), meta: { ...meta, total: 3 }, preparing_videos: 2 })
+        // Two videos were prepared: one sorts before row 1, one between rows 1 and 2.
+        .mockResolvedValueOnce({ ...page([row(8), row(1)], true), meta, preparing_videos: 0 })
+        .mockResolvedValueOnce({ ...page([row(9), row(2)], true), meta, preparing_videos: 0 })
+        .mockResolvedValueOnce(page([row(3)]));
+
+      render(<AdminMediaPage />);
+      await screen.findByText('Row 1');
+
+      await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS);
+      await waitFor(() => expect(screen.getByText('Row 9')).toBeInTheDocument());
+      expect(listCalls().slice(1)).toEqual([expect.stringContaining('offset=0'), expect.stringContaining('offset=2')]);
+      expect(screen.queryAllByText(/^Row \d+$/).map((node) => node.textContent)).toEqual(['Row 8', 'Row 1', 'Row 9', 'Row 2']);
+
+      // "Load more" asks for the rows after the four held ones.
+      fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+      await waitFor(() => expect(screen.getByText('Row 3')).toBeInTheDocument());
+      expect(listCalls()[3]).toContain('offset=4');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('checks again when a moderation starts while it reads, even if nothing is left to prepare', async () => {
+    jest.useFakeTimers();
+    try {
+      let finishRead: (value: unknown) => void = () => {};
+      let finishModeration: (value: unknown) => void = () => {};
+      const video = row(9, { title: 'Prepared video' });
+      jest.mocked(fetchWrapper.get)
+        .mockResolvedValueOnce({ ...page([row(1), row(2)]), preparing_videos: 1 })
+        .mockImplementationOnce(() => new Promise((resolve) => { finishRead = resolve; }))
+        .mockResolvedValueOnce({ ...page([video, row(2)]), preparing_videos: 0 })
+        .mockResolvedValue({ success: true, data: [] });
+      jest.mocked(fetchWrapper.post).mockImplementationOnce(() => new Promise((resolve) => { finishModeration = resolve; }));
+
+      render(<AdminMediaPage />);
+      await screen.findByText('Row 1');
+      await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS);
+      expect(listCalls()).toHaveLength(2);
+
+      // Row 1 is approved while the check reads; its answer is discarded.
+      fireEvent.click(screen.getAllByRole('button', { name: 'Approve' })[0]!);
+      finishRead({ ...page([video, row(1), row(2)]), preparing_videos: 0 });
+      finishModeration({ success: true, data: { ...row(1), moderation_status: 'approved' } });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(screen.queryByText('Prepared video')).not.toBeInTheDocument();
+
+      await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS);
+      await waitFor(() => expect(screen.getByText('Prepared video')).toBeInTheDocument());
+      expect(listCalls()).toHaveLength(3);
     } finally {
       jest.useRealTimers();
     }
