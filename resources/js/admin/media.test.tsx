@@ -9,9 +9,22 @@ jest.mock('@/fetchWrapper', () => ({
   fetchWrapper: {
     get: jest.fn(),
     post: jest.fn(),
+    postResponse: jest.fn(),
     put: jest.fn(),
   },
 }));
+
+// Moderation reads the refusal's body through postResponse; most tests script
+// `post` (resolved body or rejected message), so route through it.
+beforeEach(() => {
+  jest.mocked(fetchWrapper.postResponse).mockReset().mockImplementation(async (url: string, body: unknown) => {
+    try {
+      return { ok: true, status: 200, data: await fetchWrapper.post(url, body) };
+    } catch (message) {
+      return { ok: false, status: 422, data: { success: false, message } };
+    }
+  });
+});
 
 it('warns when duplicate summaries come from a truncated scan', async () => {
   jest.mocked(fetchWrapper.get).mockResolvedValue({
@@ -397,6 +410,53 @@ describe('moderating in place', () => {
       expect(screen.getByText('rejected', { selector: 'span' })).toBeInTheDocument();
       request.settle().reject('Server error');
       await screen.findByText('pending', { selector: 'span' });
+    });
+
+    it('shows a row whose copy changed as it is now, and approves it with the new version', async () => {
+      jest.mocked(fetchWrapper.get).mockResolvedValueOnce(page([
+        row(1, { type: 'video', video: { status: 'ready', master_url: '/api/media/1/hls/master.m3u8' } as AdminMediaItem['video'] }),
+        row(2),
+      ]));
+      const fresh = row(1, { type: 'video', review_version: 'v1-copied', video: { status: 'processing', master_url: null } as AdminMediaItem['video'] });
+      jest.mocked(fetchWrapper.postResponse).mockResolvedValueOnce({
+        ok: false,
+        status: 409,
+        data: { success: false, code: 'review_version_changed', message: 'This media changed after you opened it. Review it again before approving.', data: fresh },
+      });
+      jest.mocked(fetchWrapper.post).mockResolvedValueOnce({ success: true, data: { ...fresh, moderation_status: 'approved' } });
+
+      render(<AdminMediaPage />);
+      await screen.findByText('Row 1');
+      fireEvent.click(screen.getAllByRole('button', { name: 'Approve' })[0]!);
+
+      expect(await screen.findByText(/changed after the page loaded/)).toBeInTheDocument();
+      expect(titles()).toEqual(['Row 1', 'Row 2']);
+      expect(screen.getByText('Video is still processing')).toBeInTheDocument();
+
+      fireEvent.click(screen.getAllByRole('button', { name: 'Approve' })[0]!);
+      await waitFor(() => expect(titles()).toEqual(['Row 2']));
+      expect(jest.mocked(fetchWrapper.postResponse).mock.calls[1]![1]).toMatchObject({ action: 'approve', review_version: 'v1-copied' });
+      expect(screen.queryByText(/changed after the page loaded/)).not.toBeInTheDocument();
+    });
+
+    it('brings back every changed row of a bulk approval and approves the rest', async () => {
+      jest.mocked(fetchWrapper.get).mockResolvedValueOnce(page([row(1), row(2), row(3)]));
+      jest.mocked(fetchWrapper.postResponse).mockImplementation(async (url: string) => {
+        const id = Number(url.split('/')[4]);
+        if (id === 2) {
+          return { ok: false, status: 409, data: { success: false, code: 'review_version_changed', message: 'This media changed after you opened it. Review it again before approving.', data: row(2, { review_version: 'v2-copied' }) } };
+        }
+        return { ok: true, status: 200, data: { success: true, data: { ...row(id), moderation_status: 'approved' } } };
+      });
+
+      render(<AdminMediaPage />);
+      await screen.findByText('Row 1');
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all on page' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Approve selected' }));
+
+      await waitFor(() => expect(titles()).toEqual(['Row 2']));
+      expect(screen.getByText(/changed after the page loaded/)).toBeInTheDocument();
+      expect(screen.getByText('0 selected')).toBeInTheDocument();
     });
 
     it('approves the selected rows and leaves the rest', async () => {
