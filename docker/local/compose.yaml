@@ -11,6 +11,14 @@ x-app-environment: &app-environment
   MEDIA_TRANSCODE_EXCLUDE_PREFIX: transcode-exclusions
   DB_CONNECTION: sqlite
   DB_DATABASE: /var/lib/vora-staging/database.sqlite
+  # Four web workers, the queue and the scheduler all write to this one file
+  # (sessions, cache and jobs included). A write waits for the lock (PDO's
+  # default busy timeout), except when a DEFERRED transaction that has read
+  # tries to upgrade to a write: SQLite fails that at once with "database is
+  # locked". IMMEDIATE takes the write lock when the transaction begins, so
+  # it waits instead; WAL lets readers run beside the writer.
+  DB_JOURNAL_MODE: wal
+  DB_TRANSACTION_MODE: IMMEDIATE
   SESSION_DRIVER: database
   CACHE_STORE: database
   QUEUE_CONNECTION: database
