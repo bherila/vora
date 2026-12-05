@@ -3,17 +3,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Toaster } from 'sonner';
 
-import { SideRailLayout } from '@/components/app-side-rail';
+import { SuggestedPeopleStrip } from '@/components/app-side-rail';
 import { FavoriteButton } from '@/components/favorite-button';
-import { InterestPicker } from '@/components/interest-picker';
 import { BROWSING_PAGE_WIDTH } from '@/components/page-width';
 import { Button } from '@/components/ui/button';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { ExploreFilters } from '@/explore/ExploreFilters';
 import { type PersonaDiscoveryItem, PersonaGrid } from '@/explore/PersonaGrid';
 import { StoryGrid } from '@/explore/StoryGrid';
 import { usePersonaListing } from '@/explore/usePersonaListing';
 import { useStoryListing } from '@/explore/useStoryListing';
 import { readInitialData } from '@/initialData';
-import { MediaFilters } from '@/media/MediaFilters';
 import { MediaGrid } from '@/media/MediaGrid';
 import type { MediaItem, MediaTypeFilter, PagedResponse } from '@/media/types';
 import { useMediaListing } from '@/media/useMediaListing';
@@ -28,11 +28,16 @@ interface ExploreInitial {
   default_interest_ids?: number[];
 }
 
-/** Order-independent set equality for two id lists. */
-function sameIds(a: number[], b: number[]): boolean {
-  if (a.length !== b.length) return false;
-  const set = new Set(a);
-  return b.every((id) => set.has(id));
+const TABS: ReadonlyArray<{ value: ExploreTab; label: string; Icon: typeof Images }> = [
+  { value: 'media', label: 'Media', Icon: Images },
+  { value: 'stories', label: 'Stories', Icon: BookOpen },
+  { value: 'personas', label: 'Personas', Icon: VenetianMask },
+];
+
+const TAB_TRIGGER_CLASS = 'h-auto flex-none rounded-none border-0 border-b-2 border-transparent px-3 pb-2 pt-1 text-muted-foreground shadow-none data-[active]:border-foreground data-[active]:bg-transparent data-[active]:text-foreground data-[active]:shadow-none dark:data-[active]:border-foreground dark:data-[active]:bg-transparent';
+
+function isExploreTab(value: unknown): value is ExploreTab {
+  return value === 'media' || value === 'stories' || value === 'personas';
 }
 
 /**
@@ -53,9 +58,6 @@ export function ExplorePage() {
   const personaListing = usePersonaListing(interestIds, initial?.personas);
   const activeListing = tab === 'media' ? mediaListing : tab === 'stories' ? storyListing : personaListing;
 
-  const hasDefaults = defaultInterestIds.length > 0;
-  const showingDefaults = hasDefaults && sameIds(interestIds, defaultInterestIds);
-
   // Auto-load the next page as the sentinel scrolls into view; the Load more
   // button stays as a fallback. Re-subscribes when the active tab changes.
   const sentinelRef = useRef<HTMLDivElement | null>(null);
@@ -74,67 +76,53 @@ export function ExplorePage() {
     return () => observer.disconnect();
   }, [hasMore, loadingMore, loadMore]);
 
+  // Explore is a browsing surface: no side rail, so the grid gets the full
+  // width; suggestions sit in one slim row above the results instead.
   return (
-    <div className={`${BROWSING_PAGE_WIDTH} px-4 py-8`}>
-      <SideRailLayout>
-        <div>
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold">Explore</h1>
-        <p className="text-muted-foreground">Discover media, stories, and personas shared by the community.</p>
-      </div>
-
-      <div className="mb-4 flex flex-wrap gap-2" role="tablist" aria-label="Explore content type">
-        <Button type="button" size="sm" variant={tab === 'media' ? 'default' : 'outline'} aria-pressed={tab === 'media'} onClick={() => setTab('media')}>
-          <Images className="h-4 w-4" /> Media
-        </Button>
-        <Button type="button" size="sm" variant={tab === 'stories' ? 'default' : 'outline'} aria-pressed={tab === 'stories'} onClick={() => setTab('stories')}>
-          <BookOpen className="h-4 w-4" /> Stories
-        </Button>
-        <Button type="button" size="sm" variant={tab === 'personas' ? 'default' : 'outline'} aria-pressed={tab === 'personas'} onClick={() => setTab('personas')}>
-          <VenetianMask className="h-4 w-4" /> Personas
-        </Button>
-      </div>
-
-      {hasDefaults && (
-        <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-          <span>{showingDefaults ? 'Showing your interests.' : 'Showing a custom filter.'}</span>
-          {!showingDefaults && (
-            <button type="button" className="font-medium text-foreground underline underline-offset-4" onClick={() => setInterestIds(defaultInterestIds)}>
-              Reset to my interests
-            </button>
-          )}
-          {interestIds.length > 0 && (
-            <button type="button" className="font-medium text-foreground underline underline-offset-4" onClick={() => setInterestIds([])}>
-              Clear
-            </button>
-          )}
+    <div className={`${BROWSING_PAGE_WIDTH} space-y-4 px-4 py-6`}>
+      <Tabs value={tab} onValueChange={(value) => { if (isExploreTab(value)) setTab(value); }} className="gap-0">
+        <div className="flex flex-wrap items-end gap-x-6 gap-y-1 border-b border-border">
+          <h1 className="pb-2 text-2xl font-bold">Explore</h1>
+          <TabsList aria-label="Explore content type" className="h-auto gap-1 rounded-none bg-transparent p-0">
+            {TABS.map(({ value, label, Icon }) => (
+              <TabsTrigger key={value} value={value} className={TAB_TRIGGER_CLASS}>
+                <Icon className="h-4 w-4" aria-hidden="true" /> {label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
         </div>
-      )}
+      </Tabs>
 
-      {tab === 'media' ? (
-        <MediaFilters
-          type={typeFilter}
-          onTypeChange={setTypeFilter}
-          interestIds={interestIds}
-          onInterestIdsChange={setInterestIds}
-          disabled={mediaListing.loading}
-        />
-      ) : (
-        <div className="mb-6 grid gap-1">
-          <span className="text-sm text-muted-foreground">Filter by interest</span>
-          <InterestPicker value={interestIds} onChange={setInterestIds} disabled={activeListing.loading} />
-        </div>
-      )}
+      <ExploreFilters
+        type={tab === 'media' ? typeFilter : undefined}
+        onTypeChange={tab === 'media' ? setTypeFilter : undefined}
+        interestIds={interestIds}
+        onInterestIdsChange={setInterestIds}
+        defaultInterestIds={defaultInterestIds}
+        disabled={activeListing.loading}
+      />
+
+      <SuggestedPeopleStrip />
 
       {activeListing.loading ? (
         <p className="text-muted-foreground">Loading...</p>
       ) : activeListing.error ? (
         <p className="text-destructive">{activeListing.error}</p>
       ) : activeListing.items.length === 0 ? (
-        <p className="text-muted-foreground">Nothing to explore yet. Check back soon.</p>
+        interestIds.length > 0 ? (
+          <p className="text-muted-foreground">
+            Nothing matches these interests yet.{' '}
+            <button type="button" className="font-medium text-foreground underline underline-offset-4" onClick={() => setInterestIds([])}>
+              Show everything
+            </button>
+          </p>
+        ) : (
+          <p className="text-muted-foreground">Nothing to explore yet. Check back soon.</p>
+        )
       ) : tab === 'media' ? (
         <MediaGrid
           items={mediaListing.items}
+          thumbnailSize="compact"
           renderActions={(item) => <FavoriteButton type="media" id={item.id} initialFavorited={item.favorited ?? false} />}
         />
       ) : tab === 'stories' ? (
@@ -155,8 +143,6 @@ export function ExplorePage() {
           </Button>
         </div>
       )}
-        </div>
-      </SideRailLayout>
       <Toaster position="top-right" richColors closeButton />
     </div>
   );
