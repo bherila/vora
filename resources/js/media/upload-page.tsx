@@ -1,9 +1,11 @@
+import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Toaster } from 'sonner';
 
 import { BROWSING_PAGE_WIDTH } from '@/components/page-width';
 import { readInitialData } from '@/initialData';
 import { type CharacterOption, MediaUploadDialog } from '@/media/MediaUploadDialog';
+import { type ProfileSetupData, ProfileSetupStep } from '@/media/ProfileSetupStep';
 
 interface MediaUploadBootstrap {
   characters: CharacterOption[];
@@ -16,7 +18,10 @@ interface MediaUploadBootstrap {
  * behind a modal.
  */
 export function MediaUploadPage() {
-  const context = readInitialData<{ mediaUpload?: MediaUploadBootstrap }>().mediaUpload;
+  const initial = readInitialData<{ mediaUpload?: MediaUploadBootstrap; profileSetup?: ProfileSetupData | null }>();
+  const context = initial.mediaUpload;
+  // Asked before uploading until the profile is saved, never while browsing.
+  const [setup, setSetup] = useState(initial.profileSetup ?? null);
 
   // A split form: the browsing width lets files and sharing sit side by side,
   // while each column stays narrow enough to read. It stacks on small screens.
@@ -25,12 +30,16 @@ export function MediaUploadPage() {
       <a href="/me" className="text-sm text-muted-foreground hover:text-foreground">&larr; Back to your profile</a>
       <h1 className="mt-2 text-2xl font-bold">Upload photos &amp; videos</h1>
       <p className="mb-6 text-muted-foreground">Add files, then choose who sees them. You can keep adding files while uploads run.</p>
-      <MediaUploadDialog
-        presentation="page"
-        characters={context?.characters ?? []}
-        lastInterestIds={context?.last_interest_ids ?? []}
-        onUploaded={() => undefined}
-      />
+      {setup ? (
+        <ProfileSetupStep setup={setup} onDone={() => setSetup(null)} />
+      ) : (
+        <MediaUploadDialog
+          presentation="page"
+          characters={context?.characters ?? []}
+          lastInterestIds={context?.last_interest_ids ?? []}
+          onUploaded={() => undefined}
+        />
+      )}
       <Toaster position="top-right" richColors closeButton />
     </div>
   );

@@ -155,14 +155,15 @@ async function login(page: Page, request: APIRequestContext, email: string, firs
   await expect(page.getByLabel('Verification code', { exact: true })).toBeVisible();
   await page.getByLabel('Verification code', { exact: true }).fill(await mailedCode(request, email, before));
   await page.getByRole('button', { name: 'Verify and sign in', exact: true }).click();
-  const home = eventProfile ? '/events' : '/feed';
+  // A vora account starts on its feed, or in Explore while that feed is empty.
+  const home = eventProfile ? ['/events'] : ['/feed', '/explore'];
   if (firstSignIn) {
     await expect(page).toHaveURL((url) => url.pathname === '/age-eligibility');
     await page.getByLabel('Birth date', { exact: true }).fill('1990-01-01');
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
   }
   // The landing page may add a query string (the feed's scope, say).
-  await expect(page).toHaveURL((url) => url.pathname === home);
+  await expect(page).toHaveURL((url) => home.includes(url.pathname));
   await page.goto('/library');
 }
 
