@@ -221,16 +221,20 @@ Switching an installation whose transcoder scans originals:
    rejected videos are already marked by `media:exclude-rejected`, and videos
    approved before review copies existed, still streamed from their original,
    are never marked. Playback is unaffected: those videos stream from their
-   copy's mapping.
-4. Let the transcoder run one pass with `CLEANUP_DELETED_SOURCES=true` (a pass
-   with `CLEANUP_DRY_RUN=true` first shows what it would remove). It deletes the
-   originals' mappings, and their output only where no copy's mapping uses the
-   same content.
-5. Run `media:exclude-reviewed-originals` once more for videos uploaded since
-   step 3, then set the transcoder's `SOURCE_PREFIX` to the review prefix (with a
-   trailing `/`) and deploy it. A video uploaded between that last run and the
-   switch can keep its original's mapping; that only costs storage if it is
-   later rejected or deleted.
+   copy's mapping. An original that already has a mapping while its copy does
+   not is held back: the copy (same bytes) will reuse that output, which
+   cleanup would otherwise delete first. Marking the rest also stops the
+   transcoder spending time on originals, which it lists before
+   `<prefix>/reviewed/` copies.
+4. Let the transcoder run passes with `CLEANUP_DELETED_SOURCES=true` (a pass
+   with `CLEANUP_DRY_RUN=true` first shows what it would remove). Cleanup
+   deletes the marked originals' mappings, and their output only where no
+   copy's mapping uses the same content. Run the command again after each pass
+   until it reports nothing marked and none held back.
+5. Set the transcoder's `SOURCE_PREFIX` to the review prefix (with a trailing
+   `/`) and deploy it. A video uploaded between the last run and the switch can
+   keep its original's mapping; that only costs storage if it is later rejected
+   or deleted.
 6. Leave `MEDIA_TRANSCODE_EXCLUDE_PREFIX` and the transcoder's exclude prefix
    set. With the narrowed prefix the markers have no effect, but rejected
    originals stay marked, which matters again if the prefix is ever widened.

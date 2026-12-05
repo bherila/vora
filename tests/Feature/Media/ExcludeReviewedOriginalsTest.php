@@ -102,6 +102,29 @@ class ExcludeReviewedOriginalsTest extends TestCase
         $this->artisan('media:exclude-reviewed-originals')->expectsOutputToContain('Marked 0 original(s)')->assertSuccessful();
     }
 
+    public function test_an_original_already_transcoded_waits_until_its_copy_streams(): void
+    {
+        $video = $this->video();
+        // The transcoder reached the original first; the copy (same bytes)
+        // will reuse that output, so marking now would let cleanup delete it.
+        Storage::disk('hls')->put('mappings/'.$video->object_key.'.json', json_encode(['contentId' => 'sha256:same']));
+
+        $this->artisan('media:exclude-reviewed-originals', ['--dry-run' => true])
+            ->expectsOutputToContain('0 original(s) of videos reviewed from a copy would be marked; 1 held back')
+            ->assertSuccessful();
+        $this->artisan('media:exclude-reviewed-originals')
+            ->expectsOutputToContain('Marked 0 original(s) for the transcoder to skip; 1 held back')
+            ->assertSuccessful();
+        $this->assertFalse(Storage::disk('s3')->exists($this->marker($video)));
+        $this->assertNull($video->fresh()->processing_excluded_at);
+
+        Storage::disk('hls')->put('mappings/'.$video->reviewed_object_key.'.json', json_encode(['contentId' => 'sha256:same']));
+        $this->artisan('media:exclude-reviewed-originals')
+            ->expectsOutputToContain('Marked 1 original(s) for the transcoder to skip; 0 held back')
+            ->assertSuccessful();
+        $this->assertTrue(Storage::disk('s3')->exists($this->marker($video)));
+    }
+
     public function test_a_marked_video_still_streams_from_its_copy_and_a_later_rejection_keeps_the_marker(): void
     {
         $video = $this->video();
