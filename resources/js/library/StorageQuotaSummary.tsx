@@ -4,9 +4,19 @@ import { formatBytes } from '@/media/types';
 
 interface StorageQuotaSummaryProps {
   usage: AccountStorageUsage;
+  /** Off where the page shows {@link StorageQuotaWarning} elsewhere, e.g. above the content. */
+  showWarning?: boolean;
 }
 
-export function StorageQuotaSummary({ usage }: StorageQuotaSummaryProps) {
+/** The allowance warning on its own, for pages that keep the summary out of the way. */
+export function StorageQuotaWarning({ usage }: { usage: AccountStorageUsage }) {
+  if (usage.warning === 'near_limit') return <Alert><AlertTitle>Storage is nearly full</AlertTitle><AlertDescription>You have used at least 90% of your allowance. Remove files you no longer need or ask an administrator for a larger limit.</AlertDescription></Alert>;
+  if (usage.warning === 'limit_reached') return <Alert variant="destructive"><AlertTitle>Storage allowance reached</AlertTitle><AlertDescription>Remove files or ask an administrator to increase your limit before uploading or saving more media. Existing items and notes remain available.</AlertDescription></Alert>;
+  if (usage.warning === 'unknown_size') return <Alert variant="destructive"><AlertTitle>Storage sizes need checking</AlertTitle><AlertDescription>Some active files have unknown sizes. New uploads and saves are paused until an administrator checks their storage metadata. Existing items and notes remain available.</AlertDescription></Alert>;
+  return null;
+}
+
+export function StorageQuotaSummary({ usage, showWarning = true }: StorageQuotaSummaryProps) {
   const limit = usage.limit_bytes ?? null;
   const used = usage.used_bytes ?? usage.active_bytes;
   const reserved = usage.reserved_bytes ?? 0;
@@ -27,8 +37,6 @@ export function StorageQuotaSummary({ usage }: StorageQuotaSummaryProps) {
     />}
     {reserved > 0 && <p className="text-xs text-muted-foreground">{formatBytes(reserved)} reserved for unfinished uploads is included in your usage.</p>}
     <p className="text-xs text-muted-foreground">Active uploads and saved originals count once per account. Deleted files kept for admin retention, notes, and viewing shared files do not use your allowance.</p>
-    {usage.warning === 'near_limit' && <Alert><AlertTitle>Storage is nearly full</AlertTitle><AlertDescription>You have used at least 90% of your allowance. Remove files you no longer need or ask an administrator for a larger limit.</AlertDescription></Alert>}
-    {usage.warning === 'limit_reached' && <Alert variant="destructive"><AlertTitle>Storage allowance reached</AlertTitle><AlertDescription>Remove files or ask an administrator to increase your limit before uploading or saving more media. Existing items and notes remain available.</AlertDescription></Alert>}
-    {usage.warning === 'unknown_size' && <Alert variant="destructive"><AlertTitle>Storage sizes need checking</AlertTitle><AlertDescription>Some active files have unknown sizes. New uploads and saves are paused until an administrator checks their storage metadata. Existing items and notes remain available.</AlertDescription></Alert>}
+    {showWarning && <StorageQuotaWarning usage={usage} />}
   </section>;
 }

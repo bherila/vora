@@ -31,4 +31,9 @@ describe('StorageQuotaSummary', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Storage sizes need checking');
     expect(screen.getByText(/until an administrator checks their storage metadata/)).toBeInTheDocument();
   });
+  it('leaves the warning out when the page shows it elsewhere', () => {
+    render(<StorageQuotaSummary usage={{ ...EMPTY_STORAGE_USAGE, limit_bytes: 10240, used_bytes: 9216, remaining_bytes: 1024, warning: 'near_limit' }} showWarning={false} />);
+    expect(screen.queryByText('Storage is nearly full')).toBeNull();
+    expect(screen.getByText('1.0 KB available')).toBeInTheDocument();
+  });
 });

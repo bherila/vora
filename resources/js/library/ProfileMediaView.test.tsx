@@ -1,0 +1,97 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+
+import { fetchWrapper } from '@/fetchWrapper';
+import type { MediaItem } from '@/media/types';
+
+import { ProfileMediaView } from './ProfileMediaView';
+
+jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), patch: jest.fn(), delete: jest.fn() } }));
+jest.mock('@/components/protected-image', () => ({ ProtectedImage: ({ alt }: { alt: string }) => <img alt={alt} /> }));
+jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
+
+const get = jest.mocked(fetchWrapper.get);
+const patch = jest.mocked(fetchWrapper.patch);
+
+function media(id: number, title: string, overrides: Partial<MediaItem> = {}): MediaItem {
+  return {
+    id, ulid: `01M${id}`, character_id: null, type: 'photo', purpose: 'gallery', title, mime_type: 'image/jpeg',
+    size_bytes: 1, audience: 'everyone', discoverable: true, upload_status: 'ready', url: null, thumbnail_url: null,
+    video: null, interests: [], character: null, created_at: null, audience_member_count: 0, ...overrides,
+  };
+}
+
+const items = [
+  media(1, 'Beach draft', { audience: 'specific', audience_member_count: 0, under_review: true }),
+  media(2, 'Birthday clip', { audience: 'specific', audience_member_count: 2 }),
+  media(3, 'Cosplay', { audience: 'followers', character_id: 9, character: { id: 9, display_name: 'Kira' } }),
+];
+const counts = { only_me: 1, specific: 1, mutuals: 0, followers: 1, everyone: 0 };
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  get.mockResolvedValue({ data: items, meta: { current_page: 1, last_page: 1, per_page: 24, total: 3, has_more: false, audience_counts: counts } });
+  patch.mockResolvedValue({ success: true });
+});
+
+it('shows who can see each item and how many items each audience holds', async () => {
+  render(<ProfileMediaView characters={[{ id: 9, display_name: 'Kira' }]} />);
+
+  expect(await screen.findByText('Only me')).toBeInTheDocument();
+  expect(screen.getByText('Chosen people (2)')).toBeInTheDocument();
+  expect(screen.getByText('In review')).toBeInTheDocument();
+  const audiences = screen.getByRole('group', { name: 'Who can see it' });
+  expect(within(audiences).getByRole('button', { name: 'All 3' })).toHaveAttribute('aria-pressed', 'true');
+  expect(within(audiences).getByRole('button', { name: 'Only me 1' })).toBeInTheDocument();
+  expect(within(audiences).getByRole('button', { name: 'Public 0' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Upload media' })).toHaveAttribute('href', '/upload');
+});
+
+it('sends the chosen filters and sort to the owner listing', async () => {
+  render(<ProfileMediaView characters={[{ id: 9, display_name: 'Kira' }]} />);
+  await screen.findByText('Beach draft');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Only me 1' }));
+  fireEvent.change(screen.getByLabelText('Posted as'), { target: { value: 'account' } });
+  fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'video' } });
+  fireEvent.change(screen.getByLabelText('Review'), { target: { value: 'in_review' } });
+  fireEvent.change(screen.getByLabelText('Sort'), { target: { value: 'oldest' } });
+  fireEvent.change(screen.getByLabelText('Search titles'), { target: { value: 'beach' } });
+
+  await waitFor(() => {
+    const url = new URL(String(get.mock.calls.at(-1)?.[0]), 'https://vora.example');
+    expect(url.pathname).toBe('/api/media');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      page: '1', type: 'video', audience: 'only_me', posted_as: 'account', review: 'in_review', sort: 'oldest', q: 'beach',
+    });
+  });
+});
+
+it('changes who can see the selected items in one step', async () => {
+  render(<ProfileMediaView characters={[]} />);
+  await screen.findByText('Beach draft');
+
+  fireEvent.click(screen.getByRole('checkbox', { name: /Beach draft/ }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /Birthday clip/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit selected' }));
+
+  const dialog = screen.getByRole('dialog', { name: 'Edit 2 selected' });
+  expect(within(dialog).queryByLabelText('Persona')).toBeNull();
+  fireEvent.change(within(dialog).getByLabelText('Who can see this?'), { target: { value: 'followers' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Apply privacy' }));
+
+  await waitFor(() => expect(patch).toHaveBeenCalledWith('/api/media/bulk', {
+    media_ids: [1, 2], action: 'set_privacy', audience: 'followers', audience_user_ids: [], discoverable: true,
+  }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+});
+
+it('offers to clear filters when nothing matches', async () => {
+  render(<ProfileMediaView characters={[]} />);
+  await screen.findByText('Beach draft');
+  get.mockResolvedValue({ data: [], meta: { current_page: 1, last_page: 1, per_page: 24, total: 0, has_more: false, audience_counts: counts } });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Mutuals 0' }));
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Clear filters' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'All 3' })).toHaveAttribute('aria-pressed', 'true'));
+});
