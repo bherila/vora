@@ -2,13 +2,13 @@
 
 namespace Tests\Feature\Auth;
 
-use App\Http\Controllers\Auth\EmergencyLoginController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\ProviderLoginController;
 use App\Http\Middleware\RequireProviderAccount;
 use App\Models\User;
 use App\Providers\AppServiceProvider;
 use App\Services\Auth\SignIn;
+use BWH\Auth\Http\Controllers\SignInLinkController;
 use BWH\AuthManager\Providers\EmbeddedServiceProvider;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Route;
@@ -87,7 +87,7 @@ class AuthModesTest extends TestCase
         $this->assertSame(LoginController::class.'@show', Route::getRoutes()->match(request()->create('/login'))->getActionName());
         $this->assertSame(ProviderLoginController::class.'@callback', Route::getRoutes()->match(request()->create('/oauth/callback'))->getActionName());
         $this->assertSame(ProviderLoginController::class.'@logout', Route::getRoutes()->match(request()->create('/logout', 'POST'))->getActionName());
-        $this->assertSame(EmergencyLoginController::class.'@store', Route::getRoutes()->match(request()->create('/emergency-login', 'POST'))->getActionName());
+        $this->assertSame(SignInLinkController::class.'@consume', Route::getRoutes()->match(request()->create('/api/auth/sign-in-link/'.str_repeat('a', 43), 'POST'))->getActionName());
     }
 
     public function test_external_login_redirects_to_the_provider_and_serves_no_local_credential_pages(): void

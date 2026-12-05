@@ -49,7 +49,7 @@ abstract class TestCase extends SafeTestCase
      * binding it signed in through (RequireProviderAccount), so an unbound
      * stored account is first bound to a synthetic subject, as its first
      * provider sign-in would bind it. Use actingAsUnbound() for a session the
-     * middleware should refuse, or for an emergency session.
+     * middleware should refuse, or for a break-glass session.
      *
      * @param  string|null  $guard
      */

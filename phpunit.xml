@@ -23,6 +23,7 @@
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <!-- Local sign-in was removed; tests sign in through an external provider (tests/TestCase.php). -->
         <env name="AUTH_SIGN_IN" value="provider"/>
+        <env name="BHERILA_AUTH_SIGN_IN_LINKS_ENABLED" value="true"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>
         <env name="CACHE_STORE" value="array"/>

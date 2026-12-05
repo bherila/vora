@@ -463,7 +463,7 @@ describe('AdminUsersPage sign-in ownership', () => {
     render(<AdminUsersPage />);
     const panel = await details();
     expect(within(panel).getByText('External provider sign-in', { exact: false })).toBeInTheDocument();
-    expect(within(panel).getByText('Unbound account — no provider binding (emergency access only)')).toBeInTheDocument();
+    expect(within(panel).getByText('Unbound account — no provider binding (break-glass sign-in link only)')).toBeInTheDocument();
     expect(within(panel).queryByRole('button', { name: /local email/ })).not.toBeInTheDocument();
     expect(within(panel).queryByRole('link', { name: 'Provider self-service' })).not.toBeInTheDocument();
     expect(within(panel).getByRole('link', { name: 'View Vora audit history' })).toHaveAttribute('href', '/admin/audit-log?user_id=8');

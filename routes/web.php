@@ -84,7 +84,7 @@ Route::get('/page/{slug}', [StaticPageController::class, 'show'])->name('pages.s
 */
 Route::get('/login', [LoginController::class, 'show'])->middleware('guest')->name('login');
 
-require __DIR__.'/emergency.php';
+require __DIR__.'/sign-in-links.php';
 
 // The identity provider returns here. Not guest-only: the package refuses a
 // response for a flow this session did not start.

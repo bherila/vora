@@ -321,15 +321,15 @@ class ProfileController extends Controller
         }
 
         // No session changes the address here. The identity provider owns a bound
-        // account's address and sends it again at every sign-in; the only unbound
-        // session is a designated emergency administrator's, whose address (it
-        // receives the sign-in code) an operator provisions like its password.
+        // account's address and sends it again at every sign-in; an unbound account
+        // signs in only with an operator's break-glass link, and its address is the
+        // operator's to provision.
         if ($emailChanged) {
             return response()->json([
                 'success' => false,
                 'message' => $user->oauth_subject !== null
                     ? 'Your email is managed by your sign-in provider.'
-                    : 'Your email cannot be changed while signed in with emergency access.',
+                    : 'Your email cannot be changed while signed in with a break-glass link.',
             ], 403);
         }
 
