@@ -383,13 +383,17 @@ Route::middleware(['auth', 'approved'])->group(function () {
             ->name('media.scene-thumbnail');
         Route::post('/{media}/multipart/init', [MediaController::class, 'initMultipart']);
         Route::post('/{media}/multipart/parts', [MediaController::class, 'presignMultipartParts']);
-        Route::post('/{media}/multipart/complete', [MediaController::class, 'completeMultipart']);
+        // Completing an upload can queue a video's review copy (and its
+        // transcode); one bucket for both completion routes, matching creation.
+        Route::post('/{media}/multipart/complete', [MediaController::class, 'completeMultipart'])
+            ->middleware('throttle:120,1,media-complete');
         Route::post('/{media}/multipart/abort', [MediaController::class, 'abortMultipart']);
         // HLS playback proxy: manifests served inline (rewritten), segments 302-redirected to R2.
         Route::get('/{media}/hls/{path?}', [MediaController::class, 'streamHls'])
             ->where('path', '.*')
             ->name('media.hls');
-        Route::post('/{media}/complete', [MediaController::class, 'complete']);
+        Route::post('/{media}/complete', [MediaController::class, 'complete'])
+            ->middleware('throttle:120,1,media-complete');
         Route::post('/{media}/cancel-upload', [MediaController::class, 'cancelUpload']);
         Route::get('/{media}', [MediaController::class, 'show']);
         Route::patch('/{media}', [MediaController::class, 'update']);

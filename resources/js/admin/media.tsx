@@ -384,6 +384,10 @@ export function AdminMediaPage() {
         // More rows than are held now: offer "Load more", which asks for the
         // rows after them.
         if (typeof response.meta?.total === 'number' && response.meta.total > heldIds.current.size) setHasMore(true);
+      } else {
+        // A moderation started while reading moved rows: read again, even if
+        // nothing is left to prepare, so rows prepared meanwhile still appear.
+        schedulePreparingCheck(seq);
       }
     } catch {
       // Advisory: a later check (or a reload) shows them.

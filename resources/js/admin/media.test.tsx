@@ -271,6 +271,39 @@ describe('moderating in place', () => {
     }
   });
 
+  it('checks again when a moderation starts while it reads, even if nothing is left to prepare', async () => {
+    jest.useFakeTimers();
+    try {
+      let finishRead: (value: unknown) => void = () => {};
+      let finishModeration: (value: unknown) => void = () => {};
+      const video = row(9, { title: 'Prepared video' });
+      jest.mocked(fetchWrapper.get)
+        .mockResolvedValueOnce({ ...page([row(1), row(2)]), preparing_videos: 1 })
+        .mockImplementationOnce(() => new Promise((resolve) => { finishRead = resolve; }))
+        .mockResolvedValueOnce({ ...page([video, row(2)]), preparing_videos: 0 })
+        .mockResolvedValue({ success: true, data: [] });
+      jest.mocked(fetchWrapper.post).mockImplementationOnce(() => new Promise((resolve) => { finishModeration = resolve; }));
+
+      render(<AdminMediaPage />);
+      await screen.findByText('Row 1');
+      await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS);
+      expect(listCalls()).toHaveLength(2);
+
+      // Row 1 is approved while the check reads; its answer is discarded.
+      fireEvent.click(screen.getAllByRole('button', { name: 'Approve' })[0]!);
+      finishRead({ ...page([video, row(1), row(2)]), preparing_videos: 0 });
+      finishModeration({ success: true, data: { ...row(1), moderation_status: 'approved' } });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(screen.queryByText('Prepared video')).not.toBeInTheDocument();
+
+      await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS);
+      await waitFor(() => expect(screen.getByText('Prepared video')).toBeInTheDocument());
+      expect(listCalls()).toHaveLength(3);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('keeps polling a photo until its hash lookup is done', async () => {
     jest.useFakeTimers();
     try {
