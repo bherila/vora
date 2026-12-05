@@ -18,7 +18,7 @@ import { LibraryBulkActions } from '@/library/LibraryBulkActions';
 import { LibraryCollectionDialog, LibraryNoteDialog, LibraryShareDialog, type ShareTarget } from '@/library/LibraryDialogs';
 import { LibraryItemDialog, LibraryItemPreview } from '@/library/LibraryItemDialog';
 import { ProfileMediaView } from '@/library/ProfileMediaView';
-import { StorageQuotaSummary } from '@/library/StorageQuotaSummary';
+import { StorageQuotaSummary, StorageQuotaWarning } from '@/library/StorageQuotaSummary';
 import { type AccountStorageUsage, EMPTY_STORAGE_USAGE, type LibraryCollection, libraryError, type LibraryItem } from '@/library/types';
 import { BulkTransferActions } from '@/media/BulkTransferActions';
 import { MediaUploadDialog } from '@/media/MediaUploadDialog';
@@ -169,13 +169,7 @@ export function LibraryPage() {
       {enabled && <Button onClick={() => setCollectionEditor(null)}>New collection</Button>}
     </header>
     {!enabled && <Alert><AlertDescription>Library storage is enabled selectively by an administrator. You can still view shared content and manage items already in your Library.</AlertDescription></Alert>}
-    <div className="rounded-lg border px-4 py-3 text-sm">
-      <StorageQuotaSummary usage={usage} />
-      <p className="mt-3 border-t pt-3 font-medium">Stored originals, including retention: {formatBytes(usage.total_bytes)}</p>
-      <p className="text-muted-foreground">Uploaded originals: {formatBytes(usage.uploaded_bytes)} · Saved originals: {formatBytes(usage.saved_bytes)} · Retained deleted uploads: {formatBytes(usage.retained_bytes)}</p>
-      <p className="mt-1 text-xs text-muted-foreground">Each original counts once in your account, even in several collections. Processed copies are excluded.</p>
-      {usage.unknown_size_file_count > 0 && <p className="mt-1 text-xs text-muted-foreground">Sizes are unavailable for {usage.unknown_size_file_count} files and excluded from these totals.</p>}
-    </div>
+    <StorageQuotaWarning usage={usage} />
     <div className="grid gap-6 md:grid-cols-[220px_minmax(0,1fr)]">
       <aside className="space-y-5">
         <nav aria-label="Library sections" className="flex flex-wrap gap-1 md:flex-col">
@@ -220,6 +214,12 @@ export function LibraryPage() {
         {(page > 1 || hasMore) && <div className="flex items-center justify-between"><Button variant="outline" disabled={loading || page === 1} onClick={() => setPage((value) => value - 1)}>Previous</Button><span className="text-sm">Page {page}</span><Button variant="outline" disabled={loading || !hasMore} onClick={() => setPage((value) => value + 1)}>Next</Button></div>}
       </section>}
     </div>
+    {/* Page footer: kept below the content so it never pushes items down. */}
+    <section aria-label="Storage" className="space-y-1 border-t pt-4 text-sm">
+      <StorageQuotaSummary usage={usage} showWarning={false} />
+      <p className="text-xs text-muted-foreground">Stored originals, including retention: {formatBytes(usage.total_bytes)} · Uploaded: {formatBytes(usage.uploaded_bytes)} · Saved: {formatBytes(usage.saved_bytes)} · Retained deleted uploads: {formatBytes(usage.retained_bytes)}. Each original counts once, even in several collections; processed copies are excluded.</p>
+      {usage.unknown_size_file_count > 0 && <p className="text-xs text-muted-foreground">Sizes are unavailable for {usage.unknown_size_file_count} files and excluded from these totals.</p>}
+    </section>
     {activeItem && <LibraryItemDialog key={activeItem.ulid} item={activeItem} collections={collections} enabled={enabled} onClose={closeItem} onChanged={refresh} onShare={setShareTarget} />}
     {collectionEditor !== undefined && <LibraryCollectionDialog personasEnabled={personasEnabled} collection={collectionEditor} onClose={() => setCollectionEditor(undefined)} onChanged={refresh} />}
     {noteOpen && <LibraryNoteDialog collections={collections} selectedCollection={collectionUlid} onClose={() => setNoteOpen(false)} onChanged={refresh} />}

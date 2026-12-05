@@ -282,4 +282,18 @@ describe('LibraryPage', () => {
     await waitFor(() => expect(get).toHaveBeenCalledWith('/api/media?page=1'));
     expect(get.mock.calls.some(([url]) => String(url).startsWith('/api/library/items'))).toBe(false);
   });
+  it('keeps storage details in the footer and only a warning above the content', async () => {
+    const nearlyFull = { ...EMPTY_STORAGE_USAGE, limit_bytes: 10240, used_bytes: 9216, remaining_bytes: 1024, warning: 'near_limit' as const };
+    bootstrap.mockReturnValue({ library: { enabled: true, storage_usage: nearlyFull } });
+    const originalGet = get.getMockImplementation()!;
+    get.mockImplementation(async (url) => url === '/api/account/storage' ? { data: nearlyFull } : originalGet(url));
+    render(<LibraryPage />);
+    await screen.findByRole('button', { name: 'Open Received note' });
+
+    const footer = screen.getByRole('region', { name: 'Storage' });
+    expect(within(footer).getByText('9.0 KB of 10.0 KB used')).toBeInTheDocument();
+    expect(within(footer).queryByText('Storage is nearly full')).toBeNull();
+    expect(screen.getAllByText('Storage is nearly full')).toHaveLength(1);
+    expect(screen.getByText('Storage is nearly full').compareDocumentPosition(screen.getByRole('navigation', { name: 'Library sections' }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
 });
