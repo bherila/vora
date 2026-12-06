@@ -4,7 +4,7 @@ overrides:
   glob: "14.0.3"
   # v11 fixes GHSA-g3hv-75wg-m249 using nonrecursive matching and avoids
   # legacy brace-expansion versions affected by GHSA-mh99-v99m-4gvg.
-  minimatch@<11.0.1: "11.0.4"
+  minimatch@<11.0.1: "11.0.10"
   # Force the patched js-yaml into jest's deep istanbul coverage chain
   # (@istanbuljs/load-nyc-config pins js-yaml 3.x; GHSA-h67p-54hq-rp68).
   js-yaml@<4.1.2: ">=4.1.2"
