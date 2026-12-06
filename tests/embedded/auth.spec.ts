@@ -79,7 +79,8 @@ test('a real provider passkey honors remember-me without creating a host remembe
     expect(remembered?.httpOnly).toBe(true);
     expect(remembered?.expires).toBeGreaterThan(Date.now() / 1000);
     expect(cookies.some((cookie) => cookie.name.startsWith('remember_web_'))).toBe(false);
-    expect((await (await page.request.get('/__embedded/account')).json()).count).toBe(0);
+    // Signing in at the provider now continues into vora (embedded `home`), which creates the member's host account once.
+    expect((await (await page.request.get('/__embedded/account')).json()).count).toBe(1);
   } finally {
     // Preserve the original assertion failure if Playwright already closed the
     // context while cleaning up a failed ceremony.
