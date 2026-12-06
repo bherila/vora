@@ -46,7 +46,8 @@ test('a real provider passkey honors remember-me without creating a host remembe
     await page.getByLabel('Email', { exact: true }).fill('person@example.test');
     await page.getByLabel('Password', { exact: true }).fill('correct horse battery staple');
     await page.locator('#password-login-form').getByRole('button', { name: 'Sign in', exact: true }).click();
-    await expect(page).toHaveURL(/\/auth\/?$/);
+    // A member who signs in at the provider's own pages goes on to the host (embedded `home`).
+    await expect(page).toHaveURL(/\/explore\/?$/);
     await page.goto('/auth/settings/passkeys');
     await page.getByLabel('Passkey name', { exact: true }).fill('Synthetic browser device');
     await page.getByRole('button', { name: 'Add Passkey', exact: true }).click();
@@ -70,7 +71,8 @@ test('a real provider passkey honors remember-me without creating a host remembe
     await page.getByRole('button', { name: 'Sign in with a passkey', exact: true }).click();
     expect((await options).ok()).toBe(true);
     expect((await authenticated).ok()).toBe(true);
-    await expect(page).toHaveURL(/\/auth\/?$/);
+    // A member who signs in at the provider's own pages goes on to the host (embedded `home`).
+    await expect(page).toHaveURL(/\/explore\/?$/);
     const cookies = await context.cookies();
     const remembered = cookies.find((cookie) => cookie.name.startsWith('remember_auth-manager_'));
     expect(remembered?.path).toBe('/auth');
