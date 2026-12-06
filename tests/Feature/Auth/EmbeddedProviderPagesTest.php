@@ -2,33 +2,29 @@
 
 namespace Tests\Feature\Auth;
 
-use BWH\AuthManager\Embedded\EmbeddedContext;
-use BWH\AuthManager\Models\RegisteredApplication;
 use Tests\Support\EmbeddedAuthTestCase;
 
 /**
- * The mounted provider's own pages: drawn in vora's colours, and not a dead end
+ * The mounted provider's own pages: drawn in vora's colours from configuration, and not a dead end
  * for a member who signs in there directly.
  */
 class EmbeddedProviderPagesTest extends EmbeddedAuthTestCase
 {
-    public function test_the_sign_in_page_loads_vora_theme(): void
+    public function test_the_sign_in_page_carries_vora_colours_inline_and_links_no_stylesheet(): void
     {
-        $this->get('/auth/login')->assertOk()
-            ->assertSee('href="/auth/branding/theme-v1.css"', false);
+        $page = $this->get('/auth/login')->assertOk();
+        $html = $page->getContent();
 
-        $css = $this->get('/auth/branding/theme-v1.css')->assertOk();
-        $this->assertStringStartsWith('text/css', (string) $css->headers->get('Content-Type'));
-        $this->assertStringContainsString('--primary: 240 5.9% 10%;', (string) file_get_contents($css->baseResponse->getFile()->getPathname()));
+        $this->assertStringContainsString('--primary: 240 5.9% 10%', $html);
+        $this->assertStringContainsString('--primary: 0 0% 98%', $html);
+        $this->assertStringNotContainsString('theme-v1.css', $html);
+        $this->assertStringNotContainsString('/auth/branding/', $html);
+        $this->get('/auth/branding/theme-v1.css')->assertNotFound();
     }
 
-    public function test_a_member_signing_in_at_the_provider_goes_on_to_vora(): void
+    public function test_a_member_signing_in_at_the_provider_goes_on_to_vora_with_no_registered_application(): void
     {
-        [$provider, $client] = $this->grantedClient();
-        app(EmbeddedContext::class)->run(function () use ($client): void {
-            RegisteredApplication::create(['key' => 'vora', 'name' => 'Vora',
-                'launch_url' => self::ORIGIN.'/login', 'enabled' => true])->clients()->attach($client->getKey());
-        });
+        [$provider] = $this->grantedClient();
 
         $page = $this->get('/auth/login')->assertOk();
         $cookie = $page->getCookie('auth_manager_session');

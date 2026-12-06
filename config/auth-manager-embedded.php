@@ -4,6 +4,8 @@
 // Its users, sessions, keys and tables remain separate from Vora's.
 return [
     'prefix' => env('AUTH_MANAGER_EMBEDDED_PREFIX', 'auth'),
+    // Where a member who signs in at the provider's own pages goes: vora's sign-in.
+    'home' => env('AUTH_MANAGER_EMBEDDED_HOME', '/login'),
     'config' => [
         'bherila-auth' => [
             // Provider administration uses its own screens and administrator guard.
@@ -16,16 +18,42 @@ return [
             'password_resets' => ['redirect_after_reset' => '/login'],
         ],
         // A member who signs in at the provider directly, or opens its home,
-        // goes on to vora once vora is registered as the application `vora`
-        // (docs/auth-modes.md). Administrators still see the provider home.
-        'application-registry' => [
-            'default_application' => env('AUTH_MANAGER_DEFAULT_APPLICATION', 'vora'),
-        ],
-        // Sign-in pages in vora's colours (routes/embedded-branding.php).
-        // A deployment's own AUTH_BRANDING_* settings still win.
+        // goes straight on to vora's own sign-in, which the provider session
+        // completes at once. Administrators still see the provider home. No
+        // application needs registering for this.
         'branding' => [
             'enabled' => (bool) env('AUTH_BRANDING_ENABLED', true),
-            'stylesheet' => env('AUTH_BRANDING_STYLESHEET', '/'.trim((string) env('AUTH_MANAGER_EMBEDDED_PREFIX', 'auth'), '/').'/branding/theme-v1.css'),
+            // Sign-in pages in vora's colours, as configuration rather than a
+            // stylesheet route. A deployment's own AUTH_BRANDING_STYLESHEET
+            // still loads after them and wins.
+            'colors' => [
+                'light' => [
+                    'background' => '0 0% 99%',
+                    'foreground' => '0 0% 10%',
+                    'primary' => '240 5.9% 10%',
+                    'primary-foreground' => '0 0% 98%',
+                    'accent' => '240 4.8% 95.9%',
+                    'accent-foreground' => '240 5.9% 10%',
+                    'card' => '0 0% 100%',
+                    'card-foreground' => '240 10% 3.9%',
+                    'border' => '0 0% 85%',
+                    'input' => '0 0% 80%',
+                    'ring' => '240 5% 64.9%',
+                ],
+                'dark' => [
+                    'background' => '0 0% 6%',
+                    'foreground' => '0 0% 96%',
+                    'primary' => '0 0% 98%',
+                    'primary-foreground' => '240 5.9% 10%',
+                    'accent' => '240 3.7% 15.9%',
+                    'accent-foreground' => '0 0% 98%',
+                    'card' => '240 10% 3.9%',
+                    'card-foreground' => '0 0% 98%',
+                    'border' => '0 0% 20%',
+                    'input' => '0 0% 25%',
+                    'ring' => '240 4.9% 83.9%',
+                ],
+            ],
         ],
     ],
 ];

@@ -39,8 +39,13 @@ class RememberedLoginIndexScopeTest extends EmbeddedAuthTestCase
         }
         // The fresh fixture already migrated both realms. Recreate the old host index
         // name after removing the provider index to model an upgrade from 0.1.8.
-        Schema::table('auth_manager_provider_remembered_logins', static function (Blueprint $table): void {
-            $table->dropUnique('provider_remembered_logins_guard_user');
+        // Since provider 0.1.28 the provider index names are prefixed in embedded
+        // databases, so drop whichever name the fixture's migration gave it.
+        $providerIndex = collect(Schema::getIndexes('auth_manager_provider_remembered_logins'))
+            ->first(fn (array $index): bool => $index['unique'] && $index['columns'] === ['guard', 'user_id']);
+        $this->assertNotNull($providerIndex);
+        Schema::table('auth_manager_provider_remembered_logins', static function (Blueprint $table) use ($providerIndex): void {
+            $table->dropUnique($providerIndex['name']);
         });
         Schema::table('provider_remembered_logins', static function (Blueprint $table): void {
             $table->renameIndex('vora_provider_remembered_logins_guard_user', 'provider_remembered_logins_guard_user');
