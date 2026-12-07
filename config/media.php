@@ -158,7 +158,7 @@ return [
     |   bytes it already cached. Clamped to at most half of url_ttl, so a URL
     |   is always handed out with at least half its lifetime left.
     | - redirect_max_age: how long the browser may reuse the 302 itself
-    |   (private, Vary: Cookie); a revoked viewer's browser can keep showing the
+    |   (private); a revoked viewer's browser can keep showing the
     |   image for at most this long. Clamped to url_ttl - url_bucket so a cached
     |   redirect never points at an expired URL. 0 sends no-store.
     |

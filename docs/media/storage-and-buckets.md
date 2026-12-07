@@ -250,8 +250,8 @@ Library access).
 
 | Response | When | `Cache-Control` | Validator |
 | --- | --- | --- | --- |
-| `302` to a presigned GET | Image (thumbnail, or a photo's original) of **approved** media whose key is opaque, on a disk that can presign | `private, max-age=MEDIA_DIRECT_ASSET_REDIRECT_MAX_AGE` (default 300 s), `Vary: Cookie` | none |
-| `200`, streamed | Any other image of approved media (a legacy key, or a disk that cannot presign) | `private, max-age=MEDIA_ASSET_CACHE_MAX_AGE` (default 300 s), `Vary: Cookie` | strong `ETag` |
+| `302` to a presigned GET | Image (thumbnail, or a photo's original) of **approved** media whose key is opaque, on a disk that can presign | `private, max-age=MEDIA_DIRECT_ASSET_REDIRECT_MAX_AGE` (default 300 s) | none |
+| `200`, streamed | Any other image of approved media (a legacy key, or a disk that cannot presign) | `private, max-age=MEDIA_ASSET_CACHE_MAX_AGE` (default 300 s) | strong `ETag` |
 | `200`, streamed | Pending or rejected media, video originals | `private, no-store` | none |
 
 **Direct serving.** A redirect takes PHP out of the byte path: the browser
@@ -286,6 +286,13 @@ who copied one can fetch the image until it expires, at most
 `MEDIA_DIRECT_ASSET_URL_TTL` seconds after it was signed, whatever happened to
 access since. Only a viewer who was authorized when the URL was issued can have
 it. Set the cache values to `0` to send `no-store`.
+
+**No `Vary: Cookie`.** Laravel re-encrypts its session and XSRF cookies with a
+fresh IV on every response, so the browser's Cookie header changes after every
+request and a response varied on it would never be reused. The responses are
+`private`, so no shared cache stores them; the cost is that, in one browser
+profile, signing out or switching accounts can still show an image the previous
+session was allowed to see, for at most the same max-age.
 
 Normal uploads use a single presigned PUT. Videos at or above
 `MEDIA_MULTIPART_THRESHOLD_BYTES` use S3/R2 multipart upload when

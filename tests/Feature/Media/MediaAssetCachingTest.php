@@ -61,7 +61,7 @@ class MediaAssetCachingTest extends TestCase
             ->assertOk()
             ->assertHeader('Content-Type', 'image/jpeg')
             ->assertHeader('Cache-Control', 'max-age=300, private')
-            ->assertHeader('Vary', 'Cookie')
+            ->assertHeaderMissing('Vary')
             ->assertHeader('Content-Length', (string) strlen('thumbnail-bytes'));
 
         $this->assertSame('thumbnail-bytes', $response->streamedContent());
@@ -90,8 +90,7 @@ class MediaAssetCachingTest extends TestCase
             ->get($this->url($media, 'thumbnail'), ['If-None-Match' => $etag])
             ->assertStatus(304)
             ->assertHeader('ETag', $etag)
-            ->assertHeader('Cache-Control', 'max-age=300, private')
-            ->assertHeader('Vary', 'Cookie');
+            ->assertHeader('Cache-Control', 'max-age=300, private');
         $this->assertSame('', $response->getContent());
 
         // Weak and list forms match too.
@@ -194,7 +193,7 @@ class MediaAssetCachingTest extends TestCase
         $url = "/api/library/items/{$ulid}/assets/original";
 
         $response = $this->actingAs($saver)->get($url)
-            ->assertOk()->assertHeader('Cache-Control', 'max-age=300, private')->assertHeader('Vary', 'Cookie');
+            ->assertOk()->assertHeader('Cache-Control', 'max-age=300, private')->assertHeaderMissing('Vary');
         $this->assertSame('reviewed', $response->streamedContent());
         $etag = (string) $response->headers->get('ETag');
 

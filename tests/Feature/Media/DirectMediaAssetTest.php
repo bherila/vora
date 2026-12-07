@@ -84,8 +84,7 @@ class DirectMediaAssetTest extends TestCase
 
         $response = $this->actingAs($this->viewer)->get($this->url($media, 'original'))
             ->assertStatus(302)
-            ->assertHeader('Cache-Control', 'max-age=300, private')
-            ->assertHeader('Vary', 'Cookie');
+            ->assertHeader('Cache-Control', 'max-age=300, private');
 
         $location = (string) $response->headers->get('Location');
         $this->assertStringStartsWith("https://storage.example.test/photos-example/uploads/{$media->ulid}.png?", $location);

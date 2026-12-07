@@ -26,6 +26,13 @@ use Symfony\Component\HttpFoundation\Response;
  * caller's authorization ran, so caching never bypasses MediaPolicy or
  * Library access. Video originals and pending or rejected media are always
  * streamed with `no-store`.
+ *
+ * There is deliberately no `Vary: Cookie`. Laravel re-encrypts the session
+ * and XSRF cookies with a fresh IV on every response, so the Cookie header
+ * changes after every request and a Cookie-varied entry would never be
+ * reused. `private` keeps shared caches out; within one browser profile an
+ * account switch can see an image the previous session was allowed to see
+ * for at most the same short max-age (docs/media/storage-and-buckets.md).
  */
 class MediaAssetResponder
 {
@@ -67,8 +74,6 @@ class MediaAssetResponder
             $cacheHeaders = [
                 'Cache-Control' => 'private, max-age='.$maxAge,
                 'ETag' => $etag,
-                // The URL carries no viewer-specific token; the session does.
-                'Vary' => 'Cookie',
             ];
             if ($this->matches($request, $etag)) {
                 return response('', 304, $cacheHeaders);
@@ -134,7 +139,6 @@ class MediaAssetResponder
 
         return redirect()->away($url, 302, [
             'Cache-Control' => $timing['redirect_max_age'] > 0 ? 'private, max-age='.$timing['redirect_max_age'] : 'private, no-store',
-            'Vary' => 'Cookie',
         ]);
     }
 
