@@ -22,6 +22,7 @@ class SceneSuggestionTest extends TestCase
         Storage::fake('hls');
         $this->partialMock(FileStorageService::class, function (MockInterface $mock): void {
             $mock->shouldReceive('getSignedViewUrl')->andReturnUsing(fn (string $disk, string $key): string => "https://r2.example/{$key}");
+            $mock->shouldReceive('getStableViewUrl')->andReturnUsing(fn (string $disk, string $key): string => "https://r2.example/{$key}");
         });
     }
 
