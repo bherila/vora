@@ -53,32 +53,48 @@ function MaybeLink({ href, className, children, label }: MaybeLinkProps) {
     : <div className={className}>{children}</div>;
 }
 
+/** Tiles a feed card shows before summing up the rest as "+N". */
+export const FEED_MEDIA_TILES = 4;
+
 /** Media with a preview renders inline; anything else (no preview yet) falls back to a labelled chip. */
 interface MediaGridProps {
   items: PostAttachment[];
   readOnly: boolean;
+  /** Show every item (the post's own page) instead of FEED_MEDIA_TILES. */
+  showAll: boolean;
+  /** Where the "+N" tile leads: the post, which shows every item. */
+  moreHref: string;
 }
 
-function MediaGrid({ items, readOnly }: MediaGridProps) {
+function MediaGrid({ items, readOnly, showAll, moreHref }: MediaGridProps) {
+  const shown = showAll ? items : items.slice(0, FEED_MEDIA_TILES);
+  const hidden = items.length - shown.length;
+
   return (
     <div className={`grid gap-0.5 ${items.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
-      {items.map((attachment) => {
+      {shown.map((attachment, index) => {
         const video = attachment.media_type === 'video';
         const label = attachment.label || (video ? 'Video' : 'Photo');
+        const more = hidden > 0 && index === shown.length - 1;
 
         return (
           <MaybeLink
             key={attachment.id}
-            href={readOnly ? null : attachmentHref(attachment)}
-            label={`Open ${video ? 'video' : 'photo'}: ${label}`}
+            href={readOnly ? null : more ? moreHref : attachmentHref(attachment)}
+            label={more ? `Show all ${items.length} items` : `Open ${video ? 'video' : 'photo'}: ${label}`}
             className={`relative block overflow-hidden bg-muted ${items.length > 1 ? 'aspect-square' : 'aspect-[4/3]'}`}
           >
             <ProtectedImage src={attachment.thumbnail_url ?? ''} alt={label} className="h-full w-full object-cover" loading="lazy" />
-            {video && (
+            {video && !more && (
               <span className="absolute inset-0 flex items-center justify-center" aria-hidden="true">
                 <span className="flex h-12 w-12 items-center justify-center rounded-full bg-black/60 text-white">
                   <Play className="h-5 w-5 fill-current" />
                 </span>
+              </span>
+            )}
+            {more && (
+              <span className="absolute inset-0 flex items-center justify-center bg-black/55 text-2xl font-semibold text-white" aria-hidden="true" data-test="post-media-more">
+                +{hidden + 1}
               </span>
             )}
           </MaybeLink>
@@ -139,7 +155,7 @@ export function PostCard({ post: initialPost, expanded = false, readOnly = false
 
       <p className="whitespace-pre-wrap px-4 pb-3 pt-2 text-[15px] leading-6">{post.body}</p>
 
-      {previews.length > 0 && <MediaGrid items={previews} readOnly={readOnly} />}
+      {previews.length > 0 && <MediaGrid items={previews} readOnly={readOnly} showAll={expanded} moreHref={postHref} />}
 
       {stories.length > 0 && (
         <div className="space-y-2 px-4 pt-3">
