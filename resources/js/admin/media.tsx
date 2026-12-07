@@ -52,6 +52,8 @@ interface ProcessingState {
   video: AdminMediaItem['video'];
   duplicate_of_media_id: number | null;
   cross_account_duplicates?: AdminMediaItem['cross_account_duplicates'];
+  /** Read with the PDQ hash, so a photo's border can appear once it resolves. */
+  border_crop?: AdminMediaItem['border_crop'];
 }
 
 type ModerationAction = 'approve' | 'reject';
@@ -173,12 +175,15 @@ export function AdminMediaPage() {
       const videoChanged = JSON.stringify(state.video) !== JSON.stringify(item.video);
       const crossAccount = state.cross_account_duplicates ?? item.cross_account_duplicates;
       const crossChanged = JSON.stringify(crossAccount) !== JSON.stringify(item.cross_account_duplicates);
-      if (!videoChanged && !crossChanged && state.duplicate_of_media_id === item.duplicate_of_media_id) return item;
+      const borderCrop = state.border_crop === undefined ? item.border_crop : state.border_crop;
+      const borderChanged = JSON.stringify(borderCrop) !== JSON.stringify(item.border_crop);
+      if (!videoChanged && !crossChanged && !borderChanged && state.duplicate_of_media_id === item.duplicate_of_media_id) return item;
       return {
         ...item,
         video: videoChanged ? state.video : item.video,
         duplicate_of_media_id: state.duplicate_of_media_id,
         ...(crossAccount !== undefined ? { cross_account_duplicates: crossAccount } : {}),
+        ...(borderChanged ? { border_crop: borderCrop } : {}),
       };
     }));
   };

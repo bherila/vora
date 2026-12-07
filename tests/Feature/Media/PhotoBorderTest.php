@@ -185,4 +185,21 @@ class PhotoBorderTest extends TestCase
         config(['media.photo_borders' => 'off']);
         $this->assertNull(MediaPresenter::adminView($photo)['border_crop']);
     }
+
+    public function test_the_review_page_polls_the_border_read_with_the_hash(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $photo = Media::factory()->for(User::factory()->approved())->approved()->create();
+        $poll = fn () => $this->actingAs($admin)->getJson('/api/admin/media/processing-state?ids[]='.$photo->id)->assertOk()->json('data.0');
+
+        $this->assertNull($poll()['border_crop']);
+
+        // The background refresh resolves the hash and, with it, the border.
+        $this->writeMapping($photo, $this->letterbox());
+        app(PdqImageService::class)->ensureResolved($photo);
+
+        $state = $poll();
+        $this->assertFalse($state['pending']);
+        $this->assertSame(['x' => 0, 'y' => 0.127778, 'width' => 1, 'height' => 0.744444, 'aspect_ratio' => 2.38806], $state['border_crop']);
+    }
 }

@@ -202,6 +202,29 @@ describe('moderating in place', () => {
     }
   });
 
+  it('shows a border read with the hash while the page was open', async () => {
+    jest.useFakeTimers();
+    try {
+      const photo = row(5, { thumbnail_url: 'https://storage.test/5-thumb.jpg' });
+      const crop = { x: 0, y: 0.1, width: 1, height: 0.8, aspect_ratio: 2 };
+      jest.mocked(fetchWrapper.get)
+        .mockResolvedValueOnce(page([photo], false, [5]))
+        .mockResolvedValueOnce({ success: true, data: [{ id: 5, pending: false, video: null, duplicate_of_media_id: null, border_crop: crop }] })
+        .mockResolvedValue({ success: true, data: [] });
+
+      render(<AdminMediaPage />);
+      await screen.findByText('Row 5');
+      expect(screen.queryByTestId('cropped-image')).not.toBeInTheDocument();
+
+      await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS);
+
+      expect(await screen.findByTestId('cropped-image')).toBeInTheDocument();
+      expect(screen.getByText(/keeps 100% × 80% of the image/)).toBeInTheDocument();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('adds videos to the list once their review copy is made', async () => {
     jest.useFakeTimers();
     try {
