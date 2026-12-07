@@ -208,8 +208,8 @@ describe('MediaUploadDialog Event selection and recoverable batches', () => {
 
   it('sends one batch id for every gallery file in a batch, retries included, and none for Events', async () => {
     let next = 0;
-    const randomUUID = jest.fn(() => `00000000-0000-4000-8000-00000000000${++next}`);
-    Object.defineProperty(globalThis, 'crypto', { configurable: true, value: { ...globalThis.crypto, randomUUID } });
+    const randomUUID = jest.spyOn(globalThis.crypto, 'randomUUID')
+      .mockImplementation(() => `00000000-0000-4000-8000-00000000000${++next}` as ReturnType<Crypto['randomUUID']>);
     const { refresh } = openUpload();
     choose();
     put.mockResolvedValueOnce().mockRejectedValueOnce(new Error('Second photo failed.')).mockResolvedValueOnce();
@@ -222,6 +222,7 @@ describe('MediaUploadDialog Event selection and recoverable batches', () => {
     expect(allocations).toHaveLength(4);
     expect(new Set(allocations.map(([, body]) => (body as { upload_batch?: string }).upload_batch))).toEqual(new Set(['00000000-0000-4000-8000-000000000001']));
     expect(randomUUID).toHaveBeenCalledTimes(1);
+    randomUUID.mockRestore();
   });
 
   it('marks an unsupported file as an individual failure and uploads the valid files', async () => {
