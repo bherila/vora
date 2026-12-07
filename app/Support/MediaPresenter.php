@@ -8,6 +8,7 @@ use App\Models\Character;
 use App\Models\Interest;
 use App\Models\Media;
 use App\Models\User;
+use App\Services\Media\PdqImageService;
 
 /**
  * Serializes Media for API responses. Owner and visitor shapes are deliberately
@@ -78,6 +79,10 @@ class MediaPresenter
             // an earlier item this one was flagged as a likely duplicate of.
             'file_hash' => $media->file_hash,
             'duplicate_of_media_id' => $media->duplicate_of_media_id,
+            // The picture inside a photo's solid border, as fractions of the
+            // image (MEDIA_PHOTO_BORDERS detect or on), so review can show
+            // what would be cropped.
+            'border_crop' => PdqImageService::borderCrop($media),
             'user' => [
                 'id' => $media->user_id,
                 'name' => $media->user?->name,

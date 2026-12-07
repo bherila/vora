@@ -57,6 +57,9 @@ them.
    none yet: its output cannot appear before approval. Videos resolved before their perceptual matches were read
    (`hls_similarity_checked_at` null) are backfilled by the same run
    (`ResolveDerivedMediaTest`).
+   With `MEDIA_PHOTO_BORDERS` on or `detect`, hashed photos without a border
+   have their mapping read again at most hourly; that step never counts toward
+   the alert, since older workers never measure borders (`PhotoBorderTest`).
 8. **Pages never wait on worker output.** Admin lists and moderation responses
    show cached processing state and queue a bounded, coalesced background
    refresh; perceptual matches are only read by the schedule

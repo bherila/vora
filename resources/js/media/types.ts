@@ -1,4 +1,5 @@
 import type { Audience } from '@/lib/audience';
+import type { BorderCrop } from '@/media/CroppedImage';
 import { heifMimeType } from '@/media/heifPhoto';
 
 export type { Audience };
@@ -169,6 +170,11 @@ export interface AdminMediaItem extends MediaItem {
   /** Admin-only dedup signals. */
   file_hash: string | null;
   duplicate_of_media_id: number | null;
+  /**
+   * The picture inside a photo's solid border when one was detected
+   * (MEDIA_PHOTO_BORDERS detect or on), otherwise null.
+   */
+  border_crop?: BorderCrop | null;
   cross_account_duplicates?: {
     other_account_count: number;
     match_count: number;

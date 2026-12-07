@@ -92,6 +92,20 @@ describe('moderating in place', () => {
     jest.mocked(fetchWrapper.post).mockReset();
   });
 
+  it('previews a photo without its detected border', async () => {
+    jest.mocked(fetchWrapper.get).mockResolvedValueOnce(page([
+      row(1, { thumbnail_url: 'https://storage.test/1-thumb.jpg', border_crop: { x: 0, y: 0.1, width: 1, height: 0.8, aspect_ratio: 2 } }),
+      row(2),
+    ]));
+
+    render(<AdminMediaPage />);
+    await screen.findByText('Row 1');
+
+    expect(screen.getByText(/Solid border detected: keeps 100% × 80% of the image/)).toBeInTheDocument();
+    expect(screen.getAllByTestId('cropped-image')).toHaveLength(1);
+    expect(screen.getByRole('img', { name: 'Without its border: Row 1' })).toHaveAttribute('src', 'https://storage.test/1-thumb.jpg');
+  });
+
   it('removes an approved row from the pending list without reloading the queue', async () => {
     jest.mocked(fetchWrapper.get).mockResolvedValueOnce(page([row(1), row(2)]));
     jest.mocked(fetchWrapper.post).mockResolvedValueOnce({ success: true, data: { ...row(1), moderation_status: 'approved' } });

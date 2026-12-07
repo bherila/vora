@@ -11,6 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { fetchWrapper } from '@/fetchWrapper';
+import { CroppedImage } from '@/media/CroppedImage';
 import { isHeifMimeType } from '@/media/heifPhoto';
 import { MediaPlayer } from '@/media/MediaPlayer';
 import { type AdminMediaItem, formatBytes, type ModerationStatusValue, type PagedResponse } from '@/media/types';
@@ -709,6 +710,19 @@ export function AdminMediaPage() {
                         className="max-h-40 w-full object-contain"
                       />
                     </div>
+                  </div>
+                )}
+                {item.border_crop && (item.thumbnail_url ?? item.url) && (
+                  <div className="grid gap-1">
+                    <span className="text-xs text-muted-foreground">
+                      Solid border detected: keeps {Math.round(item.border_crop.width * 100)}% × {Math.round(item.border_crop.height * 100)}% of the image. With photo borders on, it is shown like this:
+                    </span>
+                    <CroppedImage
+                      src={(item.thumbnail_url ?? item.url) as string}
+                      alt={`Without its border: ${item.title || item.original_filename}`}
+                      crop={item.border_crop}
+                      className="w-full max-w-xs rounded-md bg-muted"
+                    />
                   </div>
                 )}
                 <dl className="text-xs text-muted-foreground">
