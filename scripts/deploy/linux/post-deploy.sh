@@ -4,6 +4,9 @@
 #   post-deploy.sh <candidate-path> <php> [stable-path]
 # VORA_DEPLOY_PROFILE is prepended by the workflow. These are the checks the
 # cPanel path runs around its migrations (scripts/deploy-instance-remote.sh).
+# In embedded sign-in mode the action has already run the provider's own
+# migrations (run-auth-manager-migrations) and proved none is pending, so the
+# cutover check reads the same provider schema it does on cPanel.
 set -euo pipefail
 
 if [[ $# -lt 2 || $# -gt 3 ]]; then

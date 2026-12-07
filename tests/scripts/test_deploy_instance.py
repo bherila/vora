@@ -195,9 +195,18 @@ class LinuxHostWorkflowTest(unittest.TestCase):
             'persistent-paths: storage',
         ):
             self.assertIn('\n          ' + line + '\n', step, line)
-        self.assertIn('\n          env-assert: |\n            AUTH_SIGN_IN=provider\n', step)
+        self.assertIn('\n          env-assert: |\n            AUTH_SIGN_IN=${{ env.VORA_DEPLOY_SIGN_IN }}\n'
+                      '            APP_DEBUG=false\n', step)
         self.assertNotIn('\n          env-source:', step)
-        self.assertNotIn('\n          run-auth-manager-migrations:', step)
+
+    def test_sign_in_mode_defaults_to_provider_and_gates_provider_migrations(self):
+        # An environment without DEPLOY_SIGN_IN (the Event instance) keeps the provider
+        # assertion and runs no provider migrations, as before; embedded runs them.
+        header = workflow_job('deploy-linux').split('\n    steps:\n', 1)[0]
+        self.assertIn("      VORA_DEPLOY_SIGN_IN: ${{ vars.DEPLOY_SIGN_IN || 'provider' }}\n", header)
+        step = job_step(workflow_job('deploy-linux'), 'Deploy with the shared deployment action')
+        self.assertIn("\n          run-auth-manager-migrations: ${{ env.VORA_DEPLOY_SIGN_IN == 'embedded' }}\n", step)
+        self.assertNotIn('run-auth-manager-migrations', workflow_job('deploy'))
 
     def test_configured_hooks_exist_in_the_checkout(self):
         step = job_step(workflow_job('deploy-linux'), 'Deploy with the shared deployment action')
@@ -219,7 +228,7 @@ class LinuxHostWorkflowTest(unittest.TestCase):
         self.assertIn('release/scripts', paths)
         self.assertNotIn('release/storage', paths)
 
-    def compose(self, gate, release_sha='a' * 40, workflow_sha='a' * 40):
+    def compose(self, gate, release_sha='a' * 40, workflow_sha='a' * 40, sign_in='provider', profile='event'):
         step = job_step(workflow_job('deploy-linux'), 'Unpack tested release and compose hooks')
         script = textwrap.dedent(step.split('        run: |\n', 1)[1])
         with tempfile.TemporaryDirectory() as directory:
@@ -228,10 +237,13 @@ class LinuxHostWorkflowTest(unittest.TestCase):
             subprocess.run(['tar', '-czf', str(work / 'release.tgz'), '-C', str(SCRIPT.parent.parent), 'artisan'], check=True)
             (work / 'runner').mkdir()
             result = subprocess.run(['bash', '-c', script], cwd=work, text=True, capture_output=True, check=False,
-                                    env={**os.environ, 'DEPLOY_PROFILE': 'event', 'DEPLOY_CRON_GATE_FILE': gate,
+                                    env={**os.environ, 'DEPLOY_PROFILE': profile, 'DEPLOY_CRON_GATE_FILE': gate,
                                          'RUNNER_TEMP': str(work / 'runner'), 'RELEASE_SHA': release_sha,
-                                         'GITHUB_SHA': workflow_sha})
+                                         'GITHUB_SHA': workflow_sha, 'VORA_DEPLOY_SIGN_IN': sign_in})
             hook = work / 'runner/vora-linux-preflight.sh'
+            post_deploy = work / 'runner/vora-linux-post-deploy.sh'
+            if post_deploy.exists():
+                self.assertEqual(post_deploy.read_text().split('#!', 1)[0], hook.read_text().split('#!', 1)[0])
             return result, hook.read_text() if hook.exists() else None
 
     def test_missing_cron_gate_stops_before_the_action(self):
@@ -247,10 +259,23 @@ class LinuxHostWorkflowTest(unittest.TestCase):
         self.assertIn('only the workflow', result.stdout)
         self.assertIsNone(hook)
 
-    def test_composed_hooks_carry_the_profile(self):
+    def test_composed_hooks_carry_the_profile_and_sign_in_mode(self):
         result, hook = self.compose('.config/example/cron-enabled')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue(hook.startswith('VORA_DEPLOY_PROFILE=event\n#!/usr/bin/env bash\n'))
+        self.assertTrue(hook.startswith('VORA_DEPLOY_PROFILE=event\nVORA_DEPLOY_SIGN_IN=provider\n#!/usr/bin/env bash\n'))
+
+    def test_the_primary_composes_hooks_for_its_embedded_provider(self):
+        result, hook = self.compose('.config/example/cron-enabled', sign_in='embedded', profile='vora')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(hook.startswith('VORA_DEPLOY_PROFILE=vora\nVORA_DEPLOY_SIGN_IN=embedded\n#!/usr/bin/env bash\n'))
+
+    def test_an_unsupported_sign_in_mode_stops_before_the_action(self):
+        # The value is also written into env-assert, so nothing else may get through.
+        for sign_in in ('', 'local', 'Embedded', 'embedded\nAPP_DEBUG=true'):
+            result, hook = self.compose('.config/example/cron-enabled', sign_in=sign_in)
+            self.assertNotEqual(result.returncode, 0, sign_in)
+            self.assertIn('DEPLOY_SIGN_IN must be provider or embedded', result.stdout)
+            self.assertIsNone(hook)
 
 
 class LinuxHookTest(unittest.TestCase):
@@ -296,18 +321,23 @@ case "$*" in *"${TEST_FAIL_ON:-never matches}"*) exit 1;; esac
         return self.log.read_text().splitlines() if self.log.exists() else []
 
     def test_preflight_checks_the_carried_environment_with_the_incoming_code(self):
-        result = self.run_hook('preflight.sh', self.candidate_path, str(self.php), 'event-app', VORA_DEPLOY_PROFILE='event')
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.commands()[-1],
-                         f'{self.candidate}/scripts/preflight-instance.php {self.stable} event')
+        for sign_in in ('provider', 'embedded'):
+            result = self.run_hook('preflight.sh', self.candidate_path, str(self.php), 'event-app',
+                                   VORA_DEPLOY_PROFILE='event', VORA_DEPLOY_SIGN_IN=sign_in)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(self.commands()[-1],
+                             f'{self.candidate}/scripts/preflight-instance.php {self.stable} event {sign_in}')
 
-    def test_preflight_refuses_the_wrong_php_profile_or_paths(self):
+    def test_preflight_refuses_the_wrong_php_profile_sign_in_or_paths(self):
+        ok = {'VORA_DEPLOY_PROFILE': 'event', 'VORA_DEPLOY_SIGN_IN': 'provider'}
         cases = [
-            ((self.candidate_path, str(self.php), 'event-app'), {'TEST_PHP_VERSION': '8.4', 'VORA_DEPLOY_PROFILE': 'event'}),
-            ((self.candidate_path, str(self.php), 'event-app'), {}),
-            ((self.candidate_path, str(self.php), 'other-app'), {'VORA_DEPLOY_PROFILE': 'event'}),
-            (('../event-app', str(self.php), 'event-app'), {'VORA_DEPLOY_PROFILE': 'event'}),
-            ((self.candidate_path, 'php', 'event-app'), {'VORA_DEPLOY_PROFILE': 'event'}),
+            ((self.candidate_path, str(self.php), 'event-app'), {**ok, 'TEST_PHP_VERSION': '8.4'}),
+            ((self.candidate_path, str(self.php), 'event-app'), {'VORA_DEPLOY_SIGN_IN': 'provider'}),
+            ((self.candidate_path, str(self.php), 'event-app'), {'VORA_DEPLOY_PROFILE': 'event'}),
+            ((self.candidate_path, str(self.php), 'event-app'), {**ok, 'VORA_DEPLOY_SIGN_IN': 'local'}),
+            ((self.candidate_path, str(self.php), 'other-app'), ok),
+            (('../event-app', str(self.php), 'event-app'), ok),
+            ((self.candidate_path, 'php', 'event-app'), ok),
         ]
         for args, env in cases:
             self.assertNotEqual(self.run_hook('preflight.sh', *args, **env).returncode, 0, (args, env))
@@ -315,13 +345,15 @@ case "$*" in *"${TEST_FAIL_ON:-never matches}"*) exit 1;; esac
 
     def test_preflight_failure_propagates(self):
         result = self.run_hook('preflight.sh', self.candidate_path, str(self.php), 'event-app',
-                               VORA_DEPLOY_PROFILE='event', TEST_FAIL_ON='preflight-instance.php')
+                               VORA_DEPLOY_PROFILE='event', VORA_DEPLOY_SIGN_IN='provider',
+                               TEST_FAIL_ON='preflight-instance.php')
         self.assertNotEqual(result.returncode, 0)
 
     def test_preflight_refuses_a_symlinked_environment(self):
         (self.stable / '.env').unlink()
         (self.stable / '.env').symlink_to(self.home / 'elsewhere.env')
-        result = self.run_hook('preflight.sh', self.candidate_path, str(self.php), 'event-app', VORA_DEPLOY_PROFILE='event')
+        result = self.run_hook('preflight.sh', self.candidate_path, str(self.php), 'event-app',
+                               VORA_DEPLOY_PROFILE='event', VORA_DEPLOY_SIGN_IN='provider')
         self.assertNotEqual(result.returncode, 0)
 
     def test_post_deploy_runs_the_instance_checks_in_order(self):
@@ -393,7 +425,7 @@ echo "$n"; echo $((n - 1)) > {counter}
         result = self.run_hook('quiesce.sh', '../x', str(self.php), 'event-app')
         self.assertEqual(result.returncode, 2)
 
-    def verify(self, responses, site='https://event.example.test'):
+    def verify(self, responses, site='https://event.example.test', sign_in='provider'):
         # A fake ssh runs the remote script locally; a fake curl answers per path.
         self.fake('ssh', 'shift\nexec bash -c "$1"\n')
         mapping = '\n'.join(f'  *{path}) printf %s "{answer}" ;;' for path, answer in responses.items())
@@ -404,8 +436,10 @@ case "$url" in
   *) printf %s "404 " ;;
 esac
 ''')
-        return self.run_hook('verify-live.sh', DEPLOY_SSH_TARGET='vora-instance', DEPLOY_SITE_URL=site,
-                             VERIFY_RETRY_DELAY_SECONDS='0')
+        env = {'DEPLOY_SSH_TARGET': 'vora-instance', 'DEPLOY_SITE_URL': site, 'VERIFY_RETRY_DELAY_SECONDS': '0'}
+        if sign_in is not None:
+            env['VORA_DEPLOY_SIGN_IN'] = sign_in
+        return self.run_hook('verify-live.sh', **env)
 
     healthy = {
         '/build/manifest.json': '200 ', '/robots.txt': '200 ', ':443/': '200 ',
@@ -425,6 +459,48 @@ esac
 
     def test_live_verification_refuses_a_site_url_with_a_path(self):
         self.assertEqual(self.verify(self.healthy, site='https://event.example.test/app').returncode, 2)
+
+    def test_live_verification_requires_a_sign_in_mode(self):
+        for sign_in in (None, '', 'local'):
+            self.assertEqual(self.verify(self.healthy, sign_in=sign_in).returncode, 2, sign_in)
+
+    # The fake curl takes the first matching path, so the provider's own page comes first.
+    embedded = {
+        '/auth/login': '200 ',
+        '/build/manifest.json': '200 ', '/robots.txt': '200 ', ':443/': '200 ',
+        '/login': '302 https://app.example.test/auth/oauth/authorize?client_id=x&state=y',
+    }
+
+    def test_live_verification_accepts_an_embedded_provider_on_the_same_site(self):
+        result = self.verify(self.embedded, site='https://app.example.test', sign_in='embedded')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('/login: HTTP 302 to the embedded identity provider', result.stdout)
+        self.assertIn('Origin /auth/login: HTTP 200', result.stdout)
+
+    def test_live_verification_follows_a_custom_provider_mount(self):
+        responses = {'/id/login': '200 ', **self.embedded,
+                     '/login': '302 https://app.example.test/id/oauth/authorize?client_id=x'}
+        del responses['/auth/login']
+        result = self.verify(responses, site='https://app.example.test', sign_in='embedded')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Origin /id/login: HTTP 200', result.stdout)
+
+    def test_embedded_live_verification_refuses_a_broken_or_foreign_hand_off(self):
+        for path, answer in (
+            # The provider's own sign-in page does not render.
+            ('/auth/login', '500 '),
+            # Sign-in leaves the site, or goes somewhere other than the provider's authorize endpoint.
+            ('/login', '302 https://id.example.test/oauth/authorize?client_id=x'),
+            ('/login', '302 https://app.example.test/login'),
+            ('/login', '302 https://app.example.test/oauth/authorize?client_id=x'),
+            ('/login', '200 '),
+        ):
+            result = self.verify({**self.embedded, path: answer}, site='https://app.example.test', sign_in='embedded')
+            self.assertNotEqual(result.returncode, 0, (path, answer))
+
+    def test_provider_live_verification_refuses_an_embedded_hand_off(self):
+        result = self.verify(self.embedded, site='https://app.example.test', sign_in='provider')
+        self.assertNotEqual(result.returncode, 0)
 
 
 class InstanceDeploymentTest(unittest.TestCase):
@@ -717,6 +793,99 @@ class CandidatePublicationTest(unittest.TestCase):
         self.assertNotEqual(self.candidate_step('Clean isolated release directory', '456-2').returncode, 0)
         self.assertTrue(alias.is_symlink())
         self.assert_live_unchanged(self.environment.read_text())
+
+
+class PreflightSignInTest(unittest.TestCase):
+    """Run the real preflight with an expected sign-in mode, as the linux hook does."""
+
+    def setUp(self):
+        self.workspace = tempfile.TemporaryDirectory(prefix='vora-preflight-sign-in-test-')
+        self.root = Path(self.workspace.name)
+        self.target = self.root / 'app'
+        (self.target / 'storage/app/private').mkdir(parents=True)
+        self.candidate = self.root / 'candidate'
+        (self.candidate / 'scripts').mkdir(parents=True)
+        shutil.copyfile(SCRIPT.parent / 'preflight-instance.php', self.candidate / 'scripts/preflight-instance.php')
+        (self.candidate / 'vendor').symlink_to(SCRIPT.parent.parent / 'vendor', target_is_directory=True)
+        (self.candidate / 'config').mkdir()
+        for name in ('auth.php', 'instance.php'):
+            shutil.copyfile(SCRIPT.parent.parent / 'config' / name, self.candidate / 'config' / name)
+        # Embedded keys usually live outside the application, as on the primary's host.
+        self.keys = self.root / 'private-config/auth-manager/oauth'
+        self.php = shutil.which('php')
+        self.assertIsNotNone(self.php)
+
+    def tearDown(self):
+        self.workspace.cleanup()
+
+    def write_keys(self, directory, private_mode=0o600):
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / 'oauth-private.key').write_text('synthetic private key')
+        (directory / 'oauth-public.key').write_text('synthetic public key')
+        (directory / 'oauth-private.key').chmod(private_mode)
+        (directory / 'oauth-public.key').chmod(0o644)
+
+    def preflight(self, environment, *sign_in, profile='vora'):
+        (self.target / '.env').write_text(environment)
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith(('AUTH_', 'APP_PROFILE', 'MODULE_', 'PASSPORT_'))}
+        result = subprocess.run([self.php, str(self.candidate / 'scripts/preflight-instance.php'),
+                                 str(self.target), profile, *sign_in],
+                                env=env, text=True, capture_output=True, check=False)
+        # Nothing about the key directory's location reaches a public job log.
+        self.assertNotIn(str(self.root), result.stdout + result.stderr)
+        return result
+
+    def embedded_env(self, keys=None):
+        line = f'AUTH_MANAGER_EMBEDDED_KEYS_PATH={keys if keys is not None else self.keys}\n'
+        return 'APP_PROFILE=vora\nAUTH_SIGN_IN=embedded\n' + line
+
+    def test_the_embedded_primary_is_accepted_with_keys_outside_the_application(self):
+        self.write_keys(self.keys)
+        result = self.preflight(self.embedded_env(), 'embedded')
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_the_default_key_directory_is_under_the_targets_storage(self):
+        self.write_keys(self.target / 'storage/app/private/auth-manager/oauth')
+        result = self.preflight('APP_PROFILE=vora\nAUTH_SIGN_IN=embedded\n', 'embedded')
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_missing_or_exposed_embedded_keys_stop_the_release(self):
+        cases = {
+            'no keys': lambda: None,
+            'no public key': lambda: (self.write_keys(self.keys), (self.keys / 'oauth-public.key').unlink()),
+            'world-readable private key': lambda: self.write_keys(self.keys, 0o644),
+            'relative key directory': lambda: self.write_keys(self.target / 'keys'),
+        }
+        for name, prepare in cases.items():
+            with self.subTest(name):
+                shutil.rmtree(self.keys.parent.parent, ignore_errors=True)
+                prepare()
+                environment = self.embedded_env('keys' if name == 'relative key directory' else None)
+                result = self.preflight(environment, 'embedded')
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('Live files were not changed', result.stderr)
+
+    def test_the_sign_in_mode_must_be_the_environments(self):
+        self.write_keys(self.keys)
+        result = self.preflight(self.embedded_env(), 'provider')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("does not match the release environment's sign-in mode", result.stderr)
+        result = self.preflight('APP_PROFILE=event\nAUTH_SIGN_IN=provider\n', 'embedded', profile='event')
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_an_unsupported_expected_mode_is_refused(self):
+        self.write_keys(self.keys)
+        self.assertNotEqual(self.preflight(self.embedded_env(), 'local').returncode, 0)
+
+    def test_provider_mode_needs_no_provider_keys(self):
+        result = self.preflight('APP_PROFILE=event\nAUTH_SIGN_IN=provider\n', 'provider', profile='event')
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_the_cpanel_call_without_a_mode_is_unchanged(self):
+        # publish-instance-remote.sh passes two arguments and checks no keys.
+        result = self.preflight(self.embedded_env())
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 if __name__ == '__main__':

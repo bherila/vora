@@ -1,20 +1,24 @@
 #!/usr/bin/env bash
 # Application-specific live verification for host-profile linux. The shared
 # deployment action runs it on the runner after `artisan up` and its own /up
-# check, with DEPLOY_SSH_TARGET and DEPLOY_SITE_URL set. A failure here returns
-# the release to maintenance, so it asks only the host's own web server
-# (ORIGIN_URL, under the site's name) and never a CDN in front of it; the
-# workflow checks the public path separately afterwards.
+# check, with DEPLOY_SSH_TARGET and DEPLOY_SITE_URL set; VORA_DEPLOY_SIGN_IN
+# (provider or embedded) comes from the job. A failure here returns the release
+# to maintenance, so it asks only the host's own web server (ORIGIN_URL, under
+# the site's name) and never a CDN in front of it; the workflow checks the
+# public path separately afterwards.
 #
 # Proves that the web server can read the renamed-in public directory (a built
 # asset and robots.txt), that Laravel renders the home page, and that sign-in
-# hands off to an external identity provider.
+# hands off to the identity provider: an external one in provider mode, or, in
+# embedded mode, the provider mounted on this site, whose own sign-in page must
+# then render.
 set -euo pipefail
 
 : "${DEPLOY_SSH_TARGET:?}"
 : "${DEPLOY_SITE_URL:?}"
 origin=${ORIGIN_URL:-https://127.0.0.1}
 retry_delay=${VERIFY_RETRY_DELAY_SECONDS:-3}
+sign_in=${VORA_DEPLOY_SIGN_IN:-}
 
 [[ "$DEPLOY_SITE_URL" =~ ^https://([A-Za-z0-9.-]+)/?$ ]] || {
     echo 'DEPLOY_SITE_URL must be an https origin without a path.' >&2
@@ -31,14 +35,22 @@ origin_port=${BASH_REMATCH[4]:-443}
     echo 'VERIFY_RETRY_DELAY_SECONDS must be a whole number of seconds below 100.' >&2
     exit 2
 }
+[[ "$sign_in" == provider || "$sign_in" == embedded ]] || {
+    echo 'VORA_DEPLOY_SIGN_IN must be provider or embedded.' >&2
+    exit 2
+}
 
 # shellcheck disable=SC2029 # arguments are validated above and expand on the runner
-ssh "$DEPLOY_SSH_TARGET" "nohup bash -s -- $(printf '%q ' "$site_host" "$origin_address" "$origin_port" "$retry_delay")" <<'REMOTE'
+ssh "$DEPLOY_SSH_TARGET" "nohup bash -s -- $(printf '%q ' "$site_host" "$origin_address" "$origin_port" "$retry_delay" "$sign_in")" <<'REMOTE'
 set -euo pipefail
 site_host=$1
 address=$2
 port=$3
 retry_delay=$4
+sign_in=$5
+# Embedded sign-in sends /login to <mount>/oauth/authorize on this same site.
+embedded_authorize='^https://[^/?#]+((/[A-Za-z0-9._-]+)+)/oauth/authorize([?#]|$)'
+provider_mount=
 
 # Prints "<status> <redirect-url>" for one request. --insecure: this is the host
 # talking to itself on loopback; the certificate is for the CDN, not for clients.
@@ -65,6 +77,12 @@ expect() {
                     echo "Origin $path: HTTP $status to the identity provider"
                     return 0
                 fi ;;
+            embedded)
+                if [[ "$status" =~ ^30[12378]$ && "$host" == "$site_host" && "$location" =~ $embedded_authorize ]]; then
+                    provider_mount=${BASH_REMATCH[1]}
+                    echo "Origin $path: HTTP $status to the embedded identity provider"
+                    return 0
+                fi ;;
         esac
         [ "$attempt" -lt 3 ] && sleep "$retry_delay"
     done
@@ -75,5 +93,9 @@ expect() {
 expect /build/manifest.json 200
 expect /robots.txt 200
 expect / 200
-expect /login provider
+expect /login "$sign_in"
+if [ "$sign_in" = embedded ]; then
+    # The mounted provider renders its own sign-in page, from its own routes and tables.
+    expect "$provider_mount/login" 200
+fi
 REMOTE
