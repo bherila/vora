@@ -50,6 +50,7 @@ interface AdminUser {
   trusted_inviter: boolean;
   library_enabled: boolean;
   event_uploads_auto_approved: boolean;
+  share_links_enabled: boolean;
   /** Profile, gallery and Library uploads skip review (Event uploads have their own flag). */
   uploads_auto_approved: boolean;
   storage_limit_bytes: number | null;
@@ -208,6 +209,7 @@ function userFlags(user: AdminUser, eventProfile: boolean): string[] {
   if (user.id_verified) flags.push('ID/Age verified');
   if (user.uploads_auto_approved) flags.push('Uploads auto-approved');
   if (moduleEnabled('events') && user.event_uploads_auto_approved) flags.push('Event uploads auto-approved');
+  if (moduleEnabled('profiles') && user.share_links_enabled) flags.push('Public share links allowed');
   if (user.name_locked) flags.push('Real name locked');
   if (user.trusted_inviter) flags.push('Trusted inviter');
   if (!user.can_receive_invites) flags.push('No invites');
@@ -473,6 +475,20 @@ export function AdminUsersPage() {
       await loadUsers();
     } catch (error) {
       setError(error instanceof Error ? error.message : typeof error === 'string' ? error : 'Failed to update Event upload review.');
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const toggleShareLinks = async (user: AdminUser): Promise<void> => {
+    setSelectedId(user.id);
+    setActionLoading(user.id);
+    setError('');
+    try {
+      await patchUser(user.id, { share_links_enabled: !user.share_links_enabled });
+      await loadUsers();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : typeof error === 'string' ? error : 'Failed to update public share links.');
     } finally {
       setActionLoading(null);
     }
@@ -865,6 +881,17 @@ export function AdminUsersPage() {
                   </Button>
                   <p className="basis-full text-xs text-muted-foreground">
                     Exemptions apply when future uploads finish. Other media still needs review. Removing an exemption keeps already approved items approved.
+                  </p>
+                </ActionGroup>
+              )}
+
+              {moduleEnabled('profiles') && (
+                <ActionGroup title="Public share links">
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => void toggleShareLinks(user)} data-test="admin-users-toggle-share-links">
+                    {user.share_links_enabled ? 'Turn off public share links' : 'Turn on public share links'}
+                  </Button>
+                  <p className="basis-full text-xs text-muted-foreground">
+                    Lets this account make expiring, read-only links to one photo or video that anyone can open without signing in: its own media, or other media shared with Everyone. Turning this off stops its existing links working.
                   </p>
                 </ActionGroup>
               )}

@@ -137,4 +137,37 @@ describe('relativeTime', () => {
     expect(relativeTime('2026-10-22T12:00:00Z', now)).toBe('3d');
     expect(relativeTime('2026-09-01T12:00:00Z', now)).not.toMatch(/^\d+[mhd]$/);
   });
+
+  describe('media tiles', () => {
+    const many = (count: number): CommunityPost => ({
+      ...post,
+      attachments: Array.from({ length: count }, (_, index) => ({
+        type: 'media' as const, id: 100 + index, ulid: `01MEDIA${index}`, label: `Photo ${index + 1}`, media_type: 'photo' as const, thumbnail_url: `/thumb/${index}`,
+      })),
+    });
+
+    it('shows four tiles in the feed and sums up the rest on the last', () => {
+      render(<PostCard post={many(7)} />);
+
+      expect(screen.getAllByRole('link', { name: /^Open photo:/ })).toHaveLength(3);
+      const more = screen.getByRole('link', { name: 'Show all 7 items' });
+      expect(more).toHaveAttribute('href', '/p/01POST');
+      expect(more).toHaveTextContent('+4');
+    });
+
+    it('shows exactly four items without a summary tile', () => {
+      render(<PostCard post={many(4)} />);
+
+      expect(screen.getAllByRole('link', { name: /^Open photo:/ })).toHaveLength(4);
+      expect(screen.queryByRole('link', { name: /^Show all/ })).toBeNull();
+    });
+
+    it('shows every item on the post page', () => {
+      render(<PostCard post={many(7)} expanded />);
+
+      expect(screen.getAllByRole('link', { name: /^Open photo:/ })).toHaveLength(7);
+      expect(screen.queryByRole('link', { name: /^Show all/ })).toBeNull();
+    });
+  });
 });
+

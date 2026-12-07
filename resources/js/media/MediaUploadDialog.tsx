@@ -43,6 +43,11 @@ const AUDIENCE_READERS: Record<Exclude<Audience, 'specific'>, (owner: string) =>
   mutuals: (owner) => `${owner === 'you' ? 'your' : `${owner}'s`} mutuals`,
 };
 
+/** A fresh batch id; null where the browser cannot make one (grouping then falls back to time). */
+function newUploadBatchId(): string | null {
+  return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : null;
+}
+
 function sentenceStart(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
@@ -120,6 +125,9 @@ export function MediaUploadDialog({
   const [open, setOpen] = useState(isPage);
   const [selectedEventUlid, setSelectedEventUlid] = useState(eventUlid ?? '');
   const [batchStarted, setBatchStarted] = useState(false);
+  // One id for every file this batch sends, retries included, so the feed
+  // shows them as one update.
+  const uploadBatchRef = useRef<string | null>(null);
   const [discarding, setDiscarding] = useState(false);
   const nextIdRef = useRef(0);
   const [pending, setPending] = useState<QueuedUpload[]>([]);
@@ -214,6 +222,7 @@ export function MediaUploadDialog({
   };
 
   const resetForm = (): void => {
+    uploadBatchRef.current = null;
     updateQueue(() => []);
     setBatchStarted(false);
     setCharacterId(resolvedDefaultCharacterId === null ? '' : String(resolvedDefaultCharacterId));
@@ -270,7 +279,8 @@ export function MediaUploadDialog({
     const destination: MediaUploadDestination = isEvent ? { kind: 'event', ulid: selectedEventUlid }
       : isLibrary ? { kind: 'library', collectionUlid: libraryCollectionUlid ?? null }
         : { kind: 'gallery', characterId: characterId === '' ? null : Number(characterId), audience, audienceUserIds,
-          discoverable: discoverable && !(characterId === '' && onlyMe), announce: announce && !onlyMe, interestIds: uploadInterestIds };
+          discoverable: discoverable && !(characterId === '' && onlyMe), announce: announce && !onlyMe, interestIds: uploadInterestIds,
+          uploadBatch: uploadBatchRef.current ??= newUploadBatchId() };
     const controller = new AbortController();
     uploadAbortRef.current = controller;
     setUploading(true);
