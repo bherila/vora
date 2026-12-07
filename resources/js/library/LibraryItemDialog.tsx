@@ -13,6 +13,7 @@ import { instanceProfile } from '@/instance';
 import { itemShareTarget, type ShareTarget } from '@/library/LibraryDialogs';
 import { SaveToLibraryButton } from '@/library/SaveToLibraryButton';
 import { type LibraryCollection, libraryError, type LibraryItem } from '@/library/types';
+import { CroppedImage } from '@/media/CroppedImage';
 import { MediaPlayer } from '@/media/MediaPlayer';
 import { formatBytes } from '@/media/types';
 
@@ -157,6 +158,7 @@ interface LibraryItemPreviewProps {
 export function LibraryItemPreview({ item }: LibraryItemPreviewProps) {
   if (!item.available) return <span className="text-sm text-muted-foreground">Unavailable</span>;
   const image = item.media?.thumbnail_url || (item.media?.type === 'photo' ? item.media.url : null);
+  if (image && item.media?.display_crop) return <CroppedImage src={image} alt="" crop={item.media.display_crop} fit="cover" className="h-full w-full" />;
   if (image) return <ProtectedImage src={image} alt="" className="h-full w-full object-cover" />;
   if (item.body !== null) return <span className="line-clamp-6 whitespace-pre-wrap break-words p-4 text-left text-sm text-muted-foreground">{item.body}</span>;
   return <span className="text-sm text-muted-foreground">{item.media?.type === 'video' ? 'Video' : 'Media'}</span>;

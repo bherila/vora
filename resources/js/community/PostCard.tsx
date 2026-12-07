@@ -9,6 +9,7 @@ import { ReportButton } from '@/components/report-button';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { moduleEnabled } from '@/instance';
+import { CroppedImage } from '@/media/CroppedImage';
 
 import { communityApi } from './api';
 import { CommentThread } from './CommentThread';
@@ -84,7 +85,9 @@ function MediaGrid({ items, readOnly, showAll, moreHref }: MediaGridProps) {
             label={more ? `Show all ${items.length} items` : `Open ${video ? 'video' : 'photo'}: ${label}`}
             className={`relative block overflow-hidden bg-muted ${items.length > 1 ? 'aspect-square' : 'aspect-[4/3]'}`}
           >
-            <ProtectedImage src={attachment.thumbnail_url ?? ''} alt={label} className="h-full w-full object-cover" loading="lazy" />
+            {attachment.display_crop && attachment.thumbnail_url
+              ? <CroppedImage src={attachment.thumbnail_url} alt={label} crop={attachment.display_crop} fit="cover" loading="lazy" className="h-full w-full" />
+              : <ProtectedImage src={attachment.thumbnail_url ?? ''} alt={label} className="h-full w-full object-cover" loading="lazy" />}
             {video && !more && (
               <span className="absolute inset-0 flex items-center justify-center" aria-hidden="true">
                 <span className="flex h-12 w-12 items-center justify-center rounded-full bg-black/60 text-white">

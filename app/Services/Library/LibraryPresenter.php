@@ -7,6 +7,7 @@ use App\Models\LibraryItem;
 use App\Models\Media;
 use App\Models\User;
 use App\Services\Media\HlsService;
+use App\Services\Media\PdqImageService;
 use Illuminate\Support\Collection;
 
 class LibraryPresenter
@@ -94,7 +95,8 @@ class LibraryPresenter
                 : route('library.asset', ['ulid' => $item->ulid, 'variant' => $media->requiresPhotoPreview() ? 'thumbnail' : 'original'], false),
             'thumbnail_url' => $media->playbackThumbnailKey() === null ? null
                 : route('library.asset', ['ulid' => $item->ulid, 'variant' => 'thumbnail'], false),
-            'video' => $video, 'created_at' => $item->created_at?->toIso8601String(),
+            'video' => $video, 'display_crop' => PdqImageService::displayCrop($media),
+            'created_at' => $item->created_at?->toIso8601String(),
         ];
     }
 }

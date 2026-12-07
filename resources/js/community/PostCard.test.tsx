@@ -97,6 +97,19 @@ describe('PostCard', () => {
     expect(screen.getByRole('link', { name: /Story\s*A tale/ })).toHaveAttribute('href', '/s/01STORY');
   });
 
+  it('shows a photo preview without its solid border', () => {
+    render(<PostCard post={{
+      ...post,
+      attachments: [
+        { type: 'media', id: 21, ulid: '01MEDIA', media_type: 'photo', label: 'Portrait', thumbnail_url: '/api/media/by-ulid/01MEDIA/asset/thumbnail', display_crop: { x: 0, y: 0.1, width: 1, height: 0.8, aspect_ratio: 2 } },
+      ],
+    }} />);
+
+    const tile = screen.getByTestId('cropped-image');
+    expect(tile).toContainElement(screen.getByRole('img', { name: 'Portrait' }));
+    expect(screen.getByRole('link', { name: 'Open photo: Portrait' })).toContainElement(tile);
+  });
+
   it('falls back to a labelled chip for media without a preview yet', () => {
     render(<PostCard post={post} />);
 

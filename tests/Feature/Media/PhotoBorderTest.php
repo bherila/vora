@@ -3,13 +3,18 @@
 namespace Tests\Feature\Media;
 
 use App\Console\Commands\ResolveDerivedMedia;
+use App\Enums\Audience;
+use App\Models\LibraryItem;
 use App\Models\Media;
+use App\Models\Post;
 use App\Models\User;
+use App\Services\Library\LibraryPresenter;
 use App\Services\Media\PdqImageService;
 use App\Support\MediaPresenter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 /**
@@ -201,5 +206,100 @@ class PhotoBorderTest extends TestCase
         $state = $poll();
         $this->assertFalse($state['pending']);
         $this->assertSame(['x' => 0, 'y' => 0.127778, 'width' => 1, 'height' => 0.744444, 'aspect_ratio' => 2.38806], $state['border_crop']);
+    }
+
+    /** A photo with a stored border: 10% bars above and below a 2:1 picture. */
+    private function borderedPhoto(User $owner, string $audience = 'everyone'): Media
+    {
+        return Media::factory()->for($owner)->approved()->audience(Audience::from($audience))->create([
+            'photo_border' => ['crop' => ['x' => 0, 'y' => 0.1, 'width' => 1, 'height' => 0.8], 'aspect_ratio' => 2.0],
+        ]);
+    }
+
+    private const SHOWN = ['x' => 0.0, 'y' => 0.1, 'width' => 1.0, 'height' => 0.8, 'aspect_ratio' => 2.0];
+
+    public function test_photos_are_shown_cropped_only_when_on(): void
+    {
+        $photo = $this->borderedPhoto(User::factory()->approved()->create());
+
+        // detect: stored and previewed for admins, never shown cropped.
+        $this->assertNull(MediaPresenter::ownerView($photo)['display_crop']);
+        $this->assertNull(MediaPresenter::visitorView($photo)['display_crop']);
+
+        config(['media.photo_borders' => 'on']);
+        $this->assertSame(self::SHOWN, MediaPresenter::ownerView($photo)['display_crop']);
+        $this->assertSame(self::SHOWN, MediaPresenter::visitorView($photo)['display_crop']);
+        // Review judges the whole image; border_crop previews the crop there.
+        $admin = MediaPresenter::adminView($photo);
+        $this->assertNull($admin['display_crop']);
+        $this->assertSame(self::SHOWN, $admin['border_crop']);
+
+        // No border, or not measured yet: the whole image.
+        foreach ([['crop' => null], null] as $border) {
+            $photo->forceFill(['photo_border' => $border])->saveQuietly();
+            $this->assertNull(MediaPresenter::visitorView($photo->fresh())['display_crop']);
+        }
+    }
+
+    public function test_media_pages_carry_the_crop_when_on(): void
+    {
+        config(['media.photo_borders' => 'on']);
+        $owner = User::factory()->approved()->create();
+        $viewer = User::factory()->approved()->create();
+        $photo = $this->borderedPhoto($owner);
+
+        $this->actingAs($viewer)->getJson("/api/media/by-ulid/{$photo->ulid}")
+            ->assertOk()->assertJsonPath('data.display_crop.aspect_ratio', 2);
+    }
+
+    public function test_post_attachments_carry_the_crop_when_on(): void
+    {
+        config(['media.photo_borders' => 'on']);
+        $author = User::factory()->approved()->create();
+        $photo = $this->borderedPhoto($author);
+        $post = Post::factory()->for($author)->approved()->create(['audience' => Audience::Everyone]);
+        $post->attachments()->create(['attachable_type' => $photo->getMorphClass(), 'attachable_id' => $photo->id]);
+
+        $this->actingAs(User::factory()->approved()->create())->getJson("/api/posts/by-ulid/{$post->ulid}")
+            ->assertOk()->assertJsonPath('data.attachments.0.display_crop.height', 0.8);
+
+        config(['media.photo_borders' => 'detect']);
+        $this->actingAs($author)->getJson("/api/posts/by-ulid/{$post->ulid}")
+            ->assertOk()->assertJsonPath('data.attachments.0.display_crop', null);
+    }
+
+    public function test_library_items_carry_the_crop_when_on(): void
+    {
+        config(['media.photo_borders' => 'on']);
+        $owner = User::factory()->approved()->create();
+        $photo = $this->borderedPhoto($owner);
+        $item = new LibraryItem(['media_id' => $photo->id, 'source' => 'upload', 'title' => 'Scan']);
+        $item->user_id = $owner->id;
+        $item->save();
+
+        $this->assertSame(self::SHOWN, app(LibraryPresenter::class)->item($item->fresh(), $owner)['media']['display_crop']);
+    }
+
+    public function test_share_links_carry_the_crop_when_on(): void
+    {
+        config(['media.photo_borders' => 'on']);
+        $owner = User::factory()->approved()->create();
+        $owner->forceFill(['share_links_enabled' => true])->save();
+        $photo = $this->borderedPhoto($owner, 'followers');
+        $url = (string) $this->actingAs($owner)->postJson("/api/media/by-ulid/{$photo->ulid}/share-links", ['expires_in_days' => 7])
+            ->assertCreated()->json('data.url');
+
+        $this->app['auth']->forgetGuards();
+        $this->flushSession();
+        // JSON turns 0.0 and 1.0 into 0 and 1.
+        $this->assertEquals(self::SHOWN, $this->initialData($this->get('/s/'.basename($url))->assertOk())['share']['display_crop']);
+    }
+
+    /** @return array<string, mixed> */
+    private function initialData(TestResponse $response): array
+    {
+        $this->assertSame(1, preg_match('#<script id="initial-data"[^>]*>(.*?)</script>#s', (string) $response->getContent(), $match));
+
+        return json_decode($match[1], true, flags: JSON_THROW_ON_ERROR);
     }
 }

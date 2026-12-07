@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 
 import { BROWSING_PAGE_WIDTH } from '@/components/page-width';
 import { readInitialData } from '@/initialData';
+import { type BorderCrop, CroppedImage } from '@/media/CroppedImage';
 import { HlsVideoPlayer } from '@/media/HlsVideoPlayer';
 import { safeSameOriginUrl } from '@/security/dom-url';
 
@@ -13,6 +14,8 @@ export interface SharedItem {
   image_url: string | null;
   poster_url: string | null;
   hls_url: string | null;
+  /** The picture inside the photo's solid border, when photo borders are on. */
+  display_crop?: BorderCrop | null;
   expires_at: string;
 }
 
@@ -43,6 +46,8 @@ export function SharedMediaPage({ share }: SharedMediaPageProps) {
           ) : (
             <HlsVideoPlayer src={share.hls_url} className="max-h-[78svh] w-full" onError={() => setVideoFailed(true)} />
           )
+        ) : imageUrl !== null && share.display_crop ? (
+          <CroppedImage src={imageUrl} alt={title} crop={share.display_crop} className="max-h-[78svh] w-full" />
         ) : imageUrl !== null ? (
           <img src={imageUrl} alt={title} className="max-h-[78svh] w-auto object-contain" />
         ) : (

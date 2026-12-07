@@ -160,6 +160,17 @@ class PdqImageService
     }
 
     /**
+     * The crop photos are shown with: borderCrop() when MEDIA_PHOTO_BORDERS
+     * is "on", otherwise null (the whole image is shown).
+     *
+     * @return array{x: float, y: float, width: float, height: float, aspect_ratio: float}|null
+     */
+    public static function displayCrop(Media $photo): ?array
+    {
+        return self::photoBorderMode() === 'on' ? self::borderCrop($photo) : null;
+    }
+
+    /**
      * Permanent-delete cleanup: the worker's mapping is row-private and can
      * always go. There is no content-addressed output tree to GC (the worker
      * only stores a hash), so unlike HLS there is nothing shared to reference.

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Avatar } from '@/components/avatar';
 import { ProtectedImage } from '@/components/protected-image';
 import { Card, CardContent } from '@/components/ui/card';
+import { CroppedImage } from '@/media/CroppedImage';
 import type { MediaItem } from '@/media/types';
 import { safeInternalUrl } from '@/security/dom-url';
 
@@ -159,7 +160,9 @@ export function MediaThumbnail({ item }: { item: MediaItem }) {
   const src = item.thumbnail_url ?? (item.type === 'photo' ? item.url : null);
 
   if (src) {
-    return <ProtectedImage src={src} alt={alt} loading="lazy" className="h-full w-full object-cover" />;
+    return item.display_crop
+      ? <CroppedImage src={src} alt={alt} crop={item.display_crop} fit="cover" loading="lazy" className="h-full w-full" />
+      : <ProtectedImage src={src} alt={alt} loading="lazy" className="h-full w-full object-cover" />;
   }
 
   return (

@@ -110,6 +110,11 @@ export interface MediaItem {
   /** Signed URL of the small JPEG thumbnail/poster, when one was generated. */
   thumbnail_url: string | null;
   video: VideoStatus | null;
+  /**
+   * The picture inside the photo's solid border, shown instead of the whole
+   * image when photo borders are on; null (or absent) shows the whole image.
+   */
+  display_crop?: BorderCrop | null;
   interests: MediaInterest[];
   character: MediaCharacter | null;
   /**
