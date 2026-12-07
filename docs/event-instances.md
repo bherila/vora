@@ -208,8 +208,9 @@ each application's own path as shown in the README before its first release.
 ### Linux host profile
 
 The table above describes the default `cpanel` host profile. With
-`host_profile: linux` (as `deploy.yml` passes for the Event instance, or
-selected when dispatching **Release instance**), the `deploy-linux` job deploys
+`host_profile: linux` (as `deploy.yml` passes for the primary instance and the
+Event instance, or selected when dispatching **Release instance**), the
+`deploy-linux` job deploys
 the same tested archive to a plain Linux account through the pinned
 [shared deployment action](https://github.com/bherila/shared-cpanel-deployment)
 with its `host-profile: linux`. The `deploy` job is skipped. That host has a
@@ -280,6 +281,13 @@ The quiescence hook waits for every Artisan process the account owns, so each
 instance needs an account of its own. An embedded provider's keys may live
 outside the application, for example under the account's private configuration
 directory: releases never create, move or replace them.
+
+The primary instance's profile is the repository variable `PRIMARY_HOST_PROFILE`
+(`linux` when unset). Setting it to `cpanel` sends the next release through the
+cPanel `deploy` job, which also needs the `prod` environment's `SSH_*`,
+`DEPLOY_PATH` and `DEPLOY_WEB_ROOTS` secrets to point at the cPanel host again.
+Any other value fails the release before it builds. The Event instance's profile
+is fixed in `deploy.yml`.
 
 `DEPLOY_WEB_ROOTS` is not used. `DEPLOY_ENABLED` and `DEPLOY_PROFILE` keep their
 meaning. The action records the run's own commit as the release's, so this

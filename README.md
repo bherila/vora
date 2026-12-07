@@ -174,7 +174,12 @@ under `storage/` are initialized once and retained across deploys.
 
 See `.github/workflows/deploy.yml` for the primary production trigger. The reusable
 `release-instance.yml` workflow tests and builds once, then transfers that exact
-release to a selected GitHub environment. See [Event instances](docs/event-instances.md)
+release to a selected GitHub environment. The primary instance, like the Event
+instance, deploys to a plain Linux account as versioned releases through the
+shared deployment action, which runs the same checks and migrations (embedded
+provider included) through the hooks in `scripts/deploy/linux/`; see
+[Linux host profile](docs/event-instances.md#linux-host-profile). The commands
+above are the cPanel host profile's. See [Event instances](docs/event-instances.md)
 for deployment profiles, isolated storage, and additional targets.
 
 ### Name and Home Screen icon

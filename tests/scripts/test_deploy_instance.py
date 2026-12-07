@@ -176,12 +176,18 @@ class LinuxHostWorkflowTest(unittest.TestCase):
         self.assertIn("    if: inputs.host_profile != 'linux'\n", workflow_job('deploy').split('\n    steps:\n', 1)[0])
         self.assertIn("    if: inputs.host_profile == 'linux'\n", workflow_job('deploy-linux').split('\n    steps:\n', 1)[0])
 
-    def test_only_the_event_instance_uses_the_linux_profile(self):
+    def test_primary_and_event_instances_use_the_linux_profile(self):
         deploy = DEPLOY_WORKFLOW.read_text()
         primary = deploy.split('\n  release:\n', 1)[1].split('\n\n', 1)[0]
         event = deploy.split('\n  release-event:\n', 1)[1]
-        self.assertNotIn('host_profile', primary)
+        # One repository variable sends the primary back to cPanel; the test job
+        # refuses any other value before building (test_host_profile_must_be_cpanel_or_linux).
+        self.assertIn("      environment: prod\n      primary: true\n"
+                      "      host_profile: ${{ vars.PRIMARY_HOST_PROFILE || 'linux' }}\n", primary)
+        # The Event instance stays on linux, whatever the primary's switch says.
         self.assertIn('      environment: event-prod\n      host_profile: linux\n', event)
+        self.assertNotIn('PRIMARY_HOST_PROFILE', event)
+        self.assertIn('    needs: release\n', event)
 
     def test_shared_action_is_pinned_and_configured_for_host_owned_cron(self):
         step = job_step(workflow_job('deploy-linux'), 'Deploy with the shared deployment action')
