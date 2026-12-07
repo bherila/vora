@@ -140,6 +140,7 @@ class User extends Authenticatable implements MustVerifyEmail
             'is_disabled' => 'boolean',
             'library_enabled' => 'boolean',
             'event_uploads_auto_approved' => 'boolean',
+            'uploads_auto_approved' => 'boolean',
             'storage_limit_bytes' => 'integer',
             'storage_unlimited' => 'boolean',
             'can_receive_invites' => 'boolean',
