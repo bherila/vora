@@ -50,6 +50,7 @@ class UpdateProfileRequest extends FormRequest
             'notify_co_author_invite_accepted' => ['sometimes', 'boolean'],
             'notify_favorite' => ['sometimes', 'boolean'],
             'notify_message' => ['sometimes', 'boolean'],
+            'explore_include_own' => ['sometimes', 'boolean'],
             // The identity provider owns the address; the controller refuses a
             // different one with a message saying where to change it.
             'email' => ['sometimes', 'nullable', 'string', 'max:255'],
