@@ -179,6 +179,7 @@ class MediaController extends Controller implements HasMiddleware
             expectedSizeBytes: (int) $request->validated('size'),
             announceOnApproval: $request->announce(),
             thumbnailSizeBytes: $request->validated('thumbnail_size') !== null ? (int) $request->validated('thumbnail_size') : null,
+            uploadBatch: $request->validated('upload_batch'),
         );
 
         $media = $result['media'];

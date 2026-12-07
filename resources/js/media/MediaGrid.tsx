@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 
+import { Avatar } from '@/components/avatar';
 import { ProtectedImage } from '@/components/protected-image';
 import { Card, CardContent } from '@/components/ui/card';
 import type { MediaItem } from '@/media/types';
@@ -118,6 +119,7 @@ function MediaCard({ item, actions, href, compact, selected, onSelectedChange }:
         <p className="truncate text-sm font-medium" title={label}>
           {label}
         </p>
+        {item.byline && <UploaderByline uploader={item.byline} />}
         {item.interests.length > 0 && (
           <p className="truncate text-xs text-muted-foreground">
             {item.interests.map((i) => i.name).join(', ')}
@@ -126,6 +128,25 @@ function MediaCard({ item, actions, href, compact, selected, onSelectedChange }:
         {actions && <div className="flex min-w-0 gap-2">{actions}</div>}
       </CardContent>
     </Card>
+  );
+}
+
+function UploaderByline({ uploader }: { uploader: NonNullable<MediaItem['byline']> }) {
+  const href = safeInternalUrl(uploader.href);
+  const name = uploader.is_self ? `${uploader.display_name} (you)` : uploader.display_name;
+  const content = (
+    <>
+      <Avatar name={uploader.display_name} src={uploader.avatar_url} sizeClassName="h-5 w-5" />
+      <span className="truncate">{name}</span>
+    </>
+  );
+
+  return href ? (
+    <a href={href} className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground" data-test="media-uploader">
+      {content}
+    </a>
+  ) : (
+    <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" data-test="media-uploader">{content}</p>
   );
 }
 

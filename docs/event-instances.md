@@ -134,6 +134,45 @@ memory use is exactly one chunk. Selections are checked before streaming and
 between files. Revocation, storage failure or disconnect stops the archive.
 Downloads use short-lived session-bound tickets and a per-user concurrency lock.
 
+## Importing a photographer's delivery
+
+A professional delivery is hundreds of full-size files, often in one folder per
+part of the day, so an operator imports it on the host instead of through a
+phone. Copy the folders to the host, then upload each folder to its Event as an
+attendee:
+
+```bash
+php artisan events:import-photos "Getting ready" /path/to/delivery/Getting_Ready \
+  --as=organizer@example.test --exclude='*copy.jpg' --create --timezone=America/Denver --approve
+php artisan events:import-photos "Church service" /path/to/delivery/Ceremony-part1 /path/to/delivery/Ceremony-part2 \
+  --as=organizer@example.test --exclude='*copy.jpg' --approve
+```
+
+- The command takes the Event's ULID or exact name, and files or folders (read
+  recursively, in path order). `--dry-run` reports what would be uploaded or
+  skipped and changes nothing. `--create` makes a missing Event visible to
+  everyone in `--timezone`.
+- Each photo goes through the app's own upload path. The command refuses an
+  exact duplicate already in that Event before it signs a URL. It then reserves
+  the upload, PUTs the original and a thumbnail to the signed URLs, and completes
+  the upload. Re-running the command on the same delivery therefore uploads
+  nothing new. A later re-edit of a photo joins its earlier versions (see
+  [event photo versions](event-photo-versions.md)) rather than appearing twice.
+- The browser client computes a SHA-256, a 480 px thumbnail, the perceptual hash,
+  upright dimensions, EXIF flags and capture time; the command computes the same
+  on the host with GD and exif. The perceptual hash is a port of the browser's
+  blockhash and matches it exactly on the same pixels.
+  The two sides resize with different libraries, so a photo uploaded both ways
+  hashes a few bits apart, which versions already tolerate.
+- Only JPEG and PNG are imported. Upload HEIC photos and videos in the app.
+- `--approve` (administrator accounts only) approves each photo through the
+  ordinary reviewed-copy path, as the review queue would, retrying a database
+  deadlock when several imports run at once. A re-run with `--approve` also
+  approves photos an earlier run left awaiting review. Without it, imports wait
+  for review unless the account's Event uploads are exempt from review.
+- A photo whose upload fails is reported, the command exits non-zero, and its
+  pending row is left for `media:prune-orphans`. Re-run the command to retry it.
+
 ## Joining links and admission
 
 Use an Event's **Copy joining link** action to copy `/events/join/{ULID}` on

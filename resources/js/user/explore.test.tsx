@@ -5,8 +5,9 @@ import type { MediaTypeFilter } from '@/media/types';
 
 import { ExplorePage } from './explore';
 
-const listing = (items: unknown[] = []) => ({
-  items, loading: false, loadingMore: false, hasMore: false, error: null, loadMore: jest.fn(), reload: jest.fn(), removeLocal: jest.fn(),
+const mediaReload = jest.fn();
+const listing = (items: unknown[] = [], reload: () => void = jest.fn()) => ({
+  items, loading: false, loadingMore: false, hasMore: false, error: null, loadMore: jest.fn(), reload, removeLocal: jest.fn(),
 });
 
 const mediaFilters: Array<{ type: MediaTypeFilter; interestIds: number[] }> = [];
@@ -17,11 +18,11 @@ jest.mock('@/initialData', () => ({
 }));
 let mockProfilesEnabled = true;
 jest.mock('@/instance', () => ({ moduleEnabled: (module: string) => module !== 'profiles' || mockProfilesEnabled }));
-jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.fn() } }));
+jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.fn(), patch: jest.fn() } }));
 jest.mock('@/media/useMediaListing', () => ({
   useMediaListing: (_endpoint: string, filters: { type: MediaTypeFilter; interestIds: number[] }) => {
     mediaFilters.push(filters);
-    return listing(mediaItems);
+    return listing(mediaItems, mediaReload);
   },
 }));
 jest.mock('@/explore/useStoryListing', () => ({ useStoryListing: () => listing() }));
@@ -34,7 +35,11 @@ jest.mock('@/components/interest-picker', () => ({ InterestPicker: () => <p>Inte
 const lastFilters = () => mediaFilters[mediaFilters.length - 1];
 
 beforeEach(() => {
+  // Base UI forwards checkbox clicks as PointerEvent, which jsdom lacks.
+  Object.defineProperty(window, 'PointerEvent', { configurable: true, value: MouseEvent });
   mediaFilters.length = 0;
+  mediaReload.mockReset();
+  jest.mocked(fetchWrapper.patch).mockReset();
   mockProfilesEnabled = true;
   mediaItems = [{ id: 1 }];
   window.sessionStorage.clear();
@@ -115,4 +120,32 @@ it('leaves out the People pointer when the instance has no profiles', () => {
 
   expect(screen.getByText('Nothing shared here yet.')).toBeInTheDocument();
   expect(screen.queryByRole('link', { name: 'Find people to follow' })).toBeNull();
+});
+
+it('saves the Show my media preference before reloading the media listing', async () => {
+  jest.mocked(fetchWrapper.patch).mockResolvedValue({ success: true, data: { explore_include_own: false } });
+  render(<ExplorePage />);
+
+  const toggle = screen.getByRole('checkbox', { name: 'Show my media' });
+  expect(toggle).toHaveAttribute('aria-checked', 'true');
+  fireEvent.click(toggle);
+
+  await waitFor(() => expect(mediaReload).toHaveBeenCalledTimes(1));
+  expect(fetchWrapper.patch).toHaveBeenCalledWith('/api/account', { explore_include_own: false });
+  expect(screen.getByRole('checkbox', { name: 'Show my media' })).toHaveAttribute('aria-checked', 'false');
+
+  fireEvent.click(screen.getByRole('tab', { name: 'Stories' }));
+  expect(screen.queryByRole('checkbox', { name: 'Show my media' })).toBeNull();
+});
+
+it('keeps the Show my media preference and listing when the save fails', async () => {
+  jest.mocked(fetchWrapper.patch).mockRejectedValue('Too many requests.');
+  render(<ExplorePage />);
+
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Show my media' }));
+
+  await waitFor(() => expect(fetchWrapper.patch).toHaveBeenCalled());
+  await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Show my media' })).not.toHaveAttribute('data-disabled'));
+  expect(screen.getByRole('checkbox', { name: 'Show my media' })).toHaveAttribute('aria-checked', 'true');
+  expect(mediaReload).not.toHaveBeenCalled();
 });

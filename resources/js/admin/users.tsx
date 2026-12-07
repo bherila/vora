@@ -51,6 +51,8 @@ interface AdminUser {
   library_enabled: boolean;
   event_uploads_auto_approved: boolean;
   share_links_enabled: boolean;
+  /** Profile, gallery and Library uploads skip review (Event uploads have their own flag). */
+  uploads_auto_approved: boolean;
   storage_limit_bytes: number | null;
   storage_unlimited: boolean;
   effective_storage_limit_bytes: number | null;
@@ -205,6 +207,7 @@ function userFlags(user: AdminUser, eventProfile: boolean): string[] {
   if (user.is_banned && user.ban_appeal_at) flags.push('Appeal pending');
   if (user.is_on_legal_hold) flags.push('Legal hold');
   if (user.id_verified) flags.push('ID/Age verified');
+  if (user.uploads_auto_approved) flags.push('Uploads auto-approved');
   if (moduleEnabled('events') && user.event_uploads_auto_approved) flags.push('Event uploads auto-approved');
   if (moduleEnabled('profiles') && user.share_links_enabled) flags.push('Public share links allowed');
   if (user.name_locked) flags.push('Real name locked');
@@ -486,6 +489,20 @@ export function AdminUsersPage() {
       await loadUsers();
     } catch (error) {
       setError(error instanceof Error ? error.message : typeof error === 'string' ? error : 'Failed to update public share links.');
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const toggleUploadApproval = async (user: AdminUser): Promise<void> => {
+    setSelectedId(user.id);
+    setActionLoading(user.id);
+    setError('');
+    try {
+      await patchUser(user.id, { uploads_auto_approved: !user.uploads_auto_approved });
+      await loadUsers();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : typeof error === 'string' ? error : 'Failed to update upload review.');
     } finally {
       setActionLoading(null);
     }
@@ -846,6 +863,15 @@ export function AdminUsersPage() {
                     {user.library_enabled ? 'Disable Library storage' : 'Enable Library storage'}
                   </Button>
                 )}
+              </ActionGroup>
+
+              <ActionGroup title="Upload review">
+                <Button size="sm" variant="outline" disabled={busy} onClick={() => void toggleUploadApproval(user)}>
+                  {user.uploads_auto_approved ? 'Require upload review' : 'Skip upload review'}
+                </Button>
+                <p className="basis-full text-xs text-muted-foreground">
+                  Covers this account&apos;s profile pictures, profile uploads and Library uploads{moduleEnabled('events') ? ', not Event uploads' : ''}. Needs a verified email. Applies when future uploads finish; already approved items stay approved if you remove it.
+                </p>
               </ActionGroup>
 
               {moduleEnabled('events') && (

@@ -11,7 +11,9 @@ them.
    `getSignedMultipartUploadPartUrl`, `createMultipartUpload`) is listed in
    `PRESIGN_SITES` with how its upload is reserved. Any method that reserves an
    upload (`MediaUploadService::createPendingUpload`) is a routed controller
-   action listed in `UPLOAD_SURFACES`.
+   action listed in `UPLOAD_SURFACES`, or a host-only console command listed in
+   `OPERATOR_SURFACES` (today only `events:import-photos`), which needs no route
+   or throttle because only someone with a shell on the host can run it.
 2. **Exact duplicates are refused before a URL is signed.** Each listed upload
    action calls its destination's `MediaDuplicateService` exact check before
    `createPendingUpload()`, so a byte-identical file is refused with `409` and its

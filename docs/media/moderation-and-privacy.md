@@ -10,6 +10,17 @@ can adopt them without duplication.
 Every upload starts at `moderation_status = pending`. An admin reviews it for
 legality and TOS/AUP compliance and approves or rejects it.
 
+An administrator can exempt an account from review on the Users page. With
+`users.uploads_auto_approved`, the account's profile pictures, profile uploads
+and Library uploads are approved as soon as they finish. With
+`users.event_uploads_auto_approved`, the same happens for its Event uploads,
+for events it can view. Either exemption needs a verified email. An automatic
+approval goes through the same immutable reviewed-copy path as an admin's,
+including for videos. It records no reviewer and leaves a note naming the
+exemption. A storage failure leaves the upload pending instead. Only uploads
+that finish after the exemption is granted are affected, and removing it does
+not withdraw earlier approvals.
+
 - Enum: `App\Enums\ModerationStatus` (`pending`, `approved`, `rejected`).
 - Trait: `App\Traits\Moderatable` — `approve()` / `reject()` (record reviewer +
   timestamp + notes), plus `pendingReview` / `moderationStatus` scopes.
