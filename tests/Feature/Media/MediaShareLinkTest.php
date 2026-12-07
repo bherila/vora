@@ -385,7 +385,7 @@ class MediaShareLinkTest extends TestCase
         Storage::disk('hls')->put('by-id/sha256:abc/master.m3u8', "#EXTM3U\n720p/index.m3u8\n");
         Storage::disk('hls')->put('by-id/sha256:abc/720p/index.m3u8', "#EXTM3U\nseg_0.m4s\n");
         $this->partialMock(FileStorageService::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('getSignedViewUrl')->andReturn('https://r2.example/seg_0.m4s');
+            $mock->shouldReceive('getStableViewUrl')->andReturn('https://r2.example/seg_0.m4s');
         });
         $link = $this->createLink($owner, $video);
 
