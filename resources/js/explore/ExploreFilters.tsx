@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 
 import { InterestPicker } from '@/components/interest-picker';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { fetchWrapper } from '@/fetchWrapper';
 import type { MediaTypeFilter } from '@/media/types';
@@ -21,6 +22,9 @@ interface ExploreFiltersProps {
   onInterestIdsChange: (next: number[]) => void;
   /** The viewer's own profile interests, which Explore opens filtered to. */
   defaultInterestIds: number[];
+  /** Omit to hide the "Show my media" switch (media tab only). */
+  includeOwn?: boolean | undefined;
+  onIncludeOwnChange?: ((next: boolean) => void) | undefined;
   disabled?: boolean;
 }
 
@@ -64,6 +68,8 @@ export function ExploreFilters({
   interestIds,
   onInterestIdsChange,
   defaultInterestIds,
+  includeOwn,
+  onIncludeOwnChange,
   disabled = false,
 }: ExploreFiltersProps) {
   const [open, setOpen] = useState(false);
@@ -93,6 +99,17 @@ export function ExploreFilters({
             </Button>
           ))}
         </div>
+      )}
+
+      {includeOwn !== undefined && onIncludeOwnChange !== undefined && (
+        <label className="inline-flex items-center gap-2 px-1 text-sm">
+          <Checkbox
+            checked={includeOwn}
+            disabled={disabled}
+            onCheckedChange={(checked) => onIncludeOwnChange(checked === true)}
+          />
+          Show my media
+        </label>
       )}
 
       <Popover open={open} onOpenChange={setOpen}>

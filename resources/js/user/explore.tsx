@@ -1,7 +1,7 @@
 import { BookOpen, Images, VenetianMask } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Toaster } from 'sonner';
+import { toast, Toaster } from 'sonner';
 
 import { SuggestedPeopleStrip } from '@/components/app-side-rail';
 import { FavoriteButton } from '@/components/favorite-button';
@@ -13,6 +13,7 @@ import { type PersonaDiscoveryItem, PersonaGrid } from '@/explore/PersonaGrid';
 import { StoryGrid } from '@/explore/StoryGrid';
 import { usePersonaListing } from '@/explore/usePersonaListing';
 import { useStoryListing } from '@/explore/useStoryListing';
+import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
 import { moduleEnabled } from '@/instance';
 import { MediaGrid } from '@/media/MediaGrid';
@@ -27,6 +28,8 @@ interface ExploreInitial {
   stories?: PagedResponse<StoryDiscoveryItem>;
   personas?: PagedResponse<PersonaDiscoveryItem>;
   default_interest_ids?: number[];
+  /** The viewer's saved preference for seeing their own media here. */
+  include_own?: boolean;
 }
 
 const TABS: ReadonlyArray<{ value: ExploreTab; label: string; Icon: typeof Images }> = [
@@ -54,7 +57,25 @@ export function ExplorePage() {
   const [tab, setTab] = useState<ExploreTab>('media');
   const [typeFilter, setTypeFilter] = useState<MediaTypeFilter>('all');
   const [interestIds, setInterestIds] = useState<number[]>(() => initial?.default_interest_ids ?? []);
+  const [includeOwn, setIncludeOwn] = useState<boolean>(() => initial?.include_own !== false);
+  const [savingIncludeOwn, setSavingIncludeOwn] = useState(false);
   const mediaListing = useMediaListing('/api/explore', { type: typeFilter, interestIds }, initial?.media);
+  const { reload: reloadMedia } = mediaListing;
+
+  // The preference is saved on the account, so the listing reads it on the
+  // server; the page only reloads once the save has landed.
+  const changeIncludeOwn = async (next: boolean): Promise<void> => {
+    setSavingIncludeOwn(true);
+    try {
+      await fetchWrapper.patch('/api/account', { explore_include_own: next });
+      setIncludeOwn(next);
+      reloadMedia();
+    } catch (err) {
+      toast.error(typeof err === 'string' ? err : 'Could not save that preference.');
+    } finally {
+      setSavingIncludeOwn(false);
+    }
+  };
   const storyListing = useStoryListing(interestIds, initial?.stories);
   const personaListing = usePersonaListing(interestIds, initial?.personas);
   const activeListing = tab === 'media' ? mediaListing : tab === 'stories' ? storyListing : personaListing;
@@ -100,7 +121,9 @@ export function ExplorePage() {
         interestIds={interestIds}
         onInterestIdsChange={setInterestIds}
         defaultInterestIds={defaultInterestIds}
-        disabled={activeListing.loading}
+        includeOwn={tab === 'media' ? includeOwn : undefined}
+        onIncludeOwnChange={tab === 'media' ? (next) => { void changeIncludeOwn(next); } : undefined}
+        disabled={activeListing.loading || savingIncludeOwn}
       />
 
       <SuggestedPeopleStrip />
