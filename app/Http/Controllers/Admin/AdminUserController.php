@@ -241,6 +241,14 @@ class AdminUserController extends Controller
             $user->event_uploads_auto_approved = (bool) $data['event_uploads_auto_approved'];
         }
 
+        if (array_key_exists('share_links_enabled', $data)) {
+            $user->share_links_enabled = (bool) $data['share_links_enabled'];
+        }
+
+        if (array_key_exists('uploads_auto_approved', $data)) {
+            $user->uploads_auto_approved = (bool) $data['uploads_auto_approved'];
+        }
+
         if (array_key_exists('storage_unlimited', $data)) {
             $user->storage_unlimited = (bool) $data['storage_unlimited'];
             if ($user->storage_unlimited) {
@@ -490,6 +498,8 @@ class AdminUserController extends Controller
             'deleted_at' => $user->deleted_at?->toIso8601String(),
             'is_approved' => $user->isApproved(),
             'event_uploads_auto_approved' => (bool) $user->event_uploads_auto_approved,
+            'share_links_enabled' => (bool) $user->share_links_enabled,
+            'uploads_auto_approved' => (bool) $user->uploads_auto_approved,
             'email_verified' => $user->hasVerifiedEmail(),
             'id_verified' => $user->id_verified_at !== null,
             'birth_date_verified' => $user->id_verified_at !== null,

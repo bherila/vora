@@ -84,6 +84,7 @@ class User extends Authenticatable implements MustVerifyEmail
         'notify_co_author_invite_accepted',
         'notify_favorite',
         'notify_message',
+        'explore_include_own',
         'profile_picture_media_id',
     ];
 
@@ -95,6 +96,7 @@ class User extends Authenticatable implements MustVerifyEmail
     protected $attributes = [
         'location_country_audience' => 'nobody',
         'location_city_audience' => 'nobody',
+        'explore_include_own' => true,
     ];
 
     /**
@@ -138,6 +140,8 @@ class User extends Authenticatable implements MustVerifyEmail
             'is_disabled' => 'boolean',
             'library_enabled' => 'boolean',
             'event_uploads_auto_approved' => 'boolean',
+            'share_links_enabled' => 'boolean',
+            'uploads_auto_approved' => 'boolean',
             'storage_limit_bytes' => 'integer',
             'storage_unlimited' => 'boolean',
             'can_receive_invites' => 'boolean',
@@ -155,6 +159,7 @@ class User extends Authenticatable implements MustVerifyEmail
             'notify_co_author_invite_accepted' => 'boolean',
             'notify_favorite' => 'boolean',
             'notify_message' => 'boolean',
+            'explore_include_own' => 'boolean',
             'chat_sync_version' => 'integer',
         ];
     }

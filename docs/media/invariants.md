@@ -11,7 +11,9 @@ them.
    `getSignedMultipartUploadPartUrl`, `createMultipartUpload`) is listed in
    `PRESIGN_SITES` with how its upload is reserved. Any method that reserves an
    upload (`MediaUploadService::createPendingUpload`) is a routed controller
-   action listed in `UPLOAD_SURFACES`.
+   action listed in `UPLOAD_SURFACES`, or a host-only console command listed in
+   `OPERATOR_SURFACES` (today only `events:import-photos`), which needs no route
+   or throttle because only someone with a shell on the host can run it.
 2. **Exact duplicates are refused before a URL is signed.** Each listed upload
    action calls its destination's `MediaDuplicateService` exact check before
    `createPendingUpload()`, so a byte-identical file is refused with `409` and its
@@ -55,6 +57,9 @@ them.
    none yet: its output cannot appear before approval. Videos resolved before their perceptual matches were read
    (`hls_similarity_checked_at` null) are backfilled by the same run
    (`ResolveDerivedMediaTest`).
+   With `MEDIA_PHOTO_BORDERS` on or `detect`, hashed photos without a border
+   have their mapping read again at most hourly; that step never counts toward
+   the alert, since older workers never measure borders (`PhotoBorderTest`).
 8. **Pages never wait on worker output.** Admin lists and moderation responses
    show cached processing state and queue a bounded, coalesced background
    refresh; perceptual matches are only read by the schedule

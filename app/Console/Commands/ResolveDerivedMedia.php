@@ -89,7 +89,20 @@ class ResolveDerivedMedia extends Command
             'hls_similarity_checked_at', $limit, fn (Media $video): bool => $hls->backfillPerceptualMatches($video), 'video similarity',
         );
 
-        $this->info("photos: {$photos[0]} hashed of {$photos[1]} checked; videos: {$videos[0]} resolved of {$videos[1]} checked; similar-video matches: {$similar[0]} read of {$similar[1]} checked");
+        // Hashed photos whose border the worker had not measured when their
+        // hash was read (MEDIA_PHOTO_BORDERS). The worker measures earlier
+        // images as its sweep reaches them, so these are re-read at most
+        // hourly; and since a worker without border detection never writes
+        // one, they never count towards a stuck alert.
+        $borders = ! $pdq->diskConfigured() || PdqImageService::photoBorderMode() === 'off' ? [0, 0] : $this->resolve(
+            Media::query()->where('type', MediaType::Photo->value)->whereNotNull('pdq_hash')->whereNull('photo_border')
+                ->where(fn (Builder $due) => $due->whereNull('photo_border_checked_at')
+                    ->orWhere('photo_border_checked_at', '<', now()->subMinutes(PdqImageService::BORDER_RECHECK_AFTER_MINUTES))),
+            'photo_border_checked_at', $limit, fn (Media $photo): bool => $pdq->ensureBorderResolved($photo), 'photo border',
+            fn (Media $photo): bool => false,
+        );
+
+        $this->info("photos: {$photos[0]} hashed of {$photos[1]} checked; videos: {$videos[0]} resolved of {$videos[1]} checked; similar-video matches: {$similar[0]} read of {$similar[1]} checked; photo borders: {$borders[0]} read of {$borders[1]} checked");
 
         $this->raiseStuck();
 

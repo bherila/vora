@@ -1,4 +1,5 @@
 import type { Audience } from '@/lib/audience';
+import type { BorderCrop } from '@/media/CroppedImage';
 import { heifMimeType } from '@/media/heifPhoto';
 
 export type { Audience };
@@ -56,6 +57,13 @@ export interface MediaCharacter {
   display_name: string;
 }
 
+export interface MediaByline {
+  display_name: string;
+  avatar_url: string | null;
+  href: string;
+  is_self: boolean;
+}
+
 export interface EditableMedia {
   title: string | null;
   character_id: number | null;
@@ -104,6 +112,11 @@ export interface MediaItem {
   video: VideoStatus | null;
   interests: MediaInterest[];
   character: MediaCharacter | null;
+  /**
+   * Explore only, when an admin turned bylines on: who shared the item. A
+   * persona's media names the persona, never the account behind it.
+   */
+  byline?: MediaByline | null;
   created_at: string | null;
   /** Present only on the single-media view: whether the current viewer saved it. */
   favorited?: boolean;
@@ -115,6 +128,8 @@ export interface MediaItem {
   owner?: MediaOwner | null;
   /** Present on the single-media view: whether the viewer may report this item. */
   can_report?: boolean;
+  /** Present on the single-media view: public share links the viewer may create or manage. */
+  share_links?: { can_create: boolean; available: boolean };
   /** Videos on the single-media view: chapters in playback order. */
   chapters?: VideoChapter[];
   /** Videos on the single-media view: whether the viewer may edit chapters (the uploader). */
@@ -157,6 +172,11 @@ export interface AdminMediaItem extends MediaItem {
   /** Admin-only dedup signals. */
   file_hash: string | null;
   duplicate_of_media_id: number | null;
+  /**
+   * The picture inside a photo's solid border when one was detected
+   * (MEDIA_PHOTO_BORDERS detect or on), otherwise null.
+   */
+  border_crop?: BorderCrop | null;
   cross_account_duplicates?: {
     other_account_count: number;
     match_count: number;

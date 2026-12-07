@@ -57,6 +57,9 @@ class StoreMediaRequest extends FormRequest
             // detection. Null when the client could not hash (e.g. a huge video).
             'file_hash' => ['nullable', 'string', 'regex:/^[0-9a-f]{64}$/'],
             'announce' => ['sometimes', 'boolean'],
+            // The upload dialog's id for files it sends together, so they share
+            // one feed update. Never trusted for more than grouping.
+            'upload_batch' => ['sometimes', 'nullable', 'uuid'],
         ];
     }
 

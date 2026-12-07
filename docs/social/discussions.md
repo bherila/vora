@@ -105,6 +105,36 @@ same thread.
   post, one thread, several media.
 - Attached-content privacy continues to clamp the discussion's visibility.
 
+### Batched feed updates
+
+Gallery uploads announced since batching share **one feed update per batch**.
+The update is linked from each item as `announcement_post_id`, separate from
+`canonical_post_id`:
+
+- Items join an update when they were sent in the same upload batch (the dialog
+  sends one `upload_batch` id per batch) or were uploaded by the same identity
+  within `AnnouncementPostService::BATCH_WINDOW_MINUTES` of an item already in
+  it. Joining also needs identical privacy (audience, Specific-people list,
+  Explore listing, persona) and fewer than `MAX_BATCH_ITEMS` items. Only the
+  first item to be approved notifies followers. Items approved later join the
+  existing update without bumping it.
+- Likes and comments on the update are about the whole update. The first item
+  alone uses the update as its discussion, as before. When a second item joins,
+  the first gets a thread of its own. Once people have commented on the first
+  item alone, its update is never shared: later items start their own update,
+  so those comments keep following that item's privacy. The others start with
+  their own lazily created, feed-hidden discussions.
+- An item that stops being publishable (rejected, deleted, announcement turned
+  off) leaves the update and rejoins if it is approved again. When nothing in
+  the update is shown, the update is hidden, like a single announcement. An item
+  whose privacy changes moves to an update of its own, without a second
+  notification.
+- If the author deletes an update, its items are never announced again.
+- Announcements made before batching keep `canonical_post_id` alone and keep
+  their original behaviour. They are not backfilled.
+- Feed cards show four tiles, with "+N" on the last, which opens the post page
+  where every item is shown.
+
 ## Author-scoped control
 
 Losing access to a discussion must not strand what you wrote there. *Your

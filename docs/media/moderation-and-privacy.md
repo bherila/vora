@@ -10,6 +10,17 @@ can adopt them without duplication.
 Every upload starts at `moderation_status = pending`. An admin reviews it for
 legality and TOS/AUP compliance and approves or rejects it.
 
+An administrator can exempt an account from review on the Users page. With
+`users.uploads_auto_approved`, the account's profile pictures, profile uploads
+and Library uploads are approved as soon as they finish. With
+`users.event_uploads_auto_approved`, the same happens for its Event uploads,
+for events it can view. Either exemption needs a verified email. An automatic
+approval goes through the same immutable reviewed-copy path as an admin's,
+including for videos. It records no reviewer and leaves a note naming the
+exemption. A storage failure leaves the upload pending instead. Only uploads
+that finish after the exemption is granted are affected, and removing it does
+not withdraw earlier approvals.
+
 - Enum: `App\Enums\ModerationStatus` (`pending`, `approved`, `rejected`).
 - Trait: `App\Traits\Moderatable` — `approve()` / `reject()` (record reviewer +
   timestamp + notes), plus `pendingReview` / `moderationStatus` scopes.
@@ -138,6 +149,31 @@ Viewing permits durable Save for accounts
 with Library storage enabled. Revocation prevents further access through the
 share, but does not remove existing independent saves. Saved media is still
 subject to moderation, and has no access to the source discussion or metadata.
+
+### Public share links
+
+An administrator can allow an account to create public share links (Admin →
+Users → Public share links). A link shows one approved, ready gallery photo or
+video to anyone who has it, without signing in: no comments, no other media, and
+never a video's original file. The account may link anything it uploaded, and
+someone else's item only while that item is shared with Everyone and the account
+can see it. Every link expires after 1, 7 (default) or 30 days.
+
+Each request to the page, image or HLS proxy re-checks the link
+(`ShareLinkService::isUsable`). A link stops working when it expires or is
+revoked, when the item is rejected, deleted or narrowed from Everyone (for a link
+to someone else's item), when its persona is deleted, when the owner is
+deactivated, disabled or hidden by a ban, or when the creator loses the
+permission or access. Persona media names only the persona.
+
+A signed-in visitor who can see the item anyway is sent to `/m/{ulid}`, whatever
+state the link is in: the link only adds access, and that is decided when it is
+opened. A guest who reaches an unavailable link can sign in and return to it.
+
+The creator, the item's owner and administrators can see and revoke links; only
+the creator can copy one again. Tokens are stored hashed for lookup and
+encrypted for the creator's copy. Responses are `no-store`, `noindex`, and send
+no referrer.
 
 ## How they combine
 

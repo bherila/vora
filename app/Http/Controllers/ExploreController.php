@@ -15,11 +15,13 @@ use App\Models\User;
 use App\Services\Favorites\FavoriteService;
 use App\Services\Media\MediaResponseService;
 use App\Services\Moderation\RestrictionGate;
+use App\Services\SettingsService;
 use App\Support\CharacterPresenter;
 use App\Support\MediaFilter;
 use App\Support\MuteGraph;
 use App\Support\PaginationMeta;
 use App\Support\StoryPresenter;
+use App\Support\UserPresenter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\View\View;
 
@@ -41,6 +43,7 @@ class ExploreController extends Controller
         private readonly MediaResponseService $responder,
         private readonly FavoriteService $favorites,
         private readonly RestrictionGate $restrictions,
+        private readonly SettingsService $settings,
     ) {}
 
     /**
@@ -63,6 +66,7 @@ class ExploreController extends Controller
                 'stories' => $this->storiesPayload($request),
                 'personas' => $this->personasPayload($request),
                 'default_interest_ids' => $defaultInterestIds,
+                'include_own' => $request->user()?->explore_include_own !== false,
             ],
         ]]);
     }
@@ -106,25 +110,36 @@ class ExploreController extends Controller
      */
     private function mediaPayload(ListMediaRequest $request): array
     {
+        $viewer = $request->user();
+        $showUploader = $this->settings->exploreShowsUploader();
+
         $query = Media::query()
             ->where('purpose', MediaPurpose::Gallery->value)
-            ->discoverable($request->user())
+            ->discoverable($viewer)
             ->moderationStatus(ModerationStatus::Approved)
             ->where('upload_status', 'ready')
             // Hide media owned by deactivated, disabled, or deleted accounts.
             // whereHas respects the User soft-delete scope, so trashed owners
             // drop out too; active() covers deactivated + disabled.
             ->whereHas('user', fn ($q) => $q->active())
-            ->with('interests')
+            ->with($showUploader
+                ? ['interests', 'user.profilePicture', 'character.profilePicture']
+                : ['interests'])
             ->latest();
 
-        if ($request->user() instanceof User) {
-            if ($this->restrictions->denies($request->user(), RestrictionCapability::MediaView)) {
-                $query->where('media.user_id', $request->user()->id);
+        if ($viewer instanceof User) {
+            if ($this->restrictions->denies($viewer, RestrictionCapability::MediaView)) {
+                // A viewer who may not see others' media still sees their own,
+                // whatever their Explore preference says.
+                $query->where('media.user_id', $viewer->id);
+            } elseif ($viewer->explore_include_own === false) {
+                // media.user_id is the owning account, so this also hides
+                // media shared as any of the viewer's own personas.
+                $query->where('media.user_id', '!=', $viewer->id);
             }
             MuteGraph::excludeMutedIdentities(
                 $query,
-                $request->user()->id,
+                $viewer->id,
                 'media.user_id',
                 'media.character_id',
             );
@@ -134,11 +149,68 @@ class ExploreController extends Controller
             ->applyTo($query)
             ->paginate((int) config('media.page_size', 24));
 
-        return $this->favorites->annotateListing(
-            $this->responder->visitorPage($paginator),
-            $request->user(),
-            'media',
+        $page = $this->responder->visitorPage($paginator);
+        if ($showUploader) {
+            $page = $this->withUploaders($page, $paginator->items(), $viewer);
+        }
+
+        return $this->favorites->annotateListing($page, $viewer, 'media');
+    }
+
+    /**
+     * Name who shared each item. Media shared as a persona names the persona
+     * and links to it, never the account behind it: a Separate persona's
+     * owner must stay private, and a Linked persona is still the identity the
+     * owner chose to share as.
+     *
+     * @param  array<string, mixed>  $page
+     * @param  array<int, Media>  $items
+     * @return array<string, mixed>
+     */
+    private function withUploaders(array $page, array $items, ?User $viewer): array
+    {
+        $uploaders = [];
+        foreach ($items as $media) {
+            $uploaders[$media->id] = $this->uploader($media, $viewer);
+        }
+
+        $page['data'] = array_map(
+            fn (array $item): array => $item + ['byline' => $uploaders[$item['id']] ?? null],
+            $page['data'],
         );
+
+        return $page;
+    }
+
+    /**
+     * @return array{display_name: string, avatar_url: ?string, href: string, is_self: bool}|null
+     */
+    private function uploader(Media $media, ?User $viewer): ?array
+    {
+        $isSelf = $viewer instanceof User && $media->user_id === $viewer->id;
+        $character = $media->character;
+        if ($character instanceof Character) {
+            return [
+                'display_name' => $character->display_name,
+                'avatar_url' => UserPresenter::pictureUrl($character->profilePicture, $this->responder, $viewer),
+                'href' => route('characters.view', ['ulid' => $character->ulid], false),
+                'is_self' => $isSelf,
+            ];
+        }
+
+        // A persona that no longer loads (deleted) must not fall back to
+        // naming the account: that would unmask a Separate persona's owner.
+        $owner = $media->user;
+        if ($media->character_id !== null || ! $owner instanceof User) {
+            return null;
+        }
+
+        return [
+            'display_name' => $owner->display_name ?: $owner->name,
+            'avatar_url' => UserPresenter::avatarUrl($owner, $this->responder, $viewer),
+            'href' => $isSelf ? route('me', [], false) : route('users.profile', $owner, false),
+            'is_self' => $isSelf,
+        ];
     }
 
     /**

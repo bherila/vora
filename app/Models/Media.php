@@ -71,6 +71,8 @@ class Media extends Model
         'duplicate_of_media_id',
         'pdq_hash',
         'pdq_checked_at',
+        'photo_border',
+        'photo_border_checked_at',
         'video_metadata_checked_at',
     ];
 
@@ -134,6 +136,8 @@ class Media extends Model
             'derived_lookup_alerted_at' => 'datetime',
             'processing_exclusion_failures' => 'integer',
             'pdq_checked_at' => 'datetime',
+            'photo_border' => 'array',
+            'photo_border_checked_at' => 'datetime',
             'size_bytes' => 'integer',
             'multipart_part_size_bytes' => 'integer',
             'multipart_expected_size_bytes' => 'integer',
@@ -203,6 +207,17 @@ class Media extends Model
     public function canonicalPost(): BelongsTo
     {
         return $this->belongsTo(Post::class, 'canonical_post_id');
+    }
+
+    /**
+     * The feed update announcing this item, possibly with others from the
+     * same upload batch. Not the item's own discussion: see canonicalPost().
+     *
+     * @return BelongsTo<Post, $this>
+     */
+    public function announcementPost(): BelongsTo
+    {
+        return $this->belongsTo(Post::class, 'announcement_post_id');
     }
 
     /**

@@ -51,6 +51,12 @@ enforces are listed under "Security invariants" in [AGENTS.md](AGENTS.md).
   `media.hls_segments.url_ttl` (30 minutes), for every media purpose; repeat fetches inside
   that window are neither re-authorized nor audited (docs/media/s3-hls-integration.md).
 
+- **Public share links are bearer tokens.** Anyone holding a `/s/{token}` URL can view
+  that one item without an account until the link expires (at most 30 days) or stops
+  qualifying (see [docs/media/moderation-and-privacy.md](docs/media/moderation-and-privacy.md)).
+  vora cannot tell who forwarded it. HLS segments are still served from presigned URLs, so a
+  segment URL fetched before revocation works until it expires.
+
 ## Requests
 
 - **The client IP is the TCP peer unless proxies are configured.** `bootstrap/app.php` trusts

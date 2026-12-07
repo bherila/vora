@@ -134,7 +134,7 @@ async function uploadThumbnailBestEffort(
 export type MediaUploadDestination =
   | { kind: 'event'; ulid: string }
   | { kind: 'library'; collectionUlid: string | null }
-  | { kind: 'gallery'; characterId: number | null; audience: Audience; audienceUserIds: number[]; discoverable: boolean; announce: boolean; interestIds: number[] };
+  | { kind: 'gallery'; characterId: number | null; audience: Audience; audienceUserIds: number[]; discoverable: boolean; announce: boolean; interestIds: number[]; uploadBatch?: string | null };
 
 export interface UploadReservation {
   mediaId: number;
@@ -232,6 +232,8 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
       }) } } : {}),
       ...(isEvent && capturedAt ? { captured_at: capturedAt } : {}),
       ...(!isEvent ? { interest_ids: uploadInterestIds, announce } : {}),
+      // Groups the batch into one feed update; not part of the resume context.
+      ...(destination.kind === 'gallery' && destination.uploadBatch ? { upload_batch: destination.uploadBatch } : {}),
       ...(isEvent ? {} : isLibrary ? {
         audience: 'specific', audience_user_ids: [], discoverable: false, announce: false,
         collection_ulid: libraryCollectionUlid,
