@@ -124,6 +124,24 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Browser caching of protected images (seconds)
+    |--------------------------------------------------------------------------
+    |
+    | The app's image routes (`/api/media/by-ulid/{ulid}/asset/{variant}` and
+    | the Library's `/assets/{variant}`) authorize every request. For an
+    | approved image they let the viewer's browser keep the bytes privately
+    | for this long and revalidate them with an ETag afterwards (a 304 still
+    | re-runs authorization). This is the staleness window: an image that is
+    | removed, rejected or unshared can stay visible in a browser that already
+    | holds it for at most this long. 0 restores `no-store`. Video originals and
+    | media that are not approved are never cached.
+    |
+    */
+
+    'asset_cache_max_age' => max(0, (int) env('MEDIA_ASSET_CACHE_MAX_AGE', 300)),
+
+    /*
+    |--------------------------------------------------------------------------
     | Signed upload checksums
     |--------------------------------------------------------------------------
     |

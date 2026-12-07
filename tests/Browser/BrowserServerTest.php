@@ -93,6 +93,7 @@ class BrowserServerTest extends TestCase
             return route('media.asset', ['ulid' => $media->ulid, 'variant' => 'original'], false);
         });
         $storage->shouldReceive('getFileSize')->andReturn(strlen($image));
+        $storage->shouldReceive('objectMetadata')->andReturn(['size' => strlen($image), 'last_modified' => null, 'etag' => md5($image)]);
         $storage->shouldReceive('deleteFile')->andReturn(true);
         $storage->shouldReceive('deleteDirectory')->andReturn(true);
         // Missing mappings represent videos still processing. One deliberately

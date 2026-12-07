@@ -173,6 +173,32 @@ keys and uploader identifiers stay private. `FileStorageService` issues:
 
 Their lifetimes are `MEDIA_UPLOAD_URL_TTL` and `MEDIA_VIEW_URL_TTL` minutes.
 
+### Caching of protected images
+
+The app's image routes (`/api/media/by-ulid/{ulid}/asset/{variant}` and the
+Library's `/api/library/items/{ulid}/assets/{variant}`) share
+`MediaAssetResponder`. Every request, including a revalidation, runs the
+route's authorization first (MediaPolicy and the MediaView restriction, or
+Library access).
+
+| Response | `Cache-Control` | Validator |
+| --- | --- | --- |
+| Image (thumbnail, or a photo's original) of **approved** media | `private, max-age=MEDIA_ASSET_CACHE_MAX_AGE` (default 300 s), `Vary: Cookie` | strong `ETag` |
+| Pending or rejected media, video originals | `private, no-store` | none |
+
+The `ETag` is an HMAC (keyed with the app key) of the disk, storage key, size,
+last-modified time and storage ETag, read with one HEAD. Because it is keyed, it
+cannot be used to confirm a guess about a legacy key's user-id segment. A
+matching `If-None-Match` gets a `304` without reading the object, but only after
+authorization passed; a viewer who lost access gets the same `404`/`403` as
+before.
+
+**Staleness window.** A browser that already holds an approved image may show it
+for up to `MEDIA_ASSET_CACHE_MAX_AGE` seconds after it is removed, rejected,
+unshared or the viewer is restricted. Nothing new is disclosed: only a browser
+that was authorized to fetch the bytes keeps them. Set the value to `0` to send
+`no-store` again.
+
 Normal uploads use a single presigned PUT. Videos at or above
 `MEDIA_MULTIPART_THRESHOLD_BYTES` use S3/R2 multipart upload when
 `MEDIA_MULTIPART_UPLOADS_ENABLED=true`: the app creates the multipart session,

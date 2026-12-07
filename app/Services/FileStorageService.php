@@ -6,6 +6,7 @@ use App\Support\LengthBoundS3Signature;
 use Aws\S3\S3Client;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Filesystem\AwsS3V3Adapter;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 
@@ -291,6 +292,45 @@ class FileStorageService
     public function fileExists(string $disk, string $key): bool
     {
         return $this->storage($disk)->exists($key);
+    }
+
+    /**
+     * Size, last-modified time and storage ETag of an object, from a single
+     * HEAD on S3-compatible disks, or null when the object is missing or
+     * unreadable. Other disks (local and faked ones) report an MD5 checksum in
+     * place of the ETag, so callers can compare copies the same way.
+     *
+     * @return array{size: int, last_modified: ?int, etag: ?string}|null
+     */
+    public function objectMetadata(string $disk, string $key): ?array
+    {
+        $storage = $this->storage($disk);
+
+        try {
+            if ($storage instanceof AwsS3V3Adapter) {
+                $attributes = $storage->getAdapter()->fileSize($key);
+                $etag = $attributes->extraMetadata()['ETag'] ?? null;
+
+                return [
+                    'size' => (int) $attributes->fileSize(),
+                    'last_modified' => $attributes->lastModified(),
+                    'etag' => is_string($etag) && trim($etag, '"') !== '' ? trim($etag, '"') : null,
+                ];
+            }
+
+            if (! $storage->exists($key)) {
+                return null;
+            }
+            $checksum = $storage instanceof FilesystemAdapter ? $storage->checksum($key) : false;
+
+            return [
+                'size' => $storage->size($key),
+                'last_modified' => $storage->lastModified($key),
+                'etag' => is_string($checksum) ? $checksum : null,
+            ];
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     public function getFileSize(string $disk, string $key): ?int

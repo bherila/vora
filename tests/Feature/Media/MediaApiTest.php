@@ -589,10 +589,10 @@ class MediaApiTest extends TestCase
                 ->once()
                 ->with('photos', 'uploads/reviewed/hidden-owner/photo.jpg')
                 ->andReturn($bytes);
-            $mock->shouldReceive('getFileSize')
+            $mock->shouldReceive('objectMetadata')
                 ->once()
                 ->with('photos', 'uploads/reviewed/hidden-owner/photo.jpg')
-                ->andReturn(16);
+                ->andReturn(['size' => 16, 'last_modified' => 1_700_000_000, 'etag' => 'storage-etag']);
         });
 
         User::factory()->create(); // ensure the owner is not the id-1 admin
@@ -607,7 +607,8 @@ class MediaApiTest extends TestCase
             ->assertOk()
             ->assertHeader('Content-Type', 'image/jpeg')
             ->assertHeader('Content-Disposition', 'inline')
-            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Cache-Control', 'max-age=300, private')
+            ->assertHeader('Content-Length', '16')
             ->assertHeader('X-Content-Type-Options', 'nosniff');
 
         $this->assertSame('safe-image-bytes', $response->streamedContent());
