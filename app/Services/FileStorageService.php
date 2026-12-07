@@ -6,7 +6,9 @@ use App\Support\LengthBoundS3Signature;
 use Aws\S3\S3Client;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Filesystem\AwsS3V3Adapter;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -219,6 +221,31 @@ class FileStorageService
         return $this->storage($disk)->temporaryUrl($key, now()->addMinutes($ttlMinutes), $options);
     }
 
+    /** Whether the disk can hand a browser a presigned URL for its objects. */
+    public function providesDirectUrls(string $disk): bool
+    {
+        return $this->storage($disk) instanceof AwsS3V3Adapter;
+    }
+
+    /**
+     * Presigned inline GET URL signed as of $signedAt rather than now, so every
+     * request in the same time bucket gets the identical URL and the browser
+     * can reuse the bytes it cached for it. The SigV4 presigner takes the
+     * signing time as its `start_time` option; the URL is valid from then until
+     * $expiresAt. Storage answers with the given Content-Type and
+     * Cache-Control (`response-*` overrides).
+     */
+    public function getStableViewUrl(string $disk, string $key, int $signedAt, int $expiresAt, string $contentType, string $cacheControl): string
+    {
+        return $this->storage($disk)->temporaryUrl($key, Carbon::createFromTimestamp($expiresAt), [
+            'Bucket' => $this->bucket($disk),
+            'ResponseContentDisposition' => 'inline',
+            'ResponseContentType' => $contentType,
+            'ResponseCacheControl' => $cacheControl,
+            'start_time' => $signedAt,
+        ]);
+    }
+
     /**
      * Signed URL that forces a download with the given filename.
      */
@@ -291,6 +318,45 @@ class FileStorageService
     public function fileExists(string $disk, string $key): bool
     {
         return $this->storage($disk)->exists($key);
+    }
+
+    /**
+     * Size, last-modified time and storage ETag of an object, from a single
+     * HEAD on S3-compatible disks, or null when the object is missing or
+     * unreadable. Other disks (local and faked ones) report an MD5 checksum in
+     * place of the ETag, so callers can compare copies the same way.
+     *
+     * @return array{size: int, last_modified: ?int, etag: ?string}|null
+     */
+    public function objectMetadata(string $disk, string $key): ?array
+    {
+        $storage = $this->storage($disk);
+
+        try {
+            if ($storage instanceof AwsS3V3Adapter) {
+                $attributes = $storage->getAdapter()->fileSize($key);
+                $etag = $attributes->extraMetadata()['ETag'] ?? null;
+
+                return [
+                    'size' => (int) $attributes->fileSize(),
+                    'last_modified' => $attributes->lastModified(),
+                    'etag' => is_string($etag) && trim($etag, '"') !== '' ? trim($etag, '"') : null,
+                ];
+            }
+
+            if (! $storage->exists($key)) {
+                return null;
+            }
+            $checksum = $storage instanceof FilesystemAdapter ? $storage->checksum($key) : false;
+
+            return [
+                'size' => $storage->size($key),
+                'last_modified' => $storage->lastModified($key),
+                'etag' => is_string($checksum) ? $checksum : null,
+            ];
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     public function getFileSize(string $disk, string $key): ?int

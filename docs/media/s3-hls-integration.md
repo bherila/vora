@@ -46,7 +46,45 @@ Playback does **not** expose the HLS bucket publicly. `MediaController@streamHls
   with every child URI rewritten back through the proxy (so access stays gated
   and relative URIs resolve).
 - **Segments / init** objects are **302-redirected** to short-lived presigned R2
-  URLs, so R2 — not the app — carries the segment bandwidth.
+  URLs, so R2 — not the app — carries the segment bandwidth. Every segment
+  request the browser makes runs the access check and writes a
+  `hls_segment_redirect` audit row (`library_hls_segment_redirect` on the
+  Library route).
+
+#### Segment caching
+
+The same rules apply to every media purpose (gallery, Event, Library), on both
+`/api/media/{media}/hls/...` and `/api/library/items/{ulid}/hls/...`:
+
+| What | Cache-Control | Default |
+| --- | --- | --- |
+| The proxy's 302 for a segment | `private, max-age=MEDIA_HLS_SEGMENT_REDIRECT_MAX_AGE` | 300 s |
+| The segment from storage (asked for with `response-cache-control`) | `private, max-age=MEDIA_HLS_SEGMENT_URL_TTL, immutable` | 1800 s |
+| Playlists | unchanged: `private, max-age=10` (gallery), `private, no-store` (Event, Library) | |
+
+The presigned URL is valid for `MEDIA_HLS_SEGMENT_URL_TTL` seconds (default
+1800, the previous fixed 30 minutes) and is signed as of the start of a
+`MEDIA_HLS_SEGMENT_URL_BUCKET`-second bucket (default 600), so the same segment
+gets the identical URL for the whole bucket and the browser reuses its cached
+copy even after the cached 302 has expired. Storage is also asked for the right
+Content-Type (`video/mp4` for `.m4s`/`.mp4`, `video/mp2t` for `.ts`), so no
+transcoder change is needed. The bucket is clamped to at most half the URL
+lifetime and the 302's max-age to the lifetime minus the bucket, so a cached
+redirect never points at an expired URL; `MEDIA_HLS_SEGMENT_REDIRECT_MAX_AGE=0`
+sends `no-store` again. Segments live under `by-id/<content id>/` and never
+change, hence `immutable`.
+
+Trade-offs, accepted on purpose so a seek or replay does not cost a PHP request:
+
+- **Audit.** A repeat fetch of the same segment inside the window is served
+  from the browser cache and is not audited again. The audit records the first
+  fetch of each segment per window, not every play.
+- **Revocation.** A viewer whose access is revoked keeps the segments their
+  browser already cached, and can follow a cached 302, for up to the 302's
+  max-age (5 minutes by default); a segment already downloaded stays playable
+  from cache for up to the URL lifetime. New segments, and every request after
+  the cached 302 expires, go through the access check again and are refused.
+  A presigned URL itself works for anyone holding it until it expires.
 
 The frontend points hls.js (or native HLS on Safari) at the `master_url`.
 Original source files are not used as a playback fallback; when HLS is not ready

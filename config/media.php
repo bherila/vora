@@ -22,6 +22,34 @@ return [
     // Transcoder output: playback reads; permanent cleanup deletes unreferenced artifacts.
     'hls_disk' => 'hls',
 
+    /*
+    |--------------------------------------------------------------------------
+    | HLS segment redirects (seconds), the same for every media purpose
+    |--------------------------------------------------------------------------
+    |
+    | Each segment or init segment the player fetches goes through the app's
+    | HLS route (access check and a playback audit row), which answers with a
+    | 302 to a presigned storage URL. The browser may reuse that 302 for
+    | redirect_max_age, and storage serves the segment with
+    | `private, max-age=<url_ttl>, immutable`, so a seek or replay inside the
+    | window needs no PHP request and writes no audit row. A viewer whose
+    | access is revoked keeps segments already cached for up to that long.
+    | Playlists are unaffected and keep their own Cache-Control.
+    |
+    | - url_ttl: presigned URL lifetime (at least 60, at most 7 days).
+    | - url_bucket: URLs are signed as of the start of the current bucket so
+    |   the same segment gets the same URL within it; at most url_ttl / 2.
+    | - redirect_max_age: clamped to url_ttl - url_bucket so a cached redirect
+    |   never points at an expired URL. 0 sends no-store.
+    |
+    */
+
+    'hls_segments' => [
+        'url_ttl' => (int) env('MEDIA_HLS_SEGMENT_URL_TTL', 1800),
+        'url_bucket' => (int) env('MEDIA_HLS_SEGMENT_URL_BUCKET', 600),
+        'redirect_max_age' => (int) env('MEDIA_HLS_SEGMENT_REDIRECT_MAX_AGE', 300),
+    ],
+
     // Disk that holds the image-hashing worker's PDQ results (read-only for the
     // app). Defaults to the transcoder output bucket so a worker writing PDQ
     // mappings needs no new app-side filesystem wiring; override only if results
@@ -75,9 +103,10 @@ return [
     | Object key prefix
     |--------------------------------------------------------------------------
     |
-    | All uploads are stored under this prefix as "<prefix>/<user-id>/<ulid>.<ext>".
-    | The transcoder scans the whole source bucket, so the prefix mainly keeps
-    | uploads grouped and predictable.
+    | Photos are stored as "<prefix>/<ulid>.<ext>" and every thumbnail/poster as
+    | "<prefix>/thumbnails/<ulid>.jpg", with no user id, so they can be served
+    | from storage directly. Video sources keep "<prefix>/<user-id>/<ulid>.<ext>",
+    | which the transcoder's mappings are keyed by. See MediaObjectKeys.
     |
     */
 
@@ -129,6 +158,54 @@ return [
 
     'upload_url_ttl' => (int) env('MEDIA_UPLOAD_URL_TTL', 30),
     'view_url_ttl' => (int) env('MEDIA_VIEW_URL_TTL', 60),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Browser caching of protected images (seconds)
+    |--------------------------------------------------------------------------
+    |
+    | The app's image routes (`/api/media/by-ulid/{ulid}/asset/{variant}` and
+    | the Library's `/assets/{variant}`) authorize every request. For an
+    | approved image they let the viewer's browser keep the bytes privately
+    | for this long and revalidate them with an ETag afterwards (a 304 still
+    | re-runs authorization). This is the staleness window: an image that is
+    | removed, rejected or unshared can stay visible in a browser that already
+    | holds it for at most this long. 0 restores `no-store`. Video originals and
+    | media that are not approved are never cached.
+    |
+    */
+
+    'asset_cache_max_age' => max(0, (int) env('MEDIA_ASSET_CACHE_MAX_AGE', 300)),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Serving approved images straight from storage (seconds)
+    |--------------------------------------------------------------------------
+    |
+    | After authorization, an approved image whose key is opaque (no user-id
+    | segment, see MediaObjectKeys) is answered with a 302 to a presigned GET
+    | instead of being streamed through PHP. Legacy keys are still streamed.
+    |
+    | - url_ttl: how long a presigned URL stays valid. Anyone holding one (for
+    |   example copied from a browser's developer tools) can fetch the image
+    |   until then, even after access is revoked. Capped at 7 days.
+    | - url_bucket: URLs are signed as of the start of the current bucket, so
+    |   repeated requests within it get the same URL and the browser reuses the
+    |   bytes it already cached. Clamped to at most half of url_ttl, so a URL
+    |   is always handed out with at least half its lifetime left.
+    | - redirect_max_age: how long the browser may reuse the 302 itself
+    |   (private); a revoked viewer's browser can keep showing the
+    |   image for at most this long. Clamped to url_ttl - url_bucket so a cached
+    |   redirect never points at an expired URL. 0 sends no-store.
+    |
+    */
+
+    'direct_assets' => [
+        'enabled' => filter_var(env('MEDIA_DIRECT_ASSETS', true), FILTER_VALIDATE_BOOLEAN),
+        'url_ttl' => (int) env('MEDIA_DIRECT_ASSET_URL_TTL', 1200),
+        'url_bucket' => (int) env('MEDIA_DIRECT_ASSET_URL_BUCKET', 600),
+        'redirect_max_age' => (int) env('MEDIA_DIRECT_ASSET_REDIRECT_MAX_AGE', 300),
+    ],
 
     /*
     |--------------------------------------------------------------------------

@@ -683,14 +683,16 @@ class MediaController extends Controller implements HasMiddleware
             ]);
         }
 
-        $url = $this->hls->segmentUrl($media, $path);
-        if ($url === null) {
+        $segment = $this->hls->segmentRedirect($media, $path);
+        if ($segment === null) {
             return response()->json(['success' => false, 'message' => 'Segment not found.'], 404);
         }
 
         $this->auditPlayback($request, $media, 'hls_segment_redirect', $path);
 
-        return redirect()->away($url, 302);
+        // A cached redirect (and the segment it points at) is reused without
+        // another request, so a repeat fetch within max-age is not audited.
+        return redirect()->away($segment['url'], 302, ['Cache-Control' => $segment['cache_control']]);
     }
 
     private function denyRestrictedNonOwnerView(Request $request, Media $media): void

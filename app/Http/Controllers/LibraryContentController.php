@@ -6,49 +6,25 @@ use App\Models\LibraryItem;
 use App\Models\Media;
 use App\Models\MediaPlaybackAuditLog;
 use App\Models\User;
-use App\Services\FileStorageService;
 use App\Services\Library\LibraryAccess;
 use App\Services\Media\HlsService;
+use App\Services\Media\MediaAssetResponder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Symfony\Component\HttpFoundation\StreamedResponse;
+use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 class LibraryContentController extends Controller
 {
     public function __construct(
         private readonly LibraryAccess $access,
-        private readonly FileStorageService $storage,
+        private readonly MediaAssetResponder $assets,
         private readonly HlsService $hls,
     ) {}
 
-    public function asset(Request $request, string $ulid, string $variant): StreamedResponse
+    public function asset(Request $request, string $ulid, string $variant): SymfonyResponse
     {
-        $media = $this->media($request->user(), $ulid);
-        if ($variant === 'thumbnail') {
-            $disk = (string) config('media.thumbnail_disk');
-            $key = $media->playbackThumbnailKey();
-            $mime = 'image/jpeg';
-        } else {
-            abort_unless($variant === 'original' && ! $media->type->isVideo(), 404, 'Not found.');
-            $disk = $media->disk;
-            $key = $media->playbackObjectKey();
-            $mime = $media->mime_type;
-        }
-        abort_unless(is_string($key) && $key !== '', 404, 'Not found.');
-        $stream = $this->storage->readStream($disk, $key);
-        abort_unless(is_resource($stream), 404, 'Not found.');
-
-        return response()->stream(static function () use ($stream): void {
-            try {
-                fpassthru($stream);
-            } finally {
-                fclose($stream);
-            }
-        }, 200, [
-            'Content-Type' => $mime, 'Content-Disposition' => 'inline',
-            'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff',
-        ]);
+        return $this->assets->respond($request, $this->media($request->user(), $ulid), $variant);
     }
 
     public function hls(Request $request, string $ulid, string $path = 'master.m3u8'): Response|RedirectResponse
@@ -64,11 +40,13 @@ class LibraryContentController extends Controller
 
             return response($manifest['body'], 200, ['Content-Type' => $manifest['contentType'], 'Cache-Control' => 'private, no-store']);
         }
-        $url = $this->hls->segmentUrl($media, $path);
-        abort_unless($url !== null, 404, 'Not found.');
+        $segment = $this->hls->segmentRedirect($media, $path);
+        abort_unless($segment !== null, 404, 'Not found.');
+        // Repeat fetches within the redirect's max-age come from the browser
+        // cache and are not audited again.
         $this->audit($request, $media, $ulid, 'library_hls_segment_redirect', $path);
 
-        return redirect()->away($url, 302, ['Cache-Control' => 'private, no-store']);
+        return redirect()->away($segment['url'], 302, ['Cache-Control' => $segment['cache_control']]);
     }
 
     private function media(User $viewer, string $ulid): Media
