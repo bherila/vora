@@ -5,10 +5,12 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { MediaUploadDialog } from './MediaUploadDialog';
 
 let mockRestrictions: Array<{ capability: string; label: string; reason: string | null; expires_at: string | null }> = [];
+let mockSkipReview = false;
 
 jest.mock('@/initialData', () => ({
   readInitialData: () => ({
     restrictions: mockRestrictions,
+    uploadsSkipReview: mockSkipReview,
     navbar: {
       activeIdentityId: 17,
       identities: [
@@ -86,6 +88,18 @@ describe('MediaUploadDialog identity and announcement defaults', () => {
     expect(feed).toBeChecked();
     expect(feed).toHaveAccessibleDescription("Adds a feed post and notifies Kira's followers who can see it. This doesn't change who can see it.");
     expect(screen.getByText('After review, people who follow Kira can see this upload on Kira\'s profile. It is also posted to the feed.')).toBeInTheDocument();
+  });
+
+  it('leaves review out of the summary for an account exempt from upload review', () => {
+    mockSkipReview = true;
+    try {
+      render(<MediaUploadDialog characters={characters} defaultCharacterId={null} lastInterestIds={[]} onUploaded={jest.fn()} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Upload media' }));
+
+      expect(screen.getByText('Anyone signed in can see this upload on your profile. It is also posted to the feed. It is listed in Explore.')).toBeInTheDocument();
+    } finally {
+      mockSkipReview = false;
+    }
   });
 
   it('summarizes sharing for the account and offers Only me as its own choice', () => {

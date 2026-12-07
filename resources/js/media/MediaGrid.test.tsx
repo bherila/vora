@@ -75,4 +75,21 @@ describe('MediaGrid visitor fallbacks', () => {
 
     expect(screen.queryByRole('link', { name: 'Open Untitled media' })).not.toBeInTheDocument();
   });
+
+  it('names who shared an item when the listing includes a byline', () => {
+    render(<MediaGrid items={[{ ...visitorItem(), byline: { display_name: 'Moth', avatar_url: null, href: '/characters/01HZPERSONA', is_self: false } }]} />);
+
+    const byline = screen.getByRole('link', { name: /Moth/ });
+    expect(byline).toHaveAttribute('href', '/characters/01HZPERSONA');
+    expect(byline).toHaveAttribute('data-test', 'media-uploader');
+  });
+
+  it('marks the viewer\'s own media and shows no byline without one', () => {
+    const { rerender } = render(<MediaGrid items={[{ ...visitorItem(), byline: { display_name: 'Ada', avatar_url: null, href: '/me', is_self: true } }]} />);
+    expect(screen.getByRole('link', { name: /Ada \(you\)/ })).toHaveAttribute('href', '/me');
+
+    rerender(<MediaGrid items={[visitorItem()]} />);
+    expect(document.querySelector('[data-test="media-uploader"]')).toBeNull();
+  });
 });
+

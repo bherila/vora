@@ -19,6 +19,7 @@ import { type Audience } from '@/media/types';
 import { UploadIdentityChips } from '@/media/UploadIdentityChips';
 import { discardUploadReservation, type MediaUploadDestination, UploadAttemptError, uploadMediaFile } from '@/media/uploadMediaFile';
 import { type QueuedUpload,UploadQueue } from '@/media/UploadQueue';
+import { uploadsSkipReview } from '@/media/uploadReview';
 import { useScreenWakeLock } from '@/media/useScreenWakeLock';
 import { activeRestriction } from '@/restrictions';
 
@@ -45,6 +46,10 @@ const AUDIENCE_READERS: Record<Exclude<Audience, 'specific'>, (owner: string) =>
 /** A fresh batch id; null where the browser cannot make one (grouping then falls back to time). */
 function newUploadBatchId(): string | null {
   return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : null;
+}
+
+function sentenceStart(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 function audienceReaders(audience: Audience, pickedCount: number, owner: string): string {
@@ -157,10 +162,11 @@ export function MediaUploadDialog({
   const owner = uploaderName ?? 'you';
   const ownerPossessive = uploaderName === null ? 'your' : `${uploaderName}'s`;
   const plural = pending.length > 1;
+  const skipReview = uploadsSkipReview();
   const sharingSummary = onlyMe
     ? `Only you can see ${plural ? 'these uploads' : 'this upload'}. Nothing is posted to the feed.`
     : [
-      `After review, ${privacyKnown ? audienceReaders(effectiveAudience, effectiveAudienceUserIds.length, owner) : 'people allowed by its privacy setting'} can see ${plural ? 'these uploads' : 'this upload'} on ${ownerPossessive} profile.`,
+      sentenceStart(`${skipReview ? '' : 'After review, '}${privacyKnown ? audienceReaders(effectiveAudience, effectiveAudienceUserIds.length, owner) : 'people allowed by its privacy setting'} can see ${plural ? 'these uploads' : 'this upload'} on ${ownerPossessive} profile.`),
       announce ? `${plural ? 'They are' : 'It is'} also posted to the feed.` : `${plural ? 'They are' : 'It is'} not posted to the feed.`,
       ...(characterId === '' ? [discoverable ? `${plural ? 'They are' : 'It is'} listed in Explore.` : `${plural ? 'They are' : 'It is'} not listed in Explore.`] : []),
     ].join(' ');
@@ -320,7 +326,11 @@ export function MediaUploadDialog({
       if (canceled) {
         toast.info(totalCompleted > 0 ? `${totalCompleted} upload${totalCompleted === 1 ? '' : 's'} completed before cancellation.` : 'Upload canceled.');
       } else if (totalCompleted === pendingRef.current.length) {
-        toast.success(isEvent ? 'Upload complete. Each item shows its sharing and processing status.' : pendingRef.current.length === 1 ? 'Upload complete. It will be reviewed before others can see it.' : 'Uploads complete. They will be reviewed before others can see them.');
+        toast.success(isEvent
+          ? 'Upload complete. Each item shows its sharing and processing status.'
+          : skipReview
+            ? (pendingRef.current.length === 1 ? 'Upload complete.' : 'Uploads complete.')
+            : pendingRef.current.length === 1 ? 'Upload complete. It will be reviewed before others can see it.' : 'Uploads complete. They will be reviewed before others can see them.');
       } else {
         toast.error(pendingRef.current.length === 1 ? lastError : `${totalCompleted} of ${pendingRef.current.length} uploaded. Retry failed files below.`);
       }
@@ -373,7 +383,7 @@ export function MediaUploadDialog({
       <p className="text-sm text-muted-foreground">{eventUploadsRequireReview ? 'Uploads are shared with people who can access this event after review.' : 'Your account can publish completed Event uploads without review. Each item shows its current status.'} Event access controls who can view them.</p>
     ) : isLibrary ? (
       <p className="text-sm text-muted-foreground">
-        Uploads stay in your private Library. If you selected a shared collection, its recipients can view and save new uploads after review.
+        Uploads stay in your private Library. If you selected a shared collection, its recipients can view and save new uploads{skipReview ? '' : ' after review'}.
       </p>
     ) : characterId === '' ? (
       <AudienceField

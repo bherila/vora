@@ -50,6 +50,7 @@ const user = {
   trusted_inviter: false,
   library_enabled: true,
   event_uploads_auto_approved: false,
+  uploads_auto_approved: false,
   storage_limit_bytes: null,
   storage_unlimited: false,
   effective_storage_limit_bytes: null,
@@ -294,6 +295,22 @@ describe('AdminUsersPage storage defaults', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Require Event upload review' }));
     await waitFor(() => expect(globalThis.fetch).toHaveBeenLastCalledWith('/api/admin/users/8', expect.objectContaining({ body: JSON.stringify({ event_uploads_auto_approved: false }) })));
     await waitFor(() => expect(screen.queryAllByText('Event uploads auto-approved')).toHaveLength(0));
+  });
+
+  it('grants and removes the upload review exemption for profile and Library uploads', async () => {
+    let exempt = false;
+    jest.mocked(fetchWrapper.get).mockImplementation(async () => directoryResponse({ success: true, data: [{ ...user, uploads_auto_approved: exempt }], settings: { default_storage_limit_bytes: null } }));
+    jest.mocked(globalThis.fetch).mockImplementation(async (_url, options) => {
+      exempt = (JSON.parse(options?.body as string) as { uploads_auto_approved: boolean }).uploads_auto_approved;
+      return { ok: true, json: async () => ({ success: true }) } as Response;
+    });
+    render(<AdminUsersPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Skip upload review' }));
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('/api/admin/users/8', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ uploads_auto_approved: true }) })));
+    expect(await within(await details()).findByText('Uploads auto-approved')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Require upload review' }));
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenLastCalledWith('/api/admin/users/8', expect.objectContaining({ body: JSON.stringify({ uploads_auto_approved: false }) })));
+    await waitFor(() => expect(screen.queryAllByText('Uploads auto-approved')).toHaveLength(0));
   });
 
   it('preserves the current exemption and reports a failed admin update', async () => {

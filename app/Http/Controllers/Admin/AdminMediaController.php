@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Services\Media\AdminMediaResponseService;
 use App\Services\Media\GlobalMediaDuplicateService;
 use App\Services\Media\MediaModerationService;
+use App\Services\SettingsService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -30,9 +31,11 @@ class AdminMediaController extends Controller
     /**
      * Admin media review page (mounts the React admin UI).
      */
-    public function index(): View
+    public function index(SettingsService $settings): View
     {
-        return view('admin.media');
+        return view('admin.media', ['initialData' => [
+            'media_settings' => ['explore_show_uploader' => $settings->exploreShowsUploader()],
+        ]]);
     }
 
     /**

@@ -18,6 +18,9 @@ class SettingsService
 
     public const AGE_VERIFICATION_REQUIRED = 'age_verification_required';
 
+    /** Whether Explore media cards name who shared each item (off by default). */
+    public const EXPLORE_SHOW_UPLOADER = 'explore_show_uploader';
+
     public const MAX_STORAGE_LIMIT_BYTES = 9007199254740991;
 
     private const CACHE_PREFIX = 'setting:';
@@ -41,6 +44,16 @@ class SettingsService
     public function ageVerificationRequired(): bool
     {
         return $this->getBool(self::AGE_VERIFICATION_REQUIRED);
+    }
+
+    public function exploreShowsUploader(): bool
+    {
+        return $this->getBool(self::EXPLORE_SHOW_UPLOADER);
+    }
+
+    public function setExploreShowsUploader(bool $show): void
+    {
+        $this->set(self::EXPLORE_SHOW_UPLOADER, $show);
     }
 
     public function setDefaultStorageLimitBytes(?int $bytes): void
