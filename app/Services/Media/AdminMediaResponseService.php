@@ -99,7 +99,7 @@ class AdminMediaResponseService
      * `pending` stays true while a worker result is still expected (a video's
      * stream, a photo's PDQ hash), whatever the media type.
      *
-     * @return array{id: int, pending: bool, video: ?array<string, mixed>, duplicate_of_media_id: ?int}
+     * @return array{id: int, pending: bool, video: ?array<string, mixed>, duplicate_of_media_id: ?int, border_crop: ?array{x: float, y: float, width: float, height: float, aspect_ratio: float}}
      */
     public function processingState(Media $media): array
     {
@@ -108,6 +108,8 @@ class AdminMediaResponseService
             'pending' => $this->refresh->needsRefresh($media),
             'video' => $media->type->isVideo() ? $this->hls->status($media, resolve: false) : null,
             'duplicate_of_media_id' => $media->duplicate_of_media_id,
+            // Read with the PDQ hash, so it can appear once the refresh ends.
+            'border_crop' => PdqImageService::borderCrop($media),
         ];
     }
 

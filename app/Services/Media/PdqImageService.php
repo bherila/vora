@@ -22,6 +22,12 @@ class PdqImageService
     /** Re-check interval for a not-yet-hashed photo's mapping. */
     private const RECHECK_AFTER_MINUTES = 2;
 
+    /**
+     * Re-check interval for a hashed photo whose border is not measured yet:
+     * the worker measures earlier images as its sweep reaches them.
+     */
+    public const BORDER_RECHECK_AFTER_MINUTES = 60;
+
     public function __construct(
         private readonly FileStorageService $storage,
         private readonly MediaDuplicateService $duplicates,
@@ -44,6 +50,16 @@ class PdqImageService
     }
 
     /**
+     * MEDIA_PHOTO_BORDERS: "off", "detect" or "on"; anything else is "off".
+     */
+    public static function photoBorderMode(): string
+    {
+        $mode = strtolower(trim((string) config('media.photo_borders', 'off')));
+
+        return in_array($mode, ['detect', 'on'], true) ? $mode : 'off';
+    }
+
+    /**
      * Resolve whether a PDQ hash exists for this photo, caching it on the row.
      * Cheap and idempotent: returns immediately once known, otherwise looks up
      * the mapping at most once per RECHECK_AFTER_MINUTES. Flags a per-owner
@@ -63,11 +79,18 @@ class PdqImageService
             return false;
         }
 
-        $hash = $this->lookupPdqHash($photo->playbackObjectKey());
+        $mapping = $this->readMapping($photo->playbackObjectKey());
+        $hash = $mapping === null ? null : $this->parsePdqHash($mapping);
 
         $photo->pdq_checked_at = now();
         if ($hash !== null) {
             $photo->pdq_hash = $hash;
+            // The same mapping carries the border when the worker measured it.
+            $border = self::photoBorderMode() === 'off' ? null : $this->parseBorder($mapping);
+            if ($border !== null) {
+                $photo->photo_border = $border;
+                $photo->photo_border_checked_at = now();
+            }
         }
         $photo->saveQuietly();
 
@@ -76,6 +99,64 @@ class PdqImageService
         }
 
         return $hash !== null;
+    }
+
+    /**
+     * Resolve a hashed photo's border (MEDIA_PHOTO_BORDERS), caching it on the
+     * row. Reads the mapping at most once per BORDER_RECHECK_AFTER_MINUTES
+     * until the worker has measured the image. Returns whether it is known.
+     */
+    public function ensureBorderResolved(Media $photo): bool
+    {
+        if ($photo->type !== MediaType::Photo || self::photoBorderMode() === 'off') {
+            return false;
+        }
+        if ($photo->photo_border !== null) {
+            return true;
+        }
+        if (($photo->photo_border_checked_at !== null
+                && $photo->photo_border_checked_at->gte(now()->subMinutes(self::BORDER_RECHECK_AFTER_MINUTES)))
+            || ! $this->diskConfigured()) {
+            return false;
+        }
+
+        $mapping = $this->readMapping($photo->playbackObjectKey());
+        $border = $mapping === null ? null : $this->parseBorder($mapping);
+
+        $photo->photo_border_checked_at = now();
+        if ($border !== null) {
+            $photo->photo_border = $border;
+        }
+        $photo->saveQuietly();
+
+        return $border !== null;
+    }
+
+    /**
+     * The picture inside a photo's border as fractions of the upright image,
+     * or null when there is none (or it is not measured yet, or borders are
+     * off).
+     *
+     * aspect_ratio is the cropped picture's width / height.
+     *
+     * @return array{x: float, y: float, width: float, height: float, aspect_ratio: float}|null
+     */
+    public static function borderCrop(Media $photo): ?array
+    {
+        if ($photo->type !== MediaType::Photo || self::photoBorderMode() === 'off') {
+            return null;
+        }
+        $border = is_array($photo->photo_border) ? $photo->photo_border : [];
+        $crop = $border['crop'] ?? null;
+        if (! is_array($crop) || ! is_numeric($border['aspect_ratio'] ?? null)) {
+            return null;
+        }
+
+        return [
+            'x' => (float) $crop['x'], 'y' => (float) $crop['y'],
+            'width' => (float) $crop['width'], 'height' => (float) $crop['height'],
+            'aspect_ratio' => (float) $border['aspect_ratio'],
+        ];
     }
 
     /**
@@ -107,18 +188,80 @@ class PdqImageService
     }
 
     /**
-     * Read the worker's mapping and return a normalized 64-char lowercase hex
-     * PDQ hash, or null when the mapping is absent or malformed.
+     * Read and decode the worker's mapping, or null when absent or malformed.
+     *
+     * @return array<string, mixed>|null
      */
-    private function lookupPdqHash(string $sourceKey): ?string
+    private function readMapping(string $sourceKey): ?array
     {
         $raw = $this->storage->get($this->disk(), 'image-mappings/'.$sourceKey.'.json');
         if ($raw === null) {
             return null;
         }
-
         $decoded = json_decode($raw, true);
-        $hash = is_array($decoded) ? ($decoded['pdqHash'] ?? null) : null;
+
+        return is_array($decoded) ? $decoded : null;
+    }
+
+    /**
+     * The worker's `border`, stored as `{crop: {x, y, width, height},
+     * aspect_ratio}`: the crop in fractions of the upright image and the
+     * cropped picture's width / height. `{crop: null}` when the worker found no
+     * border or could not measure the image. Null when the mapping has no
+     * usable measurement yet.
+     *
+     * @param  array<string, mixed>  $mapping
+     * @return array{crop: array{x: float, y: float, width: float, height: float}|null, aspect_ratio?: float}|null
+     */
+    private function parseBorder(array $mapping): ?array
+    {
+        $border = $mapping['border'] ?? null;
+        if (! is_array($border) || ! is_int($border['detectorVersion'] ?? null) || $border['detectorVersion'] < 1) {
+            return null;
+        }
+        $crop = $border['crop'] ?? null;
+        if ($crop === null) {
+            return ['crop' => null];
+        }
+        $width = $border['width'] ?? null;
+        $height = $border['height'] ?? null;
+        if (! is_array($crop) || ! is_int($width) || ! is_int($height) || $width <= 0 || $height <= 0) {
+            return null;
+        }
+        foreach (['x', 'y', 'width', 'height'] as $field) {
+            if (! is_int($crop[$field] ?? null)) {
+                return null;
+            }
+        }
+        if ($crop['x'] < 0 || $crop['y'] < 0 || $crop['width'] <= 0 || $crop['height'] <= 0
+            || $width < $crop['x'] + $crop['width'] || $height < $crop['y'] + $crop['height']) {
+            return null;
+        }
+        if ($crop['width'] === $width && $crop['height'] === $height) {
+            return ['crop' => null];
+        }
+
+        return [
+            'crop' => [
+                'x' => round($crop['x'] / $width, 6),
+                'y' => round($crop['y'] / $height, 6),
+                'width' => round($crop['width'] / $width, 6),
+                'height' => round($crop['height'] / $height, 6),
+            ],
+            // The cropped picture's width / height, for laying it out.
+            'aspect_ratio' => round($crop['width'] / $crop['height'], 6),
+        ];
+    }
+
+    /**
+     * Return the mapping's normalized 64-char lowercase hex PDQ hash, or null
+     * when it is missing or malformed.
+     *
+     * @param  array<string, mixed>  $mapping
+     */
+    private function parsePdqHash(array $mapping): ?string
+    {
+        $hash = $mapping['pdqHash'] ?? null;
 
         if (! is_string($hash)) {
             return null;

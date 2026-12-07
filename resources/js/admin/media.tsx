@@ -11,6 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { fetchWrapper } from '@/fetchWrapper';
+import { CroppedImage } from '@/media/CroppedImage';
 import { isHeifMimeType } from '@/media/heifPhoto';
 import { MediaPlayer } from '@/media/MediaPlayer';
 import { type AdminMediaItem, formatBytes, type ModerationStatusValue, type PagedResponse } from '@/media/types';
@@ -51,6 +52,8 @@ interface ProcessingState {
   video: AdminMediaItem['video'];
   duplicate_of_media_id: number | null;
   cross_account_duplicates?: AdminMediaItem['cross_account_duplicates'];
+  /** Read with the PDQ hash, so a photo's border can appear once it resolves. */
+  border_crop?: AdminMediaItem['border_crop'];
 }
 
 type ModerationAction = 'approve' | 'reject';
@@ -172,12 +175,15 @@ export function AdminMediaPage() {
       const videoChanged = JSON.stringify(state.video) !== JSON.stringify(item.video);
       const crossAccount = state.cross_account_duplicates ?? item.cross_account_duplicates;
       const crossChanged = JSON.stringify(crossAccount) !== JSON.stringify(item.cross_account_duplicates);
-      if (!videoChanged && !crossChanged && state.duplicate_of_media_id === item.duplicate_of_media_id) return item;
+      const borderCrop = state.border_crop === undefined ? item.border_crop : state.border_crop;
+      const borderChanged = JSON.stringify(borderCrop) !== JSON.stringify(item.border_crop);
+      if (!videoChanged && !crossChanged && !borderChanged && state.duplicate_of_media_id === item.duplicate_of_media_id) return item;
       return {
         ...item,
         video: videoChanged ? state.video : item.video,
         duplicate_of_media_id: state.duplicate_of_media_id,
         ...(crossAccount !== undefined ? { cross_account_duplicates: crossAccount } : {}),
+        ...(borderChanged ? { border_crop: borderCrop } : {}),
       };
     }));
   };
@@ -709,6 +715,19 @@ export function AdminMediaPage() {
                         className="max-h-40 w-full object-contain"
                       />
                     </div>
+                  </div>
+                )}
+                {item.border_crop && (item.thumbnail_url ?? item.url) && (
+                  <div className="grid gap-1">
+                    <span className="text-xs text-muted-foreground">
+                      Solid border detected: keeps {Math.round(item.border_crop.width * 100)}% × {Math.round(item.border_crop.height * 100)}% of the image. With photo borders on, it is shown like this:
+                    </span>
+                    <CroppedImage
+                      src={(item.thumbnail_url ?? item.url) as string}
+                      alt={`Without its border: ${item.title || item.original_filename}`}
+                      crop={item.border_crop}
+                      className="w-full max-w-xs rounded-md bg-muted"
+                    />
                   </div>
                 )}
                 <dl className="text-xs text-muted-foreground">

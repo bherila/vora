@@ -28,6 +28,14 @@ return [
     // land in a separate bucket. The app reads `image-mappings/<key>.json` here.
     'pdq_disk' => env('MEDIA_PDQ_DISK', 'hls'),
 
+    // Solid borders around photos (a letterboxed screen capture, a white mat),
+    // measured by the image-hashing worker when it runs with
+    // IMAGE_BORDER_DETECTION=true. "off": never read. "detect": read and
+    // store them, and show admins what would be cropped. "on": meant to also
+    // crop photos where they are shown; display cropping is not built yet, so
+    // for now the same as "detect". Any other value counts as "off".
+    'photo_borders' => env('MEDIA_PHOTO_BORDERS', 'off'),
+
     // Cross-account matching is admin-only and uses a tighter threshold than
     // the per-owner 31-bit review flag to reduce noise in global clusters.
     'pdq_global_threshold' => (int) env('MEDIA_PDQ_GLOBAL_THRESHOLD', 15),

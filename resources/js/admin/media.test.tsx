@@ -92,6 +92,20 @@ describe('moderating in place', () => {
     jest.mocked(fetchWrapper.post).mockReset();
   });
 
+  it('previews a photo without its detected border', async () => {
+    jest.mocked(fetchWrapper.get).mockResolvedValueOnce(page([
+      row(1, { thumbnail_url: 'https://storage.test/1-thumb.jpg', border_crop: { x: 0, y: 0.1, width: 1, height: 0.8, aspect_ratio: 2 } }),
+      row(2),
+    ]));
+
+    render(<AdminMediaPage />);
+    await screen.findByText('Row 1');
+
+    expect(screen.getByText(/Solid border detected: keeps 100% × 80% of the image/)).toBeInTheDocument();
+    expect(screen.getAllByTestId('cropped-image')).toHaveLength(1);
+    expect(screen.getByRole('img', { name: 'Without its border: Row 1' })).toHaveAttribute('src', 'https://storage.test/1-thumb.jpg');
+  });
+
   it('removes an approved row from the pending list without reloading the queue', async () => {
     jest.mocked(fetchWrapper.get).mockResolvedValueOnce(page([row(1), row(2)]));
     jest.mocked(fetchWrapper.post).mockResolvedValueOnce({ success: true, data: { ...row(1), moderation_status: 'approved' } });
@@ -183,6 +197,29 @@ describe('moderating in place', () => {
       await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS * 2);
       expect(jest.mocked(fetchWrapper.get).mock.calls[2]?.[0]).toBe('/api/admin/media/processing-state?ids%5B%5D=6');
       expect(fetchWrapper.get).toHaveBeenCalledTimes(3);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('shows a border read with the hash while the page was open', async () => {
+    jest.useFakeTimers();
+    try {
+      const photo = row(5, { thumbnail_url: 'https://storage.test/5-thumb.jpg' });
+      const crop = { x: 0, y: 0.1, width: 1, height: 0.8, aspect_ratio: 2 };
+      jest.mocked(fetchWrapper.get)
+        .mockResolvedValueOnce(page([photo], false, [5]))
+        .mockResolvedValueOnce({ success: true, data: [{ id: 5, pending: false, video: null, duplicate_of_media_id: null, border_crop: crop }] })
+        .mockResolvedValue({ success: true, data: [] });
+
+      render(<AdminMediaPage />);
+      await screen.findByText('Row 5');
+      expect(screen.queryByTestId('cropped-image')).not.toBeInTheDocument();
+
+      await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS);
+
+      expect(await screen.findByTestId('cropped-image')).toBeInTheDocument();
+      expect(screen.getByText(/keeps 100% × 80% of the image/)).toBeInTheDocument();
     } finally {
       jest.useRealTimers();
     }

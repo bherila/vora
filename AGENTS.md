@@ -132,7 +132,10 @@ CI enforces these. Each census prints the fix in its failure message, and every 
   `textContent` in TypeScript. Do not inline executable data scripts without
   the CSP nonce.
 - Keep CSP in mind: avoid inline `style` attributes in React pages unless the
-  policy is intentionally updated.
+  policy is intentionally updated. `style-src 'self'` blocks style attributes
+  but not script-set CSSOM properties, so per-item geometry that no class can
+  hold (a photo's crop) is set with `element.style.setProperty` from a ref, as
+  `resources/js/media/CroppedImage.tsx` does.
 
 ## Context budget
 

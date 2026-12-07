@@ -33,6 +33,28 @@ after 24 hours it reports each photo as a stuck `photo hash` lookup. The
 thumbnails, kept in the same bucket by default, get hashed as well, which costs a little
 work and has no other effect.
 
+### Solid photo borders
+
+Screenshots of letterboxed video and scans on a mat carry a flat-colour border.
+With `IMAGE_BORDER_DETECTION=true`, the same `imagehasher` measures the picture
+inside such a border and records it as `border` in the photo's
+`image-mappings/` file; it also measures photos it hashed earlier, as its sweep
+reaches them. The image itself is never changed.
+
+`MEDIA_PHOTO_BORDERS` controls what the app does with it:
+
+- `off` (default): borders are not read, and stored ones are not shown.
+- `detect`: borders are read into `media.photo_border` (fractions of the
+  upright image) when the hash is resolved, or by `media:resolve-derived` at
+  most hourly for photos hashed earlier. Admin review shows a preview of the
+  photo without its border; nobody else sees a change.
+- `on`: meant to also show photos without their border. Display cropping is
+  not built yet, so for now `on` behaves exactly like `detect`.
+
+A photo the worker has not measured yet stays as it is, and a border that never
+appears is not reported as stuck. Roll out with `detect`, check the previews in
+admin review, then switch to `on`.
+
 ## Existing-installation schema compatibility
 
 Upload records need nullable `media.multipart_expected_size_bytes` and
