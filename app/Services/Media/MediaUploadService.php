@@ -115,8 +115,8 @@ class MediaUploadService
             }
 
             $ulid = (string) Str::ulid();
-            $key = $this->buildObjectKey($user, $ulid, $filename, $mimeType);
-            $thumbnailKey = $wantsThumbnail ? $this->buildThumbnailKey($user, $ulid) : null;
+            $key = MediaObjectKeys::original($type, $user->id, $ulid, $this->extensionFor($filename, $mimeType));
+            $thumbnailKey = $wantsThumbnail ? MediaObjectKeys::thumbnail($ulid) : null;
             if ($purpose === MediaPurpose::Event && $type === MediaType::Photo && EventPhotoVersions::supportsMime($mimeType)) {
                 $perceptualHash = EventPhotoVersions::normalizeHash($perceptualHash);
             }
@@ -583,24 +583,6 @@ class MediaUploadService
         }
 
         return $bytes !== false && strlen($bytes) <= $limit && HeifPhoto::isJpegPreview($bytes);
-    }
-
-    private function buildObjectKey(User $user, string $ulid, string $filename, string $mimeType): string
-    {
-        $prefix = trim((string) config('media.key_prefix', 'uploads'), '/');
-
-        return $prefix.'/'.$user->id.'/'.$ulid.'.'.$this->extensionFor($filename, $mimeType);
-    }
-
-    /**
-     * Key for the JPEG thumbnail/poster on the thumbnail disk. Kept under a
-     * separate "thumbnails" prefix and always `.jpg` regardless of source type.
-     */
-    private function buildThumbnailKey(User $user, string $ulid): string
-    {
-        $prefix = trim((string) config('media.key_prefix', 'uploads'), '/');
-
-        return $prefix.'/thumbnails/'.$user->id.'/'.$ulid.'.jpg';
     }
 
     /**

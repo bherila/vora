@@ -106,7 +106,9 @@ class MediaApiTest extends TestCase
         ])->assertCreated();
 
         $media = Media::query()->where('user_id', $user->id)->sole();
-        $this->assertSame("uploads/{$user->id}/{$media->ulid}.{$extension}", $media->object_key);
+        // Video sources keep the uploader directory the transcoder relies on;
+        // image keys are opaque so they can be served from storage directly.
+        $this->assertSame($type === 'video' ? "uploads/{$user->id}/{$media->ulid}.{$extension}" : "uploads/{$media->ulid}.{$extension}", $media->object_key);
         $this->assertSame($filename, $media->original_filename);
     }
 

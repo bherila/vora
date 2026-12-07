@@ -82,15 +82,39 @@ video source and read/write on the HLS bucket.
 
 ## Object keys
 
-Uploads are stored as:
+Keys are built by `App\Services\Media\MediaObjectKeys`. The prefix defaults to
+`uploads` (`MEDIA_KEY_PREFIX`); `<ulid>` is the media row's public identifier
+(also used in share links), so keys are unguessable and don't leak sequential
+ids.
 
-```
-<MEDIA_KEY_PREFIX>/<user-id>/<ulid>.<ext>
-```
+| Object | Key |
+| --- | --- |
+| Photo original | `<MEDIA_KEY_PREFIX>/<ulid>.<ext>` |
+| Video original | `<MEDIA_KEY_PREFIX>/<user-id>/<ulid>.<ext>` |
+| Thumbnail or poster (any type) | `<MEDIA_KEY_PREFIX>/thumbnails/<ulid>.jpg` |
+| Approved photo copy | `<MEDIA_KEY_PREFIX>/reviewed/<ulid>.<ext>` |
+| Approved video copy | `<MEDIA_KEY_PREFIX>/reviewed/<user-id>/<ulid>.<ext>`, or `<MEDIA_REVIEWED_KEY_PREFIX>/<user-id>/<ulid>.<ext>` |
+| Approved thumbnail copy | `<MEDIA_KEY_PREFIX>/reviewed-thumbnails/<ulid>.jpg` |
+| Poster chosen from a video moment | `posters/<video-ulid>-<unique>.jpg` (and `-reviewed.jpg`) |
 
-The `ulid` is the media row's public identifier (also used in share links), so
-keys are unguessable and don't leak sequential ids. The prefix defaults to
-`uploads` (`MEDIA_KEY_PREFIX`).
+**Image and thumbnail keys are opaque.** Personas are pseudonymous, so nothing
+that can reach a browser may link an image to an account's numeric id. Photo,
+thumbnail and poster keys carry only the media ULID, which lets the asset
+routes send a viewer to a presigned storage URL for them (see
+[Caching of protected images](#caching-of-protected-images)).
+`MediaObjectKeys::exposesUserId()` treats any all-digit path segment as a user
+id; such keys are only ever streamed through the app.
+
+**Video source keys keep `<user-id>/`.** The transcoder scans the video source
+bucket and keys its `mappings/<object-key>.json` (and with them the content id,
+frame requests and rejected-video markers) by the source key, so renaming a
+video would orphan its stream. A video original is owner/admin-only and always
+streamed, never redirected to.
+
+Keys made before this rule (`<prefix>/<user-id>/<ulid>.<ext>`,
+`<prefix>/thumbnails/<user-id>/<ulid>.jpg`, `posters/<user-id>/...`) keep
+working, because every reader uses the key stored on the row, and are only
+ever streamed through the app.
 
 `<ext>` comes from the validated MIME type (`jpg`, `png`, `webp`, `gif`, `avif`,
 `heic`, `heif`, `mp4`, `mov`, `webm`, `mkv`), never from the uploaded file's
@@ -98,27 +122,19 @@ name, which is kept in `original_filename` for downloads. The transcoder and the
 image-hashing worker only scan keys with an extension they recognise, so a key
 named after a file such as `photo.jfif` or `pic.jpg_large` would never get a
 stream or a PDQ hash, and nothing would report an error. Uploads made before
-this rule may still carry the filename's extension.
+this rule may still carry the filename's extension. Opaque photo keys stay
+under `<MEDIA_KEY_PREFIX>/`, so the image-hashing worker's `SOURCE_PREFIX`
+still covers them.
 
-When an admin approves media, the app copies the reviewed source object to:
-
-```
-<MEDIA_KEY_PREFIX>/reviewed/<user-id>/<ulid>.<ext>
-```
-
-`MEDIA_REVIEWED_KEY_PREFIX` optionally overrides this directory for **approved
+When an admin approves media, the app copies the reviewed source object and
+its thumbnail to the "approved copy" keys above.
+`MEDIA_REVIEWED_KEY_PREFIX` optionally overrides the directory for **approved
 videos only**. For an existing bucket whose transcoder scans `videos/`, set
 `MEDIA_KEY_PREFIX=uploads` and `MEDIA_REVIEWED_KEY_PREFIX=videos/reviewed`. This
 keeps unfinished uploads and photos outside the scan prefix while allowing the
 existing source/HLS bucket pair to handle approved new videos. Without an
 override, reviewed video paths retain the default shown above. Existing media
 keys are stored on their rows and are not moved by changing these settings.
-
-Client-generated thumbnails/posters are copied to:
-
-```
-<MEDIA_KEY_PREFIX>/reviewed-thumbnails/<user-id>/<ulid>.jpg
-```
 
 Approved playback and public/discovery URLs use these reviewed copies. The
 original upload keys remain client-overwritable until their presigned URLs

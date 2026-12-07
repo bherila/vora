@@ -73,8 +73,7 @@ class MediaServicesTest extends TestCase
         $this->assertSame('https://r2.example/signed-put', $result['upload_url']);
         $this->assertSame('pending', $media->upload_status);
         $this->assertSame('photos', $media->disk);
-        $this->assertStringStartsWith('uploads/'.$user->id.'/', $media->object_key);
-        $this->assertStringEndsWith('.jpg', $media->object_key);
+        $this->assertSame('uploads/'.$media->ulid.'.jpg', $media->object_key);
         $this->assertTrue($media->interests->contains($interest));
         $this->assertSame([$interest->id], $user->fresh()->last_media_interest_ids);
     }

@@ -67,9 +67,10 @@ return [
     | Object key prefix
     |--------------------------------------------------------------------------
     |
-    | All uploads are stored under this prefix as "<prefix>/<user-id>/<ulid>.<ext>".
-    | The transcoder scans the whole source bucket, so the prefix mainly keeps
-    | uploads grouped and predictable.
+    | Photos are stored as "<prefix>/<ulid>.<ext>" and every thumbnail/poster as
+    | "<prefix>/thumbnails/<ulid>.jpg", with no user id, so they can be served
+    | from storage directly. Video sources keep "<prefix>/<user-id>/<ulid>.<ext>",
+    | which the transcoder's mappings are keyed by. See MediaObjectKeys.
     |
     */
 

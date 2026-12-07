@@ -93,7 +93,7 @@ class AdminMediaApiTest extends TestCase
         $fresh = $media->fresh();
         $this->assertSame($admin->id, $fresh->moderated_by_user_id);
         $this->assertSame('ok', $fresh->moderation_notes);
-        $this->assertSame('uploads/reviewed/'.$fresh->user_id.'/'.$fresh->ulid.'.jpg', $fresh->reviewed_object_key);
+        $this->assertSame('uploads/reviewed/'.$fresh->ulid.'.jpg', $fresh->reviewed_object_key);
 
         $this->actingAs($admin)->postJson("/api/admin/media/{$media->id}/moderate", [
             'action' => 'reject',
@@ -104,8 +104,8 @@ class AdminMediaApiTest extends TestCase
     {
         $admin = User::factory()->admin()->create();
         $owner = User::factory()->approved()->create();
-        $reviewedKey = "uploads/reviewed/{$owner->id}/01HZ0000000000000000000000.jpg";
-        $reviewedThumbnailKey = "uploads/reviewed-thumbnails/{$owner->id}/01HZ0000000000000000000000.jpg";
+        $reviewedKey = 'uploads/reviewed/01HZ0000000000000000000000.jpg';
+        $reviewedThumbnailKey = 'uploads/reviewed-thumbnails/01HZ0000000000000000000000.jpg';
 
         $this->mock(FileStorageService::class, function (MockInterface $mock) use ($reviewedKey, $reviewedThumbnailKey): void {
             $mock->shouldReceive('fileExists')->once()->with('photos', 'uploads/0/source.jpg')->andReturn(true);

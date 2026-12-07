@@ -212,10 +212,10 @@ class EventUploadApprovalTest extends TestCase
     public function test_thumbnail_copy_failure_does_not_publish_a_partially_prepared_original(): void
     {
         $media = $this->upload($this->uploader(), thumbnail: true);
-        $reviewed = 'uploads/reviewed/'.$media->user_id.'/'.$media->ulid.'.jpg';
+        $reviewed = 'uploads/reviewed/'.$media->ulid.'.jpg';
         $this->partialMock(FileStorageService::class, function ($mock) use ($media, $reviewed): void {
             $mock->shouldReceive('copyFile')->once()->with('photos', $media->object_key, 'photos', $reviewed, 'image/jpeg')->passthru();
-            $mock->shouldReceive('copyFile')->once()->with('photos', $media->thumbnail_key, 'photos', 'uploads/reviewed-thumbnails/'.$media->user_id.'/'.$media->ulid.'.jpg', 'image/jpeg')->andReturn(false);
+            $mock->shouldReceive('copyFile')->once()->with('photos', $media->thumbnail_key, 'photos', 'uploads/reviewed-thumbnails/'.$media->ulid.'.jpg', 'image/jpeg')->andReturn(false);
         });
         $this->assertTrue(app(MediaUploadService::class)->completeUpload($media));
         $this->assertTrue($media->fresh()->isPendingReview());
