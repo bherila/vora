@@ -241,6 +241,10 @@ class AnnouncementPostService
      * An update this item can join: the same identity and privacy, still
      * shown, below MAX_BATCH_ITEMS, and holding an item from the same upload
      * batch or uploaded within BATCH_WINDOW_MINUTES of this one.
+     *
+     * Never an update people have already discussed as one item's own
+     * discussion: those comments must keep following that item's privacy,
+     * which a shared update cannot once the item's privacy changes.
      */
     private function joinableUpdate(Media $media): ?Post
     {
@@ -270,7 +274,14 @@ class AnnouncementPostService
             ->get();
 
         return $candidates->first(fn (Post $post): bool => $post->attachments_count < self::MAX_BATCH_ITEMS
-            && $this->privacyMatches($post, $media));
+            && $this->privacyMatches($post, $media)
+            && ! $this->isDiscussedAsOneItem($post));
+    }
+
+    private function isDiscussedAsOneItem(Post $post): bool
+    {
+        return $post->comments()->exists()
+            && Media::withTrashed()->where('canonical_post_id', $post->id)->exists();
     }
 
     /**
@@ -349,14 +360,11 @@ class AnnouncementPostService
     /**
      * The first item of an update took the update as its discussion. Once a
      * second joins, the update speaks for the batch, so the first item gets a
-     * thread of its own, unless people already commented on it alone.
+     * thread of its own. (An update already commented on as one item's
+     * discussion is never joined; see joinableUpdate.)
      */
     private function releaseFirstItemDiscussion(Post $post): void
     {
-        if ($post->comments()->exists()) {
-            return;
-        }
-
         Media::query()
             ->where('announcement_post_id', $post->id)
             ->where('canonical_post_id', $post->id)

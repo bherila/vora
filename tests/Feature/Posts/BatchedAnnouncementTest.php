@@ -221,7 +221,7 @@ class BatchedAnnouncementTest extends TestCase
         $this->assertSame($update->id, $first->fresh()->announcement_post_id);
     }
 
-    public function test_comments_made_on_a_single_item_stay_its_discussion_when_others_join(): void
+    public function test_an_update_discussed_as_one_item_is_not_shared_and_its_comments_follow_that_item(): void
     {
         $batch = (string) Str::uuid();
         $first = $this->item(['upload_batch' => $batch]);
@@ -234,9 +234,19 @@ class BatchedAnnouncementTest extends TestCase
 
         $second->approve($this->admin);
 
+        // The second item starts its own update rather than joining a
+        // discussion about the first.
+        $this->assertSame([$first->id], $this->shown($update));
         $this->assertSame($update->id, $first->fresh()->canonical_post_id);
-        $this->assertNull($second->fresh()->canonical_post_id);
+        $this->assertNotSame($update->id, $second->fresh()->announcement_post_id);
         $this->assertSame(1, PostComment::query()->count());
+
+        // Narrowing the first item narrows its discussion, comments included.
+        $first->fresh()->forceFill(['audience' => Audience::Followers])->save();
+        $this->assertSame(Audience::Followers, $update->fresh()->audience);
+        $stranger = User::factory()->approved()->create();
+        $this->actingAs($stranger)->getJson("/api/posts/{$update->id}/comments")->assertForbidden();
+        $this->actingAs($stranger)->getJson("/api/posts/{$second->fresh()->announcement_post_id}/comments")->assertOk();
     }
 
     public function test_deleting_the_update_never_announces_its_items_again(): void

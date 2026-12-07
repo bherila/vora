@@ -120,9 +120,10 @@ The update is linked from each item as `announcement_post_id`, separate from
   existing update without bumping it.
 - Likes and comments on the update are about the whole update. The first item
   alone uses the update as its discussion, as before. When a second item joins,
-  the first gets a thread of its own, unless people already commented on it
-  alone. The others start with their own lazily created, feed-hidden
-  discussions.
+  the first gets a thread of its own. Once people have commented on the first
+  item alone, its update is never shared: later items start their own update,
+  so those comments keep following that item's privacy. The others start with
+  their own lazily created, feed-hidden discussions.
 - An item that stops being publishable (rejected, deleted, announcement turned
   off) leaves the update and rejoins if it is approved again. When nothing in
   the update is shown, the update is hidden, like a single announcement. An item
