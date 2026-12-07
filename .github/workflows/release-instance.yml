@@ -13,6 +13,10 @@ on:
         description: Vora commit or tag on main ancestry; required for cross-repository callers
         type: string
         default: ''
+      host_profile:
+        description: cpanel (the default) or linux, a plain Linux account deployed by the shared deployment action
+        type: string
+        default: cpanel
   workflow_dispatch:
     inputs:
       environment:
@@ -23,12 +27,20 @@ on:
         description: Vora commit or tag on main ancestry (defaults to the selected workflow commit)
         type: string
         required: false
+      host_profile:
+        description: Kind of host the environment's secrets point at
+        type: choice
+        options:
+          - cpanel
+          - linux
+        default: cpanel
 
 permissions:
   contents: read
 
 env:
   # cPanel EasyApache PHP 8.5. Must match composer's platform pin and the ea-php85 handler in htaccess-append.txt.
+  # The linux job uses the host's /usr/bin/php through the shared deployment action instead.
   DEPLOY_PHP_BINARY: /opt/cpanel/ea-php85/root/usr/bin/php
 
 concurrency:
@@ -47,12 +59,20 @@ jobs:
         env:
           CALLER_REPOSITORY: ${{ github.repository }}
           SOURCE_REF: ${{ inputs.source_ref }}
+          HOST_PROFILE: ${{ inputs.host_profile }}
         shell: bash
         run: |
           if [ "$CALLER_REPOSITORY" != bherila/vora ] && [ -z "$SOURCE_REF" ]; then
             echo "::error::Cross-repository callers must set source_ref to a Vora commit or tag on main."
             exit 1
           fi
+          case "${HOST_PROFILE:-cpanel}" in
+            cpanel|linux) ;;
+            *)
+              echo "::error::host_profile must be cpanel or linux."
+              exit 1
+              ;;
+          esac
           case "$SOURCE_REF" in
             refs/pull/*|pull/*|*refs/pull/*)
               echo "::error::Pull request refs cannot be released; release a reviewed main commit."
@@ -147,6 +167,8 @@ jobs:
           retention-days: 7
 
   deploy:
+    # cPanel host: transfer, preflight and publish in place (scripts/*-instance-remote.sh).
+    if: inputs.host_profile != 'linux'
     runs-on: ubuntu-24.04-arm
     needs: test
     environment: ${{ inputs.environment }}
@@ -392,3 +414,183 @@ jobs:
           [[ $(cat "$candidate/.vora-release-candidate") == "$release_id" ]]
           rm -rf -- "$candidate"
           REMOTE
+
+  deploy-linux:
+    # Plain Linux account (nginx in front of the account's own PHP-FPM pool, host-owned
+    # cron behind a marker file): versioned atomic releases through the shared deployment
+    # action. See docs/event-instances.md#linux-host-profile.
+    if: inputs.host_profile == 'linux'
+    runs-on: ubuntu-24.04-arm
+    needs: test
+    environment: ${{ inputs.environment }}
+    # Deployment secrets are given only to the steps that use them, all after
+    # the ancestry check below; a job-level env would hand them to every step.
+    env:
+      DEPLOY_PROFILE: ${{ vars.DEPLOY_PROFILE || (inputs.primary && 'vora') || '' }}
+      # The host's own web server, asked under the site's name for health and live checks.
+      ORIGIN_URL: https://127.0.0.1
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: bherila/vora
+          ref: ${{ needs.test.outputs.sha }}
+          path: source
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Require the tested commit to be on main
+        # The credential-holding job proves this itself, before any step that
+        # can read a deployment secret, rather than relying on `needs: test`.
+        working-directory: source
+        env:
+          RELEASE_SHA: ${{ needs.test.outputs.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          sha=$(git rev-parse --verify 'HEAD^{commit}')
+          [[ "$sha" == "$RELEASE_SHA" ]]
+          if ! git rev-parse --verify --quiet 'refs/remotes/origin/main^{commit}' >/dev/null; then
+            git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          fi
+          if ! git merge-base --is-ancestor "$sha" refs/remotes/origin/main; then
+            echo "::error::Release source $sha is not on main; release a reviewed main commit or a tag pointing at one."
+            exit 1
+          fi
+
+      - name: Check instance deployment switch
+        id: target
+        env:
+          DEPLOY_ENABLED: ${{ vars.DEPLOY_ENABLED }}
+        run: |
+          if [ "$DEPLOY_ENABLED" = true ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Deployment is disabled for this environment."
+          fi
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.target.outputs.enabled == 'true'
+        with:
+          # Per environment: two releases in one run must not share an artifact.
+          name: instance-release-${{ inputs.environment }}
+
+      - name: Unpack tested release and compose hooks
+        if: steps.target.outputs.enabled == 'true'
+        env:
+          RELEASE_SHA: ${{ needs.test.outputs.sha }}
+          DEPLOY_CRON_GATE_FILE: ${{ secrets.DEPLOY_CRON_GATE_FILE }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The shared action records the run's own commit (github.sha) as the release's
+          # commit and proves the live release by it, so it must be the tested one.
+          [[ "$RELEASE_SHA" == "$GITHUB_SHA" ]] || {
+            echo "::error::host_profile linux releases only the workflow's own commit; run it from that commit without a different source_ref."
+            exit 1
+          }
+          [[ "$DEPLOY_PROFILE" == vora || "$DEPLOY_PROFILE" == event ]]
+          # The host's crontab line runs a wrapper that does not cd into the application,
+          # so the marker it requires is the only thing that pauses it during a release.
+          [[ -n "$DEPLOY_CRON_GATE_FILE" ]] || {
+            echo "::error::Set the DEPLOY_CRON_GATE_FILE environment secret; without it cron runs during migrations."
+            exit 1
+          }
+          mkdir release
+          tar -xzf release.tgz -C release
+          # Hooks receive only their paths and PHP, so the profile is prepended.
+          for hook in preflight post-deploy; do
+            { printf 'VORA_DEPLOY_PROFILE=%q\n' "$DEPLOY_PROFILE"; cat "source/scripts/deploy/linux/$hook.sh"; } \
+              > "$RUNNER_TEMP/vora-linux-$hook.sh"
+          done
+
+      - name: Deploy with the shared deployment action
+        id: deploy
+        if: steps.target.outputs.enabled == 'true'
+        uses: bherila/shared-cpanel-deployment@2093f492aa232b61a305f7fd188192d1c5c6117b # v2.8.0
+        with:
+          host-profile: linux
+          ssh-host: ${{ secrets.SSH_HOST }}
+          ssh-username: ${{ secrets.SSH_USERNAME }}
+          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+          ssh-known-hosts: ${{ secrets.SSH_KNOWN_HOSTS }}
+          ssh-alias: vora-instance
+          deploy-dir: ${{ secrets.DEPLOY_PATH }}
+          site-url: ${{ secrets.DEPLOY_HEALTH_URL }}
+          # The vhost listens on 443 behind a CDN; health and live checks connect to it on
+          # loopback under the site's name (Host and SNI).
+          origin-url: ${{ env.ORIGIN_URL }}
+          php-version: '8.5'
+          # php-binary defaults to /usr/bin/php for host-profile linux; .htaccess is never touched.
+          atomic-layout: stable-directory
+          # Migrations are not written for the prior code; a failure leaves the release down.
+          failure-policy: maintenance
+          operational-audit: true
+          # No env-source: the selected release's private .env is carried into the candidate,
+          # as the cPanel path preserves it. The linux path runs no provider migrations.
+          env-assert: |
+            AUTH_SIGN_IN=provider
+            APP_DEBUG=false
+          paths: |
+            release/app
+            release/bootstrap
+            release/config
+            release/database
+            release/public
+            release/resources
+            release/routes
+            release/scripts
+            release/vendor
+            release/artisan
+            release/composer.json
+            release/composer.lock
+          persistent-paths: storage
+          artisan-memory-limit: 2G
+          artisan-commands: view:clear
+          # The vhost passes only index.php to PHP-FPM, so the temporary PHP probe cannot run;
+          # the preflight checks the CLI and the live verification proves the site.
+          verify-web-php: false
+          preflight-script: ${{ runner.temp }}/vora-linux-preflight.sh
+          quiesce-script: source/scripts/deploy/linux/quiesce.sh
+          post-deploy-script: ${{ runner.temp }}/vora-linux-post-deploy.sh
+          post-activate-script: source/scripts/deploy/linux/post-activate.sh
+          # The host's crontab owns the scheduler line; the action pauses it by removing
+          # this marker and restores it afterwards. It never creates the marker.
+          install-cron: false
+          cron-gate-file: ${{ secrets.DEPLOY_CRON_GATE_FILE }}
+          verification-script: source/scripts/deploy/linux/verify-live.sh
+
+      - name: Verify instance health
+        if: steps.target.outputs.enabled == 'true'
+        env:
+          DEPLOY_HEALTH_URL: ${{ secrets.DEPLOY_HEALTH_URL }}
+        run: |
+          for path in /up / /login; do
+            url="${DEPLOY_HEALTH_URL%/}${path}"
+            status=$(curl --fail-with-body --silent --show-error \
+              --location --max-redirs 3 \
+              --retry 4 --retry-delay 3 --retry-all-errors --max-time 15 \
+              --output /dev/null --write-out '%{http_code}' "$url")
+            test "$status" = 200
+            echo "Health check passed: $url"
+          done
+
+      - name: Verify scheduler and queue health
+        if: steps.target.outputs.enabled == 'true'
+        env:
+          SSH_TARGET: ${{ steps.deploy.outputs.ssh-target }}
+          PHP_BINARY: ${{ steps.deploy.outputs.php-binary }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+        run: |
+          # The action validated both values before its first SSH call.
+          # shellcheck disable=SC2029
+          for attempt in 1 2 3 4; do
+            if ssh "$SSH_TARGET" "cd '$DEPLOY_PATH' && '$PHP_BINARY' artisan ops:queue-health --json"; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 4 ]; then
+              sleep 20
+            fi
+          done
+          exit 1
