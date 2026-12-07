@@ -6,10 +6,11 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * A photo's solid border as measured by the image-hashing worker
- * (MEDIA_PHOTO_BORDERS). photo_border is the picture inside the border as
- * fractions of the upright image ({x, y, width, height}), or {} when the
- * worker found none; null means not measured yet. photo_border_checked_at is
- * when the worker's mapping was last read for it.
+ * (MEDIA_PHOTO_BORDERS). photo_border is {crop: {x, y, width, height},
+ * aspect_ratio}, the picture inside the border as fractions of the upright
+ * image, or {crop: null} when the worker found none or could not measure the
+ * image; null means not measured yet. photo_border_checked_at is when the
+ * worker's mapping was last read for it.
  */
 return new class extends Migration
 {
