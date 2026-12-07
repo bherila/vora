@@ -114,7 +114,8 @@ streamed, never redirected to.
 Keys made before this rule (`<prefix>/<user-id>/<ulid>.<ext>`,
 `<prefix>/thumbnails/<user-id>/<ulid>.jpg`, `posters/<user-id>/...`) keep
 working, because every reader uses the key stored on the row, and are only
-ever streamed through the app.
+ever streamed through the app. `media:rekey-opaque` moves them; see
+[Re-keying legacy images](#re-keying-legacy-images).
 
 `<ext>` comes from the validated MIME type (`jpg`, `png`, `webp`, `gif`, `avif`,
 `heic`, `heif`, `mp4`, `mov`, `webm`, `mkv`), never from the uploaded file's
@@ -139,6 +140,54 @@ keys are stored on their rows and are not moved by changing these settings.
 Approved playback and public/discovery URLs use these reviewed copies. The
 original upload keys remain client-overwritable until their presigned URLs
 expire, so they are never the trust anchor after review.
+
+### Re-keying legacy images
+
+`php artisan media:rekey-opaque` moves the objects of existing rows to the
+opaque keys above. It is a dry run unless `--apply` is given, and it prints
+counts and media ULIDs only, never storage keys.
+
+1. **Rekey pass.** For every ready row it takes the photo original and reviewed
+   copy, and the thumbnail and reviewed thumbnail of photos *and* videos,
+   whose key has an all-digit segment, and copies each object server-side
+   (`CopyObject`, same bucket) to the same key with the user-id directory
+   removed. It checks the copy's size and storage ETag against the source
+   (size only for a multipart source), then switches the row's columns in one
+   transaction that re-reads them under a lock, and records each move in
+   `media_key_moves`. A copy that already exists with the same bytes is reused,
+   so an interrupted run can simply be repeated; one with different bytes, a
+   missing source or a failed check leaves the row untouched and makes the
+   command exit non-zero. Rows created in the last
+   `MEDIA_UPLOAD_URL_TTL` + 5 minutes, unfinished uploads, and keys whose file
+   name is not the row's ULID are skipped. `--limit=N` switches at most `N`
+   rows. Old objects are never deleted by this pass.
+2. **Delete pass** (`--delete-old`, again a dry run unless `--apply`). For each
+   recorded move it deletes the legacy object only when no media row references
+   it any more, the opaque copy its row uses exists, and the move is older than
+   `--min-age` hours (default 24: owner pages rendered before the switch hold
+   signed URLs for the old key for up to `MEDIA_VIEW_URL_TTL`). It also deletes
+   the image-hashing worker's `image-mappings/<old key>.json`, which would
+   otherwise be orphaned.
+
+```bash
+php artisan media:rekey-opaque                 # report what would move
+php artisan media:rekey-opaque --apply         # copy, verify, switch rows
+php artisan media:rekey-opaque --delete-old    # a day later: report what would be deleted
+php artisan media:rekey-opaque --delete-old --apply
+```
+
+What re-keying touches beyond the asset routes:
+
+- **Video sources and the transcoder** are untouched: their keys, mappings,
+  content ids, frame requests and exclusion markers stay as they are.
+- **PDQ hashes** already cached on a row are kept. A photo still waiting for
+  its hash is looked up at its new key, which is under the hasher's
+  `SOURCE_PREFIX`, so the worker hashes it there.
+- **Admin review**: `Media::reviewVersion()` hashes the keys, so an approval
+  sent from a review page loaded before a switch is refused as stale; reload
+  the page.
+- **ZIP downloads** prepared before a switch abort at that entry when streamed,
+  like any other change to a selected item; prepare the archive again.
 
 ## Selected saves and downloads
 
