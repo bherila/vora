@@ -117,6 +117,24 @@ class ImportEventPhotosTest extends TestCase
         $this->assertNotNull($first->reviewed_object_key);
     }
 
+    public function test_a_re_run_with_approve_approves_photos_an_earlier_run_left_awaiting_review(): void
+    {
+        $this->jpeg('one.jpg', 200, 200);
+        $arguments = ['event' => 'Ceremony', 'paths' => [$this->dir], '--as' => 'organizer@example.test'];
+        $this->artisan('events:import-photos', $arguments)->assertExitCode(0);
+        $this->assertSame(ModerationStatus::Pending, Media::query()->sole()->moderation_status);
+
+        $this->artisan('events:import-photos', [...$arguments, '--approve' => true, '--dry-run' => true])->assertExitCode(0);
+        $this->assertSame(ModerationStatus::Pending, Media::query()->sole()->moderation_status);
+
+        $this->artisan('events:import-photos', [...$arguments, '--approve' => true])
+            ->expectsOutputToContain('approved')->assertExitCode(0);
+        $media = Media::query()->sole();
+        $this->assertSame(ModerationStatus::Approved, $media->moderation_status);
+        $this->assertSame($this->admin->id, $media->moderated_by_user_id);
+        $this->assertNotNull($media->reviewed_object_key);
+    }
+
     public function test_create_makes_the_event_once_and_dry_run_changes_nothing(): void
     {
         $this->jpeg('one.jpg', 200, 200);

@@ -121,8 +121,16 @@ class ImportEventPhotos extends Command
             // app's upload endpoint does (docs/media/invariants.md).
             $existing = $event->exists ? app(MediaDuplicateService::class)->findExactDuplicateInEvent($user, $fileHash, $event) : null;
             if ($existing !== null) {
-                $this->line("dup   {$path}: already in the Event as {$existing->ulid}");
                 $this->counts['duplicate']++;
+                // A re-run finishes what an earlier run left: a photo uploaded
+                // without --approve, or whose approval failed, is approved now.
+                if ($this->option('approve') && ! $this->option('dry-run') && $existing->isPendingReview()) {
+                    $this->approve($existing, $user);
+                    $this->line("dup+ok {$path}: already in the Event as {$existing->ulid}; approved");
+
+                    return;
+                }
+                $this->line("dup   {$path}: already in the Event as {$existing->ulid}");
 
                 return;
             }
@@ -159,16 +167,7 @@ class ImportEventPhotos extends Command
             $this->counts['uploaded']++;
             $status = 'up';
             if ($this->option('approve') && $media->isPendingReview()) {
-                $approved = DB::transaction(function () use ($media, $user): bool {
-                    $locked = Media::query()->whereKey($media->id)->lockForUpdate()->firstOrFail();
-
-                    return ! $locked->isPendingReview()
-                        || app(MediaModerationService::class)->approve($locked, $user, 'Approved on import by events:import-photos.');
-                });
-                if (! $approved) {
-                    throw new \RuntimeException("uploaded as {$media->ulid} but could not be approved; review it in the app");
-                }
-                $this->counts['approved']++;
+                $this->approve($media, $user);
                 $status = 'up+ok';
             }
             $this->line(sprintf('%-5s %s -> %s%s', $status, $path, $media->ulid, $media->photo_group_ulid === null ? '' : " (version of {$media->photo_group_ulid})"));
@@ -177,6 +176,25 @@ class ImportEventPhotos extends Command
             $this->error("fail  {$path}: {$exception->getMessage()}");
             $this->counts['failed']++;
         }
+    }
+
+    /**
+     * Approve through the reviewed-copy path under the row lock, as the review
+     * queue does. Several imports for one account can run at once, so a
+     * deadlock is retried rather than leaving the photo awaiting review.
+     */
+    private function approve(Media $media, User $user): void
+    {
+        $approved = DB::transaction(function () use ($media, $user): bool {
+            $locked = Media::query()->whereKey($media->id)->lockForUpdate()->firstOrFail();
+
+            return ! $locked->isPendingReview()
+                || app(MediaModerationService::class)->approve($locked, $user, 'Approved on import by events:import-photos.');
+        }, attempts: 3);
+        if (! $approved) {
+            throw new \RuntimeException("{$media->ulid} is uploaded but could not be approved; re-run with --approve or review it in the app");
+        }
+        $this->counts['approved']++;
     }
 
     /**

@@ -166,8 +166,10 @@ php artisan events:import-photos "Church service" /path/to/delivery/Ceremony-par
   hashes a few bits apart, which versions already tolerate.
 - Only JPEG and PNG are imported. Upload HEIC photos and videos in the app.
 - `--approve` (administrator accounts only) approves each photo through the
-  ordinary reviewed-copy path, as the review queue would. Without it, imports
-  wait for review unless the account's Event uploads are exempt from review.
+  ordinary reviewed-copy path, as the review queue would, retrying a database
+  deadlock when several imports run at once. A re-run with `--approve` also
+  approves photos an earlier run left awaiting review. Without it, imports wait
+  for review unless the account's Event uploads are exempt from review.
 - A photo whose upload fails is reported, the command exits non-zero, and its
   pending row is left for `media:prune-orphans`. Re-run the command to retry it.
 
