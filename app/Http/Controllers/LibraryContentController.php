@@ -40,11 +40,13 @@ class LibraryContentController extends Controller
 
             return response($manifest['body'], 200, ['Content-Type' => $manifest['contentType'], 'Cache-Control' => 'private, no-store']);
         }
-        $url = $this->hls->segmentUrl($media, $path);
-        abort_unless($url !== null, 404, 'Not found.');
+        $segment = $this->hls->segmentRedirect($media, $path);
+        abort_unless($segment !== null, 404, 'Not found.');
+        // Repeat fetches within the redirect's max-age come from the browser
+        // cache and are not audited again.
         $this->audit($request, $media, $ulid, 'library_hls_segment_redirect', $path);
 
-        return redirect()->away($url, 302, ['Cache-Control' => 'private, no-store']);
+        return redirect()->away($segment['url'], 302, ['Cache-Control' => $segment['cache_control']]);
     }
 
     private function media(User $viewer, string $ulid): Media

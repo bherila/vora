@@ -22,6 +22,34 @@ return [
     // Transcoder output: playback reads; permanent cleanup deletes unreferenced artifacts.
     'hls_disk' => 'hls',
 
+    /*
+    |--------------------------------------------------------------------------
+    | HLS segment redirects (seconds), the same for every media purpose
+    |--------------------------------------------------------------------------
+    |
+    | Each segment or init segment the player fetches goes through the app's
+    | HLS route (access check and a playback audit row), which answers with a
+    | 302 to a presigned storage URL. The browser may reuse that 302 for
+    | redirect_max_age, and storage serves the segment with
+    | `private, max-age=<url_ttl>, immutable`, so a seek or replay inside the
+    | window needs no PHP request and writes no audit row. A viewer whose
+    | access is revoked keeps segments already cached for up to that long.
+    | Playlists are unaffected and keep their own Cache-Control.
+    |
+    | - url_ttl: presigned URL lifetime (at least 60, at most 7 days).
+    | - url_bucket: URLs are signed as of the start of the current bucket so
+    |   the same segment gets the same URL within it; at most url_ttl / 2.
+    | - redirect_max_age: clamped to url_ttl - url_bucket so a cached redirect
+    |   never points at an expired URL. 0 sends no-store.
+    |
+    */
+
+    'hls_segments' => [
+        'url_ttl' => (int) env('MEDIA_HLS_SEGMENT_URL_TTL', 1800),
+        'url_bucket' => (int) env('MEDIA_HLS_SEGMENT_URL_BUCKET', 600),
+        'redirect_max_age' => (int) env('MEDIA_HLS_SEGMENT_REDIRECT_MAX_AGE', 300),
+    ],
+
     // Disk that holds the image-hashing worker's PDQ results (read-only for the
     // app). Defaults to the transcoder output bucket so a worker writing PDQ
     // mappings needs no new app-side filesystem wiring; override only if results

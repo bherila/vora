@@ -35,9 +35,6 @@ class HlsService
 
     public const UNKNOWN_SIMILARITY_RECHECK_HOURS = 24;
 
-    /** Lifetime of presigned segment URLs handed to the browser. */
-    private const SEGMENT_URL_TTL_MINUTES = 30;
-
     /**
      * Re-read metadata.json this often while it lacks a frame rate: the
      * transcoder's scene backfill can add one to older outputs.
@@ -245,19 +242,77 @@ class HlsService
      */
     public function segmentUrl(Media $video, string $relativePath): ?string
     {
+        return $this->segmentRedirect($video, $relativePath)['url'] ?? null;
+    }
+
+    /**
+     * Presigned URL for a segment/init object plus the Cache-Control for the
+     * proxy's 302 to it (`private, max-age=media.hls_segments.redirect_max_age`). The URL is signed as of the start of the
+     * current time bucket (`media.hls_segments.url_bucket`), so every request
+     * for that segment in the bucket gets the identical URL, and storage is
+     * asked to answer with `Cache-Control: private, max-age=<URL lifetime>,
+     * immutable` (segments under `by-id/<content id>/` never change). A seek
+     * or replay inside the window is then served from the browser's cache:
+     * no PHP request, no storage request, no audit row.
+     *
+     * @return array{url: string, cache_control: string}|null
+     */
+    public function segmentRedirect(Media $video, string $relativePath): ?array
+    {
         if (! $video->isHlsReady()) {
             return null;
         }
+        $timing = self::segmentUrlTiming(now()->getTimestamp());
 
         try {
-            return $this->storage->getSignedViewUrl(
+            $url = $this->storage->getStableViewUrl(
                 $this->disk(),
                 $this->objectKey($video, $relativePath),
-                self::SEGMENT_URL_TTL_MINUTES,
+                $timing['signed_at'],
+                $timing['expires_at'],
+                self::segmentContentType($relativePath),
+                'private, max-age='.$timing['url_max_age'].', immutable',
             );
         } catch (\Throwable) {
             return null;
         }
+
+        return [
+            'url' => $url,
+            'cache_control' => $timing['redirect_max_age'] > 0 ? 'private, max-age='.$timing['redirect_max_age'] : 'private, no-store',
+        ];
+    }
+
+    /**
+     * Signing window for a segment request at $now: signed at the start of
+     * the current bucket and valid for url_ttl from then. The bucket is at
+     * most half the lifetime, and the 302 is cached for no longer than the
+     * shortest life a URL from this bucket can have left, so a cached
+     * redirect never points at an expired URL.
+     *
+     * @return array{signed_at: int, expires_at: int, redirect_max_age: int, url_max_age: int}
+     */
+    public static function segmentUrlTiming(int $now): array
+    {
+        $ttl = min(604_800, max(60, (int) config('media.hls_segments.url_ttl', 1800)));
+        $bucket = max(1, min((int) config('media.hls_segments.url_bucket', 600), intdiv($ttl, 2)));
+        $signedAt = intdiv($now, $bucket) * $bucket;
+
+        return [
+            'signed_at' => $signedAt,
+            'expires_at' => $signedAt + $ttl,
+            'redirect_max_age' => max(0, min((int) config('media.hls_segments.redirect_max_age', 300), $ttl - $bucket)),
+            'url_max_age' => $ttl,
+        ];
+    }
+
+    private static function segmentContentType(string $relativePath): string
+    {
+        return match (strtolower(pathinfo($relativePath, PATHINFO_EXTENSION))) {
+            'ts' => 'video/mp2t',
+            'm4s', 'mp4' => 'video/mp4',
+            default => 'application/octet-stream',
+        };
     }
 
     public function isManifestPath(string $relativePath): bool

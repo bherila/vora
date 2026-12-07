@@ -46,6 +46,10 @@ enforces are listed under "Security invariants" in [AGENTS.md](AGENTS.md).
   valid for `media.direct_assets.url_ttl` (20 minutes by default) after it is signed, even if
   the viewer loses access in the meantime, and a browser may reuse the redirect for
   `media.direct_assets.redirect_max_age` (5 minutes by default).
+- **Cached HLS segments outlive revocation briefly.** Segment 302s are cacheable for
+  `media.hls_segments.redirect_max_age` (5 minutes) and segments for
+  `media.hls_segments.url_ttl` (30 minutes), for every media purpose; repeat fetches inside
+  that window are neither re-authorized nor audited (docs/media/s3-hls-integration.md).
 
 ## Requests
 

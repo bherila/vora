@@ -122,7 +122,7 @@ class MediaIntegrationCheckTest extends TestCase
             Storage::fake($disk);
         }
         $this->partialMock(FileStorageService::class, function ($mock): void {
-            $mock->shouldReceive('getSignedViewUrl')->andReturn('https://storage.invalid/signed-segment');
+            $mock->shouldReceive('getStableViewUrl')->andReturn('https://storage.invalid/signed-segment');
         });
         $saver = User::factory()->approved()->create();
         $photo = Media::factory()->approved()->create([
