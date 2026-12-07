@@ -9,19 +9,28 @@ permissions:
   contents: read
 
 jobs:
+  # The primary instance runs on a plain Linux account, deployed by the shared
+  # deployment action (docs/event-instances.md#linux-host-profile). To send it
+  # back to a cPanel host, set the repository variable PRIMARY_HOST_PROFILE to
+  # cpanel and point the prod environment's secrets at that host; any other
+  # value fails the release before it builds.
   release:
     uses: ./.github/workflows/release-instance.yml
     with:
       environment: prod
       primary: true
+      host_profile: ${{ vars.PRIMARY_HOST_PROFILE || 'linux' }}
     secrets: inherit
 
   # The Event instance follows main while it is in development, after the
   # primary release succeeds. Set DEPLOY_ENABLED=false on its environment to
   # stop following main without a code change (pinned callers still work).
+  # It runs on a plain Linux account, deployed by the shared deployment action;
+  # its environment's secrets must point at that host (docs/event-instances.md).
   release-event:
     needs: release
     uses: ./.github/workflows/release-instance.yml
     with:
       environment: event-prod
+      host_profile: linux
     secrets: inherit

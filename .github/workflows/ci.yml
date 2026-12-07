@@ -67,6 +67,8 @@ jobs:
               - 'routes/**'
               - 'tests/**'
               - 'scripts/deploy-instance-remote.sh'
+              - 'scripts/publish-instance-remote.sh'
+              - 'scripts/deploy/**'
               - '.github/workflows/**'
 
   migrations:

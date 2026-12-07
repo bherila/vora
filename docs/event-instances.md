@@ -195,7 +195,7 @@ Configure environment variables separately:
 | `DEPLOY_ENABLED` | `true` | Enables the deployment job |
 | `DEPLOY_PROFILE` | `event` | Must match the server's `APP_PROFILE` |
 
-All environments must provide target paths and health URL explicitly. The PHP binary is fixed at `/opt/cpanel/ea-php85/root/usr/bin/php` in the workflow.
+All environments must provide target paths and health URL explicitly. For the default cPanel host profile the PHP binary is fixed at `/opt/cpanel/ea-php85/root/usr/bin/php` in the workflow; see [Linux host profile](#linux-host-profile) for the other.
 Existing web root
 directories are never removed: configured web roots must be absent or symlinks.
 Alternatively leave `DEPLOY_WEB_ROOTS` empty and configure the web server's document
@@ -204,6 +204,106 @@ directory with its own `.env` first. The workflow preserves `.env` and `storage`
 checks the configured profile, applies migrations, clears compiled views, and
 checks public pages plus scheduler/queue health. Configure a scheduler cron for
 each application's own path as shown in the README before its first release.
+
+### Linux host profile
+
+The table above describes the default `cpanel` host profile. With
+`host_profile: linux` (as `deploy.yml` passes for the primary instance and the
+Event instance, or selected when dispatching **Release instance**), the
+`deploy-linux` job deploys
+the same tested archive to a plain Linux account through the pinned
+[shared deployment action](https://github.com/bherila/shared-cpanel-deployment)
+with its `host-profile: linux`. The `deploy` job is skipped. That host has a
+dedicated account, a web server whose document root is
+`~/<DEPLOY_PATH>/public`, the account's own PHP-FPM pool running the system PHP
+8.5 at `/usr/bin/php`, and a crontab line the host owns that runs the scheduler
+through a wrapper. The wrapper does nothing unless a marker file exists.
+
+Each release is a versioned candidate under `~/.deployments/<DEPLOY_PATH>/`.
+`storage` is shared between releases, and the selected release's private
+`.env` is copied into the candidate; there is no `env-source`. The action
+removes the cron marker and puts the old release in maintenance. The hooks in
+`scripts/deploy/linux/` then run in this order:
+
+1. `preflight.sh` (read-only, before anything changes): CLI PHP is 8.5, and the
+   incoming code's `scripts/preflight-instance.php` accepts the selected `.env`
+   for this `DEPLOY_PROFILE` and `DEPLOY_SIGN_IN`. In embedded mode it also
+   requires the provider's Passport key pair at `AUTH_MANAGER_EMBEDDED_KEYS_PATH`
+   (an absolute path; by default under the shared `storage`), with the private
+   key closed to other accounts. Only file metadata is read, and no path is
+   printed.
+2. `quiesce.sh`: waits up to 30 minutes for every Artisan process the account
+   owns (the scheduler and what it started) to exit.
+3. Migrations run on the candidate. In embedded mode the action then runs
+   `auth-manager:migrate --force --no-interaction` (`run-auth-manager-migrations`)
+   and proves no provider migration is pending, as the cPanel path migrates the
+   provider only in that mode.
+4. `post-deploy.sh`: `ops:instance-profile`,
+   `bherila-auth:provider-identity-cutover check` and `schema:assert-persona`.
+5. The candidate is renamed into place and its caches are rebuilt there.
+6. `post-activate.sh`: the application directory becomes `711`, and `.env` and
+   the cached configuration become `600`.
+7. `artisan up`, then the action puts the marker back.
+8. `verify-live.sh`: through the host's own web server (loopback, under the
+   site's name), a built asset and `robots.txt` return 200, `/` returns 200,
+   and `/login` redirects to the identity provider. In provider mode that is
+   another host. In embedded mode it is `<mount>/oauth/authorize` on the same
+   site, and the provider's own `<mount>/login` page must then return 200.
+
+The job then checks `/up`, `/` and `/login` through the public URL, and
+`ops:queue-health`, as the cPanel job does.
+
+`env-assert` requires the unquoted lines `AUTH_SIGN_IN=<DEPLOY_SIGN_IN>` and
+`APP_DEBUG=false` in that `.env`. The hooks make no assumption about the
+database engine: a MySQL/MariaDB instance on the host's loopback works the same
+as any other, and the action's operational audit reads the migration state
+before anything is paused. A failure before migrations restores the old release and its cron.
+A failure after the database-risk boundary leaves the release in maintenance
+with the marker removed (`failure-policy: maintenance`). Recovery evidence,
+including the saved marker, is kept under
+`~/.deployments/<DEPLOY_PATH>/recovery/`. The action's README covers recovery.
+
+The environment needs the same `SSH_*` secrets, now for the Linux account and
+its pinned host key, plus `DEPLOY_PATH` and `DEPLOY_HEALTH_URL`. It also needs
+one new secret:
+
+| Secret | Example | Meaning |
+| --- | --- | --- |
+| `DEPLOY_CRON_GATE_FILE` | `.config/example/cron-enabled` | Home-relative marker file the host's cron wrapper requires. The job refuses to run without it, because the wrapper's crontab line does not name the application directory and would otherwise keep running during migrations. |
+
+and, for an instance that mounts its own identity provider, one variable:
+
+| Variable | Example | Meaning |
+| --- | --- | --- |
+| `DEPLOY_SIGN_IN` | `embedded` | The instance's `AUTH_SIGN_IN`: `provider` (the default when unset, as for the Event instance) or `embedded`. Embedded also runs the provider's migrations and checks its keys and sign-in page. Any other value stops the job before it connects. |
+
+The quiescence hook waits for every Artisan process the account owns, so each
+instance needs an account of its own. An embedded provider's keys may live
+outside the application, for example under the account's private configuration
+directory: releases never create, move or replace them.
+
+The primary instance's profile is the repository variable `PRIMARY_HOST_PROFILE`
+(`linux` when unset). Setting it to `cpanel` sends the next release through the
+cPanel `deploy` job, which also needs the `prod` environment's `SSH_*`,
+`DEPLOY_PATH` and `DEPLOY_WEB_ROOTS` secrets to point at the cPanel host again.
+Any other value fails the release before it builds. The Event instance's profile
+is fixed in `deploy.yml`.
+
+`DEPLOY_WEB_ROOTS` is not used. `DEPLOY_ENABLED` and `DEPLOY_PROFILE` keep their
+meaning. The action records the run's own commit as the release's, so this
+profile refuses a `source_ref` that resolves to any other commit, including
+every cross-repository call: release from Vora's `main` itself. Before the first release, the host needs:
+
+- the deploy key in the account's `authorized_keys`;
+- `~/<DEPLOY_PATH>` as a real directory containing a `.deploy-release` file with
+  `release=` and `commit=` lines, and `storage` as a symlink to
+  `~/.deployments/<DEPLOY_PATH>/shared/storage`. Without these, the first run
+  treats the app as an unmanaged in-place deployment and stops for want of
+  `initial-live-commit`.
+- `flock`, `rsync`, `curl`, `timeout` and `crontab` for the account;
+- a vhost that answers for the site's name on `https://127.0.0.1`;
+- in embedded mode, the provider's key pair where `AUTH_MANAGER_EMBEDDED_KEYS_PATH`
+  says, readable by the account that runs PHP-FPM.
 
 An instance repository can call the public reusable workflow. Pin both the
 workflow version and `source_ref` to reviewed Vora commit SHAs; they select the

@@ -32,10 +32,11 @@ use Symfony\Component\Yaml\Yaml;
  *    except `actions/checkout`, and no job- or workflow-level `env:` hands a
  *    deploy-class secret to the steps before it. This is the form for a
  *    workflow_dispatch that deploys a chosen SHA, or a workflow_run deploy.
- *    release-instance.yml's `deploy` job takes this form: it is reached through
- *    workflow_call (from deploy.yml and from instance repositories) and
- *    workflow_dispatch, checks out the commit its `test` job packaged, and refuses
- *    it unless it is on main before any step is given a deployment secret.
+ *    release-instance.yml's `deploy` and `deploy-linux` jobs take this form: they
+ *    are reached through workflow_call (from deploy.yml and from instance
+ *    repositories) and workflow_dispatch, check out the commit their `test` job
+ *    packaged, and refuse it unless it is on main before any step is given a
+ *    deployment secret.
  *
  * Forms A and B also refuse an `actions/checkout` whose `ref:` is anything but
  * `${{ github.sha }}` or main: checking out another commit discards the guarantee
@@ -130,7 +131,7 @@ final class WorkflowCredentialCensusTest extends TestCase
             }
         }
 
-        foreach (['deploy.yml#release', 'deploy.yml#release-event', 'release-instance.yml#deploy'] as $job) {
+        foreach (['deploy.yml#release', 'deploy.yml#release-event', 'release-instance.yml#deploy', 'release-instance.yml#deploy-linux'] as $job) {
             self::assertContains($job, $credentialed, "$job holds deploy credentials but the census no longer sees them.");
         }
     }
