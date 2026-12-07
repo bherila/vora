@@ -8,6 +8,7 @@ use App\Models\Media;
 use App\Models\User;
 use App\Services\Media\MediaDuplicateService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Route;
 use ReflectionMethod;
 use Symfony\Component\Finder\Finder;
@@ -72,6 +73,18 @@ final class UploadSurfaceCensusTest extends TestCase
     ];
 
     /**
+     * Artisan commands that call createPendingUpload(), keyed "Class@method",
+     * with the console command that reaches the method. Only someone with a
+     * shell on the host can run them, so they need no route or throttle, but
+     * they follow the same exact-duplicate rule as UPLOAD_SURFACES.
+     *
+     * @var array<string, array{exact: string, command: string}>
+     */
+    private const OPERATOR_SURFACES = [
+        'App\Console\Commands\ImportEventPhotos@importFile' => ['exact' => 'findExactDuplicateInEvent', 'command' => 'events:import-photos'],
+    ];
+
+    /**
      * What each purpose's near-duplicate flags compare against: a description,
      * or null when the purpose is never flagged (reason in the comment).
      *
@@ -102,31 +115,46 @@ final class UploadSurfaceCensusTest extends TestCase
     public function test_every_upload_surface_checks_for_an_exact_duplicate_before_presigning_or_is_exempt(): void
     {
         $found = $this->callSites(['createPendingUpload'], exclude: 'App\Services\Media\MediaUploadService');
+        $surfaces = [...array_keys(self::UPLOAD_SURFACES), ...array_keys(self::OPERATOR_SURFACES)];
 
-        $this->assertSame([], array_values(array_diff($found, array_keys(self::UPLOAD_SURFACES))),
+        $this->assertSame([], array_values(array_diff($found, $surfaces)),
             'These methods reserve uploads (createPendingUpload) but are not in UploadSurfaceCensusTest::'
-            .'UPLOAD_SURFACES. Call a MediaDuplicateService exact check scoped to the destination before '
-            .'createPendingUpload() and list it, or list it as exempt with a reason.');
-        $this->assertSame([], array_values(array_diff(array_keys(self::UPLOAD_SURFACES), $found)),
-            'These UPLOAD_SURFACES entries no longer reserve uploads; remove them.');
+            .'UPLOAD_SURFACES or OPERATOR_SURFACES. Call a MediaDuplicateService exact check scoped to the '
+            .'destination before createPendingUpload() and list it, or list it as exempt with a reason.');
+        $this->assertSame([], array_values(array_diff($surfaces, $found)),
+            'These UPLOAD_SURFACES or OPERATOR_SURFACES entries no longer reserve uploads; remove them.');
 
         $routed = collect(Route::getRoutes()->getRoutes())->map(fn ($route): string => ltrim((string) $route->getActionName(), '\\'))->all();
         foreach (self::UPLOAD_SURFACES as $site => $policy) {
             $this->assertContains($site, $routed, "{$site} reserves uploads but is not a route action; uploads must be reserved by a routed, throttled endpoint.");
 
-            [$class, $method] = explode('@', $site);
-            $body = $this->methodSource($class, $method);
             if ($policy['exact'] === null) {
                 $this->assertNotEmpty($policy['exempt'] ?? '', "{$site} has no exact check and no exemption reason.");
 
                 continue;
             }
-            $this->assertTrue(method_exists(MediaDuplicateService::class, $policy['exact']), "{$site}: MediaDuplicateService::{$policy['exact']}() does not exist.");
-            $check = strpos($body, '->'.$policy['exact'].'(');
-            $this->assertNotFalse($check, "{$site} must call MediaDuplicateService::{$policy['exact']}() before createPendingUpload().");
-            $this->assertLessThan(strpos($body, 'createPendingUpload('), $check,
-                "{$site} calls {$policy['exact']}() after createPendingUpload(): the duplicate must be refused before a URL is signed.");
+            $this->assertExactCheckPrecedesReservation($site, $policy['exact']);
         }
+
+        $commands = Artisan::all();
+        foreach (self::OPERATOR_SURFACES as $site => $policy) {
+            [$class] = explode('@', $site);
+            $this->assertNotContains($site, $routed, "{$site} is routed; list it in UPLOAD_SURFACES instead.");
+            $this->assertArrayHasKey($policy['command'], $commands, "{$site}: no console command named {$policy['command']}.");
+            $this->assertInstanceOf($class, $commands[$policy['command']], "{$site} is not the class of console command {$policy['command']}.");
+            $this->assertExactCheckPrecedesReservation($site, $policy['exact']);
+        }
+    }
+
+    private function assertExactCheckPrecedesReservation(string $site, string $exact): void
+    {
+        [$class, $method] = explode('@', $site);
+        $body = $this->methodSource($class, $method);
+        $this->assertTrue(method_exists(MediaDuplicateService::class, $exact), "{$site}: MediaDuplicateService::{$exact}() does not exist.");
+        $check = strpos($body, '->'.$exact.'(');
+        $this->assertNotFalse($check, "{$site} must call MediaDuplicateService::{$exact}() before createPendingUpload().");
+        $this->assertLessThan(strpos($body, 'createPendingUpload('), $check,
+            "{$site} calls {$exact}() after createPendingUpload(): the duplicate must be refused before a URL is signed.");
     }
 
     public function test_every_media_purpose_declares_its_similarity_scope(): void
