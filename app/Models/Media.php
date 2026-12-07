@@ -206,6 +206,17 @@ class Media extends Model
     }
 
     /**
+     * The feed update announcing this item, possibly with others from the
+     * same upload batch. Not the item's own discussion: see canonicalPost().
+     *
+     * @return BelongsTo<Post, $this>
+     */
+    public function announcementPost(): BelongsTo
+    {
+        return $this->belongsTo(Post::class, 'announcement_post_id');
+    }
+
+    /**
      * The earlier item this one was flagged as a likely duplicate of, if any.
      *
      * @return BelongsTo<Media, $this>

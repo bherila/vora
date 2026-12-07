@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\MediaProcessingStateRequest;
 use App\Http\Requests\Admin\ModerateMediaRequest;
 use App\Models\Media;
+use App\Models\User;
 use App\Services\Media\AdminMediaResponseService;
 use App\Services\Media\GlobalMediaDuplicateService;
 use App\Services\Media\MediaModerationService;
@@ -132,6 +133,12 @@ class AdminMediaController extends Controller
         // copies objects under the same lock, and a route-bound model loaded
         // before it finished would miss (and so never delete) those copies.
         $moderated = DB::transaction(function () use ($request, $media): JsonResponse|Media|array {
+            // Owner before media, the order uploads lock in: approving can
+            // group the item into its owner's feed update, which locks the
+            // owner, and a finishing upload holds the owner first.
+            if ($media->user_id !== null) {
+                User::withTrashed()->whereKey($media->user_id)->lockForUpdate()->first();
+            }
             $media = Media::withTrashed()->whereKey($media->id)->lockForUpdate()->first();
             if (! $media instanceof Media) {
                 abort(404);

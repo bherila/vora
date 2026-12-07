@@ -87,8 +87,9 @@ class MediaUploadService
         ?int $eventId = null,
         ?array $photoMetadata = null,
         ?string $capturedAt = null,
+        ?string $uploadBatch = null,
     ): array {
-        return DB::transaction(function () use ($user, $type, $filename, $mimeType, $title, $audience, $interestIds, $wantsThumbnail, $perceptualHash, $purpose, $discoverable, $characterId, $fileHash, $expectedSizeBytes, $announceOnApproval, $thumbnailSizeBytes, $eventId, $photoMetadata, $capturedAt): array {
+        return DB::transaction(function () use ($user, $type, $filename, $mimeType, $title, $audience, $interestIds, $wantsThumbnail, $perceptualHash, $purpose, $discoverable, $characterId, $fileHash, $expectedSizeBytes, $announceOnApproval, $thumbnailSizeBytes, $eventId, $photoMetadata, $capturedAt, $uploadBatch): array {
             $user = $this->quota->lock($user);
             if ($purpose === MediaPurpose::Event) {
                 // Bind the immutable event ACL before an object key or URL can
@@ -142,6 +143,9 @@ class MediaUploadService
                 'discoverable' => $discoverable,
                 'announce_on_approval' => $announceOnApproval,
             ]);
+            if ($purpose === MediaPurpose::Gallery) {
+                $media->upload_batch = $uploadBatch;
+            }
             if ($purpose === MediaPurpose::Event && $type === MediaType::Photo && EventPhotoVersions::supportsMime($mimeType)) {
                 $media->forceFill(EventPhotoVersions::metadataAttributes($photoMetadata));
             }

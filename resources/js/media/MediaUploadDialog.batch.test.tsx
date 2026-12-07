@@ -201,8 +201,27 @@ describe('MediaUploadDialog Event selection and recoverable batches', () => {
     expect(allocations).toHaveLength(4);
     expect(allocations.map(([, body]) => (body as { filename: string }).filename)).toEqual(['photo-1.jpg', 'photo-2.jpg', 'photo-3.jpg', 'photo-2.jpg']);
     expect(allocations.every(([url]) => url === '/api/events/public-event/uploads')).toBe(true);
+    expect(allocations.some(([, body]) => 'upload_batch' in (body as object))).toBe(false);
     expect(post).not.toHaveBeenCalledWith('/api/media/41/cancel-upload', {});
     expect(post).not.toHaveBeenCalledWith('/api/media/43/cancel-upload', {});
+  });
+
+  it('sends one batch id for every gallery file in a batch, retries included, and none for Events', async () => {
+    let next = 0;
+    const randomUUID = jest.fn(() => `00000000-0000-4000-8000-00000000000${++next}`);
+    Object.defineProperty(globalThis, 'crypto', { configurable: true, value: { ...globalThis.crypto, randomUUID } });
+    const { refresh } = openUpload();
+    choose();
+    put.mockResolvedValueOnce().mockRejectedValueOnce(new Error('Second photo failed.')).mockResolvedValueOnce();
+    submit();
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry failed' }));
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
+
+    const allocations = post.mock.calls.filter(([url]) => url === '/api/media');
+    expect(allocations).toHaveLength(4);
+    expect(new Set(allocations.map(([, body]) => (body as { upload_batch?: string }).upload_batch))).toEqual(new Set(['00000000-0000-4000-8000-000000000001']));
+    expect(randomUUID).toHaveBeenCalledTimes(1);
   });
 
   it('marks an unsupported file as an individual failure and uploads the valid files', async () => {

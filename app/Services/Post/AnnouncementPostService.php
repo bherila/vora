@@ -10,9 +10,13 @@ use App\Jobs\NotifyFollowersOfPost;
 use App\Models\Character;
 use App\Models\Media;
 use App\Models\Post;
+use App\Models\PostAttachment;
 use App\Models\Story;
 use App\Models\StoryAuthor;
+use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -25,9 +29,24 @@ use Illuminate\Support\Str;
  */
 class AnnouncementPostService
 {
+    /** Uploads by one identity this close together share one feed update. */
+    public const BATCH_WINDOW_MINUTES = 15;
+
+    /** Most items one feed update announces; later ones start another. */
+    public const MAX_BATCH_ITEMS = 100;
+
     public function synchronize(Model $content): void
     {
         if (! $content instanceof Media && ! $content instanceof Story) {
+            return;
+        }
+
+        if ($content instanceof Media && $this->usesBatchedAnnouncement($content)) {
+            $post = DB::transaction(fn (): ?Post => $this->synchronizeBatched($content));
+            if ($post !== null) {
+                NotifyFollowersOfPost::dispatch($post)->afterCommit();
+            }
+
             return;
         }
 
@@ -93,6 +112,276 @@ class AnnouncementPostService
 
         if ($post !== null) {
             NotifyFollowersOfPost::dispatch($post)->afterCommit();
+        }
+    }
+
+    /**
+     * Media announced since uploads were batched carry announcement_post_id;
+     * media that was never announced or discussed starts that way. An item
+     * whose canonical post came first (an older single-item announcement, a
+     * manual share or a discussion) keeps the original behaviour.
+     */
+    private function usesBatchedAnnouncement(Media $media): bool
+    {
+        return $media->announcement_post_id !== null || $media->canonical_post_id === null;
+    }
+
+    /**
+     * Keep a gallery item's feed update in step with it. Items from one upload
+     * batch, or uploaded by the same identity within BATCH_WINDOW_MINUTES of
+     * each other, share one update while their privacy is identical: the
+     * update's literal privacy copy must hold for every item it shows. An item
+     * that stops being publishable leaves its update (the last one hides it, as
+     * a single announcement always has), and one whose privacy changes moves to
+     * an update of its own. Returns a newly created update to notify about.
+     */
+    private function synchronizeBatched(Media $content): ?Post
+    {
+        $locked = Media::withTrashed()->whereKey($content->getKey())->lockForUpdate()->first() ?? $content;
+        $this->synchronizeOwnDiscussion($locked);
+
+        $notify = true;
+        if ($locked->announcement_post_id !== null) {
+            $post = Post::withTrashed()->lockForUpdate()->find($locked->announcement_post_id);
+            if (! $post instanceof Post || $post->trashed()) {
+                // Its author removed the update; never announce these items again.
+                return null;
+            }
+
+            $publishable = $this->isPublishable($locked);
+            $attached = $this->attachmentQuery($post, $locked)->exists();
+            $others = $this->otherItems($post, $locked);
+            $othersShown = $others->filter(fn (Media $item): bool => $this->isPublishable($item));
+
+            if ($othersShown->isEmpty()) {
+                // Nothing else is shown: the update follows this item, as a
+                // single announcement always has.
+                if ($publishable) {
+                    // Items no longer shown step out for now and rejoin when
+                    // they are approved again.
+                    foreach ($others as $other) {
+                        $this->detach($post, $other, keepBatch: true);
+                    }
+                    if (! $attached) {
+                        $this->attach($post, $locked);
+                    }
+                    $this->copyPrivacy($post, $locked);
+                } else {
+                    $this->hide($post);
+                }
+
+                return null;
+            }
+
+            if (! $publishable) {
+                // Leave the shared update but stay in its batch, so approving
+                // the item again brings it back.
+                if ($attached) {
+                    $this->detach($post, $locked, keepBatch: true);
+                }
+
+                return null;
+            }
+
+            if ($this->privacyMatches($post, $locked)) {
+                if (! $attached) {
+                    $this->attach($post, $locked);
+                }
+
+                return null;
+            }
+
+            // Its privacy no longer matches the others: give it its own update,
+            // without announcing it to followers a second time.
+            $this->detach($post, $locked, keepBatch: false);
+            $notify = false;
+        }
+
+        if (! $this->isPublishable($locked)) {
+            return null;
+        }
+
+        // Serialize grouping per account, so items approved together (a bulk
+        // review, or several uploads finishing at once) join one update rather
+        // than each starting their own.
+        if ($locked->user_id !== null) {
+            User::withTrashed()->whereKey($locked->user_id)->lockForUpdate()->first();
+        }
+
+        $batch = $this->joinableUpdate($locked);
+        if ($batch instanceof Post) {
+            $this->attach($batch, $locked);
+            $this->releaseFirstItemDiscussion($batch);
+
+            return null;
+        }
+
+        $post = new Post([
+            'user_id' => $locked->user_id,
+            'character_id' => $this->characterId($locked),
+            'ulid' => (string) Str::ulid(),
+            'body' => 'Shared new media.',
+            'audience' => $locked->audience,
+            'discoverable' => (bool) $locked->discoverable,
+            'is_announcement' => true,
+        ]);
+        $post->moderation_status = ModerationStatus::Approved;
+        $post->save();
+        $this->attach($post, $locked);
+        if ($locked->canonical_post_id === null) {
+            // Alone, the item's discussion is its update's, as before batching.
+            $locked->forceFill(['canonical_post_id' => $post->id])->saveQuietly();
+        }
+        $this->copyPrivacy($post, $locked);
+
+        return $notify ? $post : null;
+    }
+
+    /**
+     * An update this item can join: the same identity and privacy, still
+     * shown, below MAX_BATCH_ITEMS, and holding an item from the same upload
+     * batch or uploaded within BATCH_WINDOW_MINUTES of this one.
+     */
+    private function joinableUpdate(Media $media): ?Post
+    {
+        $uploadedAt = $media->created_at ?? now();
+        $from = $uploadedAt->copy()->subMinutes(self::BATCH_WINDOW_MINUTES);
+        $until = $uploadedAt->copy()->addMinutes(self::BATCH_WINDOW_MINUTES);
+
+        $candidates = Post::query()
+            ->where('is_announcement', true)
+            ->where('user_id', $media->user_id)
+            ->where('character_id', $this->characterId($media))
+            ->where('audience', $media->audience->value)
+            ->where('discoverable', (bool) $media->discoverable)
+            ->where('moderation_status', ModerationStatus::Approved->value)
+            ->whereExists(fn ($items) => $items->selectRaw('1')
+                ->from('media')
+                ->whereColumn('media.announcement_post_id', 'posts.id')
+                ->where('media.id', '!=', $media->id)
+                ->whereNull('media.deleted_at')
+                ->where(fn ($near) => $near
+                    ->whereBetween('media.created_at', [$from, $until])
+                    ->when($media->upload_batch !== null, fn ($same) => $same->orWhere('media.upload_batch', $media->upload_batch))))
+            ->withCount('attachments')
+            ->orderByDesc('id')
+            ->limit(5)
+            ->lockForUpdate()
+            ->get();
+
+        return $candidates->first(fn (Post $post): bool => $post->attachments_count < self::MAX_BATCH_ITEMS
+            && $this->privacyMatches($post, $media));
+    }
+
+    /**
+     * The other items an update currently shows.
+     *
+     * @return Collection<int, Media>
+     */
+    private function otherItems(Post $post, Media $media): Collection
+    {
+        $ids = $post->attachments()
+            ->where('attachable_type', $media->getMorphClass())
+            ->where('attachable_id', '!=', $media->getKey())
+            ->pluck('attachable_id');
+
+        return Media::withTrashed()->whereIn('id', $ids)->get();
+    }
+
+    private function privacyMatches(Post $post, Media $media): bool
+    {
+        if ($post->audience !== $media->audience
+            || (bool) $post->discoverable !== (bool) $media->discoverable
+            || ($post->character_id === null ? null : (int) $post->character_id) !== $this->characterId($media)) {
+            return false;
+        }
+
+        if ($media->audience !== Audience::SpecificPeople) {
+            return true;
+        }
+
+        $postMembers = $post->audienceMembers()->pluck('user_id')->map('intval')->sort()->values()->all();
+        $mediaMembers = $media->audienceMembers()->pluck('user_id')->map('intval')->sort()->values()->all();
+
+        return $postMembers === $mediaMembers;
+    }
+
+    /** @return HasMany<PostAttachment, Post> */
+    private function attachmentQuery(Post $post, Media $media)
+    {
+        return $post->attachments()
+            ->where('attachable_type', $media->getMorphClass())
+            ->where('attachable_id', $media->getKey());
+    }
+
+    private function attach(Post $post, Media $media): void
+    {
+        $post->attachments()->create([
+            'attachable_type' => $media->getMorphClass(),
+            'attachable_id' => $media->getKey(),
+            'position' => ((int) $post->attachments()->max('position')) + ($post->attachments()->exists() ? 1 : 0),
+        ]);
+        // Quietly: these links are this service's own bookkeeping, and a
+        // saved event would re-enter synchronization half way through.
+        $media->forceFill(['announcement_post_id' => $post->id])->saveQuietly();
+    }
+
+    /**
+     * Take an item out of its update. While it stays in the batch (it was
+     * rejected, hidden or removed for now) it keeps its links, so approving it
+     * again puts it back where it was. Leaving for good, its discussion stays
+     * with the update if the two were one; the item starts its own later.
+     */
+    private function detach(Post $post, Media $media, bool $keepBatch): void
+    {
+        $this->attachmentQuery($post, $media)->delete();
+        if ($keepBatch) {
+            return;
+        }
+
+        $attributes = ['announcement_post_id' => null];
+        if ((int) $media->canonical_post_id === $post->id) {
+            $attributes['canonical_post_id'] = null;
+        }
+        $media->forceFill($attributes)->saveQuietly();
+    }
+
+    /**
+     * The first item of an update took the update as its discussion. Once a
+     * second joins, the update speaks for the batch, so the first item gets a
+     * thread of its own, unless people already commented on it alone.
+     */
+    private function releaseFirstItemDiscussion(Post $post): void
+    {
+        if ($post->comments()->exists()) {
+            return;
+        }
+
+        Media::query()
+            ->where('announcement_post_id', $post->id)
+            ->where('canonical_post_id', $post->id)
+            ->update(['canonical_post_id' => null]);
+    }
+
+    /**
+     * The item's own discussion (a feed-hidden post) mirrors its privacy, as
+     * before batching. Its update is synchronized separately.
+     */
+    private function synchronizeOwnDiscussion(Media $media): void
+    {
+        if ($media->canonical_post_id === null || (int) $media->canonical_post_id === (int) $media->announcement_post_id) {
+            return;
+        }
+
+        $existing = Post::withTrashed()->lockForUpdate()->find($media->canonical_post_id);
+        if (! $existing instanceof Post || $existing->trashed()) {
+            $media->forceFill(['canonical_post_id' => null])->saveQuietly();
+
+            return;
+        }
+
+        if ($existing->is_feed_hidden && ! $existing->is_announcement) {
+            $this->isDiscussionAvailable($media) ? $this->copyPrivacy($existing, $media) : $this->hide($existing);
         }
     }
 
