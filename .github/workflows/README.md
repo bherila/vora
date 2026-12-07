@@ -6,6 +6,17 @@ This directory contains the GitHub Actions workflow for deploying the applicatio
 
 This workflow uses a GitHub Environment named `prod`. You will need to create this environment in your repository settings (`Settings > Environments > New environment`).
 
+The primary instance runs on a plain Linux account: `deploy.yml` passes
+`host_profile: linux`, and the `deploy-linux` job deploys it with the pinned
+shared deployment action (see
+[Linux host profile](../../docs/event-instances.md#linux-host-profile)). Besides
+the secrets below, `prod` needs `DEPLOY_PATH`, `DEPLOY_HEALTH_URL` and
+`DEPLOY_CRON_GATE_FILE`, plus the variables `DEPLOY_ENABLED=true` and, when the
+instance mounts its own identity provider, `DEPLOY_SIGN_IN=embedded`.
+`DEPLOY_PROFILE` defaults to `vora` for the primary. To send the primary back to
+a cPanel host, set the repository variable `PRIMARY_HOST_PROFILE=cpanel` and point
+the `prod` secrets (including `DEPLOY_WEB_ROOTS`) at that host.
+
 Once the `prod` environment is created, you need to configure the following secrets as **Environment secrets** within that environment:
 
 1.  `SSH_HOST`: The hostname or IP address of the deployment server.
@@ -42,10 +53,12 @@ deployment secret, and passes each secret only to the steps that use it;
 `tests/Unit/Security/WorkflowCredentialCensusTest.php` keeps it that way.
 
 Every environment, `prod` included, is self-contained: its SSH and target
-secrets plus `DEPLOY_ENABLED` and `DEPLOY_PROFILE` (`vora` or `event`) live on
-the environment, which only `main` may deploy. Keep no deployment secrets or
-variables at repository level; an environment missing a value would inherit
-them. The release stages code privately and validates sign-in configuration and
+secrets plus `DEPLOY_ENABLED`, `DEPLOY_PROFILE` (`vora` or `event`) and
+`DEPLOY_SIGN_IN` live on the environment, which only `main` may deploy. Keep no
+deployment secrets or variables at repository level; an environment missing a
+value would inherit them. `PRIMARY_HOST_PROFILE` is the exception: `deploy.yml`
+reads it to choose the primary's job, and no environment reads that name. The
+release stages code privately and validates sign-in configuration and
 instance profile before publishing with `rsync --delete`.
 
 An instance repository's pinned release and this repository's automatic one
@@ -56,6 +69,9 @@ only from here; to pin it again, set `DEPLOY_ENABLED=false` first.
 ## Deployment Target
 
 
+This section describes the cPanel host profile (`PRIMARY_HOST_PROFILE=cpanel`);
+the Linux profile's layout, checks and recovery are in
+[Linux host profile](../../docs/event-instances.md#linux-host-profile).
 The workflow deploys the application to the `~/laravel/` directory on the remote
 server and exposes `~/laravel/public/` through the cPanel document-root symlinks.
 The application directory must remain group-traversable (`710`) so LiteSpeed can

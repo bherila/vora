@@ -427,6 +427,9 @@ jobs:
     # the ancestry check below; a job-level env would hand them to every step.
     env:
       DEPLOY_PROFILE: ${{ vars.DEPLOY_PROFILE || (inputs.primary && 'vora') || '' }}
+      # The instance's AUTH_SIGN_IN: provider (a separate identity provider) or embedded
+      # (one mounted in this application, whose migrations the action then runs too).
+      VORA_DEPLOY_SIGN_IN: ${{ vars.DEPLOY_SIGN_IN || 'provider' }}
       # The host's own web server, asked under the site's name for health and live checks.
       ORIGIN_URL: https://127.0.0.1
 
@@ -491,6 +494,10 @@ jobs:
             exit 1
           }
           [[ "$DEPLOY_PROFILE" == vora || "$DEPLOY_PROFILE" == event ]]
+          [[ "$VORA_DEPLOY_SIGN_IN" == provider || "$VORA_DEPLOY_SIGN_IN" == embedded ]] || {
+            echo "::error::DEPLOY_SIGN_IN must be provider or embedded."
+            exit 1
+          }
           # The host's crontab line runs a wrapper that does not cd into the application,
           # so the marker it requires is the only thing that pauses it during a release.
           [[ -n "$DEPLOY_CRON_GATE_FILE" ]] || {
@@ -499,10 +506,13 @@ jobs:
           }
           mkdir release
           tar -xzf release.tgz -C release
-          # Hooks receive only their paths and PHP, so the profile is prepended.
+          # Hooks receive only their paths and PHP, so the profile and sign-in mode are prepended.
           for hook in preflight post-deploy; do
-            { printf 'VORA_DEPLOY_PROFILE=%q\n' "$DEPLOY_PROFILE"; cat "source/scripts/deploy/linux/$hook.sh"; } \
-              > "$RUNNER_TEMP/vora-linux-$hook.sh"
+            {
+              printf 'VORA_DEPLOY_PROFILE=%q\n' "$DEPLOY_PROFILE"
+              printf 'VORA_DEPLOY_SIGN_IN=%q\n' "$VORA_DEPLOY_SIGN_IN"
+              cat "source/scripts/deploy/linux/$hook.sh"
+            } > "$RUNNER_TEMP/vora-linux-$hook.sh"
           done
 
       - name: Deploy with the shared deployment action
@@ -528,10 +538,13 @@ jobs:
           failure-policy: maintenance
           operational-audit: true
           # No env-source: the selected release's private .env is carried into the candidate,
-          # as the cPanel path preserves it. The linux path runs no provider migrations.
+          # as the cPanel path preserves it.
           env-assert: |
-            AUTH_SIGN_IN=provider
+            AUTH_SIGN_IN=${{ env.VORA_DEPLOY_SIGN_IN }}
             APP_DEBUG=false
+          # An embedded provider keeps its own tables and migration repository; the cPanel
+          # path migrates them in embedded mode only, and so does this.
+          run-auth-manager-migrations: ${{ env.VORA_DEPLOY_SIGN_IN == 'embedded' }}
           paths: |
             release/app
             release/bootstrap
