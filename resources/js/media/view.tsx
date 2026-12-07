@@ -41,6 +41,7 @@ import { MediaPlayer } from '@/media/MediaPlayer';
 import { MomentCapture } from '@/media/MomentCapture';
 import { listMoments } from '@/media/moments';
 import { MomentsStrip } from '@/media/MomentsStrip';
+import { ShareLinksDialog } from '@/media/ShareLinksDialog';
 import { formatBytes, type MediaItem, type VideoChapter, type VideoMoment } from '@/media/types';
 import type { VideoPlayback } from '@/media/videoPlayback';
 import { formatClock } from '@/media/videoTime';
@@ -60,6 +61,7 @@ export function MediaViewPage() {
   const [deleted, setDeleted] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [editTitle, setEditTitle] = useState('');
   const [editCharacterId, setEditCharacterId] = useState('');
   const [editAudience, setEditAudience] = useState(item?.editable?.audience ?? 'everyone');
@@ -302,6 +304,9 @@ export function MediaViewPage() {
           )}
           {item.favorited !== undefined && <FavoriteButton type="media" id={item.id} initialFavorited={item.favorited} />}
           {(item.can_save_to_library || item.library_item_ulid) && <SaveToLibraryButton mediaUlid={item.ulid} savedUlid={item.library_item_ulid ?? null} />}
+          {item.share_links?.available && (
+            <Button type="button" size="sm" variant="outline" onClick={() => setShareOpen(true)} data-test="media-share-link">Public link</Button>
+          )}
           {item.can_report && <ReportButton type="media" id={item.id} />}
         </div>
       </div>
@@ -468,6 +473,7 @@ export function MediaViewPage() {
         </Dialog>
       )}
 
+      {item.share_links?.available && <ShareLinksDialog mediaUlid={item.ulid} open={shareOpen} onOpenChange={setShareOpen} />}
       <AlertDialog open={deleteOpen} onOpenChange={(open) => { if (!deleteBusy) setDeleteOpen(open); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
