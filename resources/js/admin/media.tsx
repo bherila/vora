@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
 
+import { ExploreSettingsCard } from '@/admin/ExploreSettingsCard';
 import { HeifOriginalReview } from '@/admin/HeifOriginalReview';
 import { ProtectedImage } from '@/components/protected-image';
 import { Button } from '@/components/ui/button';
@@ -609,6 +610,7 @@ export function AdminMediaPage() {
       <Button asChild type="button" size="sm" variant="outline" className="mb-6">
         <a href="/admin/media-duplicates">Review cross-account duplicate clusters</a>
       </Button>
+      <ExploreSettingsCard />
       {preparingVideos > 0 && (
         <p role="status" className="mb-6 text-sm text-muted-foreground">
           {preparingVideos} {preparingVideos === 1 ? 'video is' : 'videos are'} being prepared for review and will appear here shortly.
