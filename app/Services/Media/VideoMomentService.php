@@ -295,7 +295,7 @@ class VideoMomentService
             throw ValidationException::withMessages(['moment' => 'That frame is not ready yet.']);
         }
         $disk = (string) config('media.thumbnail_disk');
-        $stem = 'posters/'.$video->user_id.'/'.$video->ulid.'-'.Str::lower((string) Str::ulid());
+        $stem = MediaObjectKeys::posterStem($video->ulid, Str::lower((string) Str::ulid()));
         // The source poster and its reviewed copy are separate objects, as
         // moderation expects: rejection deletes the reviewed copy, and a later
         // approval copies the source again.

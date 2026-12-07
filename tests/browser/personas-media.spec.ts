@@ -91,7 +91,11 @@ test('Linked and Separate personas retain their privacy across profiles, posts, 
     await expect(bob.locator(`a[href="/users/${accounts.alice.id}"]`)).toHaveCount(0);
     const asset = await bob.request.get(assetUrl);
     expect(asset.status()).toBe(200);
-    expect(asset.headers()['cache-control']).toContain('no-store');
+    // Approved images are cacheable only privately and only briefly: the
+    // revocation below can leave them in Bob's browser for at most max-age.
+    const cacheControl = asset.headers()['cache-control'] ?? '';
+    expect(cacheControl).toContain('private');
+    expect(Number(/max-age=(\d+)/.exec(cacheControl)?.[1])).toBeLessThanOrEqual(300);
     // A persona follow grants no account-level access.
     expect((await bob.request.get(`/api/media/by-ulid/${media.account.ulid}`)).status()).toBe(404);
     await bob.goto(`/c/${separate.ulid}`);

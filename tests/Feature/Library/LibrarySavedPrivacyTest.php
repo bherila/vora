@@ -59,7 +59,7 @@ class LibrarySavedPrivacyTest extends TestCase
         Storage::disk($media->disk)->put($media->reviewed_object_key, 'reviewed');
         Storage::disk('hls')->put('by-id/retained-video/master.m3u8', "#EXTM3U\nstream/index.m3u8\n");
         $this->partialMock(FileStorageService::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('getSignedViewUrl')->andReturn('https://example.test/segment.m4s');
+            $mock->shouldReceive('getStableViewUrl')->andReturn('https://example.test/segment.m4s');
         });
         $collection = $saver->libraryCollections()->create(['name' => 'Shared collection']);
         $collection->members()->attach([$outsider->id, $admin->id]);
@@ -93,7 +93,8 @@ class LibrarySavedPrivacyTest extends TestCase
         $this->actingAs($saver)->getJson('/api/library/items/'.$ulid)->assertOk()->assertJsonPath('data.available', true);
         if ($video) {
             $this->get('/api/library/items/'.$ulid.'/hls/master.m3u8')->assertOk();
-            $this->get('/api/library/items/'.$ulid.'/hls/stream/segment.m4s')->assertRedirect('https://example.test/segment.m4s');
+            $this->get('/api/library/items/'.$ulid.'/hls/stream/segment.m4s')->assertRedirect('https://example.test/segment.m4s')
+                ->assertHeader('Cache-Control', 'max-age=300, private');
         } else {
             $this->get('/api/library/items/'.$ulid.'/assets/original')->assertOk()->assertStreamedContent('reviewed');
         }

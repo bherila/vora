@@ -111,15 +111,40 @@ video source and read/write on the HLS bucket.
 
 ## Object keys
 
-Uploads are stored as:
+Keys are built by `App\Services\Media\MediaObjectKeys`. The prefix defaults to
+`uploads` (`MEDIA_KEY_PREFIX`); `<ulid>` is the media row's public identifier
+(also used in share links), so keys are unguessable and don't leak sequential
+ids.
 
-```
-<MEDIA_KEY_PREFIX>/<user-id>/<ulid>.<ext>
-```
+| Object | Key |
+| --- | --- |
+| Photo original | `<MEDIA_KEY_PREFIX>/<ulid>.<ext>` |
+| Video original | `<MEDIA_KEY_PREFIX>/<user-id>/<ulid>.<ext>` |
+| Thumbnail or poster (any type) | `<MEDIA_KEY_PREFIX>/thumbnails/<ulid>.jpg` |
+| Approved photo copy | `<MEDIA_KEY_PREFIX>/reviewed/<ulid>.<ext>` |
+| Approved video copy | `<MEDIA_KEY_PREFIX>/reviewed/<user-id>/<ulid>.<ext>`, or `<MEDIA_REVIEWED_KEY_PREFIX>/<user-id>/<ulid>.<ext>` |
+| Approved thumbnail copy | `<MEDIA_KEY_PREFIX>/reviewed-thumbnails/<ulid>.jpg` |
+| Poster chosen from a video moment | `posters/<video-ulid>-<unique>.jpg` (and `-reviewed.jpg`) |
 
-The `ulid` is the media row's public identifier (also used in share links), so
-keys are unguessable and don't leak sequential ids. The prefix defaults to
-`uploads` (`MEDIA_KEY_PREFIX`).
+**Image and thumbnail keys are opaque.** Personas are pseudonymous, so nothing
+that can reach a browser may link an image to an account's numeric id. Photo,
+thumbnail and poster keys carry only the media ULID, which lets the asset
+routes send a viewer to a presigned storage URL for them (see
+[Caching of protected images](#caching-of-protected-images)).
+`MediaObjectKeys::exposesUserId()` treats any all-digit path segment as a user
+id; such keys are only ever streamed through the app.
+
+**Video source keys keep `<user-id>/`.** The transcoder scans the video source
+bucket and keys its `mappings/<object-key>.json` (and with them the content id,
+frame requests and rejected-video markers) by the source key, so renaming a
+video would orphan its stream. A video original is owner/admin-only and always
+streamed, never redirected to.
+
+Keys made before this rule (`<prefix>/<user-id>/<ulid>.<ext>`,
+`<prefix>/thumbnails/<user-id>/<ulid>.jpg`, `posters/<user-id>/...`) keep
+working, because every reader uses the key stored on the row, and are only
+ever streamed through the app. `media:rekey-opaque` moves them; see
+[Re-keying legacy images](#re-keying-legacy-images).
 
 `<ext>` comes from the validated MIME type (`jpg`, `png`, `webp`, `gif`, `avif`,
 `heic`, `heif`, `mp4`, `mov`, `webm`, `mkv`), never from the uploaded file's
@@ -127,15 +152,13 @@ name, which is kept in `original_filename` for downloads. The transcoder and the
 image-hashing worker only scan keys with an extension they recognise, so a key
 named after a file such as `photo.jfif` or `pic.jpg_large` would never get a
 stream or a PDQ hash, and nothing would report an error. Uploads made before
-this rule may still carry the filename's extension.
+this rule may still carry the filename's extension. Opaque photo keys stay
+under `<MEDIA_KEY_PREFIX>/`, so the image-hashing worker's `SOURCE_PREFIX`
+still covers them.
 
-When an admin approves media, the app copies the reviewed source object to:
-
-```
-<MEDIA_KEY_PREFIX>/reviewed/<user-id>/<ulid>.<ext>
-```
-
-`MEDIA_REVIEWED_KEY_PREFIX` optionally overrides this directory for **approved
+When an admin approves media, the app copies the reviewed source object and
+its thumbnail to the "approved copy" keys above.
+`MEDIA_REVIEWED_KEY_PREFIX` optionally overrides the directory for **approved
 videos only**. For an existing bucket whose transcoder scans `videos/`, set
 `MEDIA_KEY_PREFIX=uploads` and `MEDIA_REVIEWED_KEY_PREFIX=videos/reviewed`. This
 keeps unfinished uploads and photos outside the scan prefix while allowing the
@@ -143,15 +166,57 @@ existing source/HLS bucket pair to handle approved new videos. Without an
 override, reviewed video paths retain the default shown above. Existing media
 keys are stored on their rows and are not moved by changing these settings.
 
-Client-generated thumbnails/posters are copied to:
-
-```
-<MEDIA_KEY_PREFIX>/reviewed-thumbnails/<user-id>/<ulid>.jpg
-```
-
 Approved playback and public/discovery URLs use these reviewed copies. The
 original upload keys remain client-overwritable until their presigned URLs
 expire, so they are never the trust anchor after review.
+
+### Re-keying legacy images
+
+`php artisan media:rekey-opaque` moves the objects of existing rows to the
+opaque keys above. It is a dry run unless `--apply` is given, and it prints
+counts and media ULIDs only, never storage keys.
+
+1. **Rekey pass.** For every ready row it takes the photo original and reviewed
+   copy, and the thumbnail and reviewed thumbnail of photos *and* videos,
+   whose key has an all-digit segment, and copies each object server-side
+   (`CopyObject`, same bucket) to the same key with the user-id directory
+   removed. It checks the copy's size and storage ETag against the source
+   (size only for a multipart source), then switches the row's columns in one
+   transaction that re-reads them under a lock, and records each move in
+   `media_key_moves`. A copy that already exists with the same bytes is reused,
+   so an interrupted run can simply be repeated; one with different bytes, a
+   missing source or a failed check leaves the row untouched and makes the
+   command exit non-zero. Rows created in the last
+   `MEDIA_UPLOAD_URL_TTL` + 5 minutes, unfinished uploads, and keys whose file
+   name is not the row's ULID are skipped. `--limit=N` switches at most `N`
+   rows. Old objects are never deleted by this pass.
+2. **Delete pass** (`--delete-old`, again a dry run unless `--apply`). For each
+   recorded move it deletes the legacy object only when no media row references
+   it any more, the opaque copy its row uses exists, and the move is older than
+   `--min-age` hours (default 24: owner pages rendered before the switch hold
+   signed URLs for the old key for up to `MEDIA_VIEW_URL_TTL`). It also deletes
+   the image-hashing worker's `image-mappings/<old key>.json`, which would
+   otherwise be orphaned.
+
+```bash
+php artisan media:rekey-opaque                 # report what would move
+php artisan media:rekey-opaque --apply         # copy, verify, switch rows
+php artisan media:rekey-opaque --delete-old    # a day later: report what would be deleted
+php artisan media:rekey-opaque --delete-old --apply
+```
+
+What re-keying touches beyond the asset routes:
+
+- **Video sources and the transcoder** are untouched: their keys, mappings,
+  content ids, frame requests and exclusion markers stay as they are.
+- **PDQ hashes** already cached on a row are kept. A photo still waiting for
+  its hash is looked up at its new key, which is under the hasher's
+  `SOURCE_PREFIX`, so the worker hashes it there.
+- **Admin review**: `Media::reviewVersion()` hashes the keys, so an approval
+  sent from a review page loaded before a switch is refused as stale; reload
+  the page.
+- **ZIP downloads** prepared before a switch abort at that entry when streamed,
+  like any other change to a selected item; prepare the archive again.
 
 ## Selected saves and downloads
 
@@ -189,8 +254,10 @@ entries retain sanitized camera filenames in distinct per-media directories.
 ## Signed URLs
 
 Owner/admin views use signed storage URLs where allowed. Visitor-facing images
-and private Library media stream through authorized application routes so object
-keys and uploader identifiers stay private. `FileStorageService` issues:
+and private Library media go through authorized application routes, which
+redirect to a presigned URL only for an opaque key and stream everything else,
+so uploader identifiers stay private (see
+[Caching of protected images](#caching-of-protected-images)). `FileStorageService` issues:
 
 - **Presigned PUT URLs** for direct browser uploads (`getSignedUploadUrl`).
 - **Presigned multipart part URLs** for large resumable video uploads.
@@ -201,6 +268,60 @@ keys and uploader identifiers stay private. `FileStorageService` issues:
   and Library downloads separately enforce their original-file access rules.
 
 Their lifetimes are `MEDIA_UPLOAD_URL_TTL` and `MEDIA_VIEW_URL_TTL` minutes.
+
+### Caching of protected images
+
+The app's image routes (`/api/media/by-ulid/{ulid}/asset/{variant}` and the
+Library's `/api/library/items/{ulid}/assets/{variant}`) share
+`MediaAssetResponder`. Every request, including a revalidation, runs the
+route's authorization first (MediaPolicy and the MediaView restriction, or
+Library access).
+
+| Response | When | `Cache-Control` | Validator |
+| --- | --- | --- | --- |
+| `302` to a presigned GET | Image (thumbnail, or a photo's original) of **approved** media whose key is opaque, on a disk that can presign | `private, max-age=MEDIA_DIRECT_ASSET_REDIRECT_MAX_AGE` (default 300 s) | none |
+| `200`, streamed | Any other image of approved media (a legacy key, or a disk that cannot presign) | `private, max-age=MEDIA_ASSET_CACHE_MAX_AGE` (default 300 s) | strong `ETag` |
+| `200`, streamed | Pending or rejected media, video originals | `private, no-store` | none |
+
+**Direct serving.** A redirect takes PHP out of the byte path: the browser
+fetches the image from storage. The rule is that only an opaque key (see
+[Object keys](#object-keys)) may be redirected to, because the URL shows the
+key; `MediaObjectKeys::exposesUserId()` decides. The URL is signed as of the
+start of a `MEDIA_DIRECT_ASSET_URL_BUCKET`-second bucket (default 600) with the
+SigV4 presigner's `start_time` option, so every request in that bucket gets the
+identical URL and the browser reuses the image it already cached for it. It is
+valid for `MEDIA_DIRECT_ASSET_URL_TTL` seconds (default 1200) from the bucket
+start, and storage is asked to answer with the media's Content-Type,
+`Content-Disposition: inline` and `Cache-Control: private, max-age=<URL lifetime>`.
+The bucket is clamped to at most half the lifetime and the redirect's max-age to
+the lifetime minus the bucket, so a URL is always handed out with at least half
+its life left and a cached redirect never points at an expired URL.
+`MEDIA_DIRECT_ASSETS=false` streams everything again. The images load from the
+storage origin, which the CSP already allows in `img-src` (see [CSP](#csp)).
+
+The `ETag` is an HMAC (keyed with the app key) of the disk, storage key, size,
+last-modified time and storage ETag, read with one HEAD. Because it is keyed, it
+cannot be used to confirm a guess about a legacy key's user-id segment. A
+matching `If-None-Match` gets a `304` without reading the object, but only after
+authorization passed; a viewer who lost access gets the same `404`/`403` as
+before.
+
+**Staleness window.** A browser that already holds an approved image may show it
+for up to `MEDIA_ASSET_CACHE_MAX_AGE` seconds (streamed) or
+`MEDIA_DIRECT_ASSET_REDIRECT_MAX_AGE` seconds (redirected) after it is removed,
+rejected, unshared or the viewer is restricted; after that the browser asks the
+app again and gets `404`/`403`. A presigned URL itself is a bearer token: anyone
+who copied one can fetch the image until it expires, at most
+`MEDIA_DIRECT_ASSET_URL_TTL` seconds after it was signed, whatever happened to
+access since. Only a viewer who was authorized when the URL was issued can have
+it. Set the cache values to `0` to send `no-store`.
+
+**No `Vary: Cookie`.** Laravel re-encrypts its session and XSRF cookies with a
+fresh IV on every response, so the browser's Cookie header changes after every
+request and a response varied on it would never be reused. The responses are
+`private`, so no shared cache stores them; the cost is that, in one browser
+profile, signing out or switching accounts can still show an image the previous
+session was allowed to see, for at most the same max-age.
 
 Normal uploads use a single presigned PUT. Videos at or above
 `MEDIA_MULTIPART_THRESHOLD_BYTES` use S3/R2 multipart upload when

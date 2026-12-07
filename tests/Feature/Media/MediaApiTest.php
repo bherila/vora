@@ -106,7 +106,9 @@ class MediaApiTest extends TestCase
         ])->assertCreated();
 
         $media = Media::query()->where('user_id', $user->id)->sole();
-        $this->assertSame("uploads/{$user->id}/{$media->ulid}.{$extension}", $media->object_key);
+        // Video sources keep the uploader directory the transcoder relies on;
+        // image keys are opaque so they can be served from storage directly.
+        $this->assertSame($type === 'video' ? "uploads/{$user->id}/{$media->ulid}.{$extension}" : "uploads/{$media->ulid}.{$extension}", $media->object_key);
         $this->assertSame($filename, $media->original_filename);
     }
 
@@ -578,36 +580,38 @@ class MediaApiTest extends TestCase
             ->assertJsonPath('data.original_filename', 'owner-library-name.jpg');
     }
 
-    public function test_visitor_asset_proxy_streams_visible_media_without_redirecting_to_storage(): void
+    public function test_visitor_asset_proxy_streams_a_legacy_key_instead_of_redirecting_to_storage(): void
     {
         $bytes = fopen('php://temp', 'r+');
         fwrite($bytes, 'safe-image-bytes');
         rewind($bytes);
 
-        $this->mock(FileStorageService::class, function (MockInterface $mock) use ($bytes): void {
-            $mock->shouldReceive('readStream')
-                ->once()
-                ->with('photos', 'uploads/reviewed/hidden-owner/photo.jpg')
-                ->andReturn($bytes);
-            $mock->shouldReceive('getFileSize')
-                ->once()
-                ->with('photos', 'uploads/reviewed/hidden-owner/photo.jpg')
-                ->andReturn(16);
-        });
-
         User::factory()->create(); // ensure the owner is not the id-1 admin
         $owner = User::factory()->approved()->create();
         $viewer = User::factory()->approved()->create();
-        $media = Media::factory()->for($owner)->approved()->create([
-            'reviewed_object_key' => 'uploads/reviewed/hidden-owner/photo.jpg',
-        ]);
+        // A legacy key carries the uploader's numeric id; it must never reach
+        // the browser, even when the disk could presign it.
+        $key = "uploads/reviewed/{$owner->id}/photo.jpg";
+        $media = Media::factory()->for($owner)->approved()->create(['reviewed_object_key' => $key]);
+
+        $this->mock(FileStorageService::class, function (MockInterface $mock) use ($bytes, $key): void {
+            $mock->shouldReceive('providesDirectUrls')->andReturn(true);
+            $mock->shouldReceive('getStableViewUrl')->never();
+            $mock->shouldReceive('getSignedViewUrl')->never();
+            $mock->shouldReceive('readStream')->once()->with('photos', $key)->andReturn($bytes);
+            $mock->shouldReceive('objectMetadata')
+                ->once()
+                ->with('photos', $key)
+                ->andReturn(['size' => 16, 'last_modified' => 1_700_000_000, 'etag' => 'storage-etag']);
+        });
 
         $response = $this->actingAs($viewer)
             ->get("/api/media/by-ulid/{$media->ulid}/asset/original")
             ->assertOk()
             ->assertHeader('Content-Type', 'image/jpeg')
             ->assertHeader('Content-Disposition', 'inline')
-            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('Cache-Control', 'max-age=300, private')
+            ->assertHeader('Content-Length', '16')
             ->assertHeader('X-Content-Type-Options', 'nosniff');
 
         $this->assertSame('safe-image-bytes', $response->streamedContent());

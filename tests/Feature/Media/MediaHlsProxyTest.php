@@ -2,10 +2,14 @@
 
 namespace Tests\Feature\Media;
 
+use App\Enums\MediaPurpose;
 use App\Models\Media;
+use App\Models\MediaPlaybackAuditLog;
 use App\Models\User;
 use App\Services\FileStorageService;
+use App\Services\Media\HlsService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 use Mockery\MockInterface;
 use Tests\TestCase;
@@ -23,7 +27,7 @@ class MediaHlsProxyTest extends TestCase
 
         // get()/exists() run against the fake disk; only presigning is stubbed.
         $this->partialMock(FileStorageService::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('getSignedViewUrl')->andReturn('https://r2.example/seg_0.m4s');
+            $mock->shouldReceive('getStableViewUrl')->andReturn('https://r2.example/seg_0.m4s');
         });
     }
 
@@ -102,5 +106,92 @@ class MediaHlsProxyTest extends TestCase
         // 404 (not 403): a non-owner can't tell a private/pending video apart
         // from a video that doesn't exist.
         $this->actingAs($viewer)->get("/api/media/{$media->id}/hls/master.m3u8")->assertNotFound();
+    }
+
+    /** A real S3 disk with example credentials: presigning needs no network. */
+    private function presigningHlsDisk(): void
+    {
+        config(['filesystems.disks.hls' => [
+            'driver' => 's3',
+            'key' => 'EXAMPLEACCESSKEY',
+            'secret' => 'example-secret',
+            'region' => 'auto',
+            'bucket' => 'hls-example',
+            'endpoint' => 'https://storage.example.test',
+            'use_path_style_endpoint' => true,
+            'throw' => false,
+        ]]);
+        Storage::forgetDisk('hls');
+    }
+
+    /** @return array<string, string> */
+    private function signedQuery(string $location): array
+    {
+        parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
+
+        return $query;
+    }
+
+    public function test_segment_redirect_and_segment_are_cacheable_for_a_bucketed_window(): void
+    {
+        $this->presigningHlsDisk();
+        $owner = User::factory()->approved()->create();
+        $media = Media::factory()->for($owner)->video()->approved()->create(['disk' => 's3', 'hls_content_id' => 'sha256:abc']);
+        $this->travelTo(Carbon::createFromTimestamp(1_700_000_123));
+
+        $response = $this->actingAs($owner)->get("/api/media/{$media->id}/hls/720p/seg_0.m4s")
+            ->assertStatus(302)
+            ->assertHeader('Cache-Control', 'max-age=300, private');
+        $location = (string) $response->headers->get('Location');
+        $this->assertStringStartsWith('https://storage.example.test/hls-example/by-id/sha256%3Aabc/720p/seg_0.m4s?', $location);
+        $query = $this->signedQuery($location);
+        $this->assertSame('20231114T221000Z', $query['X-Amz-Date'], 'signed at the start of the 600 s bucket');
+        $this->assertSame('1800', $query['X-Amz-Expires']);
+        $this->assertSame('private, max-age=1800, immutable', $query['response-cache-control']);
+        $this->assertSame('video/mp4', $query['response-content-type']);
+
+        // The same segment in the same bucket gets the same URL, so the
+        // browser's cached copy is reused; each request is still audited.
+        $this->travelTo(Carbon::createFromTimestamp(1_700_000_399));
+        $this->assertSame($location, $this->actingAs($owner)->get("/api/media/{$media->id}/hls/720p/seg_0.m4s")->headers->get('Location'));
+        $this->assertSame(2, MediaPlaybackAuditLog::query()->where('media_id', $media->id)->where('action', 'hls_segment_redirect')->count());
+
+        $ts = (string) $this->actingAs($owner)->get("/api/media/{$media->id}/hls/legacy/seg_0.ts")->headers->get('Location');
+        $this->assertSame('video/mp2t', $this->signedQuery($ts)['response-content-type']);
+    }
+
+    public function test_event_media_segments_get_the_same_cacheable_redirect(): void
+    {
+        $owner = User::factory()->approved()->create();
+        $media = Media::factory()->for($owner)->video()->approved()->create(['disk' => 's3', 'purpose' => MediaPurpose::Event]);
+        $this->seedHls($media);
+
+        $this->actingAs($owner)->get("/api/media/{$media->id}/hls/720p/seg_0.m4s")
+            ->assertRedirect('https://r2.example/seg_0.m4s')
+            ->assertHeader('Cache-Control', 'max-age=300, private');
+        // Playlists keep their existing policy.
+        $this->actingAs($owner)->get("/api/media/{$media->id}/hls/master.m3u8")
+            ->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+    }
+
+    public function test_segment_lifetimes_are_configurable_and_clamped(): void
+    {
+        $this->assertSame(
+            ['signed_at' => 1_699_999_800, 'expires_at' => 1_700_001_600, 'redirect_max_age' => 300, 'url_max_age' => 1800],
+            HlsService::segmentUrlTiming(1_700_000_123),
+        );
+
+        config(['media.hls_segments' => ['url_ttl' => 600, 'url_bucket' => 3600, 'redirect_max_age' => 3600]]);
+        $this->assertSame(
+            ['signed_at' => 1_700_000_100, 'expires_at' => 1_700_000_700, 'redirect_max_age' => 300, 'url_max_age' => 600],
+            HlsService::segmentUrlTiming(1_700_000_123),
+        );
+
+        config(['media.hls_segments.redirect_max_age' => 0]);
+        $owner = User::factory()->approved()->create();
+        $media = Media::factory()->for($owner)->video()->approved()->create(['disk' => 's3']);
+        $this->seedHls($media);
+        $this->actingAs($owner)->get("/api/media/{$media->id}/hls/720p/seg_0.m4s")
+            ->assertRedirect()->assertHeader('Cache-Control', 'no-store, private');
     }
 }

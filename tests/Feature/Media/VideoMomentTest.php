@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Models\VideoMoment;
 use App\Services\FileStorageService;
 use App\Services\Media\MediaModerationService;
+use App\Services\Media\MediaObjectKeys;
 use App\Services\Media\MediaService;
 use App\Services\Privacy\BlockService;
 use App\Services\UserAccountService;
@@ -275,7 +276,9 @@ class VideoMomentTest extends TestCase
         $this->actingAs($owner)->postJson("/api/media/by-ulid/{$video->ulid}/cover", ['moment' => $moment->ulid])->assertOk();
 
         $video->refresh();
-        $this->assertStringStartsWith('posters/', (string) $video->thumbnail_key);
+        $this->assertStringStartsWith('posters/'.$video->ulid.'-', (string) $video->thumbnail_key);
+        $this->assertFalse(MediaObjectKeys::exposesUserId((string) $video->thumbnail_key));
+        $this->assertFalse(MediaObjectKeys::exposesUserId((string) $video->reviewed_thumbnail_key));
         $this->assertNotSame($video->thumbnail_key, $video->reviewed_thumbnail_key, 'the source poster and its reviewed copy are separate objects');
         $this->assertSame('full-frame-bytes', Storage::disk('photos')->get((string) $video->thumbnail_key));
         $this->assertSame('full-frame-bytes', Storage::disk('photos')->get((string) $video->reviewed_thumbnail_key));
