@@ -50,6 +50,7 @@ const user = {
   trusted_inviter: false,
   library_enabled: true,
   event_uploads_auto_approved: false,
+  share_links_enabled: false,
   storage_limit_bytes: null,
   storage_unlimited: false,
   effective_storage_limit_bytes: null,
@@ -294,6 +295,22 @@ describe('AdminUsersPage storage defaults', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Require Event upload review' }));
     await waitFor(() => expect(globalThis.fetch).toHaveBeenLastCalledWith('/api/admin/users/8', expect.objectContaining({ body: JSON.stringify({ event_uploads_auto_approved: false }) })));
     await waitFor(() => expect(screen.queryAllByText('Event uploads auto-approved')).toHaveLength(0));
+  });
+
+  it('grants and removes public share links', async () => {
+    mockProfile = 'vora';
+    let enabled = false;
+    jest.mocked(fetchWrapper.get).mockImplementation(async () => directoryResponse({ success: true, data: [{ ...user, share_links_enabled: enabled }], settings: { default_storage_limit_bytes: null } }));
+    jest.mocked(globalThis.fetch).mockImplementation(async (_url, options) => {
+      enabled = (JSON.parse(options?.body as string) as { share_links_enabled: boolean }).share_links_enabled;
+      return { ok: true, json: async () => ({ success: true }) } as Response;
+    });
+    render(<AdminUsersPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn on public share links' }));
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('/api/admin/users/8', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ share_links_enabled: true }) })));
+    expect(await within(await details()).findByText('Public share links allowed')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Turn off public share links' }));
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenLastCalledWith('/api/admin/users/8', expect.objectContaining({ body: JSON.stringify({ share_links_enabled: false }) })));
   });
 
   it('preserves the current exemption and reports a failed admin update', async () => {

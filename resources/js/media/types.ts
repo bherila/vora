@@ -115,6 +115,8 @@ export interface MediaItem {
   owner?: MediaOwner | null;
   /** Present on the single-media view: whether the viewer may report this item. */
   can_report?: boolean;
+  /** Present on the single-media view: public share links the viewer may create or manage. */
+  share_links?: { can_create: boolean; available: boolean };
   /** Videos on the single-media view: chapters in playback order. */
   chapters?: VideoChapter[];
   /** Videos on the single-media view: whether the viewer may edit chapters (the uploader). */

@@ -29,6 +29,7 @@ use App\Services\Media\MediaDuplicateService;
 use App\Services\Media\MediaResponseService;
 use App\Services\Media\MediaService;
 use App\Services\Media\MediaUploadService;
+use App\Services\Media\ShareLinkService;
 use App\Services\Media\VideoChapterService;
 use App\Services\Moderation\RestrictionGate;
 use App\Services\Privacy\PrivacyAuditor;
@@ -62,6 +63,7 @@ class MediaController extends Controller implements HasMiddleware
         private readonly FavoriteService $favorites,
         private readonly RestrictionGate $restrictions,
         private readonly VideoChapterService $chapters,
+        private readonly ShareLinkService $shareLinks,
     ) {}
 
     /**
@@ -432,6 +434,13 @@ class MediaController extends Controller implements HasMiddleware
         }
         // Anyone signed in who isn't the owner can report the item for abuse.
         $payload['can_report'] = $viewer instanceof User && ! $isSelf;
+        if ($viewer instanceof User) {
+            $canCreate = $this->shareLinks->canCreate($viewer, $media);
+            $payload['share_links'] = [
+                'can_create' => $canCreate,
+                'available' => $canCreate || $this->shareLinks->hasVisibleLinks($viewer, $media),
+            ];
+        }
 
         if ($media->type->isVideo()) {
             $this->hls->ensureVideoMetadata($media);

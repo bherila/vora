@@ -41,6 +41,7 @@ use App\Http\Controllers\LibraryContentController;
 use App\Http\Controllers\LibraryController;
 use App\Http\Controllers\MediaAssetController;
 use App\Http\Controllers\MediaController;
+use App\Http\Controllers\MediaShareLinkController;
 use App\Http\Controllers\MediaUploadPageController;
 use App\Http\Controllers\MuteController;
 use App\Http\Controllers\NotificationController;
@@ -51,6 +52,7 @@ use App\Http\Controllers\PostReactionController;
 use App\Http\Controllers\ProfileContentController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ProfileSetupController;
+use App\Http\Controllers\PublicShareController;
 use App\Http\Controllers\PushSubscriptionController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SideRailController;
@@ -75,6 +77,19 @@ Route::get('/app-icon/{variant}.png', [AppIconController::class, 'icon'])
 Route::get('/privacy', [StaticPageController::class, 'show'])->defaults('slug', 'privacy')->name('privacy');
 Route::get('/terms', [StaticPageController::class, 'show'])->defaults('slug', 'terms')->name('terms');
 Route::get('/page/{slug}', [StaticPageController::class, 'show'])->name('pages.show');
+
+// Public share links (one read-only gallery item, no account needed). Each
+// request re-checks the link; see ShareLinkService and PublicShareController.
+Route::prefix('s/{token}')->where(['token' => '[A-Za-z0-9_-]{43}'])->group(function () {
+    Route::get('/', [PublicShareController::class, 'show'])
+        ->middleware('throttle:120,1,share-link-view')->name('share.show');
+    Route::get('/image/{variant}', [PublicShareController::class, 'image'])
+        ->where('variant', 'display|poster')
+        ->middleware('throttle:240,1,share-link-image')->name('share.image');
+    Route::get('/hls/{path?}', [PublicShareController::class, 'hls'])
+        ->where('path', '.*')
+        ->middleware('throttle:600,1,share-link-hls')->name('share.hls');
+});
 
 /*
 |--------------------------------------------------------------------------
@@ -320,6 +335,7 @@ Route::middleware(['auth', 'approved'])->group(function () {
     // Abuse reports (polymorphic: media, stories, posts). Throttled — a handful
     // of reports a minute is plenty and this blunts report-spam.
     Route::post('/api/reports', [ReportController::class, 'store'])->middleware('throttle:10,1,reports');
+    Route::delete('/api/share-links/{linkUlid}', [MediaShareLinkController::class, 'destroy'])->middleware('throttle:60,1,share-link-revoke');
 
     Route::prefix('api/users')->group(function () {
         Route::get('/', [FollowController::class, 'users']);
@@ -373,6 +389,9 @@ Route::middleware(['auth', 'approved'])->group(function () {
         Route::get('/by-ulid/{ulid}/asset/{variant}', [MediaAssetController::class, 'show'])
             ->where('variant', 'original|thumbnail')
             ->name('media.asset');
+        Route::get('/by-ulid/{ulid}/share-links', [MediaShareLinkController::class, 'index']);
+        Route::post('/by-ulid/{ulid}/share-links', [MediaShareLinkController::class, 'store'])
+            ->middleware('throttle:30,60,share-link-create');
         Route::get('/by-ulid/{ulid}/chapters.vtt', [VideoChapterController::class, 'vtt'])->name('media.chapters.vtt');
         Route::put('/by-ulid/{ulid}/chapters', [VideoChapterController::class, 'update'])
             ->middleware('throttle:30,1,video-chapters');

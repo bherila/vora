@@ -1,0 +1,61 @@
+import { useState } from 'react';
+import { createRoot } from 'react-dom/client';
+
+import { BROWSING_PAGE_WIDTH } from '@/components/page-width';
+import { readInitialData } from '@/initialData';
+import { HlsVideoPlayer } from '@/media/HlsVideoPlayer';
+import { safeSameOriginUrl } from '@/security/dom-url';
+
+export interface SharedItem {
+  title: string | null;
+  byline: string | null;
+  type: string;
+  image_url: string | null;
+  poster_url: string | null;
+  hls_url: string | null;
+  expires_at: string;
+}
+
+interface SharedMediaPageProps {
+  share: SharedItem;
+}
+
+/**
+ * The page behind a public share link: one item, read-only, no account. The
+ * server has already checked the link; every file request checks it again.
+ */
+export function SharedMediaPage({ share }: SharedMediaPageProps) {
+  const [videoFailed, setVideoFailed] = useState(false);
+  const imageUrl = share.image_url !== null ? safeSameOriginUrl(share.image_url) : null;
+  const expires = new Date(share.expires_at).toLocaleDateString(undefined, { dateStyle: 'medium' });
+  const title = share.title || 'Shared media';
+
+  return (
+    <main className={`${BROWSING_PAGE_WIDTH} space-y-3 px-4 py-6`} data-test="share-view">
+      <header className="space-y-1">
+        <h1 className="text-xl font-semibold">{title}</h1>
+        {share.byline && <p className="text-sm text-muted-foreground">Shared from {share.byline}</p>}
+      </header>
+      <div className="flex max-h-[78svh] items-center justify-center overflow-hidden rounded-md bg-muted">
+        {share.hls_url !== null ? (
+          videoFailed ? (
+            <p role="alert" className="p-6 text-sm text-muted-foreground">This video cannot be played right now.</p>
+          ) : (
+            <HlsVideoPlayer src={share.hls_url} className="max-h-[78svh] w-full" onError={() => setVideoFailed(true)} />
+          )
+        ) : imageUrl !== null ? (
+          <img src={imageUrl} alt={title} className="max-h-[78svh] w-auto object-contain" />
+        ) : (
+          <p className="p-6 text-sm text-muted-foreground">This item cannot be shown.</p>
+        )}
+      </div>
+      <p className="text-xs text-muted-foreground">This link works until {expires} unless it is turned off sooner.</p>
+    </main>
+  );
+}
+
+const mountEl = document.getElementById('share-view');
+const initial = readInitialData<{ share?: SharedItem }>().share;
+if (mountEl && initial) {
+  createRoot(mountEl).render(<SharedMediaPage share={initial} />);
+}
