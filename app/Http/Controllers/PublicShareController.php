@@ -9,6 +9,7 @@ use App\Models\MediaShareLink;
 use App\Models\User;
 use App\Services\FileStorageService;
 use App\Services\Media\HlsService;
+use App\Services\Media\PdqImageService;
 use App\Services\Media\ShareLinkService;
 use App\Services\Moderation\RestrictionGate;
 use App\Support\HeifPhoto;
@@ -65,6 +66,7 @@ class PublicShareController extends Controller
             'byline' => $this->links->byline($media),
             'type' => $media->type->value,
             'image_url' => $isVideo ? null : route('share.image', ['token' => $token, 'variant' => 'display'], false),
+            'display_crop' => PdqImageService::displayCrop($media),
             'poster_url' => $media->playbackThumbnailKey() !== null ? route('share.image', ['token' => $token, 'variant' => 'poster'], false) : null,
             'hls_url' => $isVideo ? route('share.hls', ['token' => $token, 'path' => 'master.m3u8'], false) : null,
             'expires_at' => $link->expires_at->toIso8601String(),

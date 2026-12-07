@@ -68,7 +68,9 @@ class MediaPresenter
      */
     public static function adminView(Media $media, array $extras = []): array
     {
-        return self::ownerView($media, $extras) + [
+        // Review judges the whole image: no display crop here; border_crop
+        // previews it instead.
+        return ['display_crop' => null] + self::ownerView($media, $extras) + [
             'moderation_status' => $media->moderation_status->value,
             'moderation_notes' => $media->moderation_notes,
             'moderated_at' => $media->moderated_at?->toIso8601String(),
@@ -112,6 +114,9 @@ class MediaPresenter
             'url' => $extras['url'] ?? null,
             'thumbnail_url' => $extras['thumbnail_url'] ?? null,
             'video' => $extras['video'] ?? null,
+            // The picture inside a solid border, shown instead of the whole
+            // image when MEDIA_PHOTO_BORDERS is "on"; null otherwise.
+            'display_crop' => PdqImageService::displayCrop($media),
             'interests' => $media->relationLoaded('interests')
                 ? $media->interests->map(fn (Interest $i): array => ['id' => $i->id, 'name' => $i->name])->all()
                 : [],

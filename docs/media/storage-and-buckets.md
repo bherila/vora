@@ -48,8 +48,15 @@ reaches them. The image itself is never changed.
   upright image) when the hash is resolved, or by `media:resolve-derived` at
   most hourly for photos hashed earlier. Admin review shows a preview of the
   photo without its border; nobody else sees a change.
-- `on`: meant to also show photos without their border. Display cropping is
-  not built yet, so for now `on` behaves exactly like `detect`.
+- `on`: as `detect`, and photos are shown without their border in media
+  grids (profiles, Explore, an owner's own media, Events) and on photo pages,
+  in post previews, the Library and share links (`display_crop` in their
+  payloads). The image file is never changed: the page clips it
+  (`resources/js/media/CroppedImage.tsx`), 0.5% inside each bordered edge so
+  no border line shows. Admin pages keep showing the whole image, with the
+  cropped preview beside it in review. Small thumbnails elsewhere (avatars,
+  favorites and profile-content lists, the Event photo-version chooser) show
+  the whole image.
 
 A photo the worker has not measured yet stays as it is, and a border that never
 appears is not reported as stuck. Roll out with `detect`, check the previews in

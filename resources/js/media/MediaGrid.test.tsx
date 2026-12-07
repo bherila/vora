@@ -93,3 +93,17 @@ describe('MediaGrid visitor fallbacks', () => {
   });
 });
 
+describe('photo borders', () => {
+  it('fills a tile with the picture inside a solid border', () => {
+    const crop = { x: 0, y: 0.1, width: 1, height: 0.8, aspect_ratio: 2 };
+    const { rerender } = render(<MediaGrid items={[{ ...visitorItem(), title: 'Scan', thumbnail_url: '/thumb.jpg', display_crop: crop }]} />);
+
+    const tile = screen.getByTestId('cropped-image');
+    expect(tile).toHaveClass('h-full', 'w-full');
+    expect(tile).toContainElement(screen.getByRole('img', { name: 'Scan' }));
+
+    rerender(<MediaGrid items={[{ ...visitorItem(), title: 'Scan', thumbnail_url: '/thumb.jpg', display_crop: null }]} />);
+    expect(screen.queryByTestId('cropped-image')).toBeNull();
+    expect(screen.getByRole('img', { name: 'Scan' })).toBeInTheDocument();
+  });
+});

@@ -1,4 +1,5 @@
 import type { Audience } from '@/lib/audience';
+import type { BorderCrop } from '@/media/CroppedImage';
 import type { MediaItem } from '@/media/types';
 
 export type AttachmentType = 'character' | 'media' | 'story';
@@ -18,6 +19,8 @@ export interface PostAttachment {
   label: string;
   /** App-relative, viewer-checked preview for media attachments; null until one exists. */
   thumbnail_url?: string | null;
+  /** The picture inside the photo's solid border, when photo borders are on. */
+  display_crop?: BorderCrop | null;
 }
 
 export interface PostAuthor {

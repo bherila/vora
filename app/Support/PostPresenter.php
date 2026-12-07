@@ -10,6 +10,7 @@ use App\Models\PostAttachment;
 use App\Models\Story;
 use App\Models\User;
 use App\Services\Media\MediaResponseService;
+use App\Services\Media\PdqImageService;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -234,7 +235,7 @@ class PostPresenter
 
         return match (true) {
             $attachable instanceof Character => ['type' => 'character', 'id' => $attachable->id, 'label' => $attachable->display_name],
-            $attachable instanceof Media => ['type' => 'media', 'id' => $attachable->id, 'ulid' => $attachable->ulid, 'media_type' => $attachable->type->value, 'label' => $attachable->title, 'thumbnail_url' => self::previewUrl($attachable, $mediaResponder)],
+            $attachable instanceof Media => ['type' => 'media', 'id' => $attachable->id, 'ulid' => $attachable->ulid, 'media_type' => $attachable->type->value, 'label' => $attachable->title, 'thumbnail_url' => self::previewUrl($attachable, $mediaResponder), 'display_crop' => PdqImageService::displayCrop($attachable)],
             $attachable instanceof Story => ['type' => 'story', 'id' => $attachable->id, 'ulid' => $attachable->ulid, 'label' => $attachable->title],
             default => null,
         };

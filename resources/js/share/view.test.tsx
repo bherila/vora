@@ -29,6 +29,14 @@ describe('SharedMediaPage', () => {
     expect(screen.getByText(/This link works until/)).toBeInTheDocument();
   });
 
+  it('shows a photo without its solid border', () => {
+    render(<SharedMediaPage share={item({ display_crop: { x: 0, y: 0.1, width: 1, height: 0.8, aspect_ratio: 2 } })} />);
+
+    const box = screen.getByTestId('cropped-image');
+    expect(box).toContainElement(screen.getByRole('img', { name: 'Sunset walk' }));
+    expect(screen.getByRole('img', { name: 'Sunset walk' })).toHaveAttribute('src', `${window.location.origin}/s/token/image/display`);
+  });
+
   it('plays a video through the link', () => {
     render(<SharedMediaPage share={item({ type: 'video', image_url: null, hls_url: '/s/token/hls/master.m3u8' })} />);
 

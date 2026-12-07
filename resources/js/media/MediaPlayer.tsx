@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { ProtectedImage } from '@/components/protected-image';
+import { CroppedImage } from '@/media/CroppedImage';
 import { HlsVideoPlayer } from '@/media/HlsVideoPlayer';
 import type { MediaItem } from '@/media/types';
 import type { VideoPlayback } from '@/media/videoPlayback';
@@ -36,7 +37,10 @@ export function MediaPlayer({ item, className, onPlayback, chaptersTrackSrc = nu
     if (!item.url) {
       return <p className="text-sm text-muted-foreground">Unavailable.</p>;
     }
-    return <ProtectedImage src={item.url} alt={item.title || item.original_filename || 'Untitled media'} className={className} />;
+    const alt = item.title || item.original_filename || 'Untitled media';
+    return item.display_crop
+      ? <CroppedImage src={item.url} alt={alt} crop={item.display_crop} className={className} />
+      : <ProtectedImage src={item.url} alt={alt} className={className} />;
   }
 
   // Video.
