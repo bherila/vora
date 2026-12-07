@@ -10,6 +10,19 @@ import unittest
 SCRIPT = Path(__file__).resolve().parents[2] / 'scripts/deploy-instance-remote.sh'
 RELEASE_WORKFLOW = SCRIPT.parent.parent / '.github/workflows/release-instance.yml'
 PUBLISH_SCRIPT = SCRIPT.parent / 'publish-instance-remote.sh'
+DEPLOY_WORKFLOW = SCRIPT.parent.parent / '.github/workflows/deploy.yml'
+LINUX_HOOKS = SCRIPT.parent / 'deploy/linux'
+SHARED_ACTION_PIN = 'bherila/shared-cpanel-deployment@2093f492aa232b61a305f7fd188192d1c5c6117b # v2.8.0'
+
+
+def workflow_job(name):
+    """The text of one job in release-instance.yml, up to the next job."""
+    body = RELEASE_WORKFLOW.read_text().split('\n  ' + name + ':\n', 1)[1]
+    return body.split('\n\n  deploy', 1)[0] if name != 'deploy-linux' else body
+
+
+def job_step(job, name):
+    return job.split('      - name: ' + name + '\n', 1)[1].split('\n      - ', 1)[0]
 
 
 class ReleaseWorkflowSourceTest(unittest.TestCase):
@@ -22,13 +35,15 @@ class ReleaseWorkflowSourceTest(unittest.TestCase):
                         workflow.index('- name: Configure, verify profile, migrate and refresh web roots'))
         self.assertIn('scripts/publish-instance-remote.sh scripts/preflight-instance.php', workflow)
 
-    def source_guard(self, repository, source_ref):
+    def source_guard(self, repository, source_ref, host_profile=None):
         workflow = RELEASE_WORKFLOW.read_text()
         step = workflow.split('      - name: Validate release source\n', 1)[1].split('\n      - ', 1)[0]
         script = textwrap.dedent(step.split('        run: |\n', 1)[1])
-        return subprocess.run(['bash', '-c', script], env={
-            **os.environ, 'CALLER_REPOSITORY': repository, 'SOURCE_REF': source_ref,
-        }, text=True, capture_output=True, check=False)
+        env = {**os.environ, 'CALLER_REPOSITORY': repository, 'SOURCE_REF': source_ref}
+        env.pop('HOST_PROFILE', None)
+        if host_profile is not None:
+            env['HOST_PROFILE'] = host_profile
+        return subprocess.run(['bash', '-c', script], env=env, text=True, capture_output=True, check=False)
 
     def test_cross_repository_call_requires_an_explicit_vora_ref(self):
         result = self.source_guard('example/event-instance', '')
@@ -40,6 +55,11 @@ class ReleaseWorkflowSourceTest(unittest.TestCase):
 
     def test_primary_release_can_keep_the_triggering_commit_default(self):
         self.assertEqual(self.source_guard('bherila/vora', '').returncode, 0)
+
+    def test_host_profile_must_be_cpanel_or_linux(self):
+        for profile, accepted in (('', True), ('cpanel', True), ('linux', True), ('plesk', False), ('Linux', False)):
+            result = self.source_guard('bherila/vora', '', profile)
+            self.assertEqual(result.returncode == 0, accepted, profile)
 
     def test_pull_request_refs_are_rejected_before_checkout(self):
         for ref in ('refs/pull/12/head', 'refs/pull/12/merge', 'pull/12/head'):
@@ -136,6 +156,275 @@ class ReleaseWorkflowSecretScopeTest(unittest.TestCase):
         before = steps.split('      - name: Require the tested commit to be on main\n', 1)[0]
         self.assertNotIn('secrets.', before)
         self.assertIn('secrets.SSH_PRIVATE_KEY', steps)
+
+
+class LinuxHostWorkflowTest(unittest.TestCase):
+    def test_linux_job_secrets_reach_no_step_before_the_ancestry_check(self):
+        job = workflow_job('deploy-linux')
+        header, steps = job.split('\n    steps:\n', 1)
+        self.assertNotIn('secrets.', header)
+        before = steps.split('      - name: Require the tested commit to be on main\n', 1)[0]
+        self.assertNotIn('secrets.', before)
+        self.assertIn('secrets.SSH_PRIVATE_KEY', steps)
+
+    def test_both_jobs_prove_the_same_main_ancestry(self):
+        cpanel = job_step(workflow_job('deploy'), 'Require the tested commit to be on main')
+        linux = job_step(workflow_job('deploy-linux'), 'Require the tested commit to be on main')
+        self.assertEqual(cpanel, linux)
+
+    def test_exactly_one_deploy_job_runs_for_each_profile(self):
+        self.assertIn("    if: inputs.host_profile != 'linux'\n", workflow_job('deploy').split('\n    steps:\n', 1)[0])
+        self.assertIn("    if: inputs.host_profile == 'linux'\n", workflow_job('deploy-linux').split('\n    steps:\n', 1)[0])
+
+    def test_only_the_event_instance_uses_the_linux_profile(self):
+        deploy = DEPLOY_WORKFLOW.read_text()
+        primary = deploy.split('\n  release:\n', 1)[1].split('\n\n', 1)[0]
+        event = deploy.split('\n  release-event:\n', 1)[1]
+        self.assertNotIn('host_profile', primary)
+        self.assertIn('      environment: event-prod\n      host_profile: linux\n', event)
+
+    def test_shared_action_is_pinned_and_configured_for_host_owned_cron(self):
+        step = job_step(workflow_job('deploy-linux'), 'Deploy with the shared deployment action')
+        self.assertIn('        uses: ' + SHARED_ACTION_PIN + '\n', step)
+        for line in (
+            'host-profile: linux',
+            'install-cron: false',
+            'cron-gate-file: ${{ secrets.DEPLOY_CRON_GATE_FILE }}',
+            'verify-web-php: false',
+            'failure-policy: maintenance',
+            'persistent-paths: storage',
+        ):
+            self.assertIn('\n          ' + line + '\n', step, line)
+        self.assertIn('\n          env-assert: |\n            AUTH_SIGN_IN=provider\n', step)
+        self.assertNotIn('\n          env-source:', step)
+        self.assertNotIn('\n          run-auth-manager-migrations:', step)
+
+    def test_configured_hooks_exist_in_the_checkout(self):
+        step = job_step(workflow_job('deploy-linux'), 'Deploy with the shared deployment action')
+        compose = job_step(workflow_job('deploy-linux'), 'Unpack tested release and compose hooks')
+        for hook in ('preflight', 'quiesce', 'post-deploy', 'post-activate', 'verification'):
+            line = next(line for line in step.splitlines() if line.strip().startswith(hook + '-script:'))
+            value = line.split(':', 1)[1].strip()
+            if value.startswith('source/'):
+                self.assertTrue((SCRIPT.parent.parent / value.removeprefix('source/')).is_file(), value)
+            else:
+                name = value.split('/vora-linux-', 1)[1].removesuffix('.sh')
+                self.assertIn('for hook in preflight post-deploy;', compose)
+                self.assertTrue((LINUX_HOOKS / (name + '.sh')).is_file(), value)
+
+    def test_uploaded_paths_are_the_tested_release(self):
+        step = job_step(workflow_job('deploy-linux'), 'Deploy with the shared deployment action')
+        paths = step.split('          paths: |\n', 1)[1].split('\n          persistent-paths:', 1)[0].split()
+        self.assertTrue(paths and all(path.startswith('release/') for path in paths), paths)
+        self.assertIn('release/scripts', paths)
+        self.assertNotIn('release/storage', paths)
+
+    def compose(self, gate, release_sha='a' * 40, workflow_sha='a' * 40):
+        step = job_step(workflow_job('deploy-linux'), 'Unpack tested release and compose hooks')
+        script = textwrap.dedent(step.split('        run: |\n', 1)[1])
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            shutil.copytree(LINUX_HOOKS, work / 'source/scripts/deploy/linux')
+            subprocess.run(['tar', '-czf', str(work / 'release.tgz'), '-C', str(SCRIPT.parent.parent), 'artisan'], check=True)
+            (work / 'runner').mkdir()
+            result = subprocess.run(['bash', '-c', script], cwd=work, text=True, capture_output=True, check=False,
+                                    env={**os.environ, 'DEPLOY_PROFILE': 'event', 'DEPLOY_CRON_GATE_FILE': gate,
+                                         'RUNNER_TEMP': str(work / 'runner'), 'RELEASE_SHA': release_sha,
+                                         'GITHUB_SHA': workflow_sha})
+            hook = work / 'runner/vora-linux-preflight.sh'
+            return result, hook.read_text() if hook.exists() else None
+
+    def test_missing_cron_gate_stops_before_the_action(self):
+        result, hook = self.compose('')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('DEPLOY_CRON_GATE_FILE', result.stdout)
+        self.assertIsNone(hook)
+
+    def test_a_source_ref_other_than_the_workflow_commit_is_refused(self):
+        # The action would record the workflow's commit as the release's.
+        result, hook = self.compose('.config/example/cron-enabled', release_sha='b' * 40)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('only the workflow', result.stdout)
+        self.assertIsNone(hook)
+
+    def test_composed_hooks_carry_the_profile(self):
+        result, hook = self.compose('.config/example/cron-enabled')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(hook.startswith('VORA_DEPLOY_PROFILE=event\n#!/usr/bin/env bash\n'))
+
+
+class LinuxHookTest(unittest.TestCase):
+    """Run each host-profile linux hook against a throwaway account home."""
+
+    candidate_path = '.deployments/event-app/releases/abc123-9-1'
+
+    def setUp(self):
+        self.workspace = tempfile.TemporaryDirectory(prefix='vora-linux-hook-test-')
+        self.home = Path(self.workspace.name)
+        self.stable = self.home / 'event-app'
+        self.candidate = self.home / self.candidate_path
+        for app in (self.stable, self.candidate):
+            (app / 'scripts').mkdir(parents=True)
+            (app / 'bootstrap/cache').mkdir(parents=True)
+            (app / 'artisan').write_text('')
+            (app / 'scripts/preflight-instance.php').write_text('')
+        (self.stable / '.env').write_text('APP_PROFILE=event\n')
+        self.log = self.home / 'commands.log'
+        self.bin = self.home / 'bin'
+        self.bin.mkdir()
+        self.php = self.fake('php', '''
+printf '%s\\n' "$*" >> "$TEST_LOG"
+if [ "$1" = -r ]; then printf '%s' "${TEST_PHP_VERSION:-8.5}"; exit 0; fi
+case "$*" in *"${TEST_FAIL_ON:-never matches}"*) exit 1;; esac
+''')
+
+    def tearDown(self):
+        self.workspace.cleanup()
+
+    def fake(self, name, body):
+        path = self.bin / name
+        path.write_text('#!/usr/bin/env bash\nset -euo pipefail\n' + body)
+        path.chmod(0o755)
+        return path
+
+    def run_hook(self, hook, *args, **env):
+        return subprocess.run(['bash', str(LINUX_HOOKS / hook), *args], text=True, capture_output=True, check=False,
+                              env={**os.environ, 'HOME': str(self.home), 'TEST_LOG': str(self.log),
+                                   'PATH': f"{self.bin}:{os.environ['PATH']}", **env})
+
+    def commands(self):
+        return self.log.read_text().splitlines() if self.log.exists() else []
+
+    def test_preflight_checks_the_carried_environment_with_the_incoming_code(self):
+        result = self.run_hook('preflight.sh', self.candidate_path, str(self.php), 'event-app', VORA_DEPLOY_PROFILE='event')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.commands()[-1],
+                         f'{self.candidate}/scripts/preflight-instance.php {self.stable} event')
+
+    def test_preflight_refuses_the_wrong_php_profile_or_paths(self):
+        cases = [
+            ((self.candidate_path, str(self.php), 'event-app'), {'TEST_PHP_VERSION': '8.4', 'VORA_DEPLOY_PROFILE': 'event'}),
+            ((self.candidate_path, str(self.php), 'event-app'), {}),
+            ((self.candidate_path, str(self.php), 'other-app'), {'VORA_DEPLOY_PROFILE': 'event'}),
+            (('../event-app', str(self.php), 'event-app'), {'VORA_DEPLOY_PROFILE': 'event'}),
+            ((self.candidate_path, 'php', 'event-app'), {'VORA_DEPLOY_PROFILE': 'event'}),
+        ]
+        for args, env in cases:
+            self.assertNotEqual(self.run_hook('preflight.sh', *args, **env).returncode, 0, (args, env))
+        self.assertFalse(any('preflight-instance.php' in line for line in self.commands()))
+
+    def test_preflight_failure_propagates(self):
+        result = self.run_hook('preflight.sh', self.candidate_path, str(self.php), 'event-app',
+                               VORA_DEPLOY_PROFILE='event', TEST_FAIL_ON='preflight-instance.php')
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_preflight_refuses_a_symlinked_environment(self):
+        (self.stable / '.env').unlink()
+        (self.stable / '.env').symlink_to(self.home / 'elsewhere.env')
+        result = self.run_hook('preflight.sh', self.candidate_path, str(self.php), 'event-app', VORA_DEPLOY_PROFILE='event')
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_post_deploy_runs_the_instance_checks_in_order(self):
+        result = self.run_hook('post-deploy.sh', self.candidate_path, str(self.php), 'event-app', VORA_DEPLOY_PROFILE='event')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([line.split(' artisan ', 1)[1] for line in self.commands()], [
+            'ops:instance-profile --expect=event --no-interaction',
+            'bherila-auth:provider-identity-cutover check --no-interaction',
+            'schema:assert-persona --no-interaction',
+        ])
+
+    def test_post_deploy_stops_at_the_first_failed_check(self):
+        result = self.run_hook('post-deploy.sh', self.candidate_path, str(self.php), VORA_DEPLOY_PROFILE='event',
+                               TEST_FAIL_ON='ops:instance-profile')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(len(self.commands()), 1)
+
+    def test_post_deploy_requires_a_profile(self):
+        self.assertNotEqual(self.run_hook('post-deploy.sh', self.candidate_path, str(self.php)).returncode, 0)
+        self.assertEqual(self.commands(), [])
+
+    def test_post_activate_keeps_secrets_owner_only_and_public_reachable(self):
+        config = self.stable / 'bootstrap/cache/config.php'
+        config.write_text('<?php return [];')
+        for path, mode in ((self.stable, 0o755), (self.stable / '.env', 0o644), (config, 0o644)):
+            path.chmod(mode)
+        result = self.run_hook('post-activate.sh', 'event-app', str(self.php), self.candidate_path)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.stable.stat().st_mode & 0o777, 0o711)
+        self.assertEqual((self.stable / '.env').stat().st_mode & 0o777, 0o600)
+        self.assertEqual(config.stat().st_mode & 0o777, 0o600)
+
+    def test_post_activate_refuses_symlinks_and_unsafe_paths(self):
+        self.assertNotEqual(self.run_hook('post-activate.sh', '../event-app', str(self.php), self.candidate_path).returncode, 0)
+        alias = self.home / 'alias-app'
+        alias.symlink_to(self.stable, target_is_directory=True)
+        self.stable.chmod(0o755)
+        self.assertNotEqual(self.run_hook('post-activate.sh', 'alias-app', str(self.php), self.candidate_path).returncode, 0)
+        self.assertEqual(self.stable.stat().st_mode & 0o777, 0o755)
+
+    def quiesce(self, remaining, status=0, timeout='3'):
+        counter = self.home / 'remaining'
+        counter.write_text(str(remaining))
+        self.fake('pgrep', f'''
+[ "$*" = "-c -u $(id -u) -f [a]rtisan" ] || exit 9
+n=$(cat {counter})
+if [ "{status}" != 0 ]; then exit {status}; fi
+if [ "$n" -le 0 ]; then echo 0; exit 1; fi
+echo "$n"; echo $((n - 1)) > {counter}
+''')
+        return self.run_hook('quiesce.sh', self.candidate_path, str(self.php), 'event-app',
+                             VORA_QUIESCE_TIMEOUT_SECONDS=timeout, VORA_QUIESCE_POLL_SECONDS='1')
+
+    def test_quiesce_waits_for_running_artisan_processes(self):
+        result = self.quiesce(1)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Waiting for 1 Artisan process(es)', result.stdout)
+
+    def test_quiesce_times_out_while_processes_remain(self):
+        result = self.quiesce(100, timeout='1')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('refusing to migrate', result.stderr)
+
+    def test_quiesce_fails_when_processes_cannot_be_inspected(self):
+        self.assertNotEqual(self.quiesce(0, status=3).returncode, 0)
+
+    def test_quiesce_refuses_unsafe_paths(self):
+        self.fake('pgrep', 'exit 1\n')
+        result = self.run_hook('quiesce.sh', '../x', str(self.php), 'event-app')
+        self.assertEqual(result.returncode, 2)
+
+    def verify(self, responses, site='https://event.example.test'):
+        # A fake ssh runs the remote script locally; a fake curl answers per path.
+        self.fake('ssh', 'shift\nexec bash -c "$1"\n')
+        mapping = '\n'.join(f'  *{path}) printf %s "{answer}" ;;' for path, answer in responses.items())
+        self.fake('curl', f'''
+url="${{!#}}"
+case "$url" in
+{mapping}
+  *) printf %s "404 " ;;
+esac
+''')
+        return self.run_hook('verify-live.sh', DEPLOY_SSH_TARGET='vora-instance', DEPLOY_SITE_URL=site,
+                             VERIFY_RETRY_DELAY_SECONDS='0')
+
+    healthy = {
+        '/build/manifest.json': '200 ', '/robots.txt': '200 ', ':443/': '200 ',
+        '/login': '302 https://id.example.test/oauth/authorize?client_id=x',
+    }
+
+    def test_live_verification_accepts_a_serving_origin(self):
+        result = self.verify(self.healthy)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('/login: HTTP 302 to the identity provider', result.stdout)
+
+    def test_live_verification_refuses_unreadable_assets_or_local_sign_in(self):
+        for path, answer in (('/build/manifest.json', '403 '), (':443/', '503 '),
+                             ('/login', '302 https://event.example.test/auth/login'), ('/login', '200 ')):
+            result = self.verify({**self.healthy, path: answer})
+            self.assertNotEqual(result.returncode, 0, (path, answer))
+
+    def test_live_verification_refuses_a_site_url_with_a_path(self):
+        self.assertEqual(self.verify(self.healthy, site='https://event.example.test/app').returncode, 2)
 
 
 class InstanceDeploymentTest(unittest.TestCase):

@@ -7,8 +7,8 @@ enforces are listed under "Security invariants" in [AGENTS.md](AGENTS.md).
 ## Deployment
 
 - **Only `main` can deploy, provided the repository settings say so.** `deploy.yml` runs on
-  `push` to `main` alone. `release-instance.yml` can also be dispatched or called, so both of
-  its jobs refuse a commit that is not on `main` ancestry before they build or receive a
+  `push` to `main` alone. `release-instance.yml` can also be dispatched or called, so each of
+  its jobs refuses a commit that is not on `main` ancestry before it builds or receives a
   deployment secret, and `WorkflowCredentialCensusTest` keeps every credentialed job that way.
   But workflow files are part of the branch: anyone who can push a branch can edit them there,
   and the census cannot see that. The real control is a repository setting: each deployment
@@ -19,12 +19,13 @@ enforces are listed under "Security invariants" in [AGENTS.md](AGENTS.md).
   its own Environment holds the secrets. The ancestry checks only protect it when that pin is a
   reviewed `main` commit, and its Environment's protection rules are that repository's
   settings, not this one's.
-- **The deployed archive is the one the run's `test` job built.** The `deploy` job re-checks
-  that the commit it was handed is on `main`, then deploys the artifact uploaded earlier in the
-  same run; it does not rebuild or re-hash it.
+- **The deployed archive is the one the run's `test` job built.** The `deploy` and
+  `deploy-linux` jobs re-check that the commit they were handed is on `main`, then deploy the
+  artifact uploaded earlier in the same run; they do not rebuild or re-hash it.
 - **The deploy host is the one whose key was pinned.** Every `ssh` and `rsync` uses
-  `StrictHostKeyChecking=yes` against the Environment's `SSH_KNOWN_HOSTS`, so the deploy is only
-  as trustworthy as the machine that captured that entry.
+  `StrictHostKeyChecking=yes` against the Environment's `SSH_KNOWN_HOSTS` (the shared deployment
+  action used by `deploy-linux` pins it the same way), so the deploy is only as trustworthy as
+  the machine that captured that entry.
 
 ## Signed URLs and storage
 
