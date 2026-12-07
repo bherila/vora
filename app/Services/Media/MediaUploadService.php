@@ -283,14 +283,13 @@ class MediaUploadService
         $media->moderation_notes = null;
         $media->save();
 
-        if ($media->purpose === MediaPurpose::Event && $owner instanceof User
-            && $owner->event_uploads_auto_approved && $owner->hasVerifiedEmail()
-            && app(EventAccess::class)->canView($owner, $media->event)) {
+        $exemption = $this->reviewExemption($media, $owner);
+        if ($exemption !== null) {
             try {
                 // Use the ordinary immutable reviewed-copy path. A storage or
                 // database failure must leave a completed upload awaiting review.
                 DB::transaction(fn (): bool => app(MediaModerationService::class)->approve(
-                    $media, null, 'Automatically approved: administrator enabled Event upload approval exemption.',
+                    $media, null, 'Automatically approved: administrator enabled '.$exemption.' approval exemption.',
                 ));
             } catch (\Throwable $exception) {
                 $media->refresh();
@@ -305,6 +304,27 @@ class MediaUploadService
         }
 
         return true;
+    }
+
+    /**
+     * Which administrator exemption, if any, lets this finished upload skip
+     * review: Event uploads have their own, separate from the one for the
+     * account's profile, gallery and Library uploads. Both need a verified
+     * email, as granting either assumes a reachable, accountable person.
+     */
+    private function reviewExemption(Media $media, ?User $owner): ?string
+    {
+        if (! $owner instanceof User || ! $owner->hasVerifiedEmail()) {
+            return null;
+        }
+
+        if ($media->purpose === MediaPurpose::Event) {
+            return $owner->event_uploads_auto_approved && app(EventAccess::class)->canView($owner, $media->event)
+                ? 'Event upload'
+                : null;
+        }
+
+        return $owner->uploads_auto_approved ? 'upload' : null;
     }
 
     /**
