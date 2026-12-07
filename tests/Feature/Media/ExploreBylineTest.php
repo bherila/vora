@@ -26,8 +26,7 @@ class ExploreBylineTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        // User id 1 is always an admin; create it first so other accounts are not.
-        $this->admin = User::factory()->approved()->create();
+        $this->admin = User::factory()->admin()->create();
         $this->mock(FileStorageService::class, function (MockInterface $mock): void {
             $mock->shouldReceive('getSignedViewUrl')->andReturn('https://r2.example/view');
         });
