@@ -225,8 +225,10 @@ entries retain sanitized camera filenames in distinct per-media directories.
 ## Signed URLs
 
 Owner/admin views use signed storage URLs where allowed. Visitor-facing images
-and private Library media stream through authorized application routes so object
-keys and uploader identifiers stay private. `FileStorageService` issues:
+and private Library media go through authorized application routes, which
+redirect to a presigned URL only for an opaque key and stream everything else,
+so uploader identifiers stay private (see
+[Caching of protected images](#caching-of-protected-images)). `FileStorageService` issues:
 
 - **Presigned PUT URLs** for direct browser uploads (`getSignedUploadUrl`).
 - **Presigned multipart part URLs** for large resumable video uploads.
@@ -246,10 +248,27 @@ Library's `/api/library/items/{ulid}/assets/{variant}`) share
 route's authorization first (MediaPolicy and the MediaView restriction, or
 Library access).
 
-| Response | `Cache-Control` | Validator |
-| --- | --- | --- |
-| Image (thumbnail, or a photo's original) of **approved** media | `private, max-age=MEDIA_ASSET_CACHE_MAX_AGE` (default 300 s), `Vary: Cookie` | strong `ETag` |
-| Pending or rejected media, video originals | `private, no-store` | none |
+| Response | When | `Cache-Control` | Validator |
+| --- | --- | --- | --- |
+| `302` to a presigned GET | Image (thumbnail, or a photo's original) of **approved** media whose key is opaque, on a disk that can presign | `private, max-age=MEDIA_DIRECT_ASSET_REDIRECT_MAX_AGE` (default 300 s), `Vary: Cookie` | none |
+| `200`, streamed | Any other image of approved media (a legacy key, or a disk that cannot presign) | `private, max-age=MEDIA_ASSET_CACHE_MAX_AGE` (default 300 s), `Vary: Cookie` | strong `ETag` |
+| `200`, streamed | Pending or rejected media, video originals | `private, no-store` | none |
+
+**Direct serving.** A redirect takes PHP out of the byte path: the browser
+fetches the image from storage. The rule is that only an opaque key (see
+[Object keys](#object-keys)) may be redirected to, because the URL shows the
+key; `MediaObjectKeys::exposesUserId()` decides. The URL is signed as of the
+start of a `MEDIA_DIRECT_ASSET_URL_BUCKET`-second bucket (default 600) with the
+SigV4 presigner's `start_time` option, so every request in that bucket gets the
+identical URL and the browser reuses the image it already cached for it. It is
+valid for `MEDIA_DIRECT_ASSET_URL_TTL` seconds (default 1200) from the bucket
+start, and storage is asked to answer with the media's Content-Type,
+`Content-Disposition: inline` and `Cache-Control: private, max-age=<URL lifetime>`.
+The bucket is clamped to at most half the lifetime and the redirect's max-age to
+the lifetime minus the bucket, so a URL is always handed out with at least half
+its life left and a cached redirect never points at an expired URL.
+`MEDIA_DIRECT_ASSETS=false` streams everything again. The images load from the
+storage origin, which the CSP already allows in `img-src` (see [CSP](#csp)).
 
 The `ETag` is an HMAC (keyed with the app key) of the disk, storage key, size,
 last-modified time and storage ETag, read with one HEAD. Because it is keyed, it
@@ -259,10 +278,14 @@ authorization passed; a viewer who lost access gets the same `404`/`403` as
 before.
 
 **Staleness window.** A browser that already holds an approved image may show it
-for up to `MEDIA_ASSET_CACHE_MAX_AGE` seconds after it is removed, rejected,
-unshared or the viewer is restricted. Nothing new is disclosed: only a browser
-that was authorized to fetch the bytes keeps them. Set the value to `0` to send
-`no-store` again.
+for up to `MEDIA_ASSET_CACHE_MAX_AGE` seconds (streamed) or
+`MEDIA_DIRECT_ASSET_REDIRECT_MAX_AGE` seconds (redirected) after it is removed,
+rejected, unshared or the viewer is restricted; after that the browser asks the
+app again and gets `404`/`403`. A presigned URL itself is a bearer token: anyone
+who copied one can fetch the image until it expires, at most
+`MEDIA_DIRECT_ASSET_URL_TTL` seconds after it was signed, whatever happened to
+access since. Only a viewer who was authorized when the URL was issued can have
+it. Set the cache values to `0` to send `no-store`.
 
 Normal uploads use a single presigned PUT. Videos at or above
 `MEDIA_MULTIPART_THRESHOLD_BYTES` use S3/R2 multipart upload when

@@ -39,6 +39,13 @@ enforces are listed under "Security invariants" in [AGENTS.md](AGENTS.md).
   presigned download and upload URLs that grant access to anyone holding them until they
   expire. Upload URLs sign `Content-Length` and `Content-Type`, so the store refuses a body of
   another size or type (`LengthBoundPresignTest`).
+- **Object keys handed to visitors carry no account id.** The image asset routes redirect a
+  viewer to a presigned URL only for keys with no all-digit segment
+  (`MediaObjectKeys::exposesUserId`); legacy `uploads/<user-id>/...` keys are streamed. That
+  rule is what keeps a pseudonymous persona's images from naming the account. Such a URL stays
+  valid for `media.direct_assets.url_ttl` (20 minutes by default) after it is signed, even if
+  the viewer loses access in the meantime, and a browser may reuse the redirect for
+  `media.direct_assets.redirect_max_age` (5 minutes by default).
 
 ## Requests
 

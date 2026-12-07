@@ -11,11 +11,14 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Streams visitor-facing images without exposing their legacy storage keys.
- * Those keys may contain the uploader's numeric user id, so redirecting to a
- * presigned object URL would still leak the identity after the redirect.
- * Approved images are cacheable for a short, private window; see
- * {@see MediaAssetResponder}.
+ * Serves visitor-facing images after MediaPolicy and the MediaView restriction
+ * allow it. The rule for leaving PHP out of the byte path: an approved image
+ * whose storage key is opaque (only the media ULID, see MediaObjectKeys) is
+ * redirected to a short-lived presigned storage URL; a legacy key, which
+ * contains the uploader's numeric user id, is never revealed and is streamed
+ * instead, because the redirect target would link the image to an account and
+ * personas are pseudonymous. Run `media:rekey-opaque` to move legacy keys.
+ * Caching and lifetimes are described on {@see MediaAssetResponder}.
  */
 class MediaAssetController extends Controller
 {

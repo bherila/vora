@@ -8,6 +8,7 @@ use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Filesystem\AwsS3V3Adapter;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -218,6 +219,31 @@ class FileStorageService
         }
 
         return $this->storage($disk)->temporaryUrl($key, now()->addMinutes($ttlMinutes), $options);
+    }
+
+    /** Whether the disk can hand a browser a presigned URL for its objects. */
+    public function providesDirectUrls(string $disk): bool
+    {
+        return $this->storage($disk) instanceof AwsS3V3Adapter;
+    }
+
+    /**
+     * Presigned inline GET URL signed as of $signedAt rather than now, so every
+     * request in the same time bucket gets the identical URL and the browser
+     * can reuse the bytes it cached for it. The SigV4 presigner takes the
+     * signing time as its `start_time` option; the URL is valid from then until
+     * $expiresAt. Storage answers with the given Content-Type and
+     * Cache-Control (`response-*` overrides).
+     */
+    public function getStableViewUrl(string $disk, string $key, int $signedAt, int $expiresAt, string $contentType, string $cacheControl): string
+    {
+        return $this->storage($disk)->temporaryUrl($key, Carbon::createFromTimestamp($expiresAt), [
+            'Bucket' => $this->bucket($disk),
+            'ResponseContentDisposition' => 'inline',
+            'ResponseContentType' => $contentType,
+            'ResponseCacheControl' => $cacheControl,
+            'start_time' => $signedAt,
+        ]);
     }
 
     /**

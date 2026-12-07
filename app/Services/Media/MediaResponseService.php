@@ -81,8 +81,9 @@ class MediaResponseService
 
     /**
      * Present media for a cross-user surface. Asset URLs stay app-relative and
-     * carry only the opaque media ULID; the storage key (which may contain the
-     * uploader's numeric id for legacy objects) never reaches the visitor.
+     * carry only the opaque media ULID. The asset route then redirects to
+     * storage only for an opaque key; a legacy key (which contains the
+     * uploader's numeric id) never reaches the visitor. See MediaAssetResponder.
      *
      * @return array<string, mixed>
      */

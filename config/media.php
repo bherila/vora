@@ -143,6 +143,36 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Serving approved images straight from storage (seconds)
+    |--------------------------------------------------------------------------
+    |
+    | After authorization, an approved image whose key is opaque (no user-id
+    | segment, see MediaObjectKeys) is answered with a 302 to a presigned GET
+    | instead of being streamed through PHP. Legacy keys are still streamed.
+    |
+    | - url_ttl: how long a presigned URL stays valid. Anyone holding one (for
+    |   example copied from a browser's developer tools) can fetch the image
+    |   until then, even after access is revoked. Capped at 7 days.
+    | - url_bucket: URLs are signed as of the start of the current bucket, so
+    |   repeated requests within it get the same URL and the browser reuses the
+    |   bytes it already cached. Clamped to at most half of url_ttl, so a URL
+    |   is always handed out with at least half its lifetime left.
+    | - redirect_max_age: how long the browser may reuse the 302 itself
+    |   (private, Vary: Cookie); a revoked viewer's browser can keep showing the
+    |   image for at most this long. Clamped to url_ttl - url_bucket so a cached
+    |   redirect never points at an expired URL. 0 sends no-store.
+    |
+    */
+
+    'direct_assets' => [
+        'enabled' => filter_var(env('MEDIA_DIRECT_ASSETS', true), FILTER_VALIDATE_BOOLEAN),
+        'url_ttl' => (int) env('MEDIA_DIRECT_ASSET_URL_TTL', 1200),
+        'url_bucket' => (int) env('MEDIA_DIRECT_ASSET_URL_BUCKET', 600),
+        'redirect_max_age' => (int) env('MEDIA_DIRECT_ASSET_REDIRECT_MAX_AGE', 300),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Signed upload checksums
     |--------------------------------------------------------------------------
     |

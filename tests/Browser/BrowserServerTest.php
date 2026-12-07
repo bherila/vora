@@ -93,6 +93,8 @@ class BrowserServerTest extends TestCase
             return route('media.asset', ['ulid' => $media->ulid, 'variant' => 'original'], false);
         });
         $storage->shouldReceive('getFileSize')->andReturn(strlen($image));
+        // Fixture keys are opaque, but there is no storage to redirect to.
+        $storage->shouldReceive('providesDirectUrls')->andReturn(false);
         $storage->shouldReceive('objectMetadata')->andReturn(['size' => strlen($image), 'last_modified' => null, 'etag' => md5($image)]);
         $storage->shouldReceive('deleteFile')->andReturn(true);
         $storage->shouldReceive('deleteDirectory')->andReturn(true);

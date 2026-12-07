@@ -10,14 +10,22 @@ use Symfony\Component\HttpFoundation\Response;
 /**
  * Serves an image variant (`thumbnail` or `original`) of media the caller has
  * already authorized. Shared by the visitor asset route and the Library's
- * asset route so both apply the same caching rules.
+ * asset route so both apply the same rules.
  *
- * Approved images may be kept in the viewer's browser for
- * `media.asset_cache_max_age` seconds (`private`, varying on the session
- * cookie) and are then revalidated with a strong ETag. A 304 is only ever
- * produced here, after the caller's authorization ran, so revalidation never
- * bypasses MediaPolicy or Library access. Everything else (video originals,
- * pending or rejected media) stays `no-store`.
+ * An approved image whose storage key is opaque (MediaObjectKeys: no user-id
+ * segment) is answered with a 302 to a presigned GET, so PHP does not carry
+ * the bytes. The URL is signed as of the start of a time bucket, so it is the
+ * same for every request in that bucket and the browser reuses the image it
+ * cached for it; the 302 itself is privately cacheable for less than the URL
+ * has left to live.
+ *
+ * Any other approved image (a legacy key, which must never reach a browser, or
+ * a disk that cannot presign) is streamed and may be kept in the viewer's
+ * browser for `media.asset_cache_max_age` seconds, then revalidated with a
+ * strong ETag. Every answer, 302 and 304 included, is produced only after the
+ * caller's authorization ran, so caching never bypasses MediaPolicy or
+ * Library access. Video originals and pending or rejected media are always
+ * streamed with `no-store`.
  */
 class MediaAssetResponder
 {
@@ -36,6 +44,10 @@ class MediaAssetResponder
             $contentType = $media->mime_type;
         }
         abort_unless(is_string($key) && $key !== '', 404, 'Not found.');
+
+        if ($this->isCacheableImage($media, $variant) && $this->mayRedirect($disk, $key)) {
+            return $this->redirect($disk, $key, $contentType);
+        }
 
         $metadata = $this->storage->objectMetadata($disk, $key);
         abort_unless($metadata !== null, 404, 'Not found.');
@@ -85,11 +97,70 @@ class MediaAssetResponder
      */
     public function cacheMaxAge(Media $media, string $variant): int
     {
-        if (! $media->isApprovedContent() || ($variant === 'original' && $media->type->isVideo())) {
+        if (! $this->isCacheableImage($media, $variant)) {
             return 0;
         }
 
         return max(0, (int) config('media.asset_cache_max_age', 0));
+    }
+
+    private function isCacheableImage(Media $media, string $variant): bool
+    {
+        return $media->isApprovedContent() && ! ($variant === 'original' && $media->type->isVideo());
+    }
+
+    /**
+     * A key with a user-id segment is never handed to a browser: the redirect
+     * target would link the image to the uploader's account.
+     */
+    private function mayRedirect(string $disk, string $key): bool
+    {
+        return (bool) config('media.direct_assets.enabled', false)
+            && ! MediaObjectKeys::exposesUserId($key)
+            && $this->storage->providesDirectUrls($disk);
+    }
+
+    private function redirect(string $disk, string $key, string $contentType): Response
+    {
+        $timing = self::directUrlTiming(now()->getTimestamp());
+        $url = $this->storage->getStableViewUrl(
+            $disk,
+            $key,
+            $timing['signed_at'],
+            $timing['expires_at'],
+            $contentType,
+            'private, max-age='.$timing['image_max_age'],
+        );
+
+        return redirect()->away($url, 302, [
+            'Cache-Control' => $timing['redirect_max_age'] > 0 ? 'private, max-age='.$timing['redirect_max_age'] : 'private, no-store',
+            'Vary' => 'Cookie',
+        ]);
+    }
+
+    /**
+     * Signing window for a request at $now: signed at the start of the
+     * current bucket, valid for url_ttl from then. The bucket is at most half
+     * the lifetime, and the redirect is cached for no longer than the
+     * shortest life a URL from this bucket can have left, so a cached 302
+     * never points at an expired URL.
+     *
+     * @return array{signed_at: int, expires_at: int, redirect_max_age: int, image_max_age: int}
+     */
+    public static function directUrlTiming(int $now): array
+    {
+        $ttl = min(604_800, max(60, (int) config('media.direct_assets.url_ttl', 1200)));
+        $bucket = max(1, min((int) config('media.direct_assets.url_bucket', 600), intdiv($ttl, 2)));
+        $signedAt = intdiv($now, $bucket) * $bucket;
+
+        return [
+            'signed_at' => $signedAt,
+            'expires_at' => $signedAt + $ttl,
+            'redirect_max_age' => max(0, min((int) config('media.direct_assets.redirect_max_age', 300), $ttl - $bucket)),
+            // Only reachable through a redirect the app issued after
+            // authorization, so the bytes may live as long as the URL.
+            'image_max_age' => $ttl,
+        ];
     }
 
     /**
