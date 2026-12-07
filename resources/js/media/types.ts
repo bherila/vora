@@ -56,6 +56,13 @@ export interface MediaCharacter {
   display_name: string;
 }
 
+export interface MediaByline {
+  display_name: string;
+  avatar_url: string | null;
+  href: string;
+  is_self: boolean;
+}
+
 export interface EditableMedia {
   title: string | null;
   character_id: number | null;
@@ -104,6 +111,11 @@ export interface MediaItem {
   video: VideoStatus | null;
   interests: MediaInterest[];
   character: MediaCharacter | null;
+  /**
+   * Explore only, when an admin turned bylines on: who shared the item. A
+   * persona's media names the persona, never the account behind it.
+   */
+  byline?: MediaByline | null;
   created_at: string | null;
   /** Present only on the single-media view: whether the current viewer saved it. */
   favorited?: boolean;
