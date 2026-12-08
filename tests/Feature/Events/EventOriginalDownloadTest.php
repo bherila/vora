@@ -11,6 +11,7 @@ use App\Models\Media;
 use App\Models\User;
 use App\Services\Events\EventAccess;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
@@ -151,6 +152,31 @@ class EventOriginalDownloadTest extends TestCase
         $this->get('/api/library/items/'.$saved.'/assets/original')->assertOk()->assertStreamedContent('reviewed');
         $this->get('/api/library/items/'.$saved.'/download')->assertNotFound();
         $this->postJson('/api/library/items/bulk-downloads', ['ulids' => [$saved]])->assertNotFound();
+    }
+
+    public function test_listing_saved_event_items_reads_their_events_in_one_query(): void
+    {
+        $attendee = $this->account();
+        // Inherit, so each item's answer comes from its Event's setting.
+        $save = function () use ($attendee): void {
+            $media = $this->media($this->account(), $this->event(), video: false);
+            $this->actingAs($attendee)->postJson('/api/library/save', ['media_ulid' => $media->ulid])->assertCreated();
+        };
+        $queries = function () use ($attendee): int {
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            $this->actingAs($attendee)->getJson('/api/library/items')->assertOk()->assertJsonPath('data.0.downloadable', true);
+            $count = count(DB::getQueryLog());
+            DB::disableQueryLog();
+
+            return $count;
+        };
+
+        $save();
+        $one = $queries();
+        $save();
+        $save();
+        $this->assertSame($one, $queries(), 'each saved Event item must not load its Event separately');
     }
 
     public function test_only_the_uploader_sets_the_per_item_choice(): void

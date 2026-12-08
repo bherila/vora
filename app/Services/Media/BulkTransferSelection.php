@@ -37,7 +37,7 @@ class BulkTransferSelection
         } else {
             abort_unless($source === 'library', 404, 'Not found.');
             $items = LibraryItem::query()->whereIn('ulid', $ulids)
-                ->with(['owner', 'media', 'members', 'collections.members'])->orderBy('id')->get();
+                ->with(['owner', 'media.event', 'members', 'collections.members'])->orderBy('id')->get();
             abort_unless($items->count() === count($ulids), 404, 'Not found.');
             foreach ($items as $item) {
                 // A copy saved before the uploader (or the Event) stopped

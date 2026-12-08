@@ -36,7 +36,8 @@ use Illuminate\View\View;
 
 class LibraryController extends Controller
 {
-    private const ITEM_RELATIONS = ['owner', 'media', 'members', 'collections.members'];
+    // media.event: a saved Event item's download flag follows its Event's setting.
+    private const ITEM_RELATIONS = ['owner', 'media.event', 'members', 'collections.members'];
 
     public function __construct(
         private readonly LibraryAccess $access,
