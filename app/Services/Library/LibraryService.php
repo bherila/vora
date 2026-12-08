@@ -6,6 +6,7 @@ use App\Enums\MediaPurpose;
 use App\Models\LibraryItem;
 use App\Models\Media;
 use App\Models\User;
+use App\Services\Events\EventAccess;
 use App\Services\Media\AccountStorageQuota;
 use App\Services\Media\MediaService;
 use Illuminate\Support\Facades\DB;
@@ -45,8 +46,11 @@ class LibraryService
                 : Media::withTrashed()->whereKey($source->media_id)->lockForUpdate()->firstOrFail();
             $source = LibraryItem::query()->whereKey($source->id)->lockForUpdate()
                 ->with(['owner', 'media', 'members', 'collections.members'])->firstOrFail();
+            // Saving someone else's item referencing an Event original is a
+            // download path too, so it follows that item's download policy.
             abort_unless($this->access->canViewItem($user, $source)
-                && ($media === null || $this->access->canViewMedia($user, $media)), 404, 'Not found.');
+                && ($media === null || ($this->access->canViewMedia($user, $media)
+                    && ($source->user_id === $user->id || app(EventAccess::class)->canDownloadOriginal($user, $media)))), 404, 'Not found.');
 
             if ($source->user_id === $user->id) {
                 $item = $source;

@@ -179,6 +179,22 @@ class EventOriginalDownloadTest extends TestCase
         $this->assertSame($one, $queries(), 'each saved Event item must not load its Event separately');
     }
 
+    public function test_a_shared_library_item_cannot_be_saved_once_its_original_is_blocked(): void
+    {
+        $owner = $this->account();
+        $attendee = $this->account();
+        $media = $this->media($owner, $this->event());
+        $shared = $owner->libraryItems()->create(['source' => 'upload', 'media_id' => $media->id]);
+        $shared->members()->attach($attendee);
+        $this->actingAs($attendee)->postJson('/api/library/save', ['item_ulid' => $shared->ulid])->assertCreated();
+        $attendee->libraryItems()->where('media_id', $media->id)->delete();
+
+        $media->forceFill(['original_download' => 'block'])->save();
+
+        $this->actingAs($attendee->refresh())->postJson('/api/library/save', ['item_ulid' => $shared->ulid])->assertNotFound();
+        $this->assertFalse($attendee->libraryItems()->where('media_id', $media->id)->exists());
+    }
+
     public function test_only_the_uploader_sets_the_per_item_choice(): void
     {
         $owner = $this->account();
