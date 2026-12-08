@@ -13,6 +13,14 @@ export interface VideoStatus {
   master_url: string | null;
 }
 
+/** A Live Photo's motion clip (docs/media/live-photos.md); null on every other item. */
+export interface LiveStatus {
+  status: 'processing' | 'ready';
+  /** App-relative URL of the clip's HLS master playlist when ready. */
+  master_url: string | null;
+  duration_ms: number | null;
+}
+
 /** A saved frame of a video (docs/media/video-annotations.md). */
 export interface VideoMoment {
   ulid: string;
@@ -110,6 +118,8 @@ export interface MediaItem {
   /** Signed URL of the small JPEG thumbnail/poster, when one was generated. */
   thumbnail_url: string | null;
   video: VideoStatus | null;
+  /** Present on Live Photos: the still's motion clip. */
+  live?: LiveStatus | null;
   /** The original's 4K / high-frame-rate facts; null until read or for photos. */
   video_quality?: VideoQuality | null;
   /**

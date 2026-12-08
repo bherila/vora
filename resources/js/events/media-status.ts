@@ -9,7 +9,9 @@ export function eventRefreshDelay(attempt: number): number {
 
 export function mediaNeedsRefresh(item: MediaItem): boolean {
   return item.upload_status === 'pending' || item.under_review === true
-    || item.upload_status === 'ready' && item.type === 'video' && item.video?.status === 'processing';
+    || item.upload_status === 'ready' && item.type === 'video' && item.video?.status === 'processing'
+    // The still is shared already; refresh until its Live clip can play.
+    || item.upload_status === 'ready' && item.live?.status === 'processing';
 }
 
 export function eventMediaStatus(item: MediaItem): string {

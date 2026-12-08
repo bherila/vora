@@ -21,14 +21,14 @@ class AccountStorageUsage
     public function forUser(User $user): array
     {
         $owned = $user->media()->withTrashed()->where('upload_status', 'ready')
-            ->select('media.id', 'media.size_bytes')->selectRaw("'uploaded' AS source")
+            ->select('media.id')->selectRaw('media.size_bytes + COALESCE(media.live_size_bytes, 0) AS size_bytes')->selectRaw("'uploaded' AS source")
             ->selectRaw('CASE WHEN media.deleted_at IS NULL OR EXISTS (
                 SELECT 1 FROM library_items WHERE library_items.media_id = media.id AND library_items.user_id = ?
             ) THEN 1 ELSE 0 END AS active', [$user->id]);
         $saved = Media::withTrashed()->where('upload_status', 'ready')
             ->where(fn (Builder $query) => $query->where('user_id', '!=', $user->id)->orWhereNull('user_id'))
             ->whereHas('libraryItems', fn (Builder $items) => $items->where('user_id', $user->id))
-            ->select('media.id', 'media.size_bytes')
+            ->select('media.id')->selectRaw('media.size_bytes + COALESCE(media.live_size_bytes, 0) AS size_bytes')
             ->selectRaw("CASE WHEN EXISTS (
                 SELECT 1 FROM library_items WHERE library_items.media_id = media.id
                 AND library_items.user_id = ? AND library_items.source = 'upload'

@@ -54,6 +54,34 @@ class TranscodeExclusionService
     }
 
     /** Remove the marker (when the original itself is purged). */
+    /**
+     * Keep a Live Photo clip's original out of the transcoder: it plays from
+     * its reviewed copy, like a video, and the original is never processed.
+     */
+    public function excludeLiveOriginal(Media $media): bool
+    {
+        if (! $this->enabled() || ! $media->hasLiveClip()) {
+            return false;
+        }
+
+        return $this->storage->putString((string) $media->live_disk, $this->liveMarkerKey($media), (string) json_encode([
+            'reason' => 'live-original',
+            'excludedAt' => now()->toIso8601String(),
+        ]), 'application/json');
+    }
+
+    public function forgetLiveOriginal(Media $media): void
+    {
+        if ($this->enabled() && $media->live_disk !== null && $media->live_object_key !== null) {
+            $this->storage->deleteFile($media->live_disk, $this->liveMarkerKey($media));
+        }
+    }
+
+    private function liveMarkerKey(Media $media): string
+    {
+        return $this->prefix().'/'.ltrim((string) $media->live_object_key, '/').'.json';
+    }
+
     public function forget(Media $media): void
     {
         $key = $this->markerKey($media);

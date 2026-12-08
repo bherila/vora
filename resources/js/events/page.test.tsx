@@ -229,6 +229,24 @@ describe('EventsPage', () => {
     expect(within(dialog).queryByRole('button', { name: 'Delete my upload' })).toBeNull();
   });
 
+  it('marks a Live Photo on its tile next to its versions, and names its two-file download', async () => {
+    const live = { status: 'ready', master_url: '/api/media/11/live/master.m3u8', duration_ms: 2000 };
+    const item = { ...media, title: 'Live photo', type: 'photo', mime_type: 'image/jpeg', url: '/photo.jpg', download_url: '/api/events/media/media-one/download', live, photo_versions: { visible_count: 2, preferred_ulid: 'media-one', is_preferred: true } };
+    const implementation = jest.mocked(fetchWrapper.get).getMockImplementation()!;
+    jest.mocked(fetchWrapper.get).mockImplementation(async (url) => {
+      if (url.startsWith('/api/events/media?')) return { data: [item], meta: { ...meta, total: 1, last_page: 1, has_more: false } };
+      if (url === '/api/events/media/media-one') return { data: item };
+      return implementation(url);
+    });
+    render(<EventsPage />);
+    const tile = (await screen.findByRole('link', { name: 'Open Live photo' })).closest('li')!;
+    expect(within(tile).getByText('Live Photo')).toBeInTheDocument();
+    expect(within(tile).getByText('2 versions · Preferred')).toBeInTheDocument();
+    fireEvent.click(within(tile).getByRole('link', { name: 'Open Live photo' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Live photo' });
+    expect(within(dialog).getByRole('link', { name: 'Download original (photo and Live video)' })).toHaveAttribute('href', '/api/events/media/media-one/download');
+  });
+
   it('switches photo versions without changing their concrete Save, favorite and download targets', async () => {
     const group = { visible_count: 2, preferred_ulid: 'media-one', is_preferred: true };
     const preferred = { ...media, title: 'Preferred photo', type: 'photo', mime_type: 'image/jpeg', photo_versions: group };

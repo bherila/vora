@@ -17,11 +17,11 @@ class AdminMediaResponseService
     ) {}
 
     /**
-     * @return array{url: ?string, download_url: ?string, thumbnail_url: ?string, video: ?array<string, mixed>}
+     * @return array{url: ?string, download_url: ?string, thumbnail_url: ?string, video: ?array<string, mixed>, live: ?array<string, mixed>}
      */
     public function extras(Media $media, bool $downloadAll = false): array
     {
-        $extras = ['url' => null, 'download_url' => null, 'thumbnail_url' => null, 'video' => null];
+        $extras = ['url' => null, 'download_url' => null, 'thumbnail_url' => null, 'video' => null, 'live' => null];
 
         if (! $media->isReady()) {
             return $extras;
@@ -68,6 +68,8 @@ class AdminMediaResponseService
             // (refreshUnresolved) and by the scheduled media:resolve-derived run.
             $extras['video'] = $this->hls->status($media, resolve: false);
         }
+        // Cached state, as for videos: the reviewer's item view resolves it.
+        $extras['live'] = $this->hls->liveStatus($media, resolve: false);
 
         return $extras;
     }

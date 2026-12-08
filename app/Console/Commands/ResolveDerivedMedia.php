@@ -90,6 +90,7 @@ class ResolveDerivedMedia extends Command
         );
 
         $sizes = ! $hlsConfigured ? [0, 0] : $this->readVideoSizes($hls, $limit);
+        $live = ! $hlsConfigured ? [0, 0] : $this->resolveLiveClips($hls, $limit);
 
         // Hashed photos whose border the worker had not measured when their
         // hash was read (MEDIA_PHOTO_BORDERS). The worker measures earlier
@@ -104,11 +105,46 @@ class ResolveDerivedMedia extends Command
             fn (Media $photo): bool => false,
         );
 
-        $this->info("photos: {$photos[0]} hashed of {$photos[1]} checked; videos: {$videos[0]} resolved of {$videos[1]} checked; similar-video matches: {$similar[0]} read of {$similar[1]} checked; video sizes: {$sizes[0]} read of {$sizes[1]} checked; photo borders: {$borders[0]} read of {$borders[1]} checked");
+        $this->info("photos: {$photos[0]} hashed of {$photos[1]} checked; videos: {$videos[0]} resolved of {$videos[1]} checked; similar-video matches: {$similar[0]} read of {$similar[1]} checked; video sizes: {$sizes[0]} read of {$sizes[1]} checked; photo borders: {$borders[0]} read of {$borders[1]} checked; live clips: {$live[0]} resolved of {$live[1]} checked");
 
         $this->raiseStuck();
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Live Photo clips with a review copy whose rendition has not been
+     * found, so the review queue (which reads stored state only) can play
+     * a clip nobody has opened yet. Rotated on live_hls_checked_at, which
+     * every lookup stamps, and kept off the shared derived-lookup counters
+     * that the photo's own hash and border steps use.
+     *
+     * @return array{0: int, 1: int}
+     */
+    private function resolveLiveClips(HlsService $hls, int $limit): array
+    {
+        $rows = Media::query()->where('type', MediaType::Photo->value)
+            ->whereNotNull('live_reviewed_object_key')->whereNull('live_hls_content_id')
+            ->where('upload_status', 'ready')
+            ->where('moderation_status', '!=', ModerationStatus::Rejected->value)
+            ->where(fn (Builder $due) => $due->whereNull('live_hls_checked_at')
+                ->orWhere('live_hls_checked_at', '<=', now()->subMinutes(HlsService::RECHECK_AFTER_MINUTES)))
+            ->orderBy('live_hls_checked_at')->orderBy('id')->limit($limit)->get();
+
+        $resolved = 0;
+        foreach ($rows as $photo) {
+            try {
+                if ($hls->ensureLiveResolved($photo)) {
+                    $resolved++;
+                }
+            } catch (\Throwable $e) {
+                report($e);
+                $this->warn("media #{$photo->id}: {$e->getMessage()}");
+                Media::withTrashed()->whereKey($photo->id)->toBase()->update(['live_hls_checked_at' => now()]);
+            }
+        }
+
+        return [$resolved, $rows->count()];
     }
 
     /**

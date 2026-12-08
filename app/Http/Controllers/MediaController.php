@@ -180,6 +180,7 @@ class MediaController extends Controller implements HasMiddleware
             announceOnApproval: $request->announce(),
             thumbnailSizeBytes: $request->validated('thumbnail_size') !== null ? (int) $request->validated('thumbnail_size') : null,
             uploadBatch: $request->validated('upload_batch'),
+            liveClip: $request->liveClip(),
         );
 
         $media = $result['media'];
@@ -203,6 +204,8 @@ class MediaController extends Controller implements HasMiddleware
             'upload_headers' => $result['upload_headers'],
             'thumbnail_upload_url' => $result['thumbnail_upload_url'],
             'thumbnail_upload_headers' => $result['thumbnail_upload_headers'],
+            'live_upload_url' => $result['live_upload_url'],
+            'live_upload_headers' => $result['live_upload_headers'],
             'multipart' => [
                 'enabled' => (bool) config('media.multipart.enabled', true)
                     && MediaType::from($request->validated('type'))->isVideo(),
@@ -692,6 +695,48 @@ class MediaController extends Controller implements HasMiddleware
 
         // A cached redirect (and the segment it points at) is reused without
         // another request, so a repeat fetch within max-age is not audited.
+        return redirect()->away($segment['url'], 302, ['Cache-Control' => $segment['cache_control']]);
+    }
+
+    /**
+     * A Live Photo's clip rendition: the same access and proxying as a video's
+     * HLS, for the clip stored on the photo row.
+     */
+    public function streamLive(Request $request, Media $media, string $path = 'master.m3u8'): Response|RedirectResponse|JsonResponse
+    {
+        $this->authorizeOr404('view', $media);
+        $this->denyRestrictedNonOwnerView($request, $media);
+
+        if (! in_array($media->purpose, [MediaPurpose::Gallery, MediaPurpose::Event], true) || ! $media->hasLiveClip()) {
+            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+        }
+        if (! $this->hls->isSafeRelativePath($path)) {
+            return response()->json(['success' => false, 'message' => 'Invalid path.'], 422);
+        }
+        if (! $this->hls->isPlayerAssetPath($path) || ! $this->hls->ensureLiveResolved($media)) {
+            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+        }
+
+        if ($this->hls->isManifestPath($path)) {
+            $base = route('media.live', ['media' => $media->id]);
+            $manifest = $this->hls->liveManifest($media, $path, fn (string $child): string => $base.'/'.$child);
+            if ($manifest === null) {
+                return response()->json(['success' => false, 'message' => 'Manifest not found.'], 404);
+            }
+            $this->auditPlayback($request, $media, 'live_manifest', $path);
+
+            return response($manifest['body'], 200, [
+                'Content-Type' => $manifest['contentType'],
+                'Cache-Control' => $media->purpose === MediaPurpose::Event ? 'private, no-store' : 'private, max-age=10',
+            ]);
+        }
+
+        $segment = $this->hls->liveSegmentRedirect($media, $path);
+        if ($segment === null) {
+            return response()->json(['success' => false, 'message' => 'Segment not found.'], 404);
+        }
+        $this->auditPlayback($request, $media, 'live_segment_redirect', $path);
+
         return redirect()->away($segment['url'], 302, ['Cache-Control' => $segment['cache_control']]);
     }
 

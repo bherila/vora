@@ -160,13 +160,15 @@ class AdminMediaController extends Controller
             $notes = $request->validated()['notes'] ?? null;
 
             if ($request->validated()['action'] === 'approve') {
-                // Never publish bytes the reviewer could not have seen: a video
-                // is approved only from its review copy.
-                if ($media->type->isVideo() && $media->isPendingReview() && $media->reviewed_object_key === null) {
+                // Never publish bytes the reviewer could not have seen: a video,
+                // and a Live Photo's clip, are approved only from a review copy.
+                $videoPending = $media->type->isVideo() && $media->reviewed_object_key === null;
+                $clipPending = $media->hasLiveClip() && $media->live_reviewed_object_key === null;
+                if ($media->isPendingReview() && ($videoPending || $clipPending)) {
                     return response()->json([
                         'success' => false,
                         'code' => 'review_copy_pending',
-                        'message' => 'This video is still being prepared for review. Try again in a minute.',
+                        'message' => ($clipPending ? 'This Live Photo’s motion' : 'This video').' is still being prepared for review. Try again in a minute.',
                     ], 409);
                 }
                 $reviewed = $request->validated()['review_version'] ?? null;
@@ -208,16 +210,17 @@ class AdminMediaController extends Controller
     }
 
     /**
-     * Rows the queue lists: everything except a video awaiting review whose
-     * review copy has not been made yet.
+     * Rows the queue lists: everything except an item awaiting review whose
+     * review copy has not been made yet: a video, or a Live Photo's clip.
      *
      * @param  Builder<Media>  $query
      */
     private function reviewable(Builder $query): void
     {
-        $query->where('type', '!=', MediaType::Video->value)
-            ->orWhere('moderation_status', '!=', ModerationStatus::Pending->value)
-            ->orWhereNotNull('reviewed_object_key');
+        $query->where('moderation_status', '!=', ModerationStatus::Pending->value)
+            ->orWhere(fn (Builder $copied) => $copied
+                ->where(fn (Builder $video) => $video->where('type', '!=', MediaType::Video->value)->orWhereNotNull('reviewed_object_key'))
+                ->where(fn (Builder $clip) => $clip->whereNull('live_object_key')->orWhereNotNull('live_reviewed_object_key')));
     }
 
     /** @return Builder<Media> */
@@ -225,9 +228,10 @@ class AdminMediaController extends Controller
     {
         return Media::query()
             ->where('upload_status', 'ready')
-            ->where('type', MediaType::Video->value)
             ->where('moderation_status', ModerationStatus::Pending->value)
-            ->whereNull('reviewed_object_key');
+            ->where(fn (Builder $pending) => $pending
+                ->where(fn (Builder $video) => $video->where('type', MediaType::Video->value)->whereNull('reviewed_object_key'))
+                ->orWhere(fn (Builder $clip) => $clip->whereNotNull('live_object_key')->whereNull('live_reviewed_object_key')));
     }
 
     /**

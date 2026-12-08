@@ -32,7 +32,7 @@ class HlsService
     private const CONTENT_ID_PATTERN = '/^[a-z][a-z0-9]{0,15}:[A-Za-z0-9._-]{1,128}$/';
 
     /** Re-check interval for a not-yet-ready video's mapping. */
-    private const RECHECK_AFTER_MINUTES = 2;
+    public const RECHECK_AFTER_MINUTES = 2;
 
     public const UNKNOWN_SIMILARITY_RECHECK_HOURS = 24;
 
@@ -223,6 +223,65 @@ class HlsService
     }
 
     /**
+     * Resolve a Live Photo clip's rendition, which the transcoder makes from
+     * the clip's review copy. Same rules as ensureResolved: nothing after a
+     * rejection, at most one lookup per RECHECK_AFTER_MINUTES, and the result
+     * is written only if the row still has the copy it was looked up for.
+     */
+    public function ensureLiveResolved(Media $photo): bool
+    {
+        if (! $photo->hasLiveClip() || $photo->isRejected()) {
+            return false;
+        }
+        if ($photo->isLiveHlsReady()) {
+            return true;
+        }
+        $reviewedKey = $photo->live_reviewed_object_key;
+        if ($reviewedKey === null
+            || ($photo->live_hls_checked_at !== null && $photo->live_hls_checked_at->gt(now()->subMinutes(self::RECHECK_AFTER_MINUTES)))) {
+            return false;
+        }
+
+        $contentId = $this->lookupContentId($reviewedKey);
+        $photo->forceFill(['live_hls_checked_at' => now()] + ($contentId !== null ? ['live_hls_content_id' => $contentId] : []));
+        $updates = array_intersect_key($photo->getAttributes(), array_flip(['live_hls_checked_at', 'live_hls_content_id']));
+        $applied = Media::withTrashed()->whereKey($photo->id)
+            ->where('moderation_status', '!=', ModerationStatus::Rejected->value)
+            ->where('live_reviewed_object_key', $reviewedKey)
+            ->toBase()->update($updates) === 1;
+        if (! $applied) {
+            $fresh = Media::withTrashed()->find($photo->id);
+            if ($fresh instanceof Media) {
+                $photo->setRawAttributes($fresh->getAttributes(), true);
+            }
+
+            return false;
+        }
+        $photo->syncOriginalAttributes(array_keys($updates));
+
+        return $contentId !== null;
+    }
+
+    /**
+     * A Live Photo's clip for the player: null for other items.
+     *
+     * @return array{status: string, master_url: ?string, duration_ms: ?int}|null
+     */
+    public function liveStatus(Media $photo, bool $resolve = true): ?array
+    {
+        if (! $photo->hasLiveClip()) {
+            return null;
+        }
+        $ready = $resolve ? $this->ensureLiveResolved($photo) : $photo->isLiveHlsReady();
+
+        return [
+            'status' => $ready ? 'ready' : 'processing',
+            'master_url' => $ready ? route('media.live', ['media' => $photo->id, 'path' => 'master.m3u8'], false) : null,
+            'duration_ms' => $photo->live_duration_ms,
+        ];
+    }
+
+    /**
      * Build a proxied manifest body for a ready video, with every child URI
      * rewritten to an absolute proxy URL via the given resolver.
      *
@@ -231,11 +290,31 @@ class HlsService
      */
     public function manifest(Media $video, string $relativePath, callable $urlFor): ?array
     {
-        if (! $video->isHlsReady()) {
+        return $this->manifestFor($video->isHlsReady() ? $video->hls_content_id : null, $relativePath, $urlFor);
+    }
+
+    /**
+     * The manifest of a Live Photo's clip rendition.
+     *
+     * @param  callable(string):string  $urlFor
+     * @return array{body: string, contentType: string}|null
+     */
+    public function liveManifest(Media $photo, string $relativePath, callable $urlFor): ?array
+    {
+        return $this->manifestFor($photo->isLiveHlsReady() ? $photo->live_hls_content_id : null, $relativePath, $urlFor);
+    }
+
+    /**
+     * @param  callable(string):string  $urlFor
+     * @return array{body: string, contentType: string}|null
+     */
+    private function manifestFor(?string $contentId, string $relativePath, callable $urlFor): ?array
+    {
+        if ($contentId === null) {
             return null;
         }
 
-        $body = $this->storage->get($this->disk(), $this->objectKey($video, $relativePath));
+        $body = $this->storage->get($this->disk(), $this->contentObjectKey($contentId, $relativePath));
         if ($body === null) {
             return null;
         }
@@ -269,7 +348,19 @@ class HlsService
      */
     public function segmentRedirect(Media $video, string $relativePath): ?array
     {
-        if (! $video->isHlsReady()) {
+        return $this->segmentRedirectFor($video->isHlsReady() ? $video->hls_content_id : null, $relativePath);
+    }
+
+    /** @return array{url: string, cache_control: string}|null */
+    public function liveSegmentRedirect(Media $photo, string $relativePath): ?array
+    {
+        return $this->segmentRedirectFor($photo->isLiveHlsReady() ? $photo->live_hls_content_id : null, $relativePath);
+    }
+
+    /** @return array{url: string, cache_control: string}|null */
+    private function segmentRedirectFor(?string $contentId, string $relativePath): ?array
+    {
+        if ($contentId === null) {
             return null;
         }
         $timing = self::segmentUrlTiming(now()->getTimestamp());
@@ -277,7 +368,7 @@ class HlsService
         try {
             $url = $this->storage->getStableViewUrl(
                 $this->disk(),
-                $this->objectKey($video, $relativePath),
+                $this->contentObjectKey($contentId, $relativePath),
                 $timing['signed_at'],
                 $timing['expires_at'],
                 self::segmentContentType($relativePath),
@@ -530,7 +621,12 @@ class HlsService
 
     private function objectKey(Media $video, string $relativePath): string
     {
-        return 'by-id/'.$video->hls_content_id.'/'.$relativePath;
+        return $this->contentObjectKey((string) $video->hls_content_id, $relativePath);
+    }
+
+    private function contentObjectKey(string $contentId, string $relativePath): string
+    {
+        return 'by-id/'.$contentId.'/'.$relativePath;
     }
 
     /**

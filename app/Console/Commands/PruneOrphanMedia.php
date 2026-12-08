@@ -81,6 +81,10 @@ class PruneOrphanMedia extends Command
                     $storage->deleteFile($thumbnailDisk, $media->thumbnail_key);
                     $deleted++;
                 }
+                if ($media->live_disk !== null && $media->live_object_key !== null && $storage->fileExists($media->live_disk, $media->live_object_key)) {
+                    $storage->deleteFile($media->live_disk, $media->live_object_key);
+                    $deleted++;
+                }
                 $media->forceDelete();
                 $pendingPruned++;
 

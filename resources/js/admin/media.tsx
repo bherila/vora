@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input';
 import { fetchWrapper } from '@/fetchWrapper';
 import { CroppedImage } from '@/media/CroppedImage';
 import { isHeifMimeType } from '@/media/heifPhoto';
+import { withLivePlayback } from '@/media/LivePhotoView';
 import { MediaPlayer } from '@/media/MediaPlayer';
 import { type AdminMediaItem, formatBytes, type ModerationStatusValue, type PagedResponse } from '@/media/types';
 
@@ -700,7 +701,7 @@ export function AdminMediaPage() {
                 )}
                 <div className="overflow-hidden rounded-md bg-muted">
                   {isHeifMimeType(item.mime_type)
-                    ? <HeifOriginalReview key={`${reviewEpoch}:${item.download_url}`} item={item} onVerified={() => { if (item.download_url !== null) setCheckedOriginals((current) => ({ ...current, [item.id]: `${reviewEpoch}:${item.download_url}` })); }} />
+                    ? withLivePlayback(<HeifOriginalReview key={`${reviewEpoch}:${item.download_url}`} item={item} onVerified={() => { if (item.download_url !== null) setCheckedOriginals((current) => ({ ...current, [item.id]: `${reviewEpoch}:${item.download_url}` })); }} />, item.live, item.id)
                     : <MediaPlayer item={item} className="max-h-64 w-full object-contain" />}
                 </div>
                 {item.thumbnail_url && (
