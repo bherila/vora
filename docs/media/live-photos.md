@@ -61,3 +61,24 @@ clip's original gets a transcode exclusion marker when
 | Bulk ZIP | Includes both files of each Live item. |
 
 Public share links serve only the still.
+
+## In the browser
+
+- **Upload dialog:** when a selection holds both a still and a movie, the
+  dialog pairs them (`pairLivePhotos`, which reads only file headers) before
+  queueing. A pair shows as one row with a LIVE mark. Upload is disabled while
+  pairing runs. The still uploads first, then the clip goes to
+  `live_upload_url` as `video/quicktime`, and one completion settles both.
+  The help text recommends Photos on a Mac → File → Export → Export
+  Unmodified Original, which writes each pair with the same base name.
+- **Event tiles:** a LIVE badge, beside the versions badge.
+- **Viewer** (`LivePhotoView`):
+  - the still shows with a LIVE button, and the clip plays muted over it,
+    without controls, then returns to the still;
+  - a mouse hover plays the clip, unless the viewer prefers reduced motion;
+  - a touch press-and-hold plays it, with the iOS long-press callout off;
+  - the button plays it once from any input;
+  - while the clip is being prepared, or after it fails to play, the button
+    is disabled and the still stays.
+- **Download label:** "Download original (photo and Live video)".
+- **Not yet:** Library items show the still only.

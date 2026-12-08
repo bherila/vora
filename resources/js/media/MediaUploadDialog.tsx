@@ -15,6 +15,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { useActiveIdentityId } from '@/identity';
+import { isClipCandidate, isStillCandidate, type LivePhotoPair, pairLivePhotos } from '@/media/livePhoto';
 import { type Audience } from '@/media/types';
 import { UploadIdentityChips } from '@/media/UploadIdentityChips';
 import { discardUploadReservation, type MediaUploadDestination, UploadAttemptError, uploadMediaFile } from '@/media/uploadMediaFile';
@@ -129,6 +130,8 @@ export function MediaUploadDialog({
   // shows them as one update.
   const uploadBatchRef = useRef<string | null>(null);
   const [discarding, setDiscarding] = useState(false);
+  // Selections still being checked for Live Photo pairs.
+  const [pairing, setPairing] = useState(0);
   const nextIdRef = useRef(0);
   const [pending, setPending] = useState<QueuedUpload[]>([]);
   const pendingRef = useRef<QueuedUpload[]>([]);
@@ -197,22 +200,46 @@ export function MediaUploadDialog({
     setPending(pendingRef.current);
   };
 
+  /**
+   * Queue a selection, uploading each Live Photo's still and clip as one
+   * item (in the still's place). Pairing reads only file headers.
+   */
+  const queueFiles = async (newFiles: File[]): Promise<void> => {
+    const queue = (files: File[], pairs: LivePhotoPair[] = []): void => {
+      const clipFor = new Map(pairs.map((pair) => [pair.still, pair]));
+      updateQueue((items) => [...items, ...files.map((file): QueuedUpload => {
+        const pair = clipFor.get(file);
+        return {
+          id: nextIdRef.current++, file, title: defaultTitleForFile(file), status: 'queued', progress: 0, error: null, reservation: null,
+          ...(pair ? { liveClip: { file: pair.clip, contentId: pair.contentId } } : {}),
+        };
+      })]);
+    };
+    // Most selections cannot hold a pair: queue them at once.
+    if (!newFiles.some(isStillCandidate) || !newFiles.some(isClipCandidate)) {
+      queue(newFiles);
+      return;
+    }
+    setPairing((count) => count + 1);
+    try {
+      const { pairs, rest } = await pairLivePhotos(newFiles);
+      const kept = new Set([...rest, ...pairs.map((pair) => pair.still)]);
+      queue(newFiles.filter((file) => kept.has(file)), pairs);
+    } finally {
+      setPairing((count) => count - 1);
+    }
+  };
+
   const handleFilesChange = (newFiles: File[]): void => {
     if (discarding || newFiles.length === 0) return;
-    const additions: QueuedUpload[] = newFiles.map((file) => ({
-      id: nextIdRef.current++, file, title: defaultTitleForFile(file), status: 'queued', progress: 0, error: null, reservation: null,
-    }));
-    updateQueue((items) => [...items, ...additions]);
+    void queueFiles(newFiles);
   };
 
   // A share from another app arrives once; queue it unless a batch is running.
   useEffect(() => {
     if (!sharedFiles?.length || batchStarted || acceptedSharedFilesRef.current === sharedFiles) return;
     acceptedSharedFilesRef.current = sharedFiles;
-    const additions: QueuedUpload[] = sharedFiles.map((file) => ({
-      id: nextIdRef.current++, file, title: defaultTitleForFile(file), status: 'queued', progress: 0, error: null, reservation: null,
-    }));
-    updateQueue((items) => [...items, ...additions]);
+    void queueFiles(sharedFiles);
     setOpen(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new share should reopen the dialog
   }, [sharedFiles]);
@@ -295,7 +322,7 @@ export function MediaUploadDialog({
         if (controller.signal.aborted) { canceled = true; break; }
         updateItem(item.id, { status: 'preparing', progress: 0, error: null });
         try {
-          await uploadMediaFile({ file: item.file, title: item.title, destination, signal: controller.signal, reservation: item.reservation,
+          await uploadMediaFile({ file: item.file, liveClip: item.liveClip ?? null, title: item.title, destination, signal: controller.signal, reservation: item.reservation,
             onProgress: (phase, percent) => {
               updateItem(item.id, { status: phase, progress: percent });
               setProgress(percent);
@@ -357,7 +384,7 @@ export function MediaUploadDialog({
       onFilesChange={handleFilesChange}
       disabled={discarding}
       browseLabel={pending.length > 0 ? 'Add more files' : 'Browse files'}
-      helperText="Choose photos and videos together. Each selection adds to your queue. HEIC/HEIF originals are kept with JPEG previews."
+      helperText="Choose photos and videos together. Each selection adds to your queue. HEIC/HEIF originals are kept with JPEG previews. To keep Live Photos, export them from Photos on a Mac with File → Export → Export Unmodified Original, then add each photo and its .MOV together."
     />
     {!isPage && <p className="text-sm text-muted-foreground">If iCloud photo selection is slow, choose 1–2 photos at a time and add more while uploads run. Your device may need to download photos before returning here. Vora keeps the original files your device supplies; previews are separate.</p>}
     {isEvent && <div className="grid gap-2 rounded-md border p-3">
@@ -438,7 +465,7 @@ export function MediaUploadDialog({
 
   const actionsSection = <>
     <div className="flex flex-wrap items-center gap-3">
-      <Button type="submit" disabled={uploading || discarding || (isEvent && !hasEvent) || pending.length === 0}>
+      <Button type="submit" disabled={uploading || discarding || pairing > 0 || (isEvent && !hasEvent) || pending.length === 0}>
         {uploading ? 'Uploading…' : batchStarted ? (completed === pending.length ? 'Done' : pending.some((item) => item.status === 'queued' || item.status === 'canceled') ? 'Continue unfinished' : 'Retry failed') : 'Upload'}
       </Button>
       {!batchStarted && pending.length > 0 && <Button type="button" variant="outline" disabled={discarding} onClick={() => updateQueue(() => [])}>Clear selected files</Button>}

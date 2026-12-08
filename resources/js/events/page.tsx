@@ -20,6 +20,7 @@ import { type EventAttendee, eventError, type EventMediaItem, type EventProfile,
 import { fetchWrapper } from '@/fetchWrapper';
 import { moduleEnabled } from '@/instance';
 import { BulkTransferActions } from '@/media/BulkTransferActions';
+import { LiveBadge } from '@/media/LivePhotoView';
 import { MediaGrid } from '@/media/MediaGrid';
 import { MediaThumbnailGrid } from '@/media/MediaThumbnailGrid';
 import { MediaUploadDialog } from '@/media/MediaUploadDialog';
@@ -356,7 +357,10 @@ export function EventsPage() {
     if (!item) return null;
     const status = eventMediaStatus(item);
     return <>
-      {item.photo_versions && <span className="pointer-events-none absolute left-1 top-1 flex items-center gap-0.5 rounded bg-black/65 px-1 py-0.5 text-[11px] text-white"><Layers aria-hidden="true" className="size-3" /><span aria-hidden="true">{item.photo_versions.visible_count}</span><span className="sr-only">{item.photo_versions.visible_count} versions{item.photo_versions.is_preferred ? ' · Preferred' : ''}</span></span>}
+      {(item.photo_versions || item.live) && <span className="pointer-events-none absolute left-1 top-1 flex gap-0.5">
+        {item.live && <LiveBadge overlay />}
+        {item.photo_versions && <span className="flex items-center gap-0.5 rounded bg-black/65 px-1 py-0.5 text-[11px] text-white"><Layers aria-hidden="true" className="size-3" /><span aria-hidden="true">{item.photo_versions.visible_count}</span><span className="sr-only">{item.photo_versions.visible_count} versions{item.photo_versions.is_preferred ? ' · Preferred' : ''}</span></span>}
+      </span>}
       {status !== 'Shared' && <span className="pointer-events-none absolute bottom-1 left-1 max-w-[calc(100%-2rem)] truncate rounded bg-black/65 px-1.5 py-0.5 text-[11px] text-white">{status}</span>}
       {item.type === 'video' && <VideoQualityBadges quality={item.video_quality} overlay />}
       {item.favorited && <span className="pointer-events-none absolute bottom-1 right-1 text-yellow-300 drop-shadow"><Star aria-hidden="true" className="size-4 fill-current" /><span className="sr-only">Favorited</span></span>}

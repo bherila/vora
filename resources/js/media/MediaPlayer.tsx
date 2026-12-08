@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { ProtectedImage } from '@/components/protected-image';
 import { CroppedImage } from '@/media/CroppedImage';
 import { HlsVideoPlayer } from '@/media/HlsVideoPlayer';
+import { LivePhotoView } from '@/media/LivePhotoView';
 import type { MediaItem } from '@/media/types';
 import type { VideoPlayback } from '@/media/videoPlayback';
 import { parseFrameRate } from '@/media/videoTime';
@@ -38,9 +39,10 @@ export function MediaPlayer({ item, className, onPlayback, chaptersTrackSrc = nu
       return <p className="text-sm text-muted-foreground">Unavailable.</p>;
     }
     const alt = item.title || item.original_filename || 'Untitled media';
-    return item.display_crop
+    const still = item.display_crop
       ? <CroppedImage src={item.url} alt={alt} crop={item.display_crop} className={className} />
       : <ProtectedImage src={item.url} alt={alt} className={className} />;
+    return item.live ? <LivePhotoView key={item.id} still={still} live={item.live} /> : still;
   }
 
   // Video.

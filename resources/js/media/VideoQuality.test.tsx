@@ -25,5 +25,6 @@ describe('video quality badges', () => {
     expect(originalDownloadLabel({ type: 'video', size_bytes: 1.2 * 1024 ** 3, video_quality: uhd60 })).toBe('Download original (4K · 60 fps · 1.20 GB)');
     expect(originalDownloadLabel({ type: 'video', size_bytes: 5 * 1024 ** 2, video_quality: null })).toBe('Download original (5.00 MB)');
     expect(originalDownloadLabel({ type: 'photo', size_bytes: 5, video_quality: null })).toBe('Download');
+    expect(originalDownloadLabel({ type: 'photo', size_bytes: 5, live: { status: 'ready', master_url: '/live.m3u8', duration_ms: 2000 } })).toBe('Download original (photo and Live video)');
   });
 });
