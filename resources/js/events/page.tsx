@@ -332,17 +332,17 @@ export function EventsPage() {
       toast.error('Clipboard access is unavailable. Select and copy the joining link below.');
     }
   };
-  const allMediaUrl = pageUrl(params, { review: null, event_ulid: null, section: null, attendee_id: null, favorites_of: null, featured: null, page: null, item: null }, '/events');
-  const eventsUrl = pageUrl(params, { review: null, event_ulid: null, section: 'events', attendee_id: null, favorites_of: null, featured: null, page: null, item: null }, '/events');
-  const attendeesUrl = pageUrl(params, { review: null, section: null, attendee_id: null, favorites_of: null, featured: null, page: null, item: null }, '/attendees');
+  const allMediaUrl = pageUrl(params, { review: null, event_ulid: null, section: null, attendee_id: null, favorites_of: null, featured: null, video: null, page: null, item: null }, '/events');
+  const eventsUrl = pageUrl(params, { review: null, event_ulid: null, section: 'events', attendee_id: null, favorites_of: null, featured: null, video: null, page: null, item: null }, '/events');
+  const attendeesUrl = pageUrl(params, { review: null, section: null, attendee_id: null, favorites_of: null, featured: null, video: null, page: null, item: null }, '/attendees');
   const featuredUrl = pageUrl(params, { review: null, section: null, attendee_id: null, favorites_of: null, featured: '1', page: null, item: null }, '/events');
-  const mineUrl = pageUrl(params, { review: null, section: 'mine', attendee_id: null, favorites_of: null, featured: null, page: null, item: null }, '/events');
+  const mineUrl = pageUrl(params, { review: null, section: 'mine', attendee_id: null, favorites_of: null, featured: null, video: null, page: null, item: null }, '/events');
 
   const curatorNames = settings?.featured_curators.map((curator) => curator.display_name).join(' & ') ?? '';
   const featuredLabel = curatorNames ? `${curatorNames}’s favorites` : 'Featured favorites';
   const filtersActive = !!attendeeId || !!favoritesOf || featured || !!videoFilter || section === 'mine';
   const filtersVisible = filtersOpen ?? filtersActive;
-  const reviewUrl = pageUrl(params, { review: '1', section: null, attendee_id: null, favorites_of: null, featured: null, page: null, item: null }, '/events');
+  const reviewUrl = pageUrl(params, { review: '1', section: null, attendee_id: null, favorites_of: null, featured: null, video: null, page: null, item: null }, '/events');
   const pendingReviewCount = settings?.pending_review_count ?? 0;
   const clearFiltersUrl = pageUrl(params, { review: null, attendee_id: null, favorites_of: null, featured: null, video: null, section: null, page: null, item: null }, '/events');
   const videoFilterUrl = (value: string): string => pageUrl(params, { video: videoFilter === value ? null : value, review: null, page: null, item: null }, '/events');

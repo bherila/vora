@@ -137,6 +137,16 @@ describe('EventsPage', () => {
     expect(window.location.search).toContain('item=p2');
   });
 
+
+  it('filters by video quality, and the navigation tabs drop the video filter', async () => {
+    window.history.replaceState({}, '', '/events?video=4k');
+    render(<EventsPage />);
+    await waitFor(() => expect(fetchWrapper.get).toHaveBeenCalledWith('/api/events/media?page=1&video=4k'));
+    expect(screen.getByRole('link', { name: '4K' })).toHaveAttribute('aria-pressed', 'true');
+    for (const name of ['All media', 'Events']) {
+      expect(new URL(screen.getByRole('link', { name }).getAttribute('href')!, 'https://example.test').searchParams.has('video')).toBe(false);
+    }
+  });
   it('steps back to the last page that still has items when a later page empties', async () => {
     window.history.replaceState({}, '', '/events?page=2');
     const implementation = jest.mocked(fetchWrapper.get).getMockImplementation()!;
