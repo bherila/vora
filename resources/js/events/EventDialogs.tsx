@@ -225,8 +225,14 @@ const eventDefaultLabel: Record<OriginalDownloads, string> = {
   owners_and_organizers: 'only you and the organizers can download',
 };
 
+interface OriginalDownloadControlProps {
+  item: EventMediaItem;
+  disabled?: boolean;
+  onChanged?: (() => void) | undefined;
+}
+
 /** The uploader's per-item choice about downloads of the original file. */
-export function OriginalDownloadControl({ item, disabled = false, onChanged }: { item: EventMediaItem; disabled?: boolean; onChanged?: (() => void) | undefined }) {
+export function OriginalDownloadControl({ item, disabled = false, onChanged }: OriginalDownloadControlProps) {
   const [mode, setMode] = useState<OriginalDownloadOverride>(item.original_download ?? 'inherit');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
