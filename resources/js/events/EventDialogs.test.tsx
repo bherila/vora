@@ -92,6 +92,13 @@ describe('Event administration and media actions', () => {
     expect(saved).toHaveBeenCalledTimes(1);
   });
 
+  it('shows a video original\'s 4K and frame-rate badges and says what the download is', () => {
+    const video: EventMediaItem = { ...item, type: 'video', mime_type: 'video/quicktime', size_bytes: 1.2 * 1024 ** 3, url: null, video: null, video_quality: { width: 3840, height: 2160, fps: 60, uhd: true, high_frame_rate: true } };
+    render(<EventMediaDialog item={video} onClose={jest.fn()} onDeleted={jest.fn()} />);
+    expect(screen.getByText('Original: 4K, 60 fps')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Download original (4K · 60 fps · 1.20 GB)' })).toHaveAttribute('href', '/api/events/media/media-one/download');
+  });
+
   it('requires explicit confirmation before deleting an owned upload', async () => {
     jest.mocked(fetchWrapper.delete).mockResolvedValue({ success: true });
     const deleted = jest.fn();

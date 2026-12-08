@@ -5,6 +5,7 @@ namespace App\Services\Media;
 use App\Enums\ModerationStatus;
 use App\Models\Media;
 use App\Services\FileStorageService;
+use App\Support\VideoQuality;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
@@ -39,7 +40,7 @@ class HlsService
      * Re-read metadata.json this often while it lacks a frame rate: the
      * transcoder's scene backfill can add one to older outputs.
      */
-    private const METADATA_RECHECK_HOURS = 24;
+    public const METADATA_RECHECK_HOURS = 24;
 
     public function __construct(
         private readonly FileStorageService $storage,
@@ -151,9 +152,11 @@ class HlsService
     }
 
     /**
-     * Copy duration and frame rate from the transcoder's metadata.json onto the
-     * row, once per ready video (and again daily while the frame rate is
-     * unknown). Missing or malformed metadata leaves the columns null.
+     * Copy duration, frame rate and the original's display size from the
+     * transcoder's metadata.json onto the row, once per ready video (and again
+     * daily while the frame rate or size is unknown: rows read before the size
+     * was copied, or older outputs a scene backfill later completes). Missing
+     * or malformed metadata leaves the columns null.
      */
     public function ensureVideoMetadata(Media $video): void
     {
@@ -161,8 +164,8 @@ class HlsService
             return;
         }
         $checkedAt = $video->video_metadata_checked_at;
-        if ($checkedAt !== null && ($video->video_frame_rate !== null
-            || $checkedAt->gt(now()->subHours(self::METADATA_RECHECK_HOURS)))) {
+        $complete = $video->video_frame_rate !== null && $video->video_width !== null;
+        if ($checkedAt !== null && ($complete || $checkedAt->gt(now()->subHours(self::METADATA_RECHECK_HOURS)))) {
             return;
         }
 
@@ -176,6 +179,13 @@ class HlsService
         $frameRate = $source['frameRate'] ?? null;
         if (is_string($frameRate) && preg_match('/^[1-9]\d{0,6}\/[1-9]\d{0,6}$/', $frameRate) === 1) {
             $video->video_frame_rate = $frameRate;
+            $video->video_fps = VideoQuality::fps($frameRate);
+        }
+        $width = $source['width'] ?? null;
+        $height = $source['height'] ?? null;
+        if (is_int($width) && is_int($height) && $width > 0 && $height > 0 && $width <= 100_000 && $height <= 100_000) {
+            $video->video_width = $width;
+            $video->video_height = $height;
         }
         $video->video_metadata_checked_at = now();
         $video->saveQuietly();

@@ -114,6 +114,8 @@ class MediaPresenter
             'url' => $extras['url'] ?? null,
             'thumbnail_url' => $extras['thumbnail_url'] ?? null,
             'video' => $extras['video'] ?? null,
+            // The original's 4K / high-frame-rate badges; null until read.
+            'video_quality' => VideoQuality::payload($media),
             // The picture inside a solid border, shown instead of the whole
             // image when MEDIA_PHOTO_BORDERS is "on"; null otherwise.
             'display_crop' => PdqImageService::displayCrop($media),

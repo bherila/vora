@@ -155,6 +155,9 @@ class Media extends Model
             'captured_at' => 'datetime',
             'gallery_sort_at' => 'datetime',
             'video_duration_ms' => 'integer',
+            'video_width' => 'integer',
+            'video_height' => 'integer',
+            'video_fps' => 'float',
             'video_metadata_checked_at' => 'datetime',
         ];
     }

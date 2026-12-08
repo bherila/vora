@@ -214,7 +214,7 @@ describe('EventsPage', () => {
     expect(await screen.findByTestId('player')).toHaveTextContent('/api/events/hls/master.m3u8');
     expect(fetchWrapper.get).toHaveBeenCalledWith('/api/events/media/media-one');
     const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByRole('link', { name: 'Download' })).toHaveAttribute('href', '/api/events/media/media-one/download');
+    expect(within(dialog).getByRole('link', { name: /^Download original/ })).toHaveAttribute('href', '/api/events/media/media-one/download');
     expect(within(dialog).getByRole('button', { name: 'Save to Library' })).toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: 'Delete my upload' })).toBeNull();
   });

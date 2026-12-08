@@ -298,3 +298,29 @@ allowing `GET`/`HEAD` so the browser can fetch the 302-redirected segments.
 
 Use [Private Library rollout checks](library-rollout.md) for an isolated real
 upload, transcoding, retained-access, and final-reference cleanup procedure.
+
+## Original size and frame rate (4K and high-frame-rate badges)
+
+`HlsService::ensureVideoMetadata` copies the following from `metadata.json` onto the media row:
+
+| `metadata.json` | Media row |
+|---|---|
+| `source.durationSeconds` | `video_duration_ms` |
+| `source.frameRate` | `video_frame_rate`, and `video_fps` as a number |
+| `source.width` / `source.height` (the original's display size) | `video_width` / `video_height` |
+
+It runs when a video is opened. `media:resolve-derived` also runs it for videos nobody has opened, rotating on `video_metadata_checked_at` and retrying daily while the size or rate is missing.
+
+`App\Support\VideoQuality` is the single definition behind three uses:
+
+- the presenters' `video_quality` payload;
+- the Event gallery's `video=4k|hfr` filter;
+- the "Download original (4K · 60 fps · size)" label.
+
+It sets two thresholds:
+
+- **4K:** both sides at least 2160 px, so portrait phone 4K counts.
+- **High frame rate:** at least 48 fps (47.952 counts).
+
+The badges describe the original file. Streams stop at 1080p.
+

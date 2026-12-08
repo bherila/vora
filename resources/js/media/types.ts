@@ -110,6 +110,8 @@ export interface MediaItem {
   /** Signed URL of the small JPEG thumbnail/poster, when one was generated. */
   thumbnail_url: string | null;
   video: VideoStatus | null;
+  /** The original's 4K / high-frame-rate facts; null until read or for photos. */
+  video_quality?: VideoQuality | null;
   /**
    * The picture inside the photo's solid border, shown instead of the whole
    * image when photo borders are on; null (or absent) shows the whole image.
@@ -206,6 +208,15 @@ export function mediaTypeForFile(file: File): MediaTypeValue | null {
     return 'video';
   }
   return null;
+}
+
+/** The original video's display size and rounded frame rate, with the badge decisions made server-side. */
+export interface VideoQuality {
+  width: number | null;
+  height: number | null;
+  fps: number | null;
+  uhd: boolean;
+  high_frame_rate: boolean;
 }
 
 export function formatBytes(bytes: number | null): string {

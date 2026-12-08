@@ -24,6 +24,7 @@ import { MediaGrid } from '@/media/MediaGrid';
 import { MediaThumbnailGrid } from '@/media/MediaThumbnailGrid';
 import { MediaUploadDialog } from '@/media/MediaUploadDialog';
 import type { PageMeta } from '@/media/types';
+import { VideoQualityBadges } from '@/media/VideoQuality';
 
 function pageUrl(params: URLSearchParams, changes: Record<string, string | null>, pathname = window.location.pathname): string {
   const next = new URLSearchParams(params);
@@ -94,6 +95,7 @@ export function EventsPage() {
   const favoritesOf = favoritesEnabled ? params.get('favorites_of') ?? '' : '';
   const featured = favoritesEnabled && params.get('featured') === '1';
   const recent = params.get('sort') === 'recent';
+  const videoFilter = ['4k', 'hfr'].includes(params.get('video') ?? '') ? params.get('video')! : '';
   const reviewMode = params.get('review') === '1';
   const itemUlid = params.get('item') ?? params.get('media') ?? '';
   const page = Math.max(1, Number.parseInt(params.get('page') ?? '1', 10) || 1);
@@ -207,6 +209,7 @@ export function EventsPage() {
     else if (attendeeId) search.set('attendee_id', attendeeId);
     if (favoritesOf) search.set('favorites_of', favoritesOf);
     if (featured) search.set('featured', '1');
+    if (videoFilter) search.set('video', videoFilter);
     if (recent) search.set('sort', 'recent');
     if (reviewMode) search.set('review', '1');
     const key = search.toString();
@@ -260,7 +263,7 @@ export function EventsPage() {
     };
     void load();
     return () => { active = false; window.clearTimeout(timer); };
-  }, [showMedia, viewerId, page, eventUlid, section, attendeeId, favoritesOf, featured, recent, reviewMode, revision, listRevision]);
+  }, [showMedia, viewerId, page, eventUlid, section, attendeeId, favoritesOf, featured, videoFilter, recent, reviewMode, revision, listRevision]);
 
   useEffect(() => {
     let active = true;
@@ -337,11 +340,12 @@ export function EventsPage() {
 
   const curatorNames = settings?.featured_curators.map((curator) => curator.display_name).join(' & ') ?? '';
   const featuredLabel = curatorNames ? `${curatorNames}’s favorites` : 'Featured favorites';
-  const filtersActive = !!attendeeId || !!favoritesOf || featured || section === 'mine';
+  const filtersActive = !!attendeeId || !!favoritesOf || featured || !!videoFilter || section === 'mine';
   const filtersVisible = filtersOpen ?? filtersActive;
   const reviewUrl = pageUrl(params, { review: '1', section: null, attendee_id: null, favorites_of: null, featured: null, page: null, item: null }, '/events');
   const pendingReviewCount = settings?.pending_review_count ?? 0;
-  const clearFiltersUrl = pageUrl(params, { review: null, attendee_id: null, favorites_of: null, featured: null, section: null, page: null, item: null }, '/events');
+  const clearFiltersUrl = pageUrl(params, { review: null, attendee_id: null, favorites_of: null, featured: null, video: null, section: null, page: null, item: null }, '/events');
+  const videoFilterUrl = (value: string): string => pageUrl(params, { video: videoFilter === value ? null : value, review: null, page: null, item: null }, '/events');
   const mediaHeading = reviewMode ? 'Awaiting review' : featured ? featuredLabel : favoritesOf ? `${attendees.find((entry) => String(entry.id) === favoritesOf)?.display_name ?? 'Attendee'}’s favorites` : section === 'mine' ? 'My uploads' : selectedAttendee ? `Uploads by ${selectedAttendee.display_name}` : selectedEvent?.name ?? 'All photos & videos';
 
   const tabClassName = 'shrink-0 whitespace-nowrap rounded-full bg-muted px-3 py-1.5 text-sm hover:bg-accent aria-[current=page]:bg-foreground aria-[current=page]:text-background';
@@ -354,6 +358,7 @@ export function EventsPage() {
     return <>
       {item.photo_versions && <span className="pointer-events-none absolute left-1 top-1 flex items-center gap-0.5 rounded bg-black/65 px-1 py-0.5 text-[11px] text-white"><Layers aria-hidden="true" className="size-3" /><span aria-hidden="true">{item.photo_versions.visible_count}</span><span className="sr-only">{item.photo_versions.visible_count} versions{item.photo_versions.is_preferred ? ' · Preferred' : ''}</span></span>}
       {status !== 'Shared' && <span className="pointer-events-none absolute bottom-1 left-1 max-w-[calc(100%-2rem)] truncate rounded bg-black/65 px-1.5 py-0.5 text-[11px] text-white">{status}</span>}
+      {item.type === 'video' && <VideoQualityBadges quality={item.video_quality} overlay />}
       {item.favorited && <span className="pointer-events-none absolute bottom-1 right-1 text-yellow-300 drop-shadow"><Star aria-hidden="true" className="size-4 fill-current" /><span className="sr-only">Favorited</span></span>}
     </>;
   }} />;
@@ -396,6 +401,7 @@ export function EventsPage() {
       {filtersVisible && <section id="event-media-filters" aria-label="Media filters" className="flex flex-wrap items-end gap-4 rounded border p-4">
         <div className="grid min-w-48 gap-1"><Label htmlFor="attendee-filter">Uploaded by</Label><select id="attendee-filter" className="rounded-md border bg-background p-2" value={section === 'mine' ? String(viewerId) : attendeeId} onChange={(event) => navigate(pageUrl(params, { attendee_id: event.target.value, section: null, page: null, item: null }, '/events'))}><option value="">All attendees</option>{attendees.map((attendee) => <option key={attendee.id} value={attendee.id}>{attendee.display_name}</option>)}</select></div>
         {favoritesEnabled && <div className="grid min-w-48 gap-1"><Label htmlFor="favorites-filter">Favorites by</Label><select id="favorites-filter" className="rounded-md border bg-background p-2" value={favoritesOf} onChange={(event) => navigate(pageUrl(params, { favorites_of: event.target.value, featured: null, page: null, item: null }, '/events'))}><option value="">Everyone / unfiltered</option>{attendees.map((attendee) => <option key={attendee.id} value={attendee.id}>{attendee.display_name}</option>)}</select></div>}
+        <div className="grid gap-1"><span className="text-sm font-medium" id="video-filter-label">Videos</span><div className="flex gap-2" role="group" aria-labelledby="video-filter-label">{([['4k', '4K'], ['hfr', 'High frame rate']] as const).map(([value, label]) => <a key={value} href={videoFilterUrl(value)} aria-pressed={videoFilter === value} className={`rounded-full border px-3 py-1 text-sm ${videoFilter === value ? 'border-primary bg-primary text-primary-foreground' : ''}`}>{label}</a>)}</div></div>
         <a href={mineUrl} className="text-sm underline underline-offset-4">My uploads</a><a href={attendeesUrl} className="text-sm underline underline-offset-4">Browse attendees</a>
       </section>}
       {/* The picker above shows the name; this keeps it in the heading outline and adds only what is informative. */}
