@@ -1,9 +1,9 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { computeFileHash } from '@/media/imageProcessing';
 import { pairLivePhotos } from '@/media/livePhoto';
-import { putToSignedUrl, uploadMultipartFile } from '@/media/upload';
-import { postUpload, UploadHttpError } from '@/media/uploadRequest';
+import { putToSignedUrl } from '@/media/upload';
+import { postUpload } from '@/media/uploadRequest';
 
 import { MediaUploadDialog } from './MediaUploadDialog';
 
@@ -44,8 +44,6 @@ jest.mock('@/components/media/FileDropzone', () => ({
 
 const post = jest.mocked(postUpload);
 const put = jest.mocked(putToSignedUrl);
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- mocked so a photo never reaches multipart
-const multipart = jest.mocked(uploadMultipartFile);
 const pair = jest.mocked(pairLivePhotos);
 
 function createdUpload(id = 41, useMultipart = false) {
