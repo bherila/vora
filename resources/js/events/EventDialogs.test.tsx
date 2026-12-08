@@ -10,7 +10,7 @@ jest.mock('@/components/favorite-button', () => ({ FavoriteButton: () => <button
 jest.mock('@/library/SaveToLibraryButton', () => ({ SaveToLibraryButton: () => <button>Save to Library</button> }));
 
 const attendees = [{ id: 3, display_name: 'Alex' }, { id: 7, display_name: 'Sam' }];
-const event: EventProfile = { ulid: 'event-one', name: 'Welcome', description: 'Gathering', timezone: 'UTC', starts_at: '2026-12-01T14:00:00+00:00', ends_at: null, visibility: 'specific', can_manage: true, member_ids: [3] };
+const event: EventProfile = { ulid: 'event-one', name: 'Welcome', description: 'Gathering', timezone: 'UTC', starts_at: '2026-12-01T14:00:00+00:00', ends_at: null, visibility: 'specific', can_manage: true, original_downloads: 'everyone', member_ids: [3] };
 const item: EventMediaItem = { id: 12, ulid: 'media-one', character_id: null, type: 'photo', purpose: 'gallery', title: 'Gathering photo', mime_type: 'image/png', size_bytes: 5, audience: 'specific', discoverable: false, upload_status: 'ready', url: '/asset', thumbnail_url: null, video: null, interests: [], character: null, created_at: null, event: { ulid: event.ulid, name: event.name }, uploader: attendees[0]!, owned: true, download_url: '/api/events/media/media-one/download', favorited: false };
 
 describe('Event administration and media actions', () => {
@@ -27,7 +27,7 @@ describe('Event administration and media actions', () => {
     fireEvent.change(screen.getByLabelText('Who can access this event?'), { target: { value: 'specific' } });
     fireEvent.click(screen.getByRole('checkbox', { name: 'Sam' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save event' }));
-    await waitFor(() => expect(fetchWrapper.post).toHaveBeenCalledWith('/api/admin/events', { name: 'Shower', description: null, timezone: 'Europe/London', starts_at: new Date('2026-12-01T14:00:00').toISOString(), ends_at: null, visibility: 'specific', member_ids: [7] }));
+    await waitFor(() => expect(fetchWrapper.post).toHaveBeenCalledWith('/api/admin/events', { name: 'Shower', description: null, timezone: 'Europe/London', starts_at: new Date('2026-12-01T14:00:00').toISOString(), ends_at: null, visibility: 'specific', original_downloads: 'everyone', member_ids: [7] }));
     expect(saved).toHaveBeenCalledTimes(1);
     expect(close).toHaveBeenCalledTimes(1);
   });
@@ -44,6 +44,41 @@ describe('Event administration and media actions', () => {
     expect(screen.getByLabelText('Name')).toHaveValue('Updated welcome');
     expect(fetchWrapper.patch).toHaveBeenCalledWith('/api/admin/events/event-one', expect.objectContaining({ visibility: 'everyone', member_ids: [] }));
     expect(close).not.toHaveBeenCalled();
+  });
+
+  it('lets organizers limit original downloads to uploaders and organizers', async () => {
+    jest.mocked(fetchWrapper.patch).mockResolvedValue({ success: true });
+    render(<EventEditor event={event} attendees={attendees} onSaved={jest.fn()} onClose={jest.fn()} />);
+    expect(screen.getByLabelText('Who can download original files?')).toHaveValue('everyone');
+    fireEvent.change(screen.getByLabelText('Who can download original files?'), { target: { value: 'owners_and_organizers' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save event' }));
+    await waitFor(() => expect(fetchWrapper.patch).toHaveBeenCalledWith('/api/admin/events/event-one', expect.objectContaining({ original_downloads: 'owners_and_organizers' })));
+  });
+
+  it('lets the uploader allow or block downloads of their own item, and shows nothing to others', async () => {
+    jest.mocked(fetchWrapper.put).mockResolvedValue({ success: true });
+    const refresh = jest.fn();
+    const owned: EventMediaItem = { ...item, original_download: 'inherit', event: { ulid: event.ulid, name: event.name, original_downloads: 'owners_and_organizers' } };
+    const { unmount } = render(<EventMediaDialog item={owned} onClose={jest.fn()} onDeleted={jest.fn()} onRefresh={refresh} />);
+    const control = screen.getByLabelText('Downloads of the original');
+    expect(control).toHaveValue('inherit');
+    expect(screen.getByRole('option', { name: /Follow the event \(only you and the organizers can download\)/ })).toBeInTheDocument();
+    fireEvent.change(control, { target: { value: 'allow' } });
+    await waitFor(() => expect(fetchWrapper.put).toHaveBeenCalledWith('/api/events/media/media-one/original-download', { mode: 'allow' }));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    unmount();
+
+    jest.mocked(fetchWrapper.put).mockRejectedValue('Could not save.');
+    render(<EventMediaDialog item={owned} onClose={jest.fn()} onDeleted={jest.fn()} />);
+    fireEvent.change(screen.getByLabelText('Downloads of the original'), { target: { value: 'block' } });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save.');
+    expect(screen.getByLabelText('Downloads of the original')).toHaveValue('inherit');
+  });
+
+  it('hides the download link and the uploader control from other attendees when downloads are off', () => {
+    render(<EventMediaDialog item={{ ...item, owned: false, original_download: null, download_url: null }} onClose={jest.fn()} onDeleted={jest.fn()} />);
+    expect(screen.queryByRole('link', { name: 'Download' })).toBeNull();
+    expect(screen.queryByLabelText('Downloads of the original')).toBeNull();
   });
 
   it('updates featured curators without hardcoded identities', async () => {

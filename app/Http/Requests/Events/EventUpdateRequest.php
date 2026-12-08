@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Events;
 
+use App\Enums\EventOriginalDownloads;
 use App\Enums\EventVisibility;
 use App\Models\Event;
 use Carbon\CarbonImmutable;
@@ -24,6 +25,7 @@ class EventUpdateRequest extends FormRequest
             'description' => ['sometimes', 'nullable', 'string', 'max:20000'],
             'visibility' => ['sometimes', Rule::enum(EventVisibility::class)],
             'timezone' => ['sometimes', 'timezone:all'],
+            'original_downloads' => ['sometimes', Rule::enum(EventOriginalDownloads::class)],
             'starts_at' => ['sometimes', 'nullable', 'date'], 'ends_at' => ['sometimes', 'nullable', 'date'],
             'member_ids' => ['sometimes', 'array', 'max:1000'],
             'member_ids.*' => ['integer', 'distinct', Rule::exists('users', 'id')->where(fn ($query) => $query

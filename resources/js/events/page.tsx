@@ -357,7 +357,7 @@ export function EventsPage() {
       {item.favorited && <span className="pointer-events-none absolute bottom-1 right-1 text-yellow-300 drop-shadow"><Star aria-hidden="true" className="size-4 fill-current" /><span className="sr-only">Favorited</span></span>}
     </>;
   }} />;
-  const renderBulkActions = (compact: boolean): ReactNode => <BulkTransferActions compact={compact} source="events" ulids={selectedItems.map((item) => item.ulid)} downloadUlids={selectedItems.map((item) => item.ulid)} canSave={moduleEnabled('library') && selectedItems.some((item) => item.can_save_to_library)} onSaved={() => { setSelectedIds([]); refresh(); }} onClear={() => setSelectedIds([])} />;
+  const renderBulkActions = (compact: boolean): ReactNode => <BulkTransferActions compact={compact} source="events" ulids={selectedItems.map((item) => item.ulid)} saveUlids={selectedItems.filter((item) => item.can_save_to_library).map((item) => item.ulid)} downloadUlids={selectedItems.filter((item) => item.download_url !== null).map((item) => item.ulid)} canSave={moduleEnabled('library') && selectedItems.some((item) => item.can_save_to_library)} onSaved={() => { setSelectedIds([]); refresh(); }} onClear={() => setSelectedIds([])} />;
 
   return <div className={`mx-auto w-full ${BROWSING_PAGE_WIDTH} space-y-4 sm:space-y-6 sm:px-4 sm:py-8`} onPointerDownCapture={captureGalleryPointer} onClick={followInternalLink}>
     <Toaster />

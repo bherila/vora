@@ -48,6 +48,8 @@ export interface LibraryItem {
   source: 'upload' | 'saved' | 'note';
   owned: boolean;
   available: boolean;
+  /** The original can be downloaded (a saved Event item's uploader may stop it). */
+  downloadable: boolean;
   member_ids: number[];
   collection_ulids: string[];
   media: MediaItem | null;

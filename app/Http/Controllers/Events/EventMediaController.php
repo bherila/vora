@@ -9,11 +9,13 @@ use App\Enums\ModerationStatus;
 use App\Enums\RestrictionCapability;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Events\EventMediaRequest;
+use App\Http\Requests\Events\EventOriginalDownloadRequest;
 use App\Http\Requests\Events\EventPhotoVariantsRequest;
 use App\Http\Requests\Events\EventUploadRequest;
 use App\Models\Event;
 use App\Models\Media;
 use App\Models\User;
+use App\Services\Events\EventAccess;
 use App\Services\Events\EventPhotoVersions;
 use App\Services\Events\EventPresenter;
 use App\Services\Events\EventSettings;
@@ -39,6 +41,7 @@ class EventMediaController extends Controller
         private readonly EventSettings $settings,
         private readonly RestrictionGate $restrictions,
         private readonly EventPhotoVersions $photoVersions,
+        private readonly EventAccess $access,
     ) {}
 
     /** @return Builder<Media> */
@@ -123,6 +126,19 @@ class EventMediaController extends Controller
         return response()->json(['success' => true, 'data' => $this->presenter->media($media, $request->user(), $favorited, resolveHls: true, libraryItemUlid: $libraryItemUlid, photoVersions: $versions[$media->id] ?? null)]);
     }
 
+    /**
+     * The uploader's per-item choice: follow the Event's original-download
+     * setting, or allow or block downloads of this item whatever it says.
+     */
+    public function originalDownload(EventOriginalDownloadRequest $request, string $ulid): JsonResponse
+    {
+        $media = $this->visibleMedia($request->user())->where('ulid', $ulid)->first();
+        abort_unless($media instanceof Media && $media->user_id === $request->user()->id, 404, 'Not found.');
+        $media->forceFill(['original_download' => $request->validated('mode')])->save();
+
+        return $this->show($request, $ulid);
+    }
+
     public function variants(EventPhotoVariantsRequest $request, string $ulid): JsonResponse
     {
         $viewer = $request->user();
@@ -182,6 +198,7 @@ class EventMediaController extends Controller
     {
         $media = $this->visibleMedia($request->user())->where('ulid', $ulid)->first();
         abort_unless($media instanceof Media && $media->isReady(), 404, 'Not found.');
+        abort_unless($this->access->canDownloadOriginal($request->user(), $media), 403, 'The uploader has not allowed downloads of this item.');
         $stream = $storage->readStream($media->disk, $media->playbackObjectKey());
         abort_unless(is_resource($stream), 404, 'Not found.');
         $extension = $media->downloadExtension();

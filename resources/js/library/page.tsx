@@ -72,7 +72,7 @@ export function LibraryPage() {
   const selectableItems = items.filter((item) => item.owned || item.available);
   const selected = items.filter((item) => selectedItems.includes(item.ulid));
   const allSelectedOwned = selected.every((item) => item.owned);
-  const selectedFiles = selected.filter((item) => item.available && item.media?.upload_status === 'ready');
+  const selectedFiles = selected.filter((item) => item.downloadable);
 
   useEffect(() => { setSelectedItems([]); }, [section, collectionUlid, query, page, revision]);
 

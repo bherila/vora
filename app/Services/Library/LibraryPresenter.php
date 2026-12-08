@@ -6,6 +6,7 @@ use App\Models\LibraryCollection;
 use App\Models\LibraryItem;
 use App\Models\Media;
 use App\Models\User;
+use App\Services\Events\EventAccess;
 use App\Services\Media\HlsService;
 use App\Services\Media\PdqImageService;
 use Illuminate\Support\Collection;
@@ -70,6 +71,10 @@ class LibraryPresenter
             'source' => $item->source,
             'owned' => $owned,
             'available' => $available,
+            // A saved Event item stops being downloadable when its uploader or
+            // the Event stops allowing original downloads; it can still be viewed.
+            'downloadable' => $media instanceof Media && $available && $media->isReady()
+                && app(EventAccess::class)->canDownloadOriginal($viewer, $media),
             'member_ids' => $owned ? $item->members->pluck('id')->all() : [],
             'collection_ulids' => $owned ? $item->collections->pluck('ulid')->all() : [],
             'media' => $media instanceof Media && $available ? $this->media($item, $media, $resolveHls) : null,
