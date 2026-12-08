@@ -10,8 +10,8 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Serves an image variant (`thumbnail` or `original`) of media the caller has
- * already authorized. Shared by the visitor asset route and the Library's
- * asset route so both apply the same rules.
+ * already authorized. Listings and the visitor/Library asset routes share
+ * the same direct-delivery eligibility and signing window.
  *
  * An approved image whose storage key is opaque (MediaObjectKeys: no user-id
  * segment) is answered with a 302 to a presigned GET, so PHP does not carry
@@ -32,8 +32,9 @@ use Symfony\Component\HttpFoundation\Response;
  * and XSRF cookies with a fresh IV on every response, so the Cookie header
  * changes after every request and a Cookie-varied entry would never be
  * reused. `private` keeps shared caches out; within one browser profile an
- * account switch can see an image the previous session was allowed to see
- * for at most the same short max-age (docs/media/storage-and-buckets.md).
+ * account switch can retain previously authorized images. Issued storage
+ * URLs also remain usable until expiry; see the separate signature and byte
+ * cache bounds in docs/media/storage-and-buckets.md.
  */
 class MediaAssetResponder
 {
@@ -213,8 +214,8 @@ class MediaAssetResponder
             'signed_at' => $window['signed_at'],
             'expires_at' => $window['expires_at'],
             'redirect_max_age' => max(0, min((int) config('media.direct_assets.redirect_max_age', 300), $ttl - $window['bucket'])),
-            // Only reachable through a redirect the app issued after
-            // authorization, so the bytes may live as long as the URL.
+            // Issued only after listing or asset-route authorization. Byte
+            // freshness starts at retrieval, independently of URL expiry.
             'image_max_age' => $ttl,
         ];
     }

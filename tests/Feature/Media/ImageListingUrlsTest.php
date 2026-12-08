@@ -175,7 +175,9 @@ class ImageListingUrlsTest extends TestCase
     {
         $viewer = User::factory()->approved()->create(['name' => 'Example viewer', 'email' => 'viewer@example.test']);
         $photo = $this->photo(['audience' => Audience::Everyone]);
-        $this->actingAs($viewer)->getJson('/api/explore')->assertOk()->assertJsonPath('data.0.ulid', $photo->ulid);
+        $listing = $this->actingAs($viewer)->getJson('/api/explore')->assertOk()->assertJsonPath('data.0.ulid', $photo->ulid);
+        self::assertStringStartsWith('https://storage.example.test/', $listing->json('data.0.thumbnail_url'));
+        $listing->assertJsonPath('data.0.thumbnail_url_fallback', '/api/media/by-ulid/'.$photo->ulid.'/asset/thumbnail');
         $photo->forceFill(['audience' => Audience::SpecificPeople])->save();
         $this->actingAs($viewer)->getJson('/api/explore')->assertOk()->assertJsonMissing(['ulid' => $photo->ulid]);
         $this->actingAs($viewer)->get('/api/media/by-ulid/'.$photo->ulid.'/asset/original')->assertNotFound()->assertHeaderMissing('Location');
