@@ -32,7 +32,7 @@ class HlsService
     private const CONTENT_ID_PATTERN = '/^[a-z][a-z0-9]{0,15}:[A-Za-z0-9._-]{1,128}$/';
 
     /** Re-check interval for a not-yet-ready video's mapping. */
-    private const RECHECK_AFTER_MINUTES = 2;
+    public const RECHECK_AFTER_MINUTES = 2;
 
     public const UNKNOWN_SIMILARITY_RECHECK_HOURS = 24;
 

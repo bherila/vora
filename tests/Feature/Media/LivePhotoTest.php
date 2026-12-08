@@ -174,6 +174,27 @@ class LivePhotoTest extends TestCase
         }
     }
 
+    public function test_the_scheduled_resolver_makes_a_clip_playable_for_its_reviewer(): void
+    {
+        $owner = User::factory()->approved()->create();
+        $media = $this->upload($owner, $this->event($owner), Bytes::still(self::ID), Bytes::clip(self::ID, 2));
+        $this->artisan('media:prepare-videos-for-review')->assertSuccessful();
+        $media->refresh();
+        Storage::disk('hls')->put('mappings/'.$media->live_reviewed_object_key.'.json', json_encode(['contentId' => 'sha256:live']));
+
+        // Nobody has opened the item: the review queue reads stored state only.
+        $this->actingAs($this->admin)->getJson('/api/admin/media?status=pending')->assertOk()
+            ->assertJsonPath('data.0.live.status', 'processing');
+
+        $this->artisan('media:resolve-derived')->expectsOutputToContain('live clips: 1 resolved of 1 checked')->assertSuccessful();
+
+        $this->assertSame('sha256:live', $media->refresh()->live_hls_content_id);
+        $this->actingAs($this->admin)->getJson('/api/admin/media?status=pending')->assertOk()
+            ->assertJsonPath('data.0.live.status', 'ready')
+            ->assertJsonPath('data.0.live.master_url', '/api/media/'.$media->id.'/live/master.m3u8');
+        $this->artisan('media:resolve-derived')->expectsOutputToContain('live clips: 0 resolved of 0 checked')->assertSuccessful();
+    }
+
     public function test_the_request_only_accepts_a_short_quicktime_clip_on_a_photo(): void
     {
         $owner = User::factory()->approved()->create();

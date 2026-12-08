@@ -47,6 +47,9 @@ clip's original gets a transcode exclusion marker when
   clip's reviewed key, with the same stale-write guard as
   `ensureResolved`. `GET /api/media/{media}/live/{path}` proxies the rendition
   exactly like `media.hls`.
+- **Scheduled resolution:** `media:resolve-derived` also resolves clips that
+  have a review copy and no rendition, so the review queue, which reads only
+  stored state, can play a clip nobody has opened.
 - **Payload:** media payloads carry
   `live: {status, master_url, duration_ms}`; it is null for every other item.
 
