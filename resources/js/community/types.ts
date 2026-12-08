@@ -17,8 +17,9 @@ export interface PostAttachment {
   ulid?: string;
   media_type?: string;
   label: string;
-  /** App-relative, viewer-checked preview for media attachments; null until one exists. */
+  /** Viewer-checked preview for media attachments; null until one exists. */
   thumbnail_url?: string | null;
+  thumbnail_url_fallback?: string | null;
   /** The picture inside the photo's solid border, when photo borders are on. */
   display_crop?: BorderCrop | null;
 }
@@ -27,6 +28,7 @@ export interface PostAuthor {
   id: number;
   display_name: string;
   avatar_url?: string | null;
+  avatar_url_fallback?: string | null;
 }
 
 export interface CharacterRef {

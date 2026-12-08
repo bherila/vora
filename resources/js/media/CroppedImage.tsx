@@ -120,6 +120,7 @@ function measuredAspect(element: HTMLElement | null): number | null {
 
 interface CroppedImageProps {
   src: string;
+  fallbackSrc?: string | null | undefined;
   alt: string;
   crop: BorderCrop;
   fit?: CropFit;
@@ -133,7 +134,7 @@ interface CroppedImageProps {
  * never changed: the box clips it to the crop. The box is measured, so the
  * crop keeps its shape whatever size the page gives the box.
  */
-export function CroppedImage({ src, alt, crop, fit = 'contain', className, loading }: CroppedImageProps) {
+export function CroppedImage({ src, fallbackSrc, alt, crop, fit = 'contain', className, loading }: CroppedImageProps) {
   const box = useRef<HTMLDivElement>(null);
   const clip = useRef<HTMLDivElement>(null);
   const image = useRef<HTMLImageElement>(null);
@@ -163,7 +164,7 @@ export function CroppedImage({ src, alt, crop, fit = 'contain', className, loadi
   return (
     <div ref={box} className={cn('relative overflow-hidden', className)} data-testid="cropped-image">
       <div ref={clip} className="absolute overflow-hidden">
-        <ProtectedImage ref={image} src={src} alt={alt} loading={loading} className="absolute max-w-none" />
+        <ProtectedImage ref={image} src={src} fallbackSrc={fallbackSrc} alt={alt} loading={loading} className="absolute max-w-none" />
       </div>
     </div>
   );

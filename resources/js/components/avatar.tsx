@@ -6,6 +6,7 @@ interface AvatarProps {
   name: string;
   /** Signed avatar URL, or null/undefined when the user has no profile picture. */
   src?: string | null | undefined;
+  fallbackSrc?: string | null | undefined;
   /** Tailwind size classes for the circle (height + width). Defaults to h-8 w-8. */
   sizeClassName?: string;
   className?: string;
@@ -27,11 +28,12 @@ function initialsFor(name: string): string {
  * loads through ProtectedImage (no drag/context-menu) to match the rest of the
  * media surfaces.
  */
-export function Avatar({ name, src, sizeClassName = 'h-8 w-8', className }: AvatarProps) {
+export function Avatar({ name, src, fallbackSrc, sizeClassName = 'h-8 w-8', className }: AvatarProps) {
   if (src) {
     return (
       <ProtectedImage
         src={src}
+        fallbackSrc={fallbackSrc}
         alt={name}
         className={cn(sizeClassName, 'shrink-0 rounded-full object-cover', className)}
       />

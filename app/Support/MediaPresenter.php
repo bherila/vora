@@ -21,7 +21,7 @@ use App\Services\Media\PdqImageService;
  * source download URL, "video" for HLS status), so this class performs no I/O
  * and is trivial to test.
  *
- * @phpstan-type Extras array{url?: ?string, download_url?: ?string, thumbnail_url?: ?string, video?: ?array<string, mixed>}
+ * @phpstan-type Extras array{url?: ?string, download_url?: ?string, thumbnail_url?: ?string, url_fallback?: ?string, thumbnail_url_fallback?: ?string, video?: ?array<string, mixed>}
  */
 class MediaPresenter
 {
@@ -57,7 +57,10 @@ class MediaPresenter
      */
     public static function visitorView(Media $media, array $extras = []): array
     {
-        return self::base($media, $extras);
+        return self::base($media, $extras) + [
+            'url_fallback' => $extras['url_fallback'] ?? null,
+            'thumbnail_url_fallback' => $extras['thumbnail_url_fallback'] ?? null,
+        ];
     }
 
     /**

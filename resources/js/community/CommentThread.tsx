@@ -133,7 +133,7 @@ export function CommentThread({ postId, initialCount, enabled = true }: CommentT
     <div key={comment.id} className={reply ? 'ml-4 rounded-md border border-border p-3' : 'space-y-2 rounded-md border border-border p-3'}>
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 items-start gap-2">
-          <Avatar name={comment.deleted ? 'Deleted comment' : comment.author?.display_name ?? 'Deleted user'} src={comment.author?.avatar_url} sizeClassName="h-7 w-7" />
+          <Avatar name={comment.deleted ? 'Deleted comment' : comment.author?.display_name ?? 'Deleted user'} src={comment.author?.avatar_url} fallbackSrc={comment.author?.avatar_url_fallback} sizeClassName="h-7 w-7" />
           <div className="min-w-0">
             <p className="text-sm font-medium">{comment.deleted ? 'Deleted comment' : comment.author?.display_name ?? 'Deleted user'}</p>
             {!comment.deleted && <p className="whitespace-pre-wrap text-sm">{comment.body}</p>}

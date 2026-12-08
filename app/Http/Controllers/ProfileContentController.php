@@ -148,25 +148,24 @@ class ProfileContentController extends Controller
         $media = $this->queries->media($user, $viewer, $character)
             ->latest()->latest('id')->limit(self::RECENT_LIMIT)->get()
             ->map(function (Media $item) use ($user, $viewer): array {
-                // Cross-user profile cards use the same opaque visitor asset
-                // path as full media rows. Owner/admin cards retain their direct
+                // Cross-user profile cards share the full listing's direct
+                // image and authorized retry. Owner/admin cards retain their
                 // signed-storage behavior for management.
                 $isOwnerOrAdmin = $viewer->id === $user->id || $viewer->isAdmin();
                 if ($isOwnerOrAdmin) {
                     $extras = $this->responder->extras($item, resolveHls: false);
-                    $thumbnailUrl = $extras['thumbnail_url'] ?? $extras['url'];
+                    $preview = ['thumbnail_url' => $extras['thumbnail_url'] ?? $extras['url'], 'thumbnail_url_fallback' => null];
                 } else {
-                    $thumbnailUrl = $this->responder->visitorAssetUrl($item);
+                    $preview = $this->responder->visitorPreview($item);
                 }
 
                 return [
                     'type' => 'media',
                     'id' => $item->id,
                     'title' => $item->title,
-                    'thumbnail_url' => $thumbnailUrl,
                     'href' => route('media.view', ['ulid' => $item->ulid], false),
                     'created_at' => $item->created_at?->toIso8601String(),
-                ];
+                ] + $preview;
             });
 
         $stories = $this->queries->stories($user, $viewer, $character)

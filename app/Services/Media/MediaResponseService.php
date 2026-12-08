@@ -19,6 +19,7 @@ class MediaResponseService
     public function __construct(
         private readonly FileStorageService $storage,
         private readonly HlsService $hls,
+        private readonly MediaAssetResponder $assets,
     ) {}
 
     /**
@@ -45,6 +46,7 @@ class MediaResponseService
                 $media->playbackObjectKey(),
                 $ttl,
                 $media->mime_type,
+                stable: ! $media->type->isVideo(),
             );
         }
 
@@ -55,6 +57,7 @@ class MediaResponseService
                 $thumbnailKey,
                 $ttl,
                 'image/jpeg',
+                stable: true,
             );
         }
 
@@ -80,10 +83,9 @@ class MediaResponseService
     }
 
     /**
-     * Present media for a cross-user surface. Asset URLs stay app-relative and
-     * carry only the opaque media ULID. The asset route then redirects to
-     * storage only for an opaque key; a legacy key (which contains the
-     * uploader's numeric id) never reaches the visitor. See MediaAssetResponder.
+     * Present media already authorized for a cross-user surface. Approved
+     * opaque images use storage directly, with the authorized app route as
+     * their expiry fallback. Legacy keys never reach the visitor.
      *
      * @return array<string, mixed>
      */
@@ -132,7 +134,24 @@ class MediaResponseService
     }
 
     /**
-     * Opaque app-relative URL for an avatar/card image. Prefer the thumbnail
+     * Thumbnail-first preview for an already-authorized card or attachment.
+     * Video sources are never an image fallback.
+     *
+     * @return array{thumbnail_url: ?string, thumbnail_url_fallback: ?string}
+     */
+    public function visitorPreview(Media $media): array
+    {
+        $urls = $this->assets->imageUrls($media);
+
+        return [
+            'thumbnail_url' => $urls['thumbnail_url'] ?? $urls['url'],
+            'thumbnail_url_fallback' => $urls['thumbnail_url'] !== null ? $urls['thumbnail_url_fallback'] : $urls['url_fallback'],
+        ];
+    }
+
+    /**
+     * Opaque app-relative URL for scalar avatar contracts that have no retry
+     * field. Prefer the thumbnail
      * when one exists and otherwise use the original photo.
      */
     public function visitorAssetUrl(Media $media): ?string
@@ -150,30 +169,12 @@ class MediaResponseService
     }
 
     /**
-     * @return array{url: ?string, thumbnail_url: ?string, video: ?array<string, mixed>}
+     * @return array{url: ?string, thumbnail_url: ?string, url_fallback: ?string, thumbnail_url_fallback: ?string, video: ?array<string, mixed>}
      */
     private function visitorExtras(Media $media, bool $resolveHls): array
     {
-        $extras = ['url' => null, 'thumbnail_url' => null, 'video' => null];
-        if (! $media->isReady()) {
-            return $extras;
-        }
-
-        if (! $media->type->isVideo() && (! $media->requiresPhotoPreview() || $media->playbackThumbnailKey() !== null)) {
-            $extras['url'] = route('media.asset', [
-                'ulid' => $media->ulid,
-                'variant' => $media->requiresPhotoPreview() ? 'thumbnail' : 'original',
-            ], false);
-        }
-
-        if ($media->playbackThumbnailKey() !== null) {
-            $extras['thumbnail_url'] = route('media.asset', [
-                'ulid' => $media->ulid,
-                'variant' => 'thumbnail',
-            ], false);
-        }
-
-        if ($media->type->isVideo()) {
+        $extras = $this->assets->imageUrls($media) + ['video' => null];
+        if ($media->isReady() && $media->type->isVideo()) {
             $extras['video'] = $this->hls->status($media, $resolveHls);
         }
 

@@ -89,7 +89,7 @@ export function PhotoVersionsChooser({ item, onChoose, disabled = false }: Photo
         {result.data.length === 0 ? <p className="text-sm">No other versions are available.</p> : <ul className="grid gap-2 sm:grid-cols-2">
           {result.data.map((variant, index) => <li key={variant.ulid}>
             <button type="button" className="flex h-full w-full items-start gap-3 rounded border p-3 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60" aria-label={`View version ${(page - 1) * result.meta.per_page + index + 1} · ${photoFormat(variant)} · ${variant.uploader.display_name}`} aria-current={variant.ulid === item.ulid ? 'true' : undefined} disabled={disabled || variant.ulid === item.ulid} onClick={() => onChoose(variant.ulid)}>
-              {variant.thumbnail_url && <ProtectedImage src={variant.thumbnail_url} alt="" loading="lazy" className="h-16 w-16 shrink-0 rounded object-cover" />}
+              {variant.thumbnail_url && <ProtectedImage src={variant.thumbnail_url} fallbackSrc={variant.thumbnail_url_fallback} alt="" loading="lazy" className="h-16 w-16 shrink-0 rounded object-cover" />}
               <span className="grid min-w-0 gap-2">
                 <span className="flex flex-wrap gap-1">{variant.ulid === result.preferred_ulid && <Badge variant="outline">Preferred version</Badge>}{variant.ulid === item.ulid && <Badge variant="secondary">Viewing</Badge>}</span>
                 <span className="break-words text-sm font-medium">{variant.uploader.display_name}</span>
