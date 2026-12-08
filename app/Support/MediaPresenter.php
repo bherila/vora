@@ -21,7 +21,7 @@ use App\Services\Media\PdqImageService;
  * source download URL, "video" for HLS status), so this class performs no I/O
  * and is trivial to test.
  *
- * @phpstan-type Extras array{url?: ?string, download_url?: ?string, thumbnail_url?: ?string, video?: ?array<string, mixed>}
+ * @phpstan-type Extras array{url?: ?string, download_url?: ?string, thumbnail_url?: ?string, video?: ?array<string, mixed>, live?: ?array<string, mixed>}
  */
 class MediaPresenter
 {
@@ -114,6 +114,8 @@ class MediaPresenter
             'url' => $extras['url'] ?? null,
             'thumbnail_url' => $extras['thumbnail_url'] ?? null,
             'video' => $extras['video'] ?? null,
+            // A Live Photo's clip; null for every other item.
+            'live' => $extras['live'] ?? null,
             // The original's 4K / high-frame-rate badges; null until read.
             'video_quality' => VideoQuality::payload($media),
             // The picture inside a solid border, shown instead of the whole

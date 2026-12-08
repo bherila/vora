@@ -418,6 +418,10 @@ Route::middleware(['auth', 'approved'])->group(function () {
         Route::get('/{media}/hls/{path?}', [MediaController::class, 'streamHls'])
             ->where('path', '.*')
             ->name('media.hls');
+        // A Live Photo's clip rendition, proxied the same way.
+        Route::get('/{media}/live/{path?}', [MediaController::class, 'streamLive'])
+            ->where('path', '.*')
+            ->name('media.live');
         Route::post('/{media}/complete', [MediaController::class, 'complete'])
             ->middleware('throttle:120,1,media-complete');
         Route::post('/{media}/cancel-upload', [MediaController::class, 'cancelUpload']);

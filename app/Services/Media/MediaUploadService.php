@@ -15,7 +15,9 @@ use App\Services\Events\EventPhotoVersions;
 use App\Services\FileStorageService;
 use App\Support\CaptureTime;
 use App\Support\HeifPhoto;
+use App\Support\LivePhoto;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 /**
@@ -59,12 +61,15 @@ class MediaUploadService
      * stored on the dedicated thumbnail disk.
      *
      * @param  list<int>  $interestIds
+     * @param  array{filename: string, content_type: string, size: int, content_id: ?string}|null  $liveClip
      * @return array{
      *     media: Media,
      *     upload_url: string,
      *     upload_headers: array<string, string>,
      *     thumbnail_upload_url: ?string,
      *     thumbnail_upload_headers: ?array<string, string>,
+     *     live_upload_url: ?string,
+     *     live_upload_headers: ?array<string, string>,
      * }
      */
     public function createPendingUpload(
@@ -88,8 +93,9 @@ class MediaUploadService
         ?array $photoMetadata = null,
         ?string $capturedAt = null,
         ?string $uploadBatch = null,
+        ?array $liveClip = null,
     ): array {
-        return DB::transaction(function () use ($user, $type, $filename, $mimeType, $title, $audience, $interestIds, $wantsThumbnail, $perceptualHash, $purpose, $discoverable, $characterId, $fileHash, $expectedSizeBytes, $announceOnApproval, $thumbnailSizeBytes, $eventId, $photoMetadata, $capturedAt, $uploadBatch): array {
+        return DB::transaction(function () use ($user, $type, $filename, $mimeType, $title, $audience, $interestIds, $wantsThumbnail, $perceptualHash, $purpose, $discoverable, $characterId, $fileHash, $expectedSizeBytes, $announceOnApproval, $thumbnailSizeBytes, $eventId, $photoMetadata, $capturedAt, $uploadBatch, $liveClip): array {
             $user = $this->quota->lock($user);
             if ($purpose === MediaPurpose::Event) {
                 // Bind the immutable event ACL before an object key or URL can
@@ -104,7 +110,11 @@ class MediaUploadService
             } elseif ($eventId !== null) {
                 throw new \InvalidArgumentException('Only Event media may reference an event.');
             }
-            $this->quota->assertCanGrow($user, $expectedSizeBytes);
+            if ($liveClip !== null && $type !== MediaType::Photo) {
+                throw new \InvalidArgumentException('Only a photo can carry a Live clip.');
+            }
+            // The clip is part of the item: reserve both halves together.
+            $this->quota->assertCanGrow($user, $expectedSizeBytes === null ? null : $expectedSizeBytes + (int) ($liveClip['size'] ?? 0));
             // Each presigned PUT is bound to an exact byte length, so the sizes
             // must be known up front (the request validates them against limits).
             if ($expectedSizeBytes === null || $expectedSizeBytes < 1) {
@@ -118,6 +128,7 @@ class MediaUploadService
             $ulid = (string) Str::ulid();
             $key = MediaObjectKeys::original($type, $user->id, $ulid, $this->extensionFor($filename, $mimeType));
             $thumbnailKey = $wantsThumbnail ? MediaObjectKeys::thumbnail($ulid) : null;
+            $liveKey = $liveClip === null ? null : MediaObjectKeys::liveClip($user->id, $ulid, $this->extensionFor($liveClip['filename'], $liveClip['content_type']));
             if ($purpose === MediaPurpose::Event && $type === MediaType::Photo && EventPhotoVersions::supportsMime($mimeType)) {
                 $perceptualHash = EventPhotoVersions::normalizeHash($perceptualHash);
             }
@@ -138,7 +149,13 @@ class MediaUploadService
                 'file_hash' => $fileHash,
                 'title' => $title,
                 'upload_status' => 'pending',
-                'multipart_expected_size_bytes' => $expectedSizeBytes,
+                'multipart_expected_size_bytes' => $expectedSizeBytes + (int) ($liveClip['size'] ?? 0),
+                'live_disk' => $liveKey === null ? null : MediaType::Video->disk(),
+                'live_object_key' => $liveKey,
+                'live_original_filename' => $liveClip['filename'] ?? null,
+                'live_mime_type' => $liveClip['content_type'] ?? null,
+                'live_expected_size_bytes' => $liveClip['size'] ?? null,
+                'live_content_id' => $liveClip['content_id'] ?? null,
                 'audience' => $audience,
                 'discoverable' => $discoverable,
                 'announce_on_approval' => $announceOnApproval,
@@ -183,12 +200,19 @@ class MediaUploadService
                 )
                 : null;
 
+            // The clip has its own PUT, bound to its declared length.
+            $liveSigned = $liveKey !== null
+                ? $this->storage->getSignedUploadUrl((string) $media->live_disk, $liveKey, (string) $media->live_mime_type, (int) $media->live_expected_size_bytes, $ttl)
+                : null;
+
             return [
                 'media' => $media,
                 'upload_url' => $signed['url'],
                 'upload_headers' => $signed['headers'],
                 'thumbnail_upload_url' => $thumbnailSigned['url'] ?? null,
                 'thumbnail_upload_headers' => $thumbnailSigned['headers'] ?? null,
+                'live_upload_url' => $liveSigned['url'] ?? null,
+                'live_upload_headers' => $liveSigned['headers'] ?? null,
             ];
         });
     }
@@ -222,19 +246,23 @@ class MediaUploadService
         }
 
         $size = $this->storage->getFileSize($media->disk, $media->object_key);
+        $liveSize = $media->hasLiveClip() ? $this->storage->getFileSize((string) $media->live_disk, (string) $media->live_object_key) : null;
 
         // Reject an object that exceeds the type's limit: delete it and the row.
         // Drop the thumbnail too — once the row is gone, prune can no longer
         // discover the orphaned thumbnail key.
         $owner = $media->user_id === null ? null : User::withTrashed()->find($media->user_id);
         $withinQuota = ! $owner instanceof User || $this->quota->allows(
-            $owner, $size, (int) $media->multipart_expected_size_bytes,
+            $owner, $size === null ? null : $size + (int) $liveSize, (int) $media->multipart_expected_size_bytes,
         );
         if (! $withinQuota || ($size !== null && $size > $media->type->maxBytes())) {
             $this->storage->deleteFile($media->disk, $media->object_key);
 
             if ($media->thumbnail_key !== null) {
                 $this->storage->deleteFile((string) config('media.thumbnail_disk'), $media->thumbnail_key);
+            }
+            if ($media->hasLiveClip()) {
+                $this->storage->deleteFile((string) $media->live_disk, (string) $media->live_object_key);
             }
 
             $this->abortActiveMultipartUpload($media);
@@ -266,6 +294,8 @@ class MediaUploadService
             }
         }
 
+        $this->settleLiveClip($media, $liveSize);
+
         $this->abortActiveMultipartUpload($media);
 
         $media->size_bytes = $size;
@@ -279,6 +309,9 @@ class MediaUploadService
         $media->reviewed_thumbnail_key = null;
         $media->hls_content_id = null;
         $media->hls_checked_at = null;
+        $media->live_reviewed_object_key = null;
+        $media->live_hls_content_id = null;
+        $media->live_hls_checked_at = null;
         // Review only begins once the content actually exists; reset any prior
         // state so an approval made before the upload landed cannot carry over.
         $media->moderation_status = ModerationStatus::Pending;
@@ -303,11 +336,89 @@ class MediaUploadService
 
         app(EventPhotoVersions::class)->groupCompletedPhoto($media);
 
-        if ($media->type->isVideo() && $media->isPendingReview()) {
+        // A Live clip is reviewed (and transcoded) from its own review copy.
+        if (($media->type->isVideo() || $media->hasLiveClip()) && $media->isPendingReview()) {
             $this->queueReviewCopy($media);
         }
 
         return true;
+    }
+
+    /**
+     * Keep a Live clip only when it is what the browser said it was: a short
+     * movie whose content identifier, where either half has one, matches the
+     * still's. Anything else is deleted and the item completes as a plain
+     * photo; the still itself was valid. The caller saves.
+     */
+    private function settleLiveClip(Media $media, ?int $liveSize): void
+    {
+        if (! $media->hasLiveClip()) {
+            return;
+        }
+        $info = $liveSize !== null && $liveSize <= LivePhoto::MAX_CLIP_BYTES ? $this->readLiveClipInfo($media) : null;
+        $clipId = $info['content_id'] ?? null;
+        $claimed = $media->live_content_id;
+        $stillId = $clipId !== null || $claimed !== null ? $this->readStillContentId($media) : null;
+        $ids = array_values(array_unique(array_filter([$claimed, $clipId, $stillId])));
+        $verified = $info !== null && LivePhoto::isShortEnough($info['duration_seconds'])
+            && count($ids) <= 1 && ($claimed === null || $clipId === $claimed);
+
+        if (! $verified) {
+            Log::info('Live clip refused at upload completion.', ['media_id' => $media->id, 'reason' => $info === null ? 'unreadable' : (count($ids) > 1 ? 'identifier' : 'duration')]);
+            $this->storage->deleteFile((string) $media->live_disk, (string) $media->live_object_key);
+            $media->forceFill([
+                'live_disk' => null, 'live_object_key' => null, 'live_original_filename' => null, 'live_mime_type' => null,
+                'live_size_bytes' => null, 'live_expected_size_bytes' => null, 'live_duration_ms' => null, 'live_content_id' => null,
+            ]);
+
+            return;
+        }
+
+        // Best effort: without the marker the original is merely transcoded too.
+        try {
+            app(TranscodeExclusionService::class)->excludeLiveOriginal($media);
+        } catch (\Throwable $exception) {
+            report($exception);
+        }
+        $media->live_size_bytes = $liveSize;
+        $media->live_expected_size_bytes = null;
+        $media->live_duration_ms = (int) round($info['duration_seconds'] * 1000);
+        $media->live_content_id = $ids[0] ?? null;
+    }
+
+    /** @return array{content_id: ?string, duration_seconds: ?float}|null */
+    private function readLiveClipInfo(Media $media): ?array
+    {
+        $stream = $this->storage->readStream((string) $media->live_disk, (string) $media->live_object_key);
+        if (! is_resource($stream)) {
+            return null;
+        }
+        try {
+            // Do not trust HEAD alone: an outstanding presign may overwrite it.
+            $bytes = stream_get_contents($stream, LivePhoto::MAX_CLIP_BYTES + 1);
+        } finally {
+            fclose($stream);
+        }
+        if ($bytes === false || strlen($bytes) > LivePhoto::MAX_CLIP_BYTES) {
+            return null;
+        }
+
+        return LivePhoto::clipInfo(static fn (int $offset, int $length): string => substr($bytes, $offset, $length), strlen($bytes));
+    }
+
+    private function readStillContentId(Media $media): ?string
+    {
+        $stream = $this->storage->readStream($media->disk, $media->object_key);
+        if (! is_resource($stream)) {
+            return null;
+        }
+        try {
+            $bytes = stream_get_contents($stream, LivePhoto::STILL_SCAN_BYTES);
+        } finally {
+            fclose($stream);
+        }
+
+        return $bytes === false ? null : LivePhoto::stillContentId($bytes);
     }
 
     /**

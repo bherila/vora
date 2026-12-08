@@ -43,6 +43,20 @@ final class MediaObjectKeys
         return $reviewedPrefix.'/'.$userId.'/'.$ulid.'.'.$extension;
     }
 
+    /**
+     * A Live Photo's clip, on the video disk in the video key layout so its
+     * reviewed copy falls inside the transcoder's source prefix.
+     */
+    public static function liveClip(int $userId, string $ulid, string $extension): string
+    {
+        return self::original(MediaType::Video, $userId, $ulid.'-live', $extension);
+    }
+
+    public static function reviewedLiveClip(int $userId, string $ulid, string $extension): string
+    {
+        return self::reviewedOriginal(MediaType::Video, $userId, $ulid.'-live', $extension);
+    }
+
     /** JPEG thumbnail/poster on the thumbnail disk, whatever the source type. */
     public static function thumbnail(string $ulid): string
     {
