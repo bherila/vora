@@ -140,6 +140,14 @@ Originals are never available without signing in: every route that transfers
 one requires a session, and public share links cover gallery items only, never
 Event media.
 
+### 4K and high-frame-rate videos
+
+Video tiles and the viewer show separate **4K** and **60 fps** badges for the
+original file (see `docs/media/s3-hls-integration.md`). The download link says
+what the file is, for example "Download original (4K · 60 fps · 1.20 GB)". Under
+**Filter media**, the **Videos** chips narrow the gallery to 4K videos or to
+high-frame-rate videos.
+
 ## Bulk Save and download
 
 Select accessible Event media to Save privately or download originals as a ZIP.

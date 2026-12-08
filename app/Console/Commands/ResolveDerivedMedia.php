@@ -89,6 +89,8 @@ class ResolveDerivedMedia extends Command
             'hls_similarity_checked_at', $limit, fn (Media $video): bool => $hls->backfillPerceptualMatches($video), 'video similarity',
         );
 
+        $sizes = ! $hlsConfigured ? [0, 0] : $this->readVideoSizes($hls, $limit);
+
         // Hashed photos whose border the worker had not measured when their
         // hash was read (MEDIA_PHOTO_BORDERS). The worker measures earlier
         // images as its sweep reaches them, so these are re-read at most
@@ -102,11 +104,51 @@ class ResolveDerivedMedia extends Command
             fn (Media $photo): bool => false,
         );
 
-        $this->info("photos: {$photos[0]} hashed of {$photos[1]} checked; videos: {$videos[0]} resolved of {$videos[1]} checked; similar-video matches: {$similar[0]} read of {$similar[1]} checked; photo borders: {$borders[0]} read of {$borders[1]} checked");
+        $this->info("photos: {$photos[0]} hashed of {$photos[1]} checked; videos: {$videos[0]} resolved of {$videos[1]} checked; similar-video matches: {$similar[0]} read of {$similar[1]} checked; video sizes: {$sizes[0]} read of {$sizes[1]} checked; photo borders: {$borders[0]} read of {$borders[1]} checked");
 
         $this->raiseStuck();
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Resolved videos whose original size or frame rate has not been read (or
+     * whose last read found none, retried daily), so the 4K and
+     * high-frame-rate badges and filters cover videos nobody has opened.
+     * Rotated on video_metadata_checked_at, which every read stamps, rather
+     * than the shared derived-lookup columns: a missing size is not a stuck
+     * worker, and these reads must not reorder the other steps' batches.
+     *
+     * @return array{0: int, 1: int}
+     */
+    private function readVideoSizes(HlsService $hls, int $limit): array
+    {
+        $rows = Media::query()->where('type', MediaType::Video->value)->whereNotNull('hls_content_id')
+            ->where('upload_status', 'ready')
+            ->where('moderation_status', '!=', ModerationStatus::Rejected->value)
+            ->where(fn (Builder $due) => $due->whereNull('video_metadata_checked_at')->orWhere(
+                fn (Builder $unknown) => $unknown->where(fn (Builder $missing) => $missing->whereNull('video_width')->orWhereNull('video_frame_rate'))
+                    ->where('video_metadata_checked_at', '<', now()->subHours(HlsService::METADATA_RECHECK_HOURS)),
+            ))
+            ->orderBy('video_metadata_checked_at')->orderBy('id')->limit($limit)->get();
+
+        $read = 0;
+        foreach ($rows as $video) {
+            try {
+                $hls->ensureVideoMetadata($video);
+            } catch (\Throwable $e) {
+                report($e);
+                $this->warn("media #{$video->id}: {$e->getMessage()}");
+                Media::withTrashed()->whereKey($video->id)->toBase()->update(['video_metadata_checked_at' => now()]);
+
+                continue;
+            }
+            if ($video->video_width !== null && $video->video_frame_rate !== null) {
+                $read++;
+            }
+        }
+
+        return [$read, $rows->count()];
     }
 
     private function raiseStuck(): void

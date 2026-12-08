@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Events;
 
 use App\Support\InstanceFeatures;
+use App\Support\VideoQuality;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -28,6 +29,7 @@ class EventMediaRequest extends FormRequest
             'page' => ['sometimes', 'integer', 'min:1'],
             'sort' => ['sometimes', 'string', Rule::in(['taken', 'recent'])],
             'review' => ['sometimes', 'boolean'],
+            'video' => ['sometimes', 'nullable', 'string', Rule::in(VideoQuality::FILTERS)],
         ];
     }
 }

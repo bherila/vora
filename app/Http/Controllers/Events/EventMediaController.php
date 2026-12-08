@@ -27,6 +27,7 @@ use App\Services\Moderation\RestrictionGate;
 use App\Support\BlockGraph;
 use App\Support\InstanceFeatures;
 use App\Support\PaginationMeta;
+use App\Support\VideoQuality;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -79,6 +80,9 @@ class EventMediaController extends Controller
         }
         if ($ulid = $request->validated('event_ulid')) {
             $query->whereHas('event', fn (Builder $event) => $event->where('ulid', $ulid));
+        }
+        if ($filter = $request->validated('video')) {
+            VideoQuality::filter($query->where('media.type', MediaType::Video->value), (string) $filter);
         }
         if ($id = $request->validated('attendee_id')) {
             $query->where('user_id', (int) $id);
