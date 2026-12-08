@@ -3,6 +3,7 @@
 namespace Tests\Feature\Media;
 
 use App\Enums\ModerationStatus;
+use App\Jobs\PrepareVideoForReview;
 use App\Models\Event;
 use App\Models\Media;
 use App\Models\User;
@@ -11,6 +12,7 @@ use App\Services\Media\AccountStorageUsage;
 use App\Services\Media\MediaModerationService;
 use App\Services\Media\MediaService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -172,6 +174,29 @@ class LivePhotoTest extends TestCase
             $this->assertTrue($media->hasLiveClip());
             $this->assertSame(self::ID, $media->live_content_id, 'the still supplies the identifier');
         }
+    }
+
+    public function test_a_reviewer_cannot_approve_a_clip_before_its_review_copy_exists(): void
+    {
+        $owner = User::factory()->approved()->create();
+        // The review-copy job has not run yet.
+        Bus::fake([PrepareVideoForReview::class]);
+        $media = $this->upload($owner, $this->event($owner), Bytes::still(self::ID), Bytes::clip(self::ID, 2));
+        Bus::assertDispatched(PrepareVideoForReview::class);
+
+        // Held back from the queue like a video, and counted as being prepared.
+        $this->actingAs($this->admin)->getJson('/api/admin/media?status=pending')->assertOk()
+            ->assertJsonCount(0, 'data')->assertJsonPath('preparing_videos', 1);
+        $this->postJson("/api/admin/media/{$media->id}/moderate", ['action' => 'approve'])
+            ->assertStatus(409)->assertJsonPath('code', 'review_copy_pending');
+        $this->assertTrue($media->refresh()->isPendingReview());
+        $this->assertNull($media->live_reviewed_object_key, 'approval did not make an unseen copy');
+
+        $this->artisan('media:prepare-videos-for-review')->assertSuccessful();
+        $version = $this->getJson('/api/admin/media?status=pending')->assertOk()
+            ->assertJsonCount(1, 'data')->assertJsonPath('preparing_videos', 0)->json('data.0.review_version');
+        $this->postJson("/api/admin/media/{$media->id}/moderate", ['action' => 'approve', 'review_version' => $version])->assertOk();
+        $this->assertSame(ModerationStatus::Approved, $media->refresh()->moderation_status);
     }
 
     public function test_the_scheduled_resolver_makes_a_clip_playable_for_its_reviewer(): void

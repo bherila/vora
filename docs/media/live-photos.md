@@ -41,6 +41,10 @@ clip's original gets a transcode exclusion marker when
   reviewed copy (`live_reviewed_object_key`), from `PrepareVideoForReview` and
   `media:prepare-videos-for-review`. The transcoder encodes that copy like any
   reviewed video. The still is copied on approval, as photos are.
+- **The review queue** holds a Live Photo back until its clip has a review
+  copy, as it does a video, and counts it as being prepared. Manual approval
+  refuses it until then (`review_copy_pending`). Automatic approval, which
+  calls `MediaModerationService::approve`, still copies the clip itself.
 - **Approval** publishes the clip copy the reviewer played. **Rejection**
   deletes it and clears `live_hls_content_id`.
 - **Playback:** `HlsService::ensureLiveResolved` looks up the mapping of the
