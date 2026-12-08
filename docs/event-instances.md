@@ -116,6 +116,30 @@ The Event gallery groups likely cross-format photo versions while preserving
 every original and its metadata. See [Event photo versions](event-photo-versions.md)
 for matching limits, preferred-version ranking and private Save behavior.
 
+### Who can download originals
+
+By default anyone who can see an Event item can download its original. Organizers
+can change an Event's **Who can download original files?** setting to *Only the
+uploader and organizers*. Uploaders can override the setting for each of their own
+items under **Downloads of the original**:
+
+- **Follow the event**, the default;
+- **Allow everyone who can see it**, which works even where the Event restricts downloads;
+- **Only me and the organizers**, which blocks downloads even where the Event allows them.
+
+The uploader and admins can always download. When a viewer may not download an item:
+
+- they can still view it and stream it;
+- the item shows no **Download** link;
+- it is left out of ZIP and Save selections;
+- a copy they saved earlier stays viewable but can no longer be downloaded.
+
+The rule is `EventAccess::canDownloadOriginal`. Single download, ZIP, Save and
+Library download all apply it, and `EventOriginalDownloadTest` checks each one.
+Originals are never available without signing in: every route that transfers
+one requires a session, and public share links cover gallery items only, never
+Event media.
+
 ## Bulk Save and download
 
 Select accessible Event media to Save privately or download originals as a ZIP.

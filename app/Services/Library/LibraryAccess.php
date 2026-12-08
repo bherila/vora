@@ -10,6 +10,7 @@ use App\Models\LibraryItem;
 use App\Models\Media;
 use App\Models\User;
 use App\Policies\MediaPolicy;
+use App\Services\Events\EventAccess;
 use App\Services\Moderation\RestrictionGate;
 use App\Support\BlockGraph;
 use Illuminate\Database\Eloquent\Builder;
@@ -20,7 +21,10 @@ class LibraryAccess
     public function canSaveMedia(User $viewer, Media $media): bool
     {
         if ($media->user_id === null || ! (new MediaPolicy)->view($viewer, $media)
-            || ! $this->canViewMedia($viewer, $media)) {
+            || ! $this->canViewMedia($viewer, $media)
+            // A saved copy is a way to download the original, so an Event item
+            // whose original this viewer may not download cannot be saved.
+            || ! app(EventAccess::class)->canDownloadOriginal($viewer, $media)) {
             return false;
         }
 

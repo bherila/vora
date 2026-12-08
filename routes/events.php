@@ -38,6 +38,7 @@ Route::middleware(['auth', 'approved', 'module:events'])->group(function (): voi
     Route::post('/api/events/media/bulk-downloads', [BulkTransferController::class, 'prepare'])->middleware('throttle:5,1,bulk-prepare')->name('bulk-transfer.events.prepare');
     Route::get('/api/events/media/{ulid}/download', [EventMediaController::class, 'download'])->middleware('throttle:120,1,event-media-download')->name('events.media.download');
     Route::get('/api/events/media/{ulid}/variants', [EventMediaController::class, 'variants']);
+    Route::put('/api/events/media/{ulid}/original-download', [EventMediaController::class, 'originalDownload'])->middleware('throttle:60,1,event-original-download')->name('events.media.original-download');
     Route::get('/api/events/media/{ulid}', [EventMediaController::class, 'show']);
     Route::post('/api/events/{event:ulid}/uploads', [EventMediaController::class, 'upload']);
     Route::middleware('can:admin-only')->group(function (): void {

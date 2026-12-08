@@ -1,5 +1,8 @@
 import type { MediaItem } from '@/media/types';
 
+export type OriginalDownloads = 'everyone' | 'owners_and_organizers';
+export type OriginalDownloadOverride = 'inherit' | 'allow' | 'block';
+
 export interface EventAttendee {
   id: number;
   display_name: string;
@@ -15,6 +18,8 @@ export interface EventProfile {
   starts_at: string | null;
   ends_at: string | null;
   can_manage: boolean;
+  /** Who may download originals unless an uploader overrides it per item. */
+  original_downloads: OriginalDownloads;
   member_ids?: number[];
   member_count?: number;
 }
@@ -29,14 +34,17 @@ export interface EventSettings {
 }
 
 export interface EventMediaItem extends MediaItem {
-  event: { ulid: string; name: string; timezone?: string } | null;
+  event: { ulid: string; name: string; timezone?: string; original_downloads?: OriginalDownloads } | null;
   /** Device capture time, when the upload reported one. */
   taken_at?: string | null;
   /** The gallery's ordering time: capture time, else upload time. */
   gallery_at?: string | null;
   uploader: { id: number; display_name: string };
   owned: boolean;
+  /** Null when this viewer may not download the original. */
   download_url: string | null;
+  /** The uploader's per-item download setting; present on their own items only. */
+  original_download?: OriginalDownloadOverride | null;
   favorited: boolean;
   photo_versions?: { visible_count: number; preferred_ulid: string; is_preferred: boolean } | null;
   /** Present for admins on finished uploads awaiting review. */

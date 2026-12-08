@@ -6,6 +6,7 @@ use App\Enums\Audience;
 use App\Enums\MediaPurpose;
 use App\Enums\MediaType;
 use App\Enums\ModerationStatus;
+use App\Enums\OriginalDownloadOverride;
 use App\Services\Events\EventAccess;
 use App\Support\HeifPhoto;
 use App\Support\InstanceFeatures;
@@ -125,6 +126,7 @@ class Media extends Model
             'discoverable' => 'boolean',
             'announce_on_approval' => 'boolean',
             'moderation_status' => ModerationStatus::class,
+            'original_download' => OriginalDownloadOverride::class,
             'moderated_at' => 'datetime',
             'hls_checked_at' => 'datetime',
             'hls_similar_content_ids' => 'array',

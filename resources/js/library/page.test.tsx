@@ -20,7 +20,7 @@ const bootstrap = jest.mocked(readInitialData);
 
 const note: LibraryItem = {
   ulid: 'my-note', title: 'Received note', body: 'Private text received elsewhere.', source: 'note',
-  owned: true, available: true, member_ids: [], collection_ulids: ['my-collection'], media: null, created_at: null,
+  owned: true, available: true, downloadable: false, member_ids: [], collection_ulids: ['my-collection'], media: null, created_at: null,
 };
 const collection: LibraryCollection = {
   ulid: 'my-collection', name: 'Received from Lyra', description: null, owned: true, member_ids: [],
@@ -123,7 +123,7 @@ describe('LibraryPage', () => {
 
   it('offers an individual original download for a retained video even when new storage is disabled', async () => {
     bootstrap.mockReturnValue({ library: { enabled: false, storage_usage: EMPTY_STORAGE_USAGE } });
-    currentNote = { ...note, source: 'saved', body: null, media: {
+    currentNote = { ...note, source: 'saved', body: null, downloadable: true, media: {
       id: 11, ulid: 'video-one', character_id: null, type: 'video', purpose: 'event', title: 'Saved video',
       mime_type: 'video/mp4', size_bytes: 3 * 1024 ** 3, audience: 'specific', discoverable: false,
       upload_status: 'ready', url: null, thumbnail_url: null, video: null, interests: [], character: null, created_at: null,
@@ -132,6 +132,18 @@ describe('LibraryPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Open Received note' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByRole('link', { name: 'Download' })).toHaveAttribute('href', '/api/library/items/my-note/download');
+  });
+
+  it('keeps a saved item whose uploader stopped downloads viewable without a download link', async () => {
+    currentNote = { ...note, source: 'saved', body: null, downloadable: false, media: {
+      id: 11, ulid: 'video-one', character_id: null, type: 'video', purpose: 'event', title: 'Saved video',
+      mime_type: 'video/mp4', size_bytes: 1024, audience: 'specific', discoverable: false,
+      upload_status: 'ready', url: null, thumbnail_url: null, video: null, interests: [], character: null, created_at: null,
+    } };
+    render(<LibraryPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Received note' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByRole('link', { name: 'Download' })).toBeNull();
   });
   it('selects owned and shared items, saves only shared references and clears selection when searching', async () => {
     const originalGet = get.getMockImplementation()!;

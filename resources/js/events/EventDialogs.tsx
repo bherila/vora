@@ -10,7 +10,7 @@ import { takenLabel } from '@/events/capture-time';
 import { eventMediaStatus, mediaNeedsRefresh } from '@/events/media-status';
 import { PhotoDetails, PhotoVersionsChooser } from '@/events/PhotoVersionsChooser';
 import { type ReviewAction, ReviewPanel } from '@/events/ReviewPanel';
-import { type EventAttendee, eventError, type EventMediaItem, type EventProfile, type EventSettings } from '@/events/types';
+import { type EventAttendee, eventError, type EventMediaItem, type EventProfile, type EventSettings, type OriginalDownloadOverride, type OriginalDownloads } from '@/events/types';
 import { fetchWrapper } from '@/fetchWrapper';
 import { moduleEnabled } from '@/instance';
 import { SaveToLibraryButton } from '@/library/SaveToLibraryButton';
@@ -60,6 +60,7 @@ export function EventEditor({ event, attendees, onClose, onSaved }: EventEditorP
   const [startsAt, setStartsAt] = useState(localDateTime(event?.starts_at));
   const [endsAt, setEndsAt] = useState(localDateTime(event?.ends_at));
   const [visibility, setVisibility] = useState(event?.visibility ?? 'everyone');
+  const [originalDownloads, setOriginalDownloads] = useState<OriginalDownloads>(event?.original_downloads ?? 'everyone');
   const availableIds = new Set(attendees.map((attendee) => attendee.id));
   const unavailableMembers = event?.member_ids?.some((id) => !availableIds.has(id)) ?? false;
   const [members, setMembers] = useState(() => (event?.member_ids ?? []).filter((id) => availableIds.has(id)));
@@ -71,7 +72,7 @@ export function EventEditor({ event, attendees, onClose, onSaved }: EventEditorP
     setBusy(true);
     setError('');
     try {
-      const body = { name: name.trim(), description: description.trim() || null, timezone: timezone.trim(), starts_at: startsAt ? new Date(startsAt).toISOString() : null, ends_at: endsAt ? new Date(endsAt).toISOString() : null, visibility, member_ids: visibility === 'specific' ? members : [] };
+      const body = { name: name.trim(), description: description.trim() || null, timezone: timezone.trim(), starts_at: startsAt ? new Date(startsAt).toISOString() : null, ends_at: endsAt ? new Date(endsAt).toISOString() : null, visibility, original_downloads: originalDownloads, member_ids: visibility === 'specific' ? members : [] };
       if (event) await fetchWrapper.patch(`/api/admin/events/${event.ulid}`, body);
       else await fetchWrapper.post('/api/admin/events', body);
       onSaved();
@@ -91,6 +92,7 @@ export function EventEditor({ event, attendees, onClose, onSaved }: EventEditorP
         <div className="grid gap-1"><Label htmlFor="event-start">Starts at (optional)</Label><Input id="event-start" type="datetime-local" step="1" value={startsAt} onChange={(event) => setStartsAt(event.target.value)} disabled={busy} /></div>
         <div className="grid gap-1"><Label htmlFor="event-end">Ends at (optional)</Label><Input id="event-end" type="datetime-local" step="1" value={endsAt} onChange={(event) => setEndsAt(event.target.value)} disabled={busy} /><p className="text-xs text-muted-foreground">Enter times in your device timezone ({Intl.DateTimeFormat().resolvedOptions().timeZone}). The timezone above controls how the event is displayed.</p></div>
         <div className="grid gap-1"><Label htmlFor="event-visibility">Who can access this event?</Label><select id="event-visibility" className="rounded border bg-background p-2" value={visibility} disabled={busy} onChange={(event) => setVisibility(event.target.value as EventProfile['visibility'])}><option value="everyone">All attendees</option><option value="specific">Selected attendees</option></select></div>
+        <div className="grid gap-1"><Label htmlFor="event-original-downloads">Who can download original files?</Label><select id="event-original-downloads" className="rounded border bg-background p-2" value={originalDownloads} disabled={busy} onChange={(event) => setOriginalDownloads(event.target.value as OriginalDownloads)}><option value="everyone">Everyone who can see an item</option><option value="owners_and_organizers">Only the uploader and organizers</option></select><p className="text-xs text-muted-foreground">Uploaders can allow or block downloads of their own items either way. Viewing and streaming are not affected, and nobody can download without signing in.</p></div>
         {unavailableMembers && <p className="text-sm text-muted-foreground">Unavailable attendees will be removed when you save.</p>}
         {visibility === 'specific' && <AttendeePicker attendees={attendees} selected={members} onChange={setMembers} disabled={busy} label="Selected attendees" />}
         <DialogFooter><Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancel</Button><Button disabled={busy}>{busy ? 'Saving…' : 'Save event'}</Button></DialogFooter>
@@ -207,6 +209,7 @@ export function EventMediaDialog({ item, onClose, onDeleted, onNavigate, onChoos
         {downloadUrl && <a href={downloadUrl} download className="text-sm underline underline-offset-4">Download</a>}
         {item.owned && !confirmDelete && <Button variant="destructive" size="sm" onClick={() => setConfirmDelete(true)}>Delete my upload</Button>}
       </div>
+      {item.owned && item.original_download && <OriginalDownloadControl key={item.ulid} item={item} disabled={busy || navigationBusy} onChanged={onRefresh} />}
       <p className="text-xs text-muted-foreground">Favorites are visible to attendees who can access the media. Items saved to your collection stay private and retain access; downloads are stored on your device.</p>
       {item.type === 'photo' && onChooseVersion && <PhotoVersionsChooser item={item} onChoose={onChooseVersion} disabled={busy || navigationBusy || confirmDelete} />}
       {confirmDelete && <div className="grid gap-3 rounded border border-destructive p-3">
@@ -215,4 +218,36 @@ export function EventMediaDialog({ item, onClose, onDeleted, onNavigate, onChoos
       </div>}
     </DialogContent>
   </Dialog>;
+}
+
+const eventDefaultLabel: Record<OriginalDownloads, string> = {
+  everyone: 'everyone who can see it can download',
+  owners_and_organizers: 'only you and the organizers can download',
+};
+
+/** The uploader's per-item choice about downloads of the original file. */
+export function OriginalDownloadControl({ item, disabled = false, onChanged }: { item: EventMediaItem; disabled?: boolean; onChanged?: (() => void) | undefined }) {
+  const [mode, setMode] = useState<OriginalDownloadOverride>(item.original_download ?? 'inherit');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const eventDefault = item.event?.original_downloads ?? 'everyone';
+  const change = async (next: OriginalDownloadOverride): Promise<void> => {
+    const previous = mode;
+    setMode(next); setSaving(true); setError('');
+    try {
+      await fetchWrapper.put(`/api/events/media/${encodeURIComponent(item.ulid)}/original-download`, { mode: next });
+      onChanged?.();
+    } catch (error) { setMode(previous); setError(eventError(error)); }
+    finally { setSaving(false); }
+  };
+  return <div className="grid gap-1">
+    <Label htmlFor={`original-download-${item.ulid}`}>Downloads of the original</Label>
+    <select id={`original-download-${item.ulid}`} className="rounded border bg-background p-2 text-sm" value={mode} disabled={disabled || saving} onChange={(event) => void change(event.target.value as OriginalDownloadOverride)}>
+      <option value="inherit">Follow the event ({eventDefaultLabel[eventDefault]})</option>
+      <option value="allow">Allow everyone who can see it</option>
+      <option value="block">Only me and the organizers</option>
+    </select>
+    <p className="text-xs text-muted-foreground">Others can still view and stream it. Nobody can download without signing in.</p>
+    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+  </div>;
 }

@@ -3,6 +3,7 @@
 namespace App\Services\Events;
 
 use App\Enums\ModerationStatus;
+use App\Enums\OriginalDownloadOverride;
 use App\Models\Event;
 use App\Models\Media;
 use App\Models\User;
@@ -25,6 +26,7 @@ class EventPresenter
             'visibility' => $event->visibility->value, 'timezone' => $event->timezone,
             'starts_at' => $event->starts_at?->toIso8601String(), 'ends_at' => $event->ends_at?->toIso8601String(),
             'can_manage' => $viewer->isAdmin(),
+            'original_downloads' => app(EventAccess::class)->eventDefault($event)->value,
         ];
         if ($viewer->isAdmin()) {
             $data['member_ids'] = $event->members->modelKeys();
@@ -42,7 +44,8 @@ class EventPresenter
         $review = $this->review($media, $viewer, $owned, $resolveHls, $data);
 
         return $data + [
-            'event' => $media->event === null ? null : ['ulid' => $media->event->ulid, 'name' => $media->event->name, 'timezone' => $media->event->timezone],
+            'event' => $media->event === null ? null : ['ulid' => $media->event->ulid, 'name' => $media->event->name, 'timezone' => $media->event->timezone,
+                'original_downloads' => app(EventAccess::class)->eventDefault($media->event)->value],
             // When the device captured it, if known; the gallery is ordered by
             // gallery_at, which falls back to upload time.
             'taken_at' => $media->captured_at?->toIso8601String(),
@@ -51,7 +54,12 @@ class EventPresenter
             'owned' => $owned, 'favorited' => $favorited,
             'can_save_to_library' => $viewer->canUseLibrary() && app(LibraryAccess::class)->canSaveMedia($viewer, $media),
             'library_item_ulid' => $libraryItemUlid,
-            'download_url' => $media->isReady() ? route('events.media.download', ['ulid' => $media->ulid], false) : null,
+            // Absent, not a link that would fail, when this viewer may not
+            // download the original (the uploader's or the Event's choice).
+            'download_url' => $media->isReady() && app(EventAccess::class)->canDownloadOriginal($viewer, $media)
+                ? route('events.media.download', ['ulid' => $media->ulid], false) : null,
+            // The uploader's own setting for this item; others never see it.
+            'original_download' => $owned ? ($media->original_download ?? OriginalDownloadOverride::Inherit)->value : null,
             'photo_versions' => $photoVersions,
             'review' => $review,
             'photo_details' => $media->photo_width === null && $media->photo_metadata === null ? null : [

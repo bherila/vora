@@ -11,7 +11,7 @@ const photo: MediaItem = {
 };
 
 const item = (media: MediaItem): LibraryItem => ({
-  ulid: 'item', title: 'Scan', body: null, source: 'upload', owned: true, available: true,
+  ulid: 'item', title: 'Scan', body: null, source: 'upload', owned: true, available: true, downloadable: true,
   member_ids: [], collection_ulids: [], media, created_at: null,
 });
 

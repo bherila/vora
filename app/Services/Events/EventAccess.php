@@ -2,8 +2,12 @@
 
 namespace App\Services\Events;
 
+use App\Enums\EventOriginalDownloads;
 use App\Enums\EventVisibility;
+use App\Enums\MediaPurpose;
+use App\Enums\OriginalDownloadOverride;
 use App\Models\Event;
+use App\Models\Media;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -43,5 +47,31 @@ class EventAccess
 
         return $event->relationLoaded('members') ? $event->members->contains('id', $viewer->id)
             : $event->members()->where('users.id', $viewer->id)->exists();
+    }
+
+    /**
+     * Whether $viewer may download $media's original file (single download,
+     * ZIP, or a saved Library copy). Callers check that the viewer can see the
+     * item first; this only answers the download question. The uploader and
+     * admins (the organizers) always may; anyone else follows the uploader's
+     * per-item choice, then the Event's default. Every route that serves an
+     * original requires a signed-in session, so a guest never gets here.
+     */
+    public function canDownloadOriginal(User $viewer, Media $media): bool
+    {
+        if ($media->purpose !== MediaPurpose::Event || $media->user_id === $viewer->id || $viewer->isAdmin()) {
+            return true;
+        }
+
+        return match ($media->original_download ?? OriginalDownloadOverride::Inherit) {
+            OriginalDownloadOverride::Allow => true,
+            OriginalDownloadOverride::Block => false,
+            OriginalDownloadOverride::Inherit => $this->eventDefault($media->event) === EventOriginalDownloads::Everyone,
+        };
+    }
+
+    public function eventDefault(?Event $event): EventOriginalDownloads
+    {
+        return $event?->original_downloads ?? EventOriginalDownloads::Everyone;
     }
 }
