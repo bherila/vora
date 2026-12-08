@@ -358,10 +358,13 @@ class MediaUploadService
         $info = $liveSize !== null && $liveSize <= LivePhoto::MAX_CLIP_BYTES ? $this->readLiveClipInfo($media) : null;
         $clipId = $info['content_id'] ?? null;
         $claimed = $media->live_content_id;
-        $stillId = $clipId !== null || $claimed !== null ? $this->readStillContentId($media) : null;
+        $stillId = $info !== null ? $this->readStillContentId($media) : null;
         $ids = array_values(array_unique(array_filter([$claimed, $clipId, $stillId])));
+        // Every identifier present must agree, and a claimed one must be
+        // carried by at least one half: a name-matched pair often has it on
+        // the still only, and the browser claims whichever half carried it.
         $verified = $info !== null && LivePhoto::isShortEnough($info['duration_seconds'])
-            && count($ids) <= 1 && ($claimed === null || $clipId === $claimed);
+            && count($ids) <= 1 && ($claimed === null || in_array($claimed, [$clipId, $stillId], true));
 
         if (! $verified) {
             Log::info('Live clip refused at upload completion.', ['media_id' => $media->id, 'reason' => $info === null ? 'unreadable' : (count($ids) > 1 ? 'identifier' : 'duration')]);

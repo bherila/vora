@@ -28,7 +28,8 @@ and the start of the still (`App\Support\LivePhoto`). It keeps the clip only
 when:
 
 - it is a movie of at most 5 s (plus 0.5 s for rounding);
-- the identifiers that are present all agree: the one the client claimed, the clip's, and the still's.
+- the identifiers that are present all agree: the one the client claimed, the clip's, and the still's;
+- a claimed identifier is carried by at least one half. A name-matched pair often has it on the still only.
 
 A refused clip is deleted, and the item completes as a plain photo. A kept
 clip's original gets a transcode exclusion marker when

@@ -152,18 +152,26 @@ class LivePhotoTest extends TestCase
         $mismatch = $this->upload($owner, $event, Bytes::still(self::ID), Bytes::clip(self::OTHER, 2));
         $long = $this->upload($owner, $event, Bytes::still(self::ID).'b', Bytes::clip(self::ID, 12));
         $notMovie = $this->upload($owner, $event, Bytes::still(self::ID).'c', 'not a movie');
-        // Paired by name: no identifier on the clip, a short movie: kept.
-        $byName = $this->upload($owner, $event, Bytes::still(self::ID).'d', Bytes::clip(null, 2), ['content_id' => null]);
+        // A claim that neither half carries is the client's invention.
+        $unbacked = $this->upload($owner, $event, 'a still without a MakerNote', Bytes::clip(null, 2));
 
-        foreach ([$mismatch, $long, $notMovie] as $media) {
+        // Paired by name, as the browser does it: the clip carries no
+        // identifier, and the browser claims the still's.
+        $byName = $this->upload($owner, $event, Bytes::still(self::ID).'d', Bytes::clip(null, 2));
+        // The same with no claim at all: the still still supplies it.
+        $unclaimed = $this->upload($owner, $event, Bytes::still(self::ID).'e', Bytes::clip(null, 2), ['content_id' => null]);
+
+        foreach ([$mismatch, $long, $notMovie, $unbacked] as $media) {
             $this->assertTrue($media->isReady());
             $this->assertFalse($media->hasLiveClip());
             $this->assertNull($media->live_size_bytes);
         }
-        $kept = array_filter(Storage::disk('s3')->allFiles(), fn (string $key): bool => ! str_contains($key, $byName->ulid));
+        $kept = array_filter(Storage::disk('s3')->allFiles(), fn (string $key): bool => ! str_contains($key, $byName->ulid) && ! str_contains($key, $unclaimed->ulid));
         $this->assertSame([], array_values($kept), 'refused clips are deleted');
-        $this->assertTrue($byName->hasLiveClip());
-        $this->assertNull($byName->live_content_id, 'a pair matched by name has no identifier to record');
+        foreach ([$byName, $unclaimed] as $media) {
+            $this->assertTrue($media->hasLiveClip());
+            $this->assertSame(self::ID, $media->live_content_id, 'the still supplies the identifier');
+        }
     }
 
     public function test_the_request_only_accepts_a_short_quicktime_clip_on_a_photo(): void
