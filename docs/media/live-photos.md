@@ -88,5 +88,10 @@ Public share links serve only the still.
   - the button plays it once from any input;
   - while the clip is being prepared, or after it fails to play, the button
     is disabled and the still stays.
+- **Review queue:** a HEIC Live Photo keeps its independent original check,
+  wrapped in the same Live playback. A press on that surface's own controls
+  never counts as press-and-hold.
+- **Refresh:** the Event viewer keeps refreshing a shared Live Photo until its
+  clip can play.
 - **Download label:** "Download original (photo and Live video)".
 - **Not yet:** Library items show the still only.

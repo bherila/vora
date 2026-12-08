@@ -17,6 +17,17 @@ export function LiveBadge({ overlay = false }: { overlay?: boolean }) {
   </span>;
 }
 
+/** A press on the still itself, not on a control the still's surface carries. */
+function pressesThePhoto(target: EventTarget, frame: HTMLElement): boolean {
+  return target instanceof Element && frame.firstElementChild?.contains(target) === true
+    && target.closest('button, a, input, select, textarea, [role="button"]') === null;
+}
+
+/** The still, wrapped for Live playback when the item has a clip. */
+export function withLivePlayback(still: ReactNode, live: LiveStatus | null | undefined, key?: string | number): ReactNode {
+  return live ? <LivePhotoView key={key} still={still} live={live} /> : still;
+}
+
 interface LivePhotoViewProps {
   /** The still, as the viewer would show it on its own. */
   still: ReactNode;
@@ -43,7 +54,7 @@ export function LivePhotoView({ still, live }: LivePhotoViewProps) {
   return <div className="relative w-full"
     onPointerEnter={(event) => { if (event.pointerType === 'mouse' && !prefersReducedMotion()) start(); }}
     onPointerLeave={(event) => { if (event.pointerType === 'mouse') stop(); }}
-    onPointerDown={(event) => { if (event.pointerType !== 'mouse' && event.target instanceof Node && event.currentTarget.firstElementChild?.contains(event.target) === true) { held.current = true; start(); } }}
+    onPointerDown={(event) => { if (event.pointerType !== 'mouse' && pressesThePhoto(event.target, event.currentTarget)) { held.current = true; start(); } }}
     onPointerUp={() => { if (held.current) stop(); }}
     onPointerCancel={() => { if (held.current) stop(); }}
     onContextMenu={(event) => { if (held.current) event.preventDefault(); }}>
