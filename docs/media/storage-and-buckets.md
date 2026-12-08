@@ -253,10 +253,12 @@ entries retain sanitized camera filenames in distinct per-media directories.
 
 ## Signed URLs
 
-Owner/admin views use signed storage URLs where allowed. Visitor-facing images
-and private Library media go through authorized application routes, which
-redirect to a presigned URL only for an opaque key and stream everything else,
-so uploader identifiers stay private (see
+Owner/admin image views use stable signed storage URLs where allowed. Approved
+visitor images and private Library images with opaque keys use the same direct
+storage URL as their authorized asset route would issue, avoiding a PHP request
+per image. Their payload also supplies an app-route fallback. Other images keep
+the authorized application route and are streamed, so legacy uploader
+identifiers stay private (see
 [Caching of protected images](#caching-of-protected-images)). `FileStorageService` issues:
 
 - **Presigned PUT URLs** for direct browser uploads (`getSignedUploadUrl`).
@@ -268,6 +270,11 @@ so uploader identifiers stay private (see
   and Library downloads separately enforce their original-file access rules.
 
 Their lifetimes are `MEDIA_UPLOAD_URL_TTL` and `MEDIA_VIEW_URL_TTL` minutes.
+Owner/admin photo originals and JPEG previews are signed at the start of a
+600-second bucket, shortened to at most half `MEDIA_VIEW_URL_TTL`. Their URLs
+are identical within a bucket, still have at least half their lifetime left at
+its end, and request `Cache-Control: private, max-age=<URL lifetime>` from
+storage. Download URLs and original video URLs keep per-request signing.
 
 ### Caching of protected images
 
@@ -296,6 +303,22 @@ start, and storage is asked to answer with the media's Content-Type,
 The bucket is clamped to at most half the lifetime and the redirect's max-age to
 the lifetime minus the bucket, so a URL is always handed out with at least half
 its life left and a cached redirect never points at an expired URL.
+
+Authorized media listings (Explore, account/persona galleries, Events and saved
+Library items) put that presigned URL directly in `url`/`thumbnail_url`. Only
+ready, approved images with opaque keys on a presigning disk qualify, and
+`MEDIA_DIRECT_ASSETS=false` keeps application routes. Image URLs are computed
+locally; they are never persisted and listing construction reads no object
+bytes. Video originals remain absent from visitor listings.
+
+`url_fallback` and `thumbnail_url_fallback` are the corresponding authorized
+application routes when a direct URL is emitted, otherwise null. Library
+fallbacks use the Library item and its access checks, preserving retained-media
+access independently of the uploader. `ProtectedImage` uses storage first; if
+a long-open tab's URL expires, it requests the supplied same-origin fallback
+once. The route rechecks access and either issues a fresh redirect or refuses
+the image. Failure of that retry never loops. Cropped images use this same
+component. A newly issued primary URL starts a new one-shot attempt.
 `MEDIA_DIRECT_ASSETS=false` streams everything again. The images load from the
 storage origin, which the CSP already allows in `img-src` (see [CSP](#csp)).
 
@@ -306,15 +329,28 @@ matching `If-None-Match` gets a `304` without reading the object, but only after
 authorization passed; a viewer who lost access gets the same `404`/`403` as
 before.
 
-**Staleness window.** A browser that already holds an approved image may show it
-for up to `MEDIA_ASSET_CACHE_MAX_AGE` seconds (streamed) or
-`MEDIA_DIRECT_ASSET_REDIRECT_MAX_AGE` seconds (redirected) after it is removed,
-rejected, unshared or the viewer is restricted; after that the browser asks the
-app again and gets `404`/`403`. A presigned URL itself is a bearer token: anyone
-who copied one can fetch the image until it expires, at most
-`MEDIA_DIRECT_ASSET_URL_TTL` seconds after it was signed, whatever happened to
-access since. Only a viewer who was authorized when the URL was issued can have
-it. Set the cache values to `0` to send `no-store`.
+**Revocation and cache windows.** A fresh listing or fallback request always
+checks current authorization and refuses removed, rejected, unshared or
+restricted content as before. A direct URL already issued by a listing is a
+bearer capability: storage can still serve it until `MEDIA_DIRECT_ASSET_URL_TTL`
+seconds after its bucket's signing time (20 minutes at the defaults; a newly
+emitted URL has 10–20 minutes left). This is the direct-listing revocation bound,
+not the redirect's five-minute cache. Turning direct serving off stops issuing
+new URLs; it does not invalidate an outstanding signature.
+
+Storage also sends `private, max-age=<URL lifetime>`. A browser may reuse bytes
+for that long after its last valid storage response, including after the URL
+expires: a fetch just before expiry can therefore remain fresh until nearly
+twice the URL lifetime after signing. Owner/admin image caches follow their
+separate `MEDIA_VIEW_URL_TTL` lifetime. Already displayed, downloaded or copied
+bytes cannot be recalled by changing app authorization. These are private
+browser caches, never shared/CDN cache grants.
+
+Streamed images keep `MEDIA_ASSET_CACHE_MAX_AGE`; redirect responses themselves
+keep `MEDIA_DIRECT_ASSET_REDIRECT_MAX_AGE`. For application authorization on
+every image request, disable `MEDIA_DIRECT_ASSETS` and set
+`MEDIA_ASSET_CACHE_MAX_AGE=0`. Existing URLs and previously obtained bytes retain
+the limits above.
 
 **No `Vary: Cookie`.** Laravel re-encrypts its session and XSRF cookies with a
 fresh IV on every response, so the browser's Cookie header changes after every

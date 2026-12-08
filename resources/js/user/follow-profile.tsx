@@ -70,7 +70,7 @@ type TabKey = 'media' | 'stories' | 'posts' | 'favorites';
 function hasSharedContent(counts: Record<TabKey, number> | null): boolean {
   return counts !== null && (counts.media > 0 || counts.stories > 0 || counts.posts > 0);
 }
-interface FavoriteCard { type: string; id: number; label: string; subtitle: string; href: string; thumbnail_url: string | null; }
+interface FavoriteCard { type: string; id: number; label: string; subtitle: string; href: string; thumbnail_url: string | null; thumbnail_url_fallback?: string | null; }
 
 /** One entry in the combined "Latest" strip (media, story, or post). */
 interface RecentItem {
@@ -78,6 +78,7 @@ interface RecentItem {
   id: number;
   title: string | null;
   thumbnail_url: string | null;
+  thumbnail_url_fallback?: string | null;
   href: string;
   created_at: string | null;
 }
@@ -160,6 +161,7 @@ function LatestStrip({ userId, identity }: { userId: number; identity: number | 
               item.thumbnail_url ? (
                 <ProtectedImage
                   src={item.thumbnail_url}
+                  fallbackSrc={item.thumbnail_url_fallback}
                   alt={item.title ?? 'Media'}
                   className="h-28 w-28 rounded-lg border border-border object-cover transition-opacity group-hover:opacity-90"
                 />
@@ -272,7 +274,7 @@ function FavoritesTab({ userId, isSelf, viewAs }: { userId: number; isSelf: bool
           <Card className={`h-full ${viewAs ? '' : 'transition-colors hover:bg-muted'}`}>
             <CardContent className="flex items-center gap-3 p-3">
               {item.thumbnail_url ? (
-                <img src={item.thumbnail_url} alt="" className="h-12 w-12 shrink-0 rounded object-cover" />
+                <ProtectedImage src={item.thumbnail_url} fallbackSrc={item.thumbnail_url_fallback} alt="" className="h-12 w-12 shrink-0 rounded object-cover" />
               ) : (
                 <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded bg-muted text-muted-foreground"><Star className="h-5 w-5" /></span>
               )}

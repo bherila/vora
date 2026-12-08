@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Support\LengthBoundS3Signature;
+use App\Support\SignedUrlWindow;
 use Aws\S3\S3Client;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Filesystem\AwsS3V3Adapter;
@@ -207,8 +208,18 @@ class FileStorageService
     /**
      * Signed URL for viewing an object inline in the browser (img/video src).
      */
-    public function getSignedViewUrl(string $disk, string $key, int $ttlMinutes = 60, ?string $contentType = null): string
+    public function getSignedViewUrl(string $disk, string $key, int $ttlMinutes = 60, ?string $contentType = null, bool $stable = false): string
     {
+        if ($stable) {
+            $window = SignedUrlWindow::at(now()->getTimestamp(), min(10_080, max(1, $ttlMinutes)) * 60);
+
+            return $this->getStableViewUrl(
+                $disk, $key, $window['signed_at'], $window['expires_at'],
+                $contentType ?? 'application/octet-stream',
+                'private, max-age='.($window['expires_at'] - $window['signed_at']),
+            );
+        }
+
         $options = [
             'Bucket' => $this->bucket($disk),
             'ResponseContentDisposition' => 'inline',

@@ -235,25 +235,22 @@ class PostPresenter
 
         return match (true) {
             $attachable instanceof Character => ['type' => 'character', 'id' => $attachable->id, 'label' => $attachable->display_name],
-            $attachable instanceof Media => ['type' => 'media', 'id' => $attachable->id, 'ulid' => $attachable->ulid, 'media_type' => $attachable->type->value, 'label' => $attachable->title, 'thumbnail_url' => self::previewUrl($attachable, $mediaResponder), 'display_crop' => PdqImageService::displayCrop($attachable)],
+            $attachable instanceof Media => ['type' => 'media', 'id' => $attachable->id, 'ulid' => $attachable->ulid, 'media_type' => $attachable->type->value, 'label' => $attachable->title, 'display_crop' => PdqImageService::displayCrop($attachable)] + self::preview($attachable, $mediaResponder),
             $attachable instanceof Story => ['type' => 'story', 'id' => $attachable->id, 'ulid' => $attachable->ulid, 'label' => $attachable->title],
             default => null,
         };
     }
 
     /**
-     * An image the card can show inline: the opaque, app-relative asset proxy,
-     * which re-checks the viewer on every request — never a signed storage URL.
+     * An image the authorized card can show inline, with its app-route retry.
      * A video without a poster frame has no image at all (its fallback would be
      * the original video file), so it keeps the labelled-chip fallback instead.
+     *
+     * @return array{thumbnail_url: ?string, thumbnail_url_fallback: ?string}
      */
-    private static function previewUrl(Media $media, ?MediaResponseService $mediaResponder): ?string
+    private static function preview(Media $media, ?MediaResponseService $mediaResponder): array
     {
-        if ($media->type->isVideo() && $media->playbackThumbnailKey() === null) {
-            return null;
-        }
-
-        return $mediaResponder?->visitorAssetUrl($media);
+        return $mediaResponder !== null ? $mediaResponder->visitorPreview($media) : ['thumbnail_url' => null, 'thumbnail_url_fallback' => null];
     }
 
     /**

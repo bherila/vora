@@ -86,8 +86,8 @@ function MediaGrid({ items, readOnly, showAll, moreHref }: MediaGridProps) {
             className={`relative block overflow-hidden bg-muted ${items.length > 1 ? 'aspect-square' : 'aspect-[4/3]'}`}
           >
             {attachment.display_crop && attachment.thumbnail_url
-              ? <CroppedImage src={attachment.thumbnail_url} alt={label} crop={attachment.display_crop} fit="cover" loading="lazy" className="h-full w-full" />
-              : <ProtectedImage src={attachment.thumbnail_url ?? ''} alt={label} className="h-full w-full object-cover" loading="lazy" />}
+              ? <CroppedImage src={attachment.thumbnail_url} fallbackSrc={attachment.thumbnail_url_fallback} alt={label} crop={attachment.display_crop} fit="cover" loading="lazy" className="h-full w-full" />
+              : <ProtectedImage src={attachment.thumbnail_url ?? ''} fallbackSrc={attachment.thumbnail_url_fallback} alt={label} className="h-full w-full object-cover" loading="lazy" />}
             {video && !more && (
               <span className="absolute inset-0 flex items-center justify-center" aria-hidden="true">
                 <span className="flex h-12 w-12 items-center justify-center rounded-full bg-black/60 text-white">
@@ -113,6 +113,9 @@ export function PostCard({ post: initialPost, expanded = false, readOnly = false
   const authorLabel = post.as_character?.display_name ?? post.author?.display_name ?? 'Unknown';
   const personaHref = !readOnly && post.as_character?.ulid ? `/c/${post.as_character.ulid}` : null;
   const avatarSrc = post.as_character ? post.as_character.avatar?.thumbnail_url ?? post.as_character.avatar?.url ?? null : post.author?.avatar_url ?? null;
+  const avatarFallback = post.as_character
+    ? post.as_character.avatar?.thumbnail_url ? post.as_character.avatar.thumbnail_url_fallback : post.as_character.avatar?.url_fallback
+    : post.author?.avatar_url_fallback;
   const previews = post.attachments.filter((attachment) => attachment.type === 'media' && attachment.thumbnail_url);
   const stories = post.attachments.filter((attachment) => attachment.type === 'story');
   const chips = post.attachments.filter((attachment) => !previews.includes(attachment) && !stories.includes(attachment));
@@ -132,7 +135,7 @@ export function PostCard({ post: initialPost, expanded = false, readOnly = false
   return (
     <article className="overflow-hidden rounded-xl border bg-card text-card-foreground">
       <header className="flex items-center gap-3 px-4 pt-4">
-        <Avatar name={authorLabel} src={avatarSrc} sizeClassName="h-10 w-10" />
+        <Avatar name={authorLabel} src={avatarSrc} fallbackSrc={avatarFallback} sizeClassName="h-10 w-10" />
         <div className="min-w-0 flex-1">
           <p className="flex min-w-0 items-center gap-2 font-medium">
             <span className="truncate">{personaHref ? <a href={personaHref} className="hover:underline">{authorLabel}</a> : authorLabel}</span>

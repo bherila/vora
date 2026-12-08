@@ -221,8 +221,7 @@ class FavoriteService
                 'label' => $item->title ?: 'Untitled media',
                 'subtitle' => ucfirst($item->type->value ?? (string) $item->type),
                 'href' => $item->purpose === MediaPurpose::Event ? "/events?media={$item->ulid}" : "/m/{$item->ulid}",
-                'thumbnail_url' => $this->visitorMediaThumb($item),
-            ],
+            ] + $this->responder->visitorPreview($item),
             $item instanceof Story => [
                 'type' => 'story',
                 'id' => $item->id,
@@ -264,17 +263,6 @@ class FavoriteService
                 'thumbnail_url' => null,
             ],
         };
-    }
-
-    private function visitorMediaThumb(?Media $media): ?string
-    {
-        if (! $media instanceof Media) {
-            return null;
-        }
-
-        $payload = $this->responder->visitorItem($media, resolveHls: false);
-
-        return $payload['thumbnail_url'] ?? $payload['url'] ?? null;
     }
 
     private function canSeeUser(User $viewer, User $target): bool

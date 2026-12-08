@@ -158,11 +158,12 @@ export function MediaThumbnail({ item }: { item: MediaItem }) {
   // original; videos without a poster show a neutral placeholder rather than
   // pulling the full source into a grid.
   const src = item.thumbnail_url ?? (item.type === 'photo' ? item.url : null);
+  const fallback = item.thumbnail_url ? item.thumbnail_url_fallback : item.url_fallback;
 
   if (src) {
     return item.display_crop
-      ? <CroppedImage src={src} alt={alt} crop={item.display_crop} fit="cover" loading="lazy" className="h-full w-full" />
-      : <ProtectedImage src={src} alt={alt} loading="lazy" className="h-full w-full object-cover" />;
+      ? <CroppedImage src={src} fallbackSrc={fallback} alt={alt} crop={item.display_crop} fit="cover" loading="lazy" className="h-full w-full" />
+      : <ProtectedImage src={src} fallbackSrc={fallback} alt={alt} loading="lazy" className="h-full w-full object-cover" />;
   }
 
   return (

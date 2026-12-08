@@ -177,7 +177,9 @@ class DirectMediaAssetTest extends TestCase
     public function test_library_assets_redirect_by_the_same_rule(): void
     {
         $this->storageThatCouldPresign(function (MockInterface $mock): void {
-            $mock->shouldReceive('getStableViewUrl')->once()
+            // The save response signs the original and thumbnail; the explicit
+            // authorized fallback below signs the requested original again.
+            $mock->shouldReceive('getStableViewUrl')->times(3)
                 ->withArgs(fn (string $disk, string $key): bool => $disk === 'photos' && ! str_contains($key, '/'.$this->owner->id.'/'))
                 ->andReturn('https://storage.example.test/signed');
         });

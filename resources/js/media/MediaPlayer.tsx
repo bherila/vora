@@ -39,8 +39,8 @@ export function MediaPlayer({ item, className, onPlayback, chaptersTrackSrc = nu
     }
     const alt = item.title || item.original_filename || 'Untitled media';
     return item.display_crop
-      ? <CroppedImage src={item.url} alt={alt} crop={item.display_crop} className={className} />
-      : <ProtectedImage src={item.url} alt={alt} className={className} />;
+      ? <CroppedImage src={item.url} fallbackSrc={item.url_fallback} alt={alt} crop={item.display_crop} className={className} />
+      : <ProtectedImage src={item.url} fallbackSrc={item.url_fallback} alt={alt} className={className} />;
   }
 
   // Video.

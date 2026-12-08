@@ -114,17 +114,20 @@ class PostCommentPresenter
 
         $avatar = $character->profilePicture;
         $avatarUrl = null;
+        $avatarFallback = null;
         if ($avatar instanceof Media
             && $responder !== null
             && $avatar->isApprovedContent()) {
             $payload = $responder->visitorItem($avatar, resolveHls: false);
             $avatarUrl = $payload['thumbnail_url'] ?? $payload['url'] ?? null;
+            $avatarFallback = $payload['thumbnail_url'] !== null ? $payload['thumbnail_url_fallback'] : $payload['url_fallback'];
         }
 
         return [
             'id' => $character->id,
             'display_name' => $character->display_name,
             'avatar_url' => $avatarUrl,
+            'avatar_url_fallback' => $avatarFallback,
         ];
     }
 
