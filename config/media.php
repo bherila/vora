@@ -95,7 +95,7 @@ return [
     // size is enforced on completion (not bounded by the source's type limit).
     // A thumbnail that exceeds this is discarded rather than retained/served.
     'thumbnail' => [
-        'max_bytes' => (int) env('MEDIA_THUMBNAIL_MAX_BYTES', 5 * 1024 * 1024),
+        'max_bytes' => 5 * 1024 * 1024,
     ],
 
     /*
@@ -273,11 +273,11 @@ return [
     */
 
     'moments' => [
-        'provisional_max_bytes' => (int) env('MEDIA_MOMENT_PROVISIONAL_MAX_BYTES', 1_572_864),
+        'provisional_max_bytes' => 1_572_864,
         'provisional_max_dimension' => 4096,
         'max_per_user_per_video' => 100,
         'max_per_video' => 2000,
-        'frame_request_prefix' => env('MEDIA_FRAME_REQUEST_PREFIX', 'frame-requests/'),
+        'frame_request_prefix' => 'frame-requests/',
         'framegrabber_wake_url' => env('MEDIA_FRAMEGRABBER_WAKE_URL'),
         'framegrabber_wake_token' => env('MEDIA_FRAMEGRABBER_WAKE_TOKEN'),
         // Stop checking for a frame this long after the moment was saved.
