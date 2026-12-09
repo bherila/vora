@@ -19,7 +19,7 @@ return [
     // dataset chosen on Admin → City list takes precedence.
     'dataset' => env('PLACES_DATASET', 'cities5000'),
 
-    'base_url' => env('PLACES_BASE_URL', 'https://download.geonames.org/export/dump'),
+    'base_url' => 'https://download.geonames.org/export/dump',
 
     // Refuse to prune when an import parsed fewer cities than this: a
     // truncated download must never empty the table.
@@ -35,5 +35,5 @@ return [
 
     // Where downloaded and uploaded GeoNames files and import scratch space
     // live. Private; never served.
-    'storage_path' => env('PLACES_STORAGE_PATH', storage_path('app/private/geonames')),
+    'storage_path' => storage_path('app/private/geonames'),
 ];
