@@ -36,10 +36,13 @@ work and has no other effect.
 ### Solid photo borders
 
 Screenshots of letterboxed video and scans on a mat carry a flat-colour border.
-With `IMAGE_BORDER_DETECTION=true`, the same `imagehasher` measures the picture
-inside such a border and records it as `border` in the photo's
-`image-mappings/` file; it also measures photos it hashed earlier, as its sweep
-reaches them. The image itself is never changed.
+The same `imagehasher` measures the picture inside such a border and records it
+as `border` in the photo's `image-mappings/` file. This is on by default in the
+worker (`IMAGE_BORDER_DETECTION=false` turns it off) and needs ImageMagick,
+which its Docker image includes; without it, the worker turns detection off and
+logs a warning. It also measures photos it hashed earlier, as its sweep reaches
+them, downloading each once more. The image itself is never changed, and the
+app ignores the measurement unless `MEDIA_PHOTO_BORDERS` says otherwise.
 
 `MEDIA_PHOTO_BORDERS` controls what the app does with it:
 

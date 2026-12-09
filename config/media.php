@@ -57,11 +57,11 @@ return [
     'pdq_disk' => env('MEDIA_PDQ_DISK', 'hls'),
 
     // Solid borders around photos (a letterboxed screen capture, a white mat),
-    // measured by the image-hashing worker when it runs with
-    // IMAGE_BORDER_DETECTION=true. "off": never read. "detect": read and
-    // store them, and show admins what would be cropped. "on": also show
-    // photos without their border in grids, photo pages, posts, the Library
-    // and share links. Any other value counts as "off".
+    // measured by the image-hashing worker (on by default there;
+    // IMAGE_BORDER_DETECTION=false turns it off). "off": never read.
+    // "detect": read and store them, and show admins what would be cropped.
+    // "on": also show photos without their border in grids, photo pages,
+    // posts, the Library and share links. Any other value counts as "off".
     'photo_borders' => env('MEDIA_PHOTO_BORDERS', 'off'),
 
     // Cross-account matching is admin-only and uses a tighter threshold than
