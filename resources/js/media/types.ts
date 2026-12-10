@@ -196,6 +196,8 @@ export interface AdminMediaItem extends MediaItem {
    * (MEDIA_PHOTO_BORDERS detect or on), otherwise null.
    */
   border_crop?: BorderCrop | null;
+  /** An admin chose to show this photo whole despite its border. */
+  border_ignored?: boolean;
   cross_account_duplicates?: {
     other_account_count: number;
     match_count: number;

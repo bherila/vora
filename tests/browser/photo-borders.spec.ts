@@ -1,0 +1,113 @@
+import { type BrowserContext, expect, type Locator, type Page, test } from '@playwright/test';
+
+import { login, peerContext, type TestAccount, type TestAccounts } from './helpers';
+
+interface BorderFixtures {
+  admin: TestAccount;
+  photo: { id: number; ulid: string; title: string };
+}
+
+/**
+ * Counts the pixels of `target` (as drawn on screen) that are the fixture's
+ * magenta border. The screenshot is decoded in a blank page, which has no
+ * content security policy, rather than in vora's.
+ */
+async function magentaPixels(context: BrowserContext, target: Locator): Promise<{ total: number; magenta: number }> {
+  const shot = (await target.screenshot()).toString('base64');
+  const scratch = await context.newPage();
+  try {
+    return await scratch.evaluate(async (data) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${data}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const context2d = canvas.getContext('2d');
+      if (!context2d) throw new Error('No 2D canvas.');
+      context2d.drawImage(image, 0, 0);
+      const { data: pixels } = context2d.getImageData(0, 0, canvas.width, canvas.height);
+      let magenta = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        // Pure magenta, or blended toward it at an edge.
+        if (pixels[i]! > 120 && pixels[i + 2]! > 120 && pixels[i + 1]! < 120) magenta++;
+      }
+      return { total: pixels.length / 4, magenta };
+    }, shot);
+  } finally {
+    await scratch.close();
+  }
+}
+
+/** Waits for the photo inside `box` to load. */
+async function loaded(box: Locator, title: string): Promise<void> {
+  const image = box.getByRole('img', { name: title, exact: true });
+  await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth)).toBe(400);
+}
+
+function trackPolicyViolations(page: Page): string[] {
+  const violations: string[] = [];
+  page.on('console', (message) => {
+    if (/Content Security Policy|Refused to apply inline style/i.test(message.text())) violations.push(message.text());
+  });
+  return violations;
+}
+
+test('a photo with a solid border is shown without it, and an admin can show it whole', async ({ browser, page, request }) => {
+  const accounts = await (await request.get('/__browser/fixtures')).json() as TestAccounts;
+  const response = await page.request.get('/__browser/border-fixtures', { headers: { 'x-browser-owner': String(accounts.alice.id) } });
+  expect(response.ok()).toBeTruthy();
+  const { admin, photo } = await response.json() as BorderFixtures;
+  const violations = trackPolicyViolations(page);
+
+  await login(page, accounts.alice, 'Alice');
+  // Pages already log a few inline-style reports (the toast library injects a
+  // <style> element); a cropped photo must add none of its own.
+  violations.length = 0;
+  await page.goto('/explore');
+  await expect(page.getByRole('heading', { name: 'Explore', exact: true })).toBeVisible();
+  const baseline = violations.length;
+  violations.length = 0;
+  await page.goto(`/m/${photo.ulid}`);
+  await expect(page.getByRole('heading', { name: photo.title, exact: true })).toBeVisible();
+  const box = page.getByTestId('cropped-image');
+  await expect(box).toBeVisible();
+  await loaded(box, photo.title);
+
+  // The page sizes the box; the visible window inside it has the picture's own
+  // shape (300×220), and none of the border shows anywhere in the box.
+  const window = await box.locator('> div').boundingBox();
+  expect(window).not.toBeNull();
+  expect(window!.width / window!.height).toBeCloseTo(300 / 220, 1);
+  // The geometry is set through the CSSOM, which the style-src policy allows.
+  // (Checked before the screenshot below, which injects a style of its own.)
+  expect(violations).toHaveLength(baseline);
+  const shown = await magentaPixels(page.context(), box);
+  expect(shown.total).toBeGreaterThan(1000);
+  expect(shown.magenta).toBe(0);
+
+  // An admin overrules the crop in review: the photo is then shown whole.
+  const adminContext = await peerContext(browser);
+  const adminPage = await adminContext.newPage();
+  try {
+    await login(adminPage, admin, 'Browser Admin');
+    await adminPage.goto('/admin/media');
+    // Let the pending queue finish loading before switching lists.
+    await expect(adminPage.getByText(/Select all on page|Nothing to review here/).first()).toBeVisible();
+    await adminPage.getByRole('button', { name: /^approved$/i }).click();
+    // Each project run adds its own fixture photo: pick this one.
+    const preview = adminPage.locator(`[data-testid="border-preview"][data-media-id="${photo.id}"]`);
+    await expect(preview).toContainText('Solid border detected: keeps 75% × 73% of the image.');
+    await preview.getByRole('button', { name: 'Show the whole image' }).click();
+    await expect(preview).toContainText('Shown whole, as chosen by an admin.');
+  } finally {
+    await adminContext.close();
+  }
+
+  await page.reload();
+  await expect(page.getByRole('heading', { name: photo.title, exact: true })).toBeVisible();
+  await expect(page.getByTestId('cropped-image')).toHaveCount(0);
+  const whole = page.getByRole('img', { name: photo.title, exact: true });
+  await expect.poll(() => whole.evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth)).toBe(400);
+  expect((await magentaPixels(page.context(), whole)).magenta).toBeGreaterThan(0);
+});

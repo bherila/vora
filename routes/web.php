@@ -543,6 +543,7 @@ Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('api/admin')->
     Route::get('/media-duplicates', [AdminMediaDuplicateController::class, 'apiIndex']);
     Route::post('/media/{media}/duplicate-review', [AdminMediaDuplicateController::class, 'queueReview']);
     Route::post('/media/{media}/moderate', [AdminMediaController::class, 'moderate'])->withTrashed();
+    Route::put('/media/{media}/photo-border', [AdminMediaController::class, 'photoBorder'])->withTrashed();
 
     Route::get('/reports', [AdminReportController::class, 'apiIndex']);
     Route::post('/reports/{report}/act', [AdminReportController::class, 'act']);

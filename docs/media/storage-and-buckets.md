@@ -69,6 +69,18 @@ A photo the worker has not measured yet stays as it is, and a border that never
 appears is not reported as stuck. Roll out with `detect`, check the previews in
 admin review, then switch to `on`.
 
+A wrong crop can be overruled per photo: **Show the whole image** in admin
+review (`PUT /api/admin/media/{id}/photo-border` with `show_whole`) records who
+chose it and when (`photo_border_ignored_at`, `photo_border_ignored_by_user_id`)
+and shows that photo whole everywhere; **Crop the border** undoes it. The
+measured border is kept, so review still shows what was detected.
+
+`php artisan media:border-report` (read-only; `--json`, `--samples=N`) shows
+where the rollout stands: photos hashed, borders measured and not yet measured,
+with and without a border, those the worker could not measure, those shown
+whole by an admin, and the most-cropped photos with links, which are the ones
+to check first. Rejected photos are left out, since their borders are never read.
+
 ## Existing-installation schema compatibility
 
 Upload records need nullable `media.multipart_expected_size_bytes` and

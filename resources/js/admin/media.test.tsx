@@ -106,6 +106,40 @@ describe('moderating in place', () => {
     expect(screen.getByRole('img', { name: 'Without its border: Row 1' })).toHaveAttribute('src', 'https://storage.test/1-thumb.jpg');
   });
 
+  it('lets an admin show a wrongly cropped photo whole, and crop it again', async () => {
+    jest.mocked(fetchWrapper.get).mockResolvedValueOnce(page([
+      row(1, { thumbnail_url: 'https://storage.test/1-thumb.jpg', border_crop: { x: 0, y: 0.1, width: 1, height: 0.8, aspect_ratio: 2 } }),
+    ]));
+    jest.mocked(fetchWrapper.put).mockReset()
+      .mockResolvedValueOnce({ success: true, data: { id: 1, border_ignored: true } })
+      .mockResolvedValueOnce({ success: true, data: { id: 1, border_ignored: false } });
+
+    render(<AdminMediaPage />);
+    await screen.findByText('Row 1');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show the whole image' }));
+    await screen.findByText(/Shown whole, as chosen by an admin/);
+    expect(fetchWrapper.put).toHaveBeenLastCalledWith('/api/admin/media/1/photo-border', { show_whole: true });
+    expect(screen.queryByTestId('cropped-image')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Crop the border' }));
+    await screen.findByRole('img', { name: 'Without its border: Row 1' });
+    expect(fetchWrapper.put).toHaveBeenLastCalledWith('/api/admin/media/1/photo-border', { show_whole: false });
+  });
+
+  it('shows a photo an admin already chose to show whole', async () => {
+    jest.mocked(fetchWrapper.get).mockResolvedValueOnce(page([
+      row(1, { thumbnail_url: 'https://storage.test/1-thumb.jpg', border_crop: { x: 0, y: 0.1, width: 1, height: 0.8, aspect_ratio: 2 }, border_ignored: true }),
+    ]));
+
+    render(<AdminMediaPage />);
+    await screen.findByText('Row 1');
+
+    expect(screen.getByText(/Shown whole, as chosen by an admin/)).toBeInTheDocument();
+    expect(screen.queryByTestId('cropped-image')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Crop the border' })).toBeEnabled();
+  });
+
   it('removes an approved row from the pending list without reloading the queue', async () => {
     jest.mocked(fetchWrapper.get).mockResolvedValueOnce(page([row(1), row(2)]));
     jest.mocked(fetchWrapper.post).mockResolvedValueOnce({ success: true, data: { ...row(1), moderation_status: 'approved' } });
@@ -467,6 +501,19 @@ describe('moderating in place', () => {
     jest.mocked(fetchWrapper.get).mockResolvedValueOnce(page([row(2)]));
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await screen.findByText('Row 2');
+  });
+
+  it('does not show the previous filter rows when another filter fails to load', async () => {
+    jest.mocked(fetchWrapper.get)
+      .mockResolvedValueOnce(page([row(1)]))
+      .mockRejectedValueOnce('Server error');
+
+    render(<AdminMediaPage />);
+    await screen.findByText('Row 1');
+    fireEvent.click(screen.getByRole('button', { name: 'approved' }));
+
+    await screen.findByText('The review queue could not be loaded.');
+    expect(screen.queryByText('Row 1')).not.toBeInTheDocument();
   });
 
   it('shows a cross-account match found once a photo is hashed', async () => {
