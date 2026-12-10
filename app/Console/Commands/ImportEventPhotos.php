@@ -6,6 +6,7 @@ use App\Enums\Audience;
 use App\Enums\EventVisibility;
 use App\Enums\MediaPurpose;
 use App\Enums\MediaType;
+use App\Enums\ModerationStatus;
 use App\Enums\RestrictionCapability;
 use App\Models\Event;
 use App\Models\Media;
@@ -32,6 +33,8 @@ use Throwable;
  * hash, EXIF summary, capture time) computed here. Meant for photographers'
  * deliveries: re-running it on the same or a later delivery skips files
  * already in the Event, and a re-edited photo joins its earlier versions.
+ * --version-suffix groups a delivery's alternative edits (a black-and-white
+ * "copy", say) by name, since such an edit hashes too far from its original.
  */
 class ImportEventPhotos extends Command
 {
@@ -43,6 +46,7 @@ class ImportEventPhotos extends Command
         {--approve : Approve each upload, publishing it to the Event (the account must be an administrator)}
         {--create : Create the Event, visible to everyone, when no Event has this name}
         {--timezone= : Time zone of an Event made with --create, such as America/Denver}
+        {--version-suffix= : A file named <name><suffix>.<ext>, such as "0001copy.jpg" for "copy", is added as a version of the photo named <name>.<ext> that this account already has in the Event}
         {--dry-run : Report what would be uploaded or skipped, and change nothing}';
 
     protected $description = 'Upload local photos to an Event as an attendee, skipping files already in it.';
@@ -134,8 +138,10 @@ class ImportEventPhotos extends Command
 
                 return;
             }
+            $versionOf = $this->versionOf($name, $user, $event);
+            $note = $versionOf === null ? '' : " (version of {$versionOf->original_filename} {$versionOf->ulid})";
             if ($this->option('dry-run')) {
-                $this->line("new   {$path}");
+                $this->line("new   {$path}{$note}");
                 $this->counts['uploaded']++;
 
                 return;
@@ -164,6 +170,12 @@ class ImportEventPhotos extends Command
                 throw new \RuntimeException('storage did not confirm the upload');
             }
             $media->refresh();
+            if ($versionOf !== null) {
+                // Completion grouped it by perceptual hash, if at all; the name
+                // decides. Set before approval, so it is never published alone.
+                $media->photo_group_ulid = $versionOf->photo_group_ulid ?? $versionOf->ulid;
+                $media->saveQuietly();
+            }
             $this->counts['uploaded']++;
             $status = 'up';
             if ($this->option('approve') && $media->isPendingReview()) {
@@ -176,6 +188,36 @@ class ImportEventPhotos extends Command
             $this->error("fail  {$path}: {$exception->getMessage()}");
             $this->counts['failed']++;
         }
+    }
+
+    /**
+     * The photo a --version-suffix file is a version of: the one this account
+     * uploaded to the Event under the name without the suffix. Null when the
+     * name has no suffix; an error when no such photo, or more than one group
+     * of them, is there, so the file is never published as a photo of its own.
+     */
+    private function versionOf(string $name, User $user, Event $event): ?Media
+    {
+        $suffix = (string) $this->option('version-suffix');
+        $extension = pathinfo($name, PATHINFO_EXTENSION);
+        $stem = $extension === '' ? $name : substr($name, 0, -strlen($extension) - 1);
+        if ($suffix === '' || ! str_ends_with($stem, $suffix) || $stem === $suffix) {
+            return null;
+        }
+        $original = substr($stem, 0, -strlen($suffix)).($extension === '' ? '' : '.'.$extension);
+        $matches = $event->exists ? Media::query()->where('event_id', $event->id)->where('user_id', $user->id)
+            ->where('purpose', MediaPurpose::Event)->where('type', MediaType::Photo)
+            ->where('original_filename', $original)->where('upload_status', 'ready')
+            ->where('moderation_status', '!=', ModerationStatus::Rejected)
+            ->orderBy('id')->get() : collect();
+        if ($matches->isEmpty()) {
+            throw new \RuntimeException("no photo named {$original} is in the Event to add this version to; import it first");
+        }
+        if ($matches->map(fn (Media $photo): string => $photo->photo_group_ulid ?? $photo->ulid)->unique()->count() > 1) {
+            throw new \RuntimeException("more than one photo named {$original} is in the Event; add this version in the app");
+        }
+
+        return $matches->first();
     }
 
     /**
