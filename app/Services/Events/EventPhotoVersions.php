@@ -25,6 +25,9 @@ class EventPhotoVersions
     /** Photos sharing one capture second: a burst rarely has more. */
     private const RECOLOUR_CANDIDATE_LIMIT = 8;
 
+    /** The most of one thumbnail read for a recolour comparison. */
+    private const RECOLOUR_THUMBNAIL_MAX_BYTES = 2 * 1024 * 1024;
+
     private const MIME_TYPES = ['image/jpeg', 'image/png', 'image/heic', 'image/heif'];
 
     public static function supportsMime(string $mime): bool
@@ -182,7 +185,9 @@ class EventPhotoVersions
     /** @return array{width: int, height: int, rgb: list<array{float, float, float}>}|null */
     private function thumbnailSample(string $key): ?array
     {
-        $limit = (int) config('media.thumbnail.max_bytes');
+        // Thumbnails are about 100 KB; 0 or less configures no upload limit.
+        $configured = (int) config('media.thumbnail.max_bytes');
+        $limit = $configured > 0 ? min($configured, self::RECOLOUR_THUMBNAIL_MAX_BYTES) : self::RECOLOUR_THUMBNAIL_MAX_BYTES;
         $stream = app(FileStorageService::class)->readStream((string) config('media.thumbnail_disk'), $key);
         if (! is_resource($stream)) {
             return null;

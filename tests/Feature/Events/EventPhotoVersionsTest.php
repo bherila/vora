@@ -105,11 +105,12 @@ class EventPhotoVersionsTest extends TestCase
         $this->assertNotEmpty($readLevels);
         $this->assertSame([$outerLevel], array_values(array_unique($readLevels)));
 
-        // Uploaded the other way round, the colour photo joins the copy.
+        // Uploaded the other way round, the colour photo joins the copy. A
+        // configured limit of 0 means no thumbnail size limit, not "read nothing".
         $laterGrey = RecolourMatchTest::scene(shift: 5);
         imagefilter($laterGrey, IMG_FILTER_GRAYSCALE);
         $firstCopy = $this->photo(['captured_at' => '2026-10-03 21:10:00', 'perceptual_hash' => $this->farHash(2), 'thumbnail_key' => $this->thumbnail($laterGrey)]);
-        $laterColour = $this->upload('2026-10-03T21:10:00+00:00', RecolourMatchTest::scene(shift: 5), $this->farHash(3));
+        $laterColour = $this->upload('2026-10-03T21:10:00+00:00', RecolourMatchTest::scene(shift: 5), $this->farHash(3), beforeCompletion: fn () => config(['media.thumbnail.max_bytes' => 0]));
         $this->assertSame($firstCopy->ulid, $laterColour->photo_group_ulid);
     }
 
