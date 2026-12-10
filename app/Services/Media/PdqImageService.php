@@ -88,7 +88,7 @@ class PdqImageService
             // The same mapping carries the border when the worker measured it.
             $border = self::photoBorderMode() === 'off' ? null : $this->parseBorder($mapping);
             if ($border !== null) {
-                $photo->photo_border = $border;
+                $this->applyBorder($photo, $border, $mapping);
                 $photo->photo_border_checked_at = now();
             }
         }
@@ -111,7 +111,10 @@ class PdqImageService
         if ($photo->type !== MediaType::Photo || self::photoBorderMode() === 'off') {
             return false;
         }
-        if ($photo->photo_border !== null) {
+        // A border with a crop is read again until the worker has hashed the
+        // picture inside it, which it does on its next sweep for an image it
+        // measured before it hashed borders.
+        if ($photo->photo_border !== null && ! $photo->border_pdq_pending) {
             return true;
         }
         if (($photo->photo_border_checked_at !== null
@@ -124,12 +127,41 @@ class PdqImageService
         $border = $mapping === null ? null : $this->parseBorder($mapping);
 
         $photo->photo_border_checked_at = now();
-        if ($border !== null) {
-            $photo->photo_border = $border;
+        $hadPictureHash = $photo->border_pdq_hash !== null;
+        if ($border !== null && $mapping !== null) {
+            $this->applyBorder($photo, $border, $mapping);
         }
         $photo->saveQuietly();
 
-        return $border !== null;
+        // A picture hash that arrives after the photo's own hash can find a
+        // duplicate the photo's own hash missed.
+        if (! $hadPictureHash && $photo->border_pdq_hash !== null && $photo->pdq_hash !== null) {
+            $this->duplicates->flagPdqDuplicate($photo);
+        }
+
+        return $photo->photo_border !== null && ! $photo->border_pdq_pending;
+    }
+
+    /**
+     * Store a parsed border with the worker's PDQ hash of the picture inside
+     * it. A crop without that hash (and without the worker's pdqError) is
+     * marked pending, so the sweep reads the mapping again.
+     *
+     * @param  array{crop: array<string, float>|null}  $border
+     * @param  array<string, mixed>  $mapping
+     */
+    private function applyBorder(Media $photo, array $border, array $mapping): void
+    {
+        $photo->photo_border = $border;
+        $photo->border_pdq_hash = null;
+        $photo->border_pdq_pending = false;
+        if ($border['crop'] === null) {
+            return;
+        }
+        $measured = is_array($mapping['border'] ?? null) ? $mapping['border'] : [];
+        $photo->border_pdq_hash = $this->normalizePdqHash($measured['pdqHash'] ?? null);
+        $photo->border_pdq_pending = $photo->border_pdq_hash === null
+            && ! (is_string($measured['pdqError'] ?? null) && $measured['pdqError'] !== '');
     }
 
     /**
@@ -281,8 +313,11 @@ class PdqImageService
      */
     private function parsePdqHash(array $mapping): ?string
     {
-        $hash = $mapping['pdqHash'] ?? null;
+        return $this->normalizePdqHash($mapping['pdqHash'] ?? null);
+    }
 
+    private function normalizePdqHash(mixed $hash): ?string
+    {
         if (! is_string($hash)) {
             return null;
         }

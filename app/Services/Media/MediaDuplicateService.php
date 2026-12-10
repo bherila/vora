@@ -168,7 +168,9 @@ class MediaDuplicateService
      * Flag a freshly hashed photo as a likely duplicate of the owner's nearest
      * photo in the same destination within the PDQ threshold. The PDQ hash
      * (computed by the out-of-band image worker) is more robust than the client
-     * blockhash, so it catches re-uploads the perceptual_hash pass misses. No-op
+     * blockhash, so it catches re-uploads the perceptual_hash pass misses. The
+     * hash of the picture inside a solid border counts too, so a screenshot of
+     * a photo and the photo itself match ({@see Media::pdqHashes()}). No-op
      * for videos, when the PDQ hash is missing, or for destinations that are
      * never flagged. The global cross-account search is admin-only and lives
      * elsewhere.
@@ -187,13 +189,13 @@ class MediaDuplicateService
             ->whereNotNull('pdq_hash')
             ->orderByDesc('id')
             ->limit(self::candidateLimit())
-            ->get(['id', 'pdq_hash', 'duplicate_of_media_id', 'user_id', 'type', 'purpose'])
+            ->get(['id', 'pdq_hash', 'border_pdq_hash', 'duplicate_of_media_id', 'user_id', 'type', 'purpose'])
             ->sortBy('id');
 
         $best = null;
         $bestDistance = null;
         foreach ($candidates as $candidate) {
-            $distance = PerceptualHash::hammingDistanceHex($media->pdq_hash, $candidate->pdq_hash);
+            $distance = PerceptualHash::closestHammingDistanceHex($media->pdqHashes(), $candidate->pdqHashes());
             if ($distance === null || $distance > self::PDQ_THRESHOLD) {
                 continue;
             }

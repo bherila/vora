@@ -65,6 +65,29 @@ class PerceptualHash
     }
 
     /**
+     * The smallest hammingDistanceHex() between any hash of one list and any
+     * of the other (a photo's own PDQ hash and the one of the picture inside
+     * its border). Null when no pair can be compared.
+     *
+     * @param  list<string>  $a
+     * @param  list<string>  $b
+     */
+    public static function closestHammingDistanceHex(array $a, array $b): ?int
+    {
+        $closest = null;
+        foreach ($a as $left) {
+            foreach ($b as $right) {
+                $distance = self::hammingDistanceHex($left, $right);
+                if ($distance !== null && ($closest === null || $distance < $closest)) {
+                    $closest = $distance;
+                }
+            }
+        }
+
+        return $closest;
+    }
+
+    /**
      * Decode an even-length hex string to raw bytes, or null when it is not
      * valid hex.
      */

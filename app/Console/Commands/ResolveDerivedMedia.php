@@ -93,12 +93,14 @@ class ResolveDerivedMedia extends Command
         $live = ! $hlsConfigured ? [0, 0] : $this->resolveLiveClips($hls, $limit);
 
         // Hashed photos whose border the worker had not measured when their
-        // hash was read (MEDIA_PHOTO_BORDERS). The worker measures earlier
-        // images as its sweep reaches them, so these are re-read at most
-        // hourly; and since a worker without border detection never writes
-        // one, they never count towards a stuck alert.
+        // hash was read (MEDIA_PHOTO_BORDERS), and bordered photos whose
+        // picture it had not hashed yet. The worker reaches earlier images
+        // on its sweep, so these are re-read at most hourly; and since a
+        // worker without border detection never writes one, they never
+        // count towards a stuck alert.
         $borders = ! $pdq->diskConfigured() || PdqImageService::photoBorderMode() === 'off' ? [0, 0] : $this->resolve(
-            Media::query()->where('type', MediaType::Photo->value)->whereNotNull('pdq_hash')->whereNull('photo_border')
+            Media::query()->where('type', MediaType::Photo->value)->whereNotNull('pdq_hash')
+                ->where(fn (Builder $unread) => $unread->whereNull('photo_border')->orWhere('border_pdq_pending', true))
                 ->where(fn (Builder $due) => $due->whereNull('photo_border_checked_at')
                     ->orWhere('photo_border_checked_at', '<', now()->subMinutes(PdqImageService::BORDER_RECHECK_AFTER_MINUTES))),
             'photo_border_checked_at', $limit, fn (Media $photo): bool => $pdq->ensureBorderResolved($photo), 'photo border',
