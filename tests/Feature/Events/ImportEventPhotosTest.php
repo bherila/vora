@@ -117,6 +117,55 @@ class ImportEventPhotosTest extends TestCase
         $this->assertNotNull($first->reviewed_object_key);
     }
 
+    public function test_version_suffix_adds_an_edit_to_its_named_photo_even_when_it_looks_like_another(): void
+    {
+        $this->jpeg('0001.jpg', 640, 480, seed: 2);
+        $this->jpeg('0002.jpg', 640, 480, seed: 7);
+        $arguments = ['event' => 'Ceremony', 'paths' => [$this->dir], '--as' => 'organizer@example.test', '--approve' => true];
+        $this->artisan('events:import-photos', $arguments)->assertExitCode(0);
+        [$first, $second] = Media::query()->orderBy('id')->get()->all();
+        $this->assertNull($second->photo_group_ulid);
+        // Another account's photo of the same name is never the target.
+        $guest = User::factory()->approved()->create();
+        Media::factory()->for($guest)->create(['event_id' => $this->event->id, 'purpose' => MediaPurpose::Event, 'type' => 'photo',
+            'original_filename' => '0003.jpg', 'upload_status' => 'ready']);
+
+        // 0002copy is pixel-for-pixel 0001, so its hash alone would join 0001;
+        // 0003copy has no photo of this account to join; 0001copy is unrelated art.
+        File::ensureDirectoryExists($this->dir.'/edits');
+        imagejpeg(imagecreatefromjpeg($this->dir.'/0001.jpg'), $this->dir.'/edits/0002copy.jpg', 70);
+        $this->jpeg('edits/0001copy.jpg', 640, 480, seed: 13);
+        $this->jpeg('edits/0003copy.jpg', 200, 200, seed: 4);
+        $edits = [...$arguments, 'paths' => [$this->dir.'/edits'], '--version-suffix' => 'copy'];
+
+        $this->artisan('events:import-photos', [...$edits, '--dry-run' => true])
+            ->expectsOutputToContain('(version of 0001.jpg '.$first->ulid.')')
+            ->expectsOutputToContain('(version of 0002.jpg '.$second->ulid.')')
+            ->expectsOutputToContain('no photo named 0003.jpg')
+            ->assertExitCode(1);
+        $this->assertSame(3, Media::query()->count());
+
+        $this->artisan('events:import-photos', $edits)->expectsOutputToContain('no photo named 0003.jpg')->assertExitCode(1);
+        $copies = Media::query()->whereIn('original_filename', ['0001copy.jpg', '0002copy.jpg'])->orderBy('original_filename')->get();
+        $this->assertSame([$first->ulid, $second->ulid], $copies->pluck('photo_group_ulid')->all());
+        $this->assertSame([ModerationStatus::Approved, ModerationStatus::Approved], $copies->pluck('moderation_status')->all());
+        $this->assertFalse(Media::query()->where('original_filename', '0003copy.jpg')->exists());
+    }
+
+    public function test_version_suffix_refuses_a_name_shared_by_two_photos(): void
+    {
+        $this->jpeg('a/0001.jpg', 640, 480, seed: 2);
+        $this->jpeg('b/0001.jpg', 640, 480, seed: 9);
+        $arguments = ['event' => 'Ceremony', 'paths' => [$this->dir.'/a', $this->dir.'/b'], '--as' => 'organizer@example.test'];
+        $this->artisan('events:import-photos', $arguments)->assertExitCode(0);
+        $this->assertSame(2, Media::query()->whereNull('photo_group_ulid')->count());
+        $this->jpeg('c/0001copy.jpg', 640, 480, seed: 5);
+
+        $this->artisan('events:import-photos', [...$arguments, 'paths' => [$this->dir.'/c'], '--version-suffix' => 'copy'])
+            ->expectsOutputToContain('more than one photo named 0001.jpg')->assertExitCode(1);
+        $this->assertSame(2, Media::query()->count());
+    }
+
     public function test_a_re_run_with_approve_approves_photos_an_earlier_run_left_awaiting_review(): void
     {
         $this->jpeg('one.jpg', 200, 200);
@@ -203,6 +252,7 @@ class ImportEventPhotosTest extends TestCase
         if ($exif !== []) {
             $bytes = "\xFF\xD8".$this->app1($exif).substr($bytes, 2);
         }
+        File::ensureDirectoryExists(dirname($this->dir.'/'.$name));
         file_put_contents($this->dir.'/'.$name, $bytes);
     }
 
