@@ -113,6 +113,7 @@ export function PostCard({ post: initialPost, expanded = false, readOnly = false
   const authorLabel = post.as_character?.display_name ?? post.author?.display_name ?? 'Unknown';
   const personaHref = !readOnly && post.as_character?.ulid ? `/c/${post.as_character.ulid}` : null;
   const avatarSrc = post.as_character ? post.as_character.avatar?.thumbnail_url ?? post.as_character.avatar?.url ?? null : post.author?.avatar_url ?? null;
+  const avatarCrop = post.as_character ? post.as_character.avatar?.display_crop : post.author?.avatar_crop;
   const previews = post.attachments.filter((attachment) => attachment.type === 'media' && attachment.thumbnail_url);
   const stories = post.attachments.filter((attachment) => attachment.type === 'story');
   const chips = post.attachments.filter((attachment) => !previews.includes(attachment) && !stories.includes(attachment));
@@ -132,7 +133,7 @@ export function PostCard({ post: initialPost, expanded = false, readOnly = false
   return (
     <article className="overflow-hidden rounded-xl border bg-card text-card-foreground">
       <header className="flex items-center gap-3 px-4 pt-4">
-        <Avatar name={authorLabel} src={avatarSrc} sizeClassName="h-10 w-10" />
+        <Avatar name={authorLabel} src={avatarSrc} crop={avatarCrop} sizeClassName="h-10 w-10" />
         <div className="min-w-0 flex-1">
           <p className="flex min-w-0 items-center gap-2 font-medium">
             <span className="truncate">{personaHref ? <a href={personaHref} className="hover:underline">{authorLabel}</a> : authorLabel}</span>

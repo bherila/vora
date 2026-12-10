@@ -17,6 +17,7 @@ import { moduleEnabled } from '@/instance';
 import { type Audience } from '@/lib/audience';
 import { StorageQuotaSummary } from '@/library/StorageQuotaSummary';
 import { type AccountStorageUsage, EMPTY_STORAGE_USAGE } from '@/library/types';
+import type { BorderCrop } from '@/media/CroppedImage';
 import { formatBytes } from '@/media/types';
 import {
   GENDER_OPTIONS,
@@ -143,6 +144,7 @@ interface MutedIdentity {
   id: number;
   display_name: string;
   avatar_url: string | null;
+  avatar_crop?: BorderCrop | null;
   profile_url: string;
 }
 
@@ -152,6 +154,7 @@ interface BlockedIdentity {
   id: number;
   display_name: string;
   avatar_url: string | null;
+  avatar_crop?: BorderCrop | null;
   blocked_at: string | null;
 }
 
@@ -793,7 +796,7 @@ export function UserSettingsPage() {
                   {blockedIdentities.map((identity) => (
                     <li key={identity.block_id} className="flex items-center justify-between gap-3 p-3">
                       <div className="flex min-w-0 items-center gap-3">
-                        <Avatar name={identity.display_name} src={identity.avatar_url} sizeClassName="h-10 w-10" />
+                        <Avatar name={identity.display_name} src={identity.avatar_url} crop={identity.avatar_crop} sizeClassName="h-10 w-10" />
                         <div className="min-w-0">
                           <p className="truncate">
                             {identity.display_name}
@@ -839,7 +842,7 @@ export function UserSettingsPage() {
                   {mutedIdentities.map((identity) => (
                     <li key={`${identity.type}:${identity.id}`} className="flex items-center justify-between gap-3 p-3">
                       <a className="flex min-w-0 items-center gap-3 underline-offset-4 hover:underline" href={identity.profile_url}>
-                        <Avatar name={identity.display_name} src={identity.avatar_url} sizeClassName="h-10 w-10" />
+                        <Avatar name={identity.display_name} src={identity.avatar_url} crop={identity.avatar_crop} sizeClassName="h-10 w-10" />
                         <span className="truncate">{identity.display_name}</span>
                         {identity.type === 'character' && <span className="text-xs text-muted-foreground">Persona</span>}
                       </a>

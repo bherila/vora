@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { fetchWrapper } from '@/fetchWrapper';
+import type { BorderCrop } from '@/media/CroppedImage';
 import { safeInternalUrl } from '@/security/dom-url';
 import { useProfileSetupGate } from '@/user/profile-setup-gate';
 
@@ -19,6 +20,7 @@ export interface SuggestedPerson {
   id: number;
   display_name: string;
   avatar_url: string | null;
+  avatar_crop?: BorderCrop | null;
   href: string;
   interest_match_score: number;
   matching_interests_count: number;
@@ -29,6 +31,7 @@ interface RecentProfile {
   id: number;
   display_name: string;
   avatar_url: string | null;
+  avatar_crop?: BorderCrop | null;
   href: string;
 }
 
@@ -45,18 +48,20 @@ interface SideRailResponse {
 function PersonLink({
   name,
   avatarUrl,
+  avatarCrop,
   href,
   detail,
 }: {
   name: string;
   avatarUrl: string | null;
+  avatarCrop?: BorderCrop | null | undefined;
   href: string;
   detail?: string | undefined;
 }) {
   const safeHref = safeInternalUrl(href);
   const content = (
     <>
-      <Avatar name={name} src={avatarUrl} sizeClassName="h-8 w-8" />
+      <Avatar name={name} src={avatarUrl} crop={avatarCrop} sizeClassName="h-8 w-8" />
       <span className="min-w-0">
         <span className="block truncate text-sm font-medium">{name}</span>
         {detail && <span className="block text-xs text-muted-foreground">{detail}</span>}
@@ -204,6 +209,7 @@ export function AppSideRail({ suggestions = true }: AppSideRailProps) {
                 <PersonLink
                   name={person.display_name}
                   avatarUrl={person.avatar_url}
+                  avatarCrop={person.avatar_crop}
                   href={person.href}
                   detail={
                     person.matching_interests_count > 0
@@ -237,6 +243,7 @@ export function AppSideRail({ suggestions = true }: AppSideRailProps) {
                 key={`${profile.type}-${profile.id}`}
                 name={profile.display_name}
                 avatarUrl={profile.avatar_url}
+                avatarCrop={profile.avatar_crop}
                 href={profile.href}
               />
             ))}
@@ -307,6 +314,7 @@ export function SuggestedPeopleStrip() {
             <PersonLink
               name={person.display_name}
               avatarUrl={person.avatar_url}
+              avatarCrop={person.avatar_crop}
               href={person.href}
               detail={
                 person.matching_interests_count > 0

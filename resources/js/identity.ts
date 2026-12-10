@@ -2,11 +2,14 @@ import { useSyncExternalStore } from 'react';
 
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
+import type { BorderCrop } from '@/media/CroppedImage';
 
 export interface IdentityOption {
   id: number | null;
   displayName: string;
   avatarUrl: string | null;
+  /** The avatar without its solid border, when it is shown so. */
+  avatarCrop?: BorderCrop | null;
 }
 
 export interface IdentitySnapshot {

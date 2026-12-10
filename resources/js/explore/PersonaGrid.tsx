@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { Avatar } from '@/components/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import type { BorderCrop } from '@/media/CroppedImage';
 
 /** A discoverable persona card (Explore's Personas tab, the People directory).
  *  Deliberately carries nothing about the human behind the persona. */
@@ -13,6 +14,7 @@ export interface PersonaDiscoveryItem {
   display_name: string;
   description: string | null;
   avatar_url: string | null;
+  avatar_crop?: BorderCrop | null;
   user_type: string | null;
   gender: string | null;
   favorited?: boolean;
@@ -30,7 +32,7 @@ export function PersonaGrid({ items, renderActions }: PersonaGridProps) {
         <Card key={persona.id}>
           <CardHeader className="flex flex-row items-start justify-between gap-2">
             <div className="flex min-w-0 items-center gap-3">
-              <Avatar name={persona.display_name} src={persona.avatar_url} sizeClassName="h-10 w-10" />
+              <Avatar name={persona.display_name} src={persona.avatar_url} crop={persona.avatar_crop} sizeClassName="h-10 w-10" />
               <div className="min-w-0">
                 <CardTitle className="truncate text-base">{persona.display_name}</CardTitle>
                 <div className="mt-1 flex flex-wrap gap-1">

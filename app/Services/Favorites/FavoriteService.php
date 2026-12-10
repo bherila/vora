@@ -11,6 +11,7 @@ use App\Models\Post;
 use App\Models\Story;
 use App\Models\User;
 use App\Services\Media\MediaResponseService;
+use App\Services\Media\PdqImageService;
 use App\Services\Moderation\RestrictionGate;
 use App\Services\Privacy\ProfileGate;
 use App\Support\InstanceFeatures;
@@ -205,11 +206,21 @@ class FavoriteService
     /**
      * A uniform card for any favoritable item. The optional viewer lets avatar
      * thumbnails honour moderation: an unreviewed profile picture is shown only
-     * to its owner, matching {@see UserPresenter::pictureUrl}.
+     * to its owner, matching {@see UserPresenter::pictureUrl}. display_crop is
+     * the thumbnail's photo without its solid border
+     * ({@see PdqImageService::displayCrop}), or null.
      *
      * @return array<string, mixed>
      */
     public function present(Model $item, ?User $viewer = null): array
+    {
+        return $this->card($item, $viewer) + ['display_crop' => null];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function card(Model $item, ?User $viewer): array
     {
         return match (true) {
             $item instanceof Media => [
@@ -221,7 +232,7 @@ class FavoriteService
                 'label' => $item->title ?: 'Untitled media',
                 'subtitle' => ucfirst($item->type->value ?? (string) $item->type),
                 'href' => $item->purpose === MediaPurpose::Event ? "/events?media={$item->ulid}" : "/m/{$item->ulid}",
-                'thumbnail_url' => $this->visitorMediaThumb($item),
+                ...$this->visitorMediaThumb($item),
             ],
             $item instanceof Story => [
                 'type' => 'story',
@@ -245,7 +256,7 @@ class FavoriteService
                 'label' => $item->display_name ?: $item->name,
                 'subtitle' => 'Profile',
                 'href' => "/users/{$item->id}",
-                'thumbnail_url' => UserPresenter::avatarUrl($item, $this->responder, $viewer),
+                ...$this->pictureThumb($item->profilePicture, $viewer),
             ],
             $item instanceof Character => [
                 'type' => 'character',
@@ -253,7 +264,7 @@ class FavoriteService
                 'label' => $item->display_name,
                 'subtitle' => 'Character',
                 'href' => "/c/{$item->ulid}",
-                'thumbnail_url' => UserPresenter::pictureUrl($item->profilePicture, $this->responder, $viewer),
+                ...$this->pictureThumb($item->profilePicture, $viewer),
             ],
             default => [
                 'type' => 'unknown',
@@ -266,15 +277,27 @@ class FavoriteService
         };
     }
 
-    private function visitorMediaThumb(?Media $media): ?string
+    /**
+     * @return array{thumbnail_url: ?string, display_crop: ?array<string, float>}
+     */
+    private function visitorMediaThumb(Media $media): array
     {
-        if (! $media instanceof Media) {
-            return null;
-        }
-
         $payload = $this->responder->visitorItem($media, resolveHls: false);
+        $url = $payload['thumbnail_url'] ?? $payload['url'] ?? null;
 
-        return $payload['thumbnail_url'] ?? $payload['url'] ?? null;
+        return ['thumbnail_url' => $url, 'display_crop' => $url !== null ? PdqImageService::displayCrop($media) : null];
+    }
+
+    /**
+     * A profile picture as a card thumbnail, with its crop.
+     *
+     * @return array{thumbnail_url: ?string, display_crop: ?array<string, float>}
+     */
+    private function pictureThumb(?Media $picture, ?User $viewer): array
+    {
+        $avatar = UserPresenter::picture($picture, $this->responder, $viewer);
+
+        return ['thumbnail_url' => $avatar['avatar_url'], 'display_crop' => $avatar['avatar_crop']];
     }
 
     private function canSeeUser(User $viewer, User $target): bool

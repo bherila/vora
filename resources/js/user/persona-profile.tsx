@@ -15,6 +15,7 @@ import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
+import type { BorderCrop } from '@/media/CroppedImage';
 import { MediaListTab, PostsListTab, StoriesListTab } from '@/user/profile-tabs';
 import { type ProfileViewAs, ViewAsBanner } from '@/user/view-as-control';
 
@@ -30,6 +31,7 @@ export interface PersonaProfileData {
   display_name: string;
   description: string | null;
   avatar_url: string | null;
+  avatar_crop?: BorderCrop | null;
   user_type: string | null;
   gender: string | null;
   is_owner: boolean;
@@ -51,6 +53,7 @@ interface FollowerIdentity {
   id: number;
   display_name: string;
   avatar_url: string | null;
+  avatar_crop?: BorderCrop | null;
   restricted: boolean;
 }
 
@@ -140,7 +143,7 @@ export function PersonaProfileView({ persona, viewAs = null }: PersonaProfileVie
         <CardHeader>
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex min-w-0 items-center gap-4">
-              <Avatar name={persona.display_name} src={persona.avatar_url} sizeClassName="h-20 w-20" />
+              <Avatar name={persona.display_name} src={persona.avatar_url} crop={persona.avatar_crop} sizeClassName="h-20 w-20" />
               <div className="min-w-0">
                 <h1 className="truncate text-2xl font-semibold leading-none">{persona.display_name}</h1>
                 <CardDescription className="mt-1 flex flex-wrap items-center gap-2">
@@ -251,7 +254,7 @@ export function PersonaProfileView({ persona, viewAs = null }: PersonaProfileVie
             <div className="space-y-3">
               {followData.followers.map((entry) => (
                 <div key={entry.follower.id} className="flex items-center gap-3 rounded-lg border p-3">
-                  <Avatar name={entry.follower.display_name} src={entry.follower.avatar_url} sizeClassName="h-10 w-10" />
+                  <Avatar name={entry.follower.display_name} src={entry.follower.avatar_url} crop={entry.follower.avatar_crop} sizeClassName="h-10 w-10" />
                   <div className="min-w-0">
                     <a className="block truncate text-sm font-medium underline underline-offset-4" href={`/users/${entry.follower.id}`}>
                       {entry.follower.display_name}

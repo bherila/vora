@@ -4,13 +4,20 @@ namespace Tests\Feature\Media;
 
 use App\Console\Commands\ResolveDerivedMedia;
 use App\Enums\Audience;
+use App\Enums\MediaPurpose;
+use App\Models\Character;
+use App\Models\Event;
+use App\Models\Favorite;
 use App\Models\LibraryItem;
 use App\Models\Media;
 use App\Models\Post;
 use App\Models\User;
+use App\Services\FileStorageService;
 use App\Services\Library\LibraryPresenter;
+use App\Services\Media\MediaResponseService;
 use App\Services\Media\PdqImageService;
 use App\Support\MediaPresenter;
+use App\Support\UserPresenter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Storage;
@@ -293,6 +300,109 @@ class PhotoBorderTest extends TestCase
         $this->flushSession();
         // JSON turns 0.0 and 1.0 into 0 and 1.
         $this->assertEquals(self::SHOWN, $this->initialData($this->get('/s/'.basename($url))->assertOk())['share']['display_crop']);
+    }
+
+    /** Gives the user a bordered, approved profile picture. */
+    private function withBorderedAvatar(User $user): User
+    {
+        $picture = Media::factory()->for($user)->profilePicture()->approved()->create([
+            'photo_border' => ['crop' => ['x' => 0, 'y' => 0.1, 'width' => 1, 'height' => 0.8], 'aspect_ratio' => 2.0],
+        ]);
+        $user->forceFill(['profile_picture_media_id' => $picture->id])->save();
+
+        return $user;
+    }
+
+    private function fakeSignedUrls(): void
+    {
+        $this->mock(FileStorageService::class, function ($mock): void {
+            $mock->shouldReceive('getSignedViewUrl')->andReturn('https://storage.example.test/view');
+        });
+    }
+
+    public function test_avatars_carry_the_crop_when_on(): void
+    {
+        $this->fakeSignedUrls();
+        User::factory()->create(); // spacer so nobody here is the admin (id 1)
+        $viewer = User::factory()->approved()->create();
+        $target = $this->withBorderedAvatar(User::factory()->approved()->create());
+        $entry = fn (): array => collect($this->actingAs($viewer)->getJson('/api/users')->assertOk()->json('data'))->firstWhere('id', $target->id);
+
+        // detect: the whole picture.
+        $this->assertNotNull($entry()['avatar_url']);
+        $this->assertNull($entry()['avatar_crop']);
+
+        config(['media.photo_borders' => 'on']);
+        $this->assertEquals(self::SHOWN, $entry()['avatar_crop']);
+
+        // The navbar shows the owner's own avatar cropped too.
+        $navbar = $this->initialData($this->actingAs($target)->get('/me')->assertOk())['navbar'];
+        $this->assertEquals(self::SHOWN, $navbar['accountMenu']['avatarCrop']);
+
+        // A persona's avatar comes from the same rule.
+        $character = Character::factory()->for($target)->create(['profile_picture_media_id' => $target->profile_picture_media_id]);
+        $this->assertSame(self::SHOWN, UserPresenter::picture($character->profilePicture, app(MediaResponseService::class), $viewer)['avatar_crop']);
+
+        // A picture others may not see yet reports nothing about itself.
+        $target->profilePicture->forceFill(['moderation_status' => 'pending'])->saveQuietly();
+        $this->assertNull($entry()['avatar_url']);
+        $this->assertNull($entry()['avatar_crop']);
+    }
+
+    public function test_favorites_carry_the_crop_when_on(): void
+    {
+        config(['instance.modules.favorites' => true, 'instance.modules.profiles' => true]);
+        $this->fakeSignedUrls();
+        User::factory()->create();
+        $owner = User::factory()->approved()->create();
+        $photo = $this->borderedPhoto(User::factory()->approved()->create());
+        $person = $this->withBorderedAvatar(User::factory()->approved()->create());
+        foreach ([$photo, $person] as $item) {
+            Favorite::create(['user_id' => $owner->id, 'favoritable_type' => $item->getMorphClass(), 'favoritable_id' => $item->id]);
+        }
+        $cards = fn (): array => collect($this->actingAs($owner)->getJson("/api/users/{$owner->id}/favorites")->assertOk()->json('data'))
+            ->keyBy('type')->map(fn (array $card): ?array => $card['display_crop'])->all();
+
+        $this->assertSame(['media' => null, 'user' => null], $cards());
+
+        config(['media.photo_borders' => 'on']);
+        $this->assertEquals(['media' => self::SHOWN, 'user' => self::SHOWN], $cards());
+    }
+
+    public function test_profile_content_lists_carry_the_crop_when_on(): void
+    {
+        $this->fakeSignedUrls();
+        User::factory()->create();
+        $owner = User::factory()->approved()->create();
+        $this->borderedPhoto($owner);
+        $recent = fn () => $this->actingAs(User::factory()->approved()->create())->getJson("/api/users/{$owner->id}/recent-content")->assertOk();
+
+        $recent()->assertJsonPath('data.0.type', 'media')->assertJsonPath('data.0.display_crop', null);
+
+        config(['media.photo_borders' => 'on']);
+        $recent()->assertJsonPath('data.0.display_crop.height', 0.8);
+    }
+
+    public function test_event_photo_versions_carry_the_crop_when_on(): void
+    {
+        config(['instance.modules.events' => true]);
+        $this->fakeSignedUrls();
+        User::factory()->create();
+        $owner = User::factory()->approved()->create();
+        $event = Event::create(['name' => 'Wedding', 'visibility' => 'everyone', 'timezone' => 'UTC']);
+        $event = ['purpose' => MediaPurpose::Event, 'event_id' => $event->id, 'discoverable' => false];
+        $first = $this->borderedPhoto($owner);
+        $first->forceFill($event)->save();
+        Media::factory()->for($owner)->approved()->create([...$event, 'photo_group_ulid' => $first->ulid]);
+        $versions = fn () => $this->actingAs(User::factory()->approved()->create())->getJson("/api/events/media/{$first->ulid}/variants")
+            ->assertOk()->assertJsonCount(2, 'data');
+
+        $this->assertSame([null, null], array_column($versions()->json('data'), 'display_crop'));
+
+        config(['media.photo_borders' => 'on']);
+        $crops = array_column($versions()->json('data'), 'display_crop', 'ulid');
+        $this->assertEquals(self::SHOWN, $crops[$first->ulid]);
+        $this->assertCount(1, array_filter($crops));
     }
 
     /** @return array<string, mixed> */

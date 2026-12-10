@@ -54,12 +54,16 @@ app ignores the measurement unless `MEDIA_PHOTO_BORDERS` says otherwise.
 - `on`: as `detect`, and photos are shown without their border in media
   grids (profiles, Explore, an owner's own media, Events) and on photo pages,
   in post previews, the Library and share links (`display_crop` in their
-  payloads). The image file is never changed: the page clips it
+  payloads), in favorites lists and a profile's Latest strip (`display_crop`
+  on each card), in the Event photo-version chooser (its versions are full
+  media payloads), and in avatars of users and personas wherever they appear
+  (`avatar_crop` beside `avatar_url`, from `UserPresenter::avatar()` /
+  `picture()`; `avatarCrop` in the navbar's identities and account menu). The
+  image file is never changed: the page clips it
   (`resources/js/media/CroppedImage.tsx`), 0.5% inside each bordered edge so
-  no border line shows. Admin pages keep showing the whole image, with the
-  cropped preview beside it in review. Small thumbnails elsewhere (avatars,
-  favorites and profile-content lists, the Event photo-version chooser) show
-  the whole image.
+  no border line shows; avatars fill their circle (`fit="cover"`). Admin
+  pages keep showing the whole image, with the cropped preview beside it in
+  review: admin payloads carry no crop.
 
 A photo the worker has not measured yet stays as it is, and a border that never
 appears is not reported as stuck. Roll out with `detect`, check the previews in

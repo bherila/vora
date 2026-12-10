@@ -127,7 +127,7 @@ class SideRailService
                 return [
                     'id' => $user->id,
                     'display_name' => $user->display_name ?: $user->name,
-                    'avatar_url' => UserPresenter::avatarUrl($user, $this->mediaResponder, $viewer),
+                    ...UserPresenter::avatar($user, $this->mediaResponder, $viewer),
                     'href' => route('users.profile', ['user' => $user->id], false),
                     'interest_match_score' => $interestCount > 0
                         ? (int) round(($matching / $interestCount) * 100)

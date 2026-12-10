@@ -34,7 +34,7 @@ export interface VideoMoment {
   can_delete: boolean;
   can_use_as_cover: boolean;
   can_report: boolean;
-  author: { id: number | null; display_name: string; avatar_url: string | null } | null;
+  author: { id: number | null; display_name: string; avatar_url: string | null; avatar_crop?: BorderCrop | null } | null;
   /** Same-origin routes; null when this viewer has no image for it yet. */
   image: { full_url: string; thumb_url: string; provisional: boolean } | null;
   created_at: string | null;
@@ -68,6 +68,7 @@ export interface MediaCharacter {
 export interface MediaByline {
   display_name: string;
   avatar_url: string | null;
+  avatar_crop?: BorderCrop | null;
   href: string;
   is_self: boolean;
 }
@@ -168,6 +169,7 @@ export interface MediaOwner {
   id: number | null;
   display_name: string;
   avatar_url: string | null;
+  avatar_crop?: BorderCrop | null;
   /** Profile URL (/me for the owner, /users/{id} otherwise). */
   href: string;
   is_self: boolean;

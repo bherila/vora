@@ -199,6 +199,49 @@ describe('FollowProfilePage (/me)', () => {
     )).toBeInTheDocument();
   });
 
+  it('shows the avatar, Latest strip and favorites without solid borders', async () => {
+    const crop = { x: 0, y: 0.1, width: 1, height: 0.8, aspect_ratio: 2 };
+    (fetchWrapper.get as jest.Mock).mockImplementation((url: string) => Promise.resolve(
+      url.includes('content-counts')
+        ? { data: { media: 2, stories: 0, posts: 0, favorites: 2 } }
+        : url.includes('recent-content')
+          ? {
+              data: [
+                { type: 'media', id: 1, title: 'Scan', thumbnail_url: '/scan.jpg', display_crop: crop, href: '/m/scan', created_at: null },
+                { type: 'media', id: 2, title: 'Beach', thumbnail_url: '/beach.jpg', display_crop: null, href: '/m/beach', created_at: null },
+              ],
+            }
+          : url.includes('/favorites')
+            ? {
+                data: [
+                  { type: 'media', id: 1, label: 'Saved scan', subtitle: 'Photo', href: '/m/scan', thumbnail_url: '/scan.jpg', display_crop: crop },
+                  { type: 'user', id: 9, label: 'Sam', subtitle: 'Profile', href: '/users/9', thumbnail_url: '/sam.jpg', display_crop: null },
+                ],
+              }
+            : { data: [] },
+    ));
+    setInitialData(ownerInitialData({}, {
+      followProfile: { ...ownerInitialData().followProfile as Record<string, unknown>, avatar_url: '/ben.jpg', avatar_crop: crop },
+    }));
+    render(<FollowProfilePage />);
+
+    // The header avatar.
+    expect(await screen.findByRole('img', { name: 'Ben' })).toHaveAttribute('src', '/ben.jpg');
+    expect(screen.getByRole('img', { name: 'Ben' }).closest('[data-testid="cropped-image"]')).not.toBeNull();
+
+    // The Latest strip: the bordered photo cropped, the other whole.
+    const latest = await screen.findByRole('region', { name: 'Latest' });
+    expect(within(latest).getByRole('img', { name: 'Scan' }).closest('[data-testid="cropped-image"]')).toHaveClass('h-28', 'w-28');
+    expect(within(latest).getByRole('img', { name: 'Beach' }).closest('[data-testid="cropped-image"]')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Favorites 2' }));
+    const scan = (await screen.findByText('Saved scan')).closest('a');
+    const sam = screen.getByText('Sam').closest('a');
+    expect(within(scan as HTMLElement).getByTestId('cropped-image')).toHaveClass('h-12', 'w-12');
+    expect(within(sam as HTMLElement).queryByTestId('cropped-image')).toBeNull();
+    expect((sam as HTMLElement).querySelector('img')).toHaveAttribute('src', '/sam.jpg');
+  });
+
   it('renders public preview through read-only visitor surfaces with the exact persistent copy', async () => {
     (fetchWrapper.get as jest.Mock).mockImplementation((url: string) => Promise.resolve(
       url.includes('content-counts')

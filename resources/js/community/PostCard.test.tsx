@@ -110,6 +110,18 @@ describe('PostCard', () => {
     expect(screen.getByRole('link', { name: 'Open photo: Portrait' })).toContainElement(tile);
   });
 
+  it('shows the author avatar without its solid border', () => {
+    const crop = { x: 0, y: 0.1, width: 1, height: 0.8, aspect_ratio: 2 };
+    const { rerender } = render(<PostCard post={{ ...post, as_character: null, author: { id: 3, display_name: 'Sam', avatar_url: '/sam.jpg', avatar_crop: crop } }} />);
+    expect(screen.getByTestId('cropped-image')).toContainElement(screen.getByRole('img', { name: 'Sam' }));
+
+    // A persona's avatar is its picture's own payload; whole without a border.
+    const avatar = { thumbnail_url: '/vex.jpg', url: '/vex-full.jpg', display_crop: null } as unknown as NonNullable<NonNullable<CommunityPost['as_character']>['avatar']>;
+    rerender(<PostCard post={{ ...post, as_character: { ...post.as_character!, avatar } }} />);
+    expect(screen.queryByTestId('cropped-image')).toBeNull();
+    expect(screen.getByRole('img', { name: 'Vex' })).toHaveAttribute('src', '/vex.jpg');
+  });
+
   it('falls back to a labelled chip for media without a preview yet', () => {
     render(<PostCard post={post} />);
 

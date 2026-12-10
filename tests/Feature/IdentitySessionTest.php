@@ -66,11 +66,13 @@ class IdentitySessionTest extends TestCase
                 'id' => null,
                 'displayName' => 'Human Name',
                 'avatarUrl' => null,
+                'avatarCrop' => null,
             ],
             [
                 'id' => $persona->id,
                 'displayName' => 'Persona Name',
                 'avatarUrl' => null,
+                'avatarCrop' => null,
             ],
         ], $payload['navbar']['identities']);
     }
