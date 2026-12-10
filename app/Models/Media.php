@@ -82,6 +82,8 @@ class Media extends Model
         'pdq_checked_at',
         'photo_border',
         'photo_border_checked_at',
+        'photo_border_ignored_at',
+        'photo_border_ignored_by_user_id',
         'video_metadata_checked_at',
     ];
 
@@ -158,6 +160,7 @@ class Media extends Model
             'pdq_checked_at' => 'datetime',
             'photo_border' => 'array',
             'photo_border_checked_at' => 'datetime',
+            'photo_border_ignored_at' => 'datetime',
             'size_bytes' => 'integer',
             'multipart_part_size_bytes' => 'integer',
             'multipart_expected_size_bytes' => 'integer',

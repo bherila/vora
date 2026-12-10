@@ -161,13 +161,18 @@ class PdqImageService
 
     /**
      * The crop photos are shown with: borderCrop() when MEDIA_PHOTO_BORDERS
-     * is "on", otherwise null (the whole image is shown).
+     * is "on" and no admin chose to show this photo whole, otherwise null
+     * (the whole image is shown).
      *
      * @return array{x: float, y: float, width: float, height: float, aspect_ratio: float}|null
      */
     public static function displayCrop(Media $photo): ?array
     {
-        return self::photoBorderMode() === 'on' ? self::borderCrop($photo) : null;
+        if (self::photoBorderMode() !== 'on' || $photo->photo_border_ignored_at !== null) {
+            return null;
+        }
+
+        return self::borderCrop($photo);
     }
 
     /**
@@ -218,11 +223,11 @@ class PdqImageService
      * The worker's `border`, stored as `{crop: {x, y, width, height},
      * aspect_ratio}`: the crop in fractions of the upright image and the
      * cropped picture's width / height. `{crop: null}` when the worker found no
-     * border or could not measure the image. Null when the mapping has no
-     * usable measurement yet.
+     * border, `{crop: null, failed: true}` when it could not measure the
+     * image. Null when the mapping has no usable measurement yet.
      *
      * @param  array<string, mixed>  $mapping
-     * @return array{crop: array{x: float, y: float, width: float, height: float}|null, aspect_ratio?: float}|null
+     * @return array{crop: array{x: float, y: float, width: float, height: float}|null, aspect_ratio?: float, failed?: true}|null
      */
     private function parseBorder(array $mapping): ?array
     {
@@ -232,7 +237,11 @@ class PdqImageService
         }
         $crop = $border['crop'] ?? null;
         if ($crop === null) {
-            return ['crop' => null];
+            // The worker records an image it could not decode as an error,
+            // kept so the border report can count it.
+            return is_string($border['error'] ?? null) && $border['error'] !== ''
+                ? ['crop' => null, 'failed' => true]
+                : ['crop' => null];
         }
         $width = $border['width'] ?? null;
         $height = $border['height'] ?? null;

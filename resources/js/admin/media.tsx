@@ -96,6 +96,7 @@ function badgeClass(status: ModerationStatusValue): string {
 
 export function AdminMediaPage() {
   const [items, setItems] = useState<AdminMediaItem[]>([]);
+  const [borderBusy, setBorderBusy] = useState<Record<number, boolean>>({});
   const [filter, setFilter] = useState<StatusFilter>('pending');
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
@@ -292,7 +293,12 @@ export function AdminMediaPage() {
       watch(response.refreshing ?? []);
     } catch (err) {
       if (seq === loadSeq.current) {
-        if (nextPage === 1) setLoadFailed(true);
+        if (nextPage === 1) {
+          // Never leave the previous filter's rows under the new filter.
+          setItems([]);
+          setHasMore(false);
+          setLoadFailed(true);
+        }
         toast.error(getErrorMessage(err));
       }
     } finally {
@@ -531,6 +537,22 @@ export function AdminMediaPage() {
     }
   };
 
+  // Shows a photo whole despite its detected border (a wrong crop), or crops
+  // it again.
+  const setBorderIgnored = async (item: AdminMediaItem, showWhole: boolean): Promise<void> => {
+    setBorderBusy((current) => ({ ...current, [item.id]: true }));
+    try {
+      const response = await fetchWrapper.put(`/api/admin/media/${item.id}/photo-border`, { show_whole: showWhole }) as { data?: { border_ignored?: boolean } };
+      const ignored = response.data?.border_ignored === true;
+      setItems((current) => current.map((row) => (row.id === item.id ? { ...row, border_ignored: ignored } : row)));
+      toast.success(ignored ? 'This photo is shown whole.' : 'This photo is shown without its border.');
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    } finally {
+      setBorderBusy((current) => ({ ...current, [item.id]: false }));
+    }
+  };
+
   // Replaces a row (put back by its undo) with the server's current copy.
   const showChanged = (id: number, row: AdminMediaItem & { refreshing?: boolean }): void => {
     const { refreshing, ...fresh } = row;
@@ -719,16 +741,34 @@ export function AdminMediaPage() {
                   </div>
                 )}
                 {item.border_crop && (item.thumbnail_url ?? item.url) && (
-                  <div className="grid gap-1">
-                    <span className="text-xs text-muted-foreground">
-                      Solid border detected: keeps {Math.round(item.border_crop.width * 100)}% × {Math.round(item.border_crop.height * 100)}% of the image. With photo borders on, it is shown like this:
-                    </span>
-                    <CroppedImage
-                      src={(item.thumbnail_url ?? item.url) as string}
-                      alt={`Without its border: ${item.title || item.original_filename}`}
-                      crop={item.border_crop}
-                      className="w-full max-w-xs rounded-md bg-muted"
-                    />
+                  <div className="grid gap-1" data-testid="border-preview" data-media-id={item.id}>
+                    {item.border_ignored ? (
+                      <span className="text-xs text-muted-foreground">
+                        Solid border detected: keeps {Math.round(item.border_crop.width * 100)}% × {Math.round(item.border_crop.height * 100)}% of the image. Shown whole, as chosen by an admin.
+                      </span>
+                    ) : (
+                      <>
+                        <span className="text-xs text-muted-foreground">
+                          Solid border detected: keeps {Math.round(item.border_crop.width * 100)}% × {Math.round(item.border_crop.height * 100)}% of the image. With photo borders on, it is shown like this:
+                        </span>
+                        <CroppedImage
+                          src={(item.thumbnail_url ?? item.url) as string}
+                          alt={`Without its border: ${item.title || item.original_filename}`}
+                          crop={item.border_crop}
+                          className="w-full max-w-xs rounded-md bg-muted"
+                        />
+                      </>
+                    )}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="justify-self-start"
+                      disabled={borderBusy[item.id] === true}
+                      onClick={() => { void setBorderIgnored(item, !item.border_ignored); }}
+                    >
+                      {item.border_ignored ? 'Crop the border' : 'Show the whole image'}
+                    </Button>
                   </div>
                 )}
                 <dl className="text-xs text-muted-foreground">

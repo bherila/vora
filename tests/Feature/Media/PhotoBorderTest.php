@@ -138,15 +138,16 @@ class PhotoBorderTest extends TestCase
     public function test_no_border_and_unmeasurable_images_are_recorded_without_a_crop(): void
     {
         foreach ([
-            ['detectorVersion' => 1, 'width' => 800, 'height' => 600, 'crop' => null],
-            ['detectorVersion' => 1, 'crop' => null, 'error' => 'imagemagick decode failed'],
-            ['detectorVersion' => 1, 'width' => 800, 'height' => 600, 'crop' => ['x' => 0, 'y' => 0, 'width' => 800, 'height' => 600]],
-        ] as $border) {
+            [['detectorVersion' => 1, 'width' => 800, 'height' => 600, 'crop' => null], ['crop' => null]],
+            // Kept apart so the border report can count it.
+            [['detectorVersion' => 1, 'crop' => null, 'error' => 'imagemagick decode failed'], ['crop' => null, 'failed' => true]],
+            [['detectorVersion' => 1, 'width' => 800, 'height' => 600, 'crop' => ['x' => 0, 'y' => 0, 'width' => 800, 'height' => 600]], ['crop' => null]],
+        ] as [$border, $stored]) {
             $photo = Media::factory()->for(User::factory()->approved())->approved()->create(['pdq_hash' => self::HASH]);
             $this->writeMapping($photo, $border);
 
             $this->assertTrue(app(PdqImageService::class)->ensureBorderResolved($photo));
-            $this->assertSame(['crop' => null], $photo->fresh()->photo_border);
+            $this->assertSame($stored, $photo->fresh()->photo_border);
             $this->assertNull(PdqImageService::borderCrop($photo->fresh()));
         }
     }
@@ -239,6 +240,57 @@ class PhotoBorderTest extends TestCase
             $photo->forceFill(['photo_border' => $border])->saveQuietly();
             $this->assertNull(MediaPresenter::visitorView($photo->fresh())['display_crop']);
         }
+    }
+
+    public function test_an_admin_can_show_a_photo_whole_and_crop_it_again(): void
+    {
+        config(['media.photo_borders' => 'on']);
+        $admin = User::factory()->admin()->create();
+        $photo = $this->borderedPhoto(User::factory()->approved()->create());
+        $url = "/api/admin/media/{$photo->id}/photo-border";
+
+        $this->actingAs($admin)->putJson($url, ['show_whole' => true])
+            ->assertOk()->assertJsonPath('data.border_ignored', true);
+        $fresh = $photo->fresh();
+        $this->assertNotNull($fresh->photo_border_ignored_at);
+        $this->assertSame($admin->id, $fresh->photo_border_ignored_by_user_id);
+        // Shown whole everywhere; review still sees what was detected.
+        $this->assertNull(MediaPresenter::visitorView($fresh)['display_crop']);
+        $this->assertNull(MediaPresenter::ownerView($fresh)['display_crop']);
+        $adminView = MediaPresenter::adminView($fresh);
+        $this->assertSame(self::SHOWN, $adminView['border_crop']);
+        $this->assertTrue($adminView['border_ignored']);
+
+        // Asking again changes nothing, and keeps who decided first.
+        $ignoredAt = $fresh->photo_border_ignored_at;
+        $this->travel(5)->minutes();
+        $this->actingAs(User::factory()->admin()->create())->putJson($url, ['show_whole' => true])->assertOk();
+        $this->assertSame($admin->id, $photo->fresh()->photo_border_ignored_by_user_id);
+        $this->assertTrue($ignoredAt->equalTo($photo->fresh()->photo_border_ignored_at));
+
+        $this->actingAs($admin)->putJson($url, ['show_whole' => false])
+            ->assertOk()->assertJsonPath('data.border_ignored', false);
+        $fresh = $photo->fresh();
+        $this->assertNull($fresh->photo_border_ignored_at);
+        $this->assertNull($fresh->photo_border_ignored_by_user_id);
+        $this->assertSame(self::SHOWN, MediaPresenter::visitorView($fresh)['display_crop']);
+        $this->assertFalse(MediaPresenter::adminView($fresh)['border_ignored']);
+    }
+
+    public function test_only_admins_can_change_a_photo_border_and_only_for_photos(): void
+    {
+        // User 1 is always an admin.
+        $admin = User::factory()->admin()->create();
+        $owner = User::factory()->approved()->create();
+        $photo = $this->borderedPhoto($owner);
+
+        $this->actingAs($owner)->putJson("/api/admin/media/{$photo->id}/photo-border", ['show_whole' => true])->assertForbidden();
+        $this->assertNull($photo->fresh()->photo_border_ignored_at);
+
+        $this->actingAs($admin)->putJson("/api/admin/media/{$photo->id}/photo-border", [])->assertUnprocessable();
+        $video = Media::factory()->for($owner)->video()->approved()->create();
+        $this->actingAs($admin)->putJson("/api/admin/media/{$video->id}/photo-border", ['show_whole' => true])->assertUnprocessable();
+        $this->assertNull($video->fresh()->photo_border_ignored_at);
     }
 
     public function test_media_pages_carry_the_crop_when_on(): void

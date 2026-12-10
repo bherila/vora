@@ -86,16 +86,25 @@ class BrowserServerTest extends TestCase
         // Object storage is faked; media requests still use normal policies
         // and protected asset routes, including after access is revoked.
         $image = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMwmDnzPwAEwQJir+BoFQAAAABJRU5ErkJggg==', true);
+        // A 400×300 picture: green 300×220 at (50, 40) inside a magenta border,
+        // served for the photo-border fixtures (their object keys are listed).
+        $bordered = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAZAAAAEsCAIAAABi1XKVAAAEQ0lEQVR42u3U0QkAIAxDwYzjEE7sknUEP1vh4CYI4aVSAF+ICQDBAhAsQLAABAtAsADBAhAsAMECBAtAsAAECxAsAMECECxAsAAEC0CwAMECECwAwQIEC0CwAAQLECwAwQIQLECwAAQLECwrAIIFIFiAYAEIFoBgAYIFIFgAggUIFoBgPa2zgUaCJVggWIIFCJZggWAJlmCBYAkWIFiCBYIlWIIFgiVYgGAJFgiWYAkWCJZgAYIlWCBYgiVYIFiCBQiWYIFgCZbHgGAJFiBYggWCJViAYAkWIFiCBYIlWIBgCRYgWIIFgiVYgGAJFiBYggWCJViAYAkWCJZgCRYIlmABgiVYIFiCJVggWIIFCJZggWAJlmCBYAkWIFiCBYIlWIIFgiVYgGAJFgiWYAkWCJZgAYIlWCBYggUIlmABgiVYIFiCBQiWYAGCJVggWIIFCJZgAYIlWCBYggUIlmABgiVYIFiCBQiWYIFgCZZggWAJFiBYggWCJViCBYIlWIBgCRYIlmAJFgiWYAGCJVggWIIlWCBYggUIlmCBYAmWYIFgCRYgWIIFgiVYgGAJFiBYggWCJViAYAkWIFiCBYIlWIBgCRYgWIIFgiVYgGAJFiBYggWCJViAYAkWCJZgCRYIlmABgiVYIFiCJVggWIIFCJZggWAJlmCBYAkWIFiCBYIlWIIFgiVYgGAJFgiWYAkWCJZgAYIlWCBYggUIlmABgiVYIFiCBQiWYAGCJVggWIIFCJZgAYIlWCBYggUIlmABgiVYIFiCBQiWYIFgCZZggWAJFiBYggWCJViCBYIlWIBgCRYIlmAJFgiWYAGCJVggWIIlWCBYggUIlmCBYAmWYIFgCRYgWIIFgiVYgGAJFiBYggWCJViAYAkWIFiCBYIlWIBgCRYgWIIFgiVYgGAJFiBYggWCJViAYAkWCJZgCRYIlmABgiVYIFiCJVggWIIFCJZggWAJlmCBYAkWIFiCBYIlWIIFgiVYgGAJFgiWYAkWCJZgAYIlWCBYggUIlmABgiVYIFiCBQiWYAGCJVggWIIFCJZgAYIlWCBYggUIlmABgiVYIFiCBQiWYIFgCZZggWAJFiBYggWCJViCBYIlWIBgCRYIlmAJFgiWYAGCJVggWIIlWCBYggUIlmCBYAmWYIFgCRYgWIIFgiVYgGAJFiBYggWCJViAYAkWIFiCBYIlWIBgCRYgWIIFgiVYgGAJFiBYggWCJViAYAkWCJZgCRYIlmABgiVYIFiCJVggWIIFCJZggWAJlmCBYAkWIFiCBYIlWIIFgiVYgGAJFgiWYLkLCJZgAYIlWCBYggUI1vRgAQgWIFgAggUgWIBgAQgWgGABggUgWIBgAQgWgGABggUgWACCBQgWgGABCBYgWACCBSBYgGABCBaAYAGCBSBYAIIFCBaAYAEIFiBYAIIFIFiAYAEIFiBYJgAEC0CwAMECGO4CnyxMDdve9DIAAAAASUVORK5CYII=', true);
+        $borderedKeys = [];
+        $bytesFor = static function (string $key) use (&$borderedKeys, $bordered, $image): string {
+            return in_array($key, $borderedKeys, true) ? $bordered : $image;
+        };
         $storage = \Mockery::mock(FileStorageService::class);
         $storage->shouldReceive('getSignedViewUrl')->andReturnUsing(function (string $disk, string $key): string {
             $media = Media::query()->where('object_key', $key)->firstOrFail();
 
             return route('media.asset', ['ulid' => $media->ulid, 'variant' => 'original'], false);
         });
-        $storage->shouldReceive('getFileSize')->andReturn(strlen($image));
+        // The admin list links each approved video's source for download.
+        $storage->shouldReceive('getSignedDownloadUrl')->andReturnUsing(static fn (string $disk, string $key): string => '/__browser/download/'.rawurlencode($key));
+        $storage->shouldReceive('getFileSize')->andReturnUsing(static fn (string $disk, string $key): int => strlen($bytesFor($key)));
         // Fixture keys are opaque, but there is no storage to redirect to.
         $storage->shouldReceive('providesDirectUrls')->andReturn(false);
-        $storage->shouldReceive('objectMetadata')->andReturn(['size' => strlen($image), 'last_modified' => null, 'etag' => md5($image)]);
+        $storage->shouldReceive('objectMetadata')->andReturnUsing(static fn (string $disk, string $key): array => ['size' => strlen($bytesFor($key)), 'last_modified' => null, 'etag' => md5($bytesFor($key))]);
         $storage->shouldReceive('deleteFile')->andReturn(true);
         $storage->shouldReceive('deleteDirectory')->andReturn(true);
         // Missing mappings represent videos still processing. One deliberately
@@ -103,9 +112,9 @@ class BrowserServerTest extends TestCase
         $storage->shouldReceive('get')->andReturnUsing(static function (string $disk, string $key): ?string {
             return $key === 'by-id/browser-broken/master.m3u8' ? 'Invalid browser-test manifest' : null;
         });
-        $storage->shouldReceive('readStream')->andReturnUsing(static function () use ($image): mixed {
+        $storage->shouldReceive('readStream')->andReturnUsing(static function (string $disk, string $key) use ($bytesFor): mixed {
             $stream = fopen('php://memory', 'r+');
-            fwrite($stream, $image);
+            fwrite($stream, $bytesFor($key));
             rewind($stream);
 
             return $stream;
@@ -128,7 +137,30 @@ class BrowserServerTest extends TestCase
             }
 
             if ($input['path'] === '/__browser/fixtures') {
-                config(['instance' => $defaultInstance]);
+                config(['instance' => $defaultInstance, 'media.photo_borders' => 'off']);
+            }
+
+            if ($input['path'] === '/__browser/border-fixtures') {
+                // Shown without their border: the crop is stored as the image
+                // worker would have measured it (green 300×220 at 50, 40).
+                config(['media.photo_borders' => 'on']);
+                $owner = User::query()->findOrFail($input['headers']['x-browser-owner'] ?? '');
+                $photo = Media::factory()->for($owner)->approved()->create([
+                    'title' => 'Letterboxed screenshot', 'mime_type' => 'image/png', 'size_bytes' => strlen($bordered),
+                    'photo_border' => [
+                        'crop' => ['x' => 0.125, 'y' => 0.133333, 'width' => 0.75, 'height' => 0.733333],
+                        'aspect_ratio' => 1.363636,
+                    ],
+                ]);
+                array_push($borderedKeys, ...array_values(array_filter([
+                    $photo->object_key, $photo->reviewed_object_key, $photo->thumbnail_key, $photo->reviewed_thumbnail_key,
+                ])));
+                $this->emitJson($input['id'], [
+                    'admin' => ['id' => $admin->id, 'email' => $admin->email],
+                    'photo' => ['id' => $photo->id, 'ulid' => $photo->ulid, 'title' => $photo->title],
+                ]);
+
+                continue;
             }
 
             if ($input['path'] === '/__browser/media-fixtures') {
