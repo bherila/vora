@@ -43,6 +43,10 @@ class PhotoBorderReport extends Command
             'without_border' => 0,
             'failed' => 0,
             'shown_whole' => 0,
+            // Bordered photos whose inner picture the worker has hashed (for
+            // duplicate checks), and those still waiting for it.
+            'picture_hashed' => $photos()->whereNotNull('border_pdq_hash')->count(),
+            'picture_hash_pending' => $photos()->where('border_pdq_pending', true)->count(),
         ];
 
         /** @var list<array{ulid: string, kept: float, shown_whole: bool}> $cropped */
@@ -99,6 +103,8 @@ class PhotoBorderReport extends Command
             ['Hashed, border not measured yet', $counts['not_measured']],
             ['With a border', $counts['with_border']],
             ['  of which shown whole by an admin', $counts['shown_whole']],
+            ['  picture inside hashed (duplicate checks)', $counts['picture_hashed']],
+            ['  picture inside not hashed yet', $counts['picture_hash_pending']],
             ['Without a border', $counts['without_border']],
             ['Could not be measured', $counts['failed']],
         ]);

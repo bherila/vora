@@ -84,6 +84,8 @@ class Media extends Model
         'photo_border_checked_at',
         'photo_border_ignored_at',
         'photo_border_ignored_by_user_id',
+        'border_pdq_hash',
+        'border_pdq_pending',
         'video_metadata_checked_at',
     ];
 
@@ -161,6 +163,7 @@ class Media extends Model
             'photo_border' => 'array',
             'photo_border_checked_at' => 'datetime',
             'photo_border_ignored_at' => 'datetime',
+            'border_pdq_pending' => 'boolean',
             'size_bytes' => 'integer',
             'multipart_part_size_bytes' => 'integer',
             'multipart_expected_size_bytes' => 'integer',
@@ -411,6 +414,18 @@ class Media extends Model
             'video/mp4' => 'mp4', 'video/quicktime' => 'mov', 'video/webm' => 'webm', 'video/x-matroska' => 'mkv',
             default => 'jpg',
         };
+    }
+
+    /**
+     * The PDQ hashes that identify this photo: its own and, when it has a
+     * solid border, that of the picture inside it. Duplicate checks compare
+     * every pair, so the same picture with and without its border matches.
+     *
+     * @return list<string>
+     */
+    public function pdqHashes(): array
+    {
+        return array_values(array_filter([$this->pdq_hash, $this->border_pdq_hash], is_string(...)));
     }
 
     /**

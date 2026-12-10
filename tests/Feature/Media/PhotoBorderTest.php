@@ -28,6 +28,9 @@ class PhotoBorderTest extends TestCase
 
     private const HASH = 'abababababababababababababababababababababababababababababababab';
 
+    /** The worker's PDQ hash of the picture inside the border. */
+    private const PICTURE_HASH = 'cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd';
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -48,7 +51,17 @@ class PhotoBorderTest extends TestCase
     /** @return array<string, mixed> */
     private function letterbox(): array
     {
-        return ['detectorVersion' => 1, 'width' => 1920, 'height' => 1080, 'crop' => ['x' => 0, 'y' => 138, 'width' => 1920, 'height' => 804]];
+        return ['detectorVersion' => 1, 'width' => 1920, 'height' => 1080, 'crop' => ['x' => 0, 'y' => 138, 'width' => 1920, 'height' => 804], 'pdqHash' => self::PICTURE_HASH, 'quality' => 100];
+    }
+
+    /**
+     * A letterbox measured before the worker hashed the picture inside it.
+     *
+     * @return array<string, mixed>
+     */
+    private function unhashedLetterbox(): array
+    {
+        return array_diff_key($this->letterbox(), ['pdqHash' => true, 'quality' => true]);
     }
 
     public function test_the_border_is_read_with_the_hash(): void
@@ -62,6 +75,91 @@ class PhotoBorderTest extends TestCase
         $this->assertSame(self::HASH, $fresh->pdq_hash);
         $this->assertNotNull($fresh->photo_border_checked_at);
         $this->assertSame(['x' => 0.0, 'y' => 0.127778, 'width' => 1.0, 'height' => 0.744444, 'aspect_ratio' => 2.38806], PdqImageService::borderCrop($fresh));
+    }
+
+    public function test_the_picture_hash_is_read_with_the_border(): void
+    {
+        $photo = Media::factory()->for(User::factory()->approved())->approved()->create();
+        $this->writeMapping($photo, $this->letterbox());
+
+        app(PdqImageService::class)->ensureResolved($photo);
+
+        $fresh = $photo->fresh();
+        $this->assertSame(self::PICTURE_HASH, $fresh->border_pdq_hash);
+        $this->assertFalse($fresh->border_pdq_pending);
+        $this->assertSame([self::HASH, self::PICTURE_HASH], $fresh->pdqHashes());
+    }
+
+    public function test_a_border_without_a_picture_hash_is_read_again_until_it_has_one(): void
+    {
+        $owner = User::factory()->approved()->create();
+        // The same picture, uploaded without its border earlier.
+        $original = Media::factory()->for($owner)->approved()->create(['pdq_hash' => self::PICTURE_HASH, 'photo_border' => ['crop' => null]]);
+        $photo = Media::factory()->for($owner)->approved()->create();
+        $this->writeMapping($photo, $this->unhashedLetterbox());
+
+        app(PdqImageService::class)->ensureResolved($photo);
+        $fresh = $photo->fresh();
+        $this->assertNotNull(PdqImageService::borderCrop($fresh));
+        $this->assertNull($fresh->border_pdq_hash);
+        $this->assertTrue($fresh->border_pdq_pending);
+        $this->assertNull($fresh->duplicate_of_media_id);
+
+        // Not read again within the hour.
+        $this->writeMapping($photo, $this->letterbox());
+        $this->artisan('media:resolve-derived')->expectsOutputToContain('photo borders: 0 read of 0 checked')->assertSuccessful();
+
+        $this->travel(PdqImageService::BORDER_RECHECK_AFTER_MINUTES + 1)->minutes();
+        $this->artisan('media:resolve-derived')->expectsOutputToContain('photo borders: 1 read of 1 checked')->assertSuccessful();
+        $fresh = $photo->fresh();
+        $this->assertSame(self::PICTURE_HASH, $fresh->border_pdq_hash);
+        $this->assertFalse($fresh->border_pdq_pending);
+        // The picture hash finds the borderless upload.
+        $this->assertSame($original->id, $fresh->duplicate_of_media_id);
+
+        $this->travel(PdqImageService::BORDER_RECHECK_AFTER_MINUTES + 1)->minutes();
+        $this->artisan('media:resolve-derived')->expectsOutputToContain('photo borders: 0 read of 0 checked')->assertSuccessful();
+    }
+
+    public function test_a_picture_the_worker_could_not_hash_is_not_read_again(): void
+    {
+        $photo = Media::factory()->for(User::factory()->approved())->approved()->create();
+        $this->writeMapping($photo, $this->unhashedLetterbox() + ['pdqError' => 'pdq: exit status 1']);
+
+        app(PdqImageService::class)->ensureResolved($photo);
+
+        $fresh = $photo->fresh();
+        $this->assertNotNull(PdqImageService::borderCrop($fresh));
+        $this->assertNull($fresh->border_pdq_hash);
+        $this->assertFalse($fresh->border_pdq_pending);
+        $this->assertSame([self::HASH], $fresh->pdqHashes());
+    }
+
+    public function test_photos_without_a_border_wait_for_no_picture_hash(): void
+    {
+        $photo = Media::factory()->for(User::factory()->approved())->approved()->create();
+        $this->writeMapping($photo, ['detectorVersion' => 1, 'width' => 1920, 'height' => 1080, 'crop' => null]);
+
+        app(PdqImageService::class)->ensureResolved($photo);
+
+        $this->assertFalse($photo->fresh()->border_pdq_pending);
+        $this->assertNull($photo->fresh()->border_pdq_hash);
+    }
+
+    public function test_borders_read_before_picture_hashes_wait_for_one(): void
+    {
+        $migration = require database_path('migrations/2026_12_10_020000_add_border_pdq_hash_to_media.php');
+        $migration->down();
+        $owner = User::factory()->approved()->create();
+        $cropped = Media::factory()->for($owner)->approved()->create(['photo_border' => ['crop' => ['x' => 0, 'y' => 0.1, 'width' => 1, 'height' => 0.8], 'aspect_ratio' => 2.0]]);
+        $whole = Media::factory()->for($owner)->approved()->create(['photo_border' => ['crop' => null]]);
+        $unmeasured = Media::factory()->for($owner)->approved()->create();
+
+        $migration->up();
+
+        $this->assertTrue($cropped->fresh()->border_pdq_pending);
+        $this->assertFalse($whole->fresh()->border_pdq_pending);
+        $this->assertFalse($unmeasured->fresh()->border_pdq_pending);
     }
 
     public function test_borders_are_not_read_when_off(): void

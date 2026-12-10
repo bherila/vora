@@ -33,8 +33,8 @@ class PhotoBorderReportTest extends TestCase
         $this->photo();
         $this->photo(['photo_border' => ['crop' => null]]);
         $this->photo(['photo_border' => ['crop' => null, 'failed' => true]]);
-        $mild = $this->photo(['photo_border' => $this->cropped(0.9)]);
-        $bold = $this->photo(['photo_border' => $this->cropped(0.5), 'photo_border_ignored_at' => now()]);
+        $mild = $this->photo(['photo_border' => $this->cropped(0.9), 'border_pdq_hash' => str_repeat('c', 64)]);
+        $bold = $this->photo(['photo_border' => $this->cropped(0.5), 'photo_border_ignored_at' => now(), 'border_pdq_pending' => true]);
         // Rejected photos are never read, so they are not counted.
         Media::factory()->for(User::factory()->approved())->rejected()->create(['pdq_hash' => self::HASH]);
         // Videos have no border.
@@ -47,6 +47,7 @@ class PhotoBorderReportTest extends TestCase
         $this->assertSame([
             'photos' => 6, 'hashed' => 5, 'measured' => 4, 'not_measured' => 1,
             'with_border' => 2, 'without_border' => 1, 'failed' => 1, 'shown_whole' => 1,
+            'picture_hashed' => 1, 'picture_hash_pending' => 1,
         ], $report['counts']);
         $this->assertSame([$bold->ulid, $mild->ulid], array_column($report['most_cropped'], 'ulid'));
         $this->assertEquals([50, 90], array_column($report['most_cropped'], 'kept_percent'));
