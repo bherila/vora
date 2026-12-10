@@ -61,40 +61,23 @@ class EventPhotoVersions
         ];
     }
 
-    /** Called while account, Event and the newly completed media row are locked. */
-    public function groupCompletedPhoto(Media $media): void
+    /**
+     * Called while account, Event and the newly completed media row are
+     * locked. $recolouredId is recolouredCandidateId()'s answer from before
+     * the lock; here it is only checked to still be an eligible photo, so no
+     * thumbnail is read while the Event is locked.
+     */
+    public function groupCompletedPhoto(Media $media, ?int $recolouredId = null): void
     {
         $hash = self::normalizeHash($media->perceptual_hash);
-        if ($media->purpose !== MediaPurpose::Event || $media->type !== MediaType::Photo
-            || ! self::supportsMime($media->mime_type)
-            || $media->event_id === null || ! $media->isReady() || $hash === null || $media->photo_group_ulid !== null) {
+        if (! $this->groupable($media, $hash) || ! $media->isReady()) {
             return;
         }
-        $query = Media::query()->where('purpose', MediaPurpose::Event)->where('type', MediaType::Photo)
-            ->whereIn('mime_type', self::MIME_TYPES)
-            ->where('event_id', $media->event_id)->where('upload_status', 'ready')->whereKeyNot($media->id)
-            ->whereNotNull('perceptual_hash');
-        // The indexed exact lookup is not restricted by the recent near-match
-        // window, so an older exact visual hash remains discoverable.
-        $exact = (clone $query)->where('perceptual_hash', $hash)
-            // Base64 is case-sensitive; MariaDB's default text collation is
-            // not. Keep the indexed lookup and verify exact encoded bytes.
-            ->whereRaw('HEX(perceptual_hash) = ?', [strtoupper(bin2hex($hash))]);
-        $candidate = (clone $exact)->whereNotNull('photo_group_ulid')->orderBy('id')->first(['id', 'ulid', 'photo_group_ulid'])
-            ?? $exact->orderBy('id')->first(['id', 'ulid', 'photo_group_ulid']);
-        if ($candidate === null) {
-            $distance = self::MAX_DISTANCE + 1;
-            foreach ($query->orderByDesc('id')->limit(self::NEAR_CANDIDATE_LIMIT)->get(['id', 'ulid', 'photo_group_ulid', 'perceptual_hash']) as $possible) {
-                $normalized = self::normalizeHash($possible->perceptual_hash);
-                $bits = $normalized === null ? null : PerceptualHash::hammingDistance($hash, $normalized);
-                if ($bits !== null && $bits <= self::MAX_DISTANCE
-                    && ($candidate === null || $bits < $distance || ($bits === $distance && $possible->id < $candidate->id))) {
-                    $candidate = $possible;
-                    $distance = $bits;
-                }
-            }
+        $query = $this->candidates($media);
+        $candidate = $this->hashCandidate($query, (string) $hash);
+        if ($candidate === null && $recolouredId !== null && $media->thumbnail_key !== null) {
+            $candidate = (clone $query)->whereKey($recolouredId)->first(['id', 'ulid', 'photo_group_ulid']);
         }
-        $candidate ??= $this->recolouredCandidate($media, $query);
         if ($candidate !== null) {
             // An unmatched root keeps NULL and implicitly owns its ULID. Only
             // the new locked row changes; older media locks and Saves stay intact.
@@ -104,23 +87,27 @@ class EventPhotoVersions
     }
 
     /**
-     * A photo this one is a recolour of (or that is a recolour of this one):
-     * shot at the same second, the same shape and size, and close to a colour
-     * mix of it pixel for pixel ({@see RecolourMatch}). Capture time makes the
-     * candidates few, so the thumbnails are read only for those. Best effort:
-     * a storage failure leaves the photo ungrouped rather than failing it.
-     *
-     * @param  Builder<Media>  $query
+     * Before an upload's completion transaction, without locks: the photo this
+     * one is a recolour of, or that is a recolour of it ({@see RecolourMatch}).
+     * Only when no hash would group it. Candidates were shot at the same second
+     * and have the same dimensions, so thumbnails are read only for those.
+     * Best effort: a storage failure leaves the photo ungrouped.
      */
-    private function recolouredCandidate(Media $media, Builder $query): ?Media
+    public function recolouredCandidateId(Media $media): ?int
     {
-        if ($media->captured_at === null || $media->photo_width === null || $media->photo_height === null || $media->thumbnail_key === null) {
+        $hash = self::normalizeHash($media->perceptual_hash);
+        if (! $this->groupable($media, $hash) || $media->isReady() || $media->captured_at === null
+            || $media->photo_width === null || $media->photo_height === null || $media->thumbnail_key === null) {
+            return null;
+        }
+        $query = $this->candidates($media);
+        if ($this->hashCandidate($query, (string) $hash) !== null) {
             return null;
         }
         $candidates = (clone $query)->where('captured_at', $media->captured_at)
             ->where('photo_width', $media->photo_width)->where('photo_height', $media->photo_height)
             ->whereNotNull('thumbnail_key')->orderBy('id')->limit(self::RECOLOUR_CANDIDATE_LIMIT)
-            ->get(['id', 'ulid', 'photo_group_ulid', 'thumbnail_key']);
+            ->get(['id', 'thumbnail_key']);
         if ($candidates->isEmpty()) {
             return null;
         }
@@ -135,7 +122,7 @@ class EventPhotoVersions
                 $other = $this->thumbnailSample((string) $possible->thumbnail_key);
                 $score = $other === null ? null : RecolourMatch::score($sample, $other);
                 if ($score !== null && $score >= $bestScore && ($best === null || $score > $bestScore)) {
-                    $best = $possible;
+                    $best = $possible->id;
                     $bestScore = $score;
                 }
             }
@@ -146,6 +133,50 @@ class EventPhotoVersions
 
             return null;
         }
+    }
+
+    private function groupable(Media $media, ?string $hash): bool
+    {
+        return $media->purpose === MediaPurpose::Event && $media->type === MediaType::Photo
+            && self::supportsMime($media->mime_type)
+            && $media->event_id !== null && $hash !== null && $media->photo_group_ulid === null;
+    }
+
+    /** @return Builder<Media> */
+    private function candidates(Media $media): Builder
+    {
+        return Media::query()->where('purpose', MediaPurpose::Event)->where('type', MediaType::Photo)
+            ->whereIn('mime_type', self::MIME_TYPES)
+            ->where('event_id', $media->event_id)->where('upload_status', 'ready')->whereKeyNot($media->id)
+            ->whereNotNull('perceptual_hash');
+    }
+
+    /** @param Builder<Media> $query */
+    private function hashCandidate(Builder $query, string $hash): ?Media
+    {
+        // The indexed exact lookup is not restricted by the recent near-match
+        // window, so an older exact visual hash remains discoverable.
+        $exact = (clone $query)->where('perceptual_hash', $hash)
+            // Base64 is case-sensitive; MariaDB's default text collation is
+            // not. Keep the indexed lookup and verify exact encoded bytes.
+            ->whereRaw('HEX(perceptual_hash) = ?', [strtoupper(bin2hex($hash))]);
+        $candidate = (clone $exact)->whereNotNull('photo_group_ulid')->orderBy('id')->first(['id', 'ulid', 'photo_group_ulid'])
+            ?? $exact->orderBy('id')->first(['id', 'ulid', 'photo_group_ulid']);
+        if ($candidate !== null) {
+            return $candidate;
+        }
+        $distance = self::MAX_DISTANCE + 1;
+        foreach ((clone $query)->orderByDesc('id')->limit(self::NEAR_CANDIDATE_LIMIT)->get(['id', 'ulid', 'photo_group_ulid', 'perceptual_hash']) as $possible) {
+            $normalized = self::normalizeHash($possible->perceptual_hash);
+            $bits = $normalized === null ? null : PerceptualHash::hammingDistance($hash, $normalized);
+            if ($bits !== null && $bits <= self::MAX_DISTANCE
+                && ($candidate === null || $bits < $distance || ($bits === $distance && $possible->id < $candidate->id))) {
+                $candidate = $possible;
+                $distance = $bits;
+            }
+        }
+
+        return $candidate;
     }
 
     /** @return array{width: int, height: int, rgb: list<array{float, float, float}>}|null */

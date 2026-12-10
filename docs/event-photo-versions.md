@@ -22,7 +22,9 @@ brightness moves unevenly. On one delivery, a black-and-white copy was a median
 were as close as 8 bits. When no hash matches, grouping therefore also
 considers photos in the Event that have the same capture second and the same
 dimensions:
-- The server reads both thumbnails and samples them at 64 px.
+- The server reads both thumbnails before the upload's completion takes its
+  locks, and samples them at 64 px. Under the locks it only checks that the
+  chosen photo is still eligible.
 - It fits one photo's luminance as a quadratic mix of the other's red, green
   and blue channels, in both directions, since either photo may be the copy.
 - An R² of 0.985 or more groups the two (`App\Support\RecolourMatch`). On that

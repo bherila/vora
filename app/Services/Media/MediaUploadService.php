@@ -227,14 +227,17 @@ class MediaUploadService
      */
     public function completeUpload(Media $media): bool
     {
-        return DB::transaction(function () use ($media): bool {
+        // Thumbnails are compared before the locks are taken, not under them.
+        $recolouredId = app(EventPhotoVersions::class)->recolouredCandidateId($media);
+
+        return DB::transaction(function () use ($media, $recolouredId): bool {
             $this->lockUpload($media, lockEvent: true);
 
-            return $this->completeUploadLocked($media);
+            return $this->completeUploadLocked($media, $recolouredId);
         });
     }
 
-    private function completeUploadLocked(Media $media): bool
+    private function completeUploadLocked(Media $media, ?int $recolouredId): bool
     {
         // Already completed — don't re-run (and don't reset an existing review).
         if ($media->isReady()) {
@@ -334,7 +337,7 @@ class MediaUploadService
             }
         }
 
-        app(EventPhotoVersions::class)->groupCompletedPhoto($media);
+        app(EventPhotoVersions::class)->groupCompletedPhoto($media, $recolouredId);
 
         // A Live clip is reviewed (and transcoded) from its own review copy.
         if (($media->type->isVideo() || $media->hasLiveClip()) && $media->isPendingReview()) {
