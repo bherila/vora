@@ -85,6 +85,8 @@ class MediaPresenter
             // image (MEDIA_PHOTO_BORDERS detect or on), so review can show
             // what would be cropped.
             'border_crop' => PdqImageService::borderCrop($media),
+            // An admin chose to show this photo whole despite its border.
+            'border_ignored' => $media->photo_border_ignored_at !== null,
             'user' => [
                 'id' => $media->user_id,
                 'name' => $media->user?->name,

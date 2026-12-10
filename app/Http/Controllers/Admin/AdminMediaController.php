@@ -7,6 +7,7 @@ use App\Enums\ModerationStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\MediaProcessingStateRequest;
 use App\Http\Requests\Admin\ModerateMediaRequest;
+use App\Http\Requests\Admin\UpdatePhotoBorderRequest;
 use App\Models\Media;
 use App\Models\User;
 use App\Services\Media\AdminMediaResponseService;
@@ -232,6 +233,30 @@ class AdminMediaController extends Controller
             ->where(fn (Builder $pending) => $pending
                 ->where(fn (Builder $video) => $video->where('type', MediaType::Video->value)->whereNull('reviewed_object_key'))
                 ->orWhere(fn (Builder $clip) => $clip->whereNotNull('live_object_key')->whereNull('live_reviewed_object_key')));
+    }
+
+    /**
+     * Show a photo whole although a solid border was found (a wrong crop), or
+     * crop it again. The measured border is kept either way.
+     */
+    public function photoBorder(UpdatePhotoBorderRequest $request, Media $media): JsonResponse
+    {
+        if ($media->type !== MediaType::Photo) {
+            return response()->json(['success' => false, 'message' => 'Only photos have a border.'], 422);
+        }
+
+        $showWhole = $request->boolean('show_whole');
+        if ($showWhole !== ($media->photo_border_ignored_at !== null)) {
+            $media->forceFill([
+                'photo_border_ignored_at' => $showWhole ? now() : null,
+                'photo_border_ignored_by_user_id' => $showWhole ? $request->user()->id : null,
+            ])->saveQuietly();
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => ['id' => $media->id, 'border_ignored' => $media->photo_border_ignored_at !== null],
+        ]);
     }
 
     /**
