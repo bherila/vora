@@ -32,6 +32,14 @@ class RecolourMatchTest extends TestCase
         imagefill($flat, 0, 0, (int) imagecolorallocate($flat, 10, 10, 10));
         $this->assertNull(RecolourMatch::score(self::sample($flat), self::sample($flat)));
         $this->assertNull(RecolourMatch::sample('not an image'));
+        // A tiny file declaring a huge bitmap is refused before it is decoded.
+        $huge = imagecreate(4096, 64);
+        imagecolorallocate($huge, 0, 0, 0);
+        ob_start();
+        imagepng($huge, null, 9);
+        $this->assertLessThan(20_000, strlen($png = (string) ob_get_clean()));
+        $this->assertNull(RecolourMatch::sample($png));
+        $this->assertNotNull(RecolourMatch::sample(self::jpeg(self::scene(width: 2048, height: 1365))));
         $this->assertNull(RecolourMatch::sample(''));
     }
 

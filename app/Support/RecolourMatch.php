@@ -23,6 +23,9 @@ final class RecolourMatch
     /** Long edge of the sample, in pixels. */
     private const SAMPLE_EDGE = 64;
 
+    /** Thumbnails are 480 px; anything larger is not decoded. */
+    private const MAX_DECODE_EDGE = 2048;
+
     /** A flatter image (a black frame, say) cannot be told from another. */
     private const MIN_LUMINANCE_STDDEV = 0.02;
 
@@ -35,6 +38,13 @@ final class RecolourMatch
     {
         // Thumbnails are JPEG or PNG; anything else is not decoded at all.
         if (! function_exists('imagecreatefromstring') || (! str_starts_with($bytes, "\xFF\xD8\xFF") && ! str_starts_with($bytes, "\x89PNG\r\n\x1A\n"))) {
+            return null;
+        }
+        // Read the header first: a small, highly compressed file can declare
+        // dimensions whose decoded bitmap would exhaust the worker's memory.
+        $declared = @getimagesizefromstring($bytes);
+        if ($declared === false || ! in_array($declared[2], [IMAGETYPE_JPEG, IMAGETYPE_PNG], true)
+            || $declared[0] < 1 || $declared[1] < 1 || max($declared[0], $declared[1]) > self::MAX_DECODE_EDGE) {
             return null;
         }
         $image = @imagecreatefromstring($bytes);
