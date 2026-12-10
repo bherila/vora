@@ -210,7 +210,7 @@ class VideoMomentService
             return [
                 'id' => null,
                 'display_name' => $character->display_name,
-                'avatar_url' => UserPresenter::pictureUrl($character->profilePicture, $this->responder, null),
+                ...UserPresenter::picture($character->profilePicture, $this->responder, null),
             ];
         }
 

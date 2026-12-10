@@ -262,7 +262,7 @@ export function MediaViewPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3">
           {ownerHref ? (
             <a href={ownerHref} className="flex min-w-0 items-center gap-3">
-              <Avatar name={owner.display_name} src={owner.avatar_url} sizeClassName="h-10 w-10" />
+              <Avatar name={owner.display_name} src={owner.avatar_url} crop={owner.avatar_crop} sizeClassName="h-10 w-10" />
               <span className="min-w-0">
                 <span className="block text-xs text-muted-foreground">{owner.is_self ? 'Your media' : 'Uploaded by'}</span>
                 <span className="block truncate font-medium">{owner.display_name}</span>
@@ -270,7 +270,7 @@ export function MediaViewPage() {
             </a>
           ) : (
             <div className="flex min-w-0 items-center gap-3">
-              <Avatar name={owner.display_name} src={owner.avatar_url} sizeClassName="h-10 w-10" />
+              <Avatar name={owner.display_name} src={owner.avatar_url} crop={owner.avatar_crop} sizeClassName="h-10 w-10" />
               <span className="min-w-0">
                 <span className="block text-xs text-muted-foreground">{owner.is_self ? 'Your media' : 'Uploaded by'}</span>
                 <span className="block truncate font-medium">{owner.display_name}</span>

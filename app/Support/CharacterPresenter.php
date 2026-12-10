@@ -59,7 +59,7 @@ class CharacterPresenter
             'ulid' => $character->ulid,
             'display_name' => $character->display_name,
             'description' => $character->description,
-            'avatar_url' => UserPresenter::pictureUrl($character->profilePicture, $responder, $viewer),
+            ...UserPresenter::picture($character->profilePicture, $responder, $viewer),
             'user_type' => $character->user_type,
             'gender' => $character->gender,
             'href' => route('characters.view', ['ulid' => $character->ulid], false),

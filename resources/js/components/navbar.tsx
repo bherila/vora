@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { fetchWrapper } from '@/fetchWrapper';
 import { type IdentityOption, switchActiveIdentity, useIdentityStore } from '@/identity';
+import type { BorderCrop } from '@/media/CroppedImage';
 import { safeInternalUrl } from '@/security/dom-url';
 
 type NavbarProps = {
@@ -71,6 +72,7 @@ export interface NavMenu {
 export interface AccountMenu {
   label: string;
   avatarUrl?: string | null;
+  avatarCrop?: BorderCrop | null;
   /** Profile destination, exposed as an item in the combined account menu. */
   profileHref?: string;
   items: AccountMenuItem[];
@@ -228,6 +230,7 @@ export default function Navbar({
   const activeIdentity = identities.find((identity) => identity.id === selectedIdentityId) ?? identities[0] ?? null;
   const triggerName = activeIdentity?.displayName ?? accountMenu?.label ?? '';
   const triggerAvatarUrl = activeIdentity?.avatarUrl ?? accountMenu?.avatarUrl;
+  const triggerAvatarCrop = activeIdentity?.avatarUrl != null ? activeIdentity.avatarCrop : accountMenu?.avatarCrop;
   const accountItems = combinedAccountItems(accountMenu);
 
   const handleIdentityChange = async (identity: IdentityOption): Promise<void> => {
@@ -346,7 +349,7 @@ export default function Navbar({
                 aria-label={`Account and identity menu (currently ${triggerName})`}
                 disabled={identitySaving}
               >
-                <Avatar name={triggerName} src={triggerAvatarUrl} sizeClassName='h-7 w-7' />
+                <Avatar name={triggerName} src={triggerAvatarUrl} crop={triggerAvatarCrop} sizeClassName='h-7 w-7' />
                 <span data-identity-label className='hidden max-w-[10rem] truncate sm:inline'>{triggerName}</span>
                 <ChevronDown className='h-4 w-4' aria-hidden='true' />
               </button>
@@ -372,7 +375,7 @@ export default function Navbar({
                         className='min-h-6 rounded-none py-2 pl-4 pr-4'
                         onClick={() => void handleIdentityChange(identity)}
                       >
-                        <Avatar name={identity.displayName} src={identity.avatarUrl} sizeClassName='h-7 w-7' />
+                        <Avatar name={identity.displayName} src={identity.avatarUrl} crop={identity.avatarCrop} sizeClassName='h-7 w-7' />
                         <span className='truncate'>{identity.displayName}</span>
                       </DropdownMenuRadioItem>
                     ))}

@@ -369,7 +369,7 @@ export function PersonaEditorPage({
           {current !== null ? (
             <div className="space-y-4 border-t border-border pt-4">
               <div className="flex items-center gap-3">
-                <Avatar name={current.display_name} src={current.profile_picture?.thumbnail_url ?? current.profile_picture?.url} sizeClassName="h-14 w-14" />
+                <Avatar name={current.display_name} src={current.profile_picture?.thumbnail_url ?? current.profile_picture?.url} crop={current.profile_picture?.display_crop} sizeClassName="h-14 w-14" />
                 {uploadRestriction ? (
                   <RestrictionNotice restriction={uploadRestriction} />
                 ) : (

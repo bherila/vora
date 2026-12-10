@@ -46,7 +46,7 @@ export function UploadIdentityChips({ disabled = false }: UploadIdentityChipsPro
               onClick={() => void pick(identity.id)}
               className={`flex min-h-11 items-center gap-2 rounded-full border py-1 pl-1 pr-3 text-sm focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60 ${active ? 'border-foreground bg-muted font-medium' : 'border-border bg-background hover:bg-muted'}`}
             >
-              <Avatar name={identity.displayName} src={identity.avatarUrl} sizeClassName="h-8 w-8" />
+              <Avatar name={identity.displayName} src={identity.avatarUrl} crop={identity.avatarCrop} sizeClassName="h-8 w-8" />
               {identity.displayName}
             </button>
           );

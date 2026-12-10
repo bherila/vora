@@ -125,6 +125,7 @@ class PostCommentPresenter
             'id' => $character->id,
             'display_name' => $character->display_name,
             'avatar_url' => $avatarUrl,
+            'avatar_crop' => UserPresenter::pictureCrop($avatar, $avatarUrl),
         ];
     }
 

@@ -145,7 +145,7 @@ class RecentProfileTrail
             'type' => RecentProfileVisit::TARGET_USER,
             'id' => $target->id,
             'display_name' => $target->display_name ?: $target->name,
-            'avatar_url' => UserPresenter::avatarUrl($target, $this->mediaResponder, $viewer),
+            ...UserPresenter::avatar($target, $this->mediaResponder, $viewer),
             'href' => route('users.profile', ['user' => $target->id], false),
         ];
     }

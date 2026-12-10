@@ -137,7 +137,7 @@ function UploaderByline({ uploader }: { uploader: NonNullable<MediaItem['byline'
   const name = uploader.is_self ? `${uploader.display_name} (you)` : uploader.display_name;
   const content = (
     <>
-      <Avatar name={uploader.display_name} src={uploader.avatar_url} sizeClassName="h-5 w-5" />
+      <Avatar name={uploader.display_name} src={uploader.avatar_url} crop={uploader.avatar_crop} sizeClassName="h-5 w-5" />
       <span className="truncate">{name}</span>
     </>
   );

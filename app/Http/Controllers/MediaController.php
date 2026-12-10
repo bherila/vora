@@ -423,7 +423,7 @@ class MediaController extends Controller implements HasMiddleware
             $payload['owner'] = [
                 'id' => null,
                 'display_name' => $character->display_name,
-                'avatar_url' => UserPresenter::pictureUrl($character->profilePicture, $this->responder, $viewer),
+                ...UserPresenter::picture($character->profilePicture, $this->responder, $viewer),
                 'href' => route('characters.view', ['ulid' => $character->ulid], false),
                 'is_self' => false,
             ];
@@ -431,7 +431,7 @@ class MediaController extends Controller implements HasMiddleware
             $payload['owner'] = $owner instanceof User ? [
                 'id' => $owner->id,
                 'display_name' => $owner->display_name ?: $owner->name,
-                'avatar_url' => UserPresenter::avatarUrl($owner, $this->responder, $viewer),
+                ...UserPresenter::avatar($owner, $this->responder, $viewer),
                 'href' => $isSelf ? route('me', [], false) : route('users.profile', $owner, false),
                 'is_self' => $isSelf,
             ] : null;

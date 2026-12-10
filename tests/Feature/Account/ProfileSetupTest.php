@@ -39,6 +39,7 @@ class ProfileSetupTest extends TestCase
         $this->assertSame([
             'display_name' => 'Ada Guest',
             'avatar_url' => null,
+            'avatar_crop' => null,
             'profile_audience' => 'everyone',
             'audience_user_ids' => [],
         ], $setup);
@@ -90,6 +91,7 @@ class ProfileSetupTest extends TestCase
             ->assertExactJson(['data' => [
                 'display_name' => 'Ada Guest',
                 'avatar_url' => null,
+                'avatar_crop' => null,
                 'profile_audience' => 'followers',
                 'audience_user_ids' => [],
             ]]);

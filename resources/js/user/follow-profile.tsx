@@ -27,6 +27,7 @@ import {
 import { readInitialData } from '@/initialData';
 import { initialLocationSettings, ProfileLocationLine, ProfileLocationSection, visibleLocationFromSettings } from '@/location/ProfileLocation';
 import { type LocationSettings, type VisibleLocation } from '@/location/types';
+import { type BorderCrop, CroppedImage } from '@/media/CroppedImage';
 import type { CharacterOption } from '@/media/MediaUploadDialog';
 import { OwnerMediaManager } from '@/media/OwnerMediaManager';
 import { OwnerStoriesManager } from '@/stories/OwnerStoriesManager';
@@ -38,7 +39,7 @@ import { GridSkeleton, MediaListTab, PostsListTab, StoriesListTab, TabEmpty, Tab
 import { type ProfileViewAs, ViewAsBanner, ViewAsControl } from '@/user/view-as-control';
 
 interface Interest { id: number; name: string; }
-interface CharacterRef { id: number; display_name: string; avatar_url?: string | null; }
+interface CharacterRef { id: number; display_name: string; avatar_url?: string | null; avatar_crop?: BorderCrop | null; }
 interface FollowRequestState { status: string; can_retry: boolean; }
 interface ProfileData {
   id: number;
@@ -46,6 +47,7 @@ interface ProfileData {
   is_self: boolean;
   display_name: string;
   avatar_url?: string | null;
+  avatar_crop?: BorderCrop | null;
   restricted: boolean;
   bio: string | null;
   pronouns: string | null;
@@ -70,7 +72,7 @@ type TabKey = 'media' | 'stories' | 'posts' | 'favorites';
 function hasSharedContent(counts: Record<TabKey, number> | null): boolean {
   return counts !== null && (counts.media > 0 || counts.stories > 0 || counts.posts > 0);
 }
-interface FavoriteCard { type: string; id: number; label: string; subtitle: string; href: string; thumbnail_url: string | null; }
+interface FavoriteCard { type: string; id: number; label: string; subtitle: string; href: string; thumbnail_url: string | null; display_crop?: BorderCrop | null; }
 
 /** One entry in the combined "Latest" strip (media, story, or post). */
 interface RecentItem {
@@ -78,6 +80,8 @@ interface RecentItem {
   id: number;
   title: string | null;
   thumbnail_url: string | null;
+  /** The photo without its solid border, when it is shown so. */
+  display_crop?: BorderCrop | null;
   href: string;
   created_at: string | null;
 }
@@ -157,7 +161,15 @@ function LatestStrip({ userId, identity }: { userId: number; identity: number | 
             className="group shrink-0 focus-visible:outline-2 focus-visible:outline-ring"
           >
             {item.type === 'media' ? (
-              item.thumbnail_url ? (
+              item.thumbnail_url && item.display_crop ? (
+                <CroppedImage
+                  src={item.thumbnail_url}
+                  alt={item.title ?? 'Media'}
+                  crop={item.display_crop}
+                  fit="cover"
+                  className="h-28 w-28 rounded-lg border border-border transition-opacity group-hover:opacity-90"
+                />
+              ) : item.thumbnail_url ? (
                 <ProtectedImage
                   src={item.thumbnail_url}
                   alt={item.title ?? 'Media'}
@@ -200,13 +212,14 @@ interface IdentityRailProps {
  * only when at least one persona exists — a lone "You" tab explains nothing.
  */
 function IdentityRail({ profile, identity, counts, onSelect, createHref }: IdentityRailProps) {
-  const railItems: { key: string; id: number | null; name: string; avatar_url: string | null | undefined; count: number | undefined }[] = [
-    { key: 'self', id: null, name: profile.display_name, avatar_url: profile.avatar_url, count: counts?.self },
+  const railItems: { key: string; id: number | null; name: string; avatar_url: string | null | undefined; avatar_crop: BorderCrop | null | undefined; count: number | undefined }[] = [
+    { key: 'self', id: null, name: profile.display_name, avatar_url: profile.avatar_url, avatar_crop: profile.avatar_crop, count: counts?.self },
     ...profile.characters.map((character) => ({
       key: `c-${character.id}`,
       id: character.id as number | null,
       name: character.display_name,
       avatar_url: character.avatar_url,
+      avatar_crop: character.avatar_crop,
       count: counts?.characters[String(character.id)],
     })),
   ];
@@ -225,7 +238,7 @@ function IdentityRail({ profile, identity, counts, onSelect, createHref }: Ident
           >
             <Avatar
               name={item.name}
-              src={item.avatar_url}
+              src={item.avatar_url} crop={item.avatar_crop}
               sizeClassName="h-12 w-12"
               className={active ? 'ring-2 ring-foreground ring-offset-2 ring-offset-background' : ''}
             />
@@ -271,7 +284,9 @@ function FavoritesTab({ userId, isSelf, viewAs }: { userId: number; isSelf: bool
         const card = (
           <Card className={`h-full ${viewAs ? '' : 'transition-colors hover:bg-muted'}`}>
             <CardContent className="flex items-center gap-3 p-3">
-              {item.thumbnail_url ? (
+              {item.thumbnail_url && item.display_crop ? (
+                <CroppedImage src={item.thumbnail_url} alt="" crop={item.display_crop} fit="cover" className="h-12 w-12 shrink-0 rounded" />
+              ) : item.thumbnail_url ? (
                 <img src={item.thumbnail_url} alt="" className="h-12 w-12 shrink-0 rounded object-cover" />
               ) : (
                 <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded bg-muted text-muted-foreground"><Star className="h-5 w-5" /></span>
@@ -457,7 +472,7 @@ export function FollowProfilePage() {
           <Card>
         <CardHeader className="space-y-4">
           <div className="flex min-w-0 items-center gap-4">
-            <Avatar name={profile.display_name} src={profile.avatar_url} sizeClassName="h-16 w-16" />
+            <Avatar name={profile.display_name} src={profile.avatar_url} crop={profile.avatar_crop} sizeClassName="h-16 w-16" />
             <div className="min-w-0">
               <CardTitle className="truncate">
                 {profile.display_name}

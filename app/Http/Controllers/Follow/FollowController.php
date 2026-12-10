@@ -277,7 +277,7 @@ class FollowController extends Controller
             return [
                 'id' => $user->id,
                 'display_name' => $user->display_name ?: $user->name,
-                'avatar_url' => UserPresenter::avatarUrl($user, $this->mediaResponder, $current),
+                ...UserPresenter::avatar($user, $this->mediaResponder, $current),
                 'restricted' => ! $visible,
                 'user_type' => $visible ? $user->user_type : null,
                 'gender' => $visible ? $user->gender : null,
@@ -333,7 +333,7 @@ class FollowController extends Controller
             'public_id' => $user->public_ulid,
             'is_self' => $isSelf,
             'display_name' => $user->display_name ?: $user->name,
-            'avatar_url' => UserPresenter::avatarUrl($user, $this->mediaResponder, $current),
+            ...UserPresenter::avatar($user, $this->mediaResponder, $current),
             'follow_request' => $this->followRequestPayload($followRequest),
             'viewer_muted' => ! $isSelf && MuteGraph::isMutedIdentity($current->id, $user->id, null),
             'viewer_block_id' => ! $isSelf ? Block::query()
@@ -422,7 +422,7 @@ class FollowController extends Controller
             ->map(fn (Character $character): array => [
                 'id' => $character->id,
                 'display_name' => $character->display_name,
-                'avatar_url' => UserPresenter::pictureUrl($character->profilePicture, $this->mediaResponder, $viewer),
+                ...UserPresenter::picture($character->profilePicture, $this->mediaResponder, $viewer),
             ])
             ->all();
     }
@@ -577,7 +577,7 @@ class FollowController extends Controller
                     'follower' => [
                         'id' => $follower?->id,
                         'display_name' => $follower?->display_name ?: $follower?->name,
-                        'avatar_url' => UserPresenter::avatarUrl($follower, $this->mediaResponder, $current),
+                        ...UserPresenter::avatar($follower, $this->mediaResponder, $current),
                         'restricted' => ! $visible,
                     ],
                     'followed_at' => $followRequest->responded_at?->toIso8601String(),
@@ -633,7 +633,7 @@ class FollowController extends Controller
                 'requester' => [
                     'id' => $requester?->id,
                     'display_name' => $requester?->display_name ?: $requester?->name,
-                    'avatar_url' => UserPresenter::avatarUrl($requester, $this->mediaResponder),
+                    ...UserPresenter::avatar($requester, $this->mediaResponder),
                     'restricted' => ! $visible,
                     'user_type' => $visible ? $requester?->user_type : null,
                     'gender' => $visible ? $requester?->gender : null,

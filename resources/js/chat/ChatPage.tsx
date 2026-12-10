@@ -380,7 +380,7 @@ export function ChatPage() {
                       onClick={() => selectConversation(conversation.id)}
                       className="flex w-full items-center gap-3 border-b border-border px-4 py-3 text-left hover:bg-muted/60 aria-[current=page]:bg-muted"
                     >
-                      <Avatar name={name} src={conversation.other_user?.avatar_url} sizeClassName="h-10 w-10" />
+                      <Avatar name={name} src={conversation.other_user?.avatar_url} crop={conversation.other_user?.avatar_crop} sizeClassName="h-10 w-10" />
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center justify-between gap-2">
                           <span className="truncate text-sm font-medium">{name}</span>
@@ -427,7 +427,7 @@ export function ChatPage() {
                   </Button>
                   <Avatar
                     name={selected?.other_user?.display_name ?? 'Unavailable account'}
-                    src={selected?.other_user?.avatar_url}
+                    src={selected?.other_user?.avatar_url} crop={selected?.other_user?.avatar_crop}
                     sizeClassName="h-9 w-9"
                   />
                   <h2 ref={headingRef} id="conversation-heading" tabIndex={-1} className="truncate font-semibold outline-none">

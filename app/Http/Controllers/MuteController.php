@@ -36,7 +36,7 @@ class MuteController extends Controller
                         'type' => 'character',
                         'id' => $character->id,
                         'display_name' => $character->display_name,
-                        'avatar_url' => UserPresenter::pictureUrl(
+                        ...UserPresenter::picture(
                             $character->profilePicture,
                             $this->mediaResponder,
                             $viewer,
@@ -52,7 +52,7 @@ class MuteController extends Controller
                         'type' => 'user',
                         'id' => $user->id,
                         'display_name' => $user->display_name ?: $user->name,
-                        'avatar_url' => UserPresenter::avatarUrl($user, $this->mediaResponder, $viewer),
+                        ...UserPresenter::avatar($user, $this->mediaResponder, $viewer),
                         'profile_url' => route('users.profile', $user, false),
                     ];
                 }

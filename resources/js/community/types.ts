@@ -27,6 +27,7 @@ export interface PostAuthor {
   id: number;
   display_name: string;
   avatar_url?: string | null;
+  avatar_crop?: BorderCrop | null;
 }
 
 export interface CharacterRef {

@@ -34,9 +34,10 @@
         ? app(\App\Services\Moderation\RestrictionGate::class)->subjectPayload($__currentUser)
         : [];
       $__mediaResponder = $__isAuthenticated ? app(\App\Services\Media\MediaResponseService::class) : null;
-      $__accountAvatarUrl = $__isAuthenticated
-        ? \App\Support\UserPresenter::avatarUrl($__currentUser, $__mediaResponder, $__currentUser)
-        : null;
+      $__accountAvatar = $__isAuthenticated
+        ? \App\Support\UserPresenter::avatar($__currentUser, $__mediaResponder, $__currentUser)
+        : ['avatar_url' => null, 'avatar_crop' => null];
+      $__accountAvatarUrl = $__accountAvatar['avatar_url'];
       $__characters = $__isAuthenticated && $__enabled('personas')
         ? $__currentUser->characters()->with('profilePicture')->orderBy('display_name')->get()
         : collect();
@@ -51,11 +52,17 @@
             'id' => null,
             'displayName' => $__currentUser->display_name ?: $__currentUser->name,
             'avatarUrl' => $__accountAvatarUrl,
-          ]])->concat($__characters->map(fn ($character) => [
-            'id' => $character->id,
-            'displayName' => $character->display_name,
-            'avatarUrl' => \App\Support\UserPresenter::pictureUrl($character->profilePicture, $__mediaResponder, $__currentUser),
-          ]))->values()->all();
+            'avatarCrop' => $__accountAvatar['avatar_crop'],
+          ]])->concat($__characters->map(function ($character) use ($__mediaResponder, $__currentUser) {
+            $avatar = \App\Support\UserPresenter::picture($character->profilePicture, $__mediaResponder, $__currentUser);
+
+            return [
+              'id' => $character->id,
+              'displayName' => $character->display_name,
+              'avatarUrl' => $avatar['avatar_url'],
+              'avatarCrop' => $avatar['avatar_crop'],
+            ];
+          }))->values()->all();
       // Use the same gate the admin routes enforce (admin flag PLUS approved and
       // able to log in), not the bare isAdmin() flag — otherwise a pending or
       // disabled admin would still receive the Admin menu and open-report count
@@ -119,6 +126,7 @@
       $__accountMenu = $__isAuthenticated ? [
         'label' => $__currentUser->display_name ?: $__currentUser->name,
         'avatarUrl' => $__accountAvatarUrl,
+        'avatarCrop' => $__accountAvatar['avatar_crop'],
         // The combined account/identity menu always exposes this profile destination.
         'profileHref' => $__profileHref,
         'items' => array_values(array_filter([

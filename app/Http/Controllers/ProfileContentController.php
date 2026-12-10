@@ -10,6 +10,7 @@ use App\Models\Story;
 use App\Models\User;
 use App\Services\Favorites\FavoriteService;
 use App\Services\Media\MediaResponseService;
+use App\Services\Media\PdqImageService;
 use App\Services\Moderation\RestrictionGate;
 use App\Services\Privacy\ProfileGate;
 use App\Services\Privacy\ViewAsContext;
@@ -164,6 +165,8 @@ class ProfileContentController extends Controller
                     'id' => $item->id,
                     'title' => $item->title,
                     'thumbnail_url' => $thumbnailUrl,
+                    // The photo without its solid border; null otherwise.
+                    'display_crop' => $thumbnailUrl !== null ? PdqImageService::displayCrop($item) : null,
                     'href' => route('media.view', ['ulid' => $item->ulid], false),
                     'created_at' => $item->created_at?->toIso8601String(),
                 ];
@@ -176,6 +179,7 @@ class ProfileContentController extends Controller
                 'id' => $story->id,
                 'title' => $story->title,
                 'thumbnail_url' => null,
+                'display_crop' => null,
                 'href' => route('stories.view', ['ulid' => $story->ulid], false),
                 'created_at' => $story->created_at?->toIso8601String(),
             ]);
@@ -187,6 +191,7 @@ class ProfileContentController extends Controller
                 'id' => $post->id,
                 'title' => Str::limit(trim($post->body), 120),
                 'thumbnail_url' => null,
+                'display_crop' => null,
                 'href' => route('posts.view', ['ulid' => $post->ulid], false),
                 'created_at' => $post->created_at?->toIso8601String(),
             ]);

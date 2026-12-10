@@ -183,7 +183,7 @@ class ExploreController extends Controller
     }
 
     /**
-     * @return array{display_name: string, avatar_url: ?string, href: string, is_self: bool}|null
+     * @return array{display_name: string, avatar_url: ?string, avatar_crop: ?array<string, float>, href: string, is_self: bool}|null
      */
     private function uploader(Media $media, ?User $viewer): ?array
     {
@@ -192,7 +192,7 @@ class ExploreController extends Controller
         if ($character instanceof Character) {
             return [
                 'display_name' => $character->display_name,
-                'avatar_url' => UserPresenter::pictureUrl($character->profilePicture, $this->responder, $viewer),
+                ...UserPresenter::picture($character->profilePicture, $this->responder, $viewer),
                 'href' => route('characters.view', ['ulid' => $character->ulid], false),
                 'is_self' => $isSelf,
             ];
@@ -207,7 +207,7 @@ class ExploreController extends Controller
 
         return [
             'display_name' => $owner->display_name ?: $owner->name,
-            'avatar_url' => UserPresenter::avatarUrl($owner, $this->responder, $viewer),
+            ...UserPresenter::avatar($owner, $this->responder, $viewer),
             'href' => $isSelf ? route('me', [], false) : route('users.profile', $owner, false),
             'is_self' => $isSelf,
         ];

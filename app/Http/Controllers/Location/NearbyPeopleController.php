@@ -114,7 +114,7 @@ class NearbyPeopleController extends Controller
                 return [
                     'id' => $user->id,
                     'display_name' => $row['name'],
-                    'avatar_url' => UserPresenter::avatarUrl($user, $this->mediaResponder, $viewer),
+                    ...UserPresenter::avatar($user, $this->mediaResponder, $viewer),
                     'user_type' => $user->user_type,
                     'gender' => $user->gender,
                     'location' => LocationVisibility::payload($place, LocationVisibility::CITY),

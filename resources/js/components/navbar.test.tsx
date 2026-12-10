@@ -158,6 +158,30 @@ describe('Navbar account and identity menu', () => {
     ).toBe(true);
   });
 
+  it('shows avatars without their solid border', () => {
+    const crop = { x: 0, y: 0.1, width: 1, height: 0.8, aspect_ratio: 2 };
+    const { unmount } = render(
+      <Navbar authenticated navItems={[]} adminMenu={null} accountMenu={{ ...accountMenu, avatarUrl: '/me.jpg', avatarCrop: crop }} guestMenuItems={[]} />,
+    );
+    const trigger = screen.getByRole('button', { name: 'Account and identity menu (currently Human Name)' });
+    expect(within(trigger).getByTestId('cropped-image')).toContainElement(within(trigger).getByRole('img', { name: 'Human Name' }));
+    unmount();
+
+    // Acting as a persona: its own picture, whole when it has no border.
+    hydrateIdentityStore([
+      { id: null, displayName: 'Human Name', avatarUrl: '/me.jpg', avatarCrop: crop },
+      { id: 17, displayName: 'Kira', avatarUrl: '/kira.jpg', avatarCrop: null },
+    ], 17);
+    renderNavbar();
+    const personaTrigger = screen.getByRole('button', { name: 'Account and identity menu (currently Kira)' });
+    expect(within(personaTrigger).queryByTestId('cropped-image')).toBeNull();
+    expect(within(personaTrigger).getByRole('img', { name: 'Kira' })).toHaveAttribute('src', '/kira.jpg');
+
+    fireEvent.click(personaTrigger);
+    const human = within(screen.getByRole('menu')).getByRole('menuitemradio', { name: /Human Name/ });
+    expect(within(human).getByTestId('cropped-image')).toBeInTheDocument();
+  });
+
   it('combines acting-as choices and account links without a second trigger', () => {
     hydratePersonas(17);
     const { container } = renderNavbar();
