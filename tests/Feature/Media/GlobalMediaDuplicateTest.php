@@ -66,6 +66,27 @@ class GlobalMediaDuplicateTest extends TestCase
         );
     }
 
+    public function test_the_picture_inside_a_border_matches_across_accounts(): void
+    {
+        config(['media.pdq_global_threshold' => 15]);
+        $firstOwner = User::factory()->approved()->create();
+        $secondOwner = User::factory()->approved()->create();
+        // A screenshot of the second account's photo: its own hash is far
+        // from the photo's, the picture inside its border is not.
+        $screenshot = Media::factory()->for($firstOwner)->create(['pdq_hash' => str_repeat('f', 64), 'border_pdq_hash' => str_repeat('0', 63).'1']);
+        $photo = Media::factory()->for($secondOwner)->create(['pdq_hash' => str_repeat('0', 64)]);
+        Media::factory()->for($secondOwner)->create(['pdq_hash' => str_repeat('a', 64)]);
+
+        $service = app(GlobalMediaDuplicateService::class);
+        $clusters = $service->clusters();
+        $this->assertCount(1, $clusters);
+        $this->assertEqualsCanonicalizing([$screenshot->id, $photo->id], collect($clusters[0]['media'])->pluck('id')->all());
+
+        $summaries = app(GlobalMediaDuplicateService::class)->summariesForRows(collect([$photo]));
+        $this->assertSame([$screenshot->id], array_column($summaries[$photo->id]['matches'], 'media_id'));
+        $this->assertSame(1, $summaries[$photo->id]['matches'][0]['distance']);
+    }
+
     public function test_admin_media_response_links_direct_cross_account_matches(): void
     {
         $this->fakeStorage();

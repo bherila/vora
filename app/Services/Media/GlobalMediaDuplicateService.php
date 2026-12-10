@@ -81,7 +81,7 @@ class GlobalMediaDuplicateService
                     if ($candidate->id === $target->id || $candidate->user_id === $target->user_id) {
                         continue;
                     }
-                    $distance = PerceptualHash::hammingDistanceHex($target->pdq_hash, $candidate->pdq_hash);
+                    $distance = PerceptualHash::closestHammingDistanceHex($target->pdqHashes(), $candidate->pdqHashes());
                     if ($distance !== null && $distance <= $threshold) {
                         $directMatches[] = $this->matchPayload($candidate, $distance);
                     }
@@ -262,7 +262,7 @@ class GlobalMediaDuplicateService
                     continue;
                 }
 
-                $distance = PerceptualHash::hammingDistanceHex($left->pdq_hash, $right->pdq_hash);
+                $distance = PerceptualHash::closestHammingDistanceHex($left->pdqHashes(), $right->pdqHashes());
                 if ($distance !== null && $distance <= $threshold) {
                     $pairs[] = [
                         'left_id' => $left->id,

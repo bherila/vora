@@ -81,6 +81,21 @@ with and without a border, those the worker could not measure, those shown
 whole by an admin, and the most-cropped photos with links, which are the ones
 to check first. Rejected photos are left out, since their borders are never read.
 
+The worker also PDQ-hashes the picture inside a border (`border.pdqHash`), and
+the app keeps it in `media.border_pdq_hash`. Duplicate checks, both the owner's
+near-duplicate flag and the admin cross-account matches, compare every pair of
+a photo's own hash and its picture hash (`Media::pdqHashes()`). As a result, a
+screenshot of a photo matches the photo itself, and the same picture on two
+different mats matches too.
+
+A border read before the worker hashed its picture is marked
+`border_pdq_pending`. The hourly `media:resolve-derived` run reads it again
+until the hash arrives. The worker's sweep adds the hash to such images once.
+A picture the worker could not hash (`border.pdqError`) is not read again.
+When a picture hash arrives after the photo's own hash, the owner's duplicate
+check runs again. The border report counts both states. Like the border
+itself, the picture hash is read only while `MEDIA_PHOTO_BORDERS` is not `off`.
+
 ## Existing-installation schema compatibility
 
 Upload records need nullable `media.multipart_expected_size_bytes` and
