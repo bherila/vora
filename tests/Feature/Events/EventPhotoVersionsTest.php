@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
+use Tests\Unit\Support\RecolourMatchTest;
 
 class EventPhotoVersionsTest extends TestCase
 {
@@ -78,6 +79,57 @@ class EventPhotoVersionsTest extends TestCase
             Media::whereKey($media->id)->lockForUpdate()->firstOrFail();
             app(EventPhotoVersions::class)->groupCompletedPhoto($media->refresh());
         });
+    }
+
+    public function test_a_recolour_shot_the_same_second_joins_its_photo_though_its_hash_is_far(): void
+    {
+        $taken = ['captured_at' => '2026-10-03 21:09:33'];
+        $colour = $this->photo([...$taken, 'perceptual_hash' => $this->farHash(20), 'thumbnail_key' => $this->thumbnail(RecolourMatchTest::scene())]);
+        $grey = RecolourMatchTest::scene();
+        imagefilter($grey, IMG_FILTER_GRAYSCALE);
+        // Every hash here is at least 32 bits from every other: no near match.
+        $copy = $this->photo([...$taken, 'perceptual_hash' => $this->farHash(1), 'thumbnail_key' => $this->thumbnail($grey)]);
+        $this->group($copy);
+        $this->assertSame($colour->ulid, $copy->fresh()->photo_group_ulid);
+        $this->assertNull($colour->fresh()->photo_group_ulid);
+
+        // Uploaded the other way round, the colour photo joins the copy.
+        $laterGrey = RecolourMatchTest::scene(shift: 5);
+        imagefilter($laterGrey, IMG_FILTER_GRAYSCALE);
+        $firstCopy = $this->photo([...$taken, 'perceptual_hash' => $this->farHash(2), 'thumbnail_key' => $this->thumbnail($laterGrey)]);
+        $laterColour = $this->photo([...$taken, 'perceptual_hash' => $this->farHash(3), 'thumbnail_key' => $this->thumbnail(RecolourMatchTest::scene(shift: 5))]);
+        $this->group($laterColour);
+        $this->assertSame($firstCopy->ulid, $laterColour->fresh()->photo_group_ulid);
+    }
+
+    public function test_a_burst_neighbour_another_second_or_a_missing_thumbnail_stays_apart(): void
+    {
+        $this->photo(['captured_at' => '2026-10-03 21:09:33', 'perceptual_hash' => $this->farHash(20), 'thumbnail_key' => $this->thumbnail(RecolourMatchTest::scene())]);
+        $grey = RecolourMatchTest::scene();
+        imagefilter($grey, IMG_FILTER_GRAYSCALE);
+
+        $burst = $this->photo(['captured_at' => '2026-10-03 21:09:33', 'perceptual_hash' => $this->farHash(4), 'thumbnail_key' => $this->thumbnail(RecolourMatchTest::scene(shift: 40))]);
+        $later = $this->photo(['captured_at' => '2026-10-03 21:09:34', 'perceptual_hash' => $this->farHash(5), 'thumbnail_key' => $this->thumbnail($grey)]);
+        $resized = $this->photo(['captured_at' => '2026-10-03 21:09:33', 'perceptual_hash' => $this->farHash(6), 'thumbnail_key' => $this->thumbnail($grey)], ['width' => 1000, 'height' => 667]);
+        $unreadable = $this->photo(['captured_at' => '2026-10-03 21:09:33', 'perceptual_hash' => $this->farHash(7), 'thumbnail_key' => 'thumbnails/missing.jpg']);
+        foreach ([$burst, $later, $resized, $unreadable] as $photo) {
+            $this->group($photo);
+            $this->assertNull($photo->fresh()->photo_group_ulid);
+        }
+    }
+
+    /** Every byte $n: distinct values differ in at least 32 bits. */
+    private function farHash(int $n): string
+    {
+        return base64_encode(str_repeat(chr($n), 32));
+    }
+
+    private function thumbnail(\GdImage $image): string
+    {
+        $key = 'thumbnails/'.uniqid().'.jpg';
+        Storage::disk((string) config('media.thumbnail_disk'))->put($key, RecolourMatchTest::jpeg($image));
+
+        return $key;
     }
 
     public function test_cross_format_near_hashes_group_without_changing_any_original_or_root_row(): void

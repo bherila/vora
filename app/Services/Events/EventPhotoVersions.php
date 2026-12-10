@@ -7,8 +7,10 @@ use App\Enums\MediaType;
 use App\Enums\RestrictionCapability;
 use App\Models\Media;
 use App\Models\User;
+use App\Services\FileStorageService;
 use App\Services\Moderation\RestrictionGate;
 use App\Support\PerceptualHash;
+use App\Support\RecolourMatch;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -19,6 +21,9 @@ class EventPhotoVersions
     public const NEAR_CANDIDATE_LIMIT = 512;
 
     private const MAX_DISTANCE = 4;
+
+    /** Photos sharing one capture second: a burst rarely has more. */
+    private const RECOLOUR_CANDIDATE_LIMIT = 8;
 
     private const MIME_TYPES = ['image/jpeg', 'image/png', 'image/heic', 'image/heif'];
 
@@ -89,12 +94,75 @@ class EventPhotoVersions
                 }
             }
         }
+        $candidate ??= $this->recolouredCandidate($media, $query);
         if ($candidate !== null) {
             // An unmatched root keeps NULL and implicitly owns its ULID. Only
             // the new locked row changes; older media locks and Saves stay intact.
             $media->photo_group_ulid = $candidate->photo_group_ulid ?? $candidate->ulid;
             $media->saveQuietly();
         }
+    }
+
+    /**
+     * A photo this one is a recolour of (or that is a recolour of this one):
+     * shot at the same second, the same shape and size, and close to a colour
+     * mix of it pixel for pixel ({@see RecolourMatch}). Capture time makes the
+     * candidates few, so the thumbnails are read only for those. Best effort:
+     * a storage failure leaves the photo ungrouped rather than failing it.
+     *
+     * @param  Builder<Media>  $query
+     */
+    private function recolouredCandidate(Media $media, Builder $query): ?Media
+    {
+        if ($media->captured_at === null || $media->photo_width === null || $media->photo_height === null || $media->thumbnail_key === null) {
+            return null;
+        }
+        $candidates = (clone $query)->where('captured_at', $media->captured_at)
+            ->where('photo_width', $media->photo_width)->where('photo_height', $media->photo_height)
+            ->whereNotNull('thumbnail_key')->orderBy('id')->limit(self::RECOLOUR_CANDIDATE_LIMIT)
+            ->get(['id', 'ulid', 'photo_group_ulid', 'thumbnail_key']);
+        if ($candidates->isEmpty()) {
+            return null;
+        }
+        try {
+            $sample = $this->thumbnailSample($media->thumbnail_key);
+            if ($sample === null) {
+                return null;
+            }
+            $best = null;
+            $bestScore = RecolourMatch::THRESHOLD;
+            foreach ($candidates as $possible) {
+                $other = $this->thumbnailSample((string) $possible->thumbnail_key);
+                $score = $other === null ? null : RecolourMatch::score($sample, $other);
+                if ($score !== null && $score >= $bestScore && ($best === null || $score > $bestScore)) {
+                    $best = $possible;
+                    $bestScore = $score;
+                }
+            }
+
+            return $best;
+        } catch (\Throwable $exception) {
+            report($exception);
+
+            return null;
+        }
+    }
+
+    /** @return array{width: int, height: int, rgb: list<array{float, float, float}>}|null */
+    private function thumbnailSample(string $key): ?array
+    {
+        $limit = (int) config('media.thumbnail.max_bytes');
+        $stream = app(FileStorageService::class)->readStream((string) config('media.thumbnail_disk'), $key);
+        if (! is_resource($stream)) {
+            return null;
+        }
+        try {
+            $bytes = stream_get_contents($stream, $limit + 1);
+        } finally {
+            fclose($stream);
+        }
+
+        return $bytes === false || strlen($bytes) > $limit ? null : RecolourMatch::sample($bytes);
     }
 
     /** @param Builder<Media> $query @return Builder<Media> */
