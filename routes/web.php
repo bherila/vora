@@ -297,6 +297,8 @@ Route::middleware(['auth', 'approved'])->group(function () {
     // A persona's public profile, resolved by ulid. Gated on the character's
     // own audience — deliberately independent of the owner's profile gate.
     Route::get('/c/{ulid}/edit', [CharacterController::class, 'editPage'])->name('characters.edit');
+    // Same viewer rule and rows as GET /api/characters/{character}/followers.
+    Route::get('/c/{ulid}/followers', [FollowController::class, 'characterFollowersPage'])->name('characters.followers');
     Route::get('/c/{ulid}', [CharacterProfileController::class, 'page'])->name('characters.view');
     Route::prefix('api/c/{ulid}')->group(function () {
         Route::get('/counts', [CharacterProfileController::class, 'counts']);
