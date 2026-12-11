@@ -257,6 +257,7 @@ Route::middleware(['auth', 'approved'])->group(function () {
     // Explore is the cross-profile browse. Redirect old links/bookmarks there.
     Route::get('/media', fn () => redirect()->route('explore'))->name('media');
     Route::get('/m/{ulid}', [MediaController::class, 'viewPage'])->name('media.view');
+    Route::get('/m/{ulid}/edit', [MediaController::class, 'editPage'])->where('ulid', '[0-9A-HJKMNP-TV-Z]{26}')->name('media.edit');
     Route::get('/upload', MediaUploadPageController::class)->name('media.upload');
 
     Route::get('/library', [LibraryController::class, 'page'])->name('library');
