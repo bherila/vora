@@ -6,6 +6,7 @@ use App\Enums\MediaPurpose;
 use App\Enums\ModerationStatus;
 use App\Enums\RestrictionCapability;
 use App\Enums\StoryStatus;
+use App\Http\Requests\Media\ExplorePageRequest;
 use App\Http\Requests\Media\ListMediaRequest;
 use App\Models\Character;
 use App\Models\InterestRating;
@@ -23,6 +24,7 @@ use App\Support\PaginationMeta;
 use App\Support\StoryPresenter;
 use App\Support\UserPresenter;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 /**
@@ -47,18 +49,20 @@ class ExploreController extends Controller
     ) {}
 
     /**
-     * The exploration page (results are fetched client-side from `apiIndex`).
+     * The exploration page (later pages are fetched client-side from the APIs).
+     * The URL carries the view state (tab, type, interests; see
+     * {@see ExplorePageRequest}), so the server-rendered first pages match a
+     * shared link or a Back navigation.
      */
-    public function page(ListMediaRequest $request): View
+    public function page(ExplorePageRequest $request): View
     {
-        // Explore opens pre-filtered to the viewer's own interests. We seed the
-        // request so the server-rendered first page matches the filter the client
-        // shows; the user can Reset/Clear to deviate (handled client-side, and the
-        // refresh endpoint honours whatever interest_ids the client then sends).
+        // Explore opens pre-filtered to the viewer's own interests unless the
+        // link names a selection; `interests=` (an explicit empty selection)
+        // browses everything. Seeding the request keeps the server-rendered
+        // first pages on the filter the client shows.
         $defaultInterestIds = $this->defaultInterestIds($request->user());
-        if ($defaultInterestIds !== [] && (array) $request->input('interest_ids', []) === []) {
-            $request->merge(['interest_ids' => $defaultInterestIds]);
-        }
+        $interestIds = $request->interestSelection() ?? $defaultInterestIds;
+        $request->merge(['interest_ids' => $interestIds]);
 
         return view('user.explore', ['initialData' => [
             'explore' => [
@@ -66,6 +70,8 @@ class ExploreController extends Controller
                 'stories' => $this->storiesPayload($request),
                 'personas' => $this->personasPayload($request),
                 'default_interest_ids' => $defaultInterestIds,
+                // The selection applied above, with unknown ids already dropped.
+                'interest_ids' => $interestIds,
                 'include_own' => $request->user()?->explore_include_own !== false,
             ],
         ]]);
@@ -108,7 +114,7 @@ class ExploreController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function mediaPayload(ListMediaRequest $request): array
+    private function mediaPayload(Request $request): array
     {
         $viewer = $request->user();
         $showUploader = $this->settings->exploreShowsUploader();
@@ -227,7 +233,7 @@ class ExploreController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function storiesPayload(ListMediaRequest $request): array
+    private function storiesPayload(Request $request): array
     {
         $interestIds = array_values(array_unique(array_map(
             'intval',
@@ -282,7 +288,7 @@ class ExploreController extends Controller
      *
      * @return array<string, mixed>
      */
-    private function personasPayload(ListMediaRequest $request): array
+    private function personasPayload(Request $request): array
     {
         $interestIds = array_values(array_unique(array_map(
             'intval',
