@@ -1,4 +1,4 @@
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, useEffect, useId, useState } from 'react';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -16,20 +16,28 @@ import {
 
 interface LocationEditorProps {
   initial: LocationSettings;
-  onSaved?: (settings: LocationSettings) => void;
+  onSaved?: ((settings: LocationSettings) => void) | undefined;
   /** Lets the host keep itself open (and this editor mounted) while saving. */
   onSavingChange?: ((saving: boolean) => void) | undefined;
+  /** Whether the form differs from what was last saved (for a leave-page warning). */
+  onDirtyChange?: ((dirty: boolean) => void) | undefined;
 }
 
 interface LocationUpdateResponse { success: boolean; message?: string; data?: LocationSettings }
 
 /** The account's optional city and who may see it at each level. */
-export function LocationEditor({ initial, onSaved, onSavingChange }: LocationEditorProps) {
+export function LocationEditor({ initial, onSaved, onSavingChange, onDirtyChange }: LocationEditorProps) {
   const countryId = useId();
   const cityId = useId();
+  const [lastSaved, setLastSaved] = useState(initial);
   const [place, setPlace] = useState(initial.place);
   const [countryAudience, setCountryAudience] = useState<LocationAudience>(initial.country_audience);
   const [cityAudience, setCityAudience] = useState<LocationAudience>(initial.city_audience);
+  const dirty = (place?.id ?? null) !== (lastSaved.place?.id ?? null)
+    || countryAudience !== lastSaved.country_audience
+    || cityAudience !== lastSaved.city_audience;
+
+  useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -56,6 +64,7 @@ export function LocationEditor({ initial, onSaved, onSavingChange }: LocationEdi
       setPlace(saved.place);
       setCountryAudience(saved.country_audience);
       setCityAudience(saved.city_audience);
+      setLastSaved(saved);
       setMessage(response.message ?? 'Location saved.');
       onSaved?.(saved);
     } catch (err) {

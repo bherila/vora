@@ -159,7 +159,6 @@ class FollowController extends Controller
         return view('user.follow-profile', [
             'initialData' => [
                 'followProfile' => $this->profilePayload($current, $current),
-                'profileEditable' => $this->editablePayload($current),
                 'profileMedia' => MediaUploadContext::forUser($current),
                 // Owner records supply stable edit links and active-persona controls.
                 'profileCharacters' => CharacterPresenter::list($characters, $this->mediaResponder),
@@ -175,7 +174,18 @@ class FollowController extends Controller
     }
 
     /**
-     * The owner's editable identity, hydrated into /me so the inline editor can
+     * The Edit profile page (/me/edit): the owner's editable identity and
+     * location settings. Each section saves through its own API.
+     */
+    public function edit(Request $request): View
+    {
+        return view('user.profile-edit', [
+            'initialData' => ['profileEditable' => $this->editablePayload($request->user())],
+        ]);
+    }
+
+    /**
+     * The owner's editable identity, hydrated into /me/edit so the editor can
      * patch /api/account. Name and email are included so the editor can resend
      * them unchanged (the endpoint requires them); account/security fields live
      * in Settings, not here.

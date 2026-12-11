@@ -49,7 +49,9 @@ export interface ProfileSummary {
 
 interface ProfileIdentityEditorProps {
   editable: ProfileEditable;
-  onSaved: (summary: ProfileSummary) => void;
+  onSaved?: (summary: ProfileSummary) => void;
+  /** Whether the profile form differs from what was last saved (for a leave-page warning). */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 interface AccountUpdateResponse {
@@ -74,7 +76,7 @@ function selectionsToPayload(values: string[]): string[] | null {
  * Settings. Reuses the existing /api/account and profile-picture endpoints so
  * there is no parallel validation.
  */
-export function ProfileIdentityEditor({ editable, onSaved }: ProfileIdentityEditorProps) {
+export function ProfileIdentityEditor({ editable, onSaved, onDirtyChange }: ProfileIdentityEditorProps) {
   const uploadRestriction = activeRestriction('media.upload');
   const [displayName, setDisplayName] = useState(editable.display_name);
   const [bio, setBio] = useState(editable.bio ?? '');
@@ -89,6 +91,13 @@ export function ProfileIdentityEditor({ editable, onSaved }: ProfileIdentityEdit
   const [audienceUserIds, setAudienceUserIds] = useState<number[]>(editable.audience_user_ids);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  // The form as last saved; anything else is an unsaved change. Picture and
+  // interest changes save as they happen, so they never count.
+  const formSnapshot = JSON.stringify([displayName, bio, pronouns, gender, genderOther, userType, userTypeOther, preferredUserTypes, preferredGenders, audience, audienceUserIds]);
+  const [savedSnapshot, setSavedSnapshot] = useState(formSnapshot);
+  const dirty = formSnapshot !== savedSnapshot;
+
+  useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
 
   const [pictureUploading, setPictureUploading] = useState(false);
   const [pictureProgress, setPictureProgress] = useState(0);
@@ -154,7 +163,8 @@ export function ProfileIdentityEditor({ editable, onSaved }: ProfileIdentityEdit
         audience_user_ids: audience === 'specific' ? audienceUserIds : [],
       }) as AccountUpdateResponse;
       toast.success('Profile updated.');
-      onSaved({
+      setSavedSnapshot(formSnapshot);
+      onSaved?.({
         display_name: response.data?.display_name ?? displayName.trim(),
         bio: response.data ? response.data.bio : blankToNull(bio),
         pronouns: response.data ? response.data.pronouns : blankToNull(pronouns),
