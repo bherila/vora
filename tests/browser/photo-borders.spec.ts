@@ -48,7 +48,11 @@ async function loaded(box: Locator, title: string): Promise<void> {
 function trackPolicyViolations(page: Page): string[] {
   const violations: string[] = [];
   page.on('console', (message) => {
-    if (/Content Security Policy|Refused to apply inline style/i.test(message.text())) violations.push(message.text());
+    // A violation: Chromium reports one (report-only) as "… violates the
+    // following Content Security Policy directive", WebKit as "Refused to …".
+    // WebKit also logs on every page that a report-only policy without
+    // report-to has no effect: a notice about the policy, not a violation.
+    if (/violates the following Content Security Policy|Refused to /i.test(message.text())) violations.push(message.text());
   });
   return violations;
 }
