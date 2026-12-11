@@ -23,10 +23,14 @@ minimumReleaseAgeExclude:
   - react-hook-form@7.90.0
   - glob@14.0.9
   - minimatch@11.0.12
-# No upstream release fixes GHSA-gcqx-w48m-w2h4 yet. Keep the real version
-# visible to audits while patching all published merge implementations.
 patchedDependencies:
+  # No upstream release fixes GHSA-gcqx-w48m-w2h4 yet. Keep the real version
+  # visible to audits while patching all published merge implementations.
   deepmerge@4.3.1: patches/deepmerge@4.3.1.patch
+  # sonner (latest 2.x included) always injects its stylesheet as a runtime
+  # <style> element, which CSP style-src 'self' blocks. The patch turns that
+  # into a no-op; resources/css/app.css bundles sonner/dist/styles.css instead.
+  sonner@2.0.8: patches/sonner@2.0.8.patch
 
 # Oxlint hosts these audited pure rules; their ESLint engine peers are optional.
 packageExtensions:

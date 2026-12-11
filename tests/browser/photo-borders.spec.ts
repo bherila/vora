@@ -61,13 +61,11 @@ test('a photo with a solid border is shown without it, and an admin can show it 
   const violations = trackPolicyViolations(page);
 
   await login(page, accounts.alice, 'Alice');
-  // Pages already log a few inline-style reports (the toast library injects a
-  // <style> element); a cropped photo must add none of its own.
-  violations.length = 0;
+  // Pages log no style-src reports (toast styles ship in the bundled
+  // stylesheet), and a cropped photo must add none of its own.
   await page.goto('/explore');
   await expect(page.getByRole('heading', { name: 'Explore', exact: true })).toBeVisible();
-  const baseline = violations.length;
-  violations.length = 0;
+  expect(violations).toEqual([]);
   await page.goto(`/m/${photo.ulid}`);
   await expect(page.getByRole('heading', { name: photo.title, exact: true })).toBeVisible();
   const box = page.getByTestId('cropped-image');
@@ -81,7 +79,7 @@ test('a photo with a solid border is shown without it, and an admin can show it 
   expect(window!.width / window!.height).toBeCloseTo(300 / 220, 1);
   // The geometry is set through the CSSOM, which the style-src policy allows.
   // (Checked before the screenshot below, which injects a style of its own.)
-  expect(violations).toHaveLength(baseline);
+  expect(violations).toEqual([]);
   const shown = await magentaPixels(page.context(), box);
   expect(shown.total).toBeGreaterThan(1000);
   expect(shown.magenta).toBe(0);
