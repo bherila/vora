@@ -15,6 +15,8 @@ interface MediaPlayerProps {
   onPlayback?: ((playback: VideoPlayback | null) => void) | undefined;
   /** WebVTT chapters track for the video, when it has chapters. */
   chaptersTrackSrc?: string | null | undefined;
+  /** Called once a photo's image has loaded or failed, e.g. to warm what comes next. */
+  onImageSettled?: (() => void) | undefined;
 }
 
 /**
@@ -22,7 +24,7 @@ interface MediaPlayerProps {
  * the authenticated proxy (hls.js / native HLS). Original video files are never
  * used as a playback fallback.
  */
-export function MediaPlayer({ item, className, onPlayback, chaptersTrackSrc = null }: MediaPlayerProps) {
+export function MediaPlayer({ item, className, onPlayback, chaptersTrackSrc = null, onImageSettled }: MediaPlayerProps) {
   const [hlsFailed, setHlsFailed] = useState(false);
 
   // Reset the HLS failure state when the item (or its readiness) changes.
@@ -39,9 +41,10 @@ export function MediaPlayer({ item, className, onPlayback, chaptersTrackSrc = nu
       return <p className="text-sm text-muted-foreground">Unavailable.</p>;
     }
     const alt = item.title || item.original_filename || 'Untitled media';
+    const settled = onImageSettled ? { onLoad: onImageSettled, onError: onImageSettled } : {};
     const still = item.display_crop
-      ? <CroppedImage src={item.url} alt={alt} crop={item.display_crop} className={className} />
-      : <ProtectedImage src={item.url} alt={alt} className={className} />;
+      ? <CroppedImage src={item.url} alt={alt} crop={item.display_crop} className={className} {...settled} />
+      : <ProtectedImage src={item.url} alt={alt} className={className} {...settled} />;
     return withLivePlayback(still, item.live, item.id);
   }
 

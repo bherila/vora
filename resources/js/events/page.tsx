@@ -1,5 +1,5 @@
 import { ChevronDown, ImagePlus, Layers, LayoutGrid, Link2, List, Pencil, RefreshCw, SlidersHorizontal, Star } from 'lucide-react';
-import { type MouseEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type MouseEvent, type PointerEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
 
@@ -24,6 +24,7 @@ import { LiveBadge } from '@/media/LivePhotoView';
 import { MediaGrid } from '@/media/MediaGrid';
 import { MediaThumbnailGrid } from '@/media/MediaThumbnailGrid';
 import { MediaUploadDialog } from '@/media/MediaUploadDialog';
+import { prefetchAllowed, prefetchInto, preloadImage, TtlCache } from '@/media/prefetch';
 import type { PageMeta } from '@/media/types';
 import { VideoQualityBadges } from '@/media/VideoQuality';
 
@@ -38,6 +39,66 @@ function pageUrl(params: URLSearchParams, changes: Record<string, string | null>
 }
 
 type GalleryView = 'gallery' | 'details';
+
+interface ListingFilters {
+  page: number;
+  eventUlid: string;
+  section: string;
+  viewerId: number;
+  attendeeId: string;
+  favoritesOf: string;
+  featured: boolean;
+  videoFilter: string;
+  recent: boolean;
+  reviewMode: boolean;
+}
+
+/** The media listing's query string, for the shown page or a neighbouring one. */
+function listingQuery({ page, eventUlid, section, viewerId, attendeeId, favoritesOf, featured, videoFilter, recent, reviewMode }: ListingFilters): string {
+  const search = new URLSearchParams({ page: String(page) });
+  if (eventUlid) search.set('event_ulid', eventUlid);
+  if (section === 'mine') search.set('attendee_id', String(viewerId));
+  else if (attendeeId) search.set('attendee_id', attendeeId);
+  if (favoritesOf) search.set('favorites_of', favoritesOf);
+  if (featured) search.set('featured', '1');
+  if (videoFilter) search.set('video', videoFilter);
+  if (recent) search.set('sort', 'recent');
+  if (reviewMode) search.set('review', '1');
+  return search.toString();
+}
+
+interface ListingResponse { data: EventMediaItem[]; meta: PageMeta }
+interface DetailResponse { data: EventMediaItem }
+
+const fetchListing = (query: string): Promise<ListingResponse> => fetchWrapper.get(`/api/events/media?${query}`) as Promise<ListingResponse>;
+const fetchDetail = (ulid: string): Promise<DetailResponse> => fetchWrapper.get(`/api/events/media/${encodeURIComponent(ulid)}`) as Promise<DetailResponse>;
+
+/**
+ * Prefetched details and listing pages are kept briefly and used once, so
+ * moderation, deletion and revoked access show on the next fetch. They come
+ * from the same API routes the viewer uses, authorized the same way.
+ */
+const PREFETCH_TTL_MS = 30_000;
+const PREFETCHED_DETAILS = 6;
+const PREFETCHED_PAGES = 2;
+
+interface PrefetchCaches {
+  detail: TtlCache<Promise<DetailResponse>>;
+  listing: TtlCache<Promise<ListingResponse>>;
+}
+
+/** The page's prefetch caches, made on first use. */
+function prefetchCachesOf(ref: RefObject<PrefetchCaches | null>): PrefetchCaches {
+  return ref.current ??= {
+    detail: new TtlCache(PREFETCHED_DETAILS, PREFETCH_TTL_MS),
+    listing: new TtlCache(PREFETCHED_PAGES, PREFETCH_TTL_MS),
+  };
+}
+
+/** The image the viewer shows for an item; videos stream HLS, which is never prefetched. */
+function viewerImage(item: EventMediaItem): string | null {
+  return item.type === 'photo' && item.upload_status === 'ready' ? item.url : null;
+}
 
 const GALLERY_VIEW_KEY = 'vora:events:view';
 
@@ -85,6 +146,9 @@ export function EventsPage() {
   const pendingEdge = useRef<'first' | 'last' | null>(null);
   const previousListing = useRef('');
   const pendingScrollRestore = useRef<number | null>(null);
+  const prefetchCaches = useRef<PrefetchCaches | null>(null);
+  // The item whose image (or poster) has loaded, so warming its neighbours no longer competes with it.
+  const [settledUlid, setSettledUlid] = useState('');
   const parsed = new URL(location, window.location.origin);
   const params = parsed.searchParams;
   const favoritesEnabled = moduleEnabled('favorites');
@@ -109,7 +173,13 @@ export function EventsPage() {
   const selectedItems = selectableItems.filter((item) => selectedIds.includes(item.id));
   const isEventIndex = section === 'events' && !attendeeIndex && !attendeeId;
   const showMedia = !isEventIndex && !attendeeIndex;
-  const refresh = (): void => setRevision((value) => value + 1);
+  // Anything that reloads or changes media drops what was prefetched before it.
+  const dropPrefetched = (): void => {
+    prefetchCaches.current?.detail.clear();
+    prefetchCaches.current?.listing.clear();
+  };
+  const refresh = (): void => { dropPrefetched(); setRevision((value) => value + 1); };
+  const reloadDetail = (): void => { dropPrefetched(); setDetailRevision((value) => value + 1); };
   useEffect(() => { setSelectedIds([]); }, [location]);
   const changeView = (next: GalleryView): void => {
     setView(next);
@@ -147,6 +217,7 @@ export function EventsPage() {
   };
   const closeItem = (): void => {
     pendingEdge.current = null;
+    dropPrefetched();
     if (openedHere.current && (window.history.state as { eventViewer?: boolean } | null)?.eventViewer) window.history.back();
     else { replaceLocation(pageUrl(params, { item: null })); restoreScroll(); }
     setListRevision((value) => value + 1);
@@ -204,16 +275,9 @@ export function EventsPage() {
     let active = true;
     let timer: number | undefined;
     let attempts = 0;
-    const search = new URLSearchParams({ page: String(page) });
-    if (eventUlid) search.set('event_ulid', eventUlid);
-    if (section === 'mine') search.set('attendee_id', String(viewerId));
-    else if (attendeeId) search.set('attendee_id', attendeeId);
-    if (favoritesOf) search.set('favorites_of', favoritesOf);
-    if (featured) search.set('featured', '1');
-    if (videoFilter) search.set('video', videoFilter);
-    if (recent) search.set('sort', 'recent');
-    if (reviewMode) search.set('review', '1');
-    const key = search.toString();
+    const key = listingQuery({ page, eventUlid, section, viewerId, attendeeId, favoritesOf, featured, videoFilter, recent, reviewMode });
+    // A page the viewer warmed while at the edge of this one; later polls fetch afresh.
+    let warmed = prefetchCachesOf(prefetchCaches).listing.take(key);
     const changed = previousListing.current !== key;
     previousListing.current = key;
     if (changed) { setLoading(true); setItems([]); setMeta(null); }
@@ -221,7 +285,9 @@ export function EventsPage() {
     setListRefreshPaused(false);
     const load = async (): Promise<void> => {
       try {
-        const result = await fetchWrapper.get(`/api/events/media?${key}`) as { data: EventMediaItem[]; meta: PageMeta };
+        const request = warmed ? warmed.catch(() => fetchListing(key)) : fetchListing(key);
+        warmed = undefined;
+        const result = await request;
         if (!active) return;
         // Moderating or deleting the last item on a later page empties it; step back
         // to the last page that still has items instead of claiming none remain.
@@ -275,9 +341,13 @@ export function EventsPage() {
     setDetailRefreshPaused(false);
     if (!itemUlid) { setDetailLoading(false); return; }
     setDetailLoading(true);
+    // Use a detail prefetched while viewing a neighbour once; polling fetches afresh.
+    let warmed = prefetchCachesOf(prefetchCaches).detail.take(itemUlid);
     const load = async (): Promise<void> => {
       try {
-        const response = await fetchWrapper.get(`/api/events/media/${encodeURIComponent(itemUlid)}`) as { data: EventMediaItem };
+        const request = warmed ? warmed.catch(() => fetchDetail(itemUlid)) : fetchDetail(itemUlid);
+        warmed = undefined;
+        const response = await request;
         if (!active) return;
         setActiveItem(response.data);
         if (mediaNeedsRefresh(response.data)) schedule();
@@ -319,9 +389,47 @@ export function EventsPage() {
     const next = reviewMode && activeIndex >= 0 ? items[activeIndex + 1] ?? items[activeIndex - 1] : undefined;
     if (next) replaceLocation(pageUrl(params, { item: next.ulid }));
     else if (reviewMode) closeItem();
-    else setDetailRevision((value) => value + 1);
+    else reloadDetail();
     refresh();
   };
+  // Once the shown item has loaded, warm its neighbours: their details through
+  // the viewer's own API and their images, and at a page edge the adjacent page.
+  const prefetchFrom = activeItem && activeItem.ulid === settledUlid ? activeIndex : -1;
+  const shownUlid = activeItem?.ulid ?? '';
+  const hasMore = !!meta?.has_more;
+  useEffect(() => {
+    if (prefetchFrom < 0 || !viewerId || !prefetchAllowed()) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const caches = prefetchCachesOf(prefetchCaches);
+    const warmDetail = (ulid: string): void => {
+      if (ulid === shownUlid) return;
+      void prefetchInto(caches.detail, ulid, () => fetchDetail(ulid))
+        .then(({ data }) => {
+          const image = viewerImage(data);
+          // Navigation moved on: leave the rest to the item now shown.
+          if (image && !signal.aborted) return preloadImage(image, { signal });
+          return undefined;
+        })
+        .catch(() => undefined);
+    };
+    const warmPage = (target: number, edge: 'first' | 'last'): void => {
+      const query = listingQuery({ page: target, eventUlid, section, viewerId, attendeeId, favoritesOf, featured, videoFilter, recent, reviewMode });
+      void prefetchInto(caches.listing, query, () => fetchListing(query))
+        .then(({ data }) => {
+          const neighbour = edge === 'first' ? data[0] : data.at(-1);
+          if (neighbour && !signal.aborted) warmDetail(neighbour.ulid);
+        })
+        .catch(() => undefined);
+    };
+    const previous = items[prefetchFrom - 1];
+    const next = items[prefetchFrom + 1];
+    if (previous) warmDetail(previous.ulid);
+    else if (page > 1) warmPage(page - 1, 'last');
+    if (next) warmDetail(next.ulid);
+    else if (hasMore) warmPage(page + 1, 'first');
+    return () => controller.abort();
+  }, [prefetchFrom, shownUlid, items, page, hasMore, viewerId, eventUlid, section, attendeeId, favoritesOf, featured, videoFilter, recent, reviewMode]);
   const copyJoiningLink = async (): Promise<void> => {
     if (!selectedEvent) return;
     try {
@@ -447,8 +555,8 @@ export function EventsPage() {
       {settings?.is_admin && <details className="rounded border p-3"><summary className="cursor-pointer text-sm font-medium">Manage events</summary><div className="mt-3 flex flex-wrap items-center gap-2"><Button onClick={() => setEditor(null)}>Create event</Button><a className="text-sm underline" href="/events/organizer">Manage attendees</a>{favoritesEnabled && <Button variant="outline" onClick={() => setCuratorsOpen(true)}>Manage featured curators</Button>}</div></details>}
     </>}
     {detailLoading && <p role="status">Loading media details…</p>}
-    {detailError && <div role="alert" className="flex items-center gap-3 text-sm text-destructive"><p>{detailError}</p><Button variant="outline" onClick={() => setDetailRevision((value) => value + 1)}>Try again</Button><Button variant="outline" onClick={closeItem}>Dismiss</Button></div>}
-    {activeItem && <EventMediaDialog key={activeItem.ulid} item={activeItem} onClose={closeItem} onDeleted={refresh} onNavigate={browse} onChooseVersion={(ulid) => replaceLocation(pageUrl(params, { item: ulid }))} hasPrevious={activeIndex >= 0 && (activeIndex > 0 || page > 1)} hasNext={activeIndex >= 0 && (activeIndex < items.length - 1 || !!meta?.has_more)} navigationBusy={loading || detailLoading} position={activeIndex >= 0 ? `Item ${(page - 1) * (meta?.per_page ?? items.length) + activeIndex + 1}${meta ? ` of ${meta.total}` : ''}` : 'Shared media'} refreshPaused={detailRefreshPaused} onRefresh={() => setDetailRevision((value) => value + 1)} onModerated={moderated} />}
+    {detailError && <div role="alert" className="flex items-center gap-3 text-sm text-destructive"><p>{detailError}</p><Button variant="outline" onClick={reloadDetail}>Try again</Button><Button variant="outline" onClick={closeItem}>Dismiss</Button></div>}
+    {activeItem && <EventMediaDialog key={activeItem.ulid} item={activeItem} onClose={closeItem} onDeleted={refresh} onNavigate={browse} onChooseVersion={(ulid) => replaceLocation(pageUrl(params, { item: ulid }))} hasPrevious={activeIndex >= 0 && (activeIndex > 0 || page > 1)} hasNext={activeIndex >= 0 && (activeIndex < items.length - 1 || !!meta?.has_more)} navigationBusy={loading || detailLoading} position={activeIndex >= 0 ? `Item ${(page - 1) * (meta?.per_page ?? items.length) + activeIndex + 1}${meta ? ` of ${meta.total}` : ''}` : 'Shared media'} refreshPaused={detailRefreshPaused} onRefresh={reloadDetail} onModerated={moderated} onSettled={setSettledUlid} />}
     {editor !== undefined && <EventEditor event={editor} attendees={attendees} onClose={() => setEditor(undefined)} onSaved={refresh} />}
     {curatorsOpen && settings && <CuratorEditor settings={settings} attendees={attendees} onClose={() => setCuratorsOpen(false)} onSaved={refresh} />}
   </div>;

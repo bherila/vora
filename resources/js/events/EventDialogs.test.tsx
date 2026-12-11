@@ -3,9 +3,11 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { CuratorEditor, EventEditor, EventMediaDialog } from '@/events/EventDialogs';
 import type { EventMediaItem, EventProfile } from '@/events/types';
 import { fetchWrapper } from '@/fetchWrapper';
+import { preloadImage } from '@/media/prefetch';
 
 jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.fn(), patch: jest.fn(), put: jest.fn(), delete: jest.fn() } }));
-jest.mock('@/media/MediaPlayer', () => ({ MediaPlayer: ({ item }: { item: { type: string } }) => item.type === 'video' ? <video controls aria-label="Playback controls" /> : <div>Media player</div> }));
+jest.mock('@/media/MediaPlayer', () => ({ MediaPlayer: ({ item, onImageSettled }: { item: { type: string }; onImageSettled?: () => void }) => item.type === 'video' ? <video controls aria-label="Playback controls" /> : <div>Media player{onImageSettled && <button type="button" onClick={onImageSettled}>Finish loading image</button>}</div> }));
+jest.mock('@/media/prefetch', () => ({ preloadImage: jest.fn() }));
 jest.mock('@/components/favorite-button', () => ({ FavoriteButton: () => <button>Favorite</button> }));
 jest.mock('@/library/SaveToLibraryButton', () => ({ SaveToLibraryButton: () => <button>Save to Library</button> }));
 
@@ -166,4 +168,42 @@ describe('Event administration and media actions', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+
+  describe('telling the page when what it shows has loaded', () => {
+    const video: EventMediaItem = { ...item, type: 'video', mime_type: 'video/mp4', url: null, thumbnail_url: '/poster.jpg', video: { status: 'ready', master_url: '/master.m3u8' } };
+
+    it('waits for a photo\u2019s image', () => {
+      const settled = jest.fn();
+      render(<EventMediaDialog item={item} onClose={jest.fn()} onDeleted={jest.fn()} onSettled={settled} />);
+      expect(settled).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Finish loading image' }));
+      expect(settled).toHaveBeenCalledWith('media-one');
+    });
+
+    it('waits for a video\u2019s poster, and settles even when it fails, but never after closing', async () => {
+      let fail: (error: Error) => void = () => undefined;
+      jest.mocked(preloadImage).mockImplementation(() => new Promise((_resolve, reject) => { fail = reject; }));
+      const settled = jest.fn();
+      const { unmount } = render(<EventMediaDialog item={video} onClose={jest.fn()} onDeleted={jest.fn()} onSettled={settled} />);
+      expect(preloadImage).toHaveBeenCalledWith('/poster.jpg', expect.objectContaining({ signal: expect.any(AbortSignal) }));
+      expect(settled).not.toHaveBeenCalled();
+      fail(new Error('Could not preload'));
+      await waitFor(() => expect(settled).toHaveBeenCalledWith('media-one'));
+      unmount();
+
+      settled.mockClear();
+      jest.mocked(preloadImage).mockImplementation((_src, options) => new Promise((_resolve, reject) => { options?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))); }));
+      const second = render(<EventMediaDialog item={video} onClose={jest.fn()} onDeleted={jest.fn()} onSettled={settled} />);
+      second.unmount();
+      await Promise.resolve();
+      expect(settled).not.toHaveBeenCalled();
+    });
+
+    it('settles at once when there is no image to wait for', () => {
+      const settled = jest.fn();
+      render(<EventMediaDialog item={{ ...video, thumbnail_url: null }} onClose={jest.fn()} onDeleted={jest.fn()} onSettled={settled} />);
+      expect(settled).toHaveBeenCalledWith('media-one');
+      expect(preloadImage).not.toHaveBeenCalled();
+    });
+  });
 });

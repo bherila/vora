@@ -1,4 +1,4 @@
-import { type FormEvent, type KeyboardEvent, type TouchEvent, useRef, useState } from 'react';
+import { type FormEvent, type KeyboardEvent, type TouchEvent, useEffect, useRef, useState } from 'react';
 
 import { FavoriteButton } from '@/components/favorite-button';
 import { Button } from '@/components/ui/button';
@@ -15,6 +15,7 @@ import { fetchWrapper } from '@/fetchWrapper';
 import { moduleEnabled } from '@/instance';
 import { SaveToLibraryButton } from '@/library/SaveToLibraryButton';
 import { MediaPlayer } from '@/media/MediaPlayer';
+import { preloadImage } from '@/media/prefetch';
 import { originalDownloadLabel, VideoQualityBadges } from '@/media/VideoQuality';
 import { safeInternalUrl } from '@/security/dom-url';
 
@@ -146,9 +147,14 @@ interface EventMediaDialogProps {
   refreshPaused?: boolean;
   /** Organizers reviewing a pending upload; called after approval or rejection. */
   onModerated?: (action: ReviewAction) => void;
+  /**
+   * Called with the item's ulid once what it shows has loaded (a photo's
+   * image, a video's poster) or there is nothing to wait for.
+   */
+  onSettled?: (ulid: string) => void;
 }
 
-export function EventMediaDialog({ item, onClose, onDeleted, onNavigate, onChooseVersion, hasPrevious = false, hasNext = false, navigationBusy = false, position, onRefresh, refreshPaused = false, onModerated }: EventMediaDialogProps) {
+export function EventMediaDialog({ item, onClose, onDeleted, onNavigate, onChooseVersion, hasPrevious = false, hasNext = false, navigationBusy = false, position, onRefresh, refreshPaused = false, onModerated, onSettled }: EventMediaDialogProps) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -156,6 +162,19 @@ export function EventMediaDialog({ item, onClose, onDeleted, onNavigate, onChoos
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const interactive = (target: EventTarget): boolean => target instanceof Element
     && !!target.closest('video,input,textarea,select,[contenteditable="true"],[role="slider"],[data-video-controls],[aria-label="Photo versions"]');
+  // A photo settles when its image loads or fails; anything else here.
+  const imageSettles = item.type === 'photo' && item.upload_status === 'ready' && !!item.url;
+  const { ulid, type, thumbnail_url: poster } = item;
+  useEffect(() => {
+    if (!onSettled || imageSettles) return;
+    if (type !== 'video' || !poster) { onSettled(ulid); return; }
+    const controller = new AbortController();
+    preloadImage(poster, { signal: controller.signal }).then(
+      () => onSettled(ulid),
+      () => { if (!controller.signal.aborted) onSettled(ulid); },
+    );
+    return () => controller.abort();
+  }, [onSettled, imageSettles, ulid, type, poster]);
   const navigate = (direction: -1 | 1): void => {
     if (!busy && !navigationBusy && !confirmDelete && (direction === -1 ? hasPrevious : hasNext)) onNavigate?.(direction);
   };
@@ -199,7 +218,7 @@ export function EventMediaDialog({ item, onClose, onDeleted, onNavigate, onChoos
         <Button variant="outline" size="sm" disabled={!hasNext || busy || navigationBusy || confirmDelete} onClick={() => navigate(1)}>Next item</Button>
       </nav>}
       <div className="touch-pan-y touch-pinch-zoom" onTouchStart={startSwipe} onTouchEnd={endSwipe} onTouchCancel={() => { touchStart.current = null; }} data-testid="event-media-surface">
-        <MediaPlayer item={item} className="max-h-[65vh] w-full object-contain" />
+        <MediaPlayer item={item} className="max-h-[65vh] w-full object-contain" onImageSettled={imageSettles && onSettled ? () => onSettled(item.ulid) : undefined} />
       </div>
       {item.review && onModerated && <ReviewPanel item={{ ...item, review: item.review }} onModerated={onModerated} />}
       {mediaNeedsRefresh(item) && <p className="text-xs text-muted-foreground">{refreshPaused ? 'Automatic updates have paused.' : 'Status updates automatically for a short time.'} {onRefresh && <button type="button" className="underline underline-offset-4" onClick={onRefresh}>Check for updates</button>}</p>}
