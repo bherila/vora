@@ -86,6 +86,13 @@ function matchesFilter(item: AdminMediaItem, filter: StatusFilter): boolean {
   return filter === 'all' || item.moderation_status === filter;
 }
 
+// Whether a moderated row keeps its place in the filter's server order. Only
+// "borders" orders by something other than status (the share of the photo its
+// crop keeps), so a row still listed there has not moved.
+function holdsPlace(item: AdminMediaItem, filter: StatusFilter): boolean {
+  return filter === 'borders' && matchesFilter(item, filter);
+}
+
 function getErrorMessage(err: unknown): string {
   return typeof err === 'string' ? err : 'Request failed.';
 }
@@ -133,6 +140,9 @@ export function AdminMediaPage() {
   // the order): a row seen twice is dropped, but one skipped would never show.
   const heldIds = useRef<Set<number>>(new Set());
   const moderationsInFlight = useRef(0);
+  // Rows whose moderation in flight leaves them where they are in the order:
+  // they still count toward the offset.
+  const inPlaceInFlight = useRef<Set<number>>(new Set());
   // Counts moderations started, so a "Load more" response that a moderation
   // may have shifted while it was in flight is asked for again.
   const moderationStarts = useRef(0);
@@ -278,7 +288,7 @@ export function AdminMediaPage() {
         // than risk skipping a row.
         for (let attempt = 1; ; attempt += 1) {
           const started = moderationStarts.current;
-          const offset = Math.max(0, heldIds.current.size - moderationsInFlight.current);
+          const offset = Math.max(0, heldIds.current.size - (moderationsInFlight.current - inPlaceInFlight.current.size));
           response = await fetchList(next, new URLSearchParams({ offset: String(offset) }));
           if (seq !== loadSeq.current) return;
           if (moderationStarts.current === started || attempt >= 3) break;
@@ -451,6 +461,7 @@ export function AdminMediaPage() {
     const expected: AdminMediaItem = { ...item, moderation_status: EXPECTED_STATUS[action] };
     const keep = matchesFilter(expected, filterRef.current);
     const index = itemsRef.current.findIndex((row) => row.id === item.id);
+    if (holdsPlace(expected, filterRef.current)) inPlaceInFlight.current.add(item.id);
     moderationsInFlight.current += 1;
     moderationStarts.current += 1;
     setInFlight((count) => count + 1);
@@ -509,11 +520,13 @@ export function AdminMediaPage() {
       // Applied to the list shown now, which may be another filter's by now.
       const { refreshing, ...updated } = response.data;
       const keep = matchesFilter(updated, filterRef.current);
-      // Either way the row is no longer where it was in the server's order:
-      // it left the filter, or (under "all", which lists pending rows first)
-      // moved behind the rows not loaded yet. It stops counting toward the
-      // offset; if it shows up again it is dropped as already shown.
-      heldIds.current.delete(item.id);
+      // Unless it holds its place (still listed under "borders", which does
+      // not order by status), the row is no longer where it was in the
+      // server's order: it left the filter, or (under "all", which lists
+      // pending rows first) moved behind the rows not loaded yet. Then it
+      // stops counting toward the offset; if it shows up again it is dropped
+      // as already shown.
+      if (!holdsPlace(updated, filterRef.current)) heldIds.current.delete(item.id);
       setItems((current) => (keep
         ? current.map((row) => (row.id === item.id ? updated : row))
         : current.filter((row) => row.id !== item.id)));
@@ -540,6 +553,7 @@ export function AdminMediaPage() {
       undo();
       return getErrorMessage(err);
     } finally {
+      inPlaceInFlight.current.delete(item.id);
       moderationsInFlight.current -= 1;
       setInFlight((count) => count - 1);
       setBusy((current) => ({ ...current, [item.id]: false }));
