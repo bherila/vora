@@ -359,4 +359,3 @@ class PostFeedTest extends TestCase
         $this->assertFalse($theirs->contains(fn (array $post): bool => array_key_exists('owner_privacy', $post)));
     }
 }
-
