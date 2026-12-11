@@ -22,6 +22,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
+use Mockery\MockInterface;
 use Tests\TestCase;
 
 /**
@@ -82,6 +83,8 @@ class PhotoBorderTest extends TestCase
         $this->assertSame(self::HASH, $fresh->pdq_hash);
         $this->assertNotNull($fresh->photo_border_checked_at);
         $this->assertSame(['x' => 0.0, 'y' => 0.127778, 'width' => 1.0, 'height' => 0.744444, 'aspect_ratio' => 2.38806], PdqImageService::borderCrop($fresh));
+        $this->assertSame(0.744444, $fresh->photo_border_kept);
+        $this->assertArrayNotHasKey('photo_border_kept', $fresh->toArray());
     }
 
     public function test_the_picture_hash_is_read_with_the_border(): void
@@ -279,6 +282,85 @@ class PhotoBorderTest extends TestCase
         $video = Media::factory()->for(User::factory()->approved())->video()->approved()->create();
         $this->assertFalse(app(PdqImageService::class)->ensureBorderResolved($video));
         $this->assertNull(PdqImageService::borderCrop($video));
+    }
+
+    public function test_photos_without_a_border_keep_nothing_to_sort_by(): void
+    {
+        $photo = Media::factory()->for(User::factory()->approved())->approved()->create();
+        $this->writeMapping($photo, ['detectorVersion' => 1, 'width' => 1920, 'height' => 1080, 'crop' => null]);
+
+        app(PdqImageService::class)->ensureResolved($photo);
+
+        $this->assertNull($photo->fresh()->photo_border_kept);
+    }
+
+    public function test_borders_read_before_the_kept_share_get_one(): void
+    {
+        $migration = require database_path('migrations/2026_12_11_010000_add_photo_border_kept_to_media.php');
+        $migration->down();
+        $owner = User::factory()->approved()->create();
+        $cropped = Media::factory()->for($owner)->approved()->create(['photo_border' => ['crop' => ['x' => 0, 'y' => 0.1, 'width' => 1, 'height' => 0.8], 'aspect_ratio' => 2.0]]);
+        $whole = Media::factory()->for($owner)->approved()->create(['photo_border' => ['crop' => null]]);
+
+        $migration->up();
+
+        $this->assertSame(0.8, $cropped->fresh()->photo_border_kept);
+        $this->assertNull($whole->fresh()->photo_border_kept);
+    }
+
+    private function fakeStorage(): void
+    {
+        $this->mock(FileStorageService::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('getSignedViewUrl')->andReturn('https://storage.example/view');
+            $mock->shouldReceive('getSignedDownloadUrl')->andReturn('https://storage.example/download');
+            $mock->shouldReceive('get')->andReturn(null);
+        });
+    }
+
+    /** @param  array<string, mixed>  $attributes */
+    private function bordered(float $kept, array $attributes = []): Media
+    {
+        return Media::factory()->for(User::factory()->approved())->approved()->create($attributes + [
+            'photo_border' => ['crop' => ['x' => 0, 'y' => (1 - $kept) / 2, 'width' => 1, 'height' => $kept], 'aspect_ratio' => round(1 / $kept, 6)],
+            'photo_border_kept' => $kept,
+        ]);
+    }
+
+    public function test_admin_review_lists_bordered_photos_boldest_crop_first(): void
+    {
+        $this->fakeStorage();
+        $admin = User::factory()->admin()->create();
+        $mild = $this->bordered(0.9);
+        $bold = $this->bordered(0.5, ['photo_border_ignored_at' => now()]);
+        $pending = $this->bordered(0.7, ['moderation_status' => 'pending']);
+        // Not listed: no border, rejected, not uploaded.
+        Media::factory()->for(User::factory()->approved())->approved()->create(['photo_border' => ['crop' => null]]);
+        $this->bordered(0.3, ['moderation_status' => 'rejected']);
+        $this->bordered(0.2, ['upload_status' => 'pending']);
+
+        $response = $this->actingAs($admin)->getJson('/api/admin/media?status=borders')->assertOk();
+
+        $this->assertSame([$bold->id, $pending->id, $mild->id], array_column($response->json('data'), 'id'));
+        $this->assertSame([true, false, false], array_column($response->json('data'), 'border_ignored'));
+        $this->assertSame('detect', $response->json('photo_border_mode'));
+        $this->assertSame(0, $response->json('preparing_videos'));
+
+        // Pages continue in the same order.
+        config(['media.page_size' => 2]);
+        $this->assertSame([$mild->id], array_column($this->actingAs($admin)->getJson('/api/admin/media?status=borders&offset=2')->json('data'), 'id'));
+    }
+
+    public function test_admin_review_lists_no_borders_while_off(): void
+    {
+        $this->fakeStorage();
+        $admin = User::factory()->admin()->create();
+        $this->bordered(0.5);
+        config(['media.photo_borders' => 'off']);
+
+        $response = $this->actingAs($admin)->getJson('/api/admin/media?status=borders')->assertOk();
+
+        $this->assertSame([], $response->json('data'));
+        $this->assertSame('off', $response->json('photo_border_mode'));
     }
 
     public function test_admins_see_the_detected_crop_and_nobody_else_does(): void

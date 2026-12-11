@@ -94,7 +94,8 @@ test('a photo with a solid border is shown without it, and an admin can show it 
     await adminPage.goto('/admin/media');
     // Let the pending queue finish loading before switching lists.
     await expect(adminPage.getByText(/Select all on page|Nothing to review here/).first()).toBeVisible();
-    await adminPage.getByRole('button', { name: /^approved$/i }).click();
+    // The borders list: photos with a solid border, boldest crop first.
+    await adminPage.getByRole('button', { name: /^borders$/i }).click();
     // Each project run adds its own fixture photo: pick this one.
     const preview = adminPage.locator(`[data-testid="border-preview"][data-media-id="${photo.id}"]`);
     await expect(preview).toContainText('Solid border detected: keeps 75% × 73% of the image.');

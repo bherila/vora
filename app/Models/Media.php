@@ -86,6 +86,7 @@ class Media extends Model
         'photo_border_ignored_by_user_id',
         'border_pdq_hash',
         'border_pdq_pending',
+        'photo_border_kept',
         'video_metadata_checked_at',
     ];
 
@@ -164,6 +165,7 @@ class Media extends Model
             'photo_border_checked_at' => 'datetime',
             'photo_border_ignored_at' => 'datetime',
             'border_pdq_pending' => 'boolean',
+            'photo_border_kept' => 'float',
             'size_bytes' => 'integer',
             'multipart_part_size_bytes' => 'integer',
             'multipart_expected_size_bytes' => 'integer',
