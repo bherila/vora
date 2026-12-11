@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Services\Media\AdminMediaResponseService;
 use App\Services\Media\GlobalMediaDuplicateService;
 use App\Services\Media\MediaModerationService;
+use App\Services\Media\PdqImageService;
 use App\Services\SettingsService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -41,12 +42,15 @@ class AdminMediaController extends Controller
 
     /**
      * JSON list of ALL media for review, regardless of owner, privacy, or
-     * review state. Optionally filtered by ?status=. Includes the internal
-     * moderation fields (admin-only view).
+     * review state. Optionally filtered by ?status=: a moderation status, or
+     * `borders` for the photos with a solid border (MEDIA_PHOTO_BORDERS),
+     * boldest crop first. Includes the internal moderation fields (admin-only
+     * view).
      */
     public function apiIndex(Request $request): JsonResponse
     {
         $status = $request->query('status');
+        $borders = $status === 'borders';
         $perPage = (int) config('media.page_size', 24);
 
         $query = Media::query()
@@ -61,11 +65,23 @@ class AdminMediaController extends Controller
             ->where(fn (Builder $q) => $this->reviewable($q))
             ->when(in_array($status, ModerationStatus::values(), true), function (Builder $q) use ($status): void {
                 $q->where('moderation_status', $status);
-            })
+            });
+        if ($borders) {
+            // Rejected photos are never shown, so their borders do not matter.
+            // Nothing is listed while borders are off: no crop is shown then.
+            $query->where('type', MediaType::Photo->value)
+                ->whereNotNull('photo_border_kept')
+                ->where('moderation_status', '!=', ModerationStatus::Rejected->value)
+                ->when(PdqImageService::photoBorderMode() === 'off', fn (Builder $q) => $q->whereRaw('1 = 0'))
+                // The boldest crops are the likeliest to be wrong: check them first.
+                ->orderBy('photo_border_kept')
+                ->orderBy('id');
+        } else {
             // Pending first so the review queue surfaces new uploads, then newest.
-            ->orderByRaw('CASE WHEN moderation_status = ? THEN 0 ELSE 1 END', [ModerationStatus::Pending->value])
-            ->latest()
-            ->orderByDesc('id');
+            $query->orderByRaw('CASE WHEN moderation_status = ? THEN 0 ELSE 1 END', [ModerationStatus::Pending->value])
+                ->latest()
+                ->orderByDesc('id');
+        }
 
         // "Load more" after moderating rows in place: the client sends how many
         // rows it already holds, because moderated rows leave (or move within)
@@ -98,9 +114,11 @@ class AdminMediaController extends Controller
             'success' => true,
             'duplicate_scan' => $this->duplicates->scanStatus(),
             // Videos still being copied for review, not listed yet.
-            'preparing_videos' => in_array($status, [ModerationStatus::Approved->value, ModerationStatus::Rejected->value], true)
+            'preparing_videos' => $borders || in_array($status, [ModerationStatus::Approved->value, ModerationStatus::Rejected->value], true)
                 ? 0
                 : $this->preparing()->count(),
+            // What the app does with solid photo borders (off, detect or on).
+            'photo_border_mode' => PdqImageService::photoBorderMode(),
             // Rows whose worker results are being read in the background; poll
             // their state with GET /api/admin/media/processing-state.
             'refreshing' => $this->responder->refreshUnresolved($paginator->items()),

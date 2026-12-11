@@ -151,6 +151,7 @@ class BrowserServerTest extends TestCase
                         'crop' => ['x' => 0.125, 'y' => 0.133333, 'width' => 0.75, 'height' => 0.733333],
                         'aspect_ratio' => 1.363636,
                     ],
+                    'photo_border_kept' => 0.55,
                 ]);
                 array_push($borderedKeys, ...array_values(array_filter([
                     $photo->object_key, $photo->reviewed_object_key, $photo->thumbnail_key, $photo->reviewed_thumbnail_key,

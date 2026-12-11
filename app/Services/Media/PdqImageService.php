@@ -143,8 +143,8 @@ class PdqImageService
     }
 
     /**
-     * Store a parsed border with the worker's PDQ hash of the picture inside
-     * it. A crop without that hash (and without the worker's pdqError) is
+     * Store a parsed border, the share of the image its crop keeps, and the
+     * worker's PDQ hash of the picture inside it. A crop without that hash (and without the worker's pdqError) is
      * marked pending, so the sweep reads the mapping again.
      *
      * @param  array{crop: array<string, float>|null}  $border
@@ -155,9 +155,13 @@ class PdqImageService
         $photo->photo_border = $border;
         $photo->border_pdq_hash = null;
         $photo->border_pdq_pending = false;
+        $photo->photo_border_kept = null;
         if ($border['crop'] === null) {
             return;
         }
+        // The share of the image the crop keeps, for listing the boldest
+        // crops first in admin review.
+        $photo->photo_border_kept = round($border['crop']['width'] * $border['crop']['height'], 6);
         $measured = is_array($mapping['border'] ?? null) ? $mapping['border'] : [];
         $photo->border_pdq_hash = $this->normalizePdqHash($measured['pdqHash'] ?? null);
         $photo->border_pdq_pending = $photo->border_pdq_hash === null

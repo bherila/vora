@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { toast } from 'sonner';
 
 import { fetchWrapper } from '@/fetchWrapper';
 import { type AdminMediaItem } from '@/media/types';
@@ -138,6 +139,68 @@ describe('moderating in place', () => {
     expect(screen.getByText(/Shown whole, as chosen by an admin/)).toBeInTheDocument();
     expect(screen.queryByTestId('cropped-image')).toBeNull();
     expect(screen.getByRole('button', { name: 'Crop the border' })).toBeEnabled();
+  });
+
+  it('lists photos with a solid border, and says why none are listed while borders are off', async () => {
+    const crop = { x: 0, y: 0.1, width: 1, height: 0.8, aspect_ratio: 2 };
+    jest.mocked(fetchWrapper.get)
+      .mockResolvedValueOnce(page([row(1)]))
+      .mockResolvedValueOnce({ ...page([row(2, { border_crop: crop })]), photo_border_mode: 'detect' })
+      .mockResolvedValueOnce(page([row(1)]))
+      .mockResolvedValueOnce({ ...page([]), photo_border_mode: 'off' });
+
+    render(<AdminMediaPage />);
+    await screen.findByText('Row 1');
+    fireEvent.click(screen.getByRole('button', { name: 'borders' }));
+
+    await screen.findByText('Row 2');
+    expect(listCalls()[1]).toContain('status=borders');
+    expect(screen.queryByText('Row 1')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'all' }));
+    await screen.findByText('Row 1');
+    fireEvent.click(screen.getByRole('button', { name: 'borders' }));
+    await screen.findByText('Solid photo borders are not read while MEDIA_PHOTO_BORDERS is off.');
+  });
+
+  it('shows the selected bordered photos whole, and crops them again', async () => {
+    // Base UI forwards checkbox clicks as PointerEvent, which jsdom lacks.
+    Object.defineProperty(window, 'PointerEvent', { configurable: true, value: MouseEvent });
+    const success = jest.spyOn(toast, 'success');
+    const error = jest.spyOn(toast, 'error');
+    const crop = { x: 0, y: 0.1, width: 1, height: 0.8, aspect_ratio: 2 };
+    jest.mocked(fetchWrapper.get).mockResolvedValueOnce(page([
+      row(1, { border_crop: crop }),
+      row(2, { border_crop: crop, border_ignored: true }),
+      row(3, { border_crop: crop }),
+      row(4),
+    ]));
+    jest.mocked(fetchWrapper.put).mockReset().mockImplementation(async (url, body) => {
+      const id = Number(String(url).split('/')[4]);
+      if (id === 3) throw 'Media not found.';
+      return { success: true, data: { id, border_ignored: (body as { show_whole: boolean }).show_whole } };
+    });
+
+    render(<AdminMediaPage />);
+    await screen.findByText('Row 1');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all on page' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show selected whole' }));
+
+    // Only bordered rows not already shown whole are sent; a failure is reported.
+    await waitFor(() => expect(fetchWrapper.put).toHaveBeenCalledTimes(2));
+    expect(jest.mocked(fetchWrapper.put).mock.calls.map(([url]) => url).sort()).toEqual([
+      '/api/admin/media/1/photo-border',
+      '/api/admin/media/3/photo-border',
+    ]);
+    await waitFor(() => expect(error).toHaveBeenCalledWith('1 photo shown whole. 1 failed: Media not found.'));
+    expect(screen.getAllByText(/Shown whole, as chosen by an admin/)).toHaveLength(2);
+
+    jest.mocked(fetchWrapper.put).mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Crop selected borders' }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith('2 photos shown without their border.'));
+    expect(jest.mocked(fetchWrapper.put).mock.calls.map(([, body]) => body)).toEqual([{ show_whole: false }, { show_whole: false }]);
+    success.mockRestore();
+    error.mockRestore();
   });
 
   it('removes an approved row from the pending list without reloading the queue', async () => {
@@ -482,6 +545,41 @@ describe('moderating in place', () => {
 
     await screen.findByText('Row 3');
     expect(listCalls()[2]).toContain('offset=1');
+  });
+
+  it('loads more after rows approved under the borders filter, which keep their place', async () => {
+    // "borders" orders by the share each crop keeps, not by status: an
+    // approved row stays where it was and still counts toward the offset.
+    const crop = { x: 0, y: 0.1, width: 1, height: 0.8, aspect_ratio: 2 };
+    let finishModeration: (value: unknown) => void = () => {};
+    jest.mocked(fetchWrapper.get)
+      .mockResolvedValueOnce(page([row(1)]))
+      .mockResolvedValueOnce(page([row(1, { border_crop: crop }), row(2, { border_crop: crop })], true))
+      .mockResolvedValueOnce(page([row(3, { border_crop: crop })], true))
+      .mockResolvedValueOnce(page([row(4, { border_crop: crop })]));
+    jest.mocked(fetchWrapper.post)
+      .mockImplementationOnce(() => new Promise((resolve) => { finishModeration = resolve; }))
+      .mockResolvedValueOnce({ success: true, data: { ...row(2, { border_crop: crop }), moderation_status: 'approved' } });
+
+    render(<AdminMediaPage />);
+    await screen.findByText('Row 1');
+    fireEvent.click(screen.getByRole('button', { name: 'borders' }));
+    await screen.findByText('Row 2');
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Approve' })[0]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByText('Row 3');
+    expect(listCalls()[2]).toContain('offset=2');
+    finishModeration({ success: true, data: { ...row(1, { border_crop: crop }), moderation_status: 'approved' } });
+    await waitFor(() => expect(screen.getAllByText('approved', { selector: 'span' })).toHaveLength(1));
+
+    // Approved rows keep their buttons; the second one is row 2's.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Approve' })[1]!);
+    await waitFor(() => expect(screen.getAllByText('approved', { selector: 'span' })).toHaveLength(2));
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByText('Row 4');
+    expect(listCalls()[3]).toContain('offset=3');
+    expect(screen.getAllByText('Row 1')).toHaveLength(1);
   });
 
   it('does not keep refilling an emptied page after the refill fails', async () => {

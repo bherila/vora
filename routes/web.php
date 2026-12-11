@@ -50,6 +50,7 @@ use App\Http\Controllers\OnboardingController;
 use App\Http\Controllers\PostCommentController;
 use App\Http\Controllers\PostController;
 use App\Http\Controllers\PostReactionController;
+use App\Http\Controllers\PrivacyCheckController;
 use App\Http\Controllers\ProfileContentController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ProfileSetupController;
@@ -212,6 +213,7 @@ Route::middleware(['auth', 'approved'])->group(function () {
     Route::get('/dashboard', fn () => redirect()->route('feed'))->name('dashboard');
     Route::get('/feed', [FeedController::class, 'page'])->name('feed');
     Route::get('/me/activity', [ActivityController::class, 'page'])->name('activity.index');
+    Route::get('/me/privacy', PrivacyCheckController::class)->name('privacy-check');
     Route::get('/api/me/activity', [ActivityController::class, 'index'])->name('activity.api.index');
     Route::delete('/api/me/activity/comments/{ulid}', [ActivityController::class, 'destroyComment'])
         ->name('activity.comments.destroy');
@@ -258,6 +260,7 @@ Route::middleware(['auth', 'approved'])->group(function () {
     Route::get('/upload', MediaUploadPageController::class)->name('media.upload');
 
     Route::get('/library', [LibraryController::class, 'page'])->name('library');
+    Route::get('/library/items/{ulid}', [LibraryController::class, 'itemPage'])->where('ulid', '[0-9A-HJKMNP-TV-Z]{26}')->name('library.items.show');
     Route::get('/api/bulk-downloads/{token}', [BulkTransferController::class, 'download'])->where('token', '[A-Za-z0-9]{48}')->middleware('throttle:10,1,bulk-download')->name('bulk-transfer.download');
     Route::prefix('api/library')->group(function () {
         Route::get('/items', [LibraryController::class, 'index']);

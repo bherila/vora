@@ -75,6 +75,14 @@ chose it and when (`photo_border_ignored_at`, `photo_border_ignored_by_user_id`)
 and shows that photo whole everywhere; **Crop the border** undoes it. The
 measured border is kept, so review still shows what was detected.
 
+The **borders** filter in admin review lists every photo with a solid border
+that is not rejected, the boldest crop first, since those are the likeliest to
+be wrong. It is sorted by `media.photo_border_kept`, the share of the image the
+crop keeps, which is stored with the border. It lists nothing while
+`MEDIA_PHOTO_BORDERS` is `off`. **Show selected whole** and **Crop selected
+borders** apply the per-photo choice to every selected photo at once, through
+the same endpoint.
+
 `php artisan media:border-report` (read-only; `--json`, `--samples=N`) shows
 where the rollout stands: photos hashed, borders measured and not yet measured,
 with and without a border, those the worker could not measure, those shown
