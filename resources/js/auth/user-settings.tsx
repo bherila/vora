@@ -596,7 +596,7 @@ export function UserSettingsPage() {
             <p className="font-medium">Your public profile</p>
             <p className="text-sm text-muted-foreground">Display name, photo, gender/type, audience, and interests are edited on your profile.</p>
           </div>
-          <Button variant="outline" asChild><a href="/me">Edit profile</a></Button>
+          <Button variant="outline" asChild><a href="/me/edit">Edit profile</a></Button>
         </CardContent>
       </Card> : <AccountIdentitySettings displayName={initialData.display_name} />}
 
