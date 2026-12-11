@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
 import { instanceProfile } from '@/instance';
+import { libraryItemHref } from '@/library/links';
 import { type LibraryCollection, libraryError, type LibraryItem } from '@/library/types';
 
 interface SaveToLibraryButtonProps {
@@ -82,7 +83,7 @@ export function SaveToLibraryButton({ mediaUlid, itemUlid, savedUlid = null, onS
   return <div className="grid gap-1">
     <div className="flex flex-wrap items-center gap-2">
       {saved ? <>
-        <a href={`/library?item=${encodeURIComponent(saved)}`} className="text-sm underline underline-offset-4">{eventInstance ? 'View in my collection' : 'Open in Library'}</a>
+        <a href={libraryItemHref(saved)} className="text-sm underline underline-offset-4">{eventInstance ? 'View in my collection' : 'Open in Library'}</a>
         <Button type="button" size="sm" variant="outline" onClick={() => { setOpen(true); void loadCollections(); }}>Organize</Button>
       </> : <Button type="button" size="sm" disabled={busy} aria-describedby={descriptionId} onClick={() => void save()}>{busy ? 'Saving…' : `Save to ${destination}`}</Button>}
     </div>
