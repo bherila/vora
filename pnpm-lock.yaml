@@ -219,6 +219,7 @@ packageExtensionsChecksum: sha256-tVGFldCTCjiTH2q4paPjNaULnMwuiDKfGpl3X6+aY+w=
 
 patchedDependencies:
   deepmerge@4.3.1: 88b0436747f9b7041c39bdf27baadee2fc9632348fa0615b0f69b78ecc7210a8
+  sonner@2.0.8: 49f9eb22239930b03c42c7533dc1dc1588abfb32ae10bc6d8177809741aef7c6
 
 importers:
 
@@ -289,7 +290,7 @@ importers:
         version: 4.0.1(supports-color@8.1.1)
       sonner:
         specifier: ^2.0.8
-        version: 2.0.8(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 2.0.8(patch_hash=49f9eb22239930b03c42c7533dc1dc1588abfb32ae10bc6d8177809741aef7c6)(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       tailwind-merge:
         specifier: ^3.7.3
         version: 3.7.3
@@ -6732,7 +6733,7 @@ snapshots:
 
   slash@3.0.0: {}
 
-  sonner@2.0.8(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+  sonner@2.0.8(patch_hash=49f9eb22239930b03c42c7533dc1dc1588abfb32ae10bc6d8177809741aef7c6)(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
