@@ -45,6 +45,24 @@ class ProfileGate
     }
 
     /**
+     * Whether the viewer may list this profile's content (its media, stories
+     * and posts tabs): the owner always may; anyone else needs an active,
+     * approved owner they are not blocked from and a profile audience grant.
+     * Each listed item is still filtered by its own audience.
+     */
+    public function canListContent(User $viewer, User $owner): bool
+    {
+        if (! BlockGraph::canViewIdentity($viewer, $owner->id)) {
+            return false;
+        }
+        if ($viewer->id === $owner->id) {
+            return true;
+        }
+
+        return $owner->approved_at !== null && $owner->isActive() && $this->canView($viewer, $owner);
+    }
+
+    /**
      * Batch check for a listing (e.g. the directory): preloads the viewer's
      * follow graph and profile grants once to avoid an N+1.
      *

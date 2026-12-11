@@ -27,6 +27,7 @@ use App\Services\Favorites\FavoriteService;
 use App\Services\Library\LibraryAccess;
 use App\Services\Media\HlsService;
 use App\Services\Media\MediaDuplicateService;
+use App\Services\Media\MediaNeighbours;
 use App\Services\Media\MediaResponseService;
 use App\Services\Media\MediaService;
 use App\Services\Media\MediaUploadService;
@@ -65,6 +66,7 @@ class MediaController extends Controller implements HasMiddleware
         private readonly RestrictionGate $restrictions,
         private readonly VideoChapterService $chapters,
         private readonly ShareLinkService $shareLinks,
+        private readonly MediaNeighbours $neighbours,
     ) {}
 
     /**
@@ -80,7 +82,7 @@ class MediaController extends Controller implements HasMiddleware
         }
 
         return view('media.show', ['initialData' => [
-            'mediaView' => $this->findByUlidPayload($request, $ulid),
+            'mediaView' => $this->findByUlidPayload($request, $ulid, withNeighbours: true),
         ]]);
     }
 
@@ -407,7 +409,7 @@ class MediaController extends Controller implements HasMiddleware
     /**
      * @return array<string, mixed>
      */
-    private function findByUlidPayload(Request $request, string $ulid): array
+    private function findByUlidPayload(Request $request, string $ulid, bool $withNeighbours = false): array
     {
         $media = Media::query()
             ->where('purpose', MediaPurpose::Gallery->value)
@@ -490,6 +492,10 @@ class MediaController extends Controller implements HasMiddleware
             'ulid' => $discussion->ulid,
             'comment_count' => $discussion->comments()->threadVisibleTo($viewer)->count(),
         ];
+        if ($withNeighbours) {
+            // Previous/Next within the owning identity's gallery, as this viewer may list it.
+            $payload['neighbours'] = $viewer instanceof User ? $this->neighbours->around($media, $viewer) : null;
+        }
 
         return $payload;
     }

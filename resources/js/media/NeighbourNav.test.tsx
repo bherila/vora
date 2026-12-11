@@ -1,0 +1,151 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+
+import { NeighbourNav, type Neighbours, ownsArrowKeys } from '@/media/NeighbourNav';
+import { preloadImage } from '@/media/prefetch';
+
+jest.mock('@/media/prefetch', () => ({
+  ...jest.requireActual<typeof import('@/media/prefetch')>('@/media/prefetch'),
+  preloadImage: jest.fn(() => Promise.resolve()),
+}));
+
+const preload = jest.mocked(preloadImage);
+
+const both: Neighbours = {
+  previous: { ulid: 'NEWER', href: '/m/NEWER', type: 'photo', image_url: '/api/media/by-ulid/NEWER/asset/original' },
+  next: { ulid: 'OLDER', href: '/m/OLDER', type: 'video', image_url: null },
+};
+
+function setConnection(value: unknown): void {
+  Object.defineProperty(navigator, 'connection', { configurable: true, value });
+}
+
+describe('NeighbourNav', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    setConnection(undefined);
+  });
+
+  it('renders Previous and Next as labelled links to the neighbours', () => {
+    render(<NeighbourNav neighbours={both} settled={false} label="Gallery" />);
+
+    expect(screen.getByRole('navigation', { name: 'Gallery' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Previous photo' })).toHaveAttribute('href', '/m/NEWER');
+    expect(screen.getByRole('link', { name: 'Next video' })).toHaveAttribute('href', '/m/OLDER');
+  });
+
+  it('hides a missing side and renders nothing without neighbours', () => {
+    const { rerender, container } = render(<NeighbourNav neighbours={{ previous: null, next: both.next }} settled label="Gallery" />);
+    expect(screen.queryByRole('link', { name: /Previous/ })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Next video' })).toBeInTheDocument();
+
+    rerender(<NeighbourNav neighbours={null} settled label="Gallery" />);
+    expect(container).toBeEmptyDOMElement();
+    rerender(<NeighbourNav neighbours={{ previous: null, next: null }} settled label="Gallery" />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('drops links and images that are not app-relative', () => {
+    render(<NeighbourNav
+      neighbours={{
+        previous: { ulid: 'A', href: 'javascript:alert(1)', type: 'photo', image_url: 'https://evil.example/a.jpg' },
+        next: { ulid: 'B', href: '//evil.example/m/B', type: 'photo', image_url: '//evil.example/b.jpg' },
+      }}
+      settled
+      label="Gallery"
+    />);
+
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(preload).not.toHaveBeenCalled();
+  });
+
+  it('follows the arrow keys unless a control owns them', () => {
+    const navigate = jest.fn();
+    render(<>
+      <NeighbourNav neighbours={both} settled={false} label="Gallery" onNavigate={navigate} />
+      <input aria-label="Title" />
+      <textarea aria-label="Note" />
+      <div contentEditable suppressContentEditableWarning data-testid="editable">Text</div>
+      <video data-testid="video" />
+      <div role="dialog"><button type="button">Inside a dialog</button></div>
+    </>);
+
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(navigate.mock.calls).toEqual([['/m/NEWER'], ['/m/OLDER']]);
+
+    navigate.mockClear();
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Title' }), { key: 'ArrowLeft' });
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Note' }), { key: 'ArrowRight' });
+    fireEvent.keyDown(screen.getByTestId('editable'), { key: 'ArrowLeft' });
+    fireEvent.keyDown(screen.getByTestId('video'), { key: 'ArrowRight' });
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Inside a dialog' }), { key: 'ArrowLeft' });
+    fireEvent.keyDown(window, { key: 'ArrowLeft', shiftKey: true });
+    fireEvent.keyDown(window, { key: 'ArrowRight', metaKey: true });
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('ignores an arrow toward a missing neighbour', () => {
+    const navigate = jest.fn();
+    render(<NeighbourNav neighbours={{ previous: null, next: both.next }} settled label="Gallery" onNavigate={navigate} />);
+
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    expect(navigate).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(navigate).toHaveBeenCalledWith('/m/OLDER');
+  });
+
+  it('stops listening once unmounted', () => {
+    const navigate = jest.fn();
+    const { unmount } = render(<NeighbourNav neighbours={both} settled label="Gallery" onNavigate={navigate} />);
+    unmount();
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('warms neighbouring photos only after the shown item settles, never videos', () => {
+    const { rerender } = render(<NeighbourNav neighbours={both} settled={false} label="Gallery" />);
+    expect(preload).not.toHaveBeenCalled();
+
+    rerender(<NeighbourNav neighbours={both} settled label="Gallery" />);
+    expect(preload).toHaveBeenCalledTimes(1);
+    expect(preload).toHaveBeenCalledWith('/api/media/by-ulid/NEWER/asset/original', expect.objectContaining({ signal: expect.any(AbortSignal) }));
+  });
+
+  it('does not warm anything when the viewer saves data or is on 2G', () => {
+    setConnection({ saveData: true });
+    const { unmount } = render(<NeighbourNav neighbours={both} settled label="Gallery" />);
+    unmount();
+    setConnection({ effectiveType: '2g' });
+    render(<NeighbourNav neighbours={both} settled label="Gallery" />);
+
+    expect(preload).not.toHaveBeenCalled();
+  });
+
+  it('aborts warming when the page unmounts', () => {
+    const { unmount } = render(<NeighbourNav neighbours={both} settled label="Gallery" />);
+    const signal = preload.mock.calls[0]?.[1]?.signal;
+    expect(signal?.aborted).toBe(false);
+
+    unmount();
+    expect(signal?.aborted).toBe(true);
+  });
+});
+
+describe('ownsArrowKeys', () => {
+  it('leaves ordinary page content to gallery navigation', () => {
+    const button = document.createElement('button');
+    document.body.append(button);
+    expect(ownsArrowKeys(button)).toBe(false);
+    expect(ownsArrowKeys(document.body)).toBe(false);
+    expect(ownsArrowKeys(null)).toBe(false);
+    button.remove();
+  });
+
+  it('claims sliders such as a video scrubber', () => {
+    const slider = document.createElement('div');
+    slider.setAttribute('role', 'slider');
+    document.body.append(slider);
+    expect(ownsArrowKeys(slider)).toBe(true);
+    slider.remove();
+  });
+});

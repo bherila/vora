@@ -1,0 +1,98 @@
+<?php
+
+namespace App\Services\Media;
+
+use App\Models\Character;
+use App\Models\Media;
+use App\Models\User;
+use App\Services\Privacy\ProfileGate;
+use App\Services\Profile\ProfileContentQueries;
+use Illuminate\Database\Eloquent\Builder;
+
+/**
+ * The items before and after a gallery item for the single media page's
+ * Previous/Next links.
+ *
+ * The order context is the owning identity's gallery as the viewer's profile
+ * tab lists it: the account's own media on its profile, or a persona's media
+ * on its /c/{ulid} page, newest first. Neighbours come from the very builder
+ * that tab uses ({@see ProfileContentQueries::media()}), behind the same gate
+ * as the tab, so a link never leads to an item the viewer's own listing would
+ * hide, and nothing is said about items it hides. Where the viewer may not list
+ * that gallery, or the item is not in it, there is no context and no links.
+ */
+class MediaNeighbours
+{
+    public function __construct(
+        private readonly ProfileContentQueries $queries,
+        private readonly ProfileGate $profiles,
+        private readonly MediaResponseService $responder,
+    ) {}
+
+    /**
+     * @return array{previous: ?array<string, mixed>, next: ?array<string, mixed>}|null
+     */
+    public function around(Media $media, User $viewer): ?array
+    {
+        $owner = $media->user;
+        $createdAt = $media->created_at;
+        if (! $media->isGalleryMedia() || ! $owner instanceof User || $createdAt === null) {
+            return null;
+        }
+
+        $character = null;
+        if ($media->character_id !== null) {
+            // A persona's gallery is its /c/{ulid} media tab, gated on the
+            // persona's own audience, never on its owner's profile.
+            $character = $media->character;
+            if (! $character instanceof Character || ! $character->isViewableBy($viewer)) {
+                return null;
+            }
+        } elseif (! $this->profiles->canListContent($viewer, $owner)) {
+            return null;
+        }
+
+        $listing = fn (): Builder => $this->queries->media($owner, $viewer, $character);
+        if (! $listing()->whereKey($media->id)->exists()) {
+            return null;
+        }
+
+        // Newest first, ties broken by id, as the gallery tab lists them.
+        $newer = $listing()
+            ->where(fn (Builder $seek) => $seek->where('media.created_at', '>', $createdAt)
+                ->orWhere(fn (Builder $tie) => $tie->where('media.created_at', $createdAt)->where('media.id', '>', $media->id)))
+            ->orderBy('media.created_at')->orderBy('media.id')
+            ->first();
+        $older = $listing()
+            ->where(fn (Builder $seek) => $seek->where('media.created_at', '<', $createdAt)
+                ->orWhere(fn (Builder $tie) => $tie->where('media.created_at', $createdAt)->where('media.id', '<', $media->id)))
+            ->orderByDesc('media.created_at')->orderByDesc('media.id')
+            ->first();
+
+        // The owner's and an admin's pages show freshly signed storage URLs,
+        // which no preload can match; a visitor's page shows the stable asset route.
+        $visitor = $viewer->id !== $owner->id && ! $viewer->isAdmin();
+
+        return [
+            'previous' => $this->present($newer, $visitor),
+            'next' => $this->present($older, $visitor),
+        ];
+    }
+
+    /**
+     * @return array{ulid: string, href: string, type: string, image_url: ?string}|null
+     */
+    private function present(?Media $neighbour, bool $visitor): ?array
+    {
+        if (! $neighbour instanceof Media) {
+            return null;
+        }
+
+        return [
+            'ulid' => $neighbour->ulid,
+            'href' => route('media.view', ['ulid' => $neighbour->ulid], false),
+            'type' => $neighbour->type->value,
+            'image_url' => $visitor ? $this->responder->visitorDisplayUrl($neighbour) : null,
+        ];
+    }
+}
