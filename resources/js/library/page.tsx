@@ -25,6 +25,9 @@ import { BulkTransferActions } from '@/media/BulkTransferActions';
 import { MediaUploadDialog } from '@/media/MediaUploadDialog';
 import { formatBytes, type PagedResponse } from '@/media/types';
 
+/** Columns at the item grid's widest breakpoint (xl:grid-cols-3): its first row loads first. */
+const LIBRARY_GRID_FIRST_ROW = 3;
+
 interface LibraryBootstrap {
   library?: { enabled: boolean; storage_usage: AccountStorageUsage; characters?: { id: number; display_name: string }[] };
 }
@@ -170,8 +173,8 @@ export function LibraryPage() {
           {(!allSelectedOwned || selectedFiles.length > 0) && <BulkTransferActions source="library" ulids={selectedItems} saveUlids={selected.filter((item) => !item.owned).map((item) => item.ulid)} downloadUlids={selectedFiles.map((item) => item.ulid)} canSave={enabled && !allSelectedOwned} showSummary={!allSelectedOwned} onSaved={refresh} {...(!allSelectedOwned ? { onClear: () => setSelectedItems([]) } : {})} />}
         </>}
         {loading ? <p role="status" className="py-8 text-sm text-muted-foreground">Loading Library…</p> : items.length === 0 ? <div className="rounded-lg border border-dashed p-8 text-center"><p className="font-medium">No items here yet.</p><p className="mt-2 text-sm text-muted-foreground">Upload media, add a note, or choose Save to Library on a media page.</p></div> : <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {items.map((item) => <Card key={item.ulid} className="overflow-hidden py-0">
-            <a href={libraryItemHref(item.ulid, returnPath)} aria-label={`Open ${item.title || 'untitled item'}`} className="flex aspect-[4/3] w-full items-center justify-center overflow-hidden bg-muted"><LibraryItemPreview item={item} /></a>
+          {items.map((item, index) => <Card key={item.ulid} className="overflow-hidden py-0">
+            <a href={libraryItemHref(item.ulid, returnPath)} aria-label={`Open ${item.title || 'untitled item'}`} className="flex aspect-[4/3] w-full items-center justify-center overflow-hidden bg-muted"><LibraryItemPreview item={item} priority={index < LIBRARY_GRID_FIRST_ROW} /></a>
             <CardContent className="space-y-2 p-4"><div className="flex items-center gap-2">{(item.owned || item.available) && <Checkbox aria-label={`Select ${item.title || 'untitled item'}`} checked={selectedItems.includes(item.ulid)} onCheckedChange={(checked) => setSelectedItems((current) => checked ? [...current, item.ulid] : current.filter((ulid) => ulid !== item.ulid))} />}<h3 className="truncate font-medium">{item.title || (item.body !== null ? 'Untitled note' : 'Untitled media')}</h3></div><div className="flex flex-wrap gap-1"><Badge variant="secondary">{item.body !== null ? 'Note' : item.media?.type ?? 'Media'}</Badge><Badge variant="outline">{item.owned ? item.source === 'saved' ? 'Saved' : 'Yours' : 'Shared with you'}</Badge></div></CardContent>
           </Card>)}
         </div>}

@@ -31,7 +31,7 @@ class SeparatePersonaSurfaceGuardTest extends TestCase
     /**
      * Persona-reachable visitor surfaces covered below:
      *
-     * - persona profile, media/stories/posts tabs
+     * - persona profile, media/stories/posts tabs, followers page
      * - media, story and post detail routes
      * - favorites, comments, followers, notifications and side rail history
      *
@@ -39,7 +39,10 @@ class SeparatePersonaSurfaceGuardTest extends TestCase
      * to this inventory and the sweep below. Keep this count in sync so a
      * partial test edit fails visibly instead of silently shrinking coverage.
      */
-    private const VISITOR_SURFACE_COUNT = 16;
+    private const VISITOR_SURFACE_COUNT = 17;
+
+    /** Owner-account surfaces checked byte-identical after a persona block. */
+    private const OWNER_SURFACE_COUNT = 16;
 
     /**
      * @return array{
@@ -262,6 +265,15 @@ class SeparatePersonaSurfaceGuardTest extends TestCase
             ->assertJsonPath('data.followers.0.follower.id', $viewer->id)
             ->assertJsonMissingPath('data.followers.0.target')
             ->assertJsonMissing(['id' => $accountFollower->id]);
+        // The followers page shares PersonaFollowerList with the API; pin
+        // that it hydrates exactly the API's rows. The whole page is swept
+        // for owner sentinels below.
+        $followersPage = $this->get("/c/{$persona->ulid}/followers")
+            ->assertOk()
+            ->getContent();
+        $followersPagePayload = $this->initialData($followersPage)['personaFollowers'];
+        $this->assertSame($followers->json('data'), $followersPagePayload['followers']);
+        $this->assertSame('Independent Persona', $followersPagePayload['persona']['display_name']);
 
         (new NotifyFollowersOfPost($post))->handle();
         $notification = $viewer->notifications()->sole()->data;
@@ -294,6 +306,7 @@ class SeparatePersonaSurfaceGuardTest extends TestCase
             'story detail API' => $storyDetail->getContent(),
             'story detail page' => $storyPage,
             'followers' => $followers->getContent(),
+            'followers page' => $followersPage,
             'notifications' => $notifications->getContent(),
             'side rail recently visited' => $sideRail->getContent(),
         ];
@@ -458,6 +471,7 @@ class SeparatePersonaSurfaceGuardTest extends TestCase
                 $this->getJson("/api/stories/by-ulid/{$story->ulid}")->status(),
                 $this->get("/s/{$story->ulid}")->status(),
                 $this->getJson("/api/characters/{$persona->id}/followers")->status(),
+                $this->get("/c/{$persona->ulid}/followers")->status(),
                 $this->getJson('/api/notifications')
                     ->assertOk()
                     ->assertJsonMissing(['actor_name' => $persona->display_name])
@@ -473,7 +487,7 @@ class SeparatePersonaSurfaceGuardTest extends TestCase
             ];
             $this->assertCount(self::VISITOR_SURFACE_COUNT, $surfaceStatuses);
             $this->assertSame(
-                [404, 404, 404, 404, 404, 200, 404, 404, 404, 403, 404, 404, 404, 200, 200, 200],
+                [404, 404, 404, 404, 404, 200, 404, 404, 404, 403, 404, 404, 404, 404, 200, 200, 200],
                 $surfaceStatuses,
             );
 
@@ -524,6 +538,7 @@ class SeparatePersonaSurfaceGuardTest extends TestCase
         $profileHtml = $this->actingAs($viewer)->get("/c/{$persona->ulid}")->assertOk()->getContent();
         $postPage = $this->get("/p/{$post->ulid}")->assertOk()->getContent();
         $storyPage = $this->get("/s/{$story->ulid}")->assertOk()->getContent();
+        $followersPage = $this->get("/c/{$persona->ulid}/followers")->assertOk()->getContent();
 
         $payloads = [
             'persona profile' => json_encode($this->initialData($profileHtml)['personaProfile'], JSON_THROW_ON_ERROR),
@@ -547,6 +562,7 @@ class SeparatePersonaSurfaceGuardTest extends TestCase
             'story detail API' => $this->getJson("/api/stories/by-ulid/{$story->ulid}")->assertOk()->getContent(),
             'story detail page' => json_encode($this->initialData($storyPage)['storyReader'], JSON_THROW_ON_ERROR),
             'followers' => $this->getJson("/api/characters/{$persona->id}/followers")->assertOk()->getContent(),
+            'followers page' => json_encode($this->initialData($followersPage)['personaFollowers'], JSON_THROW_ON_ERROR),
             'notifications' => $this->getJson('/api/notifications')->assertOk()->getContent(),
             'side rail recently visited' => $this->getJson('/api/side-rail')->assertOk()->getContent(),
         ];
@@ -587,7 +603,7 @@ class SeparatePersonaSurfaceGuardTest extends TestCase
             'notifications' => $this->getJson('/api/notifications')->assertOk()->getContent(),
             'side rail recently visited' => $this->getJson('/api/side-rail')->assertOk()->getContent(),
         ];
-        $this->assertCount(self::VISITOR_SURFACE_COUNT, $payloads);
+        $this->assertCount(self::OWNER_SURFACE_COUNT, $payloads);
 
         return $payloads;
     }
