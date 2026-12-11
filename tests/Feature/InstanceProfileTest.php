@@ -82,6 +82,8 @@ class InstanceProfileTest extends TestCase
         }
 
         $this->postJson('/api/media', [])->assertNotFound();
+        // An admin may edit any media, so only the module gate refuses this.
+        $this->get('/m/'.Media::factory()->approved()->create()->ulid.'/edit')->assertNotFound();
         $this->get('/user/settings')->assertOk();
     }
 
