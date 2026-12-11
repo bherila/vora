@@ -1,10 +1,11 @@
 import { render, screen } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 
 import { MediaGrid } from '@/media/MediaGrid';
 import type { MediaItem } from '@/media/types';
 
 jest.mock('@/components/protected-image', () => ({
-  ProtectedImage: ({ alt }: { alt: string }) => <img alt={alt} />,
+  ProtectedImage: (props: ComponentProps<'img'>) => <img {...props} />,
 }));
 
 function visitorItem(): MediaItem {
@@ -90,6 +91,32 @@ describe('MediaGrid visitor fallbacks', () => {
 
     rerender(<MediaGrid items={[visitorItem()]} />);
     expect(document.querySelector('[data-test="media-uploader"]')).toBeNull();
+  });
+});
+
+describe('loading priority', () => {
+  it('loads the first row of each layout at once with high priority and the rest lazily', () => {
+    const crop = { x: 0, y: 0.1, width: 1, height: 0.8, aspect_ratio: 2 };
+    // The first tile has a border crop, so the hints reach a cropped image too.
+    const items = Array.from({ length: 6 }, (_, index) => ({ ...visitorItem(), id: index + 1, title: `Photo ${index + 1}`, display_crop: index === 0 ? crop : null }));
+    render(<MediaGrid items={items} />);
+
+    const images = items.map((item) => screen.getByRole('img', { name: item.title }));
+    images.slice(0, 5).forEach((image) => {
+      expect(image).toHaveAttribute('loading', 'eager');
+      expect(image).toHaveAttribute('fetchpriority', 'high');
+      expect(image).toHaveAttribute('decoding', 'async');
+    });
+    expect(images[5]).toHaveAttribute('loading', 'lazy');
+    expect(images[5]).not.toHaveAttribute('fetchpriority');
+  });
+
+  it('uses the row width of the larger profile thumbnails', () => {
+    const items = Array.from({ length: 5 }, (_, index) => ({ ...visitorItem(), id: index + 1, title: `Photo ${index + 1}` }));
+    render(<MediaGrid items={items} thumbnailSize="large" />);
+
+    expect(screen.getByRole('img', { name: 'Photo 4' })).toHaveAttribute('loading', 'eager');
+    expect(screen.getByRole('img', { name: 'Photo 5' })).toHaveAttribute('loading', 'lazy');
   });
 });
 
