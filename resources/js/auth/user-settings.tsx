@@ -778,6 +778,19 @@ export function UserSettingsPage() {
         </TabsContent>}
 
         {socialEnabled && <TabsContent value="privacy" className="space-y-4">
+          {moduleEnabled('profiles') && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Privacy check</CardTitle>
+                <CardDescription>
+                  Review who can see each photo and video you&rsquo;ve posted, which ones Explore lists, and which have a public link.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Button asChild variant="outline"><a href="/me/privacy">Run a privacy check</a></Button>
+              </CardContent>
+            </Card>
+          )}
           <Card>
             <CardHeader>
               <CardTitle>Blocked accounts and personas</CardTitle>
