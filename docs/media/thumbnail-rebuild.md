@@ -1,0 +1,148 @@
+# Rebuilding thumbnails
+
+Thumbnails are made in the uploader's browser (`resources/js/media/imageProcessing.ts`:
+a JPEG at most 480 pixels on its longest edge, quality 0.78). A HEIC/HEIF photo
+instead gets a JPEG display preview of at most 2048 pixels in the same slot
+(`resources/js/media/heifPhoto.ts`, see
+[HEIC/HEIF photos](storage-and-buckets.md#heicheif-photos)). Thumbnails were
+best-effort at upload, so some media has none, and some has a key whose object
+is gone, empty or too large. The admin tool and command below find those and
+rebuild them in an administrator's browser with the same code.
+
+## Finding them: `media:thumbnails:check`
+
+```bash
+php artisan media:thumbnails:check                 # first 5000 media, by reason
+php artisan media:thumbnails:check --type=photo --limit=20000
+php artisan media:thumbnails:check --after=123456  # resume where it stopped
+php artisan media:thumbnails:check --json
+```
+
+Read-only: it writes nothing to the database or storage. It examines at most
+`--limit` rows (capped at 100,000) in id order and prints `--after=<id>` to
+resume when it stops early. Each stored key costs one HEAD, two when the object
+is absent (to tell a missing object from a storage error). Rows storage did not
+answer for are counted as unchecked, never as missing. Run it before and after a
+rebuild pass.
+
+| Reason | Meaning |
+| --- | --- |
+| `missing` | No thumbnail recorded |
+| `preview_missing` | A HEIC/HEIF photo with no display preview, or whose preview object is gone |
+| `object_missing` | A key is recorded (working or reviewed) but its object is not in storage |
+| `empty` | The object is empty |
+| `oversized` | The object is larger than `media.thumbnail.max_bytes` (5 MiB) |
+| `reviewed_copy_missing` | Approved media with no immutable reviewed thumbnail: it is served from the uploader-writable key (rows approved before reviewed copies existed) |
+
+Rejected media and unfinished uploads are never counted. Legacy keys with the
+uploader's id in them (`uploads/thumbnails/<user-id>/...`) are not a reason:
+they work, and [`media:rekey-opaque`](storage-and-buckets.md#re-keying-legacy-images)
+moves them. Undersized thumbnails are not detected: that would mean downloading
+every thumbnail.
+
+## Rebuilding them: `/admin/media/thumbnails`
+
+Admin-only, like every other admin page (the `admin-only` ability). The page
+scans 50 media at a time (`GET /api/admin/media/thumbnails/scan`, a cursor and at
+most 200 rows a call) and lists those with a reason, with their type, review
+state and the account behind them, personas included. **Rebuild**, **Rebuild
+selected** and **Rebuild all in this batch** queue items, two at a time, with a
+status and error per item, a progress bar, and **Stop**, which aborts the items
+in flight and starts no more.
+
+Each rebuild, all admin-only and each with its own named limiter
+(`App\Support\RateLimits::ADMIN_DERIVATIVE_PER_MINUTE`):
+
+1. **Start** (`POST /api/admin/media/{id}/derivative-rebuilds`, `kind=thumbnail`)
+   checks the item may be rebuilt and records a `media_derivative_rebuilds` row:
+   a new key, the source key, and the derivative keys and review state it was
+   started against.
+2. **Source** (`GET /api/admin/media/derivative-rebuilds/{rebuild}/source`)
+   streams the original through the app, `private, no-store`, as an attachment.
+   Same-origin, so it works whatever the bucket's CORS rules and never taints a
+   canvas. Approved media is read from its **reviewed original**, the bytes that
+   were approved, not the original upload key a stale upload URL could have
+   overwritten. It answers `409` once the item moved on.
+3. The browser builds the JPEG: `generatePhotoThumbnail()` for a photo, the HEIC
+   preview code for HEIC/HEIF. It never computes a perceptual hash: `pdq_hash`
+   and `perceptual_hash` describe the original and are never changed.
+4. **Upload** (`POST .../upload` with the JPEG's exact `size`) signs a PUT bound
+   to that length and `image/jpeg`, for the rebuild's own key.
+5. **Complete** (`POST .../complete`) reads the object back (at most the limit
+   plus one byte) and refuses it unless it is a JPEG of the signed size, within
+   `media.thumbnail.max_bytes`, and at most 480 pixels on its longest edge (2048
+   for a HEIC preview). Then, under the media row's lock, it swaps the keys only
+   if the media still has the derivative keys, source and review state the
+   rebuild started from. It writes a `media_derivative_rebuilt` entry to the
+   admin audit log (`/admin/audit-log`) in the same transaction, and deletes the
+   replaced objects after the commit.
+
+### Keys
+
+Every rebuild writes a **new** key:
+`<MEDIA_KEY_PREFIX>/thumbnails/<ulid>-<rebuild>.jpg`, and for approved media
+`<MEDIA_KEY_PREFIX>/reviewed-thumbnails/<ulid>-<rebuild>.jpg`. Reusing the old
+key would keep showing the bad image: the asset route signs the same URL for the
+same key within a time bucket, and browsers keep a redirect for
+`MEDIA_DIRECT_ASSET_REDIRECT_MAX_AGE` and the image for the URL's lifetime. A new
+key changes the presigned URL and the streamed ETag. The keys carry only the
+media ULID, so they may be redirected to, and `MediaObjectKeys::opaqueEquivalent`
+still recognises them.
+
+### Review state
+
+- **Approved:** the working thumbnail is replaced, and the server copies the
+  verified object to a new reviewed key (server-side, like approval does), reads
+  the copy back and checks it is the same bytes. No signed URL can write the
+  reviewed copy, and it is what visitors see.
+- **Pending review:** only the working thumbnail is replaced; no reviewed copy is
+  made. Approval copies it later, as for any upload. The item's review version
+  changes, so an approval sent from a review page loaded before the rebuild is
+  refused as stale: reload it.
+- **Rejected:** never rebuilt, never listed.
+- A pending item that already has a reviewed copy (made for review) is not
+  rebuilt: approval publishes that copy as it is.
+
+A rebuild never publishes anything: it does not change review state, and an
+item reviewed, deleted, re-uploaded or rebuilt by someone else between start and
+completion is refused with `409` and its upload deleted.
+
+### Videos
+
+Video posters are listed but not rebuilt (`needs_transcoder`). Building a poster
+in the browser means decoding and seeking the video, and that is not reliable
+here: originals are often HEVC or ProRes `.mov` files a browser cannot decode,
+the app's streamed originals do not answer `Range` requests (a `.mov` with its
+index at the end cannot be seeked without them), streaming whole originals
+through PHP is too heavy, and HLS segments are on presigned storage URLs, which
+taint a canvas unless the bucket's CORS allows the app. Posters should come from
+the transcoder's frames instead. A **poster the owner chose from a moment**
+(`posters/...`) is never replaced or deleted, whatever its state
+(`chosen_poster`).
+
+### Cleanup
+
+A refused completion deletes the object it uploaded and any reviewed copy it
+made. A rebuild never completed (the tab closed, **Stop** after the upload) is
+closed by the hourly `media:prune-orphans` once it is older than its `--hours`
+(24 by default), and its object deleted. Replaced objects are deleted right after
+the swap, unless another media row refers to them. The image-hashing worker's
+`image-mappings/` entry for a replaced thumbnail is left behind, as for other
+deleted thumbnails.
+
+### What is trusted
+
+The server checks that the rebuilt file is a JPEG of the right size and
+dimensions; it cannot check that it shows the original. That rests on the
+administrator's browser running this code, as uploads rest on the uploader's
+(see [SECURITY.md](../../SECURITY.md)). The upload duplicate policy does not
+apply: a rebuild adds no media and replaces a derivative of an existing row, so
+it is listed as exempt in `UploadSurfaceCensusTest` ([invariants](invariants.md)).
+
+## Adding a derivative kind
+
+`App\Enums\MediaDerivativeKind` holds everything the scan, rebuild and checks
+need for a kind: its disk, size limit, media columns, keys, longest edge and how
+the browser builds it. A display-size copy (about 2048 pixels) would be a new
+case with its own columns, a `browserMethod`, and a matching builder in
+`resources/js/admin/thumbnails/rebuildOne.ts`; the routes take `kind` already.

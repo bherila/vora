@@ -58,6 +58,7 @@ User-uploaded photos and videos with admin review and privacy controls.
 - [Overview](media/overview.md)
 - [Media storage invariants](media/invariants.md)
 - [Storage and buckets](media/storage-and-buckets.md)
+- [Rebuilding thumbnails](media/thumbnail-rebuild.md) — the admin tool and `media:thumbnails:check`
 - [s3-hls video integration (app contract)](media/s3-hls-integration.md)
 - [Moderation and privacy](media/moderation-and-privacy.md)
 - [Video chapters, moments, and scene suggestions (design)](media/video-annotations.md)
