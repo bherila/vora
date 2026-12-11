@@ -43,12 +43,34 @@ every thumbnail.
 ## Rebuilding them: `/admin/media/thumbnails`
 
 Admin-only, like every other admin page (the `admin-only` ability). The page
-scans 50 media at a time (`GET /api/admin/media/thumbnails/scan`, a cursor and at
+scans 100 media a request (`GET /api/admin/media/thumbnails/scan`, a cursor and at
 most 200 rows a call) and lists those with a reason, with their type, review
-state and the account behind them, personas included. **Rebuild**, **Rebuild
-selected** and **Rebuild all in this batch** queue items, two at a time, with a
-status and error per item, a progress bar, and **Stop**, which aborts the items
-in flight and starts no more.
+state and the account behind them, personas included.
+
+- **Scan next batch** replaces the list with the next 100 rows' findings.
+- **Scan to the end** scans on from the cursor, batch after batch, until the end
+  or until 200 items need attention, keeping listed items not yet tried. It
+  then stops so the list stays bounded; rebuild those and scan on.
+- **Rebuild**, **Rebuild selected** and **Rebuild all listed** queue items, two
+  at a time, with a status and error per item and a progress bar.
+- **Fix all** rebuilds the listed items, then scans on and rebuilds what each
+  batch finds, two at a time, until the end. It lists only the last 200 rows
+  and keeps totals: scanned, rebuilt, failed, video posters that need the
+  transcoder, other items skipped, and rows storage could not check.
+- **Stop** ends any of these at once: no request is made after it, items in
+  flight read as stopped, and a batch cut short is scanned again next time.
+
+Scan requests start at least 2.5 seconds apart, however the page scans, so a
+long run stays under the scan limiter (30 a minute). Every request (scan,
+start, source, upload signing, storage PUT, complete) is retried up to three
+times on 429, 502, 503 or 504, or when no answer arrived, waiting as long as
+`Retry-After` says (seconds or a date) or backing off exponentially with jitter,
+never more than 30 seconds at a time; the storage PUT is also retried on 500.
+`409` and `422` refusals are never retried: their message is the item's error.
+Retrying **complete** is safe because a completed rebuild answers success again
+and two at once are serialised under the rebuild's lock; if an attempt got no
+answer and the retry finds the rebuild closed, the item says the outcome is
+unknown and to scan again.
 
 Each rebuild, all admin-only and each with its own named limiter
 (`App\Support\RateLimits::ADMIN_DERIVATIVE_PER_MINUTE`):
