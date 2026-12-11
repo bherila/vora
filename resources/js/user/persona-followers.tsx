@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
 import type { BorderCrop } from '@/media/CroppedImage';
+import { safeInternalUrl } from '@/security/dom-url';
 import { type ProfileViewAs, ViewAsBanner } from '@/user/view-as-control';
 
 interface FollowerIdentity {
@@ -64,7 +65,7 @@ function FollowerRow({ entry }: FollowerRowProps) {
     <li className="flex items-center gap-3 rounded-lg border p-3">
       <Avatar name={follower.display_name} src={follower.avatar_url} crop={follower.avatar_crop} sizeClassName="h-10 w-10" />
       <div className="min-w-0">
-        <a className="block truncate text-sm font-medium underline underline-offset-4" href={`/users/${follower.id}`}>
+        <a className="block truncate text-sm font-medium underline underline-offset-4" href={safeInternalUrl(`/users/${follower.id}`) ?? '#'}>
           {follower.display_name}
         </a>
         <p className="text-xs text-muted-foreground">
@@ -88,7 +89,7 @@ export function PersonaFollowersView({ persona, initial, viewAs = null }: Person
   const [meta, setMeta] = useState<PersonaFollowersMeta>(initial.meta);
   const [loadingMore, setLoadingMore] = useState(false);
   const viewAsQuery = viewAs ? `view_as=${viewAs.mode}` : '';
-  const profileHref = `/c/${encodeURIComponent(persona.ulid)}${viewAsQuery ? `?${viewAsQuery}` : ''}`;
+  const profileHref = safeInternalUrl(`/c/${encodeURIComponent(persona.ulid)}${viewAsQuery ? `?${viewAsQuery}` : ''}`) ?? '/explore';
   const count = initial.count;
 
   const loadMore = async (): Promise<void> => {

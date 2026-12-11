@@ -15,6 +15,7 @@ import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
 import type { BorderCrop } from '@/media/CroppedImage';
+import { safeInternalUrl } from '@/security/dom-url';
 import type { PersonaFollowersData } from '@/user/persona-followers';
 import { MediaListTab, PostsListTab, StoriesListTab } from '@/user/profile-tabs';
 import { type ProfileViewAs, ViewAsBanner } from '@/user/view-as-control';
@@ -143,7 +144,7 @@ export function PersonaProfileView({ persona, viewAs = null }: PersonaProfileVie
                 )}
                 {followData && (
                   <Button variant="link" size="sm" className="mt-1 h-auto px-0 text-muted-foreground" asChild>
-                    <a href={`/c/${encodeURIComponent(ulid)}/followers${query}`} aria-label={followerLabel}>
+                    <a href={safeInternalUrl(`/c/${encodeURIComponent(ulid)}/followers${query}`) ?? '#'} aria-label={followerLabel}>
                       <Users className="h-4 w-4" aria-hidden="true" />
                       {followerLabel}
                     </a>
