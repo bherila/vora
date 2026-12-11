@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 
 import { Avatar } from '@/components/avatar';
 import { FavoriteButton } from '@/components/favorite-button';
+import { PrivacyLabel } from '@/components/privacy-badge';
 import { ProtectedImage } from '@/components/protected-image';
 import { ReportButton } from '@/components/report-button';
 import { Badge } from '@/components/ui/badge';
@@ -147,6 +148,12 @@ export function PostCard({ post: initialPost, expanded = false, readOnly = false
             {post.context_interest && (readOnly
               ? post.context_interest.name
               : <a href={`/interests/${post.context_interest.slug}`} className="hover:underline">{post.context_interest.name}</a>)}
+            {post.owner_privacy && (
+              <>
+                {(age || post.context_interest) && ' · '}
+                <PrivacyLabel audience={post.owner_privacy.audience} discoverable={post.owner_privacy.discoverable} onlyMe={post.owner_privacy.only_me} className="align-middle" />
+              </>
+            )}
           </p>
         </div>
         {!readOnly && (

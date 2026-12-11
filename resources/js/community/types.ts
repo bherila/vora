@@ -55,6 +55,8 @@ export interface CommunityPost {
   created_at: string | null;
   /** Whether the current viewer may report this post (not the author). */
   can_report?: boolean;
+  /** Present only on the viewer's own posts: who can see it. */
+  owner_privacy?: { audience: Audience; discoverable: boolean; only_me: boolean };
   /** Saved state; absent when the instance has no Favorites module. */
   favorited?: boolean;
 }

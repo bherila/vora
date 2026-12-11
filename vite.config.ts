@@ -19,6 +19,7 @@ export default defineConfig({
                 'resources/js/auth/restrictions.tsx',
                 'resources/js/user/provider-invitations.tsx',
                 'resources/js/user/activity.tsx',
+                'resources/js/user/privacy-check.tsx',
                 'resources/js/user/profile-edit.tsx',
                 'resources/js/admin/users.tsx',
                 'resources/js/admin/invites.tsx',
