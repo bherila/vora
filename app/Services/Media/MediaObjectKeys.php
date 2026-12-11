@@ -68,10 +68,31 @@ final class MediaObjectKeys
         return self::prefix().'/reviewed-thumbnails/'.$ulid.'.jpg';
     }
 
+    /**
+     * A thumbnail rebuilt by an administrator (docs/media/thumbnail-rebuild.md).
+     * Each rebuild gets a new key, so the asset routes' presigned URLs and
+     * ETags change and no browser keeps showing the bytes it replaced.
+     */
+    public static function rebuiltThumbnail(string $ulid, string $unique): string
+    {
+        return self::prefix().'/thumbnails/'.$ulid.'-'.$unique.'.jpg';
+    }
+
+    public static function rebuiltReviewedThumbnail(string $ulid, string $unique): string
+    {
+        return self::prefix().'/reviewed-thumbnails/'.$ulid.'-'.$unique.'.jpg';
+    }
+
     /** Stem of a poster chosen from a video moment; callers add a unique suffix. */
     public static function posterStem(string $videoUlid, string $unique): string
     {
         return 'posters/'.$videoUlid.'-'.$unique;
+    }
+
+    /** Whether a key is a poster chosen from a video moment (new or legacy layout). */
+    public static function isChosenPoster(?string $key): bool
+    {
+        return $key !== null && str_starts_with($key, 'posters/');
     }
 
     /**

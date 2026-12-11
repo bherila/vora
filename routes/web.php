@@ -8,6 +8,7 @@ use App\Http\Controllers\Admin\AdminInterestController;
 use App\Http\Controllers\Admin\AdminInviteController;
 use App\Http\Controllers\Admin\AdminMailDeliveryController;
 use App\Http\Controllers\Admin\AdminMediaController;
+use App\Http\Controllers\Admin\AdminMediaDerivativeController;
 use App\Http\Controllers\Admin\AdminMediaDuplicateController;
 use App\Http\Controllers\Admin\AdminMediaSettingsController;
 use App\Http\Controllers\Admin\AdminPostCommentController;
@@ -493,6 +494,7 @@ Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('admin')->name
     Route::get('/interests', [AdminInterestController::class, 'index'])->name('interests');
     Route::get('/media', [AdminMediaController::class, 'index'])->name('media');
     Route::get('/media-duplicates', [AdminMediaDuplicateController::class, 'index'])->name('media-duplicates');
+    Route::get('/media/thumbnails', [AdminMediaDerivativeController::class, 'index'])->name('media-thumbnails');
     Route::get('/reports', [AdminReportController::class, 'index'])->name('reports');
     Route::get('/stories', [AdminStoryController::class, 'index'])->name('stories');
     Route::get('/deleted-content', [AdminDeletedContentController::class, 'index'])->name('deleted-content');
@@ -548,6 +550,12 @@ Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('api/admin')->
     Route::post('/media/{media}/duplicate-review', [AdminMediaDuplicateController::class, 'queueReview']);
     Route::post('/media/{media}/moderate', [AdminMediaController::class, 'moderate'])->withTrashed();
     Route::put('/media/{media}/photo-border', [AdminMediaController::class, 'photoBorder'])->withTrashed();
+    // Thumbnail rebuild tool (docs/media/thumbnail-rebuild.md); each step has its own limiter.
+    Route::get('/media/thumbnails/scan', [AdminMediaDerivativeController::class, 'scan'])->middleware('throttle:admin-derivative-scan');
+    Route::post('/media/{media}/derivative-rebuilds', [AdminMediaDerivativeController::class, 'start'])->middleware('throttle:admin-derivative-start');
+    Route::get('/media/derivative-rebuilds/{rebuild}/source', [AdminMediaDerivativeController::class, 'source'])->middleware('throttle:admin-derivative-source');
+    Route::post('/media/derivative-rebuilds/{rebuild}/upload', [AdminMediaDerivativeController::class, 'upload'])->middleware('throttle:admin-derivative-upload');
+    Route::post('/media/derivative-rebuilds/{rebuild}/complete', [AdminMediaDerivativeController::class, 'complete'])->middleware('throttle:admin-derivative-complete');
 
     Route::get('/reports', [AdminReportController::class, 'apiIndex']);
     Route::post('/reports/{report}/act', [AdminReportController::class, 'act']);
