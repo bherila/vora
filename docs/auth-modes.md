@@ -305,12 +305,14 @@ so existing Vora sessions are checked within the provider-status freshness windo
 Retire these identities through the dedicated CLI lifecycle
 before exporting a live directory.
 
-**Release updates.** The provider uses the signed and attested `0.1.24`
-[source release](https://github.com/bherila/auth-manager/releases/tag/v0.1.24),
-from commit `a505b9ce532c0c855878984cad47f71625d5e85d`. Its
-[embedded guide](https://github.com/bherila/auth-manager/blob/v0.1.28/docs/embedded-mode.md)
+**Release updates.** The provider uses the signed and attested `0.1.32`
+[source release](https://github.com/bherila/auth-manager/releases/tag/v0.1.32),
+from commit `0b59c4fdb5cef20e2c24dd631df14dd2c36a298b`. Its
+[embedded guide](https://github.com/bherila/auth-manager/blob/v0.1.32/docs/embedded-mode.md)
 covers the isolated provider integration. The host locks the published auth-laravel
-0.32.6 client alongside this release, preserving activation boundaries. The `0.1.24`
+0.32.10 client alongside this release, preserving activation boundaries. The provider
+archive still requires `^0.32.10`; adopting the 0.33 client line awaits a compatible
+provider release, rather than overriding the archive's dependency contract. The `0.1.24`
 provider release adds four provider migrations (application access entries,
 admissions, invite allowances and invite codes), which the deploy script's
 `auth-manager:migrate` applies; the client adds no host migrations. Older baselines
@@ -350,17 +352,17 @@ For an upgrade from `0.1.3`, also review the
 Embedded confirmation/report names use `auth-manager.two-factor.*`; vora registers
 no credential routes of its own. Rebuild route caches when activating this version.
 
-The adopted `auth-manager-source-v0.1.24.zip` has SHA-256
-`d3062c669388a0ec5b9335e691b4cee92f715c23a0591d8110375b3237cee497`.
+The adopted `auth-manager-source-v0.1.32.zip` has SHA-256
+`9ff0929b78600c0ec585bf5ee05dce5ccab25c30c387f0289159a74ec2a8eb3e`.
 Its `SHA256SUMS-source` and provenance were verified against the exact source
-commit, `refs/tags/v0.1.24` and the provider's release workflow. The Composer
+commit, `refs/tags/v0.1.32` and the provider's release workflow. The Composer
 package definition repeats the archive's actual dependency/autoload/provider
 metadata and pins its release URL, version, source reference and SHA-1 checksum.
 For future updates, repeat the checksum and provenance checks in the provider's
-[packaging guide](https://github.com/bherila/auth-manager/blob/v0.1.28/docs/embedded-mode.md#packaging),
+[packaging guide](https://github.com/bherila/auth-manager/blob/v0.1.32/docs/embedded-mode.md#packaging),
 then run the host and embedded CI checks against the resulting lock file.
 
-The shared `auth-laravel` client uses the tagged `0.32.6` release. Mailed
+The shared `auth-laravel` client uses the tagged `0.32.10` release. Mailed
 confirmation/report links require the independent secret captured from the email;
 the public challenge token cannot finish sign-in or claim a mailbox-owner report.
 vora uses none of the package's email-code or password routes. vora's settings link to the provider and expose no

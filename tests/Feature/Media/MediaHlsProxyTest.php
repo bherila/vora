@@ -135,7 +135,9 @@ class MediaHlsProxyTest extends TestCase
     public function test_segment_redirect_and_segment_are_cacheable_for_a_bucketed_window(): void
     {
         $this->presigningHlsDisk();
-        $owner = User::factory()->approved()->create();
+        User::factory()->admin()->create(['id' => 1]);
+        // Stay eligible at the historical signing clock, without the id-1 admin exemption.
+        $owner = User::factory()->approved()->create(['birth_date' => '1990-01-01']);
         $media = Media::factory()->for($owner)->video()->approved()->create(['disk' => 's3', 'hls_content_id' => 'sha256:abc']);
         $this->travelTo(Carbon::createFromTimestamp(1_700_000_123));
 
