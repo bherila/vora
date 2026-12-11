@@ -111,6 +111,7 @@
           $__enabled('interests') ? ['type' => 'link', 'label' => 'Interests', 'href' => route('admin.interests', [], false)] : null,
           ['type' => 'link', 'label' => 'Media review', 'href' => route('admin.media', [], false)],
           ['type' => 'link', 'label' => 'Duplicate clusters', 'href' => route('admin.media-duplicates', [], false)],
+          ['type' => 'link', 'label' => 'Thumbnails', 'href' => route('admin.media-thumbnails', [], false)],
           ['type' => 'link', 'label' => 'Abuse reports'.($__openReportCount > 0 ? " ({$__openReportCount})" : ''), 'href' => route('admin.reports', [], false)],
           $__enabled('stories') ? ['type' => 'link', 'label' => 'Story review', 'href' => route('admin.stories', [], false)] : null,
           $__enabled('community') ? ['type' => 'link', 'label' => 'Posts review', 'href' => route('admin.posts', [], false)] : null,

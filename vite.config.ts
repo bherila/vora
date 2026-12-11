@@ -29,6 +29,7 @@ export default defineConfig({
                 'resources/js/admin/interests.tsx',
                 'resources/js/admin/media.tsx',
                 'resources/js/admin/media-duplicates.tsx',
+                'resources/js/admin/media-thumbnails.tsx',
                 'resources/js/admin/reports.tsx',
                 'resources/js/admin/posts.tsx',
                 'resources/js/admin/stories.tsx',
