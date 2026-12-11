@@ -159,8 +159,7 @@ class ShareLinkService
         return MediaShareLink::query()
             ->where('created_by_user_id', $creator->id)
             ->when($media instanceof Media, fn ($query) => $query->where('media_id', $media?->id))
-            ->whereNull('revoked_at')
-            ->where('expires_at', '>', now())
+            ->active()
             ->count();
     }
 

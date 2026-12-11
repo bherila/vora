@@ -333,4 +333,30 @@ class PostFeedTest extends TestCase
         $this->assertTrue($data[$posts[2]->id]['favorited']);
         $this->assertFalse($data[$posts[0]->id]['favorited']);
     }
+
+    public function test_only_the_author_is_told_who_can_see_their_post(): void
+    {
+        $friend = User::factory()->approved()->create();
+        $author = User::factory()->approved()->create();
+        $this->follow($friend, $author);
+        $this->follow($author, $friend);
+        $persona = Character::factory()->for($author)->create();
+
+        $followers = Post::factory()->for($author)->approved()->audience(Audience::Followers)->create();
+        $chosen = Post::factory()->for($author)->approved()->audience(Audience::SpecificPeople)->create();
+        $chosen->audienceMembers()->create(['user_id' => $friend->id]);
+        $onlyMe = Post::factory()->for($author)->approved()->audience(Audience::SpecificPeople)->create();
+        $asPersona = Post::factory()->for($author)->approved()->audience(Audience::Everyone)->create(['character_id' => $persona->id, 'discoverable' => false]);
+
+        $mine = collect($this->actingAs($author)->getJson('/api/feed')->assertOk()->json('data'))->keyBy('ulid');
+        $this->assertSame(['audience' => 'followers', 'discoverable' => true, 'only_me' => false], $mine[$followers->ulid]['owner_privacy']);
+        $this->assertSame(['audience' => 'specific', 'discoverable' => true, 'only_me' => false], $mine[$chosen->ulid]['owner_privacy']);
+        $this->assertTrue($mine[$onlyMe->ulid]['owner_privacy']['only_me']);
+        $this->assertSame(['audience' => 'everyone', 'discoverable' => false, 'only_me' => false], $mine[$asPersona->ulid]['owner_privacy']);
+
+        $theirs = collect($this->actingAs($friend)->getJson('/api/feed')->assertOk()->json('data'))->keyBy('ulid');
+        $this->assertTrue($theirs->has($followers->ulid) && $theirs->has($asPersona->ulid));
+        $this->assertFalse($theirs->contains(fn (array $post): bool => array_key_exists('owner_privacy', $post)));
+    }
 }
+

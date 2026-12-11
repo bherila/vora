@@ -194,5 +194,25 @@ describe('relativeTime', () => {
       expect(screen.queryByRole('link', { name: /^Show all/ })).toBeNull();
     });
   });
+
+  const privacyLabel = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-test="privacy-label"]');
+
+  it('tells the author inline who can see their own post', () => {
+    const { rerender } = render(<PostCard post={{ ...post, created_at: new Date().toISOString(), owner_privacy: { audience: 'specific', discoverable: false, only_me: true } }} />);
+
+    const label = privacyLabel();
+    expect(label).toHaveTextContent('Only me');
+    expect(label).toHaveAttribute('title', 'Only you can see this.');
+
+    rerender(<PostCard post={{ ...post, owner_privacy: { audience: 'everyone', discoverable: true, only_me: false } }} />);
+    expect(privacyLabel()).toHaveTextContent('Everyone');
+    expect(privacyLabel()).toHaveAttribute('title', 'Anyone signed in can see this. Also shown in Explore.');
+  });
+
+  it('shows no audience on someone else\'s post', () => {
+    render(<PostCard post={post} />);
+
+    expect(privacyLabel()).toBeNull();
+  });
 });
 

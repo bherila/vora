@@ -43,6 +43,11 @@ class MediaPresenter
         if ($memberCount !== null) {
             $payload['audience_member_count'] = (int) $memberCount;
         }
+        // ...and its active public links, for the Privacy check.
+        $linkCount = $media->getAttribute('active_share_links_count');
+        if ($linkCount !== null) {
+            $payload['active_share_link_count'] = (int) $linkCount;
+        }
         $editable = self::editable($media);
 
         return $editable === null ? $payload : $payload + ['editable' => $editable];
