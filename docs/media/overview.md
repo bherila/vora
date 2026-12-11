@@ -23,6 +23,12 @@ review before anyone other than the uploader can see it.
 6. **Delete** — the owner may delete an item; the source object is removed from
    its bucket and the row is deleted.
 
+The owner edits an item's title, character and privacy on its own page,
+`/m/{ulid}/edit`, reached from **Edit** on `/m/{ulid}`. It saves through
+`PATCH /api/media/{id}` and is authorized the same way, so anyone else gets the
+same 404, and like that endpoint it needs the `profiles` module. The page warns
+before leaving with unsaved changes and returns to the item after saving.
+
 ## Key code
 
 | Concern | Location |

@@ -142,7 +142,7 @@ mobile Chromium journeys. See
 - `/feed`, `/explore`, `/me`, `/me/activity`
 - `/users`, `/users/follow-requests`, `/c/{ulid}`
 - `/messages`, `/messages/{conversation}`
-- `/m/{ulid}`, `/s/{ulid}`, `/p/{ulid}`
+- `/m/{ulid}`, `/m/{ulid}/edit`, `/s/{ulid}`, `/p/{ulid}`
 - `/user/settings`
 - `/interests`
 - `/admin/users`

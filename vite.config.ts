@@ -48,6 +48,7 @@ export default defineConfig({
                 'resources/js/user/persona-editor.tsx',
                 'resources/js/user/persona-profile.tsx',
                 'resources/js/media/view.tsx',
+                'resources/js/media/edit.tsx',
                 'resources/js/share/view.tsx',
                 'resources/js/library/page.tsx',
                 'resources/js/library/item-page.tsx',
