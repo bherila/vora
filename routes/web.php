@@ -309,6 +309,7 @@ Route::middleware(['auth', 'approved'])->group(function () {
     // The signed-in user's own profile (the same container view as other people's
     // profiles, in owner mode).
     Route::get('/me', [FollowController::class, 'me'])->name('me');
+    Route::get('/me/edit', [FollowController::class, 'edit'])->name('me.edit');
 
     Route::get('/users', [FollowController::class, 'directory'])->name('users.directory');
     Route::get('/users/follow-requests', [FollowController::class, 'inboxPage'])->name('users.follow-requests');
