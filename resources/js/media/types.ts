@@ -90,6 +90,11 @@ export interface PageMeta {
   has_more: boolean;
   /** Owner listing only: how many items each "who can see it" choice would list. */
   audience_counts?: Record<'only_me' | 'specific' | 'mutuals' | 'followers' | 'everyone', number>;
+  /**
+   * Owner listing with `sharing_counts=1` (the Privacy check): Everyone split by
+   * Explore listing, items with an active public link, and items awaiting review.
+   */
+  sharing_counts?: Record<'explore' | 'unlisted' | 'public_link' | 'in_review', number>;
 }
 
 export interface PagedResponse<T> {
@@ -115,6 +120,8 @@ export interface MediaItem {
   under_review?: boolean;
   /** Owner listing only: how many people a Specific-people item is shared with (0 = only you). */
   audience_member_count?: number;
+  /** Owner listing only: unrevoked, unexpired public share links to this item. */
+  active_share_link_count?: number;
   url: string | null;
   /** Signed URL of the small JPEG thumbnail/poster, when one was generated. */
   thumbnail_url: string | null;

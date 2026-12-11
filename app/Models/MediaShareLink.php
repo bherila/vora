@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
@@ -50,6 +51,18 @@ class MediaShareLink extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by_user_id')->withTrashed();
+    }
+
+    /**
+     * Links that have not been revoked and have not expired. A visit also
+     * re-checks the item and its creator (ShareLinkService::isUsable).
+     *
+     * @param  Builder<MediaShareLink>  $query
+     * @return Builder<MediaShareLink>
+     */
+    public function scopeActive(Builder $query): Builder
+    {
+        return $query->whereNull('revoked_at')->where('expires_at', '>', now());
     }
 
     public function isExpired(): bool
