@@ -11,7 +11,7 @@ jest.mock('@/initialData', () => ({ readInitialData: jest.fn() }));
 jest.mock('sonner', () => ({ Toaster: () => null, toast: { success: jest.fn(), error: jest.fn() } }));
 jest.mock('@/components/favorite-button', () => ({ FavoriteButton: ({ id }: { id: number }) => <button data-media-id={id}>Favorite</button> }));
 jest.mock('@/library/SaveToLibraryButton', () => ({ SaveToLibraryButton: ({ mediaUlid }: { mediaUlid: string }) => <button data-media-ulid={mediaUlid}>Save to Library</button> }));
-jest.mock('@/media/MediaPlayer', () => ({ MediaPlayer: ({ item }: { item: { video: { master_url: string } } }) => <div data-testid="player">{item.video?.master_url}</div> }));
+jest.mock('@/media/MediaPlayer', () => ({ MediaPlayer: ({ item, onImageSettled }: { item: { video: { master_url: string } }; onImageSettled?: () => void }) => <div data-testid="player">{item.video?.master_url}{onImageSettled && <button type="button" onClick={onImageSettled}>Finish loading image</button>}</div> }));
 jest.mock('@/media/MediaUploadDialog', () => ({ MediaUploadDialog: ({ eventUlid, eventOptions, triggerLabel, sharedFiles }: { eventUlid?: string; eventOptions: unknown[]; triggerLabel: string; sharedFiles?: File[] }) => <button data-event={eventUlid ?? ''} data-options={eventOptions.length} data-shared={sharedFiles?.map((file) => file.name).join(',') ?? ''}>{triggerLabel}</button> }));
 jest.mock('@/events/sharedFiles', () => ({ registerShareTarget: jest.fn(), takeSharedFiles: jest.fn() }));
 
@@ -30,6 +30,16 @@ function mockRequests() {
     if (url === '/api/events/media/media-one') return { data: { ...media, video: { status: 'ready', master_url: '/api/events/hls/master.m3u8' }, download_url: '/api/events/media/media-one/download', can_save_to_library: true } };
     throw new Error(`Unexpected URL ${url}`);
   });
+}
+
+/** Records the images the page preloads; jsdom never loads them. */
+class FakeImage {
+  static sources: string[] = [];
+  onload: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  decoding = '';
+  removeAttribute = jest.fn();
+  set src(value: string) { FakeImage.sources.push(value); }
 }
 
 describe('EventsPage', () => {
@@ -445,6 +455,94 @@ describe('EventsPage', () => {
     expect(await screen.findByRole('heading', { name: 'Next page photo' })).toBeInTheDocument();
     expect(window.location.search).toContain('page=2');
     expect(fetchWrapper.get).toHaveBeenCalledWith('/api/events/media/media-two');
+  });
+
+  describe('warming the viewer\u2019s neighbours', () => {
+    const RealImage = window.Image;
+    const first = { ...media, type: 'photo', title: 'First photo', url: '/first-tile', video: null };
+    const second = { ...media, id: 12, ulid: 'media-two', type: 'photo', title: 'Second photo', url: '/second-tile', video: null };
+    const detailCalls = (ulid: string): number => jest.mocked(fetchWrapper.get).mock.calls.filter(([url]) => url === `/api/events/media/${ulid}`).length;
+    const listingCalls = (page: number): number => jest.mocked(fetchWrapper.get).mock.calls.filter(([url]) => url.startsWith(`/api/events/media?page=${page}`)).length;
+    const serve = (pages: Record<number, unknown[]>): void => {
+      const implementation = jest.mocked(fetchWrapper.get).getMockImplementation()!;
+      jest.mocked(fetchWrapper.get).mockImplementation(async (url) => {
+        const page = /^\/api\/events\/media\?page=(\d+)/.exec(url)?.[1];
+        if (page) return { data: pages[Number(page)] ?? [], meta: { ...meta, current_page: Number(page), last_page: Object.keys(pages).length, has_more: Number(page) < Object.keys(pages).length } };
+        if (url === '/api/events/media/media-one') return { data: { ...first, url: '/first-full' } };
+        if (url === '/api/events/media/media-two') return { data: { ...second, url: '/second-full' } };
+        return implementation(url);
+      });
+    };
+    beforeEach(() => {
+      FakeImage.sources = [];
+      Object.defineProperty(window, 'Image', { configurable: true, writable: true, value: FakeImage });
+    });
+    afterEach(() => {
+      Object.defineProperty(window, 'Image', { configurable: true, writable: true, value: RealImage });
+      Reflect.deleteProperty(navigator, 'connection');
+    });
+
+    it('waits for the shown photo, then uses the prefetched next detail instead of fetching it again', async () => {
+      serve({ 1: [first, second] });
+      render(<EventsPage />);
+      fireEvent.click(await screen.findByRole('link', { name: 'Open First photo' }));
+      const dialog = await screen.findByRole('dialog', { name: 'First photo' });
+      expect(detailCalls('media-two')).toBe(0);
+
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Finish loading image' }));
+      await waitFor(() => expect(FakeImage.sources).toEqual(['/second-full']));
+      expect(detailCalls('media-two')).toBe(1);
+      // The shown item is never fetched again as a neighbour.
+      expect(detailCalls('media-one')).toBe(1);
+
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Next item' }));
+      expect(await screen.findByRole('heading', { name: 'Second photo' })).toBeInTheDocument();
+      expect(detailCalls('media-two')).toBe(1);
+    });
+
+    it('warms the next page at the last item and opens its first item from it', async () => {
+      serve({ 1: [first], 2: [second] });
+      render(<EventsPage />);
+      fireEvent.click(await screen.findByRole('link', { name: 'Open First photo' }));
+      fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Finish loading image' }));
+      await waitFor(() => expect(FakeImage.sources).toEqual(['/second-full']));
+      expect(listingCalls(2)).toBe(1);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Next item' }));
+      expect(await screen.findByRole('heading', { name: 'Second photo' })).toBeInTheDocument();
+      expect(window.location.search).toContain('page=2');
+      expect(listingCalls(2)).toBe(1);
+      expect(detailCalls('media-two')).toBe(1);
+    });
+
+    it('prefetches nothing when the viewer asked to save data', async () => {
+      Object.defineProperty(navigator, 'connection', { configurable: true, value: { saveData: true } });
+      serve({ 1: [first, second] });
+      render(<EventsPage />);
+      fireEvent.click(await screen.findByRole('link', { name: 'Open First photo' }));
+      fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Finish loading image' }));
+      await act(async () => {});
+      expect(detailCalls('media-two')).toBe(0);
+      expect(FakeImage.sources).toEqual([]);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Next item' }));
+      expect(await screen.findByRole('heading', { name: 'Second photo' })).toBeInTheDocument();
+      expect(detailCalls('media-two')).toBe(1);
+    });
+
+    it('drops prefetched details when the viewer closes, so reopening fetches afresh', async () => {
+      serve({ 1: [first, second] });
+      render(<EventsPage />);
+      fireEvent.click(await screen.findByRole('link', { name: 'Open First photo' }));
+      fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Finish loading image' }));
+      await waitFor(() => expect(detailCalls('media-two')).toBe(1));
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+      fireEvent.click(await screen.findByRole('link', { name: 'Open Second photo' }));
+      expect(await screen.findByRole('heading', { name: 'Second photo' })).toBeInTheDocument();
+      expect(detailCalls('media-two')).toBe(2);
+    });
   });
 
   it('silently refreshes review-pending listings and stops once shared', async () => {
