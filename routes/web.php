@@ -258,6 +258,7 @@ Route::middleware(['auth', 'approved'])->group(function () {
     Route::get('/upload', MediaUploadPageController::class)->name('media.upload');
 
     Route::get('/library', [LibraryController::class, 'page'])->name('library');
+    Route::get('/library/items/{ulid}', [LibraryController::class, 'itemPage'])->where('ulid', '[0-9A-HJKMNP-TV-Z]{26}')->name('library.items.show');
     Route::get('/api/bulk-downloads/{token}', [BulkTransferController::class, 'download'])->where('token', '[A-Za-z0-9]{48}')->middleware('throttle:10,1,bulk-download')->name('bulk-transfer.download');
     Route::prefix('api/library')->group(function () {
         Route::get('/items', [LibraryController::class, 'index']);

@@ -48,6 +48,7 @@ export default defineConfig({
                 'resources/js/media/view.tsx',
                 'resources/js/share/view.tsx',
                 'resources/js/library/page.tsx',
+                'resources/js/library/item-page.tsx',
                 'resources/js/media/upload-page.tsx',
                 'resources/js/events/page.tsx',
                 'resources/js/events/organizer.tsx',

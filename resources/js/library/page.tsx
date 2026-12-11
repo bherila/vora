@@ -16,7 +16,8 @@ import { readInitialData } from '@/initialData';
 import { instanceProfile, moduleEnabled } from '@/instance';
 import { LibraryBulkActions } from '@/library/LibraryBulkActions';
 import { LibraryCollectionDialog, LibraryNoteDialog, LibraryShareDialog, type ShareTarget } from '@/library/LibraryDialogs';
-import { LibraryItemDialog, LibraryItemPreview } from '@/library/LibraryItemDialog';
+import { LibraryItemPreview } from '@/library/LibraryItemView';
+import { libraryItemHref } from '@/library/links';
 import { ProfileMediaView } from '@/library/ProfileMediaView';
 import { StorageQuotaSummary, StorageQuotaWarning } from '@/library/StorageQuotaSummary';
 import { type AccountStorageUsage, EMPTY_STORAGE_USAGE, type LibraryCollection, libraryError, type LibraryItem } from '@/library/types';
@@ -55,7 +56,6 @@ export function LibraryPage() {
   const [hasMore, setHasMore] = useState(false);
   const [selectedItems, setSelectedItems] = useState<string[]>([]);
   const [revision, setRevision] = useState(0);
-  const [activeItem, setActiveItem] = useState<LibraryItem | null>(null);
   const [collectionEditor, setCollectionEditor] = useState<LibraryCollection | null>();
   const [noteOpen, setNoteOpen] = useState(false);
   const [shareTarget, setShareTarget] = useState<ShareTarget | null>(null);
@@ -66,7 +66,8 @@ export function LibraryPage() {
   const collectionUlid = params.get('collection') ?? '';
   const showProfileMedia = section === 'media' && !collectionUlid;
   const selectedCollection = collections.find((entry) => entry.ulid === collectionUlid);
-  const [initialItemUlid] = useState(params.get('item'));
+  // Item pages link back to this section or collection.
+  const returnPath = `/library${window.location.search}`;
   const canAddHere = enabled && (!selectedCollection || selectedCollection.owned) && section !== 'shared';
   const refresh = (): void => setRevision((value) => value + 1);
   const selectableItems = items.filter((item) => item.owned || item.available);
@@ -107,43 +108,6 @@ export function LibraryPage() {
     }, query ? 250 : 0);
     return () => { active = false; window.clearTimeout(timer); };
   }, [section, collectionUlid, query, page, revision, showProfileMedia]);
-
-  useEffect(() => {
-    if (!initialItemUlid) return;
-    let active = true;
-    fetchWrapper.get(`/api/library/items/${encodeURIComponent(initialItemUlid)}`).then((response) => {
-      if (active) setActiveItem((response as { data: LibraryItem }).data);
-    }).catch((error: unknown) => { if (active) setError(libraryError(error)); });
-    return () => { active = false; };
-  }, [initialItemUlid]);
-
-  const openItem = async (ulid: string): Promise<void> => {
-    try {
-      const response = await fetchWrapper.get(`/api/library/items/${ulid}`) as { data: LibraryItem };
-      setActiveItem(response.data);
-      const url = new URL(window.location.href);
-      url.searchParams.set('item', ulid);
-      window.history.replaceState({}, '', url);
-    } catch (error) {
-      toast.error(libraryError(error));
-    }
-  };
-
-  const closeItem = (): void => {
-    setActiveItem(null);
-    const url = new URL(window.location.href);
-    url.searchParams.delete('item');
-    window.history.replaceState({}, '', url);
-  };
-
-  const sharingChanged = (): void => {
-    refresh();
-    if (activeItem && shareTarget?.kind === 'items') {
-      fetchWrapper.get(`/api/library/items/${activeItem.ulid}`).then((response) => {
-        setActiveItem((response as { data: LibraryItem }).data);
-      }).catch((error: unknown) => toast.error(libraryError(error)));
-    }
-  };
 
   const deleteCollection = async (): Promise<void> => {
     if (!removeCollection) return;
@@ -207,7 +171,7 @@ export function LibraryPage() {
         </>}
         {loading ? <p role="status" className="py-8 text-sm text-muted-foreground">Loading Library…</p> : items.length === 0 ? <div className="rounded-lg border border-dashed p-8 text-center"><p className="font-medium">No items here yet.</p><p className="mt-2 text-sm text-muted-foreground">Upload media, add a note, or choose Save to Library on a media page.</p></div> : <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {items.map((item) => <Card key={item.ulid} className="overflow-hidden py-0">
-            <button type="button" aria-label={`Open ${item.title || 'untitled item'}`} className="flex aspect-[4/3] w-full items-center justify-center overflow-hidden bg-muted" onClick={() => void openItem(item.ulid)}><LibraryItemPreview item={item} /></button>
+            <a href={libraryItemHref(item.ulid, returnPath)} aria-label={`Open ${item.title || 'untitled item'}`} className="flex aspect-[4/3] w-full items-center justify-center overflow-hidden bg-muted"><LibraryItemPreview item={item} /></a>
             <CardContent className="space-y-2 p-4"><div className="flex items-center gap-2">{(item.owned || item.available) && <Checkbox aria-label={`Select ${item.title || 'untitled item'}`} checked={selectedItems.includes(item.ulid)} onCheckedChange={(checked) => setSelectedItems((current) => checked ? [...current, item.ulid] : current.filter((ulid) => ulid !== item.ulid))} />}<h3 className="truncate font-medium">{item.title || (item.body !== null ? 'Untitled note' : 'Untitled media')}</h3></div><div className="flex flex-wrap gap-1"><Badge variant="secondary">{item.body !== null ? 'Note' : item.media?.type ?? 'Media'}</Badge><Badge variant="outline">{item.owned ? item.source === 'saved' ? 'Saved' : 'Yours' : 'Shared with you'}</Badge></div></CardContent>
           </Card>)}
         </div>}
@@ -220,10 +184,9 @@ export function LibraryPage() {
       <p className="text-xs text-muted-foreground">Stored originals, including retention: {formatBytes(usage.total_bytes)} · Uploaded: {formatBytes(usage.uploaded_bytes)} · Saved: {formatBytes(usage.saved_bytes)} · Retained deleted uploads: {formatBytes(usage.retained_bytes)}. Each original counts once, even in several collections; processed copies are excluded.</p>
       {usage.unknown_size_file_count > 0 && <p className="text-xs text-muted-foreground">Sizes are unavailable for {usage.unknown_size_file_count} files and excluded from these totals.</p>}
     </section>
-    {activeItem && <LibraryItemDialog key={activeItem.ulid} item={activeItem} collections={collections} enabled={enabled} onClose={closeItem} onChanged={refresh} onShare={setShareTarget} />}
     {collectionEditor !== undefined && <LibraryCollectionDialog personasEnabled={personasEnabled} collection={collectionEditor} onClose={() => setCollectionEditor(undefined)} onChanged={refresh} />}
     {noteOpen && <LibraryNoteDialog collections={collections} selectedCollection={collectionUlid} onClose={() => setNoteOpen(false)} onChanged={refresh} />}
-    {shareTarget && <LibraryShareDialog key={`${shareTarget.kind}:${shareTarget.ulid}`} target={shareTarget} onClose={() => setShareTarget(null)} onChanged={sharingChanged} />}
+    {shareTarget && <LibraryShareDialog key={`${shareTarget.kind}:${shareTarget.ulid}`} target={shareTarget} onClose={() => setShareTarget(null)} onChanged={refresh} />}
     <AlertDialog open={removeCollection !== null} onOpenChange={(open) => { if (!open && !removingCollection) setRemoveCollection(null); }}>
       <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Remove this collection?</AlertDialogTitle><AlertDialogDescription>Its items remain in your Library. Collection recipients lose access through this collection, but keep anything they saved.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel disabled={removingCollection}>Cancel</AlertDialogCancel><AlertDialogAction disabled={removingCollection} onClick={() => void deleteCollection()}>Remove collection</AlertDialogAction></AlertDialogFooter></AlertDialogContent>
     </AlertDialog>

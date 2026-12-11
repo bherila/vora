@@ -110,6 +110,12 @@ notes, and collection creation from Admin Users. Disabling storage preserves
 existing viewing, removal, and access-revocation operations. Recipients need
 no storage entitlement to view an explicitly shared item or collection.
 
+Each item opens as its own page at `/library/items/{ulid}`, with the same
+visibility check as `GET /api/library/items/{ulid}`: an item the viewer cannot
+see is a 404. The page shows the media or note, editing, collection membership,
+sharing, Save, download, and removal, and links back to the Library section or
+collection it was opened from. Older `/library?item={ulid}` links redirect there.
+
 The Library supports selection of owned items on the current page. Bulk actions
 add items to a collection, move only the current collection membership, remove
 collection membership, or remove items from the Library after confirmation.

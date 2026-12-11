@@ -46,7 +46,7 @@ final class InstanceFeatures
     {
         $patterns = [
             'events' => ['events', 'events/*', 'attendees', 'attendees/*', 'api/events', 'api/events/*', 'api/admin/events', 'api/admin/events/*'],
-            'library' => ['library', 'api/library', 'api/library/*'],
+            'library' => ['library', 'library/*', 'api/library', 'api/library/*'],
             'favorites' => ['api/favorites', 'api/users/*/favorites'],
             'personas' => ['characters', 'characters/*', 'personas/*', 'c/*', 'api/c/*', 'api/explore/personas', 'api/characters', 'api/characters/*', 'api/identity', 'api/library/personas'],
             'stories' => ['stories', 's/*', 'api/c/*/stories', 'api/users/*/stories', 'api/explore/stories', 'api/stories', 'api/stories/*', 'api/authorship-invites', 'api/authorship-invites/*', 'admin/stories', 'api/admin/stories', 'api/admin/stories/*'],

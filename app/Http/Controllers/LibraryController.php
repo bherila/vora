@@ -29,6 +29,7 @@ use App\Support\MediaUploadContext;
 use App\Support\PaginationMeta;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -45,8 +46,14 @@ class LibraryController extends Controller
         private readonly LibraryPresenter $presenter,
     ) {}
 
-    public function page(Request $request, AccountStorageUsage $usage): View
+    public function page(Request $request, AccountStorageUsage $usage): View|RedirectResponse
     {
+        // Items used to open in a modal at /library?item=<ulid>; keep those links working.
+        $legacyItem = $request->query('item');
+        if (is_string($legacyItem) && preg_match('/\A[0-9A-HJKMNP-TV-Z]{26}\z/', $legacyItem) === 1) {
+            return redirect()->route('library.items.show', ['ulid' => $legacyItem]);
+        }
+
         return view('library.index', ['initialData' => ['library' => [
             'enabled' => (bool) $request->user()->canUseLibrary(),
             'storage_usage' => $usage->forUser($request->user()),
@@ -167,10 +174,20 @@ class LibraryController extends Controller
         return $this->itemResponse($request->user(), $item, 201);
     }
 
+    /** A full page for one item; the same visibility as the item API, so a hidden item is a 404. */
+    public function itemPage(Request $request, string $ulid): View
+    {
+        $item = $this->visibleItem($request->user(), $ulid);
+
+        return view('library.item', ['initialData' => ['libraryItem' => [
+            'enabled' => (bool) $request->user()->canUseLibrary(),
+            'item' => $this->presenter->item($item, $request->user(), resolveHls: true),
+        ]]]);
+    }
+
     public function show(Request $request, string $ulid): JsonResponse
     {
-        $item = LibraryItem::query()->where('ulid', $ulid)->with(self::ITEM_RELATIONS)->firstOrFail();
-        abort_unless($this->access->canViewItem($request->user(), $item), 404, 'Not found.');
+        $item = $this->visibleItem($request->user(), $ulid);
 
         return response()->json(['success' => true, 'data' => $this->presenter->item($item, $request->user(), resolveHls: true)]);
     }
@@ -292,6 +309,14 @@ class LibraryController extends Controller
             ->map(fn (Character $character): array => ['ulid' => $character->ulid, 'display_name' => $character->display_name])->values();
 
         return response()->json(['success' => true, 'data' => $characters]);
+    }
+
+    private function visibleItem(User $user, string $ulid): LibraryItem
+    {
+        $item = LibraryItem::query()->where('ulid', $ulid)->with(self::ITEM_RELATIONS)->firstOrFail();
+        abort_unless($this->access->canViewItem($user, $item), 404, 'Not found.');
+
+        return $item;
     }
 
     private function collection(User $user, string $ulid): LibraryCollection

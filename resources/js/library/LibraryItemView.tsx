@@ -1,10 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { ProtectedImage } from '@/components/protected-image';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -17,19 +16,24 @@ import { CroppedImage } from '@/media/CroppedImage';
 import { MediaPlayer } from '@/media/MediaPlayer';
 import { formatBytes } from '@/media/types';
 
-interface LibraryItemDialogProps {
+interface LibraryItemViewProps {
   item: LibraryItem;
   collections: LibraryCollection[];
   enabled: boolean;
-  onClose: () => void;
-  onChanged: () => void;
+  onItemChanged: (item: LibraryItem) => void;
   onShare: (target: ShareTarget) => void;
+  /** Called once the item is removed; the caller leaves the page. */
+  onRemoved: () => void;
 }
 
-export function LibraryItemDialog({ item: initialItem, collections, enabled, onClose, onChanged, onShare }: LibraryItemDialogProps) {
+export function libraryItemTitle(item: LibraryItem): string {
+  return item.title || (item.body !== null ? 'Untitled note' : 'Untitled media');
+}
+
+/** One Library item: its media or note, edits, collections, sharing, Save and removal. */
+export function LibraryItemView({ item, collections, enabled, onItemChanged, onShare, onRemoved }: LibraryItemViewProps) {
   const eventInstance = instanceProfile() === 'event';
   const removeLabel = eventInstance ? 'Remove item' : 'Remove from Library';
-  const [item, setItem] = useState(initialItem);
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(item.title ?? '');
   const [body, setBody] = useState(item.body ?? '');
@@ -38,13 +42,34 @@ export function LibraryItemDialog({ item: initialItem, collections, enabled, onC
   const [error, setError] = useState('');
   const [removeOpen, setRemoveOpen] = useState(false);
   const ownCollections = collections.filter((entry) => entry.owned);
+  const dirty = editing && (title !== (item.title ?? '') || (item.body !== null && body !== item.body));
+  // Set once the item is removed, so leaving the page is not mistaken for discarding edits.
+  const leaving = useRef(false);
 
-  useEffect(() => { setItem(initialItem); }, [initialItem]);
+  // Unsaved title or note edits survive an accidental reload or navigation.
+  useEffect(() => {
+    if (!dirty) return;
+    const guard = (event: BeforeUnloadEvent): void => {
+      if (leaving.current) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', guard);
+
+    return () => window.removeEventListener('beforeunload', guard);
+  }, [dirty]);
 
   const refresh = async (): Promise<void> => {
     const response = await fetchWrapper.get(`/api/library/items/${item.ulid}`) as { data: LibraryItem };
-    setItem(response.data);
-    onChanged();
+    onItemChanged(response.data);
+  };
+
+  const toggleEditing = (): void => {
+    if (editing) {
+      setTitle(item.title ?? '');
+      setBody(item.body ?? '');
+    }
+    setEditing(!editing);
   };
 
   const edit = async (): Promise<void> => {
@@ -82,36 +107,38 @@ export function LibraryItemDialog({ item: initialItem, collections, enabled, onC
     setError('');
     try {
       await fetchWrapper.delete(`/api/library/items/${item.ulid}`);
+      leaving.current = true;
       toast.success(eventInstance ? 'Removed from My collection.' : 'Removed from your Library.');
-      onChanged();
-      onClose();
+      onRemoved();
     } catch (error) {
       setError(libraryError(error));
-    } finally {
       setBusy(false);
+    } finally {
       setRemoveOpen(false);
     }
   };
 
-  return <>
-    <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
-      <DialogContent className="max-h-[90svh] overflow-auto sm:max-w-4xl">
-        <DialogHeader>
-          <DialogTitle>{item.title || (item.body !== null ? 'Untitled note' : 'Untitled media')}</DialogTitle>
-          <DialogDescription>{item.owned ? item.source === 'saved' ? 'Saved items are visible only to you, including in shared collections.' : `In your private ${eventInstance ? 'collection' : 'Library'}. Only people you share with can view it.` : 'Shared with you.'}</DialogDescription>
-        </DialogHeader>
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+  return <article className="space-y-4">
+    <header className="space-y-1">
+      <h1 className="break-words text-2xl font-semibold">{libraryItemTitle(item)}</h1>
+      <p className="text-sm text-muted-foreground">{item.owned ? item.source === 'saved' ? 'Saved items are visible only to you, including in shared collections.' : `In your private ${eventInstance ? 'collection' : 'Library'}. Only people you share with can view it.` : 'Shared with you.'}</p>
+    </header>
+    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    <div className={item.media && item.available ? 'grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]' : 'grid gap-6'}>
+      <div className="min-w-0 space-y-2">
         {!item.available ? <p className="rounded-md border p-6 text-sm text-muted-foreground">This media is currently unavailable.</p> : item.media ? <>
-          <div className="flex max-h-[65svh] min-h-48 items-center justify-center overflow-hidden rounded-md bg-muted">
-            <MediaPlayer key={item.ulid} item={item.media} className="max-h-[65svh] w-full object-contain" />
+          <div className="flex max-h-[75svh] min-h-48 items-center justify-center overflow-hidden rounded-md bg-muted">
+            <MediaPlayer key={item.ulid} item={item.media} className="max-h-[75svh] w-full object-contain" />
           </div>
           <p className="text-xs text-muted-foreground">{item.media.type} · {formatBytes(item.media.size_bytes)}</p>
         </> : <p className="whitespace-pre-wrap break-words rounded-md border p-4">{item.body}</p>}
-        <div className="flex flex-wrap gap-2">
+      </div>
+      <div className="min-w-0 space-y-4">
+        <div className="flex flex-wrap items-center gap-2">
           {item.downloadable && <a href={`/api/library/items/${encodeURIComponent(item.ulid)}/download`} download className="text-sm underline underline-offset-4">Download</a>}
-          {!item.owned && enabled && item.available && <SaveToLibraryButton itemUlid={item.ulid} onSaved={onChanged} />}
+          {!item.owned && enabled && item.available && <SaveToLibraryButton itemUlid={item.ulid} />}
           {item.owned && <>
-            {enabled && <Button variant="outline" size="sm" disabled={busy} onClick={() => setEditing(!editing)}>Edit</Button>}
+            {enabled && <Button variant="outline" size="sm" disabled={busy} aria-expanded={editing} onClick={toggleEditing}>{editing ? 'Cancel editing' : 'Edit'}</Button>}
             {item.source !== 'saved' && <Button variant="outline" size="sm" disabled={busy} onClick={() => onShare(itemShareTarget(item))}>Share</Button>}
             <Button variant="destructive" size="sm" disabled={busy} onClick={() => setRemoveOpen(true)}>{removeLabel}</Button>
           </>}
@@ -125,7 +152,7 @@ export function LibraryItemDialog({ item: initialItem, collections, enabled, onC
         {item.owned && <section className="grid gap-3 rounded-md border p-4" aria-label="Item collections">
           <h2 className="text-sm font-medium">Collections</h2>
           {ownCollections.filter((entry) => item.collection_ulids.includes(entry.ulid)).map((entry) => <div key={entry.ulid} className="flex items-center justify-between gap-3 text-sm">
-            <span>{entry.name}{entry.member_ids.length > 0 ? ' · Shared' : ''}</span>
+            <span className="min-w-0 break-words">{entry.name}{entry.member_ids.length > 0 ? ' · Shared' : ''}</span>
             <Button variant="ghost" size="sm" disabled={busy} aria-label={`Remove from ${entry.name}`} onClick={() => void membership(entry.ulid, true)}>Remove from collection</Button>
           </div>)}
           {enabled && <>
@@ -140,15 +167,15 @@ export function LibraryItemDialog({ item: initialItem, collections, enabled, onC
             {item.source !== 'saved' && ownCollections.some((entry) => entry.ulid === collection && entry.member_ids.length > 0) && <p className="text-sm text-muted-foreground">Adding this item shares it with this collection&apos;s recipients. They can save it to their Libraries.</p>}
           </>}
         </section>}
-      </DialogContent>
-    </Dialog>
+      </div>
+    </div>
     <AlertDialog open={removeOpen} onOpenChange={(open) => { if (!busy) setRemoveOpen(open); }}>
       <AlertDialogContent>
         <AlertDialogHeader><AlertDialogTitle>Remove this item from {eventInstance ? 'My collection' : 'your Library'}?</AlertDialogTitle><AlertDialogDescription>This removes it from all your collections. Other people keep their saved items. Deleted uploads may remain in admin retention.</AlertDialogDescription></AlertDialogHeader>
         <AlertDialogFooter><AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel><AlertDialogAction disabled={busy} onClick={() => void remove()}>{removeLabel}</AlertDialogAction></AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
-  </>;
+  </article>;
 }
 
 interface LibraryItemPreviewProps {

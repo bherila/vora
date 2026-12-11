@@ -33,7 +33,7 @@ test('private collections share explicitly and saved media survives its uploader
     await page.getByRole('dialog').getByLabel('Title (optional)').fill('Received note');
     await page.getByRole('dialog').getByLabel('Note', { exact: true }).fill('Received in an off-site chat.');
     await page.getByRole('dialog').getByRole('button', { name: 'Add note', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Open Received note', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Open Received note', exact: true })).toBeVisible();
 
     await page.getByRole('button', { name: 'Share collection', exact: true }).click();
     const sharing = page.getByRole('dialog');
@@ -44,7 +44,7 @@ test('private collections share explicitly and saved media survives its uploader
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect((await alice.request.get(`/api/library/items?collection_ulid=${collectionUlid}`)).status()).toBe(200);
     await alice.goto(`/library?collection=${collectionUlid}`);
-    await expect(alice.getByRole('button', { name: 'Open Received note', exact: true })).toBeVisible();
+    await expect(alice.getByRole('link', { name: 'Open Received note', exact: true })).toBeVisible();
     await expect(alice.getByRole('button', { name: 'Share collection', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Share collection', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Stop direct sharing', exact: true }).click();
@@ -64,12 +64,14 @@ test('private collections share explicitly and saved media survives its uploader
     await expect(savedLink).toBeVisible();
     const savedHref = await savedLink.getAttribute('href');
     await savedLink.click();
-    await expect(page.getByRole('dialog').getByRole('heading', { name: 'Shared library photo', exact: true })).toBeVisible();
-    const image = page.getByRole('dialog').getByRole('img', { name: 'Shared library photo', exact: true });
+    await expect(page).toHaveURL(/\/library\/items\/[0-9A-HJKMNP-TV-Z]{26}$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Shared library photo', exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    const image = page.getByRole('article').getByRole('img', { name: 'Shared library photo', exact: true });
     await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0);
-    await expect(page.getByRole('dialog').getByRole('button', { name: 'Share', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('dialog').getByText(/Saved items are visible only to you/)).toBeVisible();
-    await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(page.getByRole('article').getByRole('button', { name: 'Share', exact: true })).toHaveCount(0);
+    await expect(page.getByText(/Saved items are visible only to you/)).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Back to Library', exact: true })).toHaveAttribute('href', '/library');
     await page.goto(`/library?collection=${collectionUlid}`);
     await page.getByRole('button', { name: 'Share collection', exact: true }).click();
     await expect(page.getByRole('dialog').getByText(/Items saved from someone else remain private to you/)).toBeVisible();
@@ -78,9 +80,9 @@ test('private collections share explicitly and saved media survives its uploader
     await page.getByRole('dialog').getByRole('button', { name: 'Save sharing', exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await alice.goto(`/library?collection=${collectionUlid}`);
-    await expect(alice.getByRole('button', { name: 'Open Received note', exact: true })).toBeVisible();
-    await expect(alice.getByRole('button', { name: 'Open Shared library photo', exact: true })).toHaveCount(0);
-    const savedItemUlid = new URL(savedHref ?? '', page.url()).searchParams.get('item');
+    await expect(alice.getByRole('link', { name: 'Open Received note', exact: true })).toBeVisible();
+    await expect(alice.getByRole('link', { name: 'Open Shared library photo', exact: true })).toHaveCount(0);
+    const savedItemUlid = /^\/library\/items\/([0-9A-HJKMNP-TV-Z]{26})$/.exec(new URL(savedHref ?? '', page.url()).pathname)?.[1];
     expect(savedItemUlid).toBeTruthy();
     expect((await alice.request.get(`/api/library/items/${savedItemUlid}`)).status()).toBe(404);
     expect((await alice.request.get(`/api/library/items/${savedItemUlid}/assets/original`)).status()).toBe(404);
@@ -88,13 +90,12 @@ test('private collections share explicitly and saved media survives its uploader
     const purge = await request.post('/__browser/library-purge-uploader', { headers: { 'x-browser-owner': String(accounts.alice.id) } });
     expect(purge.ok()).toBeTruthy();
     await page.goto(savedHref ?? '/library');
-    await expect(page.getByRole('dialog').getByRole('heading', { name: 'Shared library photo', exact: true })).toBeVisible();
-    await expect.poll(() => page.getByRole('dialog').getByRole('img', { name: 'Shared library photo', exact: true }).evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0);
-    await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Shared library photo', exact: true })).toBeVisible();
+    await expect.poll(() => page.getByRole('article').getByRole('img', { name: 'Shared library photo', exact: true }).evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0);
     await page.goto(`/library?collection=${collectionUlid}`);
     await expect(page.getByText('The related persona is unavailable.', { exact: false })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Open Received note', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Open Shared library photo', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Open Received note', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Open Shared library photo', exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBeTruthy();
     await page.screenshot({ path: testInfo.outputPath('library.png'), fullPage: true });
   } finally {
