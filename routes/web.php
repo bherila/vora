@@ -50,6 +50,7 @@ use App\Http\Controllers\OnboardingController;
 use App\Http\Controllers\PostCommentController;
 use App\Http\Controllers\PostController;
 use App\Http\Controllers\PostReactionController;
+use App\Http\Controllers\PrivacyCheckController;
 use App\Http\Controllers\ProfileContentController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ProfileSetupController;
@@ -212,6 +213,7 @@ Route::middleware(['auth', 'approved'])->group(function () {
     Route::get('/dashboard', fn () => redirect()->route('feed'))->name('dashboard');
     Route::get('/feed', [FeedController::class, 'page'])->name('feed');
     Route::get('/me/activity', [ActivityController::class, 'page'])->name('activity.index');
+    Route::get('/me/privacy', PrivacyCheckController::class)->name('privacy-check');
     Route::get('/api/me/activity', [ActivityController::class, 'index'])->name('activity.api.index');
     Route::delete('/api/me/activity/comments/{ulid}', [ActivityController::class, 'destroyComment'])
         ->name('activity.comments.destroy');

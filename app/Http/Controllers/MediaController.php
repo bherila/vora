@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Enums\Audience;
 use App\Enums\MediaPurpose;
 use App\Enums\MediaType;
+use App\Enums\ModerationStatus;
 use App\Enums\RestrictionCapability;
 use App\Http\Requests\Media\AbortMultipartMediaUploadRequest;
 use App\Http\Requests\Media\BulkMediaRequest;
@@ -113,12 +114,41 @@ class MediaController extends Controller implements HasMiddleware
 
         $query = $request->applySort($request->applyAudienceFilter($scoped()))
             ->with(['character:id,display_name', 'interests'])
-            ->withCount('audienceMembers');
+            ->withCount(['audienceMembers', 'shareLinks as active_share_links_count' => fn (Builder $links) => $links->active()]);
 
         $payload = $this->responder->page($query->paginate((int) config('media.page_size', 24)), includeOriginalVideoUrls: true);
         $payload['meta']['audience_counts'] = $this->audienceCounts($scoped());
+        if ($request->wantsSharingCounts()) {
+            $payload['meta']['sharing_counts'] = $this->sharingCounts($scoped());
+        }
 
         return $payload;
+    }
+
+    /**
+     * The Privacy check's summary, under the same filters as the audience
+     * counts: Everyone split by Explore listing, items with an active public
+     * link (any audience), and items others cannot see yet because they await
+     * review.
+     *
+     * @param  Builder<Media>  $query
+     * @return array{explore: int, unlisted: int, public_link: int, in_review: int}
+     */
+    private function sharingCounts(Builder $query): array
+    {
+        $everyone = (clone $query)->toBase()
+            ->where('audience', Audience::Everyone->value)
+            ->select('discoverable', DB::raw('COUNT(*) AS total'))
+            ->groupBy('discoverable')
+            ->pluck('total', 'discoverable')
+            ->mapWithKeys(fn (mixed $total, mixed $discoverable): array => [(int) (bool) $discoverable => (int) $total]);
+
+        return [
+            'explore' => $everyone[1] ?? 0,
+            'unlisted' => $everyone[0] ?? 0,
+            'public_link' => (clone $query)->whereHas('shareLinks', fn (Builder $links) => $links->active())->count(),
+            'in_review' => (clone $query)->where('moderation_status', '!=', ModerationStatus::Approved->value)->count(),
+        ];
     }
 
     /**

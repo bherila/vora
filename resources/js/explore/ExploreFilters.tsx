@@ -5,6 +5,7 @@ import { InterestPicker } from '@/components/interest-picker';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { sameInterestIds } from '@/explore/exploreUrlState';
 import { fetchWrapper } from '@/fetchWrapper';
 import type { MediaTypeFilter } from '@/media/types';
 
@@ -52,12 +53,6 @@ function useInterestNames(): Map<number, string> {
   return names;
 }
 
-function sameIds(a: number[], b: number[]): boolean {
-  if (a.length !== b.length) return false;
-  const set = new Set(a);
-  return b.every((id) => set.has(id));
-}
-
 /**
  * Explore's filters on one row: an optional photo/video toggle, the interest
  * picker behind a popover, and the chosen interests as removable chips.
@@ -74,7 +69,7 @@ export function ExploreFilters({
 }: ExploreFiltersProps) {
   const [open, setOpen] = useState(false);
   const names = useInterestNames();
-  const showingDefaults = defaultInterestIds.length > 0 && sameIds(interestIds, defaultInterestIds);
+  const showingDefaults = defaultInterestIds.length > 0 && sameInterestIds(interestIds, defaultInterestIds);
   const chips = interestIds.flatMap((id) => {
     const name = names.get(id);
     return name === undefined ? [] : [{ id, name }];

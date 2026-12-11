@@ -307,6 +307,16 @@ class Media extends Model
         return $this->belongsToMany(Interest::class, 'media_interests')->withTimestamps();
     }
 
+    /**
+     * Public share links to this item, revoked and expired ones included.
+     *
+     * @return HasMany<MediaShareLink, $this>
+     */
+    public function shareLinks(): HasMany
+    {
+        return $this->hasMany(MediaShareLink::class);
+    }
+
     /** @return BelongsTo<Event, $this> */
     public function event(): BelongsTo
     {
