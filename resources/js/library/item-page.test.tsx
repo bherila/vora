@@ -104,6 +104,24 @@ describe('LibraryItemPage', () => {
     expect(within(dialog).getByLabelText('Link for recipients')).toHaveValue(`${window.location.origin}/library/items/my-note`);
   });
 
+  it('links to the neighbouring items in the Library view it came from', () => {
+    const from = encodeURIComponent('/library?collection=my-collection');
+    bootstrap.mockImplementation(() => ({ libraryItem: { enabled: true, item: currentNote, neighbours: {
+      previous: { ulid: 'newer-note', href: `/library/items/newer-note?from=${from}`, type: 'note', image_url: null },
+      next: null,
+    } } }));
+    render(<LibraryItemPage />);
+
+    expect(screen.getByRole('navigation', { name: 'Library' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Previous note' })).toHaveAttribute('href', `/library/items/newer-note?from=${from}`);
+    expect(screen.queryByRole('link', { name: /^Next/ })).toBeNull();
+  });
+
+  it('shows no item navigation without neighbours', () => {
+    render(<LibraryItemPage />);
+    expect(screen.queryByRole('navigation', { name: 'Library' })).toBeNull();
+  });
+
   it('shows an unavailable message without bootstrap data', () => {
     bootstrap.mockImplementation(() => ({}));
     render(<LibraryItemPage />);

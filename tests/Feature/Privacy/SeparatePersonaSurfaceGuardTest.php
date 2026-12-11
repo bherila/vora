@@ -32,17 +32,18 @@ class SeparatePersonaSurfaceGuardTest extends TestCase
      * Persona-reachable visitor surfaces covered below:
      *
      * - persona profile, media/stories/posts tabs, followers page
-     * - media, story and post detail routes
+     * - media, story and post detail routes, and the media page's
+     *   Previous/Next neighbours
      * - favorites, comments, followers, notifications and side rail history
      *
      * IMPORTANT: Any new route reachable from a persona profile must be added
      * to this inventory and the sweep below. Keep this count in sync so a
      * partial test edit fails visibly instead of silently shrinking coverage.
      */
-    private const VISITOR_SURFACE_COUNT = 17;
+    private const VISITOR_SURFACE_COUNT = 18;
 
     /** Owner-account surfaces checked byte-identical after a persona block. */
-    private const OWNER_SURFACE_COUNT = 16;
+    private const OWNER_SURFACE_COUNT = 17;
 
     /**
      * @return array{
@@ -291,12 +292,31 @@ class SeparatePersonaSurfaceGuardTest extends TestCase
             ->assertJsonPath('data.recently_visited.0.display_name', 'Independent Persona')
             ->assertJsonPath('data.recently_visited.0.href', "/c/{$persona->ulid}");
 
+        // The media page steps through the persona's gallery only: an older
+        // persona item is a neighbour, the owner's account media never is.
+        $olderPersonaMedia = Media::factory()->for($owner)->approved()->create([
+            'character_id' => $persona->id,
+            'title' => null,
+            'original_filename' => 'owner-filename-correlation-sentinel.jpg',
+            'object_key' => "uploads/{$owner->id}/owner-storage-correlation-sentinel-2.jpg",
+        ]);
+        $olderPersonaMedia->forceFill(['created_at' => $media->created_at->copy()->subDay()])->save();
+        $mediaPage = $this->get("/m/{$media->ulid}")
+            ->assertOk()
+            ->getContent();
+        $mediaPagePayload = $this->initialData($mediaPage)['mediaView'];
+        $this->assertSame('Independent Persona', $mediaPagePayload['owner']['display_name']);
+        $this->assertNull($mediaPagePayload['neighbours']['previous']);
+        $this->assertSame($olderPersonaMedia->ulid, $mediaPagePayload['neighbours']['next']['ulid']);
+        $this->assertStringNotContainsString($fixture['account_media']->ulid, $mediaPage);
+
         $visitorPayloads = [
             'persona profile' => $profileHtml,
             'persona media list' => $mediaList->getContent(),
             'persona story list' => $storyList->getContent(),
             'persona post list' => $postList->getContent(),
             'media detail' => $mediaDetail->getContent(),
+            'media page with neighbours' => $mediaPage,
             'favorite create' => $favoriteCreate->getContent(),
             'viewer favorites' => $viewerFavorites->getContent(),
             'owner favorites' => $ownerFavorites->getContent(),
@@ -460,6 +480,7 @@ class SeparatePersonaSurfaceGuardTest extends TestCase
                 $this->getJson("/api/c/{$persona->ulid}/stories")->status(),
                 $this->getJson("/api/c/{$persona->ulid}/posts")->status(),
                 $this->getJson("/api/media/by-ulid/{$media->ulid}")->status(),
+                $this->get("/m/{$media->ulid}")->status(),
                 $this->getJson("/api/users/{$viewer->id}/favorites")
                     ->assertOk()
                     ->assertJsonMissing(['id' => $media->id])
@@ -487,7 +508,7 @@ class SeparatePersonaSurfaceGuardTest extends TestCase
             ];
             $this->assertCount(self::VISITOR_SURFACE_COUNT, $surfaceStatuses);
             $this->assertSame(
-                [404, 404, 404, 404, 404, 200, 404, 404, 404, 403, 404, 404, 404, 404, 200, 200, 200],
+                [404, 404, 404, 404, 404, 404, 200, 404, 404, 404, 403, 404, 404, 404, 404, 200, 200, 200],
                 $surfaceStatuses,
             );
 
@@ -550,6 +571,10 @@ class SeparatePersonaSurfaceGuardTest extends TestCase
                 'id' => $media->id,
             ])->assertCreated()->getContent(),
             'media detail' => $this->getJson("/api/media/by-ulid/{$media->ulid}")->assertOk()->getContent(),
+            // After the favorite above, which the page reports.
+            'media page with neighbours' => json_encode($this->initialData(
+                (string) $this->get("/m/{$media->ulid}")->assertOk()->getContent(),
+            )['mediaView'], JSON_THROW_ON_ERROR),
             'viewer favorites' => $this->getJson("/api/users/{$viewer->id}/favorites")->assertOk()->getContent(),
             // The original correlation sweep checks the owner's favorites
             // separately. It is an owner-account surface and correctly 404s
@@ -584,6 +609,7 @@ class SeparatePersonaSurfaceGuardTest extends TestCase
         $profileHtml = $this->actingAs($viewer)->get("/users/{$owner->id}")->assertOk()->getContent();
         $postPage = $this->get("/p/{$post->ulid}")->assertOk()->getContent();
         $storyPage = $this->get("/s/{$story->ulid}")->assertOk()->getContent();
+        $mediaPage = $this->get("/m/{$media->ulid}")->assertOk()->getContent();
 
         $payloads = [
             'owner profile' => json_encode($this->initialData($profileHtml)['followProfile'], JSON_THROW_ON_ERROR),
@@ -593,6 +619,7 @@ class SeparatePersonaSurfaceGuardTest extends TestCase
             'owner stories' => $this->getJson("/api/users/{$owner->id}/stories")->assertOk()->getContent(),
             'owner posts' => $this->getJson("/api/users/{$owner->id}/posts")->assertOk()->getContent(),
             'media detail' => $this->getJson("/api/media/by-ulid/{$media->ulid}")->assertOk()->getContent(),
+            'media page with neighbours' => json_encode($this->initialData($mediaPage)['mediaView'], JSON_THROW_ON_ERROR),
             'post detail API' => $this->getJson("/api/posts/by-ulid/{$post->ulid}")->assertOk()->getContent(),
             'post detail page' => json_encode($this->initialData($postPage)['postView'], JSON_THROW_ON_ERROR),
             'comments' => $this->getJson("/api/posts/{$post->id}/comments")->assertOk()->getContent(),

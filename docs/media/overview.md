@@ -48,6 +48,23 @@ before leaving with unsaved changes and returns to the item after saving.
 | Config | `config/media.php`, `config/filesystems.php` |
 | Frontend | `resources/js/user/media.tsx`, `resources/js/admin/media.tsx`, `resources/js/media/*` |
 
+## Single media page
+
+`/m/{ulid}` shows one gallery item. Its Previous and Next links (and the
+ArrowLeft/ArrowRight keys, except while a text field, video, slider or dialog
+has focus) step through the owning identity's gallery newest first: the
+account's profile media, or a persona's `/c/{ulid}` media. The server computes
+them in the page's bootstrap data (`MediaNeighbours`) from the profile tab's own
+query, behind the same gate as that tab, so they skip anything the viewer's
+listing hides and say nothing about it. Where the viewer may not list that
+gallery (for example a public item on a followers-only profile), there are no
+links. The list a viewer arrived from (Explore, Feed) is not followed.
+
+Once the shown photo has loaded, and unless the viewer saves data or is on 2G,
+the page warms its neighbours' photos into the browser cache through the same
+protected asset routes; videos and HLS are never fetched early. Owner and admin
+pages show freshly signed storage URLs, so nothing is warmed there.
+
 ## Tuning
 
 Upload size caps, accepted MIME types, signed-URL lifetimes, the object-key
@@ -121,6 +138,16 @@ visibility check as `GET /api/library/items/{ulid}`: an item the viewer cannot
 see is a 404. The page shows the media or note, editing, collection membership,
 sharing, Save, download, and removal, and links back to the Library section or
 collection it was opened from. Older `/library?item={ulid}` links redirect there.
+
+Previous and Next links (and the ArrowLeft/ArrowRight keys) step through the
+Library view named by the page's `?from=`, newest first as that view lists
+items; without `?from=`, through All for the viewer's own item or Shared with
+me for someone else's. The server computes them in the page's bootstrap data
+from the same query as `GET /api/library/items` (`LibraryListing`), so they
+never lead outside what that view lists. An unreadable `from`, a collection
+the viewer cannot see, or a view that does not list the item gives no links.
+A search typed on the Library page is not part of `from`, so it is not followed.
+Neighbouring photos are warmed as on the single media page.
 
 The Library supports selection of owned items on the current page. Bulk actions
 add items to a collection, move only the current collection membership, remove

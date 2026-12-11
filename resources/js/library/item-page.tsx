@@ -11,9 +11,11 @@ import { LibraryShareDialog, type ShareTarget } from '@/library/LibraryDialogs';
 import { LibraryItemView } from '@/library/LibraryItemView';
 import { libraryReturnPath } from '@/library/links';
 import { type LibraryCollection, libraryError, type LibraryItem } from '@/library/types';
+import { NeighbourNav, type Neighbours } from '@/media/NeighbourNav';
 
 interface LibraryItemBootstrap {
-  libraryItem?: { enabled: boolean; item: LibraryItem };
+  /** `neighbours` steps through the Library view named by `?from=`; null without one. */
+  libraryItem?: { enabled: boolean; item: LibraryItem; neighbours?: Neighbours | null };
 }
 
 export function LibraryItemPage() {
@@ -21,6 +23,8 @@ export function LibraryItemPage() {
   const [item, setItem] = useState<LibraryItem | null>(initial?.item ?? null);
   const [collections, setCollections] = useState<LibraryCollection[]>([]);
   const [shareTarget, setShareTarget] = useState<ShareTarget | null>(null);
+  // Set once the photo has loaded or failed, so warming its neighbours no longer competes with it.
+  const [imageSettled, setImageSettled] = useState(false);
   const [backHref] = useState(() => libraryReturnPath(new URLSearchParams(window.location.search).get('from'), document.referrer, window.location.origin));
   const eventInstance = instanceProfile() === 'event';
   const owned = item?.owned ?? false;
@@ -49,10 +53,14 @@ export function LibraryItemPage() {
     return <div className={`${READING_PAGE_WIDTH} space-y-4 px-4 py-6`}>{backLink}<p className="text-muted-foreground">This item is unavailable.</p></div>;
   }
 
+  const media = item.available ? item.media : null;
+  const imageSettles = media?.type === 'photo' && media.upload_status === 'ready' && !!media.url;
+
   // Media gets the wide stage with a details rail; a note keeps a readable line length.
   // The layout already provides the main landmark.
   return <div className={`${item.media ? BROWSING_PAGE_WIDTH : READING_PAGE_WIDTH} space-y-4 px-4 py-6`}>
     {backLink}
+    <NeighbourNav neighbours={initial?.neighbours} settled={!imageSettles || imageSettled} label={eventInstance ? 'My collection' : 'Library'} />
     <LibraryItemView
       item={item}
       collections={collections}
@@ -60,6 +68,7 @@ export function LibraryItemPage() {
       onItemChanged={setItem}
       onShare={setShareTarget}
       onRemoved={() => window.location.assign(backHref)}
+      onImageSettled={imageSettles ? () => setImageSettled(true) : undefined}
     />
     {shareTarget && <LibraryShareDialog key={`${shareTarget.kind}:${shareTarget.ulid}`} target={shareTarget} onClose={() => setShareTarget(null)} onChanged={sharingChanged} />}
     <Toaster position="top-right" richColors closeButton />

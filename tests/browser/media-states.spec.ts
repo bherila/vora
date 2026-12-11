@@ -23,6 +23,18 @@ test('media review and processing states stay private and a broken HLS stream ne
       expect((await bob.request.get(`/api/media/by-ulid/${item.ulid}`)).status()).toBe(404);
       expect((await bob.request.get(`/api/media/by-ulid/${item.ulid}/asset/original`)).status()).toBe(404);
     }
+    // Previous/Next step through Alice's own gallery, newest first, and skip
+    // the unfinished upload; the arrow keys follow the same links.
+    await page.goto(`/m/${media.processing.ulid}`);
+    const gallery = page.getByRole('navigation', { name: 'Gallery', exact: true });
+    await expect(gallery.getByRole('link', { name: 'Previous video', exact: true })).toHaveAttribute('href', `/m/${media.broken.ulid}`);
+    await expect(gallery.getByRole('link', { name: 'Next photo', exact: true })).toHaveAttribute('href', `/m/${media.rejected.ulid}`);
+    await page.keyboard.press('ArrowRight');
+    await expect(page).toHaveURL(atPath(`/m/${media.rejected.ulid}`));
+    await expect(page.getByRole('heading', { name: media.rejected.title, exact: true })).toBeVisible();
+    await page.getByRole('link', { name: 'Previous video', exact: true }).click();
+    await expect(page).toHaveURL(atPath(`/m/${media.processing.ulid}`));
+
     // The owner edits on the item's own page and returns to it after saving;
     // anyone else gets the same 404 as the update API.
     const edited = media.pending;

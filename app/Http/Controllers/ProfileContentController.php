@@ -55,6 +55,7 @@ class ProfileContentController extends Controller
         $paginator = $this->queries->media($user, $viewer, $character)
             ->with(['character:id,display_name', 'interests'])
             ->latest()
+            ->latest('id')
             ->paginate((int) config('media.page_size', 24));
 
         $isOwnerOrAdmin = $viewer->id === $user->id || $viewer->isAdmin();
@@ -214,14 +215,12 @@ class ProfileContentController extends Controller
     private function authorizeProfile(Request $request, User $user): User
     {
         $viewer = $this->viewAs->viewerFor($request, $user);
-        $isSelf = $viewer instanceof User && $viewer->id === $user->id;
-        $discoverable = $user->approved_at !== null && $user->isActive();
 
-        if ($viewer instanceof User && ! BlockGraph::canViewIdentity($viewer, $user->id)) {
+        if (! BlockGraph::canViewIdentity($viewer, $user->id)) {
             abort(404, 'Not found.');
         }
 
-        if (! $viewer instanceof User || (! $isSelf && (! $discoverable || ! $this->gate->canView($viewer, $user)))) {
+        if (! $this->gate->canListContent($viewer, $user)) {
             abort(403, 'Profile unavailable.');
         }
 
