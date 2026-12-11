@@ -167,6 +167,7 @@ ids.
 | Approved video copy | `<MEDIA_KEY_PREFIX>/reviewed/<user-id>/<ulid>.<ext>`, or `<MEDIA_REVIEWED_KEY_PREFIX>/<user-id>/<ulid>.<ext>` |
 | Approved thumbnail copy | `<MEDIA_KEY_PREFIX>/reviewed-thumbnails/<ulid>.jpg` |
 | Poster chosen from a video moment | `posters/<video-ulid>-<unique>.jpg` (and `-reviewed.jpg`) |
+| Thumbnail rebuilt by an admin | `<MEDIA_KEY_PREFIX>/thumbnails/<ulid>-<rebuild>.jpg`, reviewed copy `<MEDIA_KEY_PREFIX>/reviewed-thumbnails/<ulid>-<rebuild>.jpg` |
 
 **Image and thumbnail keys are opaque.** Personas are pseudonymous, so nothing
 that can reach a browser may link an image to an account's numeric id. Photo,
@@ -259,6 +260,14 @@ What re-keying touches beyond the asset routes:
   the page.
 - **ZIP downloads** prepared before a switch abort at that entry when streamed,
   like any other change to a selected item; prepare the archive again.
+
+## Missing or bad thumbnails
+
+`php artisan media:thumbnails:check` (read-only) counts media whose thumbnail or
+HEIC display preview is missing, gone, empty, oversized or has no reviewed copy,
+and the admin page **Thumbnails** (`/admin/media/thumbnails`) rebuilds them in
+the administrator's browser, with a new key each time. See
+[Rebuilding thumbnails](thumbnail-rebuild.md).
 
 ## Selected saves and downloads
 

@@ -7,6 +7,7 @@ use App\Models\Character;
 use App\Models\Media;
 use App\Models\User;
 use App\Services\FileStorageService;
+use App\Services\Media\MediaDerivativeRebuildService;
 use App\Services\Media\MediaService;
 use App\Services\Media\VideoMomentService;
 use Illuminate\Console\Command;
@@ -23,6 +24,9 @@ use Illuminate\Support\Facades\DB;
  * cleanup existed). Soft-deleted (not purged) owners still count as references,
  * so their avatars survive until the account is purged or restored.
  *
+ * Also closes admin derivative rebuilds left unfinished, deleting the
+ * object each uploaded.
+ *
  * Truly orphaned objects with no row at all (e.g. a row deleted before its PUT
  * finished) are best handled by a short R2 lifecycle rule on the upload prefix;
  * see docs/media/storage-and-buckets.md.
@@ -33,7 +37,7 @@ class PruneOrphanMedia extends Command
 
     protected $description = 'Prune media rows whose upload was never completed, and orphaned profile pictures (and any stray objects they left behind).';
 
-    public function handle(FileStorageService $storage, MediaService $mediaService, VideoMomentService $moments): int
+    public function handle(FileStorageService $storage, MediaService $mediaService, VideoMomentService $moments, MediaDerivativeRebuildService $rebuilds): int
     {
         $hours = max(1, (int) $this->option('hours'));
         $dryRun = (bool) $this->option('dry-run');
@@ -119,6 +123,13 @@ class PruneOrphanMedia extends Command
             if ($capturesPruned > 0) {
                 $this->info("Pruned {$capturesPruned} abandoned moment capture(s).");
             }
+        }
+
+        // Admin derivative rebuilds never completed: their uploaded object
+        // is deleted and the rebuild closed (docs/media/thumbnail-rebuild.md).
+        $rebuildsClosed = $rebuilds->pruneAbandoned($cutoff, $dryRun);
+        if ($rebuildsClosed > 0) {
+            $this->info(($dryRun ? 'Would close' : 'Closed')." {$rebuildsClosed} abandoned derivative rebuild(s).");
         }
 
         $verb = $dryRun ? 'Would prune' : 'Pruned';

@@ -51,6 +51,13 @@ enforces are listed under "Security invariants" in [AGENTS.md](AGENTS.md).
   `media.hls_segments.url_ttl` (30 minutes), for every media purpose; repeat fetches inside
   that window are neither re-authorized nor audited (docs/media/s3-hls-integration.md).
 
+- **A rebuilt thumbnail shows its original because the administrator's browser made it.**
+  The admin rebuild tool (`MediaDerivativeRebuildService`, docs/media/thumbnail-rebuild.md)
+  checks that the uploaded file is a JPEG of the signed size and allowed dimensions,
+  then copies it to the reviewed key of approved media, but cannot check that the picture
+  matches the original, as with every client-made thumbnail. It trusts administrators
+  and the page's code.
+
 - **Public share links are bearer tokens.** Anyone holding a `/s/{token}` URL can view
   that one item without an account until the link expires (at most 30 days) or stops
   qualifying (see [docs/media/moderation-and-privacy.md](docs/media/moderation-and-privacy.md)).
