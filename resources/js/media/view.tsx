@@ -30,6 +30,7 @@ import { MediaPlayer } from '@/media/MediaPlayer';
 import { MomentCapture } from '@/media/MomentCapture';
 import { listMoments } from '@/media/moments';
 import { MomentsStrip } from '@/media/MomentsStrip';
+import { NeighbourNav, type Neighbours } from '@/media/NeighbourNav';
 import { ShareLinksDialog } from '@/media/ShareLinksDialog';
 import { formatBytes, type MediaItem, type VideoChapter, type VideoMoment } from '@/media/types';
 import type { VideoPlayback } from '@/media/videoPlayback';
@@ -41,12 +42,24 @@ function getErrorMessage(err: unknown): string {
   return typeof err === 'string' ? err : err instanceof Error ? err.message : 'Request failed.';
 }
 
+interface MediaViewBootstrap {
+  mediaView?: MediaItem & { neighbours?: Neighbours | null };
+}
+
 function getInitialMedia(): MediaItem | null {
-  return readInitialData<{ mediaView?: MediaItem }>().mediaView ?? null;
+  return readInitialData<MediaViewBootstrap>().mediaView ?? null;
+}
+
+/** Previous/Next within the owner's gallery as this viewer may list it; null without that context. */
+function getInitialNeighbours(): Neighbours | null {
+  return readInitialData<MediaViewBootstrap>().mediaView?.neighbours ?? null;
 }
 
 export function MediaViewPage() {
   const [item, setItem] = useState<MediaItem | null>(getInitialMedia);
+  const [neighbours] = useState<Neighbours | null>(getInitialNeighbours);
+  // Set once the photo has loaded or failed, so warming its neighbours no longer competes with it.
+  const [imageSettled, setImageSettled] = useState(false);
   const [deleted, setDeleted] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -118,6 +131,7 @@ export function MediaViewPage() {
   }
 
   const isVideo = item.type === 'video';
+  const imageSettles = item.type === 'photo' && item.upload_status === 'ready' && !!item.url;
 
   const replaceMoment = (moment: VideoMoment): void => {
     setMoments((current) => current.map((candidate) => (candidate.ulid === moment.ulid ? moment : candidate)));
@@ -233,6 +247,7 @@ export function MediaViewPage() {
           {item.can_report && <ReportButton type="media" id={item.id} />}
         </div>
       </div>
+      <NeighbourNav neighbours={neighbours} settled={!imageSettles || imageSettled} label="Gallery" />
       {/* With chapters, a rail beside the stage on wide screens (below it on
           phones) lists them; the stage keeps its viewport-sized height. */}
       <div className={showChapterRail ? 'grid gap-3 lg:grid-cols-[minmax(0,1fr)_18rem]' : undefined}>
@@ -242,6 +257,7 @@ export function MediaViewPage() {
             className="mx-auto h-full w-full object-contain"
             onPlayback={isVideo ? setPlayback : undefined}
             chaptersTrackSrc={chaptersTrackSrc}
+            onImageSettled={imageSettles ? () => setImageSettled(true) : undefined}
           />
         </div>
         {showChapterRail && playback !== null && (

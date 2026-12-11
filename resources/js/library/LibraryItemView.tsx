@@ -25,6 +25,8 @@ interface LibraryItemViewProps {
   onShare: (target: ShareTarget) => void;
   /** Called once the item is removed; the caller leaves the page. */
   onRemoved: () => void;
+  /** Called once a photo's image has loaded or failed. */
+  onImageSettled?: (() => void) | undefined;
 }
 
 export function libraryItemTitle(item: LibraryItem): string {
@@ -32,7 +34,7 @@ export function libraryItemTitle(item: LibraryItem): string {
 }
 
 /** One Library item: its media or note, edits, collections, sharing, Save and removal. */
-export function LibraryItemView({ item, collections, enabled, onItemChanged, onShare, onRemoved }: LibraryItemViewProps) {
+export function LibraryItemView({ item, collections, enabled, onItemChanged, onShare, onRemoved, onImageSettled }: LibraryItemViewProps) {
   const eventInstance = instanceProfile() === 'event';
   const removeLabel = eventInstance ? 'Remove item' : 'Remove from Library';
   const [editing, setEditing] = useState(false);
@@ -129,7 +131,7 @@ export function LibraryItemView({ item, collections, enabled, onItemChanged, onS
       <div className="min-w-0 space-y-2">
         {!item.available ? <p className="rounded-md border p-6 text-sm text-muted-foreground">This media is currently unavailable.</p> : item.media ? <>
           <div className="flex max-h-[75svh] min-h-48 items-center justify-center overflow-hidden rounded-md bg-muted">
-            <MediaPlayer key={item.ulid} item={item.media} className="max-h-[75svh] w-full object-contain" />
+            <MediaPlayer key={item.ulid} item={item.media} className="max-h-[75svh] w-full object-contain" onImageSettled={onImageSettled} />
           </div>
           <p className="text-xs text-muted-foreground">{item.media.type} · {formatBytes(item.media.size_bytes)}</p>
         </> : <p className="whitespace-pre-wrap break-words rounded-md border p-4">{item.body}</p>}

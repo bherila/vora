@@ -151,6 +151,24 @@ class MediaResponseService
     }
 
     /**
+     * The opaque app-relative URL a cross-user view shows for a photo (its
+     * original, or the preview for formats browsers cannot show); null for a
+     * video or an item that is not ready.
+     */
+    public function visitorDisplayUrl(Media $media): ?string
+    {
+        if (! $media->isReady() || $media->type->isVideo()
+            || ($media->requiresPhotoPreview() && $media->playbackThumbnailKey() === null)) {
+            return null;
+        }
+
+        return route('media.asset', [
+            'ulid' => $media->ulid,
+            'variant' => $media->requiresPhotoPreview() ? 'thumbnail' : 'original',
+        ], false);
+    }
+
+    /**
      * @return array{url: ?string, thumbnail_url: ?string, video: ?array<string, mixed>}
      */
     private function visitorExtras(Media $media, bool $resolveHls): array
@@ -160,12 +178,7 @@ class MediaResponseService
             return $extras;
         }
 
-        if (! $media->type->isVideo() && (! $media->requiresPhotoPreview() || $media->playbackThumbnailKey() !== null)) {
-            $extras['url'] = route('media.asset', [
-                'ulid' => $media->ulid,
-                'variant' => $media->requiresPhotoPreview() ? 'thumbnail' : 'original',
-            ], false);
-        }
+        $extras['url'] = $this->visitorDisplayUrl($media);
 
         if ($media->playbackThumbnailKey() !== null) {
             $extras['thumbnail_url'] = route('media.asset', [

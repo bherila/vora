@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use App\Enums\Audience;
 use App\Enums\MediaPurpose;
 use App\Enums\MediaType;
-use App\Enums\RestrictionCapability;
 use App\Http\Requests\Library\LibraryCollectionRequest;
 use App\Http\Requests\Library\LibraryItemRequest;
 use App\Http\Requests\Library\LibraryListRequest;
@@ -18,13 +17,13 @@ use App\Models\LibraryCollection;
 use App\Models\LibraryItem;
 use App\Models\User;
 use App\Services\Library\LibraryAccess;
+use App\Services\Library\LibraryListing;
 use App\Services\Library\LibraryPresenter;
 use App\Services\Library\LibraryService;
 use App\Services\Media\AccountStorageUsage;
 use App\Services\Media\MediaDuplicateService;
 use App\Services\Media\MediaResponseService;
 use App\Services\Media\MediaUploadService;
-use App\Services\Moderation\RestrictionGate;
 use App\Support\MediaUploadContext;
 use App\Support\PaginationMeta;
 use Illuminate\Database\Eloquent\Builder;
@@ -44,6 +43,7 @@ class LibraryController extends Controller
         private readonly LibraryAccess $access,
         private readonly LibraryService $library,
         private readonly LibraryPresenter $presenter,
+        private readonly LibraryListing $listing,
     ) {}
 
     public function page(Request $request, AccountStorageUsage $usage): View|RedirectResponse
@@ -65,38 +65,9 @@ class LibraryController extends Controller
     public function index(LibraryListRequest $request): JsonResponse
     {
         $user = $request->user();
-        $section = $request->validated('section', 'all');
-        $query = $section === 'shared' ? $this->access->sharedItems($user) : $user->libraryItems()->getQuery();
-        if ($ulid = $request->validated('collection_ulid')) {
-            $collection = $this->collection($user, $ulid);
-            $query = $collection->items()->getQuery();
-        }
-        if ($section === 'uploaded') {
-            $query->where('source', 'upload');
-        } elseif ($section === 'saved') {
-            $query->where('source', 'saved');
-        } elseif ($section === 'notes') {
-            $query->whereNull('media_id');
-        }
-        if ($search = $request->validated('q')) {
-            $query->where(fn (Builder $q) => $q->where('title', 'like', '%'.$search.'%')->orWhere('body', 'like', '%'.$search.'%'));
-        }
-        $query->where(fn (Builder $visible) => $visible->where('library_items.user_id', $user->id)->orWhere('source', '!=', 'saved'));
-        $restricted = app(RestrictionGate::class)->denies($user, RestrictionCapability::MediaView);
-        $query->where(function (Builder $q) use ($user, $restricted): void {
-            $q->where('library_items.user_id', $user->id)->orWhereNull('media_id')
-                ->orWhereHas('media', function (Builder $media) use ($user, $restricted): void {
-                    $media->where(function (Builder $acl) use ($user): void {
-                        $acl->where('purpose', '!=', MediaPurpose::Event->value)
-                            ->orWhere(fn (Builder $eventMedia) => $eventMedia->where('purpose', MediaPurpose::Event->value)->viewableBy($user));
-                    })->where('upload_status', 'ready')->where(function (Builder $visible) use ($user, $restricted): void {
-                        $visible->where('user_id', $user->id);
-                        if (! $restricted) {
-                            $visible->orWhere('moderation_status', 'approved');
-                        }
-                    });
-                });
-        });
+        $collectionUlid = $request->validated('collection_ulid');
+        $collection = $collectionUlid ? $this->collection($user, $collectionUlid) : null;
+        $query = $this->listing->query($user, $request->validated('section', 'all'), $collection, $request->validated('q'));
         $page = $query->with(self::ITEM_RELATIONS)->latest('library_items.created_at')->orderByDesc('library_items.id')->paginate(24);
 
         return response()->json([
@@ -182,6 +153,7 @@ class LibraryController extends Controller
         return view('library.item', ['initialData' => ['libraryItem' => [
             'enabled' => (bool) $request->user()->canUseLibrary(),
             'item' => $this->presenter->item($item, $request->user(), resolveHls: true),
+            'neighbours' => $this->listing->neighbours($item, $request->user(), $request->query('from')),
         ]]]);
     }
 
