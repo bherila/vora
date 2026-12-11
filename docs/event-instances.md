@@ -21,7 +21,11 @@ Approved attendees see Events and Attendees. They choose an Event before uploadi
 photos or videos, then browse that Event or an attendee's uploads. Each upload has
 one owning Event. An Event is visible either to all approved, active attendees or
 to explicitly selected attendees. Administrators create and edit Events, their
-names, dates, IANA timezones, descriptions, and membership lists. Administrators
+names, dates, IANA timezones, descriptions, and membership lists, on their own
+pages at `/events/new` and `/events/{ulid}/edit`. Those pages answer as the
+`/api/admin/events` endpoints they save through: 403 for anyone but an
+administrator, and the same 404 for an Event the viewer cannot see as for one
+that does not exist. Administrators
 also select featured curators; their favorites appear together in the featured
 view. Any attendee can browse another attendee's favorites within their own Event
 access. Restricted Event titles and media are omitted from unauthorized views.

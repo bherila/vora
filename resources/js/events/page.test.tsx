@@ -94,7 +94,7 @@ describe('EventsPage', () => {
     await waitFor(() => expect(fetchWrapper.get).toHaveBeenCalledWith('/api/events/media?page=1&event_ulid=event-one&sort=recent'));
   });
 
-  it('marks restricted Events and keeps Event actions as named icon buttons', async () => {
+  it('marks restricted Events and keeps Event actions as named icons', async () => {
     const implementation = jest.mocked(fetchWrapper.get).getMockImplementation()!;
     jest.mocked(fetchWrapper.get).mockImplementation(async (url) => url === '/api/events' ? { data: [{ ...event, visibility: 'specific' }] } : implementation(url));
     window.history.replaceState({}, '', '/events?event_ulid=event-one');
@@ -102,8 +102,32 @@ describe('EventsPage', () => {
     expect(await screen.findByText('Selected attendees only', { selector: '[data-slot=badge]' })).toBeInTheDocument();
     expect(screen.getByLabelText('Event')).toHaveValue('event-one');
     expect(screen.getByRole('button', { name: 'Copy joining link' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Edit event' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Edit event' })).toHaveAttribute('href', `/events/event-one/edit?from=${encodeURIComponent('/events?event_ulid=event-one')}`);
     expect(await screen.findByText('25 items')).toBeInTheDocument();
+  });
+
+  it('opens the event form as its own page instead of drawing it here', async () => {
+    window.history.replaceState({}, '', '/events?section=events');
+    render(<EventsPage />);
+    const edit = await screen.findByRole('link', { name: 'Edit Welcome' });
+    expect(edit).toHaveAttribute('href', `/events/event-one/edit?from=${encodeURIComponent('/events?section=events')}`);
+    const create = screen.getByRole('link', { name: 'Create event' });
+    expect(create).toHaveAttribute('href', `/events/new?from=${encodeURIComponent('/events?section=events')}`);
+    // The gallery follows its own views in place; the form and organizer pages load normally.
+    const followed: boolean[] = [];
+    const record = (click: Event): void => { followed.push(!click.defaultPrevented); click.preventDefault(); };
+    document.addEventListener('click', record);
+    try {
+      fireEvent.click(edit);
+      fireEvent.click(create);
+      fireEvent.click(screen.getByRole('link', { name: 'Manage attendees' }));
+      fireEvent.click(screen.getByRole('link', { name: 'All media' }));
+    } finally {
+      document.removeEventListener('click', record);
+    }
+    expect(followed).toEqual([true, true, true, false]);
+    expect(window.location.search).toBe('');
+    expect(await screen.findByRole('link', { name: 'Open Welcome video' })).toBeInTheDocument();
   });
 
   it('gives organizers a review queue that advances after each decision', async () => {
@@ -314,7 +338,7 @@ describe('EventsPage', () => {
     jest.mocked(fetchWrapper.get).mockRejectedValue('Event access is unavailable.');
     render(<EventsPage />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Event access is unavailable.');
-    expect(screen.queryByRole('button', { name: 'Create event' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Create event' })).toBeNull();
     expect(screen.queryByLabelText('Event')).toBeNull();
   });
 
@@ -323,7 +347,7 @@ describe('EventsPage', () => {
     jest.mocked(fetchWrapper.get).mockImplementation(async (url) => url === '/api/events/settings' ? { data: { ...settings, is_admin: false } } : url === '/api/events' ? { data: [{ ...event, can_manage: false }] } : implementation(url));
     render(<EventsPage />);
     await screen.findByRole('link', { name: 'Open Welcome video' });
-    expect(screen.queryByRole('button', { name: 'Create event' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Create event' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Manage featured curators' })).toBeNull();
     expect(within(screen.getByLabelText('Event')).getAllByRole('option')).toHaveLength(2);
   });
