@@ -121,6 +121,7 @@ All three asks are well-supported by existing code — the data and helpers are 
   - Show a subtle line above the picker: **"Showing media for your interests"** with a **"Reset to my interests"** action (re-applies `defaultInterestIds`) and a **"Clear"** action (empties the filter to browse everything).
   - Track whether the current selection equals the profile default to toggle that label between "your interests" and "custom filter."
 - This makes deviation an explicit, one-click-reversible exception rather than silently overriding an invisible default.
+- Since implemented: the tab and filters live in the URL (`/explore?tab=stories&type=video&interests=3,7`, defaults omitted; `interests=` means "everything"), so a filtered view is shareable and Back from an item returns to it. "Show my media" stays an account preference, not a URL param.
 
 ### F3 — Hierarchical interest selector (not a flat list)
 
