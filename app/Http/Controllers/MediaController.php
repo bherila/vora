@@ -87,6 +87,32 @@ class MediaController extends Controller implements HasMiddleware
     }
 
     /**
+     * The Edit media page (/m/{ulid}/edit): the single-item editor that used to
+     * open as a dialog on the view page. Authorized exactly as the PATCH
+     * endpoint it saves through, so anyone who could not save (or the item is
+     * missing, trashed, or not gallery media) gets the same 404.
+     */
+    public function editPage(Request $request, string $ulid): View
+    {
+        $media = Media::query()
+            ->where('purpose', MediaPurpose::Gallery->value)
+            ->where('ulid', $ulid)
+            ->first();
+        if ($media === null) {
+            abort(404, 'Not found.');
+        }
+        $this->authorizeOr404('update', $media);
+
+        // The owner-management relations are what make ownerView() include
+        // the editable block (see MediaPresenter::editable()).
+        $media->load(['interests', 'character:id,display_name', 'audienceMembers', 'user.characters:id,user_id,display_name']);
+
+        return view('media.edit', ['initialData' => [
+            'mediaEdit' => $this->responder->item($media, resolveHls: false),
+        ]]);
+    }
+
+    /**
      * List the current user's own media (every status), newest first, paginated.
      * Accepts the shared type/interest discovery filters.
      */

@@ -35,6 +35,21 @@ test('media review and processing states stay private and a broken HLS stream ne
     await page.getByRole('link', { name: 'Previous video', exact: true }).click();
     await expect(page).toHaveURL(atPath(`/m/${media.processing.ulid}`));
 
+    // The owner edits on the item's own page and returns to it after saving;
+    // anyone else gets the same 404 as the update API.
+    const edited = media.pending;
+    await page.goto(`/m/${edited.ulid}`);
+    await page.getByRole('link', { name: 'Edit', exact: true }).click();
+    await page.waitForURL(atPath(`/m/${edited.ulid}/edit`));
+    await expect(page.getByRole('heading', { name: 'Edit media', exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByLabel('Title', { exact: true })).toHaveValue(edited.title);
+    await page.getByLabel('Title', { exact: true }).fill(`${edited.title} renamed`);
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await page.waitForURL(atPath(`/m/${edited.ulid}`));
+    await expect(page.getByRole('heading', { name: `${edited.title} renamed`, exact: true })).toBeVisible();
+    expect((await bob.goto(`/m/${edited.ulid}/edit`))?.status()).toBe(404);
+
     await page.goto(`/m/${media.uploading.ulid}`);
     await expect(page.getByText('Upload in progress…', { exact: true })).toBeVisible();
     await expect(page.locator('video')).toHaveCount(0);
