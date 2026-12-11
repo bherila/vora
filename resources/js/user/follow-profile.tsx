@@ -16,7 +16,6 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { fetchWrapper } from '@/fetchWrapper';
 import {
@@ -25,15 +24,14 @@ import {
   useIdentityStore,
 } from '@/identity';
 import { readInitialData } from '@/initialData';
-import { initialLocationSettings, ProfileLocationLine, ProfileLocationSection, visibleLocationFromSettings } from '@/location/ProfileLocation';
-import { type LocationSettings, type VisibleLocation } from '@/location/types';
+import { ProfileLocationLine } from '@/location/ProfileLocation';
+import { type VisibleLocation } from '@/location/types';
 import { type BorderCrop, CroppedImage } from '@/media/CroppedImage';
 import type { CharacterOption } from '@/media/MediaUploadDialog';
 import { OwnerMediaManager } from '@/media/OwnerMediaManager';
 import { OwnerStoriesManager } from '@/stories/OwnerStoriesManager';
 import type { CharacterRecord } from '@/user/persona-editor';
 import { type PersonaProfileData, PersonaProfileView } from '@/user/persona-profile';
-import { type ProfileEditable, ProfileIdentityEditor } from '@/user/profile-identity-editor';
 import { useProfileSetupGate } from '@/user/profile-setup-gate';
 import { GridSkeleton, MediaListTab, PostsListTab, StoriesListTab, TabEmpty, TabError, useProfileList } from '@/user/profile-tabs';
 import { type ProfileViewAs, ViewAsBanner, ViewAsControl } from '@/user/view-as-control';
@@ -335,12 +333,6 @@ export function FollowProfilePage() {
   const identity = profile?.is_self ? activeIdentityId : viewedIdentity;
   // Everyone lands on the showcase: the profile's own work, media first.
   const [tab, setTab] = useState<TabKey>('media');
-  const [editOpen, setEditOpen] = useState(false);
-  const [editable] = useState<ProfileEditable | null>(() => readInitialData<{ profileEditable?: ProfileEditable }>().profileEditable ?? null);
-  // Saved location settings outlive the dialog, so reopening it shows what
-  // was last saved rather than the page's bootstrap values.
-  const [locationSettings, setLocationSettings] = useState<LocationSettings | null>(() => initialLocationSettings(editable?.location));
-  const [locationSaving, setLocationSaving] = useState(false);
   const [counts, setCounts] = useState<Record<TabKey, number> | null>(null);
   const userId = profile?.id ?? null;
   const restricted = profile?.restricted ?? true;
@@ -489,7 +481,7 @@ export function FollowProfilePage() {
           </div>
           {profile.is_self ? (
             <div className="flex flex-wrap items-center gap-2" data-profile-actions>
-              {editable && <Button onClick={() => setEditOpen(true)}>Edit profile</Button>}
+              {!isPreview && <Button asChild><a href="/me/edit">Edit profile</a></Button>}
               <Button variant="outline" asChild><a href="/user/settings">Account settings</a></Button>
               {/* Previewing an empty profile shows nothing: offer it once there is something to see. */}
               {hasSharedContent(counts) && <ViewAsControl />}
@@ -639,43 +631,6 @@ export function FollowProfilePage() {
         )}
         </div>
       </SideRailLayout>
-      {editable && (
-        <Dialog
-          open={editOpen}
-          // While a location save is in flight the dialog stays open: reopening
-          // it would seed a fresh editor from settings the save is about to
-          // replace, and a second save could restore broader audiences.
-          onOpenChange={(open) => { if (!open && !locationSaving) setEditOpen(false); }}
-        >
-          <DialogContent className="sm:max-w-2xl">
-            <DialogHeader>
-              <DialogTitle>Edit profile</DialogTitle>
-              <DialogDescription>This is how others see you. Account and security settings live in Account settings.</DialogDescription>
-            </DialogHeader>
-            <ProfileIdentityEditor
-              editable={editable}
-              onSaved={(summary) => setProfile((current) => current ? {
-                ...current,
-                display_name: summary.display_name,
-                bio: summary.bio,
-                pronouns: summary.pronouns,
-                user_type: summary.user_type,
-                gender: summary.gender,
-              } : current)}
-            />
-            {locationSettings && (
-              <ProfileLocationSection
-                settings={locationSettings}
-                onSavingChange={setLocationSaving}
-                onSaved={(settings) => {
-                  setLocationSettings(settings);
-                  setProfile((current) => current ? { ...current, location: visibleLocationFromSettings(settings) } : current);
-                }}
-              />
-            )}
-          </DialogContent>
-        </Dialog>
-      )}
       {profileSetupDialog}
       {!isPreview && <Toaster position="top-right" richColors closeButton />}
     </div>
