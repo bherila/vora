@@ -9,15 +9,47 @@ use App\Models\Event;
 use App\Models\User;
 use App\Services\Events\EventPresenter;
 use App\Services\Events\EventSettings;
+use App\Support\BlockGraph;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Illuminate\View\View;
 
 class EventAdminController extends Controller
 {
     public function __construct(private readonly EventPresenter $presenter) {}
+
+    /** The Create event page (/events/new); it saves through store(). */
+    public function create(Request $request): View
+    {
+        return $this->formPage($request, null);
+    }
+
+    /** The Edit event page (/events/{ulid}/edit); it saves through update(). */
+    public function edit(Request $request, Event $event): View
+    {
+        return $this->formPage($request, $event->load('members:id'));
+    }
+
+    /**
+     * The event form's bootstrap: the event as the events list presents it to
+     * an admin (with member_ids), and the attendees the picker may offer, as
+     * /api/events/attendees lists them without their avatars.
+     */
+    private function formPage(Request $request, ?Event $event): View
+    {
+        $attendees = User::query()->active()->whereNotNull('approved_at');
+        BlockGraph::visibleTo($attendees, $request->user(), 'users.id');
+
+        return view('events.form', ['initialData' => ['eventForm' => [
+            'event' => $event === null ? null : $this->presenter->summary($event, $request->user()),
+            'attendees' => $attendees->orderBy('display_name')->orderBy('id')->get()
+                ->map(fn (User $user): array => ['id' => $user->id, 'display_name' => $user->display_name])->values()->all(),
+        ]]]);
+    }
 
     public function store(EventUpdateRequest $request): JsonResponse
     {

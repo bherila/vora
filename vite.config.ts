@@ -55,6 +55,7 @@ export default defineConfig({
                 'resources/js/media/upload-page.tsx',
                 'resources/js/events/page.tsx',
                 'resources/js/events/organizer.tsx',
+                'resources/js/events/form-page.tsx',
                 'resources/js/stories/page.tsx',
                 'resources/js/stories/reader.tsx',
             ],
