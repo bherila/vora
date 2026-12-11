@@ -268,6 +268,7 @@ class BrowserServerTest extends TestCase
                 $this->emitJson($input['id'], [
                     'event' => ['ulid' => $event->ulid, 'name' => $event->name],
                     'private_event' => ['ulid' => $privateEvent->ulid], 'media' => $media,
+                    'admin' => ['id' => $admin->id, 'email' => $admin->email],
                 ]);
 
                 continue;

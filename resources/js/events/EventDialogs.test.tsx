@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-import { CuratorEditor, EventEditor, EventMediaDialog } from '@/events/EventDialogs';
+import { CuratorEditor, EventMediaDialog } from '@/events/EventDialogs';
 import type { EventMediaItem, EventProfile } from '@/events/types';
 import { fetchWrapper } from '@/fetchWrapper';
 import { preloadImage } from '@/media/prefetch';
@@ -17,45 +17,6 @@ const item: EventMediaItem = { id: 12, ulid: 'media-one', character_id: null, ty
 
 describe('Event administration and media actions', () => {
   beforeEach(() => { jest.resetAllMocks(); });
-
-  it('creates selected-attendee events with local date inputs and an event timezone', async () => {
-    jest.mocked(fetchWrapper.post).mockResolvedValue({ success: true });
-    const saved = jest.fn();
-    const close = jest.fn();
-    render(<EventEditor event={null} attendees={attendees} onSaved={saved} onClose={close} />);
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Shower' } });
-    fireEvent.change(screen.getByLabelText('Timezone'), { target: { value: 'Europe/London' } });
-    fireEvent.change(screen.getByLabelText('Starts at (optional)'), { target: { value: '2026-12-01T14:00:00' } });
-    fireEvent.change(screen.getByLabelText('Who can access this event?'), { target: { value: 'specific' } });
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Sam' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save event' }));
-    await waitFor(() => expect(fetchWrapper.post).toHaveBeenCalledWith('/api/admin/events', { name: 'Shower', description: null, timezone: 'Europe/London', starts_at: new Date('2026-12-01T14:00:00').toISOString(), ends_at: null, visibility: 'specific', original_downloads: 'everyone', member_ids: [7] }));
-    expect(saved).toHaveBeenCalledTimes(1);
-    expect(close).toHaveBeenCalledTimes(1);
-  });
-
-  it('preserves a failed event edit and clears hidden selected attendees for all-attendee access', async () => {
-    jest.mocked(fetchWrapper.patch).mockRejectedValue('Please correct the event.');
-    const close = jest.fn();
-    render(<EventEditor event={event} attendees={attendees} onSaved={jest.fn()} onClose={close} />);
-    expect(screen.getByRole('checkbox', { name: 'Alex' })).toBeChecked();
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Updated welcome' } });
-    fireEvent.change(screen.getByLabelText('Who can access this event?'), { target: { value: 'everyone' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save event' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Please correct the event.');
-    expect(screen.getByLabelText('Name')).toHaveValue('Updated welcome');
-    expect(fetchWrapper.patch).toHaveBeenCalledWith('/api/admin/events/event-one', expect.objectContaining({ visibility: 'everyone', member_ids: [] }));
-    expect(close).not.toHaveBeenCalled();
-  });
-
-  it('lets organizers limit original downloads to uploaders and organizers', async () => {
-    jest.mocked(fetchWrapper.patch).mockResolvedValue({ success: true });
-    render(<EventEditor event={event} attendees={attendees} onSaved={jest.fn()} onClose={jest.fn()} />);
-    expect(screen.getByLabelText('Who can download original files?')).toHaveValue('everyone');
-    fireEvent.change(screen.getByLabelText('Who can download original files?'), { target: { value: 'owners_and_organizers' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save event' }));
-    await waitFor(() => expect(fetchWrapper.patch).toHaveBeenCalledWith('/api/admin/events/event-one', expect.objectContaining({ original_downloads: 'owners_and_organizers' })));
-  });
 
   it('lets the uploader allow or block downloads of their own item, and shows nothing to others', async () => {
     jest.mocked(fetchWrapper.put).mockResolvedValue({ success: true });
@@ -124,16 +85,6 @@ describe('Event administration and media actions', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Unable to delete.');
     expect(screen.getByRole('button', { name: 'Confirm delete' })).toBeEnabled();
   });
-  it('preserves available selected attendees and explicitly removes unavailable members when saving', async () => {
-    jest.mocked(fetchWrapper.patch).mockResolvedValue({ success: true });
-    render(<EventEditor event={{ ...event, member_ids: [3, 99] }} attendees={attendees} onSaved={jest.fn()} onClose={jest.fn()} />);
-    expect(screen.getByText('Unavailable attendees will be removed when you save.')).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'Alex' })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'Sam' })).not.toBeChecked();
-    fireEvent.click(screen.getByRole('button', { name: 'Save event' }));
-    await waitFor(() => expect(fetchWrapper.patch).toHaveBeenCalledWith('/api/admin/events/event-one', expect.objectContaining({ member_ids: [3] })));
-  });
-
   it('navigates with buttons, arrow keys and horizontal photo swipes, preserving vertical gestures', () => {
     const navigate = jest.fn();
     render(<EventMediaDialog item={item} onClose={jest.fn()} onDeleted={jest.fn()} onNavigate={navigate} hasPrevious hasNext position="Item 2 of 3" />);
