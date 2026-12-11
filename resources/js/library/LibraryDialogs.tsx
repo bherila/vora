@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { fetchWrapper } from '@/fetchWrapper';
 import { moduleEnabled } from '@/instance';
+import { libraryItemHref } from '@/library/links';
 import { type LibraryCollection, libraryError, type LibraryItem, type LibraryPersona } from '@/library/types';
 
 export interface ShareTarget {
@@ -28,7 +29,7 @@ export function LibraryShareDialog({ target, onClose, onChanged }: ShareDialogPr
   const [ids, setIds] = useState(target.member_ids);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const link = `${window.location.origin}/library?${target.kind === 'items' ? 'item' : 'collection'}=${encodeURIComponent(target.ulid)}`;
+  const link = `${window.location.origin}${target.kind === 'items' ? libraryItemHref(target.ulid) : `/library?collection=${encodeURIComponent(target.ulid)}`}`;
 
   const save = async (recipients: number[]): Promise<void> => {
     setBusy(true);
