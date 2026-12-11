@@ -17,9 +17,10 @@ import { withLivePlayback } from '@/media/LivePhotoView';
 import { MediaPlayer } from '@/media/MediaPlayer';
 import { type AdminMediaItem, formatBytes, type ModerationStatusValue, type PagedResponse } from '@/media/types';
 
-type StatusFilter = 'pending' | 'approved' | 'rejected' | 'all';
+/** A moderation status, everything, or the photos with a solid border (boldest crop first). */
+type StatusFilter = 'pending' | 'approved' | 'rejected' | 'all' | 'borders';
 
-const FILTERS: StatusFilter[] = ['pending', 'approved', 'rejected', 'all'];
+const FILTERS: StatusFilter[] = ['pending', 'approved', 'rejected', 'all', 'borders'];
 
 interface DuplicateScanStatus {
   truncated: boolean;
@@ -33,6 +34,8 @@ interface AdminMediaResponse extends PagedResponse<AdminMediaItem> {
   preparing_videos?: number;
   /** Rows whose worker results the server is reading in the background. */
   refreshing?: number[];
+  /** What the app does with solid photo borders (MEDIA_PHOTO_BORDERS). */
+  photo_border_mode?: 'off' | 'detect' | 'on';
 }
 
 interface ModerateResponse {
@@ -76,6 +79,10 @@ export const PREPARING_READ_LIMIT = 10;
 export const PROCESSING_STATE_BATCH = 50;
 
 function matchesFilter(item: AdminMediaItem, filter: StatusFilter): boolean {
+  if (filter === 'borders') {
+    // Rejected photos leave the list: their borders are never shown.
+    return item.border_crop != null && item.moderation_status !== 'rejected';
+  }
   return filter === 'all' || item.moderation_status === filter;
 }
 
@@ -97,6 +104,7 @@ function badgeClass(status: ModerationStatusValue): string {
 export function AdminMediaPage() {
   const [items, setItems] = useState<AdminMediaItem[]>([]);
   const [borderBusy, setBorderBusy] = useState<Record<number, boolean>>({});
+  const [borderMode, setBorderMode] = useState<'off' | 'detect' | 'on' | null>(null);
   const [filter, setFilter] = useState<StatusFilter>('pending');
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
@@ -289,6 +297,7 @@ export function AdminMediaPage() {
       setHasMore(response.meta?.has_more ?? false);
       setScanStatus(response.duplicate_scan ?? null);
       setPreparingVideos(response.preparing_videos ?? 0);
+      setBorderMode(response.photo_border_mode ?? null);
       setPage(nextPage);
       watch(response.refreshing ?? []);
     } catch (err) {
@@ -539,18 +548,25 @@ export function AdminMediaPage() {
 
   // Shows a photo whole despite its detected border (a wrong crop), or crops
   // it again.
-  const setBorderIgnored = async (item: AdminMediaItem, showWhole: boolean): Promise<void> => {
+  // Shows one photo whole (or cropped again); null on success, else the error.
+  const sendBorder = async (item: AdminMediaItem, showWhole: boolean): Promise<string | null> => {
     setBorderBusy((current) => ({ ...current, [item.id]: true }));
     try {
       const response = await fetchWrapper.put(`/api/admin/media/${item.id}/photo-border`, { show_whole: showWhole }) as { data?: { border_ignored?: boolean } };
       const ignored = response.data?.border_ignored === true;
       setItems((current) => current.map((row) => (row.id === item.id ? { ...row, border_ignored: ignored } : row)));
-      toast.success(ignored ? 'This photo is shown whole.' : 'This photo is shown without its border.');
+      return null;
     } catch (err) {
-      toast.error(getErrorMessage(err));
+      return getErrorMessage(err);
     } finally {
       setBorderBusy((current) => ({ ...current, [item.id]: false }));
     }
+  };
+
+  const setBorderIgnored = async (item: AdminMediaItem, showWhole: boolean): Promise<void> => {
+    const error = await sendBorder(item, showWhole);
+    if (error === null) toast.success(showWhole ? 'This photo is shown whole.' : 'This photo is shown without its border.');
+    else toast.error(error);
   };
 
   // Replaces a row (put back by its undo) with the server's current copy.
@@ -589,6 +605,32 @@ export function AdminMediaPage() {
       else next.delete(id);
       return next;
     });
+  };
+
+  // Shows every selected bordered photo whole, or crops them again, through
+  // the same per-photo endpoint, at most BULK_CONCURRENCY at a time.
+  const setSelectedBordersIgnored = async (showWhole: boolean): Promise<void> => {
+    const run = shownSelected.filter((item) => item.border_crop != null && (item.border_ignored === true) !== showWhole && !borderBusy[item.id]);
+    if (run.length === 0) return;
+    setBulkRunning(true);
+    const errors: string[] = [];
+    let next = 0;
+    const worker = async (): Promise<void> => {
+      while (next < run.length) {
+        const item = run[next]!;
+        next += 1;
+        const error = await sendBorder(item, showWhole);
+        if (error !== null) errors.push(error);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(BULK_CONCURRENCY, run.length) }, worker));
+    setBulkRunning(false);
+
+    const done = run.length - errors.length;
+    const what = `${done} ${done === 1 ? 'photo' : 'photos'}`;
+    const summary = showWhole ? `${what} shown whole.` : `${what} shown without ${done === 1 ? 'its' : 'their'} border.`;
+    if (errors.length === 0) toast.success(summary);
+    else toast.error(`${summary} ${errors.length} failed: ${[...new Set(errors)].join(' ')}`);
   };
 
   // Every selected row is updated at once; the requests go out at most
@@ -675,6 +717,12 @@ export function AdminMediaPage() {
             Try again
           </Button>
         </div>
+      ) : items.length === 0 && filter === 'borders' ? (
+        <p className="text-muted-foreground">
+          {borderMode === 'off'
+            ? 'Solid photo borders are not read while MEDIA_PHOTO_BORDERS is off.'
+            : 'No photo has a solid border.'}
+        </p>
       ) : items.length === 0 ? (
         preparingVideos > 0 ? null : <p className="text-muted-foreground">Nothing to review here.</p>
       ) : (
@@ -697,6 +745,28 @@ export function AdminMediaPage() {
           <Button type="button" size="sm" variant="destructive" disabled={shownSelected.length === 0 || bulkRunning} onClick={() => void moderateSelected('reject')}>
             Reject selected
           </Button>
+          {items.some((item) => item.border_crop != null) && (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={bulkRunning || !shownSelected.some((item) => item.border_crop != null && item.border_ignored !== true)}
+                onClick={() => void setSelectedBordersIgnored(true)}
+              >
+                Show selected whole
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={bulkRunning || !shownSelected.some((item) => item.border_crop != null && item.border_ignored === true)}
+                onClick={() => void setSelectedBordersIgnored(false)}
+              >
+                Crop selected borders
+              </Button>
+            </>
+          )}
         </div>
         <div className="grid gap-4 md:grid-cols-2">
           {items.map((item) => (

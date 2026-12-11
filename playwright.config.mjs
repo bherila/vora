@@ -14,7 +14,8 @@ export default defineConfig({
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
     { name: 'mobile', use: { ...devices['Pixel 7'] } },
-    { name: 'iphone-webkit', testMatch: '**/events.spec.ts', use: { ...devices['iPhone 13'] } },
+    // Safari: Event pages, and photos clipped to the picture inside a solid border.
+    { name: 'iphone-webkit', testMatch: ['**/events.spec.ts', '**/photo-borders.spec.ts'], use: { ...devices['iPhone 13'] } },
   ],
   webServer: {
     command: 'node tests/browser/server.mjs',

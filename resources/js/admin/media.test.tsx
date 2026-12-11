@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { toast } from 'sonner';
 
 import { fetchWrapper } from '@/fetchWrapper';
 import { type AdminMediaItem } from '@/media/types';
@@ -138,6 +139,68 @@ describe('moderating in place', () => {
     expect(screen.getByText(/Shown whole, as chosen by an admin/)).toBeInTheDocument();
     expect(screen.queryByTestId('cropped-image')).toBeNull();
     expect(screen.getByRole('button', { name: 'Crop the border' })).toBeEnabled();
+  });
+
+  it('lists photos with a solid border, and says why none are listed while borders are off', async () => {
+    const crop = { x: 0, y: 0.1, width: 1, height: 0.8, aspect_ratio: 2 };
+    jest.mocked(fetchWrapper.get)
+      .mockResolvedValueOnce(page([row(1)]))
+      .mockResolvedValueOnce({ ...page([row(2, { border_crop: crop })]), photo_border_mode: 'detect' })
+      .mockResolvedValueOnce(page([row(1)]))
+      .mockResolvedValueOnce({ ...page([]), photo_border_mode: 'off' });
+
+    render(<AdminMediaPage />);
+    await screen.findByText('Row 1');
+    fireEvent.click(screen.getByRole('button', { name: 'borders' }));
+
+    await screen.findByText('Row 2');
+    expect(listCalls()[1]).toContain('status=borders');
+    expect(screen.queryByText('Row 1')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'all' }));
+    await screen.findByText('Row 1');
+    fireEvent.click(screen.getByRole('button', { name: 'borders' }));
+    await screen.findByText('Solid photo borders are not read while MEDIA_PHOTO_BORDERS is off.');
+  });
+
+  it('shows the selected bordered photos whole, and crops them again', async () => {
+    // Base UI forwards checkbox clicks as PointerEvent, which jsdom lacks.
+    Object.defineProperty(window, 'PointerEvent', { configurable: true, value: MouseEvent });
+    const success = jest.spyOn(toast, 'success');
+    const error = jest.spyOn(toast, 'error');
+    const crop = { x: 0, y: 0.1, width: 1, height: 0.8, aspect_ratio: 2 };
+    jest.mocked(fetchWrapper.get).mockResolvedValueOnce(page([
+      row(1, { border_crop: crop }),
+      row(2, { border_crop: crop, border_ignored: true }),
+      row(3, { border_crop: crop }),
+      row(4),
+    ]));
+    jest.mocked(fetchWrapper.put).mockReset().mockImplementation(async (url, body) => {
+      const id = Number(String(url).split('/')[4]);
+      if (id === 3) throw 'Media not found.';
+      return { success: true, data: { id, border_ignored: (body as { show_whole: boolean }).show_whole } };
+    });
+
+    render(<AdminMediaPage />);
+    await screen.findByText('Row 1');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all on page' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show selected whole' }));
+
+    // Only bordered rows not already shown whole are sent; a failure is reported.
+    await waitFor(() => expect(fetchWrapper.put).toHaveBeenCalledTimes(2));
+    expect(jest.mocked(fetchWrapper.put).mock.calls.map(([url]) => url).sort()).toEqual([
+      '/api/admin/media/1/photo-border',
+      '/api/admin/media/3/photo-border',
+    ]);
+    await waitFor(() => expect(error).toHaveBeenCalledWith('1 photo shown whole. 1 failed: Media not found.'));
+    expect(screen.getAllByText(/Shown whole, as chosen by an admin/)).toHaveLength(2);
+
+    jest.mocked(fetchWrapper.put).mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Crop selected borders' }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith('2 photos shown without their border.'));
+    expect(jest.mocked(fetchWrapper.put).mock.calls.map(([, body]) => body)).toEqual([{ show_whole: false }, { show_whole: false }]);
+    success.mockRestore();
+    error.mockRestore();
   });
 
   it('removes an approved row from the pending list without reloading the queue', async () => {
