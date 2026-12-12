@@ -860,6 +860,8 @@ class PreflightSignInTest(unittest.TestCase):
         cases = {
             'no keys': lambda: None,
             'no public key': lambda: (self.write_keys(self.keys), (self.keys / 'oauth-public.key').unlink()),
+            'group-readable private key': lambda: self.write_keys(self.keys, 0o640),
+            'group-writable private key': lambda: self.write_keys(self.keys, 0o620),
             'world-readable private key': lambda: self.write_keys(self.keys, 0o644),
             'relative key directory': lambda: self.write_keys(self.target / 'keys'),
         }
