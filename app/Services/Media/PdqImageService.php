@@ -184,7 +184,8 @@ class PdqImageService
         }
         $border = is_array($photo->photo_border) ? $photo->photo_border : [];
         $crop = $border['crop'] ?? null;
-        if (! is_array($crop) || ! is_numeric($border['aspect_ratio'] ?? null)) {
+        if (! is_array($crop) || ! is_numeric($border['aspect_ratio'] ?? null)
+            || ! self::previewFits((float) ($crop['width'] ?? 0), (float) ($crop['height'] ?? 0), (float) $border['aspect_ratio'])) {
             return null;
         }
 
@@ -293,6 +294,9 @@ class PdqImageService
             || $width < $crop['x'] + $crop['width'] || $height < $crop['y'] + $crop['height']) {
             return null;
         }
+        if (! self::previewFits($crop['width'] / $width, $crop['height'] / $height, $crop['width'] / $crop['height'])) {
+            return null;
+        }
         if ($crop['width'] === $width && $crop['height'] === $height) {
             return ['crop' => null];
         }
@@ -307,6 +311,12 @@ class PdqImageService
             // The cropped picture's width / height, for laying it out.
             'aspect_ratio' => round($crop['width'] / $crop['height'], 6),
         ];
+    }
+
+    // Bound magnification and layout for both stored and incoming measurements.
+    private static function previewFits(float $width, float $height, float $aspect): bool
+    {
+        return $width >= 0.05 && $height >= 0.05 && $aspect >= 0.1 && $aspect <= 10;
     }
 
     /**

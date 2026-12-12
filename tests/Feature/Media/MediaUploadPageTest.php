@@ -63,6 +63,12 @@ class MediaUploadPageTest extends TestCase
         $this->assertSame($page, $me);
     }
 
+    public function test_upload_page_requires_the_profiles_module(): void
+    {
+        config(['instance.modules.profiles' => false]);
+        $this->actingAs(User::factory()->approved()->create())->get('/upload')->assertNotFound();
+    }
+
     public function test_signed_out_visitors_cannot_open_the_upload_page(): void
     {
         $this->get('/upload')->assertRedirect();
