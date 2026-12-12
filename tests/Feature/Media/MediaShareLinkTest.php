@@ -399,9 +399,9 @@ class MediaShareLinkTest extends TestCase
             'live_disk' => 's3', 'live_object_key' => 'clip.mov', 'live_reviewed_object_key' => 'reviewed/clip.mov',
             'live_hls_content_id' => 'clip', 'live_duration_ms' => 2200,
         ]);
-        Storage::fake('hls');
-        Storage::disk('hls')->put('by-id/clip/master.m3u8', "#EXTM3U\n720p/index.m3u8\n");
         $this->partialMock(FileStorageService::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('get')->once()->with('hls', 'by-id/clip/master.m3u8')
+                ->andReturn("#EXTM3U\n720p/index.m3u8\n");
             $mock->shouldReceive('getStableViewUrl')->andReturn('https://storage.example.test/segment');
         });
         $endpoint = "/api/media/by-ulid/{$photo->ulid}/share-links";
