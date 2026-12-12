@@ -10,6 +10,8 @@ use App\Models\User;
 use App\Services\Auth\InviteLineage;
 use App\Services\Auth\ProviderInviteRules;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationError;
+use BWH\Auth\OAuth\Invitations\ApplicationInvitationException;
+use BWH\Auth\OAuth\Invitations\ApplicationInvitations;
 use BWH\Auth\OAuth\Invitations\InviteAuthority;
 use BWH\Auth\Testing\FakeApplicationInvitations;
 use BWH\Auth\Testing\FakeApplicationInviteCodes;
@@ -170,6 +172,31 @@ class ProviderInviteRulesTest extends TestCase
 
         $this->provider->assertNotCreated();
         $this->assertSame(3, $grant->fresh()->remaining);
+    }
+
+    public function test_a_cached_local_decision_cannot_replace_a_failed_fresh_lookup(): void
+    {
+        $member = $this->bound('8');
+        $grant = InviteGrant::create(['user_id' => $member->id, 'quantity' => 1, 'remaining' => 1]);
+        $client = $this->mock(ApplicationInvitations::class);
+        $client->shouldReceive('authority')->with('8')->once()->andReturn(InviteAuthority::notInForce());
+        $client->shouldReceive('authority')->with('8')->once()->andThrow(ApplicationInvitationException::for(ApplicationInvitationError::Unavailable));
+        $client->shouldNotReceive('create');
+
+        $this->signedIn($member)->getJson('/api/invitations')->assertOk()->assertJsonPath('data.balance', 1);
+        $this->signedIn($member)->postJson('/api/invitations', ['email' => 'friend@example.test'])->assertStatus(503);
+        $this->assertSame(1, $grant->fresh()->remaining);
+        $this->assertDatabaseCount('provider_invitations', 0);
+    }
+
+    public function test_a_fresh_provider_refusal_overrides_a_cached_allowance(): void
+    {
+        $member = $this->bound('8');
+        $this->provider->withAuthority('8', new InviteAuthority(true, true, null, 1));
+        $this->signedIn($member)->getJson('/api/invitations')->assertOk()->assertJsonPath('data.balance', 1);
+        $this->provider->withAuthority('8', new InviteAuthority(true, false, ApplicationInvitationError::InviteAllowanceSpent, 0));
+        $this->signedIn($member)->postJson('/api/invitations', ['email' => 'friend@example.test'])->assertForbidden();
+        $this->provider->assertNotCreated();
     }
 
     public function test_while_the_providers_list_sets_no_invite_rules_balances_here_still_decide(): void
