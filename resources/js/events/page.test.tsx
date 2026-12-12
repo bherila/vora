@@ -21,12 +21,12 @@ const settings = { is_admin: true, viewer_id: 3, featured_curators: [attendees[1
 const media = { id: 11, ulid: 'media-one', character_id: null, type: 'video', purpose: 'gallery', title: 'Welcome video', mime_type: 'video/mp4', size_bytes: 5, audience: 'specific', discoverable: false, upload_status: 'ready', url: null, thumbnail_url: null, video: null, interests: [], character: null, created_at: null, event: { ulid: event.ulid, name: event.name }, uploader: attendees[1], owned: false, download_url: null, favorited: false };
 const meta = { current_page: 1, last_page: 2, per_page: 24, total: 25, has_more: true };
 
-function mockRequests() {
+function mockRequests(rows: unknown[] = [media]) {
   jest.mocked(fetchWrapper.get).mockImplementation(async (url) => {
     if (url === '/api/events') return { data: [event] };
     if (url === '/api/events/attendees') return { data: attendees };
     if (url === '/api/events/settings') return { data: settings };
-    if (url.startsWith('/api/events/media?')) return { data: [media], meta };
+    if (url.startsWith('/api/events/media?')) return { data: rows, meta };
     if (url === '/api/events/media/media-one') return { data: { ...media, video: { status: 'ready', master_url: '/api/events/hls/master.m3u8' }, download_url: '/api/events/media/media-one/download', can_save_to_library: true } };
     throw new Error(`Unexpected URL ${url}`);
   });
@@ -73,6 +73,18 @@ describe('EventsPage', () => {
     render(<EventsPage />);
     expect(await screen.findByRole('button', { name: 'Add photos & videos' })).toHaveAttribute('data-shared', '');
     expect(takeSharedFiles).not.toHaveBeenCalled();
+  });
+
+  it('shares the eager image budget across capture days', async () => {
+    const photos = Array.from({ length: 8 }, (_, index) => ({
+      ...media, id: index + 1, ulid: `photo-${index}`, type: 'photo', mime_type: 'image/jpeg',
+      gallery_at: `2026-10-0${8 - index}T08:00:00Z`, thumbnail_url: `/photos/${index}.jpg`,
+    }));
+    mockRequests(photos);
+    const { container } = render(<EventsPage />);
+    await waitFor(() => expect(container.querySelectorAll('section img[loading]')).toHaveLength(8));
+    expect(container.querySelectorAll('section img[loading="eager"]')).toHaveLength(6);
+    expect(container.querySelectorAll('section img[loading="lazy"]')).toHaveLength(2);
   });
 
   it('defaults to the caption-free gallery and remembers the Details view', async () => {

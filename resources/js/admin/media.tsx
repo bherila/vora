@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input';
 import { fetchWrapper } from '@/fetchWrapper';
 import { CroppedImage } from '@/media/CroppedImage';
 import { isHeifMimeType } from '@/media/heifPhoto';
+import { HlsVideoPlayer } from '@/media/HlsVideoPlayer';
 import { withLivePlayback } from '@/media/LivePhotoView';
 import { MediaPlayer } from '@/media/MediaPlayer';
 import { type AdminMediaItem, formatBytes, type ModerationStatusValue, type PagedResponse } from '@/media/types';
@@ -106,6 +107,16 @@ function badgeClass(status: ModerationStatusValue): string {
     default:
       return 'text-amber-600';
   }
+}
+
+function ClipReview({ src }: { src: string }) {
+  const [open, setOpen] = useState(false);
+  const [failed, setFailed] = useState(false);
+  return <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <summary className="cursor-pointer text-sm">Review Live Photo with sound</summary>
+    {open && <HlsVideoPlayer src={src} controls className="max-h-64 w-full" onError={() => setFailed(true)} />}
+    {failed && <p role="alert">Clip playback failed. Reload and check the audio before approving.</p>}
+  </details>;
 }
 
 export function AdminMediaPage() {
@@ -810,6 +821,7 @@ export function AdminMediaPage() {
                     ? withLivePlayback(<HeifOriginalReview key={`${reviewEpoch}:${item.download_url}`} item={item} onVerified={() => { if (item.download_url !== null) setCheckedOriginals((current) => ({ ...current, [item.id]: `${reviewEpoch}:${item.download_url}` })); }} />, item.live, item.id)
                     : <MediaPlayer item={item} className="max-h-64 w-full object-contain" />}
                 </div>
+                {item.live?.status === 'ready' && item.live.master_url && <ClipReview key={item.live.master_url} src={item.live.master_url} />}
                 {item.thumbnail_url && (
                   <div className="grid gap-1">
                     <span className="text-xs text-muted-foreground">
