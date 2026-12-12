@@ -28,29 +28,37 @@ class SelfProfileTest extends TestCase
         });
     }
 
-    public function test_me_hydrates_the_owner_profile_in_editable_mode(): void
+    public function test_me_hydrates_the_owner_profile_and_links_to_the_edit_page(): void
+    {
+        $user = User::factory()->approved()->create(['bio' => 'Owner biography.']);
+
+        $response = $this->actingAs($user)->get('/me')->assertOk();
+        $data = $this->initialData($response->getContent());
+
+        $this->assertTrue($data['followProfile']['is_self']);
+        // The editable block moved to /me/edit; /me no longer carries it.
+        $this->assertArrayNotHasKey('profileEditable', $data);
+    }
+
+    public function test_edit_page_hydrates_the_owner_editable_profile(): void
     {
         $user = User::factory()->approved()->create([
             'bio' => 'Owner biography.',
             'pronouns' => 'she/her',
         ]);
 
-        $response = $this->actingAs($user)->get('/me')->assertOk();
-        // Hydrated JSON (not HTML-escaped) carries owner mode + the editable block.
-        $response->assertSee('"is_self":true', false);
-        $response->assertSee('profileEditable', false);
-
-        $this->assertMatchesRegularExpression(
-            '/<script id="initial-data"[^>]*>\s*(.*?)\s*<\/script>/s',
-            $response->getContent(),
-        );
-        preg_match('/<script id="initial-data"[^>]*>\s*(.*?)\s*<\/script>/s', $response->getContent(), $matches);
-
-        /** @var array<string, mixed> $data */
-        $data = json_decode($matches[1], true, 512, JSON_THROW_ON_ERROR);
+        $response = $this->actingAs($user)->get('/me/edit')->assertOk();
+        $response->assertSee('id="profile-edit"', false);
+        $data = $this->initialData($response->getContent());
 
         $this->assertSame('Owner biography.', $data['profileEditable']['bio']);
         $this->assertSame('she/her', $data['profileEditable']['pronouns']);
+        $this->assertArrayHasKey('location', $data['profileEditable']);
+    }
+
+    public function test_edit_page_requires_sign_in(): void
+    {
+        $this->get('/me/edit')->assertRedirect();
     }
 
     /**

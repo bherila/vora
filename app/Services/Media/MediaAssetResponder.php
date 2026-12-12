@@ -2,7 +2,10 @@
 
 namespace App\Services\Media;
 
+use App\Enums\MediaPurpose;
 use App\Models\Media;
+use App\Models\User;
+use App\Services\Events\EventAccess;
 use App\Services\FileStorageService;
 use App\Support\SignedUrlWindow;
 use Illuminate\Http\Request;
@@ -25,7 +28,7 @@ use Symfony\Component\HttpFoundation\Response;
  * browser for `media.asset_cache_max_age` seconds, then revalidated with a
  * strong ETag. Every answer, 302 and 304 included, is produced only after the
  * caller's authorization ran, so caching never bypasses MediaPolicy or
- * Library access. Video originals and pending or rejected media are always
+ * Library access. Video and Event originals and pending or rejected media are always
  * streamed with `no-store`.
  *
  * There is deliberately no `Vary: Cookie`. Laravel re-encrypts the session
@@ -45,6 +48,10 @@ class MediaAssetResponder
         $asset = $this->asset($media, $variant, $allowVideoOriginal);
         abort_unless($asset !== null, 404, 'Not found.');
         ['disk' => $disk, 'key' => $key, 'content_type' => $contentType] = $asset;
+        if ($variant === 'original' && $media->purpose === MediaPurpose::Event) {
+            $viewer = $request->user();
+            abort_unless($viewer instanceof User && app(EventAccess::class)->canDownloadOriginal($viewer, $media), 404, 'Not found.');
+        }
 
         if ($this->canServeDirectly($media, $variant, $disk, $key)) {
             return $this->redirect($disk, $key, $contentType);
@@ -114,15 +121,16 @@ class MediaAssetResponder
      *
      * @return array{url: ?string, thumbnail_url: ?string, url_fallback: ?string, thumbnail_url_fallback: ?string}
      */
-    public function imageUrls(Media $media, string $routeName = 'media.asset', ?string $routeUlid = null): array
+    public function imageUrls(Media $media, string $routeName = 'media.asset', ?string $routeUlid = null, bool $previewOnly = false): array
     {
         $urls = ['url' => null, 'thumbnail_url' => null, 'url_fallback' => null, 'thumbnail_url_fallback' => null];
         if (! $media->isReady()) {
             return $urls;
         }
+        $previewOnly = $previewOnly || $media->requiresPhotoPreview();
         $variants = [];
-        if (! $media->type->isVideo() && (! $media->requiresPhotoPreview() || $media->playbackThumbnailKey() !== null)) {
-            $variants['url'] = $media->requiresPhotoPreview() ? 'thumbnail' : 'original';
+        if (! $media->type->isVideo() && (! $previewOnly || $media->playbackThumbnailKey() !== null)) {
+            $variants['url'] = $previewOnly ? 'thumbnail' : 'original';
         }
         if ($media->playbackThumbnailKey() !== null) {
             $variants['thumbnail_url'] = 'thumbnail';
@@ -163,7 +171,7 @@ class MediaAssetResponder
 
     private function isCacheableImage(Media $media, string $variant): bool
     {
-        return $media->isApprovedContent() && ! ($variant === 'original' && $media->type->isVideo());
+        return $media->isApprovedContent() && ! ($variant === 'original' && ($media->type->isVideo() || $media->purpose === MediaPurpose::Event));
     }
 
     /**

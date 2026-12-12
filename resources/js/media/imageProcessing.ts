@@ -109,6 +109,20 @@ export async function generatePhotoDerivatives(file: File): Promise<PhotoDerivat
 }
 
 /**
+ * Generate only the JPEG thumbnail of an image, exactly as an upload does, for
+ * the admin rebuild tool: it replaces a derivative and must never produce a new
+ * perceptual hash (that belongs to the original).
+ */
+export async function generatePhotoThumbnail(source: Blob): Promise<Blob> {
+  const bitmap = await createImageBitmap(source);
+  try {
+    return await resizeToMaxEdge(bitmap, THUMBNAIL_MAX_EDGE, THUMBNAIL_QUALITY);
+  } finally {
+    bitmap.close();
+  }
+}
+
+/**
  * iOS Safari may never load an off-screen video (codec, power or memory
  * limits), so each step gives up rather than stalling a whole upload batch.
  */

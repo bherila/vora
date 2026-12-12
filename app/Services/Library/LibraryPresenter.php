@@ -78,13 +78,44 @@ class LibraryPresenter
                 && app(EventAccess::class)->canDownloadOriginal($viewer, $media),
             'member_ids' => $owned ? $item->members->pluck('id')->all() : [],
             'collection_ulids' => $owned ? $item->collections->pluck('ulid')->all() : [],
-            'media' => $media instanceof Media && $available ? $this->media($item, $media, $resolveHls) : null,
+            'media' => $media instanceof Media && $available ? $this->media($item, $media, $viewer, $resolveHls) : null,
             'created_at' => $item->created_at?->toIso8601String(),
         ];
     }
 
+    /**
+     * A Previous/Next link to an item in the viewer's Library view, carrying
+     * that view as the item page's return path. `image_url` is the photo its
+     * page shows, for warming; null for notes, videos and unavailable media.
+     *
+     * @return array{ulid: string, href: string, type: string, image_url: ?string}
+     */
+    public function neighbour(LibraryItem $item, User $viewer, string $returnPath): array
+    {
+        $media = $item->media;
+        $href = route('library.items.show', ['ulid' => $item->ulid], false);
+
+        return [
+            'ulid' => $item->ulid,
+            'href' => $returnPath === '/library' ? $href : $href.'?from='.rawurlencode($returnPath),
+            'type' => $media instanceof Media ? $media->type->value : 'note',
+            'image_url' => $media instanceof Media && $this->access->canViewMedia($viewer, $media) ? $this->displayUrl($item, $media, $viewer) : null,
+        ];
+    }
+
+    /** The image the item page shows for a photo; null for a video. */
+    private function displayUrl(LibraryItem $item, Media $media, User $viewer): ?string
+    {
+        $previewOnly = $media->requiresPhotoPreview() || ! app(EventAccess::class)->canDownloadOriginal($viewer, $media);
+        if ($media->type->isVideo() || ($previewOnly && $media->playbackThumbnailKey() === null)) {
+            return null;
+        }
+
+        return route('library.asset', ['ulid' => $item->ulid, 'variant' => $previewOnly ? 'thumbnail' : 'original'], false);
+    }
+
     /** @return array<string, mixed> */
-    private function media(LibraryItem $item, Media $media, bool $resolveHls): array
+    private function media(LibraryItem $item, Media $media, User $viewer, bool $resolveHls): array
     {
         $video = $media->type->isVideo() ? $this->hls->status($media, $resolveHls) : null;
         if (($video['status'] ?? null) === 'ready') {
@@ -99,6 +130,6 @@ class LibraryPresenter
             'audience' => 'specific', 'discoverable' => false, 'upload_status' => $media->upload_status,
             'video' => $video, 'display_crop' => PdqImageService::displayCrop($media),
             'created_at' => $item->created_at?->toIso8601String(),
-        ] + $this->assets->imageUrls($media, 'library.asset', $item->ulid);
+        ] + $this->assets->imageUrls($media, 'library.asset', $item->ulid, previewOnly: ! app(EventAccess::class)->canDownloadOriginal($viewer, $media));
     }
 }

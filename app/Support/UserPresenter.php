@@ -6,6 +6,7 @@ use App\Enums\RestrictionCapability;
 use App\Models\Media;
 use App\Models\User;
 use App\Services\Media\MediaResponseService;
+use App\Services\Media\PdqImageService;
 use App\Services\Moderation\RestrictionGate;
 
 /**
@@ -33,8 +34,45 @@ class UserPresenter
         return [
             'id' => $user->id,
             'display_name' => $user->display_name ?? $user->name,
-            'avatar_url' => self::avatarUrl($user, $responder, $viewer),
+            ...self::avatar($user, $responder, $viewer),
         ];
+    }
+
+    /**
+     * The user's avatar as payload fields: avatar_url ({@see avatarUrl}) and
+     * avatar_crop, the picture inside the profile picture's solid border
+     * ({@see pictureCrop}).
+     *
+     * @return array{avatar_url: ?string, avatar_crop: ?array{x: float, y: float, width: float, height: float, aspect_ratio: float}}
+     */
+    public static function avatar(?User $user, ?MediaResponseService $responder, ?User $viewer = null): array
+    {
+        return self::picture($user?->profilePicture, $responder, $viewer);
+    }
+
+    /**
+     * Any profile picture (user or character) as avatar_url and avatar_crop
+     * payload fields.
+     *
+     * @return array{avatar_url: ?string, avatar_crop: ?array{x: float, y: float, width: float, height: float, aspect_ratio: float}}
+     */
+    public static function picture(?Media $picture, ?MediaResponseService $responder, ?User $viewer = null): array
+    {
+        $url = self::pictureUrl($picture, $responder, $viewer);
+
+        return ['avatar_url' => $url, 'avatar_crop' => self::pictureCrop($picture, $url)];
+    }
+
+    /**
+     * The crop a profile picture is shown with ({@see PdqImageService::displayCrop}):
+     * null when no picture URL is shown, so a picture the viewer may not see
+     * reports nothing about itself.
+     *
+     * @return array{x: float, y: float, width: float, height: float, aspect_ratio: float}|null
+     */
+    public static function pictureCrop(?Media $picture, ?string $url): ?array
+    {
+        return $picture instanceof Media && $url !== null ? PdqImageService::displayCrop($picture) : null;
     }
 
     /**

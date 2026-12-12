@@ -9,12 +9,14 @@ import { Input } from '@/components/ui/input';
 import { type PersonaDiscoveryItem,PersonaGrid } from '@/explore/PersonaGrid';
 import { readInitialData } from '@/initialData';
 import { NearbyPeople } from '@/location/NearbyPeople';
+import type { BorderCrop } from '@/media/CroppedImage';
 import { safeInternalUrl } from '@/security/dom-url';
 
 interface DirectoryUser {
   id: number;
   display_name: string;
   avatar_url?: string | null;
+  avatar_crop?: BorderCrop | null;
   restricted: boolean;
   user_type: string | null;
   gender: string | null;
@@ -62,7 +64,7 @@ function FollowDirectoryPage() {
           <Card key={user.id}>
             <CardHeader>
               <div className="flex items-center gap-3">
-                <Avatar name={user.display_name} src={user.avatar_url} sizeClassName="h-10 w-10" />
+                <Avatar name={user.display_name} src={user.avatar_url} crop={user.avatar_crop} sizeClassName="h-10 w-10" />
                 <div className="min-w-0">
                   <CardTitle className="truncate">{user.display_name}</CardTitle>
                   <CardDescription className="mt-1 flex flex-wrap gap-2">

@@ -27,11 +27,11 @@ class MediaResponseService
      * item. Pass $resolveHls=false in listings to skip the per-item R2 read that
      * resolves a transcoder content id.
      *
-     * @return array{url: ?string, thumbnail_url: ?string, video: ?array<string, mixed>}
+     * @return array{url: ?string, thumbnail_url: ?string, video: ?array<string, mixed>, live: ?array<string, mixed>}
      */
     public function extras(Media $media, bool $resolveHls = true, bool $includeOriginalVideoUrl = false): array
     {
-        $extras = ['url' => null, 'thumbnail_url' => null, 'video' => null];
+        $extras = ['url' => null, 'thumbnail_url' => null, 'video' => null, 'live' => null];
 
         if (! $media->isReady()) {
             return $extras;
@@ -68,6 +68,7 @@ class MediaResponseService
         if ($media->type->isVideo()) {
             $extras['video'] = $this->hls->status($media, $resolveHls);
         }
+        $extras['live'] = $this->hls->liveStatus($media, $resolveHls);
 
         return $extras;
     }
@@ -169,14 +170,36 @@ class MediaResponseService
     }
 
     /**
-     * @return array{url: ?string, thumbnail_url: ?string, url_fallback: ?string, thumbnail_url_fallback: ?string, video: ?array<string, mixed>}
+     * The opaque app-relative URL a cross-user view shows for a photo (its
+     * original, or the preview for formats browsers cannot show); null for a
+     * video or an item that is not ready.
+     */
+    public function visitorDisplayUrl(Media $media): ?string
+    {
+        if (! $media->isReady() || $media->type->isVideo()
+            || ($media->requiresPhotoPreview() && $media->playbackThumbnailKey() === null)) {
+            return null;
+        }
+
+        return route('media.asset', [
+            'ulid' => $media->ulid,
+            'variant' => $media->requiresPhotoPreview() ? 'thumbnail' : 'original',
+        ], false);
+    }
+
+    /**
+     * @return array{url: ?string, thumbnail_url: ?string, url_fallback: ?string, thumbnail_url_fallback: ?string, live: ?array<string, mixed>, video: ?array<string, mixed>}
      */
     private function visitorExtras(Media $media, bool $resolveHls): array
     {
-        $extras = $this->assets->imageUrls($media) + ['video' => null];
-        if ($media->isReady() && $media->type->isVideo()) {
+        $extras = $this->assets->imageUrls($media) + ['video' => null, 'live' => null];
+        if (! $media->isReady()) {
+            return $extras;
+        }
+        if ($media->type->isVideo()) {
             $extras['video'] = $this->hls->status($media, $resolveHls);
         }
+        $extras['live'] = $this->hls->liveStatus($media, $resolveHls);
 
         return $extras;
     }

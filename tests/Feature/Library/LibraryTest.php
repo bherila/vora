@@ -357,6 +357,10 @@ class LibraryTest extends TestCase
         $this->assertDatabaseHas('media_playback_audit_logs', [
             'media_id' => $media->id, 'user_id' => $viewer->id, 'action' => 'library_hls_manifest',
         ]);
+        foreach (['scenes.json', 'metadata.json', 'frames/100.jpg'] as $analysis) {
+            Storage::disk('hls')->put("by-id/content-123/{$analysis}", 'analysis');
+            $this->actingAs($viewer)->getJson("/api/library/items/{$ulid}/hls/{$analysis}")->assertNotFound();
+        }
         $this->actingAs($outsider)->getJson("/api/library/items/{$ulid}/hls/master.m3u8")->assertNotFound();
         $this->actingAs($viewer)->deleteJson('/api/library/items/'.$ulid)->assertOk();
         // The final reference purges the source; the transcoder then drops output nothing maps to.

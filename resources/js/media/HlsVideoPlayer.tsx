@@ -22,6 +22,11 @@ interface HlsVideoPlayerProps {
   frameRate?: number | null | undefined;
   /** Same-origin WebVTT chapters track, for players that show chapter tracks. */
   chaptersTrackSrc?: string | null | undefined;
+  /** Show the browser's controls (default). A Live Photo's clip plays without them. */
+  controls?: boolean | undefined;
+  /** Muted autoplay, for a clip that plays on hover or press. */
+  autoPlayMuted?: boolean | undefined;
+  onEnded?: (() => void) | undefined;
 }
 
 /**
@@ -29,7 +34,7 @@ interface HlsVideoPlayerProps {
  * using native HLS when MSE is unavailable. `src` points at the authenticated
  * playback proxy, which serves manifests and redirects segments to signed URLs.
  */
-export function HlsVideoPlayer({ src, className, onError, onPlayback, frameRate = null, chaptersTrackSrc = null }: HlsVideoPlayerProps) {
+export function HlsVideoPlayer({ src, className, onError, onPlayback, frameRate = null, chaptersTrackSrc = null, controls = true, autoPlayMuted = false, onEnded }: HlsVideoPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   // Hold the latest callbacks so a fresh identity each render doesn't tear down
   // and re-attach the player.
@@ -116,7 +121,8 @@ export function HlsVideoPlayer({ src, className, onError, onPlayback, frameRate 
   const trackSrc = chaptersTrackSrc === null ? null : safeSameOriginUrl(chaptersTrackSrc);
 
   return (
-    <video ref={videoRef} controls playsInline className={className}>
+    <video ref={videoRef} controls={controls} playsInline className={className}
+      {...(autoPlayMuted ? { autoPlay: true, muted: true } : {})} onEnded={onEnded}>
       {trackSrc !== null && <track kind="chapters" src={trackSrc} srcLang="en" label="Chapters" default />}
     </video>
   );

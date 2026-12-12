@@ -118,7 +118,9 @@ explicit sharing and revocation, durable Save, and playback retained after the
 uploader and related persona are permanently deleted, on desktop and mobile.
 The Event UX journey also runs in iPhone-sized WebKit. It checks upload
 discovery, Event selection, photo navigation, one-click private Save, downloads,
-and named favorites. Physical-device and attendee pilot checks are tracked in
+and named favorites. An organizer journey creates and edits an Event on its
+own pages, including the unsaved-changes prompt and the return to the Event.
+Physical-device and attendee pilot checks are tracked in
 [Event attendee UX validation](docs/event-ux-validation.md); emulation does not
 complete them.
 Communication journeys cover mutual

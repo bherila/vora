@@ -56,6 +56,13 @@ final class LocalPhoto
 
     public static function read(string $path, string $mimeType, ?string $fileHash = null): self
     {
+        // GD allocates the decoded raster before fit() can scale it.
+        $dimensions = @getimagesize($path);
+        if ($dimensions === false || $dimensions[0] < 1 || $dimensions[1] < 1
+            || max($dimensions[0], $dimensions[1]) > 16_384
+            || $dimensions[0] > intdiv(32_000_000, $dimensions[1])) {
+            throw new RuntimeException('Unsupported image dimensions. Resize to at most 32 megapixels and 16384 pixels per edge.');
+        }
         $size = filesize($path);
         $image = $mimeType === 'image/png' ? @imagecreatefrompng($path) : @imagecreatefromjpeg($path);
         if ($size === false || ! $image instanceof GdImage) {

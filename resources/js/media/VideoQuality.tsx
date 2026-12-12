@@ -21,8 +21,12 @@ export function VideoQualityBadges({ quality, overlay = false }: { quality: Vide
   </span>;
 }
 
-/** "Download original (4K · 60 fps · 1.20 GB)", or "Download" when there is nothing to add. */
-export function originalDownloadLabel(item: Pick<MediaItem, 'type' | 'size_bytes'> & { video_quality?: VideoQuality | null }): string {
+/**
+ * "Download original (4K · 60 fps · 1.20 GB)", "Download original (photo and
+ * Live video)" for a Live Photo's two-file download, or "Download".
+ */
+export function originalDownloadLabel(item: Pick<MediaItem, 'type' | 'size_bytes'> & { video_quality?: VideoQuality | null; live?: MediaItem['live'] }): string {
+  if (item.live) return 'Download original (photo and Live video)';
   const details = [...videoQualityLabels(item.video_quality), ...(item.type === 'video' && item.size_bytes ? [formatBytes(item.size_bytes)] : [])];
   return details.length === 0 ? 'Download' : `Download original (${details.join(' · ')})`;
 }

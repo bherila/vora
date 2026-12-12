@@ -10,6 +10,8 @@ import { safeLocalBlobUrl } from '@/security/dom-url';
 export interface QueuedUpload {
   id: number;
   file: File;
+  /** A Live Photo's clip, uploaded with the still as one item. */
+  liveClip?: { file: File; contentId: string | null } | undefined;
   title: string;
   status: 'queued' | 'preparing' | 'uploading' | 'completed' | 'failed' | 'canceled';
   progress: number;
@@ -65,7 +67,7 @@ export function UploadQueue({ items, locked, busy, onRemove, onTitleChange }: Up
     {items.map((item) => <li key={item.id} className="flex min-w-0 items-start gap-3" aria-label={item.file.name}>
       <FilePreview file={item.file} />
       <div className="grid min-w-0 flex-1 grid-cols-1 gap-1">
-        <div className="flex min-w-0 items-center justify-between gap-2"><p className="min-w-0 flex-1 truncate text-sm font-medium" title={item.file.name}>{item.file.name}</p>
+        <div className="flex min-w-0 items-center justify-between gap-2"><p className="min-w-0 flex-1 truncate text-sm font-medium" title={item.file.name}>{item.file.name}{item.liveClip && <span className="ml-2 rounded border px-1 py-0.5 text-[10px] font-semibold tracking-wide" title={`With its Live clip ${item.liveClip.file.name}`}>LIVE</span>}</p>
           {item.status !== 'completed' && <Button type="button" size="sm" variant="outline" className="shrink-0" aria-label={`Remove ${item.file.name}`} disabled={busy} onClick={() => onRemove(item.id)}>Remove</Button>}
         </div>
         <p className="text-xs text-muted-foreground">{statusLabel(item)}</p>

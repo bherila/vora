@@ -8,6 +8,7 @@ use App\Http\Controllers\Admin\AdminInterestController;
 use App\Http\Controllers\Admin\AdminInviteController;
 use App\Http\Controllers\Admin\AdminMailDeliveryController;
 use App\Http\Controllers\Admin\AdminMediaController;
+use App\Http\Controllers\Admin\AdminMediaDerivativeController;
 use App\Http\Controllers\Admin\AdminMediaDuplicateController;
 use App\Http\Controllers\Admin\AdminMediaSettingsController;
 use App\Http\Controllers\Admin\AdminPostCommentController;
@@ -50,6 +51,7 @@ use App\Http\Controllers\OnboardingController;
 use App\Http\Controllers\PostCommentController;
 use App\Http\Controllers\PostController;
 use App\Http\Controllers\PostReactionController;
+use App\Http\Controllers\PrivacyCheckController;
 use App\Http\Controllers\ProfileContentController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ProfileSetupController;
@@ -212,6 +214,7 @@ Route::middleware(['auth', 'approved'])->group(function () {
     Route::get('/dashboard', fn () => redirect()->route('feed'))->name('dashboard');
     Route::get('/feed', [FeedController::class, 'page'])->name('feed');
     Route::get('/me/activity', [ActivityController::class, 'page'])->name('activity.index');
+    Route::get('/me/privacy', PrivacyCheckController::class)->name('privacy-check');
     Route::get('/api/me/activity', [ActivityController::class, 'index'])->name('activity.api.index');
     Route::delete('/api/me/activity/comments/{ulid}', [ActivityController::class, 'destroyComment'])
         ->name('activity.comments.destroy');
@@ -255,9 +258,11 @@ Route::middleware(['auth', 'approved'])->group(function () {
     // Explore is the cross-profile browse. Redirect old links/bookmarks there.
     Route::get('/media', fn () => redirect()->route('explore'))->name('media');
     Route::get('/m/{ulid}', [MediaController::class, 'viewPage'])->name('media.view');
+    Route::get('/m/{ulid}/edit', [MediaController::class, 'editPage'])->where('ulid', '[0-9A-HJKMNP-TV-Z]{26}')->name('media.edit');
     Route::get('/upload', MediaUploadPageController::class)->name('media.upload');
 
     Route::get('/library', [LibraryController::class, 'page'])->name('library');
+    Route::get('/library/items/{ulid}', [LibraryController::class, 'itemPage'])->where('ulid', '[0-9A-HJKMNP-TV-Z]{26}')->name('library.items.show');
     Route::get('/api/bulk-downloads/{token}', [BulkTransferController::class, 'download'])->where('token', '[A-Za-z0-9]{48}')->middleware('throttle:10,1,bulk-download')->name('bulk-transfer.download');
     Route::prefix('api/library')->group(function () {
         Route::get('/items', [LibraryController::class, 'index']);
@@ -294,6 +299,8 @@ Route::middleware(['auth', 'approved'])->group(function () {
     // A persona's public profile, resolved by ulid. Gated on the character's
     // own audience — deliberately independent of the owner's profile gate.
     Route::get('/c/{ulid}/edit', [CharacterController::class, 'editPage'])->name('characters.edit');
+    // Same viewer rule and rows as GET /api/characters/{character}/followers.
+    Route::get('/c/{ulid}/followers', [FollowController::class, 'characterFollowersPage'])->name('characters.followers');
     Route::get('/c/{ulid}', [CharacterProfileController::class, 'page'])->name('characters.view');
     Route::prefix('api/c/{ulid}')->group(function () {
         Route::get('/counts', [CharacterProfileController::class, 'counts']);
@@ -309,6 +316,7 @@ Route::middleware(['auth', 'approved'])->group(function () {
     // The signed-in user's own profile (the same container view as other people's
     // profiles, in owner mode).
     Route::get('/me', [FollowController::class, 'me'])->name('me');
+    Route::get('/me/edit', [FollowController::class, 'edit'])->name('me.edit');
 
     Route::get('/users', [FollowController::class, 'directory'])->name('users.directory');
     Route::get('/users/follow-requests', [FollowController::class, 'inboxPage'])->name('users.follow-requests');
@@ -418,6 +426,10 @@ Route::middleware(['auth', 'approved'])->group(function () {
         Route::get('/{media}/hls/{path?}', [MediaController::class, 'streamHls'])
             ->where('path', '.*')
             ->name('media.hls');
+        // A Live Photo's clip rendition, proxied the same way.
+        Route::get('/{media}/live/{path?}', [MediaController::class, 'streamLive'])
+            ->where('path', '.*')
+            ->name('media.live');
         Route::post('/{media}/complete', [MediaController::class, 'complete'])
             ->middleware('throttle:120,1,media-complete');
         Route::post('/{media}/cancel-upload', [MediaController::class, 'cancelUpload']);
@@ -485,6 +497,7 @@ Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('admin')->name
     Route::get('/interests', [AdminInterestController::class, 'index'])->name('interests');
     Route::get('/media', [AdminMediaController::class, 'index'])->name('media');
     Route::get('/media-duplicates', [AdminMediaDuplicateController::class, 'index'])->name('media-duplicates');
+    Route::get('/media/thumbnails', [AdminMediaDerivativeController::class, 'index'])->name('media-thumbnails');
     Route::get('/reports', [AdminReportController::class, 'index'])->name('reports');
     Route::get('/stories', [AdminStoryController::class, 'index'])->name('stories');
     Route::get('/deleted-content', [AdminDeletedContentController::class, 'index'])->name('deleted-content');
@@ -539,6 +552,13 @@ Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('api/admin')->
     Route::get('/media-duplicates', [AdminMediaDuplicateController::class, 'apiIndex']);
     Route::post('/media/{media}/duplicate-review', [AdminMediaDuplicateController::class, 'queueReview']);
     Route::post('/media/{media}/moderate', [AdminMediaController::class, 'moderate'])->withTrashed();
+    Route::put('/media/{media}/photo-border', [AdminMediaController::class, 'photoBorder'])->withTrashed();
+    // Thumbnail rebuild tool (docs/media/thumbnail-rebuild.md); each step has its own limiter.
+    Route::get('/media/thumbnails/scan', [AdminMediaDerivativeController::class, 'scan'])->middleware('throttle:admin-derivative-scan');
+    Route::post('/media/{media}/derivative-rebuilds', [AdminMediaDerivativeController::class, 'start'])->middleware('throttle:admin-derivative-start');
+    Route::get('/media/derivative-rebuilds/{rebuild}/source', [AdminMediaDerivativeController::class, 'source'])->middleware('throttle:admin-derivative-source');
+    Route::post('/media/derivative-rebuilds/{rebuild}/upload', [AdminMediaDerivativeController::class, 'upload'])->middleware('throttle:admin-derivative-upload');
+    Route::post('/media/derivative-rebuilds/{rebuild}/complete', [AdminMediaDerivativeController::class, 'complete'])->middleware('throttle:admin-derivative-complete');
 
     Route::get('/reports', [AdminReportController::class, 'apiIndex']);
     Route::post('/reports/{report}/act', [AdminReportController::class, 'act']);

@@ -18,6 +18,11 @@ describe('Event media status', () => {
     expect(mediaNeedsRefresh({ ...photo, under_review: true })).toBe(true);
     expect(mediaNeedsRefresh({ ...photo, type: 'video', video: { status: 'processing', master_url: null } })).toBe(true);
     expect(mediaNeedsRefresh(photo)).toBe(false);
+    // A shared Live Photo keeps refreshing until its motion can play.
+    const live = (status: 'processing' | 'ready') => ({ ...photo, live: { status, master_url: status === 'ready' ? '/live.m3u8' : null, duration_ms: 2000 } });
+    expect(mediaNeedsRefresh(live('processing'))).toBe(true);
+    expect(eventMediaStatus(live('processing'))).toBe('Shared');
+    expect(mediaNeedsRefresh(live('ready'))).toBe(false);
     expect(mediaNeedsRefresh({ ...photo, upload_status: 'failed' })).toBe(false);
     expect([eventRefreshDelay(0), eventRefreshDelay(6), eventRefreshDelay(16)]).toEqual([5_000, 15_000, 30_000]);
   });

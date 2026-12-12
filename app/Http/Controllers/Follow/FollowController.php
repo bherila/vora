@@ -18,6 +18,7 @@ use App\Services\Location\LocationPresenter;
 use App\Services\Media\MediaResponseService;
 use App\Services\Privacy\ProfileGate;
 use App\Services\Privacy\ViewAsContext;
+use App\Services\Profile\PersonaFollowerList;
 use App\Services\Profile\PersonaProfilePayload;
 use App\Services\Profile\ProfileContentQueries;
 use App\Services\Profile\RecentProfileTrail;
@@ -46,6 +47,7 @@ class FollowController extends Controller
         private readonly ViewAsContext $viewAs,
         private readonly RecentProfileTrail $recentProfiles,
         private readonly LocationPresenter $location,
+        private readonly PersonaFollowerList $personaFollowers,
     ) {}
 
     public function directory(Request $request): View
@@ -159,7 +161,6 @@ class FollowController extends Controller
         return view('user.follow-profile', [
             'initialData' => [
                 'followProfile' => $this->profilePayload($current, $current),
-                'profileEditable' => $this->editablePayload($current),
                 'profileMedia' => MediaUploadContext::forUser($current),
                 // Owner records supply stable edit links and active-persona controls.
                 'profileCharacters' => CharacterPresenter::list($characters, $this->mediaResponder),
@@ -175,7 +176,18 @@ class FollowController extends Controller
     }
 
     /**
-     * The owner's editable identity, hydrated into /me so the inline editor can
+     * The Edit profile page (/me/edit): the owner's editable identity and
+     * location settings. Each section saves through its own API.
+     */
+    public function edit(Request $request): View
+    {
+        return view('user.profile-edit', [
+            'initialData' => ['profileEditable' => $this->editablePayload($request->user())],
+        ]);
+    }
+
+    /**
+     * The owner's editable identity, hydrated into /me/edit so the editor can
      * patch /api/account. Name and email are included so the editor can resend
      * them unchanged (the endpoint requires them); account/security fields live
      * in Settings, not here.
@@ -277,7 +289,7 @@ class FollowController extends Controller
             return [
                 'id' => $user->id,
                 'display_name' => $user->display_name ?: $user->name,
-                'avatar_url' => UserPresenter::avatarUrl($user, $this->mediaResponder, $current),
+                ...UserPresenter::avatar($user, $this->mediaResponder, $current),
                 'restricted' => ! $visible,
                 'user_type' => $visible ? $user->user_type : null,
                 'gender' => $visible ? $user->gender : null,
@@ -333,7 +345,7 @@ class FollowController extends Controller
             'public_id' => $user->public_ulid,
             'is_self' => $isSelf,
             'display_name' => $user->display_name ?: $user->name,
-            'avatar_url' => UserPresenter::avatarUrl($user, $this->mediaResponder, $current),
+            ...UserPresenter::avatar($user, $this->mediaResponder, $current),
             'follow_request' => $this->followRequestPayload($followRequest),
             'viewer_muted' => ! $isSelf && MuteGraph::isMutedIdentity($current->id, $user->id, null),
             'viewer_block_id' => ! $isSelf ? Block::query()
@@ -422,7 +434,7 @@ class FollowController extends Controller
             ->map(fn (Character $character): array => [
                 'id' => $character->id,
                 'display_name' => $character->display_name,
-                'avatar_url' => UserPresenter::pictureUrl($character->profilePicture, $this->mediaResponder, $viewer),
+                ...UserPresenter::picture($character->profilePicture, $this->mediaResponder, $viewer),
             ])
             ->all();
     }
@@ -513,76 +525,39 @@ class FollowController extends Controller
     }
 
     /**
-     * Followers of a visible persona, including account followers when the
-     * persona is Linked. FollowGraph owns that subsumption rule; this endpoint
-     * renders each requester once without exposing which qualifying edge they
-     * used. The oldest edge supplies followed_at when both edge scopes exist.
+     * One page of a visible persona's followers. PersonaFollowerList owns the
+     * visibility rule and the rows, shared with characterFollowersPage().
      */
     public function characterFollowers(Request $request, Character $character): JsonResponse
     {
-        $character->loadMissing(['user', 'profilePicture']);
-        $current = $this->viewAs->viewerFor($request, $character->user, $character);
-        if (! $character->isViewableBy($current)) {
+        $viewer = $this->personaFollowers->viewerFor($request, $character);
+
+        return response()->json(['success' => true, 'data' => $this->personaFollowers->page(
+            $character,
+            $viewer,
+            $request->integer('page', 1),
+        )]);
+    }
+
+    /**
+     * The persona followers page (/c/{ulid}/followers). It refuses exactly the
+     * viewers the API refuses, with the same generic 404 for a missing,
+     * soft-deleted or hidden persona, and hydrates the API's first page.
+     */
+    public function characterFollowersPage(Request $request, string $ulid): View
+    {
+        $character = Character::query()->where('ulid', $ulid)->first();
+        if ($character === null) {
             abort(404, 'Not found.');
         }
+        $viewer = $this->personaFollowers->viewerFor($request, $character);
 
-        $followers = FollowGraph::followersOfIdentity($character->user_id, $character->id)
-            ->with([
-                'requester:id,name,display_name,profile_audience,profile_picture_media_id',
-                'requester.profilePicture',
-            ])
-            // Public output must stay fail-closed even if a legacy/imported row
-            // violates the write endpoints' self-follow rejection.
-            ->where('requester_id', '!=', $character->user_id)
-            ->whereHas('requester', fn ($query) => $query->active())
-            ->whereNotExists(fn ($blocks) => BlockGraph::constrainDenied(
-                $blocks,
-                'follow_requests.requester_id',
-                $current->id,
-            ))
-            ->whereNotExists(fn ($blocks) => BlockGraph::constrainHidden(
-                $blocks,
-                'follow_requests.requester_id',
-                $current->id,
-            ));
-
-        MuteGraph::excludeMutedIdentities(
-            $followers,
-            $current->id,
-            'follow_requests.requester_id',
-        );
-
-        $followers = $followers
-            ->oldest('responded_at')
-            ->oldest('id')
-            ->get()
-            ->unique('requester_id')
-            ->values();
-
-        $requesters = $followers->pluck('requester')->filter()->values();
-        $canView = $this->gate->canViewMany($current, $requesters);
-
-        return response()->json(['success' => true, 'data' => [
-            'count' => $followers->count(),
-            'viewer_is_following' => FollowGraph::followsIdentity(
-                $current->id,
-                $character->user_id,
-                $character->id,
-            ),
-            'followers' => $followers->map(function (FollowRequest $followRequest) use ($canView, $current): array {
-                $follower = $followRequest->requester;
-                $visible = $follower instanceof User && ($canView[$follower->id] ?? false);
-
-                return [
-                    'follower' => [
-                        'id' => $follower?->id,
-                        'display_name' => $follower?->display_name ?: $follower?->name,
-                        'avatar_url' => UserPresenter::avatarUrl($follower, $this->mediaResponder, $current),
-                        'restricted' => ! $visible,
-                    ],
-                    'followed_at' => $followRequest->responded_at?->toIso8601String(),
-                ];
-            })->values(),
+        return view('user.persona-followers', ['initialData' => [
+            'personaFollowers' => [
+                'persona' => CharacterPresenter::publicCard($character, $this->mediaResponder, $viewer),
+                'followers' => $this->personaFollowers->page($character, $viewer),
+            ],
+            'profileViewAs' => $this->viewAs->payload(),
         ]]);
     }
 
@@ -633,7 +608,7 @@ class FollowController extends Controller
                 'requester' => [
                     'id' => $requester?->id,
                     'display_name' => $requester?->display_name ?: $requester?->name,
-                    'avatar_url' => UserPresenter::avatarUrl($requester, $this->mediaResponder),
+                    ...UserPresenter::avatar($requester, $this->mediaResponder),
                     'restricted' => ! $visible,
                     'user_type' => $visible ? $requester?->user_type : null,
                     'gender' => $visible ? $requester?->gender : null,

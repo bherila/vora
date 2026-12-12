@@ -9,6 +9,7 @@ use App\Models\Media;
 use App\Models\MediaShareLink;
 use App\Models\User;
 use App\Services\FileStorageService;
+use App\Services\Media\ShareLinkService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
@@ -160,6 +161,21 @@ class MediaShareLinkTest extends TestCase
             ->assertOk()
             ->assertJsonPath('meta.expiry_days', [1, 7, 30])
             ->assertJsonPath('meta.default_expiry_days', 7);
+    }
+
+    public function test_live_links_remain_visible_beyond_the_recent_history_window(): void
+    {
+        $owner = $this->sharer();
+        $media = Media::factory()->for($owner)->approved()->create();
+        $service = app(ShareLinkService::class);
+        $active = $service->create($owner, $media, 30)['link'];
+        for ($i = 0; $i < 101; $i++) {
+            $service->create($owner, $media, 1);
+        }
+        $this->travel(2)->days();
+        $visible = $service->visibleLinks($owner, $media);
+        $this->assertCount(101, $visible);
+        $this->assertTrue($visible->contains($active));
     }
 
     public function test_active_links_per_item_are_capped(): void

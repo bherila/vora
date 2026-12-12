@@ -8,9 +8,11 @@ use App\Models\User;
 use App\Services\FileStorageService;
 use Closure;
 use GuzzleHttp\Psr7\Utils;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use ZipStream\CompressionMethod;
 use ZipStream\Stream\CallbackStreamWrapper;
 use ZipStream\ZipStream;
@@ -38,22 +40,29 @@ class BulkDownloadArchive
             if (isset($entries[$media->id])) {
                 continue;
             }
-            $key = $media->playbackObjectKey();
-            $size = $this->storage->getFileSize($media->disk, $key);
-            abort_unless($size !== null && $size > 0, 404, 'Not found.');
-            $bytes += $size;
-            if ($bytes > self::MAX_BYTES) {
-                throw ValidationException::withMessages(['ulids' => 'ZIP downloads are limited to 50 files and 2 GiB total. Download larger videos individually.']);
+            // A Live Photo is one item with two files: the still and its clip,
+            // named alike so Photos can import them as a Live Photo again.
+            $parts = ['original' => [$media->disk, $media->playbackObjectKey()]];
+            if ($media->hasLiveClip()) {
+                $parts['live'] = [(string) $media->live_disk, (string) $media->livePlaybackObjectKey()];
             }
-            // Verify GET access to every original before returning a streamed
-            // response. Keep at most one resource open and never read its body.
-            $stream = $this->storage->readStream($media->disk, $key);
-            abort_unless(is_resource($stream), 404, 'Not found.');
-            fclose($stream);
-            $entries[$media->id] = [
-                'reference' => $item->ulid, 'media_id' => $media->id, 'disk' => $media->disk, 'key' => $key,
-                'size' => $size, 'name' => $this->filename($user, $media), 'date' => $media->created_at?->toDateTimeImmutable(),
-            ];
+            foreach ($parts as $part => [$disk, $key]) {
+                $size = $this->storage->getFileSize($disk, $key);
+                abort_unless($size !== null && $size > 0, 404, 'Not found.');
+                $bytes += $size;
+                if ($bytes > self::MAX_BYTES) {
+                    throw ValidationException::withMessages(['ulids' => 'ZIP downloads are limited to 50 files and 2 GiB total. Download larger videos individually.']);
+                }
+                // Verify GET access to every original before returning a streamed
+                // response. Keep at most one resource open and never read its body.
+                $stream = $this->storage->readStream($disk, $key);
+                abort_unless(is_resource($stream), 404, 'Not found.');
+                fclose($stream);
+                $entries[$part === 'original' ? $media->id : $media->id.':live'] = [
+                    'reference' => $item->ulid, 'media_id' => $media->id, 'part' => $part, 'disk' => $disk, 'key' => $key,
+                    'size' => $size, 'name' => $this->filename($user, $media, $part), 'date' => $media->created_at?->toDateTimeImmutable(),
+                ];
+            }
         }
 
         return array_values($entries);
@@ -101,8 +110,10 @@ class BulkDownloadArchive
                 abort_unless($viewer->isActive() && $viewer->isApproved(), 404, 'Not found.');
                 $item = $this->selection->resolve($viewer, $source, [$entry['reference']])->first();
                 $media = $item instanceof LibraryItem ? $item->media : $item;
-                abort_unless($media instanceof Media && $media->id === $entry['media_id'] && $media->disk === $entry['disk']
-                    && $media->playbackObjectKey() === $entry['key']
+                $live = ($entry['part'] ?? 'original') === 'live';
+                abort_unless($media instanceof Media && $media->id === $entry['media_id']
+                    && ($live ? $media->live_disk : $media->disk) === $entry['disk']
+                    && ($live ? $media->livePlaybackObjectKey() : $media->playbackObjectKey()) === $entry['key']
                     && $this->storage->getFileSize($entry['disk'], $entry['key']) === $entry['size'], 404, 'Not found.');
                 $resource = $this->storage->readStream($entry['disk'], $entry['key']);
                 abort_unless(is_resource($resource), 404, 'Not found.');
@@ -126,9 +137,39 @@ class BulkDownloadArchive
         }
     }
 
-    private function filename(User $user, Media $media): string
+    /**
+     * One streamed ZIP for the selection, without the bulk ticket: a single
+     * Live Photo's download, whose two files cannot be one plain response.
+     *
+     * @param  list<string>  $ulids
+     */
+    public function response(User $user, string $source, array $ulids, string $filename): StreamedResponse
+    {
+        $entries = $this->preflight($user, $source, $ulids);
+
+        return response()->streamDownload(function () use ($user, $source, $entries): void {
+            try {
+                $this->write($user, $source, $entries);
+            } catch (\Throwable) {
+                // Truncate rather than append an error page to a started ZIP.
+                Log::warning('Live Photo download interrupted.');
+            }
+        }, $filename, [
+            'Content-Type' => 'application/zip', 'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff', 'X-Accel-Buffering' => 'no',
+        ]);
+    }
+
+    private function filename(User $user, Media $media, string $part = 'original'): string
     {
         $extension = $media->downloadExtension();
+        if ($part === 'live') {
+            // The clip shares the still's name, so Photos pairs them again.
+            $liveExtension = strtolower(pathinfo((string) $media->live_object_key, PATHINFO_EXTENSION)) ?: 'mov';
+            $still = $this->filename($user, $media);
+
+            return substr($still, 0, (int) strrpos($still, '.')).'.'.($liveExtension === 'mov' ? 'MOV' : $liveExtension);
+        }
         if ($media->user_id !== $user->id) {
             // Shared filenames can contain names/emails intentionally excluded
             // from visitor DTOs. Do not disclose them through ZIP metadata.

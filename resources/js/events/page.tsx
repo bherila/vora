@@ -1,5 +1,5 @@
 import { ChevronDown, ImagePlus, Layers, LayoutGrid, Link2, List, Pencil, RefreshCw, SlidersHorizontal, Star } from 'lucide-react';
-import { type MouseEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type MouseEvent, type PointerEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
 
@@ -12,7 +12,8 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { gallerySections } from '@/events/capture-time';
-import { CuratorEditor, EventEditor, EventMediaDialog } from '@/events/EventDialogs';
+import { CuratorEditor, EventMediaDialog } from '@/events/EventDialogs';
+import { eventFormHref } from '@/events/links';
 import { EVENT_REFRESH_LIMIT, eventMediaStatus, eventRefreshDelay, mediaNeedsRefresh } from '@/events/media-status';
 import type { ReviewAction } from '@/events/ReviewPanel';
 import { registerShareTarget, takeSharedFiles } from '@/events/sharedFiles';
@@ -20,9 +21,11 @@ import { type EventAttendee, eventError, type EventMediaItem, type EventProfile,
 import { fetchWrapper } from '@/fetchWrapper';
 import { moduleEnabled } from '@/instance';
 import { BulkTransferActions } from '@/media/BulkTransferActions';
+import { LiveBadge } from '@/media/LivePhotoView';
 import { MediaGrid } from '@/media/MediaGrid';
-import { MediaThumbnailGrid } from '@/media/MediaThumbnailGrid';
+import { MediaThumbnailGrid, THUMBNAIL_GRID_FIRST_ROW } from '@/media/MediaThumbnailGrid';
 import { MediaUploadDialog } from '@/media/MediaUploadDialog';
+import { prefetchAllowed, prefetchInto, preloadImage, TtlCache } from '@/media/prefetch';
 import type { PageMeta } from '@/media/types';
 import { VideoQualityBadges } from '@/media/VideoQuality';
 
@@ -37,6 +40,66 @@ function pageUrl(params: URLSearchParams, changes: Record<string, string | null>
 }
 
 type GalleryView = 'gallery' | 'details';
+
+interface ListingFilters {
+  page: number;
+  eventUlid: string;
+  section: string;
+  viewerId: number;
+  attendeeId: string;
+  favoritesOf: string;
+  featured: boolean;
+  videoFilter: string;
+  recent: boolean;
+  reviewMode: boolean;
+}
+
+/** The media listing's query string, for the shown page or a neighbouring one. */
+function listingQuery({ page, eventUlid, section, viewerId, attendeeId, favoritesOf, featured, videoFilter, recent, reviewMode }: ListingFilters): string {
+  const search = new URLSearchParams({ page: String(page) });
+  if (eventUlid) search.set('event_ulid', eventUlid);
+  if (section === 'mine') search.set('attendee_id', String(viewerId));
+  else if (attendeeId) search.set('attendee_id', attendeeId);
+  if (favoritesOf) search.set('favorites_of', favoritesOf);
+  if (featured) search.set('featured', '1');
+  if (videoFilter) search.set('video', videoFilter);
+  if (recent) search.set('sort', 'recent');
+  if (reviewMode) search.set('review', '1');
+  return search.toString();
+}
+
+interface ListingResponse { data: EventMediaItem[]; meta: PageMeta }
+interface DetailResponse { data: EventMediaItem }
+
+const fetchListing = (query: string): Promise<ListingResponse> => fetchWrapper.get(`/api/events/media?${query}`) as Promise<ListingResponse>;
+const fetchDetail = (ulid: string): Promise<DetailResponse> => fetchWrapper.get(`/api/events/media/${encodeURIComponent(ulid)}`) as Promise<DetailResponse>;
+
+/**
+ * Prefetched details and listing pages are kept briefly and used once, so
+ * moderation, deletion and revoked access show on the next fetch. They come
+ * from the same API routes the viewer uses, authorized the same way.
+ */
+const PREFETCH_TTL_MS = 30_000;
+const PREFETCHED_DETAILS = 6;
+const PREFETCHED_PAGES = 2;
+
+interface PrefetchCaches {
+  detail: TtlCache<Promise<DetailResponse>>;
+  listing: TtlCache<Promise<ListingResponse>>;
+}
+
+/** The page's prefetch caches, made on first use. */
+function prefetchCachesOf(ref: RefObject<PrefetchCaches | null>): PrefetchCaches {
+  return ref.current ??= {
+    detail: new TtlCache(PREFETCHED_DETAILS, PREFETCH_TTL_MS),
+    listing: new TtlCache(PREFETCHED_PAGES, PREFETCH_TTL_MS),
+  };
+}
+
+/** The image the viewer shows for an item; videos stream HLS, which is never prefetched. */
+function viewerImage(item: EventMediaItem): string | null {
+  return item.type === 'photo' && item.upload_status === 'ready' ? item.url : null;
+}
 
 const GALLERY_VIEW_KEY = 'vora:events:view';
 
@@ -69,7 +132,6 @@ export function EventsPage() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [activeItem, setActiveItem] = useState<EventMediaItem | null>(null);
   const [revision, setRevision] = useState(0);
-  const [editor, setEditor] = useState<EventProfile | null>();
   const [curatorsOpen, setCuratorsOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState<boolean | null>(null);
   const [joiningLinkFallback, setJoiningLinkFallback] = useState('');
@@ -84,6 +146,9 @@ export function EventsPage() {
   const pendingEdge = useRef<'first' | 'last' | null>(null);
   const previousListing = useRef('');
   const pendingScrollRestore = useRef<number | null>(null);
+  const prefetchCaches = useRef<PrefetchCaches | null>(null);
+  // The item whose image (or poster) has loaded, so warming its neighbours no longer competes with it.
+  const [settledUlid, setSettledUlid] = useState('');
   const parsed = new URL(location, window.location.origin);
   const params = parsed.searchParams;
   const favoritesEnabled = moduleEnabled('favorites');
@@ -108,7 +173,13 @@ export function EventsPage() {
   const selectedItems = selectableItems.filter((item) => selectedIds.includes(item.id));
   const isEventIndex = section === 'events' && !attendeeIndex && !attendeeId;
   const showMedia = !isEventIndex && !attendeeIndex;
-  const refresh = (): void => setRevision((value) => value + 1);
+  // Anything that reloads or changes media drops what was prefetched before it.
+  const dropPrefetched = (): void => {
+    prefetchCaches.current?.detail.clear();
+    prefetchCaches.current?.listing.clear();
+  };
+  const refresh = (): void => { dropPrefetched(); setRevision((value) => value + 1); };
+  const reloadDetail = (): void => { dropPrefetched(); setDetailRevision((value) => value + 1); };
   useEffect(() => { setSelectedIds([]); }, [location]);
   const changeView = (next: GalleryView): void => {
     setView(next);
@@ -146,6 +217,7 @@ export function EventsPage() {
   };
   const closeItem = (): void => {
     pendingEdge.current = null;
+    dropPrefetched();
     if (openedHere.current && (window.history.state as { eventViewer?: boolean } | null)?.eventViewer) window.history.back();
     else { replaceLocation(pageUrl(params, { item: null })); restoreScroll(); }
     setListRevision((value) => value + 1);
@@ -161,7 +233,9 @@ export function EventsPage() {
     galleryPointerStart.current = null;
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const anchor = (event.target as HTMLElement).closest('a');
-    if (!anchor || anchor.origin !== window.location.origin || !anchor.pathname.startsWith('/events') && !anchor.pathname.startsWith('/attendees')) return;
+    // Only the views this page draws itself; other /events pages (the event
+    // form, the organizer) load as pages.
+    if (!anchor || anchor.origin !== window.location.origin || !/^\/(?:events\/?|(?:events\/)?attendees(?:\/\d+)?\/?)$/.test(anchor.pathname)) return;
     event.preventDefault();
     navigate(anchor.pathname + anchor.search, event.detail > 0 && pointerStart?.anchor === anchor ? pointerStart.scroll : window.scrollY);
   };
@@ -203,16 +277,9 @@ export function EventsPage() {
     let active = true;
     let timer: number | undefined;
     let attempts = 0;
-    const search = new URLSearchParams({ page: String(page) });
-    if (eventUlid) search.set('event_ulid', eventUlid);
-    if (section === 'mine') search.set('attendee_id', String(viewerId));
-    else if (attendeeId) search.set('attendee_id', attendeeId);
-    if (favoritesOf) search.set('favorites_of', favoritesOf);
-    if (featured) search.set('featured', '1');
-    if (videoFilter) search.set('video', videoFilter);
-    if (recent) search.set('sort', 'recent');
-    if (reviewMode) search.set('review', '1');
-    const key = search.toString();
+    const key = listingQuery({ page, eventUlid, section, viewerId, attendeeId, favoritesOf, featured, videoFilter, recent, reviewMode });
+    // A page the viewer warmed while at the edge of this one; later polls fetch afresh.
+    let warmed = prefetchCachesOf(prefetchCaches).listing.take(key);
     const changed = previousListing.current !== key;
     previousListing.current = key;
     if (changed) { setLoading(true); setItems([]); setMeta(null); }
@@ -220,7 +287,9 @@ export function EventsPage() {
     setListRefreshPaused(false);
     const load = async (): Promise<void> => {
       try {
-        const result = await fetchWrapper.get(`/api/events/media?${key}`) as { data: EventMediaItem[]; meta: PageMeta };
+        const request = warmed ? warmed.catch(() => fetchListing(key)) : fetchListing(key);
+        warmed = undefined;
+        const result = await request;
         if (!active) return;
         // Moderating or deleting the last item on a later page empties it; step back
         // to the last page that still has items instead of claiming none remain.
@@ -274,9 +343,13 @@ export function EventsPage() {
     setDetailRefreshPaused(false);
     if (!itemUlid) { setDetailLoading(false); return; }
     setDetailLoading(true);
+    // Use a detail prefetched while viewing a neighbour once; polling fetches afresh.
+    let warmed = prefetchCachesOf(prefetchCaches).detail.take(itemUlid);
     const load = async (): Promise<void> => {
       try {
-        const response = await fetchWrapper.get(`/api/events/media/${encodeURIComponent(itemUlid)}`) as { data: EventMediaItem };
+        const request = warmed ? warmed.catch(() => fetchDetail(itemUlid)) : fetchDetail(itemUlid);
+        warmed = undefined;
+        const response = await request;
         if (!active) return;
         setActiveItem(response.data);
         if (mediaNeedsRefresh(response.data)) schedule();
@@ -318,9 +391,47 @@ export function EventsPage() {
     const next = reviewMode && activeIndex >= 0 ? items[activeIndex + 1] ?? items[activeIndex - 1] : undefined;
     if (next) replaceLocation(pageUrl(params, { item: next.ulid }));
     else if (reviewMode) closeItem();
-    else setDetailRevision((value) => value + 1);
+    else reloadDetail();
     refresh();
   };
+  // Once the shown item has loaded, warm its neighbours: their details through
+  // the viewer's own API and their images, and at a page edge the adjacent page.
+  const prefetchFrom = activeItem && activeItem.ulid === settledUlid ? activeIndex : -1;
+  const shownUlid = activeItem?.ulid ?? '';
+  const hasMore = !!meta?.has_more;
+  useEffect(() => {
+    if (prefetchFrom < 0 || !viewerId || !prefetchAllowed()) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const caches = prefetchCachesOf(prefetchCaches);
+    const warmDetail = (ulid: string): void => {
+      if (ulid === shownUlid) return;
+      void prefetchInto(caches.detail, ulid, () => fetchDetail(ulid))
+        .then(({ data }) => {
+          const image = viewerImage(data);
+          // Navigation moved on: leave the rest to the item now shown.
+          if (image && !signal.aborted) return preloadImage(image, { signal });
+          return undefined;
+        })
+        .catch(() => undefined);
+    };
+    const warmPage = (target: number, edge: 'first' | 'last'): void => {
+      const query = listingQuery({ page: target, eventUlid, section, viewerId, attendeeId, favoritesOf, featured, videoFilter, recent, reviewMode });
+      void prefetchInto(caches.listing, query, () => fetchListing(query))
+        .then(({ data }) => {
+          const neighbour = edge === 'first' ? data[0] : data.at(-1);
+          if (neighbour && !signal.aborted) warmDetail(neighbour.ulid);
+        })
+        .catch(() => undefined);
+    };
+    const previous = items[prefetchFrom - 1];
+    const next = items[prefetchFrom + 1];
+    if (previous) warmDetail(previous.ulid);
+    else if (page > 1) warmPage(page - 1, 'last');
+    if (next) warmDetail(next.ulid);
+    else if (hasMore) warmPage(page + 1, 'first');
+    return () => controller.abort();
+  }, [prefetchFrom, shownUlid, items, page, hasMore, viewerId, eventUlid, section, attendeeId, favoritesOf, featured, videoFilter, recent, reviewMode]);
   const copyJoiningLink = async (): Promise<void> => {
     if (!selectedEvent) return;
     try {
@@ -334,6 +445,8 @@ export function EventsPage() {
   };
   const allMediaUrl = pageUrl(params, { review: null, event_ulid: null, section: null, attendee_id: null, favorites_of: null, featured: null, video: null, page: null, item: null }, '/events');
   const eventsUrl = pageUrl(params, { review: null, event_ulid: null, section: 'events', attendee_id: null, favorites_of: null, featured: null, video: null, page: null, item: null }, '/events');
+  // The event form returns here, without an open item.
+  const returnPath = pageUrl(params, { item: null }, parsed.pathname);
   const attendeesUrl = pageUrl(params, { review: null, section: null, attendee_id: null, favorites_of: null, featured: null, video: null, page: null, item: null }, '/attendees');
   const featuredUrl = pageUrl(params, { review: null, section: null, attendee_id: null, favorites_of: null, featured: '1', page: null, item: null }, '/events');
   const mineUrl = pageUrl(params, { review: null, section: 'mine', attendee_id: null, favorites_of: null, featured: null, video: null, page: null, item: null }, '/events');
@@ -351,12 +464,15 @@ export function EventsPage() {
   const tabClassName = 'shrink-0 whitespace-nowrap rounded-full bg-muted px-3 py-1.5 text-sm hover:bg-accent aria-[current=page]:bg-foreground aria-[current=page]:text-background';
   const showEventHeading = !!selectedEvent && mediaHeading === selectedEvent.name;
   const hasSelection = !loading && selectedItems.length > 0;
-  const renderThumbnails = (list: EventMediaItem[]): ReactNode => <MediaThumbnailGrid items={list} selecting={selecting} selectedIds={selectedIds} onSelectionChange={setSelectedIds} canSelect={canSelectItem} getHref={(item) => pageUrl(params, { item: item.ulid })} renderOverlay={(media) => {
+  const renderThumbnails = (list: EventMediaItem[], startIndex = 0): ReactNode => <MediaThumbnailGrid items={list} priorityCount={Math.max(0, THUMBNAIL_GRID_FIRST_ROW - startIndex)} selecting={selecting} selectedIds={selectedIds} onSelectionChange={setSelectedIds} canSelect={canSelectItem} getHref={(item) => pageUrl(params, { item: item.ulid })} renderOverlay={(media) => {
     const item = items.find((entry) => entry.id === media.id);
     if (!item) return null;
     const status = eventMediaStatus(item);
     return <>
-      {item.photo_versions && <span className="pointer-events-none absolute left-1 top-1 flex items-center gap-0.5 rounded bg-black/65 px-1 py-0.5 text-[11px] text-white"><Layers aria-hidden="true" className="size-3" /><span aria-hidden="true">{item.photo_versions.visible_count}</span><span className="sr-only">{item.photo_versions.visible_count} versions{item.photo_versions.is_preferred ? ' · Preferred' : ''}</span></span>}
+      {(item.photo_versions || item.live) && <span className="pointer-events-none absolute left-1 top-1 flex gap-0.5">
+        {item.live && <LiveBadge overlay />}
+        {item.photo_versions && <span className="flex items-center gap-0.5 rounded bg-black/65 px-1 py-0.5 text-[11px] text-white"><Layers aria-hidden="true" className="size-3" /><span aria-hidden="true">{item.photo_versions.visible_count}</span><span className="sr-only">{item.photo_versions.visible_count} versions{item.photo_versions.is_preferred ? ' · Preferred' : ''}</span></span>}
+      </span>}
       {status !== 'Shared' && <span className="pointer-events-none absolute bottom-1 left-1 max-w-[calc(100%-2rem)] truncate rounded bg-black/65 px-1.5 py-0.5 text-[11px] text-white">{status}</span>}
       {item.type === 'video' && <VideoQualityBadges quality={item.video_quality} overlay />}
       {item.favorited && <span className="pointer-events-none absolute bottom-1 right-1 text-yellow-300 drop-shadow"><Star aria-hidden="true" className="size-4 fill-current" /><span className="sr-only">Favorited</span></span>}
@@ -382,7 +498,7 @@ export function EventsPage() {
     {initialLoading ? <p role="status">Loading events…</p> : error ? <div role="alert" className="space-y-2 text-sm text-destructive"><p>{error}</p><Button variant="outline" onClick={refresh}>Try again</Button></div> : <>
       {(!selectedEvent || isEventIndex) && !filtersActive && !attendeeIndex && (events.length > 0 || isEventIndex) && <section aria-label="Available events" className={isEventIndex ? 'grid gap-3 sm:grid-cols-2 lg:grid-cols-3' : '-mx-4 flex snap-x gap-3 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-2 sm:px-0 lg:grid-cols-3'}>
         {events.length === 0 && <p className="text-sm text-muted-foreground">No events are available yet. An organizer will add them here.</p>}
-        {events.map((event) => <Card key={event.ulid} className={isEventIndex ? undefined : 'w-56 shrink-0 snap-start py-0 sm:w-auto'}><CardContent className="grid gap-2 p-4"><h2 className="font-semibold"><a href={pageUrl(params, { event_ulid: event.ulid, section: null, page: null, item: null }, '/events')} className="block underline underline-offset-4">{event.name}</a></h2>{eventDate(event) && <p className="text-xs text-muted-foreground">{eventDate(event)}</p>}<p className="text-xs text-muted-foreground">{event.visibility === 'everyone' ? 'All attendees' : 'Selected attendees'}</p>{isEventIndex && event.description && <p className="text-sm">{event.description}</p>}{event.can_manage && isEventIndex && <Button size="sm" variant="outline" onClick={() => setEditor(event)}>Edit {event.name}</Button>}</CardContent></Card>)}
+        {events.map((event) => <Card key={event.ulid} className={isEventIndex ? undefined : 'w-56 shrink-0 snap-start py-0 sm:w-auto'}><CardContent className="grid gap-2 p-4"><h2 className="font-semibold"><a href={pageUrl(params, { event_ulid: event.ulid, section: null, page: null, item: null }, '/events')} className="block underline underline-offset-4">{event.name}</a></h2>{eventDate(event) && <p className="text-xs text-muted-foreground">{eventDate(event)}</p>}<p className="text-xs text-muted-foreground">{event.visibility === 'everyone' ? 'All attendees' : 'Selected attendees'}</p>{isEventIndex && event.description && <p className="text-sm">{event.description}</p>}{event.can_manage && isEventIndex && <Button asChild size="sm" variant="outline"><a href={eventFormHref(event.ulid, returnPath)}>Edit {event.name}</a></Button>}</CardContent></Card>)}
       </section>}
       {listRefreshPaused && <p role="status" className="text-sm text-muted-foreground">Automatic updates have paused. Choose Check for updates to look again.</p>}
       {/* The Event picker doubles as the section title; its actions sit beside it as icons. */}
@@ -393,7 +509,7 @@ export function EventsPage() {
           <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-1.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         </div>
         {selectedEvent && <Button variant="ghost" size="icon" aria-label="Copy joining link" title="Copy joining link" onClick={() => void copyJoiningLink()}><Link2 aria-hidden="true" /></Button>}
-        {selectedEvent?.can_manage && <Button variant="ghost" size="icon" aria-label="Edit event" title="Edit event" onClick={() => setEditor(selectedEvent)}><Pencil aria-hidden="true" /></Button>}
+        {selectedEvent?.can_manage && <Button asChild variant="ghost" size="icon"><a href={eventFormHref(selectedEvent.ulid, returnPath)} aria-label="Edit event" title="Edit event"><Pencil aria-hidden="true" /></a></Button>}
         <Button variant="ghost" size="icon" className="relative" aria-label="Filter media" title="Filter media" aria-expanded={filtersVisible} aria-controls="event-media-filters" onClick={() => setFiltersOpen((value) => !(value ?? filtersActive))}><SlidersHorizontal aria-hidden="true" />{filtersActive && <span aria-hidden="true" className="absolute right-1.5 top-1.5 size-2 rounded-full bg-primary" />}</Button>
         <Button variant="ghost" size="icon" aria-label="Check for updates" title="Check for updates" onClick={refresh}><RefreshCw aria-hidden="true" /></Button>
         {filtersActive && <a href={clearFiltersUrl} className="basis-full whitespace-nowrap text-sm underline underline-offset-4 sm:basis-auto">Clear filters</a>}
@@ -429,9 +545,9 @@ export function EventsPage() {
         </div>
         {!loading && selectableItems.length > 0 && (view === 'details' || selecting) && <Label className="flex w-fit items-center gap-2 text-sm text-muted-foreground"><Checkbox checked={selectedItems.length === selectableItems.length} indeterminate={selectedItems.length > 0 && selectedItems.length < selectableItems.length} onCheckedChange={(checked) => setSelectedIds(checked ? selectableItems.map((item) => item.id) : [])} />Select all on this page</Label>}
         {view === 'details' && hasSelection && renderBulkActions(false)}
-        {mediaError ? <div role="alert" className="space-y-2 text-sm text-destructive"><p>{mediaError}</p><Button variant="outline" onClick={refresh}>Try again</Button></div> : loading ? <p role="status">Loading media…</p> : items.length === 0 && reviewMode ? <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">Nothing is waiting for review.</p> : items.length === 0 ? <div className="space-y-3 rounded-lg border border-dashed p-6 text-center"><p className="font-medium">{filtersActive ? 'No moments match these filters.' : events.length === 0 ? 'No events are available yet.' : 'Be the first to share a moment.'}</p><p className="text-sm text-muted-foreground">{filtersActive ? 'Try another attendee or remove the filters to see more.' : events.length === 0 ? 'An organizer will make events available here.' : 'Choose Add photos & videos to contribute.'}</p>{events.length === 0 && settings?.is_admin && <Button onClick={() => setEditor(null)}>Create event</Button>}{filtersActive && <a href={clearFiltersUrl} className="inline-block text-sm underline underline-offset-4">Show all media</a>}</div> : view === 'gallery' ? (recent ? renderThumbnails(items) : <div className="space-y-4">{gallerySections(items, selectedEvent?.timezone).map((section) => <section key={section.key} aria-label={section.label} className="space-y-1">
+        {mediaError ? <div role="alert" className="space-y-2 text-sm text-destructive"><p>{mediaError}</p><Button variant="outline" onClick={refresh}>Try again</Button></div> : loading ? <p role="status">Loading media…</p> : items.length === 0 && reviewMode ? <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">Nothing is waiting for review.</p> : items.length === 0 ? <div className="space-y-3 rounded-lg border border-dashed p-6 text-center"><p className="font-medium">{filtersActive ? 'No moments match these filters.' : events.length === 0 ? 'No events are available yet.' : 'Be the first to share a moment.'}</p><p className="text-sm text-muted-foreground">{filtersActive ? 'Try another attendee or remove the filters to see more.' : events.length === 0 ? 'An organizer will make events available here.' : 'Choose Add photos & videos to contribute.'}</p>{events.length === 0 && settings?.is_admin && <Button asChild><a href={eventFormHref(null, returnPath)}>Create event</a></Button>}{filtersActive && <a href={clearFiltersUrl} className="inline-block text-sm underline underline-offset-4">Show all media</a>}</div> : view === 'gallery' ? (recent ? renderThumbnails(items) : <div className="space-y-4">{gallerySections(items, selectedEvent?.timezone).map((section) => <section key={section.key} aria-label={section.label} className="space-y-1">
           <h3 className="sticky top-0 z-10 -mx-4 flex items-baseline justify-between gap-2 bg-background/95 px-4 py-1.5 text-sm font-semibold backdrop-blur sm:mx-0 sm:px-0"><span>{section.label}</span>{section.span && <span className="text-xs font-normal text-muted-foreground">{section.span}</span>}</h3>
-          {renderThumbnails(section.items)}
+          {renderThumbnails(section.items, section.startIndex)}
         </section>)}</div>) : <MediaGrid items={items} thumbnailSize="compact" selectedIds={selectedIds} onSelectionChange={setSelectedIds} canSelect={canSelectItem} getHref={(item) => pageUrl(params, { item: item.ulid })} renderActions={(media) => {
           const item = items.find((entry) => entry.id === media.id);
           return item && <div className="flex min-w-0 flex-wrap items-center gap-2">{favoritesEnabled && <FavoriteButton key={`${item.id}:${item.favorited}`} type="media" id={item.id} initialFavorited={item.favorited} />}<span className="min-w-0 break-words text-xs text-muted-foreground">{item.uploader.display_name}{item.event && !eventUlid ? ` · ${item.event.name}` : ''} · {eventMediaStatus(item)}</span>{item.photo_versions && <Badge variant="secondary">{item.photo_versions.visible_count} versions{item.photo_versions.is_preferred ? ' · Preferred' : ''}</Badge>}</div>;
@@ -440,12 +556,11 @@ export function EventsPage() {
         {view === 'gallery' && hasSelection && <div className="sticky bottom-2 z-20 rounded bg-background shadow-lg">{renderBulkActions(true)}</div>}
         {meta && meta.last_page > 1 && <nav className="flex items-center justify-between gap-3" aria-label="Media pages"><Button variant="outline" disabled={page <= 1 || loading} onClick={() => navigate(pageUrl(params, { page: String(page - 1), item: null }))}>Previous</Button><span className="text-sm">Page {meta.current_page} of {meta.last_page}</span><Button variant="outline" disabled={!meta.has_more || loading} onClick={() => navigate(pageUrl(params, { page: String(page + 1), item: null }))}>Next</Button></nav>}
       </section>}
-      {settings?.is_admin && <details className="rounded border p-3"><summary className="cursor-pointer text-sm font-medium">Manage events</summary><div className="mt-3 flex flex-wrap items-center gap-2"><Button onClick={() => setEditor(null)}>Create event</Button><a className="text-sm underline" href="/events/organizer">Manage attendees</a>{favoritesEnabled && <Button variant="outline" onClick={() => setCuratorsOpen(true)}>Manage featured curators</Button>}</div></details>}
+      {settings?.is_admin && <details className="rounded border p-3"><summary className="cursor-pointer text-sm font-medium">Manage events</summary><div className="mt-3 flex flex-wrap items-center gap-2"><Button asChild><a href={eventFormHref(null, returnPath)}>Create event</a></Button><a className="text-sm underline" href="/events/organizer">Manage attendees</a>{favoritesEnabled && <Button variant="outline" onClick={() => setCuratorsOpen(true)}>Manage featured curators</Button>}</div></details>}
     </>}
     {detailLoading && <p role="status">Loading media details…</p>}
-    {detailError && <div role="alert" className="flex items-center gap-3 text-sm text-destructive"><p>{detailError}</p><Button variant="outline" onClick={() => setDetailRevision((value) => value + 1)}>Try again</Button><Button variant="outline" onClick={closeItem}>Dismiss</Button></div>}
-    {activeItem && <EventMediaDialog key={activeItem.ulid} item={activeItem} onClose={closeItem} onDeleted={refresh} onNavigate={browse} onChooseVersion={(ulid) => replaceLocation(pageUrl(params, { item: ulid }))} hasPrevious={activeIndex >= 0 && (activeIndex > 0 || page > 1)} hasNext={activeIndex >= 0 && (activeIndex < items.length - 1 || !!meta?.has_more)} navigationBusy={loading || detailLoading} position={activeIndex >= 0 ? `Item ${(page - 1) * (meta?.per_page ?? items.length) + activeIndex + 1}${meta ? ` of ${meta.total}` : ''}` : 'Shared media'} refreshPaused={detailRefreshPaused} onRefresh={() => setDetailRevision((value) => value + 1)} onModerated={moderated} />}
-    {editor !== undefined && <EventEditor event={editor} attendees={attendees} onClose={() => setEditor(undefined)} onSaved={refresh} />}
+    {detailError && <div role="alert" className="flex items-center gap-3 text-sm text-destructive"><p>{detailError}</p><Button variant="outline" onClick={reloadDetail}>Try again</Button><Button variant="outline" onClick={closeItem}>Dismiss</Button></div>}
+    {activeItem && <EventMediaDialog key={activeItem.ulid} item={activeItem} onClose={closeItem} onDeleted={refresh} onNavigate={browse} onChooseVersion={(ulid) => replaceLocation(pageUrl(params, { item: ulid }))} hasPrevious={activeIndex >= 0 && (activeIndex > 0 || page > 1)} hasNext={activeIndex >= 0 && (activeIndex < items.length - 1 || !!meta?.has_more)} navigationBusy={loading || detailLoading} position={activeIndex >= 0 ? `Item ${(page - 1) * (meta?.per_page ?? items.length) + activeIndex + 1}${meta ? ` of ${meta.total}` : ''}` : 'Shared media'} refreshPaused={detailRefreshPaused} onRefresh={reloadDetail} onModerated={moderated} onSettled={setSettledUlid} />}
     {curatorsOpen && settings && <CuratorEditor settings={settings} attendees={attendees} onClose={() => setCuratorsOpen(false)} onSaved={refresh} />}
   </div>;
 }

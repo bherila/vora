@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Media;
 
+use App\Http\Requests\Media\ExplorePageRequest;
 use App\Models\Favorite;
 use App\Models\Interest;
 use App\Models\InterestRating;
@@ -247,6 +248,104 @@ class ExploreApiTest extends TestCase
 
         $this->assertSame([], $explore['default_interest_ids']);
         $this->assertCount(1, $explore['media']['data']);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function explorePagePayload(User $viewer, string $url): array
+    {
+        $html = $this->actingAs($viewer)->get($url)->assertOk()->getContent();
+        preg_match('/<script id="initial-data"[^>]*>\s*(.*?)\s*<\/script>/s', (string) $html, $matches);
+        $payload = json_decode($matches[1], true, 512, JSON_THROW_ON_ERROR);
+
+        return $payload['initialData']['explore'] ?? $payload['explore'];
+    }
+
+    public function test_explore_page_seeds_the_view_a_link_names(): void
+    {
+        $this->fakeStorage();
+        $viewer = User::factory()->approved()->create();
+        $other = User::factory()->approved()->create();
+        $travel = Interest::query()->create(['name' => 'Travel']);
+        $food = Interest::query()->create(['name' => 'Food']);
+        InterestRating::query()->create(['user_id' => $viewer->id, 'character_id' => null, 'interest_id' => $travel->id, 'level' => 3]);
+
+        $foodVideo = Media::factory()->for($other)->video()->approved()->create();
+        $foodVideo->interests()->sync([$food->id]);
+        Media::factory()->for($other)->approved()->create()->interests()->sync([$food->id]);
+        Media::factory()->for($other)->video()->approved()->create()->interests()->sync([$travel->id]);
+        $foodStory = Story::factory()->for($other)->published()->approved()->create();
+        $foodStory->interests()->sync([$food->id]);
+
+        $explore = $this->explorePagePayload($viewer, '/explore?tab=stories&type=video&interests='.$food->id);
+
+        // The link's interests replace the viewer's defaults on every seeded tab.
+        $this->assertSame([$travel->id], $explore['default_interest_ids']);
+        $this->assertSame([$food->id], $explore['interest_ids']);
+        $this->assertSame([$foodVideo->id], array_column($explore['media']['data'], 'id'));
+        $this->assertSame([$foodStory->id], array_column($explore['stories']['data'], 'id'));
+    }
+
+    public function test_explore_page_browses_everything_for_an_explicitly_empty_interest_selection(): void
+    {
+        $this->fakeStorage();
+        $viewer = User::factory()->approved()->create();
+        $other = User::factory()->approved()->create();
+        $travel = Interest::query()->create(['name' => 'Travel']);
+        InterestRating::query()->create(['user_id' => $viewer->id, 'character_id' => null, 'interest_id' => $travel->id, 'level' => 3]);
+        Media::factory()->for($other)->approved()->create()->interests()->sync([$travel->id]);
+        Media::factory()->for($other)->approved()->create();
+
+        $defaults = $this->explorePagePayload($viewer, '/explore');
+        $this->assertSame([$travel->id], $defaults['interest_ids']);
+        $this->assertCount(1, $defaults['media']['data']);
+
+        $everything = $this->explorePagePayload($viewer, '/explore?interests=');
+        $this->assertSame([], $everything['interest_ids']);
+        $this->assertCount(2, $everything['media']['data']);
+    }
+
+    public function test_explore_page_ignores_bad_link_values_instead_of_failing(): void
+    {
+        $this->fakeStorage();
+        $viewer = User::factory()->approved()->create();
+        $other = User::factory()->approved()->create();
+        $travel = Interest::query()->create(['name' => 'Travel']);
+        InterestRating::query()->create(['user_id' => $viewer->id, 'character_id' => null, 'interest_id' => $travel->id, 'level' => 3]);
+        Media::factory()->for($other)->approved()->create()->interests()->sync([$travel->id]);
+        Media::factory()->for($other)->video()->approved()->create();
+
+        // Unknown tab and type fall back to defaults; non-numeric, negative,
+        // duplicate and no-longer-existing interest ids are dropped.
+        $explore = $this->explorePagePayload(
+            $viewer,
+            '/explore?tab=admin&type=gif&interests=abc,-4,'.$travel->id.','.$travel->id.',999999',
+        );
+        $this->assertSame([$travel->id], $explore['interest_ids']);
+        $this->assertCount(1, $explore['media']['data']);
+
+        // Only the comma-separated form is read: the array form and the
+        // listing APIs' own param name leave the viewer's defaults in place.
+        $legacy = $this->explorePagePayload($viewer, '/explore?interests[]=999&interest_ids[]=999&type[]=video');
+        $this->assertSame([$travel->id], $legacy['interest_ids']);
+        $this->assertCount(1, $legacy['media']['data']);
+    }
+
+    public function test_explore_page_caps_the_interest_selection_at_the_listing_limit(): void
+    {
+        $this->fakeStorage();
+        $viewer = User::factory()->approved()->create();
+        $travel = Interest::query()->create(['name' => 'Travel']);
+
+        $missing = range(1_000_000, 1_000_000 + ExplorePageRequest::MAX_INTERESTS - 1);
+
+        // The 101st id is past the cap, so it is never read.
+        $capped = $this->explorePagePayload($viewer, '/explore?interests='.implode(',', [...$missing, $travel->id]));
+        $this->assertSame([], $capped['interest_ids']);
+
+        $kept = $this->explorePagePayload($viewer, '/explore?interests='.implode(',', [...array_slice($missing, 1), $travel->id]));
+        $this->assertSame([$travel->id], $kept['interest_ids']);
     }
 
     public function test_owner_library_shares_the_same_type_filter(): void

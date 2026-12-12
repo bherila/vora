@@ -53,7 +53,7 @@ describe('LibraryPage', () => {
   it('keeps existing content readable while storage creation is disabled', async () => {
     bootstrap.mockReturnValue({ library: { enabled: false, storage_usage: EMPTY_STORAGE_USAGE } });
     render(<LibraryPage />);
-    expect(await screen.findByRole('button', { name: 'Open Received note' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Open Received note' })).toBeInTheDocument();
     expect(screen.getByText(/Library storage is enabled selectively/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Upload media' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'New collection' })).toBeNull();
@@ -94,57 +94,22 @@ describe('LibraryPage', () => {
     expect(within(dialog).getByText(/Its items remain in your Library/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Remove collection' }));
     await waitFor(() => expect(remove).toHaveBeenCalledWith('/api/library/collections/my-collection'));
-    expect(await screen.findByRole('button', { name: 'Open Received note' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Open Received note' })).toBeInTheDocument();
     expect(remove).toHaveBeenCalledTimes(1);
   });
 
-  it('distinguishes removing collection membership from removing the Library item', async () => {
-    remove.mockImplementation(async () => { currentNote = { ...note, collection_ulids: [] }; return { success: true }; });
+  it('links each item to its own page and back to the current collection', async () => {
+    window.history.replaceState({}, '', '/library?collection=my-collection');
     render(<LibraryPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Open Received note' }));
-    const dialog = await screen.findByRole('dialog');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove from Received from Lyra' }));
-    await waitFor(() => expect(remove).toHaveBeenCalledWith('/api/library/items/my-note/collections/my-collection'));
-    expect(within(dialog).getByText('Private text received elsewhere.')).toBeInTheDocument();
-    expect(remove).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole('link', { name: 'Open Received note' })).toHaveAttribute('href', '/library/items/my-note?from=%2Flibrary%3Fcollection%3Dmy-collection');
   });
 
-  it('keeps saved items private while allowing organization into shared collections', async () => {
-    currentNote = { ...note, source: 'saved' };
-    collections = [{ ...collection, member_ids: [8] }];
+  it('links items from the default view without a return parameter', async () => {
     render(<LibraryPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Open Received note' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText(/Saved items are visible only to you, including in shared collections/)).toBeInTheDocument();
-    expect(within(dialog).queryByRole('button', { name: 'Share' })).toBeNull();
-    expect(within(dialog).getByRole('button', { name: 'Remove from Received from Lyra' })).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Open Received note' })).toHaveAttribute('href', '/library/items/my-note');
+    expect(get.mock.calls.some(([url]) => url === '/api/library/items/my-note')).toBe(false);
   });
 
-  it('offers an individual original download for a retained video even when new storage is disabled', async () => {
-    bootstrap.mockReturnValue({ library: { enabled: false, storage_usage: EMPTY_STORAGE_USAGE } });
-    currentNote = { ...note, source: 'saved', body: null, downloadable: true, media: {
-      id: 11, ulid: 'video-one', character_id: null, type: 'video', purpose: 'event', title: 'Saved video',
-      mime_type: 'video/mp4', size_bytes: 3 * 1024 ** 3, audience: 'specific', discoverable: false,
-      upload_status: 'ready', url: null, thumbnail_url: null, video: null, interests: [], character: null, created_at: null,
-    } };
-    render(<LibraryPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Open Received note' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByRole('link', { name: 'Download' })).toHaveAttribute('href', '/api/library/items/my-note/download');
-  });
-
-  it('keeps a saved item whose uploader stopped downloads viewable without a download link', async () => {
-    currentNote = { ...note, source: 'saved', body: null, downloadable: false, media: {
-      id: 11, ulid: 'video-one', character_id: null, type: 'video', purpose: 'event', title: 'Saved video',
-      mime_type: 'video/mp4', size_bytes: 1024, audience: 'specific', discoverable: false,
-      upload_status: 'ready', url: null, thumbnail_url: null, video: null, interests: [], character: null, created_at: null,
-    } };
-    render(<LibraryPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Open Received note' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).queryByRole('link', { name: 'Download' })).toBeNull();
-  });
   it('selects owned and shared items, saves only shared references and clears selection when searching', async () => {
     const originalGet = get.getMockImplementation()!;
     get.mockImplementation(async (url) => url.startsWith('/api/library/items?')
@@ -240,7 +205,7 @@ describe('LibraryPage', () => {
     collections = [{ ...collection, owned: false }];
     currentNote = { ...note, owned: false };
     render(<LibraryPage />);
-    await screen.findByRole('button', { name: 'Open Received note' });
+    await screen.findByRole('link', { name: 'Open Received note' });
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Received note' }));
     expect(screen.getByRole('button', { name: 'Save selected to Library' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Remove from Library' })).toBeNull();
@@ -300,7 +265,7 @@ describe('LibraryPage', () => {
     const originalGet = get.getMockImplementation()!;
     get.mockImplementation(async (url) => url === '/api/account/storage' ? { data: nearlyFull } : originalGet(url));
     render(<LibraryPage />);
-    await screen.findByRole('button', { name: 'Open Received note' });
+    await screen.findByRole('link', { name: 'Open Received note' });
 
     const footer = screen.getByRole('region', { name: 'Storage' });
     expect(within(footer).getByText('9.0 KB of 10.0 KB used')).toBeInTheDocument();

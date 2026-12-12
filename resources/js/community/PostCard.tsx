@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 
 import { Avatar } from '@/components/avatar';
 import { FavoriteButton } from '@/components/favorite-button';
+import { PrivacyLabel } from '@/components/privacy-badge';
 import { ProtectedImage } from '@/components/protected-image';
 import { ReportButton } from '@/components/report-button';
 import { Badge } from '@/components/ui/badge';
@@ -116,6 +117,7 @@ export function PostCard({ post: initialPost, expanded = false, readOnly = false
   const avatarFallback = post.as_character
     ? post.as_character.avatar?.thumbnail_url ? post.as_character.avatar.thumbnail_url_fallback : post.as_character.avatar?.url_fallback
     : post.author?.avatar_url_fallback;
+  const avatarCrop = post.as_character ? post.as_character.avatar?.display_crop : post.author?.avatar_crop;
   const previews = post.attachments.filter((attachment) => attachment.type === 'media' && attachment.thumbnail_url);
   const stories = post.attachments.filter((attachment) => attachment.type === 'story');
   const chips = post.attachments.filter((attachment) => !previews.includes(attachment) && !stories.includes(attachment));
@@ -135,7 +137,7 @@ export function PostCard({ post: initialPost, expanded = false, readOnly = false
   return (
     <article className="overflow-hidden rounded-xl border bg-card text-card-foreground">
       <header className="flex items-center gap-3 px-4 pt-4">
-        <Avatar name={authorLabel} src={avatarSrc} fallbackSrc={avatarFallback} sizeClassName="h-10 w-10" />
+        <Avatar name={authorLabel} src={avatarSrc} fallbackSrc={avatarFallback} crop={avatarCrop} sizeClassName="h-10 w-10" />
         <div className="min-w-0 flex-1">
           <p className="flex min-w-0 items-center gap-2 font-medium">
             <span className="truncate">{personaHref ? <a href={personaHref} className="hover:underline">{authorLabel}</a> : authorLabel}</span>
@@ -149,6 +151,12 @@ export function PostCard({ post: initialPost, expanded = false, readOnly = false
             {post.context_interest && (readOnly
               ? post.context_interest.name
               : <a href={`/interests/${post.context_interest.slug}`} className="hover:underline">{post.context_interest.name}</a>)}
+            {post.owner_privacy && (
+              <>
+                {(age || post.context_interest) && ' · '}
+                <PrivacyLabel audience={post.owner_privacy.audience} discoverable={post.owner_privacy.discoverable} onlyMe={post.owner_privacy.only_me} className="align-middle" />
+              </>
+            )}
           </p>
         </div>
         {!readOnly && (

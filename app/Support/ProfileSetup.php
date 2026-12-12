@@ -25,7 +25,7 @@ final class ProfileSetup
     /**
      * What the step starts from, or null once the account has saved it.
      *
-     * @return array{display_name: string, avatar_url: string|null, profile_audience: string, audience_user_ids: list<int>}|null
+     * @return array{display_name: string, avatar_url: string|null, avatar_crop: array<string, float>|null, profile_audience: string, audience_user_ids: list<int>}|null
      */
     public static function payload(User $user, MediaResponseService $mediaResponder): ?array
     {
@@ -35,7 +35,7 @@ final class ProfileSetup
 
         return [
             'display_name' => (string) ($user->display_name ?: $user->name),
-            'avatar_url' => UserPresenter::avatarUrl($user, $mediaResponder, $user),
+            ...UserPresenter::avatar($user, $mediaResponder, $user),
             'profile_audience' => $user->profile_audience->value,
             'audience_user_ids' => $user->profile_audience === Audience::SpecificPeople
                 ? $user->profileAudienceMembers()->pluck('user_id')->map(fn ($id): int => (int) $id)->sort()->values()->all()

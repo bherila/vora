@@ -20,6 +20,13 @@ class ListOwnMediaRequest extends ListMediaRequest
     /** "Only me" is an empty Specific-people allowlist, split out so it reads as its own choice. */
     public const AUDIENCE_FILTERS = ['only_me', 'specific', 'mutuals', 'followers', 'everyone'];
 
+    /**
+     * Narrower "who can see it" choices the Privacy check offers on top of the
+     * audiences: Everyone split by whether Explore lists it, and items anyone
+     * can open through an active public link, whatever their audience.
+     */
+    public const SHARING_FILTERS = ['explore', 'unlisted', 'public_link'];
+
     public const SORTS = ['newest', 'oldest', 'title'];
 
     /**
@@ -28,7 +35,9 @@ class ListOwnMediaRequest extends ListMediaRequest
     public function rules(): array
     {
         return parent::rules() + [
-            'audience' => ['nullable', Rule::in(self::AUDIENCE_FILTERS)],
+            'audience' => ['nullable', Rule::in([...self::AUDIENCE_FILTERS, ...self::SHARING_FILTERS])],
+            // Adds meta.sharing_counts (the Privacy check's summary).
+            'sharing_counts' => ['nullable', 'boolean'],
             // "account" for the person's own profile, or one of their persona ids.
             'posted_as' => ['nullable', 'string', 'regex:/^(account|[1-9][0-9]{0,9})$/'],
             'review' => ['nullable', Rule::in(['in_review', 'live'])],
@@ -96,8 +105,16 @@ class ListOwnMediaRequest extends ListMediaRequest
             'mutuals' => $query->where('audience', Audience::Mutuals->value),
             'followers' => $query->where('audience', Audience::Followers->value),
             'everyone' => $query->where('audience', Audience::Everyone->value),
+            'explore' => $query->where('audience', Audience::Everyone->value)->where('discoverable', true),
+            'unlisted' => $query->where('audience', Audience::Everyone->value)->where('discoverable', false),
+            'public_link' => $query->whereHas('shareLinks', fn (Builder $links) => $links->active()),
             default => $query,
         };
+    }
+
+    public function wantsSharingCounts(): bool
+    {
+        return $this->boolean('sharing_counts');
     }
 
     /**

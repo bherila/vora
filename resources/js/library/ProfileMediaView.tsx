@@ -11,14 +11,36 @@ import type { MediaItem, MediaTypeFilter, PageMeta } from '@/media/types';
 import { useMediaListing } from '@/media/useMediaListing';
 
 type AudienceFilter = NonNullable<keyof NonNullable<PageMeta['audience_counts']>>;
+type SharingFilter = NonNullable<keyof NonNullable<PageMeta['sharing_counts']>>;
+/** One "who can see it" choice: an audience, or a Privacy check refinement of one. */
+type VisibilityFilter = AudienceFilter | Exclude<SharingFilter, 'in_review'>;
+
+interface VisibilityOption<T extends VisibilityFilter | ''> {
+  value: T;
+  label: string;
+  /** Privacy check only: who that is, in a sentence. */
+  detail: string;
+}
 
 /** Narrowest to widest, the order the upload page offers them. */
-const AUDIENCES: { value: AudienceFilter; label: string }[] = [
-  { value: 'only_me', label: 'Only me' },
-  { value: 'specific', label: 'Chosen people' },
-  { value: 'mutuals', label: 'Mutuals' },
-  { value: 'followers', label: 'Followers' },
-  { value: 'everyone', label: 'Public' },
+const AUDIENCES: VisibilityOption<AudienceFilter>[] = [
+  { value: 'only_me', label: 'Only me', detail: 'Nobody else can see these.' },
+  { value: 'specific', label: 'Chosen people', detail: 'Only the people you picked.' },
+  { value: 'mutuals', label: 'Mutuals', detail: 'People you follow who follow you back.' },
+  { value: 'followers', label: 'Followers', detail: 'Everyone who follows you or the persona that posted it.' },
+  { value: 'everyone', label: 'Everyone', detail: 'Anyone signed in.' },
+];
+
+/**
+ * The Privacy check's choices, widest exposure first. A public link works
+ * whatever the audience, so it overlaps the others; Everyone is split by
+ * whether Explore lists the item.
+ */
+const PRIVACY_CHOICES: VisibilityOption<VisibilityFilter>[] = [
+  { value: 'public_link', label: 'Public link', detail: 'Anyone with the link can open these, without signing in, until it expires or you revoke it.' },
+  { value: 'explore', label: 'Everyone, in Explore', detail: 'Anyone signed in, and listed in Explore for people who don\u2019t follow you.' },
+  { value: 'unlisted', label: 'Everyone, not in Explore', detail: 'Anyone signed in who finds your profile or the item\u2019s link.' },
+  ...AUDIENCES.filter((entry) => entry.value !== 'everyone').reverse(),
 ];
 
 const SELECT_CLASS = 'h-9 rounded-md border border-input bg-background px-2 text-sm';
@@ -30,8 +52,19 @@ function audienceLabel(item: MediaItem): string {
   return AUDIENCES.find((entry) => entry.value === item.audience)?.label ?? item.audience;
 }
 
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
 interface ProfileMediaViewProps {
   characters: Pick<CharacterOption, 'id' | 'display_name'>[];
+  /**
+   * `library` (default) is the Library's "Profile media" section. `privacy` is
+   * the Privacy check page: the page supplies the heading, "who can see it"
+   * becomes summary cards widest-first with public links and Explore listing
+   * split out, and each item says whether Explore lists it or a link is live.
+   */
+  variant?: 'library' | 'privacy';
 }
 
 /**
@@ -40,8 +73,9 @@ interface ProfileMediaViewProps {
  * and select items to change privacy, move them between personas, or delete
  * them. Library items keep their own sections; this lists profile media only.
  */
-export function ProfileMediaView({ characters }: ProfileMediaViewProps) {
-  const [audience, setAudience] = useState<AudienceFilter | ''>('');
+export function ProfileMediaView({ characters, variant = 'library' }: ProfileMediaViewProps) {
+  const privacy = variant === 'privacy';
+  const [audience, setAudience] = useState<VisibilityFilter | ''>('');
   const [postedAs, setPostedAs] = useState('');
   const [type, setType] = useState<MediaTypeFilter>('all');
   const [review, setReview] = useState('');
@@ -63,10 +97,21 @@ export function ProfileMediaView({ characters }: ProfileMediaViewProps) {
   if (review) extraParams.review = review;
   if (sort !== 'newest') extraParams.sort = sort;
   if (search) extraParams.q = search;
+  if (privacy) extraParams.sharing_counts = '1';
   const listing = useMediaListing('/api/media', { type, interestIds: [], extraParams });
 
-  const counts = listing.meta?.audience_counts;
-  const total = counts ? Object.values(counts).reduce((sum, count) => sum + count, 0) : null;
+  const audienceCounts = listing.meta?.audience_counts;
+  const sharingCounts = listing.meta?.sharing_counts;
+  const total = audienceCounts ? Object.values(audienceCounts).reduce((sum, count) => sum + count, 0) : null;
+  const countFor = (value: VisibilityFilter | ''): number | null | undefined => {
+    if (value === '') return total;
+    if (value === 'explore' || value === 'unlisted' || value === 'public_link') return sharingCounts?.[value];
+    return audienceCounts?.[value];
+  };
+  const choices: VisibilityOption<VisibilityFilter | ''>[] = [
+    { value: '', label: 'All', detail: 'Every photo and video on your profile and personas.' },
+    ...(privacy ? PRIVACY_CHOICES : AUDIENCES),
+  ];
   const filtered = audience !== '' || postedAs !== '' || type !== 'all' || review !== '' || search !== '';
   const allVisibleSelected = listing.items.length > 0 && listing.items.every((item) => selectedIds.includes(item.id));
   const characterNames = new Map(characters.map((character) => [character.id, character.display_name]));
@@ -87,18 +132,56 @@ export function ProfileMediaView({ characters }: ProfileMediaViewProps) {
   };
 
   return (
-    <section className="min-w-0 space-y-4" aria-labelledby="profile-media-heading">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 id="profile-media-heading" className="text-lg font-semibold">Profile media</h2>
-          <p className="text-sm text-muted-foreground">Photos and videos on your profile{characters.length > 0 ? ' and personas' : ''}. Select items to change who can see them.</p>
+    <section className="min-w-0 space-y-4" aria-labelledby={privacy ? undefined : 'profile-media-heading'} aria-label={privacy ? 'Your photos and videos' : undefined}>
+      {!privacy && (
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 id="profile-media-heading" className="text-lg font-semibold">Profile media</h2>
+            <p className="text-sm text-muted-foreground">
+              Photos and videos on your profile{characters.length > 0 ? ' and personas' : ''}. Select items to change who can see them.
+              {' '}<a className="underline underline-offset-4" href="/me/privacy">Run a privacy check</a>
+            </p>
+          </div>
+          <Button asChild><a href="/upload">Upload media</a></Button>
         </div>
-        <Button asChild><a href="/upload">Upload media</a></Button>
-      </div>
+      )}
 
+      {privacy && sharingCounts !== undefined && sharingCounts.in_review > 0 && (
+        <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
+          {plural(sharingCounts.in_review, 'item is', 'items are')} waiting for review. Until it&rsquo;s approved, only you can see it, whatever its setting says.
+          {' '}<button type="button" className="font-medium underline underline-offset-4" onClick={() => setReview('in_review')}>Show {sharingCounts.in_review === 1 ? 'it' : 'them'}</button>
+        </p>
+      )}
+
+      {privacy ? (
+        <div role="group" aria-label="Who can see it" className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          {choices.map((entry) => {
+            const count = countFor(entry.value);
+            const pressed = audience === entry.value;
+            const id = `privacy-choice-${entry.value || 'all'}`;
+            return (
+              <button
+                key={entry.value || 'all'}
+                type="button"
+                aria-pressed={pressed}
+                aria-labelledby={`${id}-label ${id}-count`}
+                aria-describedby={`${id}-detail`}
+                onClick={() => setAudience(entry.value)}
+                className={`flex min-h-20 flex-col items-start gap-1 rounded-lg border p-3 text-left text-sm ${pressed ? 'border-foreground bg-muted' : 'border-border hover:bg-muted'}`}
+              >
+                <span className="flex w-full items-baseline justify-between gap-2">
+                  <span id={`${id}-label`} className="font-medium">{entry.label}</span>
+                  <span id={`${id}-count`} className="text-lg font-semibold tabular-nums">{count ?? ''}</span>
+                </span>
+                <span id={`${id}-detail`} className="text-xs text-muted-foreground">{entry.detail}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : (
       <div role="group" aria-label="Who can see it" className="flex flex-wrap gap-2">
-        {[{ value: '' as const, label: 'All' }, ...AUDIENCES].map((entry) => {
-          const count = entry.value === '' ? total : counts?.[entry.value];
+        {choices.map((entry) => {
+          const count = countFor(entry.value);
           return (
             <button
               key={entry.value || 'all'}
@@ -113,6 +196,7 @@ export function ProfileMediaView({ characters }: ProfileMediaViewProps) {
           );
         })}
       </div>
+      )}
 
       <div className="flex flex-wrap items-end gap-3">
         <div className="grid min-w-48 flex-1 gap-1">
@@ -178,7 +262,7 @@ export function ProfileMediaView({ characters }: ProfileMediaViewProps) {
         <div className="rounded-lg border border-dashed p-8 text-center text-sm">
           {filtered ? (
             <>
-              <p className="font-medium">Nothing matches these filters.</p>
+              <p className="font-medium">{privacy && audience !== '' && !postedAs && type === 'all' && !review && !search ? 'Nothing here.' : 'Nothing matches these filters.'}</p>
               <Button type="button" variant="link" onClick={clearFilters}>Clear filters</Button>
             </>
           ) : (
@@ -197,6 +281,12 @@ export function ProfileMediaView({ characters }: ProfileMediaViewProps) {
           renderActions={(item) => (
             <div className="flex flex-wrap items-center gap-1">
               <Badge variant="secondary">{audienceLabel(item)}</Badge>
+              {privacy && item.audience === 'everyone' && <Badge variant="outline">{item.discoverable ? 'In Explore' : 'Not in Explore'}</Badge>}
+              {(item.active_share_link_count ?? 0) > 0 && (
+                <Badge variant="outline" className="border-sky-600 text-sky-800 dark:text-sky-200">
+                  {item.active_share_link_count === 1 ? 'Public link' : `${item.active_share_link_count} public links`}
+                </Badge>
+              )}
               {item.character_id !== null && <Badge variant="outline">{item.character?.display_name ?? characterNames.get(item.character_id) ?? 'Persona'}</Badge>}
               {item.under_review && <Badge variant="outline" className="text-amber-700">In review</Badge>}
               {item.video?.status === 'processing' && <Badge variant="outline">Processing…</Badge>}

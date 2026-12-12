@@ -7,8 +7,10 @@ use App\Models\Character;
 use App\Models\Media;
 use App\Models\User;
 use App\Services\FileStorageService;
+use App\Services\Media\MediaDerivativeRebuildService;
 use App\Services\Media\MediaService;
 use App\Services\Media\VideoMomentService;
+use Aws\S3\Exception\S3Exception;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
@@ -23,6 +25,9 @@ use Illuminate\Support\Facades\DB;
  * cleanup existed). Soft-deleted (not purged) owners still count as references,
  * so their avatars survive until the account is purged or restored.
  *
+ * Also closes admin derivative rebuilds left unfinished, deleting the
+ * object each uploaded.
+ *
  * Truly orphaned objects with no row at all (e.g. a row deleted before its PUT
  * finished) are best handled by a short R2 lifecycle rule on the upload prefix;
  * see docs/media/storage-and-buckets.md.
@@ -33,18 +38,21 @@ class PruneOrphanMedia extends Command
 
     protected $description = 'Prune media rows whose upload was never completed, and orphaned profile pictures (and any stray objects they left behind).';
 
-    public function handle(FileStorageService $storage, MediaService $mediaService, VideoMomentService $moments): int
+    public function handle(FileStorageService $storage, MediaService $mediaService, VideoMomentService $moments, MediaDerivativeRebuildService $rebuilds): int
     {
         $hours = max(1, (int) $this->option('hours'));
         $dryRun = (bool) $this->option('dry-run');
         $cutoff = now()->subHours($hours);
         $thumbnailDisk = (string) config('media.thumbnail_disk');
 
+        // A shorter manual prune interval must still outlast the upload URL.
+        $pendingCutoff = now()->subMinutes(max(60 * $hours, (int) config('media.upload_url_ttl', 30) + 1));
         $stale = Media::withTrashed()
             ->where('upload_status', 'pending')
-            ->where('created_at', '<', $cutoff)
+            ->where('created_at', '<', $pendingCutoff)
             ->get();
 
+        $failed = 0;
         $objectsDeleted = 0;
         $pendingPruned = $dryRun ? $stale->count() : 0;
         foreach ($stale as $media) {
@@ -62,30 +70,52 @@ class PruneOrphanMedia extends Command
                 continue;
             }
 
-            $objectsDeleted += DB::transaction(function () use ($media, $storage, $thumbnailDisk, $cutoff, &$pendingPruned): int {
-                // Re-check after locking: completion and a subsequent Save may
-                // have happened since the stale-upload listing was fetched.
-                $media = Media::withTrashed()->whereKey($media->id)->lockForUpdate()->first();
-                if (! $media instanceof Media || $media->upload_status !== 'pending' || $media->created_at >= $cutoff) {
-                    return 0;
-                }
-                if ($media->multipart_upload_id !== null) {
-                    $storage->abortMultipartUpload($media->disk, $media->object_key, $media->multipart_upload_id);
-                }
-                $deleted = 0;
-                if ($storage->fileExists($media->disk, $media->object_key)) {
-                    $storage->deleteFile($media->disk, $media->object_key);
-                    $deleted++;
-                }
-                if ($media->thumbnail_key !== null && $storage->fileExists($thumbnailDisk, $media->thumbnail_key)) {
-                    $storage->deleteFile($thumbnailDisk, $media->thumbnail_key);
-                    $deleted++;
-                }
-                $media->forceDelete();
-                $pendingPruned++;
+            try {
+                $objectsDeleted += DB::transaction(function () use ($media, $storage, $thumbnailDisk, $pendingCutoff, &$pendingPruned): int {
+                    // Re-check after locking: completion and a subsequent Save may
+                    // have happened since the stale-upload listing was fetched.
+                    $media = Media::withTrashed()->whereKey($media->id)->lockForUpdate()->first();
+                    if (! $media instanceof Media || $media->upload_status !== 'pending' || $media->created_at >= $pendingCutoff) {
+                        return 0;
+                    }
+                    if ($media->multipart_upload_id !== null) {
+                        try {
+                            $storage->abortMultipartUpload($media->disk, $media->object_key, $media->multipart_upload_id);
+                        } catch (S3Exception $error) {
+                            // A previous abort survives rollback of a failed object deletion.
+                            if ($error->getAwsErrorCode() !== 'NoSuchUpload') {
+                                throw $error;
+                            }
+                        }
+                    }
+                    $deleted = 0;
+                    if ($storage->fileExists($media->disk, $media->object_key)) {
+                        if (! $storage->deleteFile($media->disk, $media->object_key)) {
+                            throw new \RuntimeException('Stale upload cleanup failed. Keeping the reservation for retry.');
+                        }
+                        $deleted++;
+                    }
+                    if ($media->thumbnail_key !== null && $storage->fileExists($thumbnailDisk, $media->thumbnail_key)) {
+                        if (! $storage->deleteFile($thumbnailDisk, $media->thumbnail_key)) {
+                            throw new \RuntimeException('Stale upload cleanup failed. Keeping the reservation for retry.');
+                        }
+                        $deleted++;
+                    }
+                    if ($media->live_disk !== null && $media->live_object_key !== null && $storage->fileExists($media->live_disk, $media->live_object_key)) {
+                        if (! $storage->deleteFile($media->live_disk, $media->live_object_key)) {
+                            throw new \RuntimeException('Stale upload cleanup failed. Keeping the reservation for retry.');
+                        }
+                        $deleted++;
+                    }
+                    $media->forceDelete();
+                    $pendingPruned++;
 
-                return $deleted;
-            });
+                    return $deleted;
+                });
+            } catch (\Throwable $exception) {
+                $failed++;
+                $this->error("Pending media #{$media->id} retained for retry (".get_class($exception).').');
+            }
         }
 
         // Orphaned ready profile pictures: referenced by no (live or soft-deleted)
@@ -117,9 +147,16 @@ class PruneOrphanMedia extends Command
             }
         }
 
+        // Admin derivative rebuilds never completed: their uploaded object
+        // is deleted and the rebuild closed (docs/media/thumbnail-rebuild.md).
+        $rebuildsClosed = $rebuilds->pruneAbandoned($cutoff, $dryRun);
+        if ($rebuildsClosed > 0) {
+            $this->info(($dryRun ? 'Would close' : 'Closed')." {$rebuildsClosed} abandoned derivative rebuild(s).");
+        }
+
         $verb = $dryRun ? 'Would prune' : 'Pruned';
         $this->info("{$verb} {$pendingPruned} abandoned upload(s) and {$orphanedAvatars->count()} orphaned profile picture(s); removed {$objectsDeleted} stray object(s).");
 
-        return self::SUCCESS;
+        return $failed === 0 ? self::SUCCESS : self::FAILURE;
     }
 }

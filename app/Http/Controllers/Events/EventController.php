@@ -53,7 +53,7 @@ class EventController extends Controller
             'success' => true,
             'data' => $query->orderBy('display_name')->orderBy('id')->get()->map(fn (User $user): array => [
                 'id' => $user->id, 'display_name' => $user->display_name,
-                'avatar_url' => UserPresenter::avatarUrl($user, $media, $request->user()),
+                ...UserPresenter::avatar($user, $media, $request->user()),
             ]),
         ]);
     }

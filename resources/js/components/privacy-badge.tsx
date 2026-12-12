@@ -10,7 +10,7 @@ interface PrivacyBadgeProps {
 }
 
 const COPY: Record<Audience, { label: string; detail: string }> = {
-  everyone: { label: 'Public', detail: 'Anyone signed in can see this.' },
+  everyone: { label: 'Everyone', detail: 'Anyone signed in can see this.' },
   followers: { label: 'Followers only', detail: 'Only people who follow you can see this.' },
   mutuals: { label: 'Mutuals only', detail: 'Only people you follow who also follow you can see this.' },
   specific: { label: 'Specific people', detail: 'Only the specific people you chose can see this.' },
@@ -39,5 +39,40 @@ export function PrivacyBadge({ audience, discoverable = false, className }: Priv
         </p>
       )}
     </HelpHint>
+  );
+}
+
+interface PrivacyLabelProps {
+  audience: Audience;
+  discoverable?: boolean;
+  /**
+   * For a Specific-people item: true when it is shared with nobody else, false
+   * when it has chosen people, absent when the caller doesn't know.
+   */
+  onlyMe?: boolean;
+  className?: string;
+}
+
+/**
+ * The same owner-facing indicator as {@link PrivacyBadge}, as inline text (an
+ * icon and a short label) for bylines, so the owner sees at a glance who can
+ * see their own post without opening anything. Render it only for the owner.
+ */
+export function PrivacyLabel({ audience, discoverable = false, onlyMe, className }: PrivacyLabelProps) {
+  const copy = COPY[audience];
+  const label = audience === 'specific' && onlyMe !== undefined ? (onlyMe ? 'Only me' : 'Chosen people') : copy.label;
+  const detail = audience === 'specific' && onlyMe
+    ? 'Only you can see this.'
+    : audience === 'everyone'
+      ? `${copy.detail} ${discoverable ? 'Also shown in Explore.' : 'Not shown in Explore.'}`
+      : copy.detail;
+  const Icon = audience === 'everyone' ? Globe : audience === 'specific' ? Lock : Users;
+
+  return (
+    <span className={`inline-flex items-center gap-1 ${className ?? ''}`} title={detail} data-test="privacy-label">
+      <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
+      <span>{label}</span>
+      <span className="sr-only">: {detail}</span>
+    </span>
   );
 }

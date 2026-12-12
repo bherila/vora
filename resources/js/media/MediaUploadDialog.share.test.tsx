@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 
 import { MediaUploadDialog } from './MediaUploadDialog';
@@ -18,13 +18,14 @@ describe('MediaUploadDialog shared files', () => {
     expect(within(screen.getByRole('list', { name: 'Queued files' })).getAllByRole('listitem')).toHaveLength(1);
   });
 
-  it('opens with files shared from another app queued, and stays closed without them', () => {
+  it('opens with files shared from another app queued, and stays closed without them', async () => {
     const { rerender } = render(<MediaUploadDialog characters={[]} lastInterestIds={[]} onUploaded={jest.fn()} eventOptions={events} sharedFiles={[]} />);
     expect(screen.queryByRole('dialog')).toBeNull();
 
     const shared = [new File(['a'], 'IMG_0001.HEIC', { type: 'image/heic' }), new File(['b'], 'IMG_0002.MOV', { type: 'video/quicktime' })];
     rerender(<MediaUploadDialog characters={[]} lastInterestIds={[]} onUploaded={jest.fn()} eventOptions={events} sharedFiles={shared} />);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByRole('list', { name: 'Queued files' })).toHaveTextContent('IMG_0001.HEICIMG_0002.MOV');
+    // A still and a movie together are checked for a Live Photo pair first.
+    await waitFor(() => expect(screen.getByRole('list', { name: 'Queued files' })).toHaveTextContent('IMG_0001.HEICIMG_0002.MOV'));
   });
 });

@@ -21,7 +21,7 @@ use App\Services\Media\PdqImageService;
  * source download URL, "video" for HLS status), so this class performs no I/O
  * and is trivial to test.
  *
- * @phpstan-type Extras array{url?: ?string, download_url?: ?string, thumbnail_url?: ?string, url_fallback?: ?string, thumbnail_url_fallback?: ?string, video?: ?array<string, mixed>}
+ * @phpstan-type Extras array{url?: ?string, download_url?: ?string, thumbnail_url?: ?string, url_fallback?: ?string, thumbnail_url_fallback?: ?string, live?: ?array<string, mixed>, video?: ?array<string, mixed>}
  */
 class MediaPresenter
 {
@@ -42,6 +42,11 @@ class MediaPresenter
         $memberCount = $media->getAttribute('audience_members_count');
         if ($memberCount !== null) {
             $payload['audience_member_count'] = (int) $memberCount;
+        }
+        // ...and its active public links, for the Privacy check.
+        $linkCount = $media->getAttribute('active_share_links_count');
+        if ($linkCount !== null) {
+            $payload['active_share_link_count'] = (int) $linkCount;
         }
         $editable = self::editable($media);
 
@@ -88,6 +93,8 @@ class MediaPresenter
             // image (MEDIA_PHOTO_BORDERS detect or on), so review can show
             // what would be cropped.
             'border_crop' => PdqImageService::borderCrop($media),
+            // An admin chose to show this photo whole despite its border.
+            'border_ignored' => $media->photo_border_ignored_at !== null,
             'user' => [
                 'id' => $media->user_id,
                 'name' => $media->user?->name,
@@ -117,6 +124,8 @@ class MediaPresenter
             'url' => $extras['url'] ?? null,
             'thumbnail_url' => $extras['thumbnail_url'] ?? null,
             'video' => $extras['video'] ?? null,
+            // A Live Photo's clip; null for every other item.
+            'live' => $extras['live'] ?? null,
             // The original's 4K / high-frame-rate badges; null until read.
             'video_quality' => VideoQuality::payload($media),
             // The picture inside a solid border, shown instead of the whole

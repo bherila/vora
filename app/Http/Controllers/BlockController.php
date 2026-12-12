@@ -46,7 +46,7 @@ class BlockController extends Controller
                         'type' => 'character',
                         'id' => $character->id,
                         'display_name' => $character->display_name,
-                        'avatar_url' => UserPresenter::pictureUrl(
+                        ...UserPresenter::picture(
                             $character->profilePicture,
                             $this->mediaResponder,
                             $blocker,
@@ -66,7 +66,7 @@ class BlockController extends Controller
                     'type' => 'user',
                     'id' => $user->id,
                     'display_name' => $user->display_name ?: $user->name,
-                    'avatar_url' => UserPresenter::avatarUrl($user, $this->mediaResponder, $blocker),
+                    ...UserPresenter::avatar($user, $this->mediaResponder, $blocker),
                     'profile_url' => route('users.profile', $user, false),
                     'blocked_at' => $block->created_at?->toIso8601String(),
                 ];

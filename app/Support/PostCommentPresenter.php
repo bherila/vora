@@ -128,6 +128,7 @@ class PostCommentPresenter
             'display_name' => $character->display_name,
             'avatar_url' => $avatarUrl,
             'avatar_url_fallback' => $avatarFallback,
+            'avatar_crop' => UserPresenter::pictureCrop($avatar, $avatarUrl),
         ];
     }
 

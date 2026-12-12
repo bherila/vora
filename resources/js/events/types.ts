@@ -1,3 +1,4 @@
+import type { BorderCrop } from '@/media/CroppedImage';
 import type { MediaItem } from '@/media/types';
 
 export type OriginalDownloads = 'everyone' | 'owners_and_organizers';
@@ -7,6 +8,7 @@ export interface EventAttendee {
   id: number;
   display_name: string;
   avatar_url?: string | null;
+  avatar_crop?: BorderCrop | null;
 }
 
 export interface EventProfile {

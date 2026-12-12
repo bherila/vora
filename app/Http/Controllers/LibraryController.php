@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use App\Enums\Audience;
 use App\Enums\MediaPurpose;
 use App\Enums\MediaType;
-use App\Enums\RestrictionCapability;
 use App\Http\Requests\Library\LibraryCollectionRequest;
 use App\Http\Requests\Library\LibraryItemRequest;
 use App\Http\Requests\Library\LibraryListRequest;
@@ -18,17 +17,18 @@ use App\Models\LibraryCollection;
 use App\Models\LibraryItem;
 use App\Models\User;
 use App\Services\Library\LibraryAccess;
+use App\Services\Library\LibraryListing;
 use App\Services\Library\LibraryPresenter;
 use App\Services\Library\LibraryService;
 use App\Services\Media\AccountStorageUsage;
 use App\Services\Media\MediaDuplicateService;
 use App\Services\Media\MediaResponseService;
 use App\Services\Media\MediaUploadService;
-use App\Services\Moderation\RestrictionGate;
 use App\Support\MediaUploadContext;
 use App\Support\PaginationMeta;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -43,10 +43,17 @@ class LibraryController extends Controller
         private readonly LibraryAccess $access,
         private readonly LibraryService $library,
         private readonly LibraryPresenter $presenter,
+        private readonly LibraryListing $listing,
     ) {}
 
-    public function page(Request $request, AccountStorageUsage $usage): View
+    public function page(Request $request, AccountStorageUsage $usage): View|RedirectResponse
     {
+        // Items used to open in a modal at /library?item=<ulid>; keep those links working.
+        $legacyItem = $request->query('item');
+        if (is_string($legacyItem) && preg_match('/\A[0-9A-HJKMNP-TV-Z]{26}\z/', $legacyItem) === 1) {
+            return redirect()->route('library.items.show', ['ulid' => $legacyItem]);
+        }
+
         return view('library.index', ['initialData' => ['library' => [
             'enabled' => (bool) $request->user()->canUseLibrary(),
             'storage_usage' => $usage->forUser($request->user()),
@@ -58,38 +65,9 @@ class LibraryController extends Controller
     public function index(LibraryListRequest $request): JsonResponse
     {
         $user = $request->user();
-        $section = $request->validated('section', 'all');
-        $query = $section === 'shared' ? $this->access->sharedItems($user) : $user->libraryItems()->getQuery();
-        if ($ulid = $request->validated('collection_ulid')) {
-            $collection = $this->collection($user, $ulid);
-            $query = $collection->items()->getQuery();
-        }
-        if ($section === 'uploaded') {
-            $query->where('source', 'upload');
-        } elseif ($section === 'saved') {
-            $query->where('source', 'saved');
-        } elseif ($section === 'notes') {
-            $query->whereNull('media_id');
-        }
-        if ($search = $request->validated('q')) {
-            $query->where(fn (Builder $q) => $q->where('title', 'like', '%'.$search.'%')->orWhere('body', 'like', '%'.$search.'%'));
-        }
-        $query->where(fn (Builder $visible) => $visible->where('library_items.user_id', $user->id)->orWhere('source', '!=', 'saved'));
-        $restricted = app(RestrictionGate::class)->denies($user, RestrictionCapability::MediaView);
-        $query->where(function (Builder $q) use ($user, $restricted): void {
-            $q->where('library_items.user_id', $user->id)->orWhereNull('media_id')
-                ->orWhereHas('media', function (Builder $media) use ($user, $restricted): void {
-                    $media->where(function (Builder $acl) use ($user): void {
-                        $acl->where('purpose', '!=', MediaPurpose::Event->value)
-                            ->orWhere(fn (Builder $eventMedia) => $eventMedia->where('purpose', MediaPurpose::Event->value)->viewableBy($user));
-                    })->where('upload_status', 'ready')->where(function (Builder $visible) use ($user, $restricted): void {
-                        $visible->where('user_id', $user->id);
-                        if (! $restricted) {
-                            $visible->orWhere('moderation_status', 'approved');
-                        }
-                    });
-                });
-        });
+        $collectionUlid = $request->validated('collection_ulid');
+        $collection = $collectionUlid ? $this->collection($user, $collectionUlid) : null;
+        $query = $this->listing->query($user, $request->validated('section', 'all'), $collection, $request->validated('q'));
         $page = $query->with(self::ITEM_RELATIONS)->latest('library_items.created_at')->orderByDesc('library_items.id')->paginate(24);
 
         return response()->json([
@@ -167,10 +145,21 @@ class LibraryController extends Controller
         return $this->itemResponse($request->user(), $item, 201);
     }
 
+    /** A full page for one item; the same visibility as the item API, so a hidden item is a 404. */
+    public function itemPage(Request $request, string $ulid): View
+    {
+        $item = $this->visibleItem($request->user(), $ulid);
+
+        return view('library.item', ['initialData' => ['libraryItem' => [
+            'enabled' => (bool) $request->user()->canUseLibrary(),
+            'item' => $this->presenter->item($item, $request->user(), resolveHls: true),
+            'neighbours' => $this->listing->neighbours($item, $request->user(), $request->query('from')),
+        ]]]);
+    }
+
     public function show(Request $request, string $ulid): JsonResponse
     {
-        $item = LibraryItem::query()->where('ulid', $ulid)->with(self::ITEM_RELATIONS)->firstOrFail();
-        abort_unless($this->access->canViewItem($request->user(), $item), 404, 'Not found.');
+        $item = $this->visibleItem($request->user(), $ulid);
 
         return response()->json(['success' => true, 'data' => $this->presenter->item($item, $request->user(), resolveHls: true)]);
     }
@@ -242,7 +231,7 @@ class LibraryController extends Controller
                 perceptualHash: $request->validated('perceptual_hash'), purpose: MediaPurpose::Library,
                 discoverable: false, fileHash: $request->validated('file_hash'),
                 expectedSizeBytes: (int) $request->validated('size'),
-                thumbnailSizeBytes: $request->validated('thumbnail_size'),
+                thumbnailSizeBytes: $request->validated('thumbnail_size'), liveClip: $request->liveClip(),
             );
             $item = $this->library->referenceMedia($request->user(), $result['media']);
             $this->library->addToCollection($request->user(), $item, $request->validated('collection_ulid'));
@@ -258,6 +247,7 @@ class LibraryController extends Controller
             'success' => true, 'data' => $responder->item($result['media']),
             'upload_url' => $result['upload_url'], 'upload_headers' => $result['upload_headers'],
             'thumbnail_upload_url' => $result['thumbnail_upload_url'], 'thumbnail_upload_headers' => $result['thumbnail_upload_headers'],
+            'live_upload_url' => $result['live_upload_url'], 'live_upload_headers' => $result['live_upload_headers'],
             'multipart' => [
                 'enabled' => (bool) config('media.multipart.enabled', true) && $result['media']->type->isVideo(),
                 'threshold_bytes' => (int) config('media.multipart.threshold_bytes'),
@@ -291,6 +281,14 @@ class LibraryController extends Controller
             ->map(fn (Character $character): array => ['ulid' => $character->ulid, 'display_name' => $character->display_name])->values();
 
         return response()->json(['success' => true, 'data' => $characters]);
+    }
+
+    private function visibleItem(User $user, string $ulid): LibraryItem
+    {
+        $item = LibraryItem::query()->where('ulid', $ulid)->with(self::ITEM_RELATIONS)->firstOrFail();
+        abort_unless($this->access->canViewItem($user, $item), 404, 'Not found.');
+
+        return $item;
     }
 
     private function collection(User $user, string $ulid): LibraryCollection

@@ -124,6 +124,7 @@ class NavbarHydrationTest extends TestCase
             'Interests',
             'Media review',
             'Duplicate clusters',
+            'Thumbnails',
             'Abuse reports',
             'Story review',
             'Posts review',

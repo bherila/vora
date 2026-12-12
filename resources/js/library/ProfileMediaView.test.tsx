@@ -42,7 +42,7 @@ it('shows who can see each item and how many items each audience holds', async (
   const audiences = screen.getByRole('group', { name: 'Who can see it' });
   expect(within(audiences).getByRole('button', { name: 'All 3' })).toHaveAttribute('aria-pressed', 'true');
   expect(within(audiences).getByRole('button', { name: 'Only me 1' })).toBeInTheDocument();
-  expect(within(audiences).getByRole('button', { name: 'Public 0' })).toBeInTheDocument();
+  expect(within(audiences).getByRole('button', { name: 'Everyone 0' })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Upload media' })).toHaveAttribute('href', '/upload');
 });
 
@@ -94,4 +94,61 @@ it('offers to clear filters when nothing matches', async () => {
 
   fireEvent.click(await screen.findByRole('button', { name: 'Clear filters' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'All 3' })).toHaveAttribute('aria-pressed', 'true'));
+});
+
+describe('privacy check variant', () => {
+  const sharing = { explore: 2, unlisted: 1, public_link: 1, in_review: 1 };
+  const shared = [
+    media(4, 'Sunset', { audience: 'everyone', discoverable: true, active_share_link_count: 1 }),
+    media(5, 'Garden', { audience: 'everyone', discoverable: false, active_share_link_count: 0 }),
+  ];
+
+  beforeEach(() => {
+    get.mockResolvedValue({
+      data: shared,
+      meta: { current_page: 1, last_page: 1, per_page: 24, total: 2, has_more: false, audience_counts: { ...counts, everyone: 3 }, sharing_counts: sharing },
+    });
+  });
+
+  it('summarises who can see your media, widest first, and asks for the sharing counts', async () => {
+    render(<ProfileMediaView characters={[]} variant="privacy" />);
+    await screen.findByText('Sunset');
+
+    const choices = within(screen.getByRole('group', { name: 'Who can see it' })).getAllByRole('button');
+    expect(choices.map((button) => button.getAttribute('aria-pressed') === 'true' ? `[${button.textContent}]` : button.textContent?.split(/\d/)[0]))
+      .toEqual(['[All6Every photo and video on your profile and personas.]', 'Public link', 'Everyone, in Explore', 'Everyone, not in Explore', 'Followers', 'Mutuals', 'Chosen people', 'Only me']);
+    expect(screen.getByRole('button', { name: 'Public link 1' })).toHaveAccessibleDescription(/without signing in/);
+    expect(screen.queryByRole('heading', { name: 'Profile media' })).toBeNull();
+
+    const url = new URL(String(get.mock.calls.at(-1)?.[0]), 'https://vora.example');
+    expect(url.searchParams.get('sharing_counts')).toBe('1');
+  });
+
+  it('marks Explore listing and live public links on each item', async () => {
+    render(<ProfileMediaView characters={[]} variant="privacy" />);
+
+    const card = (title: string): HTMLElement => screen.getByText(title).closest<HTMLElement>('[data-slot="card"]') ?? document.body;
+    await screen.findByText('Sunset');
+    const sunset = card('Sunset');
+    expect(within(sunset).getByText('In Explore')).toBeInTheDocument();
+    expect(within(sunset).getByText('Public link')).toBeInTheDocument();
+    const garden = card('Garden');
+    expect(within(garden).getByText('Not in Explore')).toBeInTheDocument();
+    expect(within(garden).queryByText('Public link')).toBeNull();
+  });
+
+  it('filters by a sharing group and points out items still in review', async () => {
+    render(<ProfileMediaView characters={[]} variant="privacy" />);
+    await screen.findByText('Sunset');
+
+    expect(screen.getByText(/1 item is waiting for review/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Public link 1' }));
+    await waitFor(() => {
+      const url = new URL(String(get.mock.calls.at(-1)?.[0]), 'https://vora.example');
+      expect(url.searchParams.get('audience')).toBe('public_link');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show it' }));
+    await waitFor(() => expect(screen.getByLabelText('Review')).toHaveValue('in_review'));
+  });
 });

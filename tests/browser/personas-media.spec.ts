@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 
-import { login, peerContext, type TestAccounts } from './helpers';
+import { atPath, login, peerContext, type TestAccounts } from './helpers';
 
 interface Persona { id: number; ulid: string; display_name: string; }
 interface MediaFixture { ulid: string; title: string; }
@@ -75,10 +75,16 @@ test('Linked and Separate personas retain their privacy across profiles, posts, 
     expect((await bob.request.get(assetUrl)).status()).toBe(404);
     await bob.getByRole('button', { name: 'Follow Vex', exact: true }).click();
     await expect(bob.getByRole('button', { name: 'Following Vex', exact: true })).toBeDisabled();
-    await bob.getByRole('button', { name: '1 follower', exact: true }).click();
-    await expect(bob.getByRole('dialog').getByText('Bob', { exact: true })).toBeVisible();
-    await expect(bob.getByRole('dialog').getByText('Alice', { exact: true })).toHaveCount(0);
-    await bob.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+    await bob.getByRole('link', { name: '1 follower', exact: true }).click();
+    await expect(bob).toHaveURL(atPath(`/c/${separate.ulid}/followers`));
+    await expect(bob.getByRole('heading', { name: "Vex's followers", exact: true })).toBeVisible();
+    const followers = bob.getByRole('list', { name: "Vex's followers", exact: true });
+    await expect(followers.getByRole('link', { name: 'Bob', exact: true })).toBeVisible();
+    await expect(followers.getByText('Alice', { exact: true })).toHaveCount(0);
+    await expect(bob.locator(`a[href="/users/${accounts.alice.id}"]`)).toHaveCount(0);
+    await expect.poll(() => bob.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await bob.getByRole('link', { name: '← Back to Vex', exact: true }).click();
+    await expect(bob).toHaveURL(atPath(`/c/${separate.ulid}`));
     await bob.goto(`/p/${post.ulid}`);
     await expect(bob.getByText('Separate persona followers update', { exact: true })).toBeVisible();
     await expect(bob.locator(`a[href="/c/${separate.ulid}"]`).first()).toContainText('Vex');

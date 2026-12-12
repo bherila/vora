@@ -1,11 +1,12 @@
 import { expect, type Page, test } from '@playwright/test';
 
-import { login, type TestAccounts } from './helpers';
+import { atPath, login, type TestAccount, type TestAccounts } from './helpers';
 
 interface EventFixtures {
   event: { ulid: string; name: string };
   private_event: { ulid: string };
   media: { id: number; ulid: string; title: string }[];
+  admin: TestAccount;
 }
 
 async function expectFitsViewport(page: Page): Promise<void> {
@@ -100,4 +101,52 @@ test('attendees discover uploads, browse photos and Save privately without an or
   await expect(page.getByText('Private shower', { exact: true })).toHaveCount(0);
   await expectFitsViewport(page);
   await page.screenshot({ path: testInfo.outputPath('event-gallery.png'), fullPage: true });
+});
+
+test('organizers create and edit an Event on its own page, and return to the Event', async ({ page, request }, testInfo) => {
+  const suffix = `Event form ${testInfo.project.name}`;
+  const accounts = await (await request.get('/__browser/fixtures', { headers: { 'x-browser-name-suffix': suffix } })).json() as TestAccounts;
+  const response = await request.get('/__browser/event-fixtures', {
+    headers: { 'x-browser-owner': String(accounts.alice.id), 'x-browser-saver': String(accounts.bob.id), 'x-browser-name-suffix': suffix },
+  });
+  expect(response.ok()).toBeTruthy();
+  const { admin } = await response.json() as EventFixtures;
+  await login(page, admin, 'Browser Admin', '/events');
+
+  await page.getByText('Manage events', { exact: true }).click();
+  await page.getByRole('link', { name: 'Create event', exact: true }).click();
+  await expect(page).toHaveURL(atPath('/events/new'));
+  await expect(page.getByRole('heading', { level: 1, name: 'Create event' })).toBeVisible();
+  await expectFitsViewport(page);
+  const name = `Rehearsal dinner ${suffix}`;
+  await page.getByLabel('Name', { exact: true }).fill(name);
+  await page.getByLabel('Who can access this event?').selectOption('specific');
+  await page.getByRole('checkbox', { name: `Alice ${suffix}`, exact: true }).check();
+
+  // Leaving with unsaved changes asks first; declining stays on the form.
+  page.once('dialog', (dialog) => {
+    expect(dialog.message()).toBe('Discard your unsaved event changes?');
+    void dialog.dismiss();
+  });
+  await page.getByRole('link', { name: '← Back to Events', exact: true }).click();
+  await expect(page).toHaveURL(atPath('/events/new'));
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue(name);
+
+  // A new Event opens once saved.
+  await page.getByRole('button', { name: 'Save event', exact: true }).click();
+  await expect(page).toHaveURL((url) => url.pathname === '/events' && url.searchParams.has('event_ulid'));
+  const ulid = new URL(page.url()).searchParams.get('event_ulid') ?? '';
+  await expect(page.getByLabel('Event', { exact: true })).toHaveValue(ulid);
+  await expect(page.getByText('Selected attendees only', { exact: true })).toBeVisible();
+
+  // Editing returns to the Event it was opened from.
+  await page.getByRole('link', { name: 'Edit event', exact: true }).click();
+  await expect(page).toHaveURL(atPath(`/events/${ulid}/edit`));
+  await expect(page.getByRole('heading', { level: 1, name: 'Edit event' })).toBeVisible();
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue(name);
+  await expect(page.getByRole('checkbox', { name: `Alice ${suffix}`, exact: true })).toBeChecked();
+  await page.getByLabel('Name', { exact: true }).fill(`${name} (moved)`);
+  await page.getByRole('button', { name: 'Save event', exact: true }).click();
+  await expect(page).toHaveURL((url) => url.pathname === '/events' && url.searchParams.get('event_ulid') === ulid);
+  await expect(page.getByRole('option', { name: `${name} (moved)`, exact: true })).toBeAttached();
 });

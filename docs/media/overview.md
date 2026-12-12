@@ -23,6 +23,12 @@ review before anyone other than the uploader can see it.
 6. **Delete** — the owner may delete an item; the source object is removed from
    its bucket and the row is deleted.
 
+The owner edits an item's title, character and privacy on its own page,
+`/m/{ulid}/edit`, reached from **Edit** on `/m/{ulid}`. It saves through
+`PATCH /api/media/{id}` and is authorized the same way, so anyone else gets the
+same 404, and like that endpoint it needs the `profiles` module. The page warns
+before leaving with unsaved changes and returns to the item after saving.
+
 ## Key code
 
 | Concern | Location |
@@ -41,6 +47,23 @@ review before anyone other than the uploader can see it.
 | Enums / traits | `app/Enums/*`, `app/Traits/HasVisibility.php`, `app/Traits/Moderatable.php` |
 | Config | `config/media.php`, `config/filesystems.php` |
 | Frontend | `resources/js/user/media.tsx`, `resources/js/admin/media.tsx`, `resources/js/media/*` |
+
+## Single media page
+
+`/m/{ulid}` shows one gallery item. Its Previous and Next links (and the
+ArrowLeft/ArrowRight keys, except while a text field, video, slider or dialog
+has focus) step through the owning identity's gallery newest first: the
+account's profile media, or a persona's `/c/{ulid}` media. The server computes
+them in the page's bootstrap data (`MediaNeighbours`) from the profile tab's own
+query, behind the same gate as that tab, so they skip anything the viewer's
+listing hides and say nothing about it. Where the viewer may not list that
+gallery (for example a public item on a followers-only profile), there are no
+links. The list a viewer arrived from (Explore, Feed) is not followed.
+
+Once the shown photo has loaded, and unless the viewer saves data or is on 2G,
+the page warms its neighbours' photos into the browser cache through the same
+protected asset routes; videos and HLS are never fetched early. Owner and admin
+pages show freshly signed storage URLs, so nothing is warmed there.
 
 ## Tuning
 
@@ -68,7 +91,7 @@ file from usage. Completed files without a recorded size are counted in
 
 This measures logical original-file usage, not the object-storage bill:
 thumbnails, reviewed copies, and HLS derivatives are excluded. Unfinished uploads
-reserve their declared original size separately until completion, cancellation,
+reserve their declared original size separately until completion
 or stale-upload cleanup.
 
 Admins set the site-wide default quota in Admin Users. Unset per-user limits
@@ -93,7 +116,9 @@ active file sizes block new storage under a finite limit until verified.
 
 Uploads and durable Saves serialize on the account before checking capacity;
 completion verifies actual object size before replacing its reservation. Failed
-direct uploads cancel their pending record so retries do not reserve space twice.
+direct uploads cancel their pending record. Canceled and aborted uploads still
+reserve space until stale-upload cleanup removes any late files after the
+upload URL expires. Retrying before cleanup requires additional free space.
 Reading, removing files, and revoking sharing remain available above the limit.
 Lowering either the default or an account override preserves existing content;
 new storage and completion of pending uploads use the current effective limit.
@@ -109,6 +134,22 @@ playback. The account menu links to Library. Admins enable new uploads, saves,
 notes, and collection creation from Admin Users. Disabling storage preserves
 existing viewing, removal, and access-revocation operations. Recipients need
 no storage entitlement to view an explicitly shared item or collection.
+
+Each item opens as its own page at `/library/items/{ulid}`, with the same
+visibility check as `GET /api/library/items/{ulid}`: an item the viewer cannot
+see is a 404. The page shows the media or note, editing, collection membership,
+sharing, Save, download, and removal, and links back to the Library section or
+collection it was opened from. Older `/library?item={ulid}` links redirect there.
+
+Previous and Next links (and the ArrowLeft/ArrowRight keys) step through the
+Library view named by the page's `?from=`, newest first as that view lists
+items; without `?from=`, through All for the viewer's own item or Shared with
+me for someone else's. The server computes them in the page's bootstrap data
+from the same query as `GET /api/library/items` (`LibraryListing`), so they
+never lead outside what that view lists. An unreadable `from`, a collection
+the viewer cannot see, or a view that does not list the item gives no links.
+A search typed on the Library page is not part of `from`, so it is not followed.
+Neighbouring photos are warmed as on the single media page.
 
 The Library supports selection of owned items on the current page. Bulk actions
 add items to a collection, move only the current collection membership, remove

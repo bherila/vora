@@ -21,6 +21,7 @@ use App\Services\Events\EventPresenter;
 use App\Services\Events\EventSettings;
 use App\Services\Favorites\FavoriteService;
 use App\Services\FileStorageService;
+use App\Services\Media\BulkDownloadArchive;
 use App\Services\Media\MediaDuplicateService;
 use App\Services\Media\MediaUploadService;
 use App\Services\Moderation\RestrictionGate;
@@ -183,7 +184,7 @@ class EventMediaController extends Controller
             purpose: MediaPurpose::Event, discoverable: false, fileHash: $request->validated('file_hash'),
             expectedSizeBytes: (int) $request->validated('size'), thumbnailSizeBytes: $request->validated('thumbnail_size'), eventId: $event->id,
             photoMetadata: $request->validated('type') === 'photo' ? $request->validated('photo_metadata') : null,
-            capturedAt: $request->validated('captured_at'),
+            capturedAt: $request->validated('captured_at'), liveClip: $request->liveClip(),
         );
         $media = $result['media']->load(['event.members:id', 'user', 'interests']);
 
@@ -191,6 +192,7 @@ class EventMediaController extends Controller
             'success' => true, 'data' => $this->presenter->media($media, $request->user()),
             'upload_url' => $result['upload_url'], 'upload_headers' => $result['upload_headers'],
             'thumbnail_upload_url' => $result['thumbnail_upload_url'], 'thumbnail_upload_headers' => $result['thumbnail_upload_headers'],
+            'live_upload_url' => $result['live_upload_url'], 'live_upload_headers' => $result['live_upload_headers'],
             'multipart' => [
                 'enabled' => (bool) config('media.multipart.enabled', true) && $media->type->isVideo(),
                 'threshold_bytes' => (int) config('media.multipart.threshold_bytes'), 'part_size_bytes' => (int) config('media.multipart.part_size_bytes'),
@@ -203,6 +205,10 @@ class EventMediaController extends Controller
         $media = $this->visibleMedia($request->user())->where('ulid', $ulid)->first();
         abort_unless($media instanceof Media && $media->isReady(), 404, 'Not found.');
         abort_unless($this->access->canDownloadOriginal($request->user(), $media), 403, 'The uploader has not allowed downloads of this item.');
+        if ($media->hasLiveClip()) {
+            // Both files of the Live Photo, through the ZIP path's own checks.
+            return app(BulkDownloadArchive::class)->response($request->user(), 'events', [$media->ulid], 'event-media-'.$media->ulid.'.zip');
+        }
         $stream = $storage->readStream($media->disk, $media->playbackObjectKey());
         abort_unless(is_resource($stream), 404, 'Not found.');
         $extension = $media->downloadExtension();

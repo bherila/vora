@@ -35,7 +35,7 @@ test('Library bulk organization moves only the current collection membership and
   await page.getByLabel('Search Library items').fill('First');
   await expect(page.getByText('2 selected', { exact: true })).toHaveCount(0);
   await page.getByLabel('Search Library items').fill('');
-  await expect(page.getByRole('button', { name: 'Open Second received note', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open Second received note', exact: true })).toBeVisible();
   await page.getByRole('checkbox', { name: 'Select all on this page', exact: true }).check();
   await page.getByRole('button', { name: 'Move to collection', exact: true }).click();
   let dialog = page.getByRole('dialog');
@@ -45,7 +45,7 @@ test('Library bulk organization moves only the current collection membership and
   await expect(dialog).toHaveCount(0);
   await expect(page.getByText('No items here yet.', { exact: true })).toBeVisible();
   await page.goto(`/library?collection=${setup.other.ulid}`);
-  await expect(page.getByRole('button', { name: 'Open First received note', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open First received note', exact: true })).toBeVisible();
   await page.goto(`/library?collection=${setup.target.ulid}`);
   await page.getByRole('checkbox', { name: 'Select all on this page', exact: true }).check();
   await page.getByRole('button', { name: 'Remove from collection', exact: true }).click();
@@ -59,7 +59,7 @@ test('Library bulk organization moves only the current collection membership and
   dialog = page.getByRole('dialog');
   await expect(dialog.getByText(/keep their own saved items/)).toBeVisible();
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Open First received note', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open First received note', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Remove from Library', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Remove from Library', exact: true }).click();
   await expect(page.getByText('No items here yet.', { exact: true })).toBeVisible();

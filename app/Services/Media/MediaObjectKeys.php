@@ -43,6 +43,20 @@ final class MediaObjectKeys
         return $reviewedPrefix.'/'.$userId.'/'.$ulid.'.'.$extension;
     }
 
+    /**
+     * A Live Photo's clip, on the video disk in the video key layout so its
+     * reviewed copy falls inside the transcoder's source prefix.
+     */
+    public static function liveClip(int $userId, string $ulid, string $extension): string
+    {
+        return self::original(MediaType::Video, $userId, $ulid.'-live', $extension);
+    }
+
+    public static function reviewedLiveClip(int $userId, string $ulid, string $extension): string
+    {
+        return self::reviewedOriginal(MediaType::Video, $userId, $ulid.'-live', $extension);
+    }
+
     /** JPEG thumbnail/poster on the thumbnail disk, whatever the source type. */
     public static function thumbnail(string $ulid): string
     {
@@ -54,10 +68,31 @@ final class MediaObjectKeys
         return self::prefix().'/reviewed-thumbnails/'.$ulid.'.jpg';
     }
 
+    /**
+     * A thumbnail rebuilt by an administrator (docs/media/thumbnail-rebuild.md).
+     * Each rebuild gets a new key, so the asset routes' presigned URLs and
+     * ETags change and no browser keeps showing the bytes it replaced.
+     */
+    public static function rebuiltThumbnail(string $ulid, string $unique): string
+    {
+        return self::prefix().'/thumbnails/'.$ulid.'-'.$unique.'.jpg';
+    }
+
+    public static function rebuiltReviewedThumbnail(string $ulid, string $unique): string
+    {
+        return self::prefix().'/reviewed-thumbnails/'.$ulid.'-'.$unique.'.jpg';
+    }
+
     /** Stem of a poster chosen from a video moment; callers add a unique suffix. */
     public static function posterStem(string $videoUlid, string $unique): string
     {
         return 'posters/'.$videoUlid.'-'.$unique;
+    }
+
+    /** Whether a key is a poster chosen from a video moment (new or legacy layout). */
+    public static function isChosenPoster(?string $key): bool
+    {
+        return $key !== null && str_starts_with($key, 'posters/');
     }
 
     /**

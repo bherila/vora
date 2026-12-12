@@ -100,7 +100,14 @@ class ProviderInvitationService
     {
         $subject = $this->subject($actor);
         // Asked fresh: whether this installation spends a balance must not rest on a minute-old answer.
-        $atProvider = $this->providerAuthority($actor, fresh: true) !== false;
+        $authority = $this->providerAuthority($actor, fresh: true);
+        if ($authority === null) {
+            throw ApplicationInvitationException::for(ApplicationInvitationError::Unavailable);
+        }
+        if ($authority !== false && ! $authority->allowed) {
+            abort(403, self::NO_INVITES);
+        }
+        $atProvider = $authority !== false;
 
         return DB::transaction(function () use ($actor, $subject, $email, $atProvider): array {
             $grant = null;

@@ -7,10 +7,13 @@ use App\Enums\MediaType;
 use App\Enums\RestrictionCapability;
 use App\Models\Media;
 use App\Models\User;
+use App\Services\FileStorageService;
 use App\Services\Moderation\RestrictionGate;
 use App\Support\PerceptualHash;
+use App\Support\RecolourMatch;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /** Likely visual versions only: no original, metadata or Saved reference is replaced. */
@@ -19,6 +22,12 @@ class EventPhotoVersions
     public const NEAR_CANDIDATE_LIMIT = 512;
 
     private const MAX_DISTANCE = 4;
+
+    /** Photos sharing one capture second: a burst rarely has more. */
+    private const RECOLOUR_CANDIDATE_LIMIT = 8;
+
+    /** The most of one thumbnail read for a recolour comparison. */
+    private const RECOLOUR_THUMBNAIL_MAX_BYTES = 2 * 1024 * 1024;
 
     private const MIME_TYPES = ['image/jpeg', 'image/png', 'image/heic', 'image/heif'];
 
@@ -56,19 +65,121 @@ class EventPhotoVersions
         ];
     }
 
-    /** Called while account, Event and the newly completed media row are locked. */
-    public function groupCompletedPhoto(Media $media): void
+    /**
+     * Called while account, Event and the newly completed media row are
+     * locked. $recolouredId is recolouredCandidateId()'s answer from before
+     * the lock; here it is only checked to still be an eligible photo, so no
+     * thumbnail is read while the Event is locked.
+     */
+    public function groupCompletedPhoto(Media $media, ?int $recolouredId = null): void
     {
         $hash = self::normalizeHash($media->perceptual_hash);
-        if ($media->purpose !== MediaPurpose::Event || $media->type !== MediaType::Photo
-            || ! self::supportsMime($media->mime_type)
-            || $media->event_id === null || ! $media->isReady() || $hash === null || $media->photo_group_ulid !== null) {
+        if (! $this->groupable($media, $hash) || ! $media->isReady()) {
             return;
         }
-        $query = Media::query()->where('purpose', MediaPurpose::Event)->where('type', MediaType::Photo)
+        $query = $this->candidates($media);
+        $candidate = $this->hashCandidate($query, (string) $hash);
+        if ($candidate === null && $recolouredId !== null && $media->thumbnail_key !== null) {
+            $candidate = (clone $query)->whereKey($recolouredId)->first(['id', 'ulid', 'photo_group_ulid']);
+        }
+        if ($candidate !== null) {
+            // An unmatched root keeps NULL and implicitly owns its ULID. Only
+            // the new locked row changes; older media locks and Saves stay intact.
+            $media->photo_group_ulid = $candidate->photo_group_ulid ?? $candidate->ulid;
+            $media->saveQuietly();
+        }
+    }
+
+    /**
+     * Before an upload's completion transaction, without locks: the photo this
+     * one is a recolour of, or that is a recolour of it ({@see RecolourMatch}).
+     * Only when no hash would group it. Candidates were shot at the same second
+     * and have the same dimensions, so thumbnails are read only for those.
+     * Best effort: a storage failure leaves the photo ungrouped.
+     */
+    public function recolouredCandidateId(Media $media): ?int
+    {
+        $hash = self::normalizeHash($media->perceptual_hash);
+        if (! $this->groupable($media, $hash) || $media->isReady() || $media->captured_at === null
+            || $media->photo_width === null || $media->photo_height === null || $media->thumbnail_key === null) {
+            return null;
+        }
+        // Completion rechecks storage under lock. Do not spend the optional
+        // comparison budget on a missing original or an unusable thumbnail.
+        try {
+            $storage = app(FileStorageService::class);
+            if ($media->trashed() || ! $storage->fileExists($media->disk, $media->object_key)) {
+                return null;
+            }
+            $size = $storage->getFileSize((string) config('media.thumbnail_disk'), $media->thumbnail_key);
+            if ($size === null || $size < 1 || $size > $this->thumbnailLimit()) {
+                return null;
+            }
+            // Only one comparison per upload in this window, including concurrent
+            // retries. Keep storage reads and GD work outside the Event lock.
+            if (! Cache::add('event-recolour:'.$media->ulid, true, 600)) {
+                return null;
+            }
+        } catch (\Throwable $exception) {
+            report($exception);
+
+            return null;
+        }
+        $query = $this->candidates($media);
+        if ($this->hashCandidate($query, (string) $hash) !== null) {
+            return null;
+        }
+        $candidates = (clone $query)->where('captured_at', $media->captured_at)
+            ->where('photo_width', $media->photo_width)->where('photo_height', $media->photo_height)
+            ->whereNotNull('thumbnail_key')->orderBy('id')->limit(self::RECOLOUR_CANDIDATE_LIMIT)
+            ->get(['id', 'thumbnail_key']);
+        if ($candidates->isEmpty()) {
+            return null;
+        }
+        try {
+            $sample = $this->thumbnailSample($media->thumbnail_key);
+            if ($sample === null) {
+                return null;
+            }
+            $best = null;
+            $bestScore = RecolourMatch::THRESHOLD;
+            foreach ($candidates as $possible) {
+                $other = $this->thumbnailSample((string) $possible->thumbnail_key);
+                $score = $other === null ? null : RecolourMatch::score($sample, $other);
+                if ($score !== null && $score >= $bestScore && ($best === null || $score > $bestScore)) {
+                    $best = $possible->id;
+                    $bestScore = $score;
+                }
+            }
+
+            return $best;
+        } catch (\Throwable $exception) {
+            report($exception);
+
+            return null;
+        }
+    }
+
+    private function groupable(Media $media, ?string $hash): bool
+    {
+        return $media->purpose === MediaPurpose::Event && $media->type === MediaType::Photo
+            && self::supportsMime($media->mime_type)
+            && $media->event_id !== null && $hash !== null && $media->photo_group_ulid === null;
+    }
+
+    /** @return Builder<Media> */
+    private function candidates(Media $media): Builder
+    {
+        return Media::query()->where('purpose', MediaPurpose::Event)->where('type', MediaType::Photo)
             ->whereIn('mime_type', self::MIME_TYPES)
+            ->where('user_id', $media->user_id)
             ->where('event_id', $media->event_id)->where('upload_status', 'ready')->whereKeyNot($media->id)
             ->whereNotNull('perceptual_hash');
+    }
+
+    /** @param Builder<Media> $query */
+    private function hashCandidate(Builder $query, string $hash): ?Media
+    {
         // The indexed exact lookup is not restricted by the recent near-match
         // window, so an older exact visual hash remains discoverable.
         $exact = (clone $query)->where('perceptual_hash', $hash)
@@ -77,24 +188,46 @@ class EventPhotoVersions
             ->whereRaw('HEX(perceptual_hash) = ?', [strtoupper(bin2hex($hash))]);
         $candidate = (clone $exact)->whereNotNull('photo_group_ulid')->orderBy('id')->first(['id', 'ulid', 'photo_group_ulid'])
             ?? $exact->orderBy('id')->first(['id', 'ulid', 'photo_group_ulid']);
-        if ($candidate === null) {
-            $distance = self::MAX_DISTANCE + 1;
-            foreach ($query->orderByDesc('id')->limit(self::NEAR_CANDIDATE_LIMIT)->get(['id', 'ulid', 'photo_group_ulid', 'perceptual_hash']) as $possible) {
-                $normalized = self::normalizeHash($possible->perceptual_hash);
-                $bits = $normalized === null ? null : PerceptualHash::hammingDistance($hash, $normalized);
-                if ($bits !== null && $bits <= self::MAX_DISTANCE
-                    && ($candidate === null || $bits < $distance || ($bits === $distance && $possible->id < $candidate->id))) {
-                    $candidate = $possible;
-                    $distance = $bits;
-                }
+        if ($candidate !== null) {
+            return $candidate;
+        }
+        $distance = self::MAX_DISTANCE + 1;
+        foreach ((clone $query)->orderByDesc('id')->limit(self::NEAR_CANDIDATE_LIMIT)->get(['id', 'ulid', 'photo_group_ulid', 'perceptual_hash']) as $possible) {
+            $normalized = self::normalizeHash($possible->perceptual_hash);
+            $bits = $normalized === null ? null : PerceptualHash::hammingDistance($hash, $normalized);
+            if ($bits !== null && $bits <= self::MAX_DISTANCE
+                && ($candidate === null || $bits < $distance || ($bits === $distance && $possible->id < $candidate->id))) {
+                $candidate = $possible;
+                $distance = $bits;
             }
         }
-        if ($candidate !== null) {
-            // An unmatched root keeps NULL and implicitly owns its ULID. Only
-            // the new locked row changes; older media locks and Saves stay intact.
-            $media->photo_group_ulid = $candidate->photo_group_ulid ?? $candidate->ulid;
-            $media->saveQuietly();
+
+        return $candidate;
+    }
+
+    private function thumbnailLimit(): int
+    {
+        // Thumbnails are about 100 KB; 0 or less configures no upload limit.
+        $configured = (int) config('media.thumbnail.max_bytes');
+
+        return $configured > 0 ? min($configured, self::RECOLOUR_THUMBNAIL_MAX_BYTES) : self::RECOLOUR_THUMBNAIL_MAX_BYTES;
+    }
+
+    /** @return array{width: int, height: int, rgb: list<array{float, float, float}>}|null */
+    private function thumbnailSample(string $key): ?array
+    {
+        $limit = $this->thumbnailLimit();
+        $stream = app(FileStorageService::class)->readStream((string) config('media.thumbnail_disk'), $key);
+        if (! is_resource($stream)) {
+            return null;
         }
+        try {
+            $bytes = stream_get_contents($stream, $limit + 1);
+        } finally {
+            fclose($stream);
+        }
+
+        return $bytes === false || strlen($bytes) > $limit ? null : RecolourMatch::sample($bytes);
     }
 
     /** @param Builder<Media> $query @return Builder<Media> */
@@ -105,7 +238,7 @@ class EventPhotoVersions
         $kind = 'CASE WHEN '.$published.' THEN 1 ELSE 0 END';
         $key = 'CASE WHEN '.$published.' THEN COALESCE(media.photo_group_ulid, media.ulid) ELSE media.ulid END';
         $ranked = (clone $query)->reorder()->setEagerLoads([])->select('media.id')
-            ->selectRaw('ROW_NUMBER() OVER (PARTITION BY media.event_id, '.$kind.', '.$key.' ORDER BY '.$this->rankOrder().') AS version_rank');
+            ->selectRaw('ROW_NUMBER() OVER (PARTITION BY media.event_id, media.user_id, '.$kind.', '.$key.' ORDER BY '.$this->rankOrder().') AS version_rank');
         $ids = DB::query()->fromSub($ranked->toBase(), 'ranked_photos')->select('id')->where('version_rank', 1);
 
         // Select only actual Media columns, never dirty synthetic attributes
@@ -132,7 +265,7 @@ class EventPhotoVersions
     {
         $root = $anchor->photo_group_ulid ?? $anchor->ulid;
 
-        return $query->where('event_id', $anchor->event_id)
+        return $query->where('event_id', $anchor->event_id)->where('user_id', $anchor->user_id)
             ->where(fn (Builder $group) => $group->where('photo_group_ulid', $root)
                 ->orWhere(fn (Builder $original) => $original->whereNull('photo_group_ulid')->where('ulid', $root)));
     }
@@ -160,14 +293,14 @@ class EventPhotoVersions
                 $groups->orWhere(fn (Builder $group) => $this->inGroup($group, $photo));
             }
         });
-        $partition = 'media.event_id, COALESCE(media.photo_group_ulid, media.ulid)';
-        $ranked = $query->select(['media.event_id', 'media.ulid'])->selectRaw('COALESCE(media.photo_group_ulid, media.ulid) AS photo_root')
+        $partition = 'media.event_id, media.user_id, COALESCE(media.photo_group_ulid, media.ulid)';
+        $ranked = $query->select(['media.event_id', 'media.user_id', 'media.ulid'])->selectRaw('COALESCE(media.photo_group_ulid, media.ulid) AS photo_root')
             ->selectRaw('COUNT(*) OVER (PARTITION BY '.$partition.') AS visible_count')
             ->selectRaw('ROW_NUMBER() OVER (PARTITION BY '.$partition.' ORDER BY '.$this->rankOrder().') AS version_rank');
-        $groups = DB::query()->fromSub($ranked->toBase(), 'visible_versions')->where('version_rank', 1)->get()->keyBy(fn (object $row): string => $row->event_id.':'.$row->photo_root);
+        $groups = DB::query()->fromSub($ranked->toBase(), 'visible_versions')->where('version_rank', 1)->get()->keyBy(fn (object $row): string => $row->event_id.':'.$row->user_id.':'.$row->photo_root);
         $result = [];
         foreach ($photos as $photo) {
-            $group = $groups->get($photo->event_id.':'.($photo->photo_group_ulid ?? $photo->ulid));
+            $group = $groups->get($photo->event_id.':'.$photo->user_id.':'.($photo->photo_group_ulid ?? $photo->ulid));
             if ($group !== null && (int) $group->visible_count > 1) {
                 $result[$photo->id] = ['visible_count' => (int) $group->visible_count, 'preferred_ulid' => $group->ulid, 'is_preferred' => $group->ulid === $photo->ulid];
             }

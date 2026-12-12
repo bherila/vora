@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { logoutDestination } from '@/auth/logout';
@@ -12,54 +12,22 @@ import { EventJoiningNotice, getEventJoiningUrl } from './event-joining';
 interface VerificationStatus {
   email: string;
   verified: boolean;
-  delivery: { status: 'sent' | 'deferred' | 'delivered' | 'bounced' | 'blocked' | 'failed' | 'complained'; sent_at: string } | null;
 }
-
-/** Provider reports usually land within seconds; stop asking after about three minutes. */
-export const STATUS_POLL_MS = 10_000;
-const STATUS_POLL_LIMIT = 18;
-const UNDELIVERABLE = ['bounced', 'blocked', 'failed'];
 
 export function VerifyEmailPage() {
   const joiningUrl = getEventJoiningUrl();
   const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(false);
   const [verification, setVerification] = useState<VerificationStatus | null>(null);
-  const [pollRound, setPollRound] = useState(0);
-  const attempts = useRef(0);
-
-  const loadStatus = useCallback(async (): Promise<VerificationStatus | null> => {
-    try {
-      const response = await fetchWrapper.get('/email/verification-status') as { data: VerificationStatus };
-      setVerification(response.data);
-      return response.data;
-    } catch {
-      return null;
-    }
-  }, []);
-
-  // Watch for a delivery report until it settles, restarting after each resend.
   useEffect(() => {
     let active = true;
-    let timer: number | undefined;
-    attempts.current = 0;
-    const tick = async (): Promise<void> => {
-      const current = await loadStatus();
-      if (!active) return;
-      // A bounce can still follow a "delivered" report, so only verification
-      // or a terminal failure ends the bounded watch early.
-      const settled = current !== null && (current.verified || (current.delivery !== null && UNDELIVERABLE.includes(current.delivery.status)));
-      if (!settled && attempts.current < STATUS_POLL_LIMIT) {
-        attempts.current += 1;
-        timer = window.setTimeout(() => void tick(), STATUS_POLL_MS);
-      }
-    };
-    void tick();
-    return () => { active = false; window.clearTimeout(timer); };
-  }, [loadStatus, pollRound]);
-
-  const undeliverable = verification?.delivery !== null && verification?.delivery !== undefined && UNDELIVERABLE.includes(verification.delivery.status);
-  const deferred = verification?.delivery?.status === 'deferred';
+    void fetchWrapper.get('/email/verification-status').then((response) => {
+      if (active) setVerification((response as { data: VerificationStatus }).data);
+    }).catch(() => {
+      // The resend and continue controls work without the address hint.
+    });
+    return () => { active = false; };
+  }, []);
 
   const handleResend = async (e: FormEvent) => {
     e.preventDefault();
@@ -73,7 +41,6 @@ export function VerifyEmailPage() {
       setStatus('Verification link sent! Please check your inbox.');
     } finally {
       setLoading(false);
-      setPollRound((round) => round + 1);
     }
   };
 
@@ -99,17 +66,6 @@ export function VerifyEmailPage() {
         <CardContent className="space-y-4">
           <EventJoiningNotice stage="verify" />
           {verification && <p className="text-center text-sm">Sent to <strong className="break-all">{verification.email}</strong></p>}
-          {undeliverable && verification && (
-            <Alert variant="destructive">
-              <AlertDescription>
-                We couldn&apos;t deliver the verification email to <strong className="break-all">{verification.email}</strong>. The address may be mistyped, or that mailbox is rejecting mail.
-                {' '}The address comes from your sign-in account: correct it there, then sign in again.
-              </AlertDescription>
-            </Alert>
-          )}
-          {deferred && verification && (
-            <p role="status" className="text-sm text-muted-foreground">The receiving mail server is delaying delivery to {verification.email}. It may still arrive; check spam too.</p>
-          )}
           {status && (
             <Alert>
               <AlertDescription>{status}</AlertDescription>
@@ -117,7 +73,7 @@ export function VerifyEmailPage() {
           )}
 
           <p className="text-center text-sm text-muted-foreground">
-            Check your inbox and spam folder for the verification email.
+            Check your inbox and spam folder. If the address is wrong, correct it in your sign-in account and sign in again.
           </p>
 
           <Button asChild className="w-full"><a href="/email/verify">I&apos;ve verified my email — continue</a></Button>

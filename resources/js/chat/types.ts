@@ -1,7 +1,10 @@
+import type { BorderCrop } from '@/media/CroppedImage';
+
 export interface ChatUser {
   id: string;
   display_name: string;
   avatar_url: string | null;
+  avatar_crop?: BorderCrop | null;
 }
 
 export type LocalMessageStatus = 'failed' | 'pending' | 'sent';

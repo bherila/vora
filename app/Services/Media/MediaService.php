@@ -114,6 +114,15 @@ class MediaService
             $this->storage->deleteFile((string) config('media.thumbnail_disk'), $media->reviewed_thumbnail_key);
         }
 
+        // A Live clip is part of the item; its HLS output is left to the
+        // transcoder's cleanup like a video's.
+        if ($media->live_disk !== null) {
+            foreach (array_filter([$media->live_object_key, $media->live_reviewed_object_key]) as $key) {
+                $this->storage->deleteFile($media->live_disk, $key);
+            }
+            $this->exclusions->forgetLiveOriginal($media);
+        }
+
         // Leave HLS mappings and output to the transcoder's reference-counted
         // cleanup, which removes them once their source objects are gone. Output
         // is shared by content hash, and a duplicate's row records the content

@@ -2,6 +2,7 @@ import { BookOpen, GitBranch, Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 
+import { PrivacyLabel } from '@/components/privacy-badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -46,7 +47,7 @@ function StoryCard({ story, currentUserId, onTogglePublish, onDelete, busy }: {
           <span className={`rounded px-2 py-0.5 ${story.status === 'published' ? 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200' : 'bg-muted text-muted-foreground'}`}>
             {story.status}
           </span>
-          {story.audience !== 'everyone' && <span className="rounded bg-muted px-2 py-0.5 text-muted-foreground">{story.audience}</span>}
+          <PrivacyLabel audience={story.audience} discoverable={story.discoverable} className="rounded bg-muted px-2 py-0.5 text-muted-foreground" />
           {!story.discoverable && <span className="rounded bg-muted px-2 py-0.5 text-muted-foreground">link-only</span>}
           <ReviewBadge story={story} />
           {!isOwner && <span className="rounded bg-muted px-2 py-0.5 text-muted-foreground">co-author</span>}

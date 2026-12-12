@@ -5,9 +5,11 @@ namespace Tests\Feature\Media;
 use App\Enums\Audience;
 use App\Models\Character;
 use App\Models\Media;
+use App\Models\MediaShareLink;
 use App\Models\User;
 use App\Services\FileStorageService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Mockery\MockInterface;
 use Tests\TestCase;
 
@@ -116,5 +118,65 @@ class OwnMediaListingTest extends TestCase
         $data = json_decode($matches[1], true, 512, JSON_THROW_ON_ERROR);
 
         $this->assertSame([$this->persona->id], array_column($data['library']['characters'], 'id'));
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function link(Media $media, array $attributes = []): void
+    {
+        $link = new MediaShareLink;
+        $link->forceFill($attributes + [
+            'ulid' => (string) Str::ulid(),
+            'media_id' => $media->id,
+            'created_by_user_id' => $this->owner->id,
+            'token_hash' => hash('sha256', (string) Str::uuid()),
+            'token' => 'token',
+            'expires_at' => now()->addDay(),
+        ])->save();
+    }
+
+    public function test_privacy_check_splits_everyone_by_explore_and_finds_live_public_links(): void
+    {
+        $unlisted = Media::factory()->for($this->owner)->audience(Audience::Everyone)->unlisted()->approved()->create(['title' => 'Garden', 'created_at' => now()->subDays(5)]);
+        $this->link($this->media['chosen']);
+        $this->link($this->media['public'], ['revoked_at' => now()]);
+        $this->link($unlisted, ['expires_at' => now()->subMinute()]);
+
+        $response = $this->actingAs($this->owner)->getJson('/api/media?sharing_counts=1')->assertOk();
+
+        $this->assertSame(['explore' => 1, 'unlisted' => 1, 'public_link' => 1, 'in_review' => 2], $response->json('meta.sharing_counts'));
+        $counts = array_column($response->json('data'), 'active_share_link_count', 'title');
+        $this->assertSame(['Cosplay' => 0, 'Alps' => 0, 'Birthday clip' => 1, 'Beach draft' => 0, 'Garden' => 0], $counts);
+
+        $this->assertSame(['Alps'], $this->titles(['audience' => 'explore']));
+        $this->assertSame(['Garden'], $this->titles(['audience' => 'unlisted']));
+        // A revoked or expired link no longer counts; a live one does, whatever the audience.
+        $this->assertSame(['Birthday clip'], $this->titles(['audience' => 'public_link']));
+    }
+
+    public function test_sharing_counts_are_only_sent_when_asked_and_follow_the_other_filters(): void
+    {
+        $this->link($this->media['public']);
+
+        $this->assertNull($this->actingAs($this->owner)->getJson('/api/media')->assertOk()->json('meta.sharing_counts'));
+        $this->assertSame(
+            ['explore' => 0, 'unlisted' => 0, 'public_link' => 0, 'in_review' => 1],
+            $this->actingAs($this->owner)->getJson('/api/media?'.http_build_query(['sharing_counts' => 1, 'posted_as' => (string) $this->persona->id]))->json('meta.sharing_counts'),
+        );
+    }
+
+    public function test_privacy_check_page_offers_the_owners_personas(): void
+    {
+        $response = $this->actingAs($this->owner)->get('/me/privacy')->assertOk()->assertSee('id="privacy-check"', false);
+        preg_match('/<script id="initial-data"[^>]*>\s*(.*?)\s*<\/script>/s', (string) $response->getContent(), $matches);
+        $data = json_decode($matches[1], true, 512, JSON_THROW_ON_ERROR);
+
+        $this->assertSame([$this->persona->id], array_column($data['privacyCheck']['characters'], 'id'));
+    }
+
+    public function test_privacy_check_page_requires_sign_in(): void
+    {
+        $this->get('/me/privacy')->assertRedirect();
     }
 }

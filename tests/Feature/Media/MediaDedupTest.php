@@ -182,6 +182,27 @@ class MediaDedupTest extends TestCase
         $this->assertSame($existing->id, $fresh->fresh()->duplicate_of_media_id);
     }
 
+    public function test_the_picture_inside_a_border_is_flagged_by_pdq(): void
+    {
+        $user = User::factory()->approved()->create();
+        $service = app(MediaDuplicateService::class);
+
+        // Both bordered differently: neither own hash is close, the pictures
+        // inside their borders are.
+        $existing = Media::factory()->for($user)->approved()->create([
+            'pdq_hash' => str_repeat('a', 64),
+            'border_pdq_hash' => str_repeat('0', 64),
+        ]);
+        $fresh = Media::factory()->for($user)->create([
+            'pdq_hash' => str_repeat('f', 64),
+            'border_pdq_hash' => str_repeat('0', 63).'1',
+        ]);
+
+        $service->flagPdqDuplicate($fresh);
+
+        $this->assertSame($existing->id, $fresh->fresh()->duplicate_of_media_id);
+    }
+
     public function test_distant_photo_is_not_flagged_by_pdq(): void
     {
         $user = User::factory()->approved()->create();

@@ -26,7 +26,7 @@ test('two accounts log in, follow, chat, navigate history, block, unblock, and l
     await login(bob, accounts.bob, 'Bob');
     // Alternating sessions must retain their own identities in the PHP worker.
     await page.goto('/me');
-    await expect(page.getByRole('button', { name: 'Edit profile', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Edit profile', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Account and identity menu (currently Alice)' })).toBeVisible();
 
     await page.goto(`/users/${accounts.bob.id}`);

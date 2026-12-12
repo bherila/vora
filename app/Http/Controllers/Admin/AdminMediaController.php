@@ -7,11 +7,13 @@ use App\Enums\ModerationStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\MediaProcessingStateRequest;
 use App\Http\Requests\Admin\ModerateMediaRequest;
+use App\Http\Requests\Admin\UpdatePhotoBorderRequest;
 use App\Models\Media;
 use App\Models\User;
 use App\Services\Media\AdminMediaResponseService;
 use App\Services\Media\GlobalMediaDuplicateService;
 use App\Services\Media\MediaModerationService;
+use App\Services\Media\PdqImageService;
 use App\Services\SettingsService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -40,12 +42,15 @@ class AdminMediaController extends Controller
 
     /**
      * JSON list of ALL media for review, regardless of owner, privacy, or
-     * review state. Optionally filtered by ?status=. Includes the internal
-     * moderation fields (admin-only view).
+     * review state. Optionally filtered by ?status=: a moderation status, or
+     * `borders` for the photos with a solid border (MEDIA_PHOTO_BORDERS),
+     * boldest crop first. Includes the internal moderation fields (admin-only
+     * view).
      */
     public function apiIndex(Request $request): JsonResponse
     {
         $status = $request->query('status');
+        $borders = $status === 'borders';
         $perPage = (int) config('media.page_size', 24);
 
         $query = Media::query()
@@ -60,11 +65,23 @@ class AdminMediaController extends Controller
             ->where(fn (Builder $q) => $this->reviewable($q))
             ->when(in_array($status, ModerationStatus::values(), true), function (Builder $q) use ($status): void {
                 $q->where('moderation_status', $status);
-            })
+            });
+        if ($borders) {
+            // Rejected photos are never shown, so their borders do not matter.
+            // Nothing is listed while borders are off: no crop is shown then.
+            $query->where('type', MediaType::Photo->value)
+                ->whereNotNull('photo_border_kept')
+                ->where('moderation_status', '!=', ModerationStatus::Rejected->value)
+                ->when(PdqImageService::photoBorderMode() === 'off', fn (Builder $q) => $q->whereRaw('1 = 0'))
+                // The boldest crops are the likeliest to be wrong: check them first.
+                ->orderBy('photo_border_kept')
+                ->orderBy('id');
+        } else {
             // Pending first so the review queue surfaces new uploads, then newest.
-            ->orderByRaw('CASE WHEN moderation_status = ? THEN 0 ELSE 1 END', [ModerationStatus::Pending->value])
-            ->latest()
-            ->orderByDesc('id');
+            $query->orderByRaw('CASE WHEN moderation_status = ? THEN 0 ELSE 1 END', [ModerationStatus::Pending->value])
+                ->latest()
+                ->orderByDesc('id');
+        }
 
         // "Load more" after moderating rows in place: the client sends how many
         // rows it already holds, because moderated rows leave (or move within)
@@ -97,9 +114,11 @@ class AdminMediaController extends Controller
             'success' => true,
             'duplicate_scan' => $this->duplicates->scanStatus(),
             // Videos still being copied for review, not listed yet.
-            'preparing_videos' => in_array($status, [ModerationStatus::Approved->value, ModerationStatus::Rejected->value], true)
+            'preparing_videos' => $borders || in_array($status, [ModerationStatus::Approved->value, ModerationStatus::Rejected->value], true)
                 ? 0
                 : $this->preparing()->count(),
+            // What the app does with solid photo borders (off, detect or on).
+            'photo_border_mode' => PdqImageService::photoBorderMode(),
             // Rows whose worker results are being read in the background; poll
             // their state with GET /api/admin/media/processing-state.
             'refreshing' => $this->responder->refreshUnresolved($paginator->items()),
@@ -160,13 +179,15 @@ class AdminMediaController extends Controller
             $notes = $request->validated()['notes'] ?? null;
 
             if ($request->validated()['action'] === 'approve') {
-                // Never publish bytes the reviewer could not have seen: a video
-                // is approved only from its review copy.
-                if ($media->type->isVideo() && $media->isPendingReview() && $media->reviewed_object_key === null) {
+                // Never publish bytes the reviewer could not have seen: a video,
+                // and a Live Photo's clip, are approved only from a review copy.
+                $videoPending = $media->type->isVideo() && $media->reviewed_object_key === null;
+                $clipPending = $media->hasLiveClip() && $media->live_reviewed_object_key === null;
+                if ($media->isPendingReview() && ($videoPending || $clipPending)) {
                     return response()->json([
                         'success' => false,
                         'code' => 'review_copy_pending',
-                        'message' => 'This video is still being prepared for review. Try again in a minute.',
+                        'message' => ($clipPending ? 'This Live Photo’s motion' : 'This video').' is still being prepared for review. Try again in a minute.',
                     ], 409);
                 }
                 $reviewed = $request->validated()['review_version'] ?? null;
@@ -208,16 +229,17 @@ class AdminMediaController extends Controller
     }
 
     /**
-     * Rows the queue lists: everything except a video awaiting review whose
-     * review copy has not been made yet.
+     * Rows the queue lists: everything except an item awaiting review whose
+     * review copy has not been made yet: a video, or a Live Photo's clip.
      *
      * @param  Builder<Media>  $query
      */
     private function reviewable(Builder $query): void
     {
-        $query->where('type', '!=', MediaType::Video->value)
-            ->orWhere('moderation_status', '!=', ModerationStatus::Pending->value)
-            ->orWhereNotNull('reviewed_object_key');
+        $query->where('moderation_status', '!=', ModerationStatus::Pending->value)
+            ->orWhere(fn (Builder $copied) => $copied
+                ->where(fn (Builder $video) => $video->where('type', '!=', MediaType::Video->value)->orWhereNotNull('reviewed_object_key'))
+                ->where(fn (Builder $clip) => $clip->whereNull('live_object_key')->orWhereNotNull('live_reviewed_object_key')));
     }
 
     /** @return Builder<Media> */
@@ -225,9 +247,34 @@ class AdminMediaController extends Controller
     {
         return Media::query()
             ->where('upload_status', 'ready')
-            ->where('type', MediaType::Video->value)
             ->where('moderation_status', ModerationStatus::Pending->value)
-            ->whereNull('reviewed_object_key');
+            ->where(fn (Builder $pending) => $pending
+                ->where(fn (Builder $video) => $video->where('type', MediaType::Video->value)->whereNull('reviewed_object_key'))
+                ->orWhere(fn (Builder $clip) => $clip->whereNotNull('live_object_key')->whereNull('live_reviewed_object_key')));
+    }
+
+    /**
+     * Show a photo whole although a solid border was found (a wrong crop), or
+     * crop it again. The measured border is kept either way.
+     */
+    public function photoBorder(UpdatePhotoBorderRequest $request, Media $media): JsonResponse
+    {
+        if ($media->type !== MediaType::Photo) {
+            return response()->json(['success' => false, 'message' => 'Only photos have a border.'], 422);
+        }
+
+        $showWhole = $request->boolean('show_whole');
+        if ($showWhole !== ($media->photo_border_ignored_at !== null)) {
+            $media->forceFill([
+                'photo_border_ignored_at' => $showWhole ? now() : null,
+                'photo_border_ignored_by_user_id' => $showWhole ? $request->user()->id : null,
+            ])->saveQuietly();
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => ['id' => $media->id, 'border_ignored' => $media->photo_border_ignored_at !== null],
+        ]);
     }
 
     /**

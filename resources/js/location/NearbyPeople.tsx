@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
+import type { BorderCrop } from '@/media/CroppedImage';
 import { safeInternalUrl } from '@/security/dom-url';
 
 import { type VisibleLocation } from './types';
@@ -14,6 +15,7 @@ interface NearbyPerson {
   id: number;
   display_name: string;
   avatar_url?: string | null;
+  avatar_crop?: BorderCrop | null;
   user_type: string | null;
   gender: string | null;
   location: VisibleLocation;
@@ -102,7 +104,7 @@ export function NearbyPeople() {
             <Card key={person.id}>
               <CardHeader>
                 <div className="flex items-center gap-3">
-                  <Avatar name={person.display_name} src={person.avatar_url} sizeClassName="h-10 w-10" />
+                  <Avatar name={person.display_name} src={person.avatar_url} crop={person.avatar_crop} sizeClassName="h-10 w-10" />
                   <div className="min-w-0">
                     <CardTitle className="truncate">{person.display_name}</CardTitle>
                     <CardDescription className="mt-1 flex flex-wrap gap-2">

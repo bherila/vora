@@ -20,6 +20,7 @@ import { useIdentityStore } from '@/identity';
 import { readInitialData } from '@/initialData';
 import { moduleEnabled } from '@/instance';
 import { type Audience } from '@/lib/audience';
+import type { BorderCrop } from '@/media/CroppedImage';
 import type { MediaItem, PagedResponse } from '@/media/types';
 import type { StorySummary } from '@/stories/types';
 import { useProfileSetupGate } from '@/user/profile-setup-gate';
@@ -80,13 +81,13 @@ function identityValue(id: number | null | ''): string {
 }
 
 interface AccountMenuData {
-  navbar?: { accountMenu?: { label?: string; avatarUrl?: string | null } | null };
+  navbar?: { accountMenu?: { label?: string; avatarUrl?: string | null; avatarCrop?: BorderCrop | null } | null };
 }
 
 /** The signed-in account as the navbar shows it, for accounts without personas. */
-function accountIdentity(): { displayName: string; avatarUrl: string | null } | null {
+function accountIdentity(): { displayName: string; avatarUrl: string | null; avatarCrop?: BorderCrop | null } | null {
   const menu = readInitialData<AccountMenuData>().navbar?.accountMenu;
-  return menu?.label ? { displayName: menu.label, avatarUrl: menu.avatarUrl ?? null } : null;
+  return menu?.label ? { displayName: menu.label, avatarUrl: menu.avatarUrl ?? null, avatarCrop: menu.avatarCrop ?? null } : null;
 }
 
 /**
@@ -240,7 +241,7 @@ export function PostComposer({ onCreated, contextInterest = null, lockContext = 
   };
 
   const expanded = focused || body !== '' || showAudience || showAttachments || attachments.length > 0;
-  const avatar = <Avatar name={postingAsName} src={postingAs?.avatarUrl ?? null} sizeClassName="h-10 w-10" />;
+  const avatar = <Avatar name={postingAsName} src={postingAs?.avatarUrl ?? null} crop={postingAs?.avatarCrop} sizeClassName="h-10 w-10" />;
 
   return (
     <>
@@ -274,7 +275,7 @@ export function PostComposer({ onCreated, contextInterest = null, lockContext = 
                     value={identityValue(identity.id)}
                     onClick={() => setCharacterId(identity.id ?? '')}
                   >
-                    <Avatar name={identity.displayName} src={identity.avatarUrl} sizeClassName="h-6 w-6" />
+                    <Avatar name={identity.displayName} src={identity.avatarUrl} crop={identity.avatarCrop} sizeClassName="h-6 w-6" />
                     <span className="truncate">{identity.displayName}</span>
                   </DropdownMenuRadioItem>
                 ))}

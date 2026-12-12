@@ -12,9 +12,11 @@ import { ReportButton } from '@/components/report-button';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
+import type { BorderCrop } from '@/media/CroppedImage';
+import { safeInternalUrl } from '@/security/dom-url';
+import type { PersonaFollowersData } from '@/user/persona-followers';
 import { MediaListTab, PostsListTab, StoriesListTab } from '@/user/profile-tabs';
 import { type ProfileViewAs, ViewAsBanner } from '@/user/view-as-control';
 
@@ -30,6 +32,7 @@ export interface PersonaProfileData {
   display_name: string;
   description: string | null;
   avatar_url: string | null;
+  avatar_crop?: BorderCrop | null;
   user_type: string | null;
   gender: string | null;
   is_owner: boolean;
@@ -45,24 +48,6 @@ export interface PersonaProfileData {
 interface PersonaProfileViewProps {
   persona: PersonaProfileData;
   viewAs?: ProfileViewAs | null;
-}
-
-interface FollowerIdentity {
-  id: number;
-  display_name: string;
-  avatar_url: string | null;
-  restricted: boolean;
-}
-
-interface PersonaFollower {
-  follower: FollowerIdentity;
-  followed_at: string | null;
-}
-
-interface PersonaFollowersData {
-  count: number;
-  viewer_is_following: boolean;
-  followers: PersonaFollower[];
 }
 
 type TabKey = 'media' | 'stories' | 'posts';
@@ -87,7 +72,6 @@ export function PersonaProfileView({ persona, viewAs = null }: PersonaProfileVie
   const [counts, setCounts] = useState<Record<TabKey, number> | null>(null);
   const [followData, setFollowData] = useState<PersonaFollowersData | null>(null);
   const [followPending, setFollowPending] = useState(false);
-  const [followersOpen, setFollowersOpen] = useState(false);
   const ulid = persona.ulid;
   const personaId = persona.id;
   const query = viewAs ? `?view_as=${viewAs.mode}` : '';
@@ -140,7 +124,7 @@ export function PersonaProfileView({ persona, viewAs = null }: PersonaProfileVie
         <CardHeader>
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex min-w-0 items-center gap-4">
-              <Avatar name={persona.display_name} src={persona.avatar_url} sizeClassName="h-20 w-20" />
+              <Avatar name={persona.display_name} src={persona.avatar_url} crop={persona.avatar_crop} sizeClassName="h-20 w-20" />
               <div className="min-w-0">
                 <h1 className="truncate text-2xl font-semibold leading-none">{persona.display_name}</h1>
                 <CardDescription className="mt-1 flex flex-wrap items-center gap-2">
@@ -159,16 +143,11 @@ export function PersonaProfileView({ persona, viewAs = null }: PersonaProfileVie
                   </p>
                 )}
                 {followData && (
-                  <Button
-                    type="button"
-                    variant="link"
-                    size="sm"
-                    className="mt-1 h-auto px-0 text-muted-foreground"
-                    aria-label={followerLabel}
-                    onClick={() => setFollowersOpen(true)}
-                  >
-                    <Users className="h-4 w-4" aria-hidden="true" />
-                    {followerLabel}
+                  <Button variant="link" size="sm" className="mt-1 h-auto px-0 text-muted-foreground" asChild>
+                    <a href={safeInternalUrl(`/c/${encodeURIComponent(ulid)}/followers${query}`) ?? '#'} aria-label={followerLabel}>
+                      <Users className="h-4 w-4" aria-hidden="true" />
+                      {followerLabel}
+                    </a>
                   </Button>
                 )}
               </div>
@@ -241,34 +220,6 @@ export function PersonaProfileView({ persona, viewAs = null }: PersonaProfileVie
         {tab === 'posts' && <PostsListTab endpoint={`/api/c/${persona.ulid}/posts${query}`} emptyTitle="No posts to show." readOnly={readOnly} />}
       </div>
 
-      <Dialog open={followersOpen} onOpenChange={setFollowersOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{persona.display_name}&apos;s followers</DialogTitle>
-            <DialogDescription>People who follow {persona.display_name}.</DialogDescription>
-          </DialogHeader>
-          {followData?.followers?.length ? (
-            <div className="space-y-3">
-              {followData.followers.map((entry) => (
-                <div key={entry.follower.id} className="flex items-center gap-3 rounded-lg border p-3">
-                  <Avatar name={entry.follower.display_name} src={entry.follower.avatar_url} sizeClassName="h-10 w-10" />
-                  <div className="min-w-0">
-                    <a className="block truncate text-sm font-medium underline underline-offset-4" href={`/users/${entry.follower.id}`}>
-                      {entry.follower.display_name}
-                    </a>
-                    <p className="text-xs text-muted-foreground">
-                      Follower
-                      {entry.follower.restricted ? ' · Private profile' : ''}
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">No followers yet.</p>
-          )}
-        </DialogContent>
-      </Dialog>
       {!readOnly && <Toaster position="top-right" richColors closeButton />}
     </div>
   );

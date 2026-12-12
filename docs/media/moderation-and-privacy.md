@@ -175,6 +175,31 @@ the creator can copy one again. Tokens are stored hashed for lookup and
 encrypted for the creator's copy. Responses are `no-store`, `noindex`, and send
 no referrer.
 
+### Privacy check
+
+`/me/privacy` lets an owner review who can see their profile and persona media.
+It reuses the Library's Profile media view (`ProfileMediaView`, variant
+`privacy`) and the owner listing (`GET /api/media`), so filters, bulk privacy
+edit and pagination are shared. Its groups, widest first:
+
+- **Public link**: items with an unrevoked, unexpired public share link,
+  whatever their audience and whoever created the link. A link can still be
+  refused on a visit for the reasons above; the check lists it so the owner can
+  revoke it.
+- **Everyone, in Explore** and **Everyone, not in Explore**: the Everyone
+  audience split by `discoverable`.
+- **Followers**, **Mutuals**, **Chosen people** and **Only me**.
+
+`audience=explore|unlisted|public_link` filters the listing. `sharing_counts=1`
+adds `meta.sharing_counts` (`explore`, `unlisted`, `public_link`, `in_review`),
+computed under the same filters as `meta.audience_counts`. Each owner-listed
+item carries `active_share_link_count`. Items awaiting review are called out,
+because nobody else can see them yet.
+
+The feed and post pages show the author, and only the author, who can see each
+of their own posts (`owner_privacy` in the post payload), as an inline label in
+the byline. The owner's story list uses the same label.
+
 ## How they combine
 
 `MediaPolicy` ties them together:

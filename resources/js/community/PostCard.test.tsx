@@ -110,6 +110,18 @@ describe('PostCard', () => {
     expect(screen.getByRole('link', { name: 'Open photo: Portrait' })).toContainElement(tile);
   });
 
+  it('shows the author avatar without its solid border', () => {
+    const crop = { x: 0, y: 0.1, width: 1, height: 0.8, aspect_ratio: 2 };
+    const { rerender } = render(<PostCard post={{ ...post, as_character: null, author: { id: 3, display_name: 'Sam', avatar_url: '/sam.jpg', avatar_crop: crop } }} />);
+    expect(screen.getByTestId('cropped-image')).toContainElement(screen.getByRole('img', { name: 'Sam' }));
+
+    // A persona's avatar is its picture's own payload; whole without a border.
+    const avatar = { thumbnail_url: '/vex.jpg', url: '/vex-full.jpg', display_crop: null } as unknown as NonNullable<NonNullable<CommunityPost['as_character']>['avatar']>;
+    rerender(<PostCard post={{ ...post, as_character: { ...post.as_character!, avatar } }} />);
+    expect(screen.queryByTestId('cropped-image')).toBeNull();
+    expect(screen.getByRole('img', { name: 'Vex' })).toHaveAttribute('src', '/vex.jpg');
+  });
+
   it('falls back to a labelled chip for media without a preview yet', () => {
     render(<PostCard post={post} />);
 
@@ -181,6 +193,26 @@ describe('relativeTime', () => {
       expect(screen.getAllByRole('link', { name: /^Open photo:/ })).toHaveLength(7);
       expect(screen.queryByRole('link', { name: /^Show all/ })).toBeNull();
     });
+  });
+
+  const privacyLabel = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-test="privacy-label"]');
+
+  it('tells the author inline who can see their own post', () => {
+    const { rerender } = render(<PostCard post={{ ...post, created_at: new Date().toISOString(), owner_privacy: { audience: 'specific', discoverable: false, only_me: true } }} />);
+
+    const label = privacyLabel();
+    expect(label).toHaveTextContent('Only me');
+    expect(label).toHaveAttribute('title', 'Only you can see this.');
+
+    rerender(<PostCard post={{ ...post, owner_privacy: { audience: 'everyone', discoverable: true, only_me: false } }} />);
+    expect(privacyLabel()).toHaveTextContent('Everyone');
+    expect(privacyLabel()).toHaveAttribute('title', 'Anyone signed in can see this. Also shown in Explore.');
+  });
+
+  it('shows no audience on someone else\'s post', () => {
+    render(<PostCard post={post} />);
+
+    expect(privacyLabel()).toBeNull();
   });
 });
 

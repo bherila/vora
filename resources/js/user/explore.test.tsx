@@ -11,10 +11,12 @@ const listing = (items: unknown[] = [], reload: () => void = jest.fn()) => ({
 });
 
 const mediaFilters: Array<{ type: MediaTypeFilter; interestIds: number[] }> = [];
+const storyInterestIds: number[][] = [];
 let mediaItems: unknown[] = [];
 
+let mockInitial: { default_interest_ids: number[]; interest_ids?: number[] } = { default_interest_ids: [1, 2] };
 jest.mock('@/initialData', () => ({
-  readInitialData: () => ({ explore: { default_interest_ids: [1, 2] } }),
+  readInitialData: () => ({ explore: mockInitial }),
 }));
 let mockProfilesEnabled = true;
 jest.mock('@/instance', () => ({ moduleEnabled: (module: string) => module !== 'profiles' || mockProfilesEnabled }));
@@ -25,7 +27,12 @@ jest.mock('@/media/useMediaListing', () => ({
     return listing(mediaItems, mediaReload);
   },
 }));
-jest.mock('@/explore/useStoryListing', () => ({ useStoryListing: () => listing() }));
+jest.mock('@/explore/useStoryListing', () => ({
+  useStoryListing: (interestIds: number[]) => {
+    storyInterestIds.push(interestIds);
+    return listing();
+  },
+}));
 jest.mock('@/explore/usePersonaListing', () => ({ usePersonaListing: () => listing() }));
 jest.mock('@/media/MediaGrid', () => ({ MediaGrid: () => <p>Media results</p> }));
 jest.mock('@/explore/StoryGrid', () => ({ StoryGrid: () => null }));
@@ -38,6 +45,9 @@ beforeEach(() => {
   // Base UI forwards checkbox clicks as PointerEvent, which jsdom lacks.
   Object.defineProperty(window, 'PointerEvent', { configurable: true, value: MouseEvent });
   mediaFilters.length = 0;
+  storyInterestIds.length = 0;
+  mockInitial = { default_interest_ids: [1, 2] };
+  window.history.replaceState(null, '', '/explore');
   mediaReload.mockReset();
   jest.mocked(fetchWrapper.patch).mockReset();
   mockProfilesEnabled = true;
@@ -148,4 +158,78 @@ it('keeps the Show my media preference and listing when the save fails', async (
   await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Show my media' })).not.toHaveAttribute('data-disabled'));
   expect(screen.getByRole('checkbox', { name: 'Show my media' })).toHaveAttribute('aria-checked', 'true');
   expect(mediaReload).not.toHaveBeenCalled();
+});
+
+const currentUrl = () => `${window.location.pathname}${window.location.search}`;
+
+it('opens on the view the URL names', async () => {
+  window.history.replaceState(null, '', '/explore?tab=stories&type=video&interests=3');
+  render(<ExplorePage />);
+
+  expect(screen.getByRole('tab', { name: 'Stories' })).toHaveAttribute('aria-selected', 'true');
+  expect(lastFilters()).toEqual({ type: 'video', interestIds: [3] });
+  expect(storyInterestIds[storyInterestIds.length - 1]).toEqual([3]);
+  const chips = await screen.findByRole('list', { name: 'Selected interests' });
+  expect(within(chips).getAllByRole('button').map((button) => button.textContent)).toEqual(['Cosplay']);
+  expect(currentUrl()).toBe('/explore?tab=stories&type=video&interests=3');
+});
+
+it('uses the interests the server applied, which drop ids that no longer exist', () => {
+  window.history.replaceState(null, '', '/explore?interests=3,999');
+  mockInitial = { default_interest_ids: [1, 2], interest_ids: [3] };
+  render(<ExplorePage />);
+
+  expect(lastFilters()?.interestIds).toEqual([3]);
+  expect(currentUrl()).toBe('/explore?interests=3');
+});
+
+it('replaces an unknown tab, type and interests with defaults and tidies the URL', () => {
+  window.history.replaceState(null, '', '/explore?tab=admin&type=gif&interests=x,-1&ref=mail');
+  render(<ExplorePage />);
+
+  expect(screen.getByRole('tab', { name: 'Media' })).toHaveAttribute('aria-selected', 'true');
+  // A present but unusable interests param is still an explicit (empty) selection.
+  expect(lastFilters()).toEqual({ type: 'all', interestIds: [] });
+  expect(currentUrl()).toBe('/explore?ref=mail&interests=');
+});
+
+it('keeps the plain URL for the default view', () => {
+  render(<ExplorePage />);
+
+  expect(lastFilters()).toEqual({ type: 'all', interestIds: [1, 2] });
+  expect(currentUrl()).toBe('/explore');
+});
+
+it('mirrors tab and filter changes into the URL without adding history entries', async () => {
+  const pushState = jest.spyOn(window.history, 'pushState');
+  const historyLength = window.history.length;
+  render(<ExplorePage />);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Videos' }));
+  expect(currentUrl()).toBe('/explore?type=video');
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Remove Travel' }));
+  expect(currentUrl()).toBe('/explore?type=video&interests=1');
+
+  fireEvent.click(screen.getByRole('tab', { name: 'Personas' }));
+  expect(currentUrl()).toBe('/explore?tab=personas&type=video&interests=1');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Reset to my interests' }));
+  expect(currentUrl()).toBe('/explore?tab=personas&type=video');
+
+  fireEvent.click(screen.getByRole('tab', { name: 'Media' }));
+  fireEvent.click(screen.getByRole('button', { name: 'All' }));
+  expect(currentUrl()).toBe('/explore');
+
+  expect(pushState).not.toHaveBeenCalled();
+  expect(window.history.length).toBe(historyLength);
+  pushState.mockRestore();
+});
+
+it('records clearing every interest as an explicit empty selection', async () => {
+  render(<ExplorePage />);
+
+  fireEvent.click(screen.getByRole('button', { name: /^Interests/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Clear all' }));
+  expect(currentUrl()).toBe('/explore?interests=');
 });

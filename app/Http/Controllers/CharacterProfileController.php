@@ -72,6 +72,7 @@ class CharacterProfileController extends Controller
         $paginator = $this->queries->media($character->user, $viewer, $character)
             ->with(['character:id,display_name', 'interests'])
             ->latest()
+            ->latest('id')
             ->paginate((int) config('media.page_size', 24));
 
         return response()->json(['success' => true, ...$this->responder->visitorPage($paginator)]);

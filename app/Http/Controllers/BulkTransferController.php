@@ -50,6 +50,9 @@ class BulkTransferController extends Controller
         $item = $selection->resolve($request->user(), 'library', [$ulid])->first();
         $media = $item instanceof LibraryItem ? $item->media : null;
         abort_unless($media instanceof Media && $media->isReady(), 404, 'Not found.');
+        if ($media->hasLiveClip()) {
+            return app(BulkDownloadArchive::class)->response($request->user(), 'library', [$ulid], 'media-'.$media->ulid.'.zip');
+        }
         $size = $storage->getFileSize($media->disk, $media->playbackObjectKey());
         abort_unless($size !== null && $size > 0, 404, 'Not found.');
         $stream = $storage->readStream($media->disk, $media->playbackObjectKey());

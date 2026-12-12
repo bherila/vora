@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
 
-import { AudienceField } from '@/community/AudienceField';
 import { CommentThread } from '@/community/CommentThread';
 import { StartDiscussion } from '@/community/StartDiscussion';
 import { Avatar } from '@/components/avatar';
@@ -20,16 +19,6 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
 import { SaveToLibraryButton } from '@/library/SaveToLibraryButton';
@@ -41,6 +30,7 @@ import { MediaPlayer } from '@/media/MediaPlayer';
 import { MomentCapture } from '@/media/MomentCapture';
 import { listMoments } from '@/media/moments';
 import { MomentsStrip } from '@/media/MomentsStrip';
+import { NeighbourNav, type Neighbours } from '@/media/NeighbourNav';
 import { ShareLinksDialog } from '@/media/ShareLinksDialog';
 import { formatBytes, type MediaItem, type VideoChapter, type VideoMoment } from '@/media/types';
 import type { VideoPlayback } from '@/media/videoPlayback';
@@ -52,22 +42,27 @@ function getErrorMessage(err: unknown): string {
   return typeof err === 'string' ? err : err instanceof Error ? err.message : 'Request failed.';
 }
 
+interface MediaViewBootstrap {
+  mediaView?: MediaItem & { neighbours?: Neighbours | null };
+}
+
 function getInitialMedia(): MediaItem | null {
-  return readInitialData<{ mediaView?: MediaItem }>().mediaView ?? null;
+  return readInitialData<MediaViewBootstrap>().mediaView ?? null;
+}
+
+/** Previous/Next within the owner's gallery as this viewer may list it; null without that context. */
+function getInitialNeighbours(): Neighbours | null {
+  return readInitialData<MediaViewBootstrap>().mediaView?.neighbours ?? null;
 }
 
 export function MediaViewPage() {
   const [item, setItem] = useState<MediaItem | null>(getInitialMedia);
+  const [neighbours] = useState<Neighbours | null>(getInitialNeighbours);
+  // Set once the photo has loaded or failed, so warming its neighbours no longer competes with it.
+  const [imageSettled, setImageSettled] = useState(false);
   const [deleted, setDeleted] = useState(false);
-  const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
-  const [editTitle, setEditTitle] = useState('');
-  const [editCharacterId, setEditCharacterId] = useState('');
-  const [editAudience, setEditAudience] = useState(item?.editable?.audience ?? 'everyone');
-  const [editAudienceUserIds, setEditAudienceUserIds] = useState<number[]>([]);
-  const [editDiscoverable, setEditDiscoverable] = useState(true);
-  const [editBusy, setEditBusy] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [playback, setPlayback] = useState<VideoPlayback | null>(null);
   const [chapters, setChapters] = useState<VideoChapter[]>(() => item?.chapters ?? []);
@@ -136,6 +131,7 @@ export function MediaViewPage() {
   }
 
   const isVideo = item.type === 'video';
+  const imageSettles = item.type === 'photo' && item.upload_status === 'ready' && !!item.url;
 
   const replaceMoment = (moment: VideoMoment): void => {
     setMoments((current) => current.map((candidate) => (candidate.ulid === moment.ulid ? moment : candidate)));
@@ -174,65 +170,6 @@ export function MediaViewPage() {
   const ownerHref = safeInternalUrl(owner?.href);
   const editable = item.editable;
 
-  const openEditor = (): void => {
-    if (!editable) {
-      return;
-    }
-    setEditTitle(editable.title ?? '');
-    setEditCharacterId(editable.character_id === null ? '' : String(editable.character_id));
-    setEditAudience(editable.audience);
-    setEditAudienceUserIds(editable.audience_user_ids);
-    setEditDiscoverable(editable.discoverable);
-    setEditOpen(true);
-  };
-
-  const saveEdit = async (): Promise<void> => {
-    if (!editable) {
-      return;
-    }
-
-    const payload: Record<string, unknown> = {
-      title: editTitle.trim() === '' ? null : editTitle.trim(),
-    };
-    if (editCharacterId !== '') {
-      payload.character_id = Number(editCharacterId);
-    } else if (editable.character_id !== null) {
-      payload.character_id = null;
-    } else {
-      payload.audience = editAudience;
-      payload.audience_user_ids = editAudience === 'specific' ? editAudienceUserIds : [];
-      payload.discoverable = editDiscoverable;
-    }
-
-    setEditBusy(true);
-    try {
-      const response = await fetchWrapper.patch(`/api/media/${item.id}`, payload) as {
-        data: MediaItem;
-      };
-      const updated = response.data;
-      setItem({
-        ...item,
-        ...updated,
-        editable: {
-          ...editable,
-          title: updated.title,
-          character_id: updated.character_id,
-          audience: updated.audience,
-          audience_user_ids: updated.character_id === null && updated.audience === 'specific'
-            ? editAudienceUserIds
-            : editable.audience_user_ids,
-          discoverable: updated.discoverable,
-        },
-      });
-      setEditOpen(false);
-      toast.success('Media updated.');
-    } catch (err) {
-      toast.error(getErrorMessage(err));
-    } finally {
-      setEditBusy(false);
-    }
-  };
-
   const deleteItem = async (): Promise<void> => {
     setDeleteBusy(true);
     try {
@@ -262,7 +199,7 @@ export function MediaViewPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3">
           {ownerHref ? (
             <a href={ownerHref} className="flex min-w-0 items-center gap-3">
-              <Avatar name={owner.display_name} src={owner.avatar_url} sizeClassName="h-10 w-10" />
+              <Avatar name={owner.display_name} src={owner.avatar_url} crop={owner.avatar_crop} sizeClassName="h-10 w-10" />
               <span className="min-w-0">
                 <span className="block text-xs text-muted-foreground">{owner.is_self ? 'Your media' : 'Uploaded by'}</span>
                 <span className="block truncate font-medium">{owner.display_name}</span>
@@ -270,7 +207,7 @@ export function MediaViewPage() {
             </a>
           ) : (
             <div className="flex min-w-0 items-center gap-3">
-              <Avatar name={owner.display_name} src={owner.avatar_url} sizeClassName="h-10 w-10" />
+              <Avatar name={owner.display_name} src={owner.avatar_url} crop={owner.avatar_crop} sizeClassName="h-10 w-10" />
               <span className="min-w-0">
                 <span className="block text-xs text-muted-foreground">{owner.is_self ? 'Your media' : 'Uploaded by'}</span>
                 <span className="block truncate font-medium">{owner.display_name}</span>
@@ -295,7 +232,7 @@ export function MediaViewPage() {
         <div className="flex items-center gap-3">
           {editable && (
             <>
-              <Button type="button" size="sm" variant="outline" onClick={openEditor}>Edit</Button>
+              <Button asChild size="sm" variant="outline"><a href={`/m/${encodeURIComponent(item.ulid)}/edit`}>Edit</a></Button>
               <Button type="button" size="sm" variant="destructive" onClick={() => setDeleteOpen(true)}>Delete</Button>
             </>
           )}
@@ -310,6 +247,7 @@ export function MediaViewPage() {
           {item.can_report && <ReportButton type="media" id={item.id} />}
         </div>
       </div>
+      <NeighbourNav neighbours={neighbours} settled={!imageSettles || imageSettled} label="Gallery" />
       {/* With chapters, a rail beside the stage on wide screens (below it on
           phones) lists them; the stage keeps its viewport-sized height. */}
       <div className={showChapterRail ? 'grid gap-3 lg:grid-cols-[minmax(0,1fr)_18rem]' : undefined}>
@@ -319,6 +257,7 @@ export function MediaViewPage() {
             className="mx-auto h-full w-full object-contain"
             onPlayback={isVideo ? setPlayback : undefined}
             chaptersTrackSrc={chaptersTrackSrc}
+            onImageSettled={imageSettles ? () => setImageSettled(true) : undefined}
           />
         </div>
         {showChapterRail && playback !== null && (
@@ -401,76 +340,6 @@ export function MediaViewPage() {
           endpoint={`/api/media/by-ulid/${encodeURIComponent(item.ulid)}/discussion`}
           onStarted={(post) => setItem((current) => current === null ? current : { ...current, canonical_post: post })}
         />
-      )}
-
-      {editable && (
-        <Dialog open={editOpen} onOpenChange={(open) => { if (!editBusy) setEditOpen(open); }}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Edit media</DialogTitle>
-              <DialogDescription>Fix the title, change its privacy, or attach a character.</DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4">
-              <div className="space-y-1">
-                <Label htmlFor="edit-media-title">Title</Label>
-                <Input
-                  id="edit-media-title"
-                  value={editTitle}
-                  onChange={(event) => setEditTitle(event.target.value)}
-                  disabled={editBusy}
-                />
-              </div>
-              {editable.characters.length > 0 && (
-                <label className="grid gap-1 text-sm">
-                  <span>Character</span>
-                  <select
-                    value={editCharacterId}
-                    onChange={(event) => setEditCharacterId(event.target.value)}
-                    disabled={editBusy}
-                    className="w-full rounded-md border border-input bg-background px-3 py-2"
-                  >
-                    <option value="">No character</option>
-                    {editable.characters.map((character) => (
-                      <option key={character.id} value={character.id}>{character.display_name}</option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              {editCharacterId !== '' ? (
-                <p className="text-sm text-muted-foreground">Privacy follows the selected character.</p>
-              ) : editable.character_id !== null ? (
-                <p className="text-sm text-muted-foreground">Detaching the character. Save, then reopen to set this item’s own privacy.</p>
-              ) : (
-                <>
-                  <AudienceField
-                    audience={editAudience}
-                    onAudienceChange={setEditAudience}
-                    selectedUserIds={editAudienceUserIds}
-                    onSelectedUserIdsChange={setEditAudienceUserIds}
-                    disabled={editBusy}
-                    specificRelationship="mutuals"
-                  />
-                  <label className="flex items-start gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={editDiscoverable}
-                      onChange={(event) => setEditDiscoverable(event.target.checked)}
-                      disabled={editBusy}
-                      className="mt-0.5"
-                    />
-                    <span>List in discovery — otherwise only people with the link can find it.</span>
-                  </label>
-                </>
-              )}
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="ghost" onClick={() => setEditOpen(false)} disabled={editBusy}>Cancel</Button>
-              <Button type="button" onClick={() => void saveEdit()} disabled={editBusy}>
-                {editBusy ? 'Saving…' : 'Save changes'}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
       )}
 
       {item.share_links?.available && <ShareLinksDialog mediaUlid={item.ulid} open={shareOpen} onOpenChange={setShareOpen} />}

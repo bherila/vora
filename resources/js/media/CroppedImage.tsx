@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { type ComponentProps, useLayoutEffect, useRef, useState } from 'react';
 
 import { ProtectedImage } from '@/components/protected-image';
 import { cn } from '@/lib/utils';
@@ -118,7 +118,10 @@ function measuredAspect(element: HTMLElement | null): number | null {
   return width > 0 && height > 0 ? width / height : null;
 }
 
-interface CroppedImageProps {
+/** How and when the image loads, passed to the `<img>` as is. */
+export type ImageLoadProps = Pick<ComponentProps<'img'>, 'loading' | 'decoding' | 'fetchPriority' | 'onLoad' | 'onError'>;
+
+interface CroppedImageProps extends ImageLoadProps {
   src: string;
   fallbackSrc?: string | null | undefined;
   alt: string;
@@ -126,7 +129,6 @@ interface CroppedImageProps {
   fit?: CropFit;
   /** Sizes the box, as the uncropped image's classes would. */
   className?: string | undefined;
-  loading?: 'lazy' | 'eager' | undefined;
 }
 
 /**
@@ -134,7 +136,7 @@ interface CroppedImageProps {
  * never changed: the box clips it to the crop. The box is measured, so the
  * crop keeps its shape whatever size the page gives the box.
  */
-export function CroppedImage({ src, fallbackSrc, alt, crop, fit = 'contain', className, loading }: CroppedImageProps) {
+export function CroppedImage({ src, alt, crop, fit = 'contain', className, ...imageProps }: CroppedImageProps) {
   const box = useRef<HTMLDivElement>(null);
   const clip = useRef<HTMLDivElement>(null);
   const image = useRef<HTMLImageElement>(null);
@@ -164,7 +166,7 @@ export function CroppedImage({ src, fallbackSrc, alt, crop, fit = 'contain', cla
   return (
     <div ref={box} className={cn('relative overflow-hidden', className)} data-testid="cropped-image">
       <div ref={clip} className="absolute overflow-hidden">
-        <ProtectedImage ref={image} src={src} fallbackSrc={fallbackSrc} alt={alt} loading={loading} className="absolute max-w-none" />
+        <ProtectedImage ref={image} src={src} alt={alt} {...imageProps} className="absolute max-w-none" />
       </div>
     </div>
   );

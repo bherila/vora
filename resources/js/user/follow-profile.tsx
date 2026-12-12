@@ -16,7 +16,6 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { fetchWrapper } from '@/fetchWrapper';
 import {
@@ -25,20 +24,20 @@ import {
   useIdentityStore,
 } from '@/identity';
 import { readInitialData } from '@/initialData';
-import { initialLocationSettings, ProfileLocationLine, ProfileLocationSection, visibleLocationFromSettings } from '@/location/ProfileLocation';
-import { type LocationSettings, type VisibleLocation } from '@/location/types';
+import { ProfileLocationLine } from '@/location/ProfileLocation';
+import { type VisibleLocation } from '@/location/types';
+import { type BorderCrop, CroppedImage } from '@/media/CroppedImage';
 import type { CharacterOption } from '@/media/MediaUploadDialog';
 import { OwnerMediaManager } from '@/media/OwnerMediaManager';
 import { OwnerStoriesManager } from '@/stories/OwnerStoriesManager';
 import type { CharacterRecord } from '@/user/persona-editor';
 import { type PersonaProfileData, PersonaProfileView } from '@/user/persona-profile';
-import { type ProfileEditable, ProfileIdentityEditor } from '@/user/profile-identity-editor';
 import { useProfileSetupGate } from '@/user/profile-setup-gate';
 import { GridSkeleton, MediaListTab, PostsListTab, StoriesListTab, TabEmpty, TabError, useProfileList } from '@/user/profile-tabs';
 import { type ProfileViewAs, ViewAsBanner, ViewAsControl } from '@/user/view-as-control';
 
 interface Interest { id: number; name: string; }
-interface CharacterRef { id: number; display_name: string; avatar_url?: string | null; }
+interface CharacterRef { id: number; display_name: string; avatar_url?: string | null; avatar_crop?: BorderCrop | null; }
 interface FollowRequestState { status: string; can_retry: boolean; }
 interface ProfileData {
   id: number;
@@ -46,6 +45,7 @@ interface ProfileData {
   is_self: boolean;
   display_name: string;
   avatar_url?: string | null;
+  avatar_crop?: BorderCrop | null;
   restricted: boolean;
   bio: string | null;
   pronouns: string | null;
@@ -70,7 +70,7 @@ type TabKey = 'media' | 'stories' | 'posts' | 'favorites';
 function hasSharedContent(counts: Record<TabKey, number> | null): boolean {
   return counts !== null && (counts.media > 0 || counts.stories > 0 || counts.posts > 0);
 }
-interface FavoriteCard { type: string; id: number; label: string; subtitle: string; href: string; thumbnail_url: string | null; thumbnail_url_fallback?: string | null; }
+interface FavoriteCard { type: string; id: number; label: string; subtitle: string; href: string; thumbnail_url: string | null; thumbnail_url_fallback?: string | null; display_crop?: BorderCrop | null; }
 
 /** One entry in the combined "Latest" strip (media, story, or post). */
 interface RecentItem {
@@ -79,6 +79,8 @@ interface RecentItem {
   title: string | null;
   thumbnail_url: string | null;
   thumbnail_url_fallback?: string | null;
+  /** The photo without its solid border, when it is shown so. */
+  display_crop?: BorderCrop | null;
   href: string;
   created_at: string | null;
 }
@@ -158,7 +160,15 @@ function LatestStrip({ userId, identity }: { userId: number; identity: number | 
             className="group shrink-0 focus-visible:outline-2 focus-visible:outline-ring"
           >
             {item.type === 'media' ? (
-              item.thumbnail_url ? (
+              item.thumbnail_url && item.display_crop ? (
+                <CroppedImage
+                  src={item.thumbnail_url}
+                  alt={item.title ?? 'Media'}
+                  crop={item.display_crop}
+                  fit="cover"
+                  className="h-28 w-28 rounded-lg border border-border transition-opacity group-hover:opacity-90"
+                />
+              ) : item.thumbnail_url ? (
                 <ProtectedImage
                   src={item.thumbnail_url}
                   fallbackSrc={item.thumbnail_url_fallback}
@@ -202,13 +212,14 @@ interface IdentityRailProps {
  * only when at least one persona exists — a lone "You" tab explains nothing.
  */
 function IdentityRail({ profile, identity, counts, onSelect, createHref }: IdentityRailProps) {
-  const railItems: { key: string; id: number | null; name: string; avatar_url: string | null | undefined; count: number | undefined }[] = [
-    { key: 'self', id: null, name: profile.display_name, avatar_url: profile.avatar_url, count: counts?.self },
+  const railItems: { key: string; id: number | null; name: string; avatar_url: string | null | undefined; avatar_crop: BorderCrop | null | undefined; count: number | undefined }[] = [
+    { key: 'self', id: null, name: profile.display_name, avatar_url: profile.avatar_url, avatar_crop: profile.avatar_crop, count: counts?.self },
     ...profile.characters.map((character) => ({
       key: `c-${character.id}`,
       id: character.id as number | null,
       name: character.display_name,
       avatar_url: character.avatar_url,
+      avatar_crop: character.avatar_crop,
       count: counts?.characters[String(character.id)],
     })),
   ];
@@ -227,7 +238,7 @@ function IdentityRail({ profile, identity, counts, onSelect, createHref }: Ident
           >
             <Avatar
               name={item.name}
-              src={item.avatar_url}
+              src={item.avatar_url} crop={item.avatar_crop}
               sizeClassName="h-12 w-12"
               className={active ? 'ring-2 ring-foreground ring-offset-2 ring-offset-background' : ''}
             />
@@ -273,7 +284,9 @@ function FavoritesTab({ userId, isSelf, viewAs }: { userId: number; isSelf: bool
         const card = (
           <Card className={`h-full ${viewAs ? '' : 'transition-colors hover:bg-muted'}`}>
             <CardContent className="flex items-center gap-3 p-3">
-              {item.thumbnail_url ? (
+              {item.thumbnail_url && item.display_crop ? (
+                <CroppedImage src={item.thumbnail_url} fallbackSrc={item.thumbnail_url_fallback} alt="" crop={item.display_crop} fit="cover" className="h-12 w-12 shrink-0 rounded" />
+              ) : item.thumbnail_url ? (
                 <ProtectedImage src={item.thumbnail_url} fallbackSrc={item.thumbnail_url_fallback} alt="" className="h-12 w-12 shrink-0 rounded object-cover" />
               ) : (
                 <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded bg-muted text-muted-foreground"><Star className="h-5 w-5" /></span>
@@ -322,12 +335,6 @@ export function FollowProfilePage() {
   const identity = profile?.is_self ? activeIdentityId : viewedIdentity;
   // Everyone lands on the showcase: the profile's own work, media first.
   const [tab, setTab] = useState<TabKey>('media');
-  const [editOpen, setEditOpen] = useState(false);
-  const [editable] = useState<ProfileEditable | null>(() => readInitialData<{ profileEditable?: ProfileEditable }>().profileEditable ?? null);
-  // Saved location settings outlive the dialog, so reopening it shows what
-  // was last saved rather than the page's bootstrap values.
-  const [locationSettings, setLocationSettings] = useState<LocationSettings | null>(() => initialLocationSettings(editable?.location));
-  const [locationSaving, setLocationSaving] = useState(false);
   const [counts, setCounts] = useState<Record<TabKey, number> | null>(null);
   const userId = profile?.id ?? null;
   const restricted = profile?.restricted ?? true;
@@ -459,7 +466,7 @@ export function FollowProfilePage() {
           <Card>
         <CardHeader className="space-y-4">
           <div className="flex min-w-0 items-center gap-4">
-            <Avatar name={profile.display_name} src={profile.avatar_url} sizeClassName="h-16 w-16" />
+            <Avatar name={profile.display_name} src={profile.avatar_url} crop={profile.avatar_crop} sizeClassName="h-16 w-16" />
             <div className="min-w-0">
               <CardTitle className="truncate">
                 {profile.display_name}
@@ -476,7 +483,7 @@ export function FollowProfilePage() {
           </div>
           {profile.is_self ? (
             <div className="flex flex-wrap items-center gap-2" data-profile-actions>
-              {editable && <Button onClick={() => setEditOpen(true)}>Edit profile</Button>}
+              {!isPreview && <Button asChild><a href="/me/edit">Edit profile</a></Button>}
               <Button variant="outline" asChild><a href="/user/settings">Account settings</a></Button>
               {/* Previewing an empty profile shows nothing: offer it once there is something to see. */}
               {hasSharedContent(counts) && <ViewAsControl />}
@@ -626,43 +633,6 @@ export function FollowProfilePage() {
         )}
         </div>
       </SideRailLayout>
-      {editable && (
-        <Dialog
-          open={editOpen}
-          // While a location save is in flight the dialog stays open: reopening
-          // it would seed a fresh editor from settings the save is about to
-          // replace, and a second save could restore broader audiences.
-          onOpenChange={(open) => { if (!open && !locationSaving) setEditOpen(false); }}
-        >
-          <DialogContent className="sm:max-w-2xl">
-            <DialogHeader>
-              <DialogTitle>Edit profile</DialogTitle>
-              <DialogDescription>This is how others see you. Account and security settings live in Account settings.</DialogDescription>
-            </DialogHeader>
-            <ProfileIdentityEditor
-              editable={editable}
-              onSaved={(summary) => setProfile((current) => current ? {
-                ...current,
-                display_name: summary.display_name,
-                bio: summary.bio,
-                pronouns: summary.pronouns,
-                user_type: summary.user_type,
-                gender: summary.gender,
-              } : current)}
-            />
-            {locationSettings && (
-              <ProfileLocationSection
-                settings={locationSettings}
-                onSavingChange={setLocationSaving}
-                onSaved={(settings) => {
-                  setLocationSettings(settings);
-                  setProfile((current) => current ? { ...current, location: visibleLocationFromSettings(settings) } : current);
-                }}
-              />
-            )}
-          </DialogContent>
-        </Dialog>
-      )}
       {profileSetupDialog}
       {!isPreview && <Toaster position="top-right" richColors closeButton />}
     </div>

@@ -50,6 +50,11 @@ final class UploadSurfaceCensusTest extends TestCase
             .'createPendingUpload already reserved, so its duplicate check already ran.',
         'App\Services\Media\MediaUploadService@initMultipartUploadLocked' => 'Starts the multipart session for a '
             .'media row createPendingUpload already reserved; same as above.',
+        'App\Services\Media\MediaDerivativeRebuildService@presign' => 'An administrator\'s rebuilt thumbnail '
+            .'(docs/media/thumbnail-rebuild.md): a derivative of an existing, reviewed-or-pending media row that '
+            .'replaces its missing or bad one, not new media. No row is reserved and nothing is added to anyone\'s '
+            .'media, so exact-duplicate and similarity checks do not apply. Reserved by an admin-only, throttled '
+            .'start route; bound to a new key, its exact length and image/jpeg, and verified on completion.',
         'App\Services\Media\VideoMomentService@create' => 'A single still frame the browser captures from a video '
             .'while marking a moment, not a file the user chose; bounded and checked on acceptance. Exempt from '
             .'duplicate checks.',

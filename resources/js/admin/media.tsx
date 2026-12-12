@@ -13,12 +13,15 @@ import { Input } from '@/components/ui/input';
 import { fetchWrapper } from '@/fetchWrapper';
 import { CroppedImage } from '@/media/CroppedImage';
 import { isHeifMimeType } from '@/media/heifPhoto';
+import { HlsVideoPlayer } from '@/media/HlsVideoPlayer';
+import { withLivePlayback } from '@/media/LivePhotoView';
 import { MediaPlayer } from '@/media/MediaPlayer';
 import { type AdminMediaItem, formatBytes, type ModerationStatusValue, type PagedResponse } from '@/media/types';
 
-type StatusFilter = 'pending' | 'approved' | 'rejected' | 'all';
+/** A moderation status, everything, or the photos with a solid border (boldest crop first). */
+type StatusFilter = 'pending' | 'approved' | 'rejected' | 'all' | 'borders';
 
-const FILTERS: StatusFilter[] = ['pending', 'approved', 'rejected', 'all'];
+const FILTERS: StatusFilter[] = ['pending', 'approved', 'rejected', 'all', 'borders'];
 
 interface DuplicateScanStatus {
   truncated: boolean;
@@ -32,6 +35,8 @@ interface AdminMediaResponse extends PagedResponse<AdminMediaItem> {
   preparing_videos?: number;
   /** Rows whose worker results the server is reading in the background. */
   refreshing?: number[];
+  /** What the app does with solid photo borders (MEDIA_PHOTO_BORDERS). */
+  photo_border_mode?: 'off' | 'detect' | 'on';
 }
 
 interface ModerateResponse {
@@ -75,7 +80,18 @@ export const PREPARING_READ_LIMIT = 10;
 export const PROCESSING_STATE_BATCH = 50;
 
 function matchesFilter(item: AdminMediaItem, filter: StatusFilter): boolean {
+  if (filter === 'borders') {
+    // Rejected photos leave the list: their borders are never shown.
+    return item.border_crop != null && item.moderation_status !== 'rejected';
+  }
   return filter === 'all' || item.moderation_status === filter;
+}
+
+// Whether a moderated row keeps its place in the filter's server order. Only
+// "borders" orders by something other than status (the share of the photo its
+// crop keeps), so a row still listed there has not moved.
+function holdsPlace(item: AdminMediaItem, filter: StatusFilter): boolean {
+  return filter === 'borders' && matchesFilter(item, filter);
 }
 
 function getErrorMessage(err: unknown): string {
@@ -93,8 +109,20 @@ function badgeClass(status: ModerationStatusValue): string {
   }
 }
 
+function ClipReview({ src }: { src: string }) {
+  const [open, setOpen] = useState(false);
+  const [failed, setFailed] = useState(false);
+  return <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <summary className="cursor-pointer text-sm">Review Live Photo with sound</summary>
+    {open && <HlsVideoPlayer src={src} controls className="max-h-64 w-full" onError={() => setFailed(true)} />}
+    {failed && <p role="alert">Clip playback failed. Reload and check the audio before approving.</p>}
+  </details>;
+}
+
 export function AdminMediaPage() {
   const [items, setItems] = useState<AdminMediaItem[]>([]);
+  const [borderBusy, setBorderBusy] = useState<Record<number, boolean>>({});
+  const [borderMode, setBorderMode] = useState<'off' | 'detect' | 'on' | null>(null);
   const [filter, setFilter] = useState<StatusFilter>('pending');
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
@@ -123,6 +151,9 @@ export function AdminMediaPage() {
   // the order): a row seen twice is dropped, but one skipped would never show.
   const heldIds = useRef<Set<number>>(new Set());
   const moderationsInFlight = useRef(0);
+  // Rows whose moderation in flight leaves them where they are in the order:
+  // they still count toward the offset.
+  const inPlaceInFlight = useRef<Set<number>>(new Set());
   // Counts moderations started, so a "Load more" response that a moderation
   // may have shifted while it was in flight is asked for again.
   const moderationStarts = useRef(0);
@@ -268,7 +299,7 @@ export function AdminMediaPage() {
         // than risk skipping a row.
         for (let attempt = 1; ; attempt += 1) {
           const started = moderationStarts.current;
-          const offset = Math.max(0, heldIds.current.size - moderationsInFlight.current);
+          const offset = Math.max(0, heldIds.current.size - (moderationsInFlight.current - inPlaceInFlight.current.size));
           response = await fetchList(next, new URLSearchParams({ offset: String(offset) }));
           if (seq !== loadSeq.current) return;
           if (moderationStarts.current === started || attempt >= 3) break;
@@ -287,11 +318,17 @@ export function AdminMediaPage() {
       setHasMore(response.meta?.has_more ?? false);
       setScanStatus(response.duplicate_scan ?? null);
       setPreparingVideos(response.preparing_videos ?? 0);
+      setBorderMode(response.photo_border_mode ?? null);
       setPage(nextPage);
       watch(response.refreshing ?? []);
     } catch (err) {
       if (seq === loadSeq.current) {
-        if (nextPage === 1) setLoadFailed(true);
+        if (nextPage === 1) {
+          // Never leave the previous filter's rows under the new filter.
+          setItems([]);
+          setHasMore(false);
+          setLoadFailed(true);
+        }
         toast.error(getErrorMessage(err));
       }
     } finally {
@@ -435,6 +472,7 @@ export function AdminMediaPage() {
     const expected: AdminMediaItem = { ...item, moderation_status: EXPECTED_STATUS[action] };
     const keep = matchesFilter(expected, filterRef.current);
     const index = itemsRef.current.findIndex((row) => row.id === item.id);
+    if (holdsPlace(expected, filterRef.current)) inPlaceInFlight.current.add(item.id);
     moderationsInFlight.current += 1;
     moderationStarts.current += 1;
     setInFlight((count) => count + 1);
@@ -493,11 +531,13 @@ export function AdminMediaPage() {
       // Applied to the list shown now, which may be another filter's by now.
       const { refreshing, ...updated } = response.data;
       const keep = matchesFilter(updated, filterRef.current);
-      // Either way the row is no longer where it was in the server's order:
-      // it left the filter, or (under "all", which lists pending rows first)
-      // moved behind the rows not loaded yet. It stops counting toward the
-      // offset; if it shows up again it is dropped as already shown.
-      heldIds.current.delete(item.id);
+      // Unless it holds its place (still listed under "borders", which does
+      // not order by status), the row is no longer where it was in the
+      // server's order: it left the filter, or (under "all", which lists
+      // pending rows first) moved behind the rows not loaded yet. Then it
+      // stops counting toward the offset; if it shows up again it is dropped
+      // as already shown.
+      if (!holdsPlace(updated, filterRef.current)) heldIds.current.delete(item.id);
       setItems((current) => (keep
         ? current.map((row) => (row.id === item.id ? updated : row))
         : current.filter((row) => row.id !== item.id)));
@@ -524,10 +564,34 @@ export function AdminMediaPage() {
       undo();
       return getErrorMessage(err);
     } finally {
+      inPlaceInFlight.current.delete(item.id);
       moderationsInFlight.current -= 1;
       setInFlight((count) => count - 1);
       setBusy((current) => ({ ...current, [item.id]: false }));
     }
+  };
+
+  // Shows a photo whole despite its detected border (a wrong crop), or crops
+  // it again.
+  // Shows one photo whole (or cropped again); null on success, else the error.
+  const sendBorder = async (item: AdminMediaItem, showWhole: boolean): Promise<string | null> => {
+    setBorderBusy((current) => ({ ...current, [item.id]: true }));
+    try {
+      const response = await fetchWrapper.put(`/api/admin/media/${item.id}/photo-border`, { show_whole: showWhole }) as { data?: { border_ignored?: boolean } };
+      const ignored = response.data?.border_ignored === true;
+      setItems((current) => current.map((row) => (row.id === item.id ? { ...row, border_ignored: ignored } : row)));
+      return null;
+    } catch (err) {
+      return getErrorMessage(err);
+    } finally {
+      setBorderBusy((current) => ({ ...current, [item.id]: false }));
+    }
+  };
+
+  const setBorderIgnored = async (item: AdminMediaItem, showWhole: boolean): Promise<void> => {
+    const error = await sendBorder(item, showWhole);
+    if (error === null) toast.success(showWhole ? 'This photo is shown whole.' : 'This photo is shown without its border.');
+    else toast.error(error);
   };
 
   // Replaces a row (put back by its undo) with the server's current copy.
@@ -566,6 +630,32 @@ export function AdminMediaPage() {
       else next.delete(id);
       return next;
     });
+  };
+
+  // Shows every selected bordered photo whole, or crops them again, through
+  // the same per-photo endpoint, at most BULK_CONCURRENCY at a time.
+  const setSelectedBordersIgnored = async (showWhole: boolean): Promise<void> => {
+    const run = shownSelected.filter((item) => item.border_crop != null && (item.border_ignored === true) !== showWhole && !borderBusy[item.id]);
+    if (run.length === 0) return;
+    setBulkRunning(true);
+    const errors: string[] = [];
+    let next = 0;
+    const worker = async (): Promise<void> => {
+      while (next < run.length) {
+        const item = run[next]!;
+        next += 1;
+        const error = await sendBorder(item, showWhole);
+        if (error !== null) errors.push(error);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(BULK_CONCURRENCY, run.length) }, worker));
+    setBulkRunning(false);
+
+    const done = run.length - errors.length;
+    const what = `${done} ${done === 1 ? 'photo' : 'photos'}`;
+    const summary = showWhole ? `${what} shown whole.` : `${what} shown without ${done === 1 ? 'its' : 'their'} border.`;
+    if (errors.length === 0) toast.success(summary);
+    else toast.error(`${summary} ${errors.length} failed: ${[...new Set(errors)].join(' ')}`);
   };
 
   // Every selected row is updated at once; the requests go out at most
@@ -652,6 +742,12 @@ export function AdminMediaPage() {
             Try again
           </Button>
         </div>
+      ) : items.length === 0 && filter === 'borders' ? (
+        <p className="text-muted-foreground">
+          {borderMode === 'off'
+            ? 'Solid photo borders are not read while MEDIA_PHOTO_BORDERS is off.'
+            : 'No photo has a solid border.'}
+        </p>
       ) : items.length === 0 ? (
         preparingVideos > 0 ? null : <p className="text-muted-foreground">Nothing to review here.</p>
       ) : (
@@ -674,6 +770,28 @@ export function AdminMediaPage() {
           <Button type="button" size="sm" variant="destructive" disabled={shownSelected.length === 0 || bulkRunning} onClick={() => void moderateSelected('reject')}>
             Reject selected
           </Button>
+          {items.some((item) => item.border_crop != null) && (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={bulkRunning || !shownSelected.some((item) => item.border_crop != null && item.border_ignored !== true)}
+                onClick={() => void setSelectedBordersIgnored(true)}
+              >
+                Show selected whole
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={bulkRunning || !shownSelected.some((item) => item.border_crop != null && item.border_ignored === true)}
+                onClick={() => void setSelectedBordersIgnored(false)}
+              >
+                Crop selected borders
+              </Button>
+            </>
+          )}
         </div>
         <div className="grid gap-4 md:grid-cols-2">
           {items.map((item) => (
@@ -700,9 +818,10 @@ export function AdminMediaPage() {
                 )}
                 <div className="overflow-hidden rounded-md bg-muted">
                   {isHeifMimeType(item.mime_type)
-                    ? <HeifOriginalReview key={`${reviewEpoch}:${item.download_url}`} item={item} onVerified={() => { if (item.download_url !== null) setCheckedOriginals((current) => ({ ...current, [item.id]: `${reviewEpoch}:${item.download_url}` })); }} />
+                    ? withLivePlayback(<HeifOriginalReview key={`${reviewEpoch}:${item.download_url}`} item={item} onVerified={() => { if (item.download_url !== null) setCheckedOriginals((current) => ({ ...current, [item.id]: `${reviewEpoch}:${item.download_url}` })); }} />, item.live, item.id)
                     : <MediaPlayer item={item} className="max-h-64 w-full object-contain" />}
                 </div>
+                {item.live?.status === 'ready' && item.live.master_url && <ClipReview key={item.live.master_url} src={item.live.master_url} />}
                 {item.thumbnail_url && (
                   <div className="grid gap-1">
                     <span className="text-xs text-muted-foreground">
@@ -718,16 +837,34 @@ export function AdminMediaPage() {
                   </div>
                 )}
                 {item.border_crop && (item.thumbnail_url ?? item.url) && (
-                  <div className="grid gap-1">
-                    <span className="text-xs text-muted-foreground">
-                      Solid border detected: keeps {Math.round(item.border_crop.width * 100)}% × {Math.round(item.border_crop.height * 100)}% of the image. With photo borders on, it is shown like this:
-                    </span>
-                    <CroppedImage
-                      src={(item.thumbnail_url ?? item.url) as string}
-                      alt={`Without its border: ${item.title || item.original_filename}`}
-                      crop={item.border_crop}
-                      className="w-full max-w-xs rounded-md bg-muted"
-                    />
+                  <div className="grid gap-1" data-testid="border-preview" data-media-id={item.id}>
+                    {item.border_ignored ? (
+                      <span className="text-xs text-muted-foreground">
+                        Solid border detected: keeps {Math.round(item.border_crop.width * 100)}% × {Math.round(item.border_crop.height * 100)}% of the image. Shown whole, as chosen by an admin.
+                      </span>
+                    ) : (
+                      <>
+                        <span className="text-xs text-muted-foreground">
+                          Solid border detected: keeps {Math.round(item.border_crop.width * 100)}% × {Math.round(item.border_crop.height * 100)}% of the image. With photo borders on, it is shown like this:
+                        </span>
+                        <CroppedImage
+                          src={(item.thumbnail_url ?? item.url) as string}
+                          alt={`Without its border: ${item.title || item.original_filename}`}
+                          crop={item.border_crop}
+                          className="max-h-80 w-full max-w-xs rounded-md bg-muted"
+                        />
+                      </>
+                    )}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="justify-self-start"
+                      disabled={borderBusy[item.id] === true}
+                      onClick={() => { void setBorderIgnored(item, !item.border_ignored); }}
+                    >
+                      {item.border_ignored ? 'Crop the border' : 'Show the whole image'}
+                    </Button>
                   </div>
                 )}
                 <dl className="text-xs text-muted-foreground">

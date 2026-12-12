@@ -332,8 +332,8 @@ async function playable(page: Page, ulid: string): Promise<void> {
     const response = await success<{ data: Item }>(page, 'GET', `/api/library/items/${ulid}`);
     return response.data.media?.video?.status;
   }, { timeout: 160_000, intervals: [2_000, 5_000, 10_000], message: 'Real local FFmpeg HLS output resolves through normal cached playback API' }).toBe('ready');
-  await page.goto(`/library?item=${ulid}`);
-  const video = page.getByRole('dialog').locator('video');
+  await page.goto(`/library/items/${ulid}`);
+  const video = page.getByRole('article').locator('video');
   await expect(video).toBeVisible();
   await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.readyState), { timeout: 30_000 }).toBeGreaterThanOrEqual(2);
   await video.evaluate(async (element: HTMLVideoElement) => { element.muted = true; await element.play(); });
@@ -415,8 +415,8 @@ test('real private upload, reviewed HLS, quotas, bulk organization and durable S
     expect((await api(outsider, 'GET', `/api/library/items/${videoItem.ulid}`)).status).toBe(404);
     await approveHeicOriginal(admin, photo.data.id);
     await approveVideo(admin, video.data.id);
-    await recipient.goto(`/library?item=${photoItem.ulid}`);
-    const image = recipient.getByRole('dialog').getByRole('img', { name: photoTitle, exact: true });
+    await recipient.goto(`/library/items/${photoItem.ulid}`);
+    const image = recipient.getByRole('article').getByRole('img', { name: photoTitle, exact: true });
     await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0);
     const originalPhoto = await recipient.request.get(`/api/library/items/${photoItem.ulid}/assets/original`);
     await expectOriginalHeic(recipient, originalPhoto);
@@ -457,8 +457,8 @@ test('real private upload, reviewed HLS, quotas, bulk organization and durable S
     expect(disposable?.email).toMatch(/^library-run-[0-9]+@staging\.invalid$/);
     expect(disposable?.is_admin).toBe(false);
     await success(admin, 'DELETE', `/api/admin/users/${uploaderAccount.id}`);
-    await recipient.goto(`/library?item=${savedPhoto.ulid}`);
-    await expect.poll(() => recipient.getByRole('dialog').getByRole('img', { name: photoTitle, exact: true }).evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0);
+    await recipient.goto(`/library/items/${savedPhoto.ulid}`);
+    await expect.poll(() => recipient.getByRole('article').getByRole('img', { name: photoTitle, exact: true }).evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0);
     await expectOriginalHeic(recipient, await recipient.request.get(`/api/library/items/${savedPhoto.ulid}/assets/original`));
     await playable(recipient, savedVideo.ulid);
     const segmentUrl = await retainedSegmentUrl(recipient, savedVideo.ulid);
@@ -691,8 +691,8 @@ test('Event profile real media inherits restricted access, visible favorites and
     expect(disposable?.email).toBe(`library-run-${suffix}@staging.invalid`);
     expect(disposable?.is_admin).toBe(false);
     await success(admin, 'DELETE', `/api/admin/users/${account.id}`);
-    await recipient.goto(`/library?item=${savedPhoto.ulid}`);
-    await expect.poll(() => recipient.getByRole('dialog').getByRole('img').evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0);
+    await recipient.goto(`/library/items/${savedPhoto.ulid}`);
+    await expect.poll(() => recipient.getByRole('article').getByRole('img').evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0);
     await expectOriginalHeic(recipient, await recipient.request.get(`/api/library/items/${savedPhoto.ulid}/assets/original`));
     const retainedDownload = await recipient.request.get(`/api/library/items/${savedPhoto.ulid}/download`);
     expect(retainedDownload.headers()['content-disposition']).toContain(`.${photoExtension}`);

@@ -24,10 +24,11 @@ class PrepareVideosForReview extends Command
     public function handle(MediaModerationService $moderation): int
     {
         $ids = Media::query()
-            ->where('type', MediaType::Video->value)
             ->where('upload_status', 'ready')
             ->where('moderation_status', ModerationStatus::Pending->value)
-            ->whereNull('reviewed_object_key')
+            // Videos, and Live Photos whose clip has no review copy yet.
+            ->where(fn ($due) => $due->where(fn ($video) => $video->where('type', MediaType::Video->value)->whereNull('reviewed_object_key'))
+                ->orWhere(fn ($live) => $live->where('type', MediaType::Photo->value)->whereNotNull('live_object_key')->whereNull('live_reviewed_object_key')))
             // Least recently attempted first: a failed attempt touches the row,
             // so videos that keep failing cannot hold every batch.
             ->orderBy('updated_at')

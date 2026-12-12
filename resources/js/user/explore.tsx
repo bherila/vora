@@ -9,6 +9,7 @@ import { BROWSING_PAGE_WIDTH } from '@/components/page-width';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ExploreFilters } from '@/explore/ExploreFilters';
+import { type ExploreTab, isExploreTab, parseExploreQuery, useExploreUrlSync } from '@/explore/exploreUrlState';
 import { type PersonaDiscoveryItem, PersonaGrid } from '@/explore/PersonaGrid';
 import { StoryGrid } from '@/explore/StoryGrid';
 import { usePersonaListing } from '@/explore/usePersonaListing';
@@ -21,13 +22,13 @@ import type { MediaItem, MediaTypeFilter, PagedResponse } from '@/media/types';
 import { useMediaListing } from '@/media/useMediaListing';
 import type { StoryDiscoveryItem } from '@/stories/types';
 
-type ExploreTab = 'media' | 'stories' | 'personas';
-
 interface ExploreInitial {
   media?: PagedResponse<MediaItem>;
   stories?: PagedResponse<StoryDiscoveryItem>;
   personas?: PagedResponse<PersonaDiscoveryItem>;
   default_interest_ids?: number[];
+  /** The interest selection the server applied to the pages above (URL or defaults). */
+  interest_ids?: number[];
   /** The viewer's saved preference for seeing their own media here. */
   include_own?: boolean;
 }
@@ -40,25 +41,29 @@ const TABS: ReadonlyArray<{ value: ExploreTab; label: string; Icon: typeof Image
 
 const TAB_TRIGGER_CLASS = 'h-auto flex-none rounded-none border-0 border-b-2 border-transparent px-3 pb-2 pt-1 text-muted-foreground shadow-none data-[active]:border-foreground data-[active]:bg-transparent data-[active]:text-foreground data-[active]:shadow-none dark:data-[active]:border-foreground dark:data-[active]:bg-transparent';
 
-function isExploreTab(value: unknown): value is ExploreTab {
-  return value === 'media' || value === 'stories' || value === 'personas';
-}
-
 /**
  * Cross-user exploration. Media discovery mirrors the owner's library filters;
  * story discovery lists published, approved, discoverable stories and shares the
  * same interest filter. Explore opens pre-filtered to the viewer's own profile
  * interests (seeded server-side); the viewer can reset to those defaults or clear
- * the filter to browse everything as an explicit exception.
+ * the filter to browse everything as an explicit exception. The tab and filters
+ * live in the URL (see exploreUrlState), so a view can be linked and survives
+ * Back from an item.
  */
 export function ExplorePage() {
   const initial = readInitialData<{ explore?: ExploreInitial }>().explore;
   const defaultInterestIds = useMemo(() => initial?.default_interest_ids ?? [], [initial]);
-  const [tab, setTab] = useState<ExploreTab>('media');
-  const [typeFilter, setTypeFilter] = useState<MediaTypeFilter>('all');
-  const [interestIds, setInterestIds] = useState<number[]>(() => initial?.default_interest_ids ?? []);
+  const [fromUrl] = useState(() => parseExploreQuery(window.location.search));
+  const [tab, setTab] = useState<ExploreTab>(fromUrl.tab);
+  const [typeFilter, setTypeFilter] = useState<MediaTypeFilter>(fromUrl.type);
+  // The server parsed the same URL and dropped interests that no longer
+  // exist, so its applied selection wins over the client's own parse.
+  const [interestIds, setInterestIds] = useState<number[]>(
+    () => initial?.interest_ids ?? fromUrl.interestIds ?? initial?.default_interest_ids ?? [],
+  );
   const [includeOwn, setIncludeOwn] = useState<boolean>(() => initial?.include_own !== false);
   const [savingIncludeOwn, setSavingIncludeOwn] = useState(false);
+  useExploreUrlSync({ tab, type: typeFilter, interestIds }, defaultInterestIds);
   const mediaListing = useMediaListing('/api/explore', { type: typeFilter, interestIds }, initial?.media);
   const { reload: reloadMedia } = mediaListing;
 

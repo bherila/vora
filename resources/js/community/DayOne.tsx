@@ -134,7 +134,7 @@ export function DayOne({ onboarding, onContinue, onPosted }: DayOneProps) {
 
                       return (
                         <li key={person.id} className="flex items-center gap-3">
-                          <Avatar name={person.display_name} src={person.avatar_url} sizeClassName="h-9 w-9" />
+                          <Avatar name={person.display_name} src={person.avatar_url} crop={person.avatar_crop} sizeClassName="h-9 w-9" />
                           <span className="min-w-0 flex-1">
                             {href ? <a href={href} className="block truncate text-sm font-medium hover:underline">{person.display_name}</a> : <span className="block truncate text-sm font-medium">{person.display_name}</span>}
                             {person.matching_interests_count > 0 && (

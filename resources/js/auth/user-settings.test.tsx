@@ -104,7 +104,7 @@ describe('UserSettingsPage', () => {
 
     expect(screen.getByRole('tab', { name: 'Notifications' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText('Your public profile')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Edit profile' })).toHaveAttribute('href', '/me');
+    expect(screen.getByRole('link', { name: 'Edit profile' })).toHaveAttribute('href', '/me/edit');
   });
 
   it('shows active and retained original-file storage with an incomplete-size notice', () => {

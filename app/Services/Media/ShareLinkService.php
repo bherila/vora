@@ -132,17 +132,21 @@ class ShareLinkService
     }
 
     /**
-     * Links $user may see for $media, newest first: every link for its owner
+     * Links $user may see for $media, newest first: live links and recent history for its owner
      * or an administrator, otherwise the ones $user created.
      *
      * @return Collection<int, MediaShareLink>
      */
     public function visibleLinks(User $user, Media $media): Collection
     {
+        // The per-item cap applies per creator. Owners and admins may have
+        // more than one page of active links across all creators.
+        $recent = $this->visibleQuery($user, $media)->latest('id')->limit(100)->pluck('id');
+
         return $this->visibleQuery($user, $media)
+            ->where(fn (Builder $query) => $query->active()->orWhereIn('id', $recent))
             ->with('creator')
             ->latest('id')
-            ->limit(100)
             ->get();
     }
 
@@ -159,8 +163,7 @@ class ShareLinkService
         return MediaShareLink::query()
             ->where('created_by_user_id', $creator->id)
             ->when($media instanceof Media, fn ($query) => $query->where('media_id', $media?->id))
-            ->whereNull('revoked_at')
-            ->where('expires_at', '>', now())
+            ->active()
             ->count();
     }
 

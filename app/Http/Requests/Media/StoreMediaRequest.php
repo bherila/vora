@@ -9,6 +9,7 @@ use App\Models\Character;
 use App\Rules\AllExist;
 use App\Services\Moderation\RestrictionGate;
 use App\Support\HeifPhoto;
+use App\Support\LivePhoto;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -60,6 +61,13 @@ class StoreMediaRequest extends FormRequest
             // The upload dialog's id for files it sends together, so they share
             // one feed update. Never trusted for more than grouping.
             'upload_batch' => ['sometimes', 'nullable', 'uuid'],
+            // An Apple Live Photo's clip, paired with this still in the browser.
+            // It is stored on the same item; completion re-checks the pairing.
+            'live_clip' => ['sometimes', 'nullable', 'array:filename,content_type,size,content_id', 'prohibited_unless:type,photo'],
+            'live_clip.filename' => ['required_with:live_clip', 'string', 'max:255'],
+            'live_clip.content_type' => ['required_with:live_clip', 'string', Rule::in(LivePhoto::CLIP_MIME_TYPES)],
+            'live_clip.size' => ['required_with:live_clip', 'integer', 'min:1', 'max:'.LivePhoto::MAX_CLIP_BYTES],
+            'live_clip.content_id' => ['sometimes', 'nullable', 'uuid'],
         ];
     }
 
@@ -100,6 +108,20 @@ class StoreMediaRequest extends FormRequest
                 $this->validateSpecificAudienceMembersAreMutuals($validator);
             }
         });
+    }
+
+    /** @return array{filename: string, content_type: string, size: int, content_id: ?string}|null */
+    public function liveClip(): ?array
+    {
+        $clip = $this->validated('live_clip');
+        if (! is_array($clip)) {
+            return null;
+        }
+
+        return [
+            'filename' => (string) $clip['filename'], 'content_type' => (string) $clip['content_type'],
+            'size' => (int) $clip['size'], 'content_id' => LivePhoto::normalizeContentId($clip['content_id'] ?? null),
+        ];
     }
 
     /**

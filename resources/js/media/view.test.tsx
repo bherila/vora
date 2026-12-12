@@ -102,7 +102,7 @@ it('does not render owner controls when the visitor payload omits editable data'
 
   render(<MediaViewPage />);
 
-  expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Edit' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
 });
 
@@ -117,33 +117,14 @@ it('does not render an untrusted owner profile URL as a link', () => {
   expect(screen.queryByRole('link', { name: /Uploader|View profile/ })).not.toBeInTheDocument();
 });
 
-it('offers the owner the complete single-item edit form and saves through the existing endpoint', async () => {
-  const item = mediaItem(true);
-  mockReadInitialData.mockReturnValue({ mediaView: item });
-  jest.mocked(fetchWrapper.patch).mockResolvedValue({
-    success: true,
-    data: { ...item, title: 'Updated title' },
-  });
+it('links the owner to the edit page instead of opening a dialog', () => {
+  mockReadInitialData.mockReturnValue({ mediaView: mediaItem(true) });
 
   render(<MediaViewPage />);
 
-  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
-  const dialog = screen.getByRole('dialog', { name: 'Edit media' });
-  expect(within(dialog).getByLabelText('Title')).toHaveValue('Gallery item');
-  expect(within(dialog).getByLabelText('Character')).toHaveValue('');
-  expect(within(dialog).getByLabelText('Who can see this?')).toHaveValue('everyone');
-  expect(within(dialog).getByRole('checkbox', { name: /List in discovery/ })).toBeChecked();
-
-  fireEvent.change(within(dialog).getByLabelText('Title'), { target: { value: 'Updated title' } });
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
-
-  await waitFor(() => expect(fetchWrapper.patch).toHaveBeenCalledWith('/api/media/7', {
-    title: 'Updated title',
-    audience: 'everyone',
-    audience_user_ids: [],
-    discoverable: true,
-  }));
-  expect(await screen.findByRole('heading', { name: 'Updated title' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Edit' })).toHaveAttribute('href', '/m/01HZX5MEDIA/edit');
+  expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 it('uses an alert dialog with the existing recovery wording before deleting', async () => {

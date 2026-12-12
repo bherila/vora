@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
+use Tests\Unit\Support\RecolourMatchTest;
 
 class EventPhotoVersionsTest extends TestCase
 {
@@ -78,6 +79,113 @@ class EventPhotoVersionsTest extends TestCase
             Media::whereKey($media->id)->lockForUpdate()->firstOrFail();
             app(EventPhotoVersions::class)->groupCompletedPhoto($media->refresh());
         });
+    }
+
+    public function test_comparison_requires_the_original_and_has_a_per_upload_budget(): void
+    {
+        $time = '2026-10-03 21:09:33';
+        $this->photo(['captured_at' => $time, 'perceptual_hash' => $this->farHash(20), 'thumbnail_key' => $this->thumbnail(RecolourMatchTest::scene())]);
+        $target = $this->photo(['captured_at' => $time, 'perceptual_hash' => $this->farHash(1),
+            'thumbnail_key' => $this->thumbnail(RecolourMatchTest::scene()), 'upload_status' => 'pending']);
+        Storage::disk($target->disk)->delete($target->object_key);
+        $versions = app(EventPhotoVersions::class);
+        $this->partialMock(FileStorageService::class, function ($mock): void {
+            $mock->shouldReceive('readStream')->twice()->andReturnUsing(
+                fn (string $disk, string $key) => Storage::disk($disk)->readStream($key));
+        });
+        $this->assertNull($versions->recolouredCandidateId($target));
+        Storage::disk($target->disk)->put($target->object_key, 'original');
+        $this->assertNotNull($versions->recolouredCandidateId($target));
+        $this->assertNull($versions->recolouredCandidateId($target));
+    }
+
+    public function test_a_recolour_shot_the_same_second_joins_its_photo_though_its_hash_is_far(): void
+    {
+        // Thumbnails are read before completion takes its locks, never under them.
+        $outerLevel = DB::transactionLevel();
+        $readLevels = [];
+        $this->partialMock(FileStorageService::class, function ($mock) use (&$readLevels): void {
+            $mock->shouldReceive('getSignedViewUrl')->andReturn('https://storage.example.test/photo');
+            $mock->shouldReceive('getSignedUploadUrl')->andReturn(['url' => 'https://storage.example.test/upload', 'headers' => ['Content-Type' => 'image/jpeg']]);
+            $mock->shouldReceive('readStream')->andReturnUsing(function (string $disk, string $key) use (&$readLevels) {
+                $readLevels[] = DB::transactionLevel();
+
+                return Storage::disk($disk)->readStream($key);
+            });
+        });
+        $colour = $this->photo(['captured_at' => '2026-10-03 21:09:33', 'perceptual_hash' => $this->farHash(20), 'thumbnail_key' => $this->thumbnail(RecolourMatchTest::scene())]);
+        $grey = RecolourMatchTest::scene();
+        imagefilter($grey, IMG_FILTER_GRAYSCALE);
+        // Every hash here is at least 32 bits from every other: no near match.
+        $copy = $this->upload('2026-10-03T21:09:33+00:00', $grey, $this->farHash(1));
+        $this->assertSame($colour->ulid, $copy->photo_group_ulid);
+        $this->assertNull($colour->fresh()->photo_group_ulid);
+        $this->assertNotEmpty($readLevels);
+        $this->assertSame([$outerLevel], array_values(array_unique($readLevels)));
+
+        // Uploaded the other way round, the colour photo joins the copy. A
+        // configured limit of 0 means no thumbnail size limit, not "read nothing".
+        $laterGrey = RecolourMatchTest::scene(shift: 5);
+        imagefilter($laterGrey, IMG_FILTER_GRAYSCALE);
+        $firstCopy = $this->photo(['captured_at' => '2026-10-03 21:10:00', 'perceptual_hash' => $this->farHash(2), 'thumbnail_key' => $this->thumbnail($laterGrey)]);
+        $laterColour = $this->upload('2026-10-03T21:10:00+00:00', RecolourMatchTest::scene(shift: 5), $this->farHash(3), beforeCompletion: fn () => config(['media.thumbnail.max_bytes' => 0]));
+        $this->assertSame($firstCopy->ulid, $laterColour->photo_group_ulid);
+    }
+
+    public function test_a_burst_neighbour_another_second_or_a_missing_thumbnail_stays_apart(): void
+    {
+        $this->photo(['captured_at' => '2026-10-03 21:09:33', 'perceptual_hash' => $this->farHash(20), 'thumbnail_key' => $this->thumbnail(RecolourMatchTest::scene())]);
+        $this->photo(['captured_at' => '2026-10-03 21:12:00', 'perceptual_hash' => $this->farHash(21), 'thumbnail_key' => 'thumbnails/missing.jpg']);
+        $grey = RecolourMatchTest::scene();
+        imagefilter($grey, IMG_FILTER_GRAYSCALE);
+
+        $apart = [
+            $this->upload('2026-10-03T21:09:33+00:00', RecolourMatchTest::scene(shift: 40), $this->farHash(4)),
+            $this->upload('2026-10-03T21:09:34+00:00', $grey, $this->farHash(5)),
+            $this->upload('2026-10-03T21:09:33+00:00', $grey, $this->farHash(6), ['width' => 1000, 'height' => 667]),
+            $this->upload('2026-10-03T21:12:00+00:00', $grey, $this->farHash(7)),
+        ];
+        foreach ($apart as $photo) {
+            $this->assertNull($photo->photo_group_ulid);
+        }
+    }
+
+    /**
+     * Upload and complete a photo through the Event API, with a thumbnail.
+     *
+     * @param  array{width: int, height: int}  $size
+     */
+    private function upload(string $capturedAt, \GdImage $thumbnail, string $hash, array $size = ['width' => 1000, 'height' => 1000], ?\Closure $beforeCompletion = null): Media
+    {
+        $bytes = RecolourMatchTest::jpeg($thumbnail);
+        $ulid = $this->actingAs($this->owner)->postJson('/api/events/'.$this->event->ulid.'/uploads', [
+            'type' => 'photo', 'filename' => uniqid().'.jpg', 'content_type' => 'image/jpeg', 'size' => 8,
+            'perceptual_hash' => $hash, 'photo_metadata' => $size, 'captured_at' => $capturedAt,
+            'has_thumbnail' => true, 'thumbnail_size' => strlen($bytes),
+        ])->assertCreated()->json('data.ulid');
+        $media = Media::query()->where('ulid', $ulid)->firstOrFail();
+        Storage::disk($media->disk)->put($media->object_key, 'original');
+        Storage::disk((string) config('media.thumbnail_disk'))->put((string) $media->thumbnail_key, $bytes);
+        if ($beforeCompletion !== null) {
+            $beforeCompletion();
+        }
+        $this->postJson('/api/media/'.$media->id.'/complete')->assertOk();
+
+        return $media->fresh();
+    }
+
+    /** Every byte $n: distinct values differ in at least 32 bits. */
+    private function farHash(int $n): string
+    {
+        return base64_encode(str_repeat(chr($n), 32));
+    }
+
+    private function thumbnail(\GdImage $image): string
+    {
+        $key = 'thumbnails/'.uniqid().'.jpg';
+        Storage::disk((string) config('media.thumbnail_disk'))->put($key, RecolourMatchTest::jpeg($image));
+
+        return $key;
     }
 
     public function test_cross_format_near_hashes_group_without_changing_any_original_or_root_row(): void
@@ -164,17 +272,32 @@ class EventPhotoVersionsTest extends TestCase
             ->assertJsonPath('preferred_ulid', $approved->ulid)->assertJsonPath('data.0.photo_versions', null);
     }
 
+    public function test_matching_hints_and_legacy_groups_never_merge_different_uploaders(): void
+    {
+        $root = $this->photo();
+        $other = $this->photo(['user_id' => User::factory()->approved()->create()->id], ['width' => 2000, 'height' => 2000]);
+        $this->group($other);
+        $this->assertNull($other->refresh()->photo_group_ulid);
+        $other->forceFill(['photo_group_ulid' => $root->ulid])->save();
+        $this->actingAs($this->viewer)->getJson('/api/events/media')->assertOk()->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.photo_versions', null)->assertJsonPath('data.1.photo_versions', null);
+        foreach ([$root, $other] as $photo) {
+            $this->getJson('/api/events/media/'.$photo->ulid.'/variants')->assertOk()->assertJsonCount(1, 'data')
+                ->assertJsonPath('preferred_ulid', $photo->ulid);
+        }
+        $this->getJson('/api/events/media?attendee_id='.$this->owner->id)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.ulid', $root->ulid);
+    }
+
     public function test_collapsing_happens_after_concrete_favorite_and_attendee_filters(): void
     {
-        $other = User::factory()->approved()->create();
         $root = $this->photo();
-        $preferred = $this->photo(['user_id' => $other->id, 'photo_group_ulid' => $root->ulid], ['width' => 2000, 'height' => 2000]);
+        $preferred = $this->photo(['photo_group_ulid' => $root->ulid], ['width' => 2000, 'height' => 2000]);
         Favorite::create(['user_id' => $this->viewer->id, 'favoritable_id' => $root->id, 'favoritable_type' => (new Media)->getMorphClass()]);
         $this->actingAs($this->viewer)->getJson('/api/events/media')->assertOk()->assertJsonPath('data.0.ulid', $preferred->ulid);
         $this->getJson('/api/events/media?favorites_of='.$this->viewer->id)->assertOk()->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.ulid', $root->ulid)->assertJsonPath('data.0.favorited', true)
             ->assertJsonPath('data.0.photo_versions.is_preferred', false);
-        $this->getJson('/api/events/media?attendee_id='.$this->owner->id)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.ulid', $root->ulid);
+        $this->getJson('/api/events/media?attendee_id='.$this->owner->id)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.ulid', $preferred->ulid);
     }
 
     public function test_grouped_pagination_has_stable_unique_cards_without_loading_all_variants(): void

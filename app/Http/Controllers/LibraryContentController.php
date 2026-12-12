@@ -30,7 +30,7 @@ class LibraryContentController extends Controller
     public function hls(Request $request, string $ulid, string $path = 'master.m3u8'): Response|RedirectResponse
     {
         $media = $this->media($request->user(), $ulid);
-        abort_unless($media->type->isVideo() && $this->hls->isSafeRelativePath($path)
+        abort_unless($media->type->isVideo() && $this->hls->isSafeRelativePath($path) && $this->hls->isPlayerAssetPath($path)
             && $this->hls->ensureResolved($media), 404, 'Not found.');
         if ($this->hls->isManifestPath($path)) {
             $manifest = $this->hls->manifest($media, $path,

@@ -1,4 +1,10 @@
 @import 'tailwindcss';
+/*
+ * Toast styles ship in this same-origin stylesheet. sonner is patched
+ * (patches/sonner@2.0.8.patch) so it no longer injects a runtime <style>
+ * element, which CSP style-src 'self' would block.
+ */
+@import 'sonner/dist/styles.css';
 @plugin "tailwindcss-animate";
 @plugin "@tailwindcss/typography";
 

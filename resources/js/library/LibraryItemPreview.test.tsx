@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 
-import { LibraryItemPreview } from '@/library/LibraryItemDialog';
+import { LibraryItemPreview } from '@/library/LibraryItemView';
 import type { LibraryItem } from '@/library/types';
 import type { MediaItem } from '@/media/types';
 

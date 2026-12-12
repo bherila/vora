@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Avatar } from '@/components/avatar';
 import { ProtectedImage } from '@/components/protected-image';
 import { Card, CardContent } from '@/components/ui/card';
-import { CroppedImage } from '@/media/CroppedImage';
+import { CroppedImage, type ImageLoadProps } from '@/media/CroppedImage';
 import type { MediaItem } from '@/media/types';
 import { safeInternalUrl } from '@/security/dom-url';
 
@@ -20,6 +20,26 @@ interface MediaGridProps {
   selectedIds?: number[];
   onSelectionChange?: (ids: number[]) => void;
   canSelect?: (item: MediaItem) => boolean;
+  /**
+   * How many leading tiles load at once with high priority: the first row at
+   * the grid's widest layout by default. Later tiles load lazily.
+   */
+  priorityCount?: number;
+}
+
+/** Columns at each size's widest breakpoint, so its first row loads first. */
+const FIRST_ROW_TILES = { standard: 5, large: 4, compact: 5 } as const;
+
+/**
+ * Loading hints for a grid tile: the first row loads at once with high
+ * priority, as it is likely on screen; the rest wait until scrolled near.
+ * Decoding never blocks the page. Tiles sit in fixed aspect-ratio boxes, so
+ * images arriving cause no layout shift.
+ */
+export function tileImageProps(priority: boolean): Pick<ImageLoadProps, 'loading' | 'decoding' | 'fetchPriority'> {
+  return priority
+    ? { loading: 'eager', fetchPriority: 'high', decoding: 'async' }
+    : { loading: 'lazy', decoding: 'async' };
 }
 
 /**
@@ -35,6 +55,7 @@ export function MediaGrid({
   selectedIds = [],
   onSelectionChange,
   canSelect = () => true,
+  priorityCount = FIRST_ROW_TILES[thumbnailSize],
 }: MediaGridProps) {
   const selected = new Set(selectedIds);
   const compact = thumbnailSize === 'compact';
@@ -53,10 +74,11 @@ export function MediaGrid({
 
   return (
     <div className={`grid ${gridColumns}`} data-layout="media-grid">
-      {items.map((item) => (
+      {items.map((item, index) => (
         <MediaCard
           key={item.id}
           item={item}
+          priority={index < priorityCount}
           actions={renderActions?.(item)}
           href={getHref(item)}
           compact={compact}
@@ -73,16 +95,17 @@ interface MediaCardProps {
   actions?: ReactNode;
   href: string | null;
   compact: boolean;
+  priority: boolean;
   selected: boolean;
   onSelectedChange?: ((checked: boolean) => void) | undefined;
 }
 
-function MediaCard({ item, actions, href, compact, selected, onSelectedChange }: MediaCardProps) {
+function MediaCard({ item, actions, href, compact, priority, selected, onSelectedChange }: MediaCardProps) {
   const label = item.title || item.original_filename || 'Untitled media';
   const safeHref = safeInternalUrl(href);
   const preview = (
     <div className={`relative bg-muted ${compact ? 'aspect-square' : 'aspect-video'}`}>
-      <MediaThumbnail item={item} />
+      <MediaThumbnail item={item} priority={priority} />
       {item.type === 'video' && (
         <span
           className="absolute inset-0 flex items-center justify-center"
@@ -137,7 +160,7 @@ function UploaderByline({ uploader }: { uploader: NonNullable<MediaItem['byline'
   const name = uploader.is_self ? `${uploader.display_name} (you)` : uploader.display_name;
   const content = (
     <>
-      <Avatar name={uploader.display_name} src={uploader.avatar_url} sizeClassName="h-5 w-5" />
+      <Avatar name={uploader.display_name} src={uploader.avatar_url} crop={uploader.avatar_crop} sizeClassName="h-5 w-5" />
       <span className="truncate">{name}</span>
     </>
   );
@@ -151,7 +174,13 @@ function UploaderByline({ uploader }: { uploader: NonNullable<MediaItem['byline'
   );
 }
 
-export function MediaThumbnail({ item }: { item: MediaItem }) {
+interface MediaThumbnailProps {
+  item: MediaItem;
+  /** Load now with high priority, for tiles likely on screen at first. */
+  priority?: boolean;
+}
+
+export function MediaThumbnail({ item, priority = false }: MediaThumbnailProps) {
   const alt = item.title || item.original_filename || 'Untitled media';
 
   // Prefer the lightweight thumbnail/poster. Photos can fall back to the signed
@@ -161,9 +190,10 @@ export function MediaThumbnail({ item }: { item: MediaItem }) {
   const fallback = item.thumbnail_url ? item.thumbnail_url_fallback : item.url_fallback;
 
   if (src) {
+    const loading = tileImageProps(priority);
     return item.display_crop
-      ? <CroppedImage src={src} fallbackSrc={fallback} alt={alt} crop={item.display_crop} fit="cover" loading="lazy" className="h-full w-full" />
-      : <ProtectedImage src={src} fallbackSrc={fallback} alt={alt} loading="lazy" className="h-full w-full object-cover" />;
+      ? <CroppedImage src={src} fallbackSrc={fallback} alt={alt} crop={item.display_crop} fit="cover" {...loading} className="h-full w-full" />
+      : <ProtectedImage src={src} fallbackSrc={fallback} alt={alt} {...loading} className="h-full w-full object-cover" />;
   }
 
   return (

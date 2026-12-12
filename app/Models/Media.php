@@ -50,6 +50,14 @@ class Media extends Model
      */
     protected $hidden = [
         'hls_content_id',
+        'live_disk',
+        'live_object_key',
+        'live_reviewed_object_key',
+        'live_original_filename',
+        'live_expected_size_bytes',
+        'live_content_id',
+        'live_hls_content_id',
+        'live_hls_checked_at',
         'hls_checked_at',
         'hls_similar_content_ids',
         'hls_similarity_checked_at',
@@ -74,6 +82,11 @@ class Media extends Model
         'pdq_checked_at',
         'photo_border',
         'photo_border_checked_at',
+        'photo_border_ignored_at',
+        'photo_border_ignored_by_user_id',
+        'border_pdq_hash',
+        'border_pdq_pending',
+        'photo_border_kept',
         'video_metadata_checked_at',
     ];
 
@@ -94,6 +107,12 @@ class Media extends Model
         'object_key',
         'reviewed_object_key',
         'thumbnail_key',
+        'live_disk',
+        'live_object_key',
+        'live_original_filename',
+        'live_mime_type',
+        'live_expected_size_bytes',
+        'live_content_id',
         'reviewed_thumbnail_key',
         'original_filename',
         'mime_type',
@@ -129,6 +148,10 @@ class Media extends Model
             'original_download' => OriginalDownloadOverride::class,
             'moderated_at' => 'datetime',
             'hls_checked_at' => 'datetime',
+            'live_hls_checked_at' => 'datetime',
+            'live_size_bytes' => 'integer',
+            'live_expected_size_bytes' => 'integer',
+            'live_duration_ms' => 'integer',
             'hls_similar_content_ids' => 'array',
             'hls_similarity_checked_at' => 'datetime',
             'processing_excluded_at' => 'datetime',
@@ -140,6 +163,9 @@ class Media extends Model
             'pdq_checked_at' => 'datetime',
             'photo_border' => 'array',
             'photo_border_checked_at' => 'datetime',
+            'photo_border_ignored_at' => 'datetime',
+            'border_pdq_pending' => 'boolean',
+            'photo_border_kept' => 'float',
             'size_bytes' => 'integer',
             'multipart_part_size_bytes' => 'integer',
             'multipart_expected_size_bytes' => 'integer',
@@ -178,6 +204,35 @@ class Media extends Model
     public function isHlsReady(): bool
     {
         return $this->type === MediaType::Video && $this->hls_content_id !== null;
+    }
+
+    /** A Live Photo: a still whose motion clip landed with it. */
+    public function hasLiveClip(): bool
+    {
+        return $this->type === MediaType::Photo && $this->live_object_key !== null && $this->live_disk !== null;
+    }
+
+    /** The clip's bytes to play and download: its reviewed copy, as for the still. */
+    public function livePlaybackObjectKey(): ?string
+    {
+        if (! $this->hasLiveClip()) {
+            return null;
+        }
+
+        return ! $this->isRejected() && $this->live_reviewed_object_key !== null
+            ? $this->live_reviewed_object_key
+            : $this->live_object_key;
+    }
+
+    public function isLiveHlsReady(): bool
+    {
+        return $this->hasLiveClip() && $this->live_hls_content_id !== null;
+    }
+
+    /** Total stored bytes of the item: the still plus its Live clip. */
+    public function storedBytes(): ?int
+    {
+        return $this->size_bytes === null ? null : $this->size_bytes + (int) $this->live_size_bytes;
     }
 
     /**
@@ -252,6 +307,16 @@ class Media extends Model
     public function interests(): BelongsToMany
     {
         return $this->belongsToMany(Interest::class, 'media_interests')->withTimestamps();
+    }
+
+    /**
+     * Public share links to this item, revoked and expired ones included.
+     *
+     * @return HasMany<MediaShareLink, $this>
+     */
+    public function shareLinks(): HasMany
+    {
+        return $this->hasMany(MediaShareLink::class);
     }
 
     /** @return BelongsTo<Event, $this> */
@@ -364,6 +429,18 @@ class Media extends Model
     }
 
     /**
+     * The PDQ hashes that identify this photo: its own and, when it has a
+     * solid border, that of the picture inside it. Duplicate checks compare
+     * every pair, so the same picture with and without its border matches.
+     *
+     * @return list<string>
+     */
+    public function pdqHashes(): array
+    {
+        return array_values(array_filter([$this->pdq_hash, $this->border_pdq_hash], is_string(...)));
+    }
+
+    /**
      * A reviewed copy is an immutable snapshot: approved media plays from it, and
      * a pending video prepared before review is reviewed from the same bytes it
      * will publish. Rejection and re-upload clear the reviewed keys.
@@ -384,7 +461,10 @@ class Media extends Model
      */
     public function reviewVersion(): string
     {
-        return substr(hash('sha256', $this->playbackObjectKey().'|'.$this->playbackThumbnailKey()), 0, 16);
+        // A Live clip is part of what is approved; other items keep their version.
+        $live = $this->livePlaybackObjectKey();
+
+        return substr(hash('sha256', $this->playbackObjectKey().'|'.$this->playbackThumbnailKey().($live !== null ? '|'.$live : '')), 0, 16);
     }
 
     public function playbackThumbnailKey(): ?string

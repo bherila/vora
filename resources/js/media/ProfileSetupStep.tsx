@@ -10,12 +10,14 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
 import { type Audience } from '@/lib/audience';
+import type { BorderCrop } from '@/media/CroppedImage';
 import { activeRestriction } from '@/restrictions';
 import { uploadProfilePicture } from '@/user/profile-picture';
 
 export interface ProfileSetupData {
   display_name: string;
   avatar_url: string | null;
+  avatar_crop?: BorderCrop | null;
   profile_audience: Audience;
   audience_user_ids: number[];
 }
@@ -136,7 +138,7 @@ export function ProfileSetupStep({ setup, onDone, onSkip = onDone, continueLabel
 
       <div className="space-y-3">
         <div className="flex items-center gap-4">
-          <Avatar name={displayName || setup.display_name} src={preview ?? setup.avatar_url} sizeClassName="h-16 w-16" />
+          <Avatar name={displayName || setup.display_name} src={preview ?? setup.avatar_url} crop={preview ? null : setup.avatar_crop} sizeClassName="h-16 w-16" />
           <div>
             <p className="font-medium">Profile picture</p>
             <p className="text-sm text-muted-foreground">Optional. An admin reviews it before others see it.</p>

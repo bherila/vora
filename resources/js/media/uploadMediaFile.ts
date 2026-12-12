@@ -6,12 +6,17 @@ import { type CompletedMultipartPart, type MultipartPartToSign, type MultipartUp
 import { postUpload, UploadHttpError } from '@/media/uploadRequest';
 import { readVideoCaptureTime } from '@/media/videoMetadata';
 
+const LIVE_CLIP_MIME = 'video/quicktime';
+
 interface StoreResponse {
   data: MediaItem;
   upload_url: string;
   upload_headers: Record<string, string>;
   thumbnail_upload_url: string | null;
   thumbnail_upload_headers: Record<string, string> | null;
+  /** Present when a Live Photo clip was reserved with the still. */
+  live_upload_url?: string | null;
+  live_upload_headers?: Record<string, string> | null;
   multipart: {
     enabled: boolean;
     threshold_bytes: number;
@@ -163,11 +168,18 @@ interface UploadMediaFileOptions {
   destination: MediaUploadDestination;
   signal: AbortSignal;
   reservation?: UploadReservation | null;
+  /** A Live Photo's clip, paired with this still (see livePhoto.ts). */
+  liveClip?: LiveClipUpload | null;
   onProgress: (phase: 'preparing' | 'uploading', percent: number) => void;
 }
 
+export interface LiveClipUpload {
+  file: File;
+  contentId: string | null;
+}
+
 /** One immutable destination and file; batch state belongs to the dialog. */
-export async function uploadMediaFile({ file, title, destination, signal, reservation, onProgress }: UploadMediaFileOptions): Promise<void> {
+export async function uploadMediaFile({ file, title, destination, signal, reservation, liveClip, onProgress }: UploadMediaFileOptions): Promise<void> {
   const isEvent = destination.kind === 'event';
   const isLibrary = destination.kind === 'library';
   const eventUlid = destination.kind === 'event' ? destination.ulid : undefined;
@@ -214,6 +226,10 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
     signal.throwIfAborted();
     phase = 'uploading';
     setProgress(0);
+    // The clip's presigned PUT is bound to the QuickTime type, whatever the OS reported.
+    const liveFile = type === 'photo' && liveClip
+      ? (liveClip.file.type === LIVE_CLIP_MIME ? liveClip.file : new File([liveClip.file], liveClip.file.name, { type: LIVE_CLIP_MIME, lastModified: liveClip.file.lastModified }))
+      : null;
     const scope = isEvent ? `event:${eventUlid}` : isLibrary ? `library:${libraryCollectionUlid ?? 'all'}` : `gallery:${selectedCharacterId ?? 'account'}`;
     const currentSessionKey = multipartSessionKey(fileHash, scope);
     sessionKey = currentSessionKey;
@@ -234,6 +250,7 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
       ...(!isEvent ? { interest_ids: uploadInterestIds, announce } : {}),
       // Groups the batch into one feed update; not part of the resume context.
       ...(destination.kind === 'gallery' && destination.uploadBatch ? { upload_batch: destination.uploadBatch } : {}),
+      ...(liveFile ? { live_clip: { filename: liveFile.name, content_type: LIVE_CLIP_MIME, size: liveFile.size, content_id: liveClip?.contentId ?? null } } : {}),
       ...(isEvent ? {} : isLibrary ? {
         audience: 'specific', audience_user_ids: [], discoverable: false, announce: false,
         collection_ulid: libraryCollectionUlid,
@@ -352,9 +369,16 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
         if (fileHash === null) removeMultipartSession(currentSessionKey);
       }
     } else if (created !== null) {
+      const totalBytes = selectedFile.size + (liveFile?.size ?? 0);
       await withRetries(() => putToSignedUrl(created.upload_url, selectedFile, created.upload_headers, (fraction) => {
-        setProgress(fraction * 100);
+        setProgress(fraction * selectedFile.size / totalBytes * 100);
       }, { signal }), signal);
+      const liveUrl = created.live_upload_url;
+      if (liveFile !== null && liveUrl) {
+        await withRetries(() => putToSignedUrl(liveUrl, liveFile, created.live_upload_headers ?? {}, (fraction) => {
+          setProgress((selectedFile.size + fraction * liveFile.size) / totalBytes * 100);
+        }, { signal }), signal);
+      }
 
       await uploadThumbnailBestEffort(created, thumbnail, signal, heifMimeType(selectedFile) !== null);
       await withRetries(() => postUpload(`/api/media/${created.data.id}/complete`, {}, signal), signal);

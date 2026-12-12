@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Enums\Audience;
 use App\Enums\MediaPurpose;
 use App\Enums\MediaType;
+use App\Enums\ModerationStatus;
 use App\Enums\RestrictionCapability;
 use App\Http\Requests\Media\AbortMultipartMediaUploadRequest;
 use App\Http\Requests\Media\BulkMediaRequest;
@@ -26,6 +27,7 @@ use App\Services\Favorites\FavoriteService;
 use App\Services\Library\LibraryAccess;
 use App\Services\Media\HlsService;
 use App\Services\Media\MediaDuplicateService;
+use App\Services\Media\MediaNeighbours;
 use App\Services\Media\MediaResponseService;
 use App\Services\Media\MediaService;
 use App\Services\Media\MediaUploadService;
@@ -64,6 +66,7 @@ class MediaController extends Controller implements HasMiddleware
         private readonly RestrictionGate $restrictions,
         private readonly VideoChapterService $chapters,
         private readonly ShareLinkService $shareLinks,
+        private readonly MediaNeighbours $neighbours,
     ) {}
 
     /**
@@ -79,7 +82,33 @@ class MediaController extends Controller implements HasMiddleware
         }
 
         return view('media.show', ['initialData' => [
-            'mediaView' => $this->findByUlidPayload($request, $ulid),
+            'mediaView' => $this->findByUlidPayload($request, $ulid, withNeighbours: true),
+        ]]);
+    }
+
+    /**
+     * The Edit media page (/m/{ulid}/edit): the single-item editor that used to
+     * open as a dialog on the view page. Authorized exactly as the PATCH
+     * endpoint it saves through, so anyone who could not save (or the item is
+     * missing, trashed, or not gallery media) gets the same 404.
+     */
+    public function editPage(Request $request, string $ulid): View
+    {
+        $media = Media::query()
+            ->where('purpose', MediaPurpose::Gallery->value)
+            ->where('ulid', $ulid)
+            ->first();
+        if ($media === null) {
+            abort(404, 'Not found.');
+        }
+        $this->authorizeOr404('update', $media);
+
+        // The owner-management relations are what make ownerView() include
+        // the editable block (see MediaPresenter::editable()).
+        $media->load(['interests', 'character:id,display_name', 'audienceMembers', 'user.characters:id,user_id,display_name']);
+
+        return view('media.edit', ['initialData' => [
+            'mediaEdit' => $this->responder->item($media, resolveHls: false),
         ]]);
     }
 
@@ -113,12 +142,41 @@ class MediaController extends Controller implements HasMiddleware
 
         $query = $request->applySort($request->applyAudienceFilter($scoped()))
             ->with(['character:id,display_name', 'interests'])
-            ->withCount('audienceMembers');
+            ->withCount(['audienceMembers', 'shareLinks as active_share_links_count' => fn (Builder $links) => $links->active()]);
 
         $payload = $this->responder->page($query->paginate((int) config('media.page_size', 24)), includeOriginalVideoUrls: true);
         $payload['meta']['audience_counts'] = $this->audienceCounts($scoped());
+        if ($request->wantsSharingCounts()) {
+            $payload['meta']['sharing_counts'] = $this->sharingCounts($scoped());
+        }
 
         return $payload;
+    }
+
+    /**
+     * The Privacy check's summary, under the same filters as the audience
+     * counts: Everyone split by Explore listing, items with an active public
+     * link (any audience), and items others cannot see yet because they await
+     * review.
+     *
+     * @param  Builder<Media>  $query
+     * @return array{explore: int, unlisted: int, public_link: int, in_review: int}
+     */
+    private function sharingCounts(Builder $query): array
+    {
+        $everyone = (clone $query)->toBase()
+            ->where('audience', Audience::Everyone->value)
+            ->select('discoverable', DB::raw('COUNT(*) AS total'))
+            ->groupBy('discoverable')
+            ->pluck('total', 'discoverable')
+            ->mapWithKeys(fn (mixed $total, mixed $discoverable): array => [(int) (bool) $discoverable => (int) $total]);
+
+        return [
+            'explore' => $everyone[1] ?? 0,
+            'unlisted' => $everyone[0] ?? 0,
+            'public_link' => (clone $query)->whereHas('shareLinks', fn (Builder $links) => $links->active())->count(),
+            'in_review' => (clone $query)->where('moderation_status', '!=', ModerationStatus::Approved->value)->count(),
+        ];
     }
 
     /**
@@ -180,6 +238,7 @@ class MediaController extends Controller implements HasMiddleware
             announceOnApproval: $request->announce(),
             thumbnailSizeBytes: $request->validated('thumbnail_size') !== null ? (int) $request->validated('thumbnail_size') : null,
             uploadBatch: $request->validated('upload_batch'),
+            liveClip: $request->liveClip(),
         );
 
         $media = $result['media'];
@@ -203,6 +262,8 @@ class MediaController extends Controller implements HasMiddleware
             'upload_headers' => $result['upload_headers'],
             'thumbnail_upload_url' => $result['thumbnail_upload_url'],
             'thumbnail_upload_headers' => $result['thumbnail_upload_headers'],
+            'live_upload_url' => $result['live_upload_url'],
+            'live_upload_headers' => $result['live_upload_headers'],
             'multipart' => [
                 'enabled' => (bool) config('media.multipart.enabled', true)
                     && MediaType::from($request->validated('type'))->isVideo(),
@@ -374,7 +435,7 @@ class MediaController extends Controller implements HasMiddleware
     /**
      * @return array<string, mixed>
      */
-    private function findByUlidPayload(Request $request, string $ulid): array
+    private function findByUlidPayload(Request $request, string $ulid, bool $withNeighbours = false): array
     {
         $media = Media::query()
             ->where('purpose', MediaPurpose::Gallery->value)
@@ -420,7 +481,7 @@ class MediaController extends Controller implements HasMiddleware
             $payload['owner'] = [
                 'id' => null,
                 'display_name' => $character->display_name,
-                'avatar_url' => UserPresenter::pictureUrl($character->profilePicture, $this->responder, $viewer),
+                ...UserPresenter::picture($character->profilePicture, $this->responder, $viewer),
                 'href' => route('characters.view', ['ulid' => $character->ulid], false),
                 'is_self' => false,
             ];
@@ -428,7 +489,7 @@ class MediaController extends Controller implements HasMiddleware
             $payload['owner'] = $owner instanceof User ? [
                 'id' => $owner->id,
                 'display_name' => $owner->display_name ?: $owner->name,
-                'avatar_url' => UserPresenter::avatarUrl($owner, $this->responder, $viewer),
+                ...UserPresenter::avatar($owner, $this->responder, $viewer),
                 'href' => $isSelf ? route('me', [], false) : route('users.profile', $owner, false),
                 'is_self' => $isSelf,
             ] : null;
@@ -457,6 +518,10 @@ class MediaController extends Controller implements HasMiddleware
             'ulid' => $discussion->ulid,
             'comment_count' => $discussion->comments()->threadVisibleTo($viewer)->count(),
         ];
+        if ($withNeighbours) {
+            // Previous/Next within the owning identity's gallery, as this viewer may list it.
+            $payload['neighbours'] = $viewer instanceof User ? $this->neighbours->around($media, $viewer) : null;
+        }
 
         return $payload;
     }
@@ -692,6 +757,48 @@ class MediaController extends Controller implements HasMiddleware
 
         // A cached redirect (and the segment it points at) is reused without
         // another request, so a repeat fetch within max-age is not audited.
+        return redirect()->away($segment['url'], 302, ['Cache-Control' => $segment['cache_control']]);
+    }
+
+    /**
+     * A Live Photo's clip rendition: the same access and proxying as a video's
+     * HLS, for the clip stored on the photo row.
+     */
+    public function streamLive(Request $request, Media $media, string $path = 'master.m3u8'): Response|RedirectResponse|JsonResponse
+    {
+        $this->authorizeOr404('view', $media);
+        $this->denyRestrictedNonOwnerView($request, $media);
+
+        if (! in_array($media->purpose, [MediaPurpose::Gallery, MediaPurpose::Event], true) || ! $media->hasLiveClip()) {
+            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+        }
+        if (! $this->hls->isSafeRelativePath($path)) {
+            return response()->json(['success' => false, 'message' => 'Invalid path.'], 422);
+        }
+        if (! $this->hls->isPlayerAssetPath($path) || ! $this->hls->ensureLiveResolved($media)) {
+            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+        }
+
+        if ($this->hls->isManifestPath($path)) {
+            $base = route('media.live', ['media' => $media->id]);
+            $manifest = $this->hls->liveManifest($media, $path, fn (string $child): string => $base.'/'.$child);
+            if ($manifest === null) {
+                return response()->json(['success' => false, 'message' => 'Manifest not found.'], 404);
+            }
+            $this->auditPlayback($request, $media, 'live_manifest', $path);
+
+            return response($manifest['body'], 200, [
+                'Content-Type' => $manifest['contentType'],
+                'Cache-Control' => $media->purpose === MediaPurpose::Event ? 'private, no-store' : 'private, max-age=10',
+            ]);
+        }
+
+        $segment = $this->hls->liveSegmentRedirect($media, $path);
+        if ($segment === null) {
+            return response()->json(['success' => false, 'message' => 'Segment not found.'], 404);
+        }
+        $this->auditPlayback($request, $media, 'live_segment_redirect', $path);
+
         return redirect()->away($segment['url'], 302, ['Cache-Control' => $segment['cache_control']]);
     }
 

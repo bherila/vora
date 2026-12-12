@@ -13,6 +13,14 @@ export interface VideoStatus {
   master_url: string | null;
 }
 
+/** A Live Photo's motion clip (docs/media/live-photos.md); null on every other item. */
+export interface LiveStatus {
+  status: 'processing' | 'ready';
+  /** App-relative URL of the clip's HLS master playlist when ready. */
+  master_url: string | null;
+  duration_ms: number | null;
+}
+
 /** A saved frame of a video (docs/media/video-annotations.md). */
 export interface VideoMoment {
   ulid: string;
@@ -26,7 +34,7 @@ export interface VideoMoment {
   can_delete: boolean;
   can_use_as_cover: boolean;
   can_report: boolean;
-  author: { id: number | null; display_name: string; avatar_url: string | null } | null;
+  author: { id: number | null; display_name: string; avatar_url: string | null; avatar_crop?: BorderCrop | null } | null;
   /** Same-origin routes; null when this viewer has no image for it yet. */
   image: { full_url: string; thumb_url: string; provisional: boolean } | null;
   created_at: string | null;
@@ -60,6 +68,7 @@ export interface MediaCharacter {
 export interface MediaByline {
   display_name: string;
   avatar_url: string | null;
+  avatar_crop?: BorderCrop | null;
   href: string;
   is_self: boolean;
 }
@@ -81,6 +90,11 @@ export interface PageMeta {
   has_more: boolean;
   /** Owner listing only: how many items each "who can see it" choice would list. */
   audience_counts?: Record<'only_me' | 'specific' | 'mutuals' | 'followers' | 'everyone', number>;
+  /**
+   * Owner listing with `sharing_counts=1` (the Privacy check): Everyone split by
+   * Explore listing, items with an active public link, and items awaiting review.
+   */
+  sharing_counts?: Record<'explore' | 'unlisted' | 'public_link' | 'in_review', number>;
 }
 
 export interface PagedResponse<T> {
@@ -106,6 +120,8 @@ export interface MediaItem {
   under_review?: boolean;
   /** Owner listing only: how many people a Specific-people item is shared with (0 = only you). */
   audience_member_count?: number;
+  /** Owner listing only: unrevoked, unexpired public share links to this item. */
+  active_share_link_count?: number;
   url: string | null;
   /** Signed URL of the small JPEG thumbnail/poster, when one was generated. */
   thumbnail_url: string | null;
@@ -113,6 +129,8 @@ export interface MediaItem {
   url_fallback?: string | null;
   thumbnail_url_fallback?: string | null;
   video: VideoStatus | null;
+  /** Present on Live Photos: the still's motion clip. */
+  live?: LiveStatus | null;
   /** The original's 4K / high-frame-rate facts; null until read or for photos. */
   video_quality?: VideoQuality | null;
   /**
@@ -161,6 +179,7 @@ export interface MediaOwner {
   id: number | null;
   display_name: string;
   avatar_url: string | null;
+  avatar_crop?: BorderCrop | null;
   /** Profile URL (/me for the owner, /users/{id} otherwise). */
   href: string;
   is_self: boolean;
@@ -187,6 +206,8 @@ export interface AdminMediaItem extends MediaItem {
    * (MEDIA_PHOTO_BORDERS detect or on), otherwise null.
    */
   border_crop?: BorderCrop | null;
+  /** An admin chose to show this photo whole despite its border. */
+  border_ignored?: boolean;
   cross_account_duplicates?: {
     other_account_count: number;
     match_count: number;

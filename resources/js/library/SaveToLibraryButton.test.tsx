@@ -26,7 +26,7 @@ test('saves immediately without fetching collections or opening an organization 
   const onSaved = jest.fn();
   render(<SaveToLibraryButton mediaUlid="source-media" onSaved={onSaved} />);
   fireEvent.click(screen.getByRole('button', { name: 'Save to Library' }));
-  expect(await screen.findByRole('link', { name: 'Open in Library' })).toHaveAttribute('href', '/library?item=saved-item');
+  expect(await screen.findByRole('link', { name: 'Open in Library' })).toHaveAttribute('href', '/library/items/saved-item');
   expect(post).toHaveBeenCalledWith('/api/library/save', { media_ulid: 'source-media', collection_ulid: null });
   expect(get).not.toHaveBeenCalled();
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -81,7 +81,7 @@ test('uses consistent Event collection wording and does not re-save an existing 
   unmount();
   post.mockClear();
   render(<SaveToLibraryButton mediaUlid="source-media" savedUlid="retained-item" />);
-  expect(screen.getByRole('link', { name: 'View in my collection' })).toHaveAttribute('href', '/library?item=retained-item');
+  expect(screen.getByRole('link', { name: 'View in my collection' })).toHaveAttribute('href', '/library/items/retained-item');
   expect(screen.queryByRole('button', { name: 'Save to my collection' })).not.toBeInTheDocument();
   expect(post).not.toHaveBeenCalled();
 });
@@ -95,7 +95,7 @@ test('keeps the saved reference when optional organization fails and can retry i
   fireEvent.click(screen.getByRole('button', { name: 'Add to collection' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Collection unavailable.');
   expect(screen.getByLabelText('Collection')).toHaveValue('mine');
-  expect(screen.getByRole('link', { name: 'Open in Library', hidden: true })).toHaveAttribute('href', '/library?item=retained-item');
+  expect(screen.getByRole('link', { name: 'Open in Library', hidden: true })).toHaveAttribute('href', '/library/items/retained-item');
   fireEvent.click(screen.getByRole('button', { name: 'Add to collection' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(post.mock.calls.every(([url]) => url === '/api/library/items/retained-item/collections')).toBe(true);

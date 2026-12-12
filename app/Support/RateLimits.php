@@ -26,8 +26,30 @@ final class RateLimits
      */
     public const ADMIN_MEDIA_REVIEW_PER_MINUTE = 120;
 
+    /**
+     * The admin derivative rebuild tool (docs/media/thumbnail-rebuild.md), per
+     * administrator and per step, each in its own bucket. A scan batch costs
+     * up to MediaDerivativeScanner::MAX_BATCH storage HEADs per key; the other
+     * steps are one per item, and the page rebuilds two items at a time.
+     *
+     * @var array<string, int>
+     */
+    public const ADMIN_DERIVATIVE_PER_MINUTE = [
+        'admin-derivative-scan' => 30,
+        'admin-derivative-start' => 120,
+        'admin-derivative-source' => 120,
+        'admin-derivative-upload' => 120,
+        'admin-derivative-complete' => 120,
+    ];
+
     public static function register(): void
     {
+        foreach (self::ADMIN_DERIVATIVE_PER_MINUTE as $name => $perMinute) {
+            RateLimiter::for($name, fn (Request $request): Limit => Limit::perMinute($perMinute)->by($name.':'.($request->user() !== null
+                ? 'user:'.$request->user()->getAuthIdentifier()
+                : 'ip:'.$request->ip())));
+        }
+
         // The backstop on every web route (bootstrap/app.php): a write with no
         // limiter of its own still cannot be repeated without bound. Its bucket
         // is separate from every route's own limiter, and it is generous so no

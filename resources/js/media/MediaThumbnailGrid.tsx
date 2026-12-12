@@ -15,7 +15,15 @@ interface MediaThumbnailGridProps {
   canSelect?: (item: MediaItem) => boolean;
   /** Small corner badges drawn over each tile (status, favorites, versions). */
   renderOverlay?: (item: MediaItem) => ReactNode;
+  /**
+   * How many leading tiles load at once with high priority: one six-column
+   * row by default. A gallery split into sections passes what remains of it.
+   */
+  priorityCount?: number;
 }
+
+/** Columns at the widest breakpoint (lg:grid-cols-6). */
+export const THUMBNAIL_GRID_FIRST_ROW = 6;
 
 /**
  * Caption-free square gallery, edge to edge on phones like a camera roll.
@@ -29,6 +37,7 @@ export function MediaThumbnailGrid({
   onSelectionChange,
   canSelect = () => true,
   renderOverlay,
+  priorityCount = THUMBNAIL_GRID_FIRST_ROW,
 }: MediaThumbnailGridProps) {
   const selected = new Set(selectedIds);
   const toggle = (item: MediaItem, checked: boolean): void => {
@@ -37,11 +46,11 @@ export function MediaThumbnailGrid({
 
   return (
     <ul className="-mx-4 grid grid-cols-3 gap-0.5 sm:mx-0 sm:grid-cols-4 sm:gap-1 lg:grid-cols-6" data-layout="media-thumbnails">
-      {items.map((item) => {
+      {items.map((item, index) => {
         const label = item.title || item.original_filename || 'Untitled media';
         const href = safeInternalUrl(getHref(item));
         const selectable = selecting && !!onSelectionChange && canSelect(item);
-        const tile = <MediaThumbnail item={item} />;
+        const tile = <MediaThumbnail item={item} priority={index < priorityCount} />;
 
         return (
           <li key={item.id} className="relative aspect-square overflow-hidden bg-muted">

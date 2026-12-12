@@ -19,20 +19,20 @@ class VerificationDeliveryStatusTest extends TestCase
         ]);
     }
 
-    public function test_reports_the_latest_verification_email_for_this_account_and_address_only(): void
+    public function test_verification_never_reports_mailbox_delivery_outcomes(): void
     {
         $user = User::factory()->unverified()->create(['email' => 'guest@exmaple.test']);
         $this->actingAs($user)->getJson('/email/verification-status')->assertOk()
             ->assertJsonPath('data.email', 'guest@exmaple.test')->assertJsonPath('data.verified', false)->assertJsonPath('data.delivery', null);
 
-        // Another account's report for the same address, and other mail types, never count.
-        $this->delivery(User::factory()->create(), 'guest@exmaple.test', 'delivered');
-        $this->delivery($user, 'guest@exmaple.test', 'delivered', 'ResetPassword');
-        $this->delivery($user, 'guest@exmaple.test', 'delivered', minutesAgo: 10);
-        $this->delivery($user, 'guest@exmaple.test', 'bounced', minutesAgo: 2);
-        $this->getJson('/email/verification-status')->assertOk()->assertJsonPath('data.delivery.status', 'bounced');
+        foreach (['sent', 'bounced', 'blocked', 'failed', 'deferred', 'delivered'] as $outcome) {
+            $this->delivery($user, $user->email, $outcome);
+            $this->getJson('/email/verification-status')->assertOk()->assertExactJson([
+                'success' => true,
+                'data' => ['email' => $user->email, 'verified' => false, 'delivery' => null],
+            ]);
+        }
 
-        // After changing address, the old bounce no longer applies.
         $user->update(['email' => 'guest@example.test']);
         $this->getJson('/email/verification-status')->assertOk()->assertJsonPath('data.email', 'guest@example.test')->assertJsonPath('data.delivery', null);
     }

@@ -60,6 +60,6 @@ class AccountStorageQuota
         if ($media->user_id === $lockedUser->id && ! $media->trashed()) {
             return;
         }
-        $this->assertCanGrow($lockedUser, $media->size_bytes);
+        $this->assertCanGrow($lockedUser, $media->storedBytes());
     }
 }

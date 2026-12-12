@@ -57,11 +57,11 @@ return [
     'pdq_disk' => env('MEDIA_PDQ_DISK', 'hls'),
 
     // Solid borders around photos (a letterboxed screen capture, a white mat),
-    // measured by the image-hashing worker when it runs with
-    // IMAGE_BORDER_DETECTION=true. "off": never read. "detect": read and
-    // store them, and show admins what would be cropped. "on": also show
-    // photos without their border in grids, photo pages, posts, the Library
-    // and share links. Any other value counts as "off".
+    // measured by the image-hashing worker (on by default there;
+    // IMAGE_BORDER_DETECTION=false turns it off). "off": never read.
+    // "detect": read and store them, and show admins what would be cropped.
+    // "on": also show photos without their border in grids, photo pages,
+    // posts, the Library and share links. Any other value counts as "off".
     'photo_borders' => env('MEDIA_PHOTO_BORDERS', 'off'),
 
     // Cross-account matching is admin-only and uses a tighter threshold than
@@ -95,7 +95,7 @@ return [
     // size is enforced on completion (not bounded by the source's type limit).
     // A thumbnail that exceeds this is discarded rather than retained/served.
     'thumbnail' => [
-        'max_bytes' => (int) env('MEDIA_THUMBNAIL_MAX_BYTES', 5 * 1024 * 1024),
+        'max_bytes' => 5 * 1024 * 1024,
     ],
 
     /*
@@ -273,11 +273,11 @@ return [
     */
 
     'moments' => [
-        'provisional_max_bytes' => (int) env('MEDIA_MOMENT_PROVISIONAL_MAX_BYTES', 1_572_864),
+        'provisional_max_bytes' => 1_572_864,
         'provisional_max_dimension' => 4096,
         'max_per_user_per_video' => 100,
         'max_per_video' => 2000,
-        'frame_request_prefix' => env('MEDIA_FRAME_REQUEST_PREFIX', 'frame-requests/'),
+        'frame_request_prefix' => 'frame-requests/',
         'framegrabber_wake_url' => env('MEDIA_FRAMEGRABBER_WAKE_URL'),
         'framegrabber_wake_token' => env('MEDIA_FRAMEGRABBER_WAKE_TOKEN'),
         // Stop checking for a frame this long after the moment was saved.

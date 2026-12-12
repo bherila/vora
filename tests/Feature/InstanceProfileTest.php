@@ -76,12 +76,14 @@ class InstanceProfileTest extends TestCase
             config(['instance.modules.'.$module => false]);
         }
 
-        foreach (['/feed', '/api/feed', '/messages', '/api/chat/conversations', '/personas/new', '/api/characters', '/api/c/missing/counts', '/stories', '/api/stories', '/me', '/api/users', '/api/media', '/interests/1', '/api/interests', '/api/favorites', '/api/library/items', '/events', '/api/events', '/api/admin/events'] as $path) {
+        foreach (['/feed', '/api/feed', '/messages', '/api/chat/conversations', '/personas/new', '/c/missing/followers', '/api/characters', '/api/c/missing/counts', '/stories', '/api/stories', '/me', '/me/edit', '/me/privacy', '/api/users', '/api/media', '/interests/1', '/api/interests', '/api/favorites', '/api/library/items', '/events', '/events/new', '/api/events', '/api/admin/events'] as $path) {
             $method = in_array($path, ['/api/favorites', '/api/admin/events'], true) ? 'postJson' : 'getJson';
             $this->$method($path)->assertNotFound();
         }
 
         $this->postJson('/api/media', [])->assertNotFound();
+        // An admin may edit any media, so only the module gate refuses this.
+        $this->get('/m/'.Media::factory()->approved()->create()->ulid.'/edit')->assertNotFound();
         $this->get('/user/settings')->assertOk();
     }
 

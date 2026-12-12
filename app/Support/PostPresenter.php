@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Enums\Audience;
 use App\Enums\StoryStatus;
 use App\Models\Character;
 use App\Models\Media;
@@ -60,7 +61,34 @@ class PostPresenter
             'created_at' => $post->created_at?->toIso8601String(),
             // Anyone signed in who isn't the author can report the post for abuse.
             'can_report' => $allowMutations && $viewer !== null && $post->user_id !== $viewer->id,
-        ];
+        ] + self::ownerPrivacy($post, $viewer);
+    }
+
+    /**
+     * Who can see the post, for its author only, so their own posts can say so
+     * inline. Persona posts included: the author is the only viewer it names,
+     * and it tells them nothing they don't know. "Only me" is a Specific-people
+     * allowlist that is empty.
+     *
+     * @return array{owner_privacy?: array{audience: string, discoverable: bool, only_me: bool}}
+     */
+    private static function ownerPrivacy(Post $post, ?User $viewer): array
+    {
+        if ($viewer === null || $post->user_id !== $viewer->id) {
+            return [];
+        }
+
+        $onlyMe = false;
+        if ($post->audience === Audience::SpecificPeople) {
+            $members = $post->getAttribute('audience_members_count');
+            $onlyMe = (int) ($members ?? $post->audienceMembers()->count()) === 0;
+        }
+
+        return ['owner_privacy' => [
+            'audience' => $post->audience->value,
+            'discoverable' => (bool) $post->discoverable,
+            'only_me' => $onlyMe,
+        ]];
     }
 
     /**

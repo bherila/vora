@@ -43,6 +43,11 @@ Route::middleware(['auth', 'approved', 'module:events'])->group(function (): voi
     Route::post('/api/events/{event:ulid}/uploads', [EventMediaController::class, 'upload']);
     Route::middleware('can:admin-only')->group(function (): void {
         Route::get('/events/organizer', [EventOrganizerController::class, 'page'])->name('events.organizer');
+        // The event form pages sit with the API they save through, so they
+        // answer exactly as it does: 403 for a non-admin, 404 for an event the
+        // viewer cannot see (the binding runs before the admin check).
+        Route::get('/events/new', [EventAdminController::class, 'create'])->name('events.create');
+        Route::get('/events/{event:ulid}/edit', [EventAdminController::class, 'edit'])->name('events.edit');
         Route::get('/api/admin/events/attendees', [EventOrganizerController::class, 'index']);
         Route::put('/api/admin/events/attendees/{user}/access', [EventOrganizerController::class, 'access']);
         Route::post('/api/admin/events', [EventAdminController::class, 'store']);

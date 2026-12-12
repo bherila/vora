@@ -113,6 +113,20 @@ describe('Event photo versions', () => {
     expect(screen.getByRole('button', { name: 'Hide versions' })).toBeDisabled();
   });
 
+  it('shows a bordered version without its border, and others whole', async () => {
+    const crop = { x: 0, y: 0.1, width: 1, height: 0.8, aspect_ratio: 2 };
+    jest.mocked(fetchWrapper.get).mockResolvedValue({ ...response, data: [{ ...preferred, display_crop: crop }, { ...item, display_crop: null }] });
+    render(<PhotoVersionsChooser item={item} onChoose={jest.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Show versions' }));
+
+    const cropped = within(await screen.findByRole('button', { name: 'View version 1 · JPEG · Sam' })).getByTestId('cropped-image');
+    expect(cropped).toHaveClass('h-16', 'w-16');
+    expect(cropped.querySelector('img')).toHaveAttribute('src', '/thumb');
+    const whole = screen.getByRole('button', { name: 'View version 2 · HEIC · Alex' });
+    expect(within(whole).queryByTestId('cropped-image')).toBeNull();
+    expect(whole.querySelector('img')).toHaveAttribute('src', '/thumb');
+  });
+
   it('describes known metadata absence without rendering raw EXIF fields', () => {
     render(<PhotoDetails item={{ ...item, photo_details: { width: null, height: null, metadata_known: true, has_gps: false, has_capture_time: false, has_camera: false } }} />);
     expect(screen.getByText('No capture, camera or location metadata detected')).toBeInTheDocument();

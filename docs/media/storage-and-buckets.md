@@ -36,10 +36,13 @@ work and has no other effect.
 ### Solid photo borders
 
 Screenshots of letterboxed video and scans on a mat carry a flat-colour border.
-With `IMAGE_BORDER_DETECTION=true`, the same `imagehasher` measures the picture
-inside such a border and records it as `border` in the photo's
-`image-mappings/` file; it also measures photos it hashed earlier, as its sweep
-reaches them. The image itself is never changed.
+The same `imagehasher` measures the picture inside such a border and records it
+as `border` in the photo's `image-mappings/` file. This is on by default in the
+worker (`IMAGE_BORDER_DETECTION=false` turns it off) and needs ImageMagick,
+which its Docker image includes; without it, the worker turns detection off and
+logs a warning. It also measures photos it hashed earlier, as its sweep reaches
+them, downloading each once more. The image itself is never changed, and the
+app ignores the measurement unless `MEDIA_PHOTO_BORDERS` says otherwise.
 
 `MEDIA_PHOTO_BORDERS` controls what the app does with it:
 
@@ -51,16 +54,55 @@ reaches them. The image itself is never changed.
 - `on`: as `detect`, and photos are shown without their border in media
   grids (profiles, Explore, an owner's own media, Events) and on photo pages,
   in post previews, the Library and share links (`display_crop` in their
-  payloads). The image file is never changed: the page clips it
+  payloads), in favorites lists and a profile's Latest strip (`display_crop`
+  on each card), in the Event photo-version chooser (its versions are full
+  media payloads), and in avatars of users and personas wherever they appear
+  (`avatar_crop` beside `avatar_url`, from `UserPresenter::avatar()` /
+  `picture()`; `avatarCrop` in the navbar's identities and account menu). The
+  image file is never changed: the page clips it
   (`resources/js/media/CroppedImage.tsx`), 0.5% inside each bordered edge so
-  no border line shows. Admin pages keep showing the whole image, with the
-  cropped preview beside it in review. Small thumbnails elsewhere (avatars,
-  favorites and profile-content lists, the Event photo-version chooser) show
-  the whole image.
+  no border line shows; avatars fill their circle (`fit="cover"`). Admin
+  pages keep showing the whole image, with the cropped preview beside it in
+  review: admin payloads carry no crop.
 
 A photo the worker has not measured yet stays as it is, and a border that never
 appears is not reported as stuck. Roll out with `detect`, check the previews in
 admin review, then switch to `on`.
+
+A wrong crop can be overruled per photo: **Show the whole image** in admin
+review (`PUT /api/admin/media/{id}/photo-border` with `show_whole`) records who
+chose it and when (`photo_border_ignored_at`, `photo_border_ignored_by_user_id`)
+and shows that photo whole everywhere; **Crop the border** undoes it. The
+measured border is kept, so review still shows what was detected.
+
+The **borders** filter in admin review lists every photo with a solid border
+that is not rejected, the boldest crop first, since those are the likeliest to
+be wrong. It is sorted by `media.photo_border_kept`, the share of the image the
+crop keeps, which is stored with the border. It lists nothing while
+`MEDIA_PHOTO_BORDERS` is `off`. **Show selected whole** and **Crop selected
+borders** apply the per-photo choice to every selected photo at once, through
+the same endpoint.
+
+`php artisan media:border-report` (read-only; `--json`, `--samples=N`) shows
+where the rollout stands: photos hashed, borders measured and not yet measured,
+with and without a border, those the worker could not measure, those shown
+whole by an admin, and the most-cropped photos with links, which are the ones
+to check first. Rejected photos are left out, since their borders are never read.
+
+The worker also PDQ-hashes the picture inside a border (`border.pdqHash`), and
+the app keeps it in `media.border_pdq_hash`. Duplicate checks, both the owner's
+near-duplicate flag and the admin cross-account matches, compare every pair of
+a photo's own hash and its picture hash (`Media::pdqHashes()`). As a result, a
+screenshot of a photo matches the photo itself, and the same picture on two
+different mats matches too.
+
+A border read before the worker hashed its picture is marked
+`border_pdq_pending`. The hourly `media:resolve-derived` run reads it again
+until the hash arrives. The worker's sweep adds the hash to such images once.
+A picture the worker could not hash (`border.pdqError`) is not read again.
+When a picture hash arrives after the photo's own hash, the owner's duplicate
+check runs again. The border report counts both states. Like the border
+itself, the picture hash is read only while `MEDIA_PHOTO_BORDERS` is not `off`.
 
 ## Existing-installation schema compatibility
 
@@ -125,6 +167,7 @@ ids.
 | Approved video copy | `<MEDIA_KEY_PREFIX>/reviewed/<user-id>/<ulid>.<ext>`, or `<MEDIA_REVIEWED_KEY_PREFIX>/<user-id>/<ulid>.<ext>` |
 | Approved thumbnail copy | `<MEDIA_KEY_PREFIX>/reviewed-thumbnails/<ulid>.jpg` |
 | Poster chosen from a video moment | `posters/<video-ulid>-<unique>.jpg` (and `-reviewed.jpg`) |
+| Thumbnail rebuilt by an admin | `<MEDIA_KEY_PREFIX>/thumbnails/<ulid>-<rebuild>.jpg`, reviewed copy `<MEDIA_KEY_PREFIX>/reviewed-thumbnails/<ulid>-<rebuild>.jpg` |
 
 **Image and thumbnail keys are opaque.** Personas are pseudonymous, so nothing
 that can reach a browser may link an image to an account's numeric id. Photo,
@@ -217,6 +260,14 @@ What re-keying touches beyond the asset routes:
   the page.
 - **ZIP downloads** prepared before a switch abort at that entry when streamed,
   like any other change to a selected item; prepare the archive again.
+
+## Missing or bad thumbnails
+
+`php artisan media:thumbnails:check` (read-only) counts media whose thumbnail or
+HEIC display preview is missing, gone, empty, oversized or has no reviewed copy,
+and the admin page **Thumbnails** (`/admin/media/thumbnails`) rebuilds them in
+the administrator's browser, with a new key each time. See
+[Rebuilding thumbnails](thumbnail-rebuild.md).
 
 ## Selected saves and downloads
 

@@ -31,8 +31,9 @@ class DirectMediaAssetTest extends TestCase
     {
         parent::setUp();
         User::factory()->admin()->create(['id' => 1]);
-        $this->owner = User::factory()->approved()->create();
-        $this->viewer = User::factory()->approved()->create();
+        // Signing checks freeze to 2023; random present-day adults may be minors then.
+        $this->owner = User::factory()->approved()->create(['birth_date' => '1990-01-01']);
+        $this->viewer = User::factory()->approved()->create(['birth_date' => '1990-01-01']);
     }
 
     /** A real S3 disk with example credentials: presigning needs no network. */

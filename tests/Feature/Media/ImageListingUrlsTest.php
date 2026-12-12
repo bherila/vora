@@ -3,6 +3,7 @@
 namespace Tests\Feature\Media;
 
 use App\Enums\Audience;
+use App\Enums\MediaPurpose;
 use App\Models\Media;
 use App\Models\User;
 use App\Services\Library\LibraryPresenter;
@@ -23,7 +24,7 @@ class ImageListingUrlsTest extends TestCase
     {
         parent::setUp();
         User::factory()->admin()->create(['id' => 1, 'name' => 'Example reviewer', 'email' => 'reviewer@example.test']);
-        $this->owner = User::factory()->approved()->create(['name' => 'Example uploader', 'email' => 'uploader@example.test']);
+        $this->owner = User::factory()->approved()->create(['birth_date' => '1990-01-01', 'name' => 'Example uploader', 'email' => 'uploader@example.test']);
         config(['media.view_url_ttl' => 20]);
         foreach (['photos', 's3'] as $disk) {
             config(['filesystems.disks.'.$disk => [
@@ -185,7 +186,7 @@ class ImageListingUrlsTest extends TestCase
 
     public function test_the_expiry_fallback_issues_a_fresh_signed_url(): void
     {
-        $viewer = User::factory()->approved()->create(['name' => 'Example visitor', 'email' => 'visitor@example.test']);
+        $viewer = User::factory()->approved()->create(['birth_date' => '1990-01-01', 'name' => 'Example visitor', 'email' => 'visitor@example.test']);
         $photo = $this->photo();
         $this->travelTo(Carbon::createFromTimestamp(1_700_000_123));
         $payload = app(MediaResponseService::class)->visitorItem($photo, resolveHls: false);
@@ -195,6 +196,16 @@ class ImageListingUrlsTest extends TestCase
         $renewed = (string) $response->headers->get('Location');
         self::assertNotSame($payload['url'], $renewed);
         self::assertSame('20231114T223000Z', $this->signedQuery($renewed)['X-Amz-Date']);
+    }
+
+    public function test_direct_thumbnails_do_not_make_event_originals_cacheable(): void
+    {
+        $photo = $this->photo(['purpose' => MediaPurpose::Event]);
+        $payload = app(MediaResponseService::class)->visitorItem($photo, resolveHls: false);
+        self::assertSame('/api/media/by-ulid/'.$photo->ulid.'/asset/original', $payload['url']);
+        self::assertNull($payload['url_fallback'] ?? null);
+        self::assertStringStartsWith('https://storage.example.test/', $payload['thumbnail_url']);
+        self::assertSame('/api/media/by-ulid/'.$photo->ulid.'/asset/thumbnail', $payload['thumbnail_url_fallback']);
     }
 
     public function test_library_direct_urls_keep_the_library_fallback_after_the_original_media_is_deleted(): void

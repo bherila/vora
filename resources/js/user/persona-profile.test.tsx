@@ -60,13 +60,13 @@ function setInitialData(data: Record<string, unknown>): void {
 
 async function waitForMountRequests(): Promise<void> {
   await screen.findByRole('button', { name: 'Media 0' });
-  await screen.findByRole('button', { name: /^\d+ followers?$/ });
+  await screen.findByRole('link', { name: /^\d+ followers?$/ });
 }
 
 describe('PersonaProfilePage (/c/{ulid})', () => {
   beforeEach(() => {
     mockGet.mockImplementation((url: string) => Promise.resolve(
-      url.endsWith('/followers')
+      url.includes('/followers')
         ? { data: { count: 0, viewer_is_following: false, followers: [] } }
         : { data: { media: 0, stories: 0, posts: 0 } },
     ));
@@ -78,7 +78,7 @@ describe('PersonaProfilePage (/c/{ulid})', () => {
     render(<PersonaProfilePage />);
 
     await waitForMountRequests();
-    expect(screen.getByRole('button', { name: '0 followers' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '0 followers' })).toHaveAttribute('href', '/c/01HZX5PERSONA/followers');
     expect(screen.getByText('Kira')).toBeInTheDocument();
     expect(screen.getByText('A wandering star-cartographer.')).toBeInTheDocument();
     const ownerLink = screen.getByRole('link', { name: 'Ben' });
@@ -93,7 +93,7 @@ describe('PersonaProfilePage (/c/{ulid})', () => {
     render(<PersonaProfilePage />);
 
     await waitForMountRequests();
-    expect(screen.getByRole('button', { name: '0 followers' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '0 followers' })).toHaveAttribute('href', '/c/01HZX5PERSONA/followers');
     expect(screen.getByText('Kira')).toBeInTheDocument();
     expect(screen.queryByText(/a persona of/i)).toBeNull();
     expect(screen.queryByRole('link', { name: 'Ben' })).toBeNull();
@@ -104,7 +104,7 @@ describe('PersonaProfilePage (/c/{ulid})', () => {
     render(<PersonaProfilePage />);
 
     await waitForMountRequests();
-    expect(screen.getByRole('button', { name: '0 followers' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '0 followers' })).toHaveAttribute('href', '/c/01HZX5PERSONA/followers');
     expect(screen.getByRole('link', { name: /edit persona/i })).toHaveAttribute(
       'href',
       '/c/01HZX5PERSONA/edit',
@@ -113,9 +113,9 @@ describe('PersonaProfilePage (/c/{ulid})', () => {
     expect(screen.queryByRole('button', { name: /save/i })).toBeNull();
   });
 
-  it('shows generic follower rows without exposing edge identity or a persona owner', async () => {
+  it('links the follower count to the followers page instead of opening a dialog', async () => {
     mockGet.mockImplementation((url: string) => Promise.resolve(
-      url.endsWith('/followers')
+      url.includes('/followers')
         ? {
             data: {
               count: 2,
@@ -125,11 +125,8 @@ describe('PersonaProfilePage (/c/{ulid})', () => {
                   follower: { id: 11, display_name: 'Alice', avatar_url: null, restricted: false },
                   followed_at: '2026-07-28T12:00:00Z',
                 },
-                {
-                  follower: { id: 12, display_name: 'Sam', avatar_url: null, restricted: true },
-                  followed_at: '2026-07-28T13:00:00Z',
-                },
               ],
+              meta: { current_page: 1, last_page: 1, per_page: 30, total: 2, has_more: false },
             },
           }
         : { data: { media: 0, stories: 0, posts: 0 } },
@@ -138,21 +135,28 @@ describe('PersonaProfilePage (/c/{ulid})', () => {
     render(<PersonaProfilePage />);
 
     await waitForMountRequests();
-    fireEvent.click(screen.getByRole('button', { name: '2 followers' }));
+    expect(screen.getByRole('link', { name: '2 followers' })).toHaveAttribute('href', '/c/01HZX5PERSONA/followers');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // The profile only needs the count; the rows belong to the followers page.
+    expect(screen.queryByText('Alice')).toBeNull();
+  });
 
-    expect(await screen.findByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Alice' })).toHaveAttribute('href', '/users/11');
-    expect(screen.getByText('People who follow Kira.')).toBeInTheDocument();
-    expect(screen.getAllByText(/^Follower/)).toHaveLength(2);
-    expect(screen.queryByText(/directly/i)).toBeNull();
-    expect(screen.queryByText(/linked account/i)).toBeNull();
-    expect(screen.queryByText('Private Human')).toBeNull();
+  it('keeps an owner preview on the followers page', async () => {
+    setInitialData({ ...personaData({ is_owner: true, can_report: false }), profileViewAs: { mode: 'follower', audience: 'someone who follows you' } });
+    render(<PersonaProfilePage />);
+
+    await waitForMountRequests();
+    expect(mockGet).toHaveBeenCalledWith('/api/characters/9/followers?view_as=follower');
+    expect(screen.getByRole('link', { name: '0 followers' })).toHaveAttribute(
+      'href',
+      '/c/01HZX5PERSONA/followers?view_as=follower',
+    );
   });
 
   it('follows a persona through the auto-accepted edge and refreshes its count', async () => {
     let following = false;
     mockGet.mockImplementation((url: string) => Promise.resolve(
-      url.endsWith('/followers')
+      url.includes('/followers')
         ? { data: { count: following ? 1 : 0, viewer_is_following: following, followers: [] } }
         : { data: { media: 0, stories: 0, posts: 0 } },
     ));
@@ -168,6 +172,6 @@ describe('PersonaProfilePage (/c/{ulid})', () => {
 
     await waitFor(() => expect(mockPost).toHaveBeenCalledWith('/api/characters/9/follow', {}));
     expect(await screen.findByRole('button', { name: 'Following Kira' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /1 follower/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '1 follower' })).toBeInTheDocument();
   });
 });

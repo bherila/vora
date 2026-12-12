@@ -30,7 +30,7 @@ final class ChatPresenter
             'other_user' => $other instanceof User && $other->isActive() && ! $other->isBanned() ? [
                 'id' => $other->public_ulid,
                 'display_name' => $other->display_name ?: $other->name,
-                'avatar_url' => UserPresenter::avatarUrl($other, $this->mediaResponder, $viewer),
+                ...UserPresenter::avatar($other, $this->mediaResponder, $viewer),
             ] : null,
             'latest_message' => $conversation->latestMessage instanceof ChatMessage
                 ? $this->message($conversation->latestMessage, $viewer)

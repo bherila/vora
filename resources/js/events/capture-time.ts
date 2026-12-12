@@ -1,6 +1,7 @@
 import type { EventMediaItem } from '@/events/types';
 
 export interface GallerySection {
+  startIndex: number;
   key: string;
   label: string;
   /** "4:05 – 11:40 PM" style span of the section's times, when known. */
@@ -35,13 +36,13 @@ function itemZone(item: EventMediaItem, fallback: string | undefined): string | 
  */
 export function gallerySections(items: EventMediaItem[], fallbackTimeZone?: string): GallerySection[] {
   const sections: GallerySection[] = [];
-  for (const item of items) {
+  for (const [startIndex, item] of items.entries()) {
     const at = item.gallery_at ?? null;
     const timeZone = itemZone(item, fallbackTimeZone);
     const key = at === null || Number.isNaN(Date.parse(at)) ? 'undated' : `${dayKey(at, timeZone)}|${timeZone ?? ''}`;
     const last = sections.at(-1);
     if (last && last.key === key) last.items.push(item);
-    else sections.push({ key, label: '', span: null, items: [item] });
+    else sections.push({ key, startIndex, label: '', span: null, items: [item] });
   }
   for (const section of sections) {
     const first = section.items[0];

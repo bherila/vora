@@ -21,7 +21,11 @@ Approved attendees see Events and Attendees. They choose an Event before uploadi
 photos or videos, then browse that Event or an attendee's uploads. Each upload has
 one owning Event. An Event is visible either to all approved, active attendees or
 to explicitly selected attendees. Administrators create and edit Events, their
-names, dates, IANA timezones, descriptions, and membership lists. Administrators
+names, dates, IANA timezones, descriptions, and membership lists, on their own
+pages at `/events/new` and `/events/{ulid}/edit`. Those pages answer as the
+`/api/admin/events` endpoints they save through: 403 for anyone but an
+administrator, and the same 404 for an Event the viewer cannot see as for one
+that does not exist. Administrators
 also select featured curators; their favorites appear together in the featured
 view. Any attendee can browse another attendee's favorites within their own Event
 access. Restricted Event titles and media are omitted from unauthorized views.
@@ -196,6 +200,14 @@ php artisan events:import-photos "Church service" /path/to/delivery/Ceremony-par
   blockhash and matches it exactly on the same pixels.
   The two sides resize with different libraries, so a photo uploaded both ways
   hashes a few bits apart, which versions already tolerate.
+- A delivery's alternative edits, such as black-and-white `0001copy.jpg` next
+  to `0001.jpg`, usually hash too far from the original to group on their own.
+  Import them after the originals with `--version-suffix=copy` (and without the
+  `--exclude`). Each one then joins the photo with the name minus the suffix,
+  which the same account already has in that Event, rather than grouping by
+  hash. A file whose original is missing, or whose name more than one photo
+  group shares, fails without uploading. `--dry-run` shows each match. The
+  original stays the photo shown unless the edit is larger.
 - Only JPEG and PNG are imported. Upload HEIC photos and videos in the app.
 - `--approve` (administrator accounts only) approves each photo through the
   ordinary reviewed-copy path, as the review queue would, retrying a database

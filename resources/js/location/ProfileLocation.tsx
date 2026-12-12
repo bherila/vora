@@ -38,15 +38,16 @@ export function ProfileLocationLine({ location }: ProfileLocationLineProps) {
 
 interface ProfileLocationSectionProps {
   settings: LocationSettings;
-  onSaved: (settings: LocationSettings) => void;
-  onSavingChange?: (saving: boolean) => void;
+  onSaved?: ((settings: LocationSettings) => void) | undefined;
+  onSavingChange?: ((saving: boolean) => void) | undefined;
+  onDirtyChange?: ((dirty: boolean) => void) | undefined;
 }
 
-/** The location section of the Edit profile dialog. */
-export function ProfileLocationSection({ settings, onSaved, onSavingChange }: ProfileLocationSectionProps) {
+/** The location section of the Edit profile page. */
+export function ProfileLocationSection({ settings, onSaved, onSavingChange, onDirtyChange }: ProfileLocationSectionProps) {
   return (
     <div className="border-t border-border pt-4">
-      <LocationEditor initial={settings} onSaved={onSaved} onSavingChange={onSavingChange} />
+      <LocationEditor initial={settings} onSaved={onSaved} onSavingChange={onSavingChange} onDirtyChange={onDirtyChange} />
     </div>
   );
 }
