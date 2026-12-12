@@ -80,6 +80,39 @@ class LivePhotoTest extends TestCase
         return $media->refresh();
     }
 
+    public function test_library_saves_both_halves_and_plays_only_through_the_saved_item(): void
+    {
+        $owner = User::factory()->approved()->create();
+        $saver = User::factory()->approved()->create(['library_enabled' => true]);
+        $other = User::factory()->approved()->create(['library_enabled' => true]);
+        $still = Bytes::still(self::ID);
+        $movie = Bytes::clip(self::ID, 2.4);
+        $media = $this->upload($owner, $this->event($owner, $saver), $still, $movie);
+        $this->artisan('media:prepare-videos-for-review')->assertSuccessful();
+        $media->refresh();
+        Storage::disk('hls')->put('mappings/'.$media->live_reviewed_object_key.'.json', json_encode(['contentId' => 'library-clip']));
+        Storage::disk('hls')->put('by-id/library-clip/master.m3u8', "#EXTM3U\n360p/index.m3u8\n");
+        $this->travel(5)->minutes();
+        $this->actingAs($owner)->getJson('/api/events/media/'.$media->ulid)->assertOk();
+        $this->assertTrue(app(MediaModerationService::class)->approve($media->refresh(), $this->admin));
+
+        $ulid = $this->actingAs($saver)->postJson('/api/library/save', ['media_ulid' => $media->ulid])->assertCreated()->json('data.ulid');
+        $this->assertSame(strlen($still) + strlen($movie), app(AccountStorageUsage::class)->forUser($saver)['saved_bytes']);
+        $item = '/api/library/items/'.$ulid;
+        $master = $item.'/live/master.m3u8';
+        $this->getJson($item)->assertOk()->assertJsonPath('data.media.live.master_url', $master)
+            ->assertJsonPath('data.media.live.duration_ms', 2400);
+        $this->get($master)->assertOk()->assertSee($item.'/live/360p/index.m3u8', false)->assertDontSee('/api/media/');
+        $this->get($item.'/live/360p/seg_0.m4s')->assertRedirect('https://example.test/segment');
+        $this->get($item.'/hls/master.m3u8')->assertNotFound();
+        $this->get($item.'/live/scenes.json')->assertNotFound();
+        $zip = $this->get($item.'/download')->assertOk();
+        $this->assertSame(['media-'.$media->ulid.'.jpg' => $still, 'media-'.$media->ulid.'.MOV' => $movie], $this->zipEntries($zip->streamedContent()));
+        $this->actingAs($other)->getJson($master)->assertNotFound();
+        $this->actingAs($saver)->deleteJson($item)->assertOk();
+        $this->getJson($master)->assertNotFound();
+    }
+
     public function test_a_pair_becomes_one_reviewed_playable_item(): void
     {
         $owner = User::factory()->approved()->create();

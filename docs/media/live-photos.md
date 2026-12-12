@@ -94,4 +94,6 @@ Public share links serve only the still.
 - **Refresh:** the Event viewer keeps refreshing a shared Live Photo until its
   clip can play.
 - **Download label:** "Download original (photo and Live video)".
-- **Not yet:** Library items show the still only.
+- **Library:** the item page plays the clip through the saved item's own
+  Library route. Each request checks Library access, including after the
+  original leaves the gallery. Downloads include both files when allowed.

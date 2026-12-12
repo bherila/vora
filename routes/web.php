@@ -286,6 +286,8 @@ Route::middleware(['auth', 'approved'])->group(function () {
         Route::delete('/items/{ulid}/collections/{collectionUlid}', [LibraryController::class, 'removeMembership']);
         Route::get('/items/{ulid}/assets/{variant}', [LibraryContentController::class, 'asset'])->name('library.asset');
         Route::get('/items/{ulid}/download', [BulkTransferController::class, 'downloadItem'])->middleware('throttle:20,1,library-download')->name('library.download');
+        Route::get('/items/{ulid}/live/{path?}', [LibraryContentController::class, 'live'])
+            ->where('path', '.*')->name('library.live');
         Route::get('/items/{ulid}/hls/{path?}', [LibraryContentController::class, 'hls'])
             ->where('path', '.*')->name('library.hls');
     });

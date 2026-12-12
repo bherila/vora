@@ -138,7 +138,7 @@ export function LibraryItemView({ item, collections, enabled, onItemChanged, onS
       </div>
       <div className="min-w-0 space-y-4">
         <div className="flex flex-wrap items-center gap-2">
-          {item.downloadable && <a href={`/api/library/items/${encodeURIComponent(item.ulid)}/download`} download className="text-sm underline underline-offset-4">Download</a>}
+          {item.downloadable && <a href={`/api/library/items/${encodeURIComponent(item.ulid)}/download`} download className="text-sm underline underline-offset-4">{item.media?.live ? 'Download photo and Live video' : 'Download'}</a>}
           {!item.owned && enabled && item.available && <SaveToLibraryButton itemUlid={item.ulid} />}
           {item.owned && <>
             {enabled && <Button variant="outline" size="sm" disabled={busy} aria-expanded={editing} onClick={toggleEditing}>{editing ? 'Cancel editing' : 'Edit'}</Button>}

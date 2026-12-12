@@ -29,22 +29,36 @@ class LibraryContentController extends Controller
 
     public function hls(Request $request, string $ulid, string $path = 'master.m3u8'): Response|RedirectResponse
     {
+        return $this->play($request, $ulid, $path, live: false);
+    }
+
+    public function live(Request $request, string $ulid, string $path = 'master.m3u8'): Response|RedirectResponse
+    {
+        return $this->play($request, $ulid, $path, live: true);
+    }
+
+    private function play(Request $request, string $ulid, string $path, bool $live): Response|RedirectResponse
+    {
         $media = $this->media($request->user(), $ulid);
-        abort_unless($media->type->isVideo() && $this->hls->isSafeRelativePath($path) && $this->hls->isPlayerAssetPath($path)
-            && $this->hls->ensureResolved($media), 404, 'Not found.');
+        abort_unless($this->hls->isSafeRelativePath($path) && $this->hls->isPlayerAssetPath($path), 404, 'Not found.');
+        $ready = $live
+            ? $media->hasLiveClip() && $this->hls->ensureLiveResolved($media)
+            : $media->type->isVideo() && $this->hls->ensureResolved($media);
+        abort_unless($ready, 404, 'Not found.');
+        $action = $live ? 'library_live' : 'library_hls';
         if ($this->hls->isManifestPath($path)) {
-            $manifest = $this->hls->manifest($media, $path,
-                fn (string $child): string => route('library.hls', ['ulid' => $ulid, 'path' => $child], false));
+            $childUrl = fn (string $child): string => route($live ? 'library.live' : 'library.hls', ['ulid' => $ulid, 'path' => $child], false);
+            $manifest = $live ? $this->hls->liveManifest($media, $path, $childUrl) : $this->hls->manifest($media, $path, $childUrl);
             abort_unless($manifest !== null, 404, 'Not found.');
-            $this->audit($request, $media, $ulid, 'library_hls_manifest', $path);
+            $this->audit($request, $media, $ulid, $action.'_manifest', $path);
 
             return response($manifest['body'], 200, ['Content-Type' => $manifest['contentType'], 'Cache-Control' => 'private, no-store']);
         }
-        $segment = $this->hls->segmentRedirect($media, $path);
+        $segment = $live ? $this->hls->liveSegmentRedirect($media, $path) : $this->hls->segmentRedirect($media, $path);
         abort_unless($segment !== null, 404, 'Not found.');
         // Repeat fetches within the redirect's max-age come from the browser
         // cache and are not audited again.
-        $this->audit($request, $media, $ulid, 'library_hls_segment_redirect', $path);
+        $this->audit($request, $media, $ulid, $action.'_segment_redirect', $path);
 
         return redirect()->away($segment['url'], 302, ['Cache-Control' => $segment['cache_control']]);
     }
