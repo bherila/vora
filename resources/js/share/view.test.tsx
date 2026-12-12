@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 
 import { type SharedItem, SharedMediaPage } from '@/share/view';
 
@@ -35,6 +35,13 @@ describe('SharedMediaPage', () => {
     const box = screen.getByTestId('cropped-image');
     expect(box).toContainElement(screen.getByRole('img', { name: 'Sunset walk' }));
     expect(screen.getByRole('img', { name: 'Sunset walk' })).toHaveAttribute('src', `${window.location.origin}/s/token/image/display`);
+  });
+
+  it('keeps the still and plays an opted-in clip through its share link', () => {
+    render(<SharedMediaPage share={item({ live: { status: 'ready', duration_ms: 2200, master_url: '/s/token/hls/master.m3u8' } })} />);
+    expect(screen.getByRole('img')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /LIVE/ }));
+    expect(screen.getByTestId('hls')).toHaveAttribute('data-src', `${window.location.origin}/s/token/hls/master.m3u8`);
   });
 
   it('plays a video through the link', () => {

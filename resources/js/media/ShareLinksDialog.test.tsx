@@ -46,6 +46,19 @@ describe('ShareLinksDialog', () => {
     expect(screen.getByDisplayValue('https://vora.example/s/new')).toBeInTheDocument();
   });
 
+  it('requires a fresh opt-in for each Live Photo link', async () => {
+    jest.mocked(fetchWrapper.get).mockResolvedValue({ data: [], meta: { can_create: true, can_include_live: true, expiry_days: [7], default_expiry_days: 7 } });
+    jest.mocked(fetchWrapper.post).mockResolvedValue({ data: link({ include_live: true }) });
+    render(<ShareLinksDialog mediaUlid="M1" open onOpenChange={jest.fn()} />);
+    const toggle = await screen.findByRole('checkbox', { name: /Include Live Photo playback/ });
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole('button', { name: 'Create and copy link' }));
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    expect(fetchWrapper.post).toHaveBeenCalledWith('/api/media/by-ulid/M1/share-links', { expires_in_days: 7, include_live: true });
+    expect(screen.getByText(/Live Photo · Expires/)).toBeInTheDocument();
+  });
+
   it('lists links it cannot copy and revokes them', async () => {
     jest.mocked(fetchWrapper.get).mockResolvedValue({
       data: [link({ url: null, created_by: { display_name: 'Friend', is_self: false } })],

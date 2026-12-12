@@ -5,6 +5,8 @@ import { BROWSING_PAGE_WIDTH } from '@/components/page-width';
 import { readInitialData } from '@/initialData';
 import { type BorderCrop, CroppedImage } from '@/media/CroppedImage';
 import { HlsVideoPlayer } from '@/media/HlsVideoPlayer';
+import { withLivePlayback } from '@/media/LivePhotoView';
+import type { LiveStatus } from '@/media/types';
 import { safeSameOriginUrl } from '@/security/dom-url';
 
 export interface SharedItem {
@@ -14,6 +16,7 @@ export interface SharedItem {
   image_url: string | null;
   poster_url: string | null;
   hls_url: string | null;
+  live?: LiveStatus | null;
   /** The picture inside the photo's solid border, when photo borders are on. */
   display_crop?: BorderCrop | null;
   expires_at: string;
@@ -30,6 +33,7 @@ interface SharedMediaPageProps {
 export function SharedMediaPage({ share }: SharedMediaPageProps) {
   const [videoFailed, setVideoFailed] = useState(false);
   const imageUrl = share.image_url !== null ? safeSameOriginUrl(share.image_url) : null;
+  const live = share.live ? { ...share.live, master_url: safeSameOriginUrl(share.live.master_url) } : null;
   const expires = new Date(share.expires_at).toLocaleDateString(undefined, { dateStyle: 'medium' });
   const title = share.title || 'Shared media';
 
@@ -46,10 +50,10 @@ export function SharedMediaPage({ share }: SharedMediaPageProps) {
           ) : (
             <HlsVideoPlayer src={share.hls_url} className="max-h-[78svh] w-full" onError={() => setVideoFailed(true)} />
           )
-        ) : imageUrl !== null && share.display_crop ? (
-          <CroppedImage src={imageUrl} alt={title} crop={share.display_crop} className="max-h-[78svh] w-full" />
         ) : imageUrl !== null ? (
-          <img src={imageUrl} alt={title} className="max-h-[78svh] w-auto object-contain" />
+          withLivePlayback(share.display_crop
+            ? <CroppedImage src={imageUrl} alt={title} crop={share.display_crop} className="max-h-[78svh] w-full" />
+            : <img src={imageUrl} alt={title} className="mx-auto max-h-[78svh] w-auto object-contain" />, live)
         ) : (
           <p className="p-6 text-sm text-muted-foreground">This item cannot be shown.</p>
         )}
