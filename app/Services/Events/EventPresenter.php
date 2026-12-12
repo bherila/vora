@@ -41,6 +41,10 @@ class EventPresenter
     {
         $owned = $media->user_id === $viewer->id;
         $data = $owned ? $this->media->item($media, resolveHls: $resolveHls) : $this->media->visitorItem($media, resolveHls: $resolveHls);
+        $canDownload = app(EventAccess::class)->canDownloadOriginal($viewer, $media);
+        if (! $canDownload && ! $media->type->isVideo()) {
+            $data['url'] = $data['thumbnail_url'] ?? null;
+        }
         $review = $this->review($media, $viewer, $owned, $resolveHls, $data);
 
         return $data + [
@@ -56,7 +60,7 @@ class EventPresenter
             'library_item_ulid' => $libraryItemUlid,
             // Absent, not a link that would fail, when this viewer may not
             // download the original (the uploader's or the Event's choice).
-            'download_url' => $media->isReady() && app(EventAccess::class)->canDownloadOriginal($viewer, $media)
+            'download_url' => $media->isReady() && $canDownload
                 ? route('events.media.download', ['ulid' => $media->ulid], false) : null,
             // The uploader's own setting for this item; others never see it.
             'original_download' => $owned ? ($media->original_download ?? OriginalDownloadOverride::Inherit)->value : null,
