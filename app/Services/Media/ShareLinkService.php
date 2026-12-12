@@ -13,6 +13,7 @@ use App\Services\Moderation\RestrictionGate;
 use App\Support\InstanceFeatures;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
@@ -176,8 +177,11 @@ class ShareLinkService
 
     public function recordView(MediaShareLink $link): void
     {
-        MediaShareLink::query()->whereKey($link->id)->update([
-            'view_count' => $link->view_count + 1,
+        MediaShareLink::query()->whereKey($link->id)->increment('view_count', 1, [
+            // MariaDB 10.6 can give the first required TIMESTAMP an implicit
+            // ON UPDATE CURRENT_TIMESTAMP. Keep the stored deadline unchanged
+            // when counting a page view, including concurrent requests.
+            'expires_at' => DB::raw('expires_at'),
             'last_viewed_at' => now(),
         ]);
     }

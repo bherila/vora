@@ -75,6 +75,7 @@ class MediaShareLinkTest extends TestCase
         $this->assertSame(hash('sha256', $link['token']), $stored->token_hash);
         $this->assertTrue($stored->expires_at->between(now()->addDays(7)->subMinute(), now()->addDays(7)->addMinute()));
 
+        $expiresAt = $stored->expires_at;
         $response = $this->visitAsGuest($link['token']);
         $response->assertOk();
         $response->assertSee('Sunset walk');
@@ -83,6 +84,10 @@ class MediaShareLinkTest extends TestCase
         $this->assertSame('no-referrer', $response->headers->get('Referrer-Policy'));
         $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
         $this->assertSame(1, $stored->refresh()->view_count);
+        $this->assertTrue($stored->expires_at->equalTo($expiresAt), 'Recording a view must leave the chosen expiry unchanged.');
+        $this->visitAsGuest($link['token'])->assertOk();
+        $this->assertSame(2, $stored->refresh()->view_count);
+        $this->assertTrue($stored->expires_at->equalTo($expiresAt));
     }
 
     private function mockSignedUrls(): void
@@ -416,10 +421,8 @@ class MediaShareLinkTest extends TestCase
         $token = basename($created->json('data.url'));
         $base = "/s/{$token}/hls";
         $this->visitAsGuest($token)->assertOk()->assertViewHas('initialData', fn ($data) => $data['share']['live']['master_url'] === $base.'/master.m3u8');
-        $this->withoutExceptionHandling();
         $this->get($base.'/master.m3u8')->assertOk()->assertSee($base.'/720p/index.m3u8', false);
         $this->get($base.'/720p/seg_0.m4s')->assertRedirect('https://storage.example.test/segment');
-        $this->withExceptionHandling();
         $this->get($base.'/scenes.json')->assertNotFound();
         $this->actingAs($owner)->deleteJson('/api/share-links/'.$created->json('data.ulid'))->assertOk();
         $this->app['auth']->forgetGuards();
