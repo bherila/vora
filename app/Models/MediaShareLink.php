@@ -20,6 +20,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon $expires_at
  * @property Carbon|null $revoked_at
  * @property int|null $revoked_by_user_id
+ * @property bool $include_live
  * @property int $view_count
  * @property Carbon|null $last_viewed_at
  */
@@ -38,6 +39,7 @@ class MediaShareLink extends Model
             'revoked_at' => 'datetime',
             'last_viewed_at' => 'datetime',
             'view_count' => 'integer',
+            'include_live' => 'boolean',
         ];
     }
 

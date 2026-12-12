@@ -5,7 +5,7 @@ const INTERNAL_URL_BASE = 'https://vora.invalid';
  * into a URL-bearing property. Existing percent escapes are deliberately left
  * alone so signed object-storage URLs keep their signatures.
  */
-function escapeUrlMetacharacters(value: string): string {
+export function escapeUrlMetacharacters(value: string): string {
   return value.replace(/[<>"']/g, (character) => character === "'" ? '%27' : encodeURIComponent(character));
 }
 

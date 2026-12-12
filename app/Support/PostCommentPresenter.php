@@ -3,7 +3,6 @@
 namespace App\Support;
 
 use App\Models\Character;
-use App\Models\Media;
 use App\Models\Post;
 use App\Models\PostComment;
 use App\Models\User;
@@ -112,21 +111,10 @@ class PostCommentPresenter
             return UserPresenter::identity($comment->user, $responder, $viewer);
         }
 
-        $avatar = $character->profilePicture;
-        $avatarUrl = null;
-        if ($avatar instanceof Media
-            && $responder !== null
-            && $avatar->isApprovedContent()) {
-            $payload = $responder->visitorItem($avatar, resolveHls: false);
-            $avatarUrl = $payload['thumbnail_url'] ?? $payload['url'] ?? null;
-        }
-
         return [
             'id' => $character->id,
             'display_name' => $character->display_name,
-            'avatar_url' => $avatarUrl,
-            'avatar_crop' => UserPresenter::pictureCrop($avatar, $avatarUrl),
-        ];
+        ] + UserPresenter::picture($character->profilePicture, $responder, $viewer);
     }
 
     /**

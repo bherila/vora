@@ -225,19 +225,19 @@ class MediaUploadService
      * The real object size is checked here (not just the client-declared size at
      * presign time) so a caller can't claim a small size and PUT a larger file.
      */
-    public function completeUpload(Media $media): bool
+    public function completeUpload(Media $media, ?Media $versionOf = null): bool
     {
         // Thumbnails are compared before the locks are taken, not under them.
-        $recolouredId = app(EventPhotoVersions::class)->recolouredCandidateId($media);
+        $recolouredId = $versionOf === null ? app(EventPhotoVersions::class)->recolouredCandidateId($media) : null;
 
-        return DB::transaction(function () use ($media, $recolouredId): bool {
+        return DB::transaction(function () use ($media, $recolouredId, $versionOf): bool {
             $this->lockUpload($media, lockEvent: true);
 
-            return $this->completeUploadLocked($media, $recolouredId);
+            return $this->completeUploadLocked($media, $recolouredId, $versionOf);
         });
     }
 
-    private function completeUploadLocked(Media $media, ?int $recolouredId): bool
+    private function completeUploadLocked(Media $media, ?int $recolouredId, ?Media $versionOf): bool
     {
         // Already completed — don't re-run (and don't reset an existing review).
         if ($media->isReady()) {
@@ -302,6 +302,18 @@ class MediaUploadService
         $this->abortActiveMultipartUpload($media);
 
         $media->size_bytes = $size;
+        if ($versionOf !== null) {
+            // Commit the importer's named group with readiness, before automatic approval.
+            if ($media->purpose !== MediaPurpose::Event || $media->type !== MediaType::Photo || $media->user_id === null) {
+                throw new \LogicException('Only Event photos can be imported as versions.');
+            }
+            $target = app(EventPhotoVersions::class)->namedOriginal($media->user_id, $media->event_id, $versionOf->original_filename);
+            $root = $target->photo_group_ulid ?? $target->ulid;
+            if ($root !== ($versionOf->photo_group_ulid ?? $versionOf->ulid)) {
+                throw new \RuntimeException('The original changed during import. Retry the file.');
+            }
+            $media->photo_group_ulid = $root;
+        }
         $media->upload_status = 'ready';
         $media->multipart_upload_id = null;
         $media->multipart_part_size_bytes = null;

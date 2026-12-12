@@ -7,6 +7,7 @@ interface AvatarProps {
   name: string;
   /** Signed avatar URL, or null/undefined when the user has no profile picture. */
   src?: string | null | undefined;
+  fallbackSrc?: string | null | undefined;
   /** The picture inside the profile picture's solid border, when it is shown without it. */
   crop?: BorderCrop | null | undefined;
   /** Tailwind size classes for the circle (height + width). Defaults to h-8 w-8. */
@@ -30,11 +31,11 @@ function initialsFor(name: string): string {
  * loads through ProtectedImage (no drag/context-menu) to match the rest of the
  * media surfaces. A picture with a solid border is shown without it.
  */
-export function Avatar({ name, src, crop, sizeClassName = 'h-8 w-8', className }: AvatarProps) {
+export function Avatar({ name, src, fallbackSrc, crop, sizeClassName = 'h-8 w-8', className }: AvatarProps) {
   if (src && crop) {
     return (
       <CroppedImage
-        src={src}
+        src={src} fallbackSrc={fallbackSrc}
         alt={name}
         crop={crop}
         fit="cover"
@@ -47,6 +48,7 @@ export function Avatar({ name, src, crop, sizeClassName = 'h-8 w-8', className }
     return (
       <ProtectedImage
         src={src}
+        fallbackSrc={fallbackSrc}
         alt={name}
         className={cn(sizeClassName, 'shrink-0 rounded-full object-cover', className)}
       />

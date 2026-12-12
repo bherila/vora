@@ -278,14 +278,14 @@ class FavoriteService
     }
 
     /**
-     * @return array{thumbnail_url: ?string, display_crop: ?array<string, float>}
+     * @return array{thumbnail_url: ?string, thumbnail_url_fallback: ?string, display_crop: ?array<string, float>}
      */
     private function visitorMediaThumb(Media $media): array
     {
-        $payload = $this->responder->visitorItem($media, resolveHls: false);
-        $url = $payload['thumbnail_url'] ?? $payload['url'] ?? null;
+        $payload = $this->responder->visitorPreview($media);
+        $url = $payload['thumbnail_url'];
 
-        return ['thumbnail_url' => $url, 'display_crop' => $url !== null ? PdqImageService::displayCrop($media) : null];
+        return $payload + ['display_crop' => $url !== null ? PdqImageService::displayCrop($media) : null];
     }
 
     /**

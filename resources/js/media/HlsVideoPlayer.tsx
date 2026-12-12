@@ -83,6 +83,13 @@ export function HlsVideoPlayer({ src, className, onError, onPlayback, frameRate 
       }
     };
 
+    // WebKit can leave a muted clip paused after the asynchronous HLS attach.
+    // Try only at first readiness, never after a subsequent pause or stall.
+    const startClip = (): void => {
+      if (!stopped && video.paused && video.muted) void video.play().catch(fail);
+    };
+    if (autoPlayMuted) video.addEventListener('canplay', startClip, { once: true });
+
     void import('hls.js').then(({ default: Hls }) => {
       if (stopped) {
         return;
@@ -115,8 +122,11 @@ export function HlsVideoPlayer({ src, className, onError, onPlayback, frameRate 
       fail();
     }).catch(fail);
 
-    return stop;
-  }, [src]);
+    return () => {
+      video.removeEventListener('canplay', startClip);
+      stop();
+    };
+  }, [src, autoPlayMuted]);
 
   const trackSrc = chaptersTrackSrc === null ? null : safeSameOriginUrl(chaptersTrackSrc);
 

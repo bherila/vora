@@ -33,6 +33,17 @@ describe('HlsVideoPlayer', () => {
     jest.restoreAllMocks();
   });
 
+  it('starts a muted Live clip once when WebKit leaves autoplay paused at canplay', async () => {
+    const play = jest.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    const { container } = render(<HlsVideoPlayer src="/api/library/items/one/live/master.m3u8" controls={false} autoPlayMuted />);
+    const video = container.querySelector('video')!;
+    await waitFor(() => expect(video).toHaveAttribute('src', 'http://localhost/api/library/items/one/live/master.m3u8'));
+    expect(video.muted).toBe(true);
+    fireEvent.canPlay(video);
+    fireEvent.canPlay(video);
+    expect(play).toHaveBeenCalledTimes(1);
+  });
+
   it('loads hls.js on demand and prefers MSE when native HLS also claims support', async () => {
     jest.mocked(Hls.isSupported).mockReturnValue(true);
     const { container } = render(<HlsVideoPlayer src="/api/media/7/hls/master.m3u8" />);

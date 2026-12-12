@@ -44,6 +44,7 @@ class EventPresenter
         $canDownload = app(EventAccess::class)->canDownloadOriginal($viewer, $media);
         if (! $canDownload && ! $media->type->isVideo()) {
             $data['url'] = $data['thumbnail_url'] ?? null;
+            $data['url_fallback'] = $data['thumbnail_url_fallback'] ?? null;
         }
         $review = $this->review($media, $viewer, $owned, $resolveHls, $data);
 

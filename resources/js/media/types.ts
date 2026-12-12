@@ -125,6 +125,9 @@ export interface MediaItem {
   url: string | null;
   /** Signed URL of the small JPEG thumbnail/poster, when one was generated. */
   thumbnail_url: string | null;
+  /** Authorized same-origin retry routes for an expired direct storage URL. */
+  url_fallback?: string | null;
+  thumbnail_url_fallback?: string | null;
   video: VideoStatus | null;
   /** Present on Live Photos: the still's motion clip. */
   live?: LiveStatus | null;

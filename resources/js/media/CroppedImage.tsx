@@ -123,6 +123,7 @@ export type ImageLoadProps = Pick<ComponentProps<'img'>, 'loading' | 'decoding' 
 
 interface CroppedImageProps extends ImageLoadProps {
   src: string;
+  fallbackSrc?: string | null | undefined;
   alt: string;
   crop: BorderCrop;
   fit?: CropFit;

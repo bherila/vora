@@ -68,7 +68,11 @@ clip's original gets a transcode exclusion marker when
 | Download original | For a Live item, a two-file ZIP with the still and clip named alike (`media-<ulid>.jpg` + `media-<ulid>.MOV`, or the owner's own file name), so Photos imports them as a Live Photo again. It goes through the same checks as the bulk ZIP, including the Event download policy. |
 | Bulk ZIP | Includes both files of each Live item. |
 
-Public share links serve only the still.
+Public links show only the still by default, including all existing links.
+Only the uploader can enable clip playback when creating a new gallery
+link. The reviewed clip can include audio, even though playback starts muted.
+The link checks access on each playlist and segment request. It never offers
+the original movie for download.
 
 ## In the browser
 
@@ -94,4 +98,6 @@ Public share links serve only the still.
 - **Refresh:** the Event viewer keeps refreshing a shared Live Photo until its
   clip can play.
 - **Download label:** "Download original (photo and Live video)".
-- **Not yet:** Library items show the still only.
+- **Library:** the item page plays the clip through the saved item's own
+  Library route. Each request checks Library access, including after the
+  original leaves the gallery. Downloads include both files when allowed.

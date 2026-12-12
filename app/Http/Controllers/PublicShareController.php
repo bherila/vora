@@ -60,6 +60,13 @@ class PublicShareController extends Controller
 
         $this->links->recordView($link);
         $isVideo = $media->type->isVideo();
+        $live = null;
+        if ($this->includesLive($link, $media)) {
+            $live = $this->hls->liveStatus($media);
+            if (($live['status'] ?? null) === 'ready') {
+                $live['master_url'] = route('share.hls', ['token' => $token, 'path' => 'master.m3u8'], false);
+            }
+        }
 
         return response()->view('share.show', ['initialData' => ['share' => [
             'title' => $media->title,
@@ -68,6 +75,7 @@ class PublicShareController extends Controller
             'image_url' => $isVideo ? null : route('share.image', ['token' => $token, 'variant' => 'display'], false),
             'display_crop' => PdqImageService::displayCrop($media),
             'poster_url' => $media->playbackThumbnailKey() !== null ? route('share.image', ['token' => $token, 'variant' => 'poster'], false) : null,
+            'live' => $live,
             'hls_url' => $isVideo ? route('share.hls', ['token' => $token, 'path' => 'master.m3u8'], false) : null,
             'expires_at' => $link->expires_at->toIso8601String(),
         ]]], 200, self::PRIVATE_HEADERS);
@@ -75,7 +83,7 @@ class PublicShareController extends Controller
 
     public function image(string $token, string $variant): StreamedResponse
     {
-        $media = $this->usableMedia($token);
+        $media = $this->usableLink($token)->media;
 
         if ($variant === 'poster') {
             $disk = (string) config('media.thumbnail_disk');
@@ -119,33 +127,41 @@ class PublicShareController extends Controller
 
     public function hls(Request $request, string $token, string $path = 'master.m3u8'): BaseResponse
     {
-        $media = $this->usableMedia($token);
-        abort_unless($media->type->isVideo(), 404, 'Not found.');
+        $link = $this->usableLink($token);
+        $media = $link->media;
+        $live = $this->includesLive($link, $media);
+        abort_unless($live || $media->type->isVideo(), 404, 'Not found.');
         abort_unless($this->hls->isSafeRelativePath($path) && $this->hls->isPlayerAssetPath($path), 404, 'Not found.');
-        abort_unless($this->hls->ensureResolved($media), 404, 'Not found.');
+        abort_unless($live ? $this->hls->ensureLiveResolved($media) : $this->hls->ensureResolved($media), 404, 'Not found.');
 
         if ($this->hls->isManifestPath($path)) {
             $base = route('share.hls', ['token' => $token]);
-            $manifest = $this->hls->manifest($media, $path, fn (string $child): string => $base.'/'.$child);
+            $childUrl = fn (string $child): string => $base.'/'.$child;
+            $manifest = $live ? $this->hls->liveManifest($media, $path, $childUrl) : $this->hls->manifest($media, $path, $childUrl);
             abort_if($manifest === null, 404, 'Not found.');
             $this->audit($request, $media, $token, 'hls_manifest', $path);
 
             return response($manifest['body'], 200, self::PRIVATE_HEADERS + ['Content-Type' => $manifest['contentType']]);
         }
 
-        $url = $this->hls->segmentUrl($media, $path);
+        $url = $live ? ($this->hls->liveSegmentRedirect($media, $path)['url'] ?? null) : $this->hls->segmentUrl($media, $path);
         abort_if($url === null, 404, 'Not found.');
         $this->audit($request, $media, $token, 'hls_segment_redirect', $path);
 
         return redirect()->away($url, 302)->withHeaders(self::PRIVATE_HEADERS);
     }
 
-    private function usableMedia(string $token): Media
+    private function includesLive(MediaShareLink $link, Media $media): bool
+    {
+        return $link->include_live && $link->creator instanceof User && $this->links->canIncludeLive($link->creator, $media);
+    }
+
+    private function usableLink(string $token): MediaShareLink
     {
         $link = $this->links->findByToken($token);
         abort_unless($link instanceof MediaShareLink && $this->links->isUsable($link) && $link->media instanceof Media, 404, 'Not found.');
 
-        return $link->media;
+        return $link;
     }
 
     private function viewerCanAlreadySee(?User $viewer, Media $media): bool

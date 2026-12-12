@@ -2,18 +2,20 @@
 
 namespace App\Services\Media;
 
+use App\Enums\EventVisibility;
 use App\Enums\MediaPurpose;
 use App\Models\Media;
 use App\Models\User;
 use App\Services\Events\EventAccess;
 use App\Services\FileStorageService;
+use App\Support\SignedUrlWindow;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Serves an image variant (`thumbnail` or `original`) of media the caller has
- * already authorized. Shared by the visitor asset route and the Library's
- * asset route so both apply the same rules.
+ * already authorized. Listings and the visitor/Library asset routes share
+ * the same direct-delivery eligibility and signing window.
  *
  * An approved image whose storage key is opaque (MediaObjectKeys: no user-id
  * segment) is answered with a 302 to a presigned GET, so PHP does not carry
@@ -34,8 +36,9 @@ use Symfony\Component\HttpFoundation\Response;
  * and XSRF cookies with a fresh IV on every response, so the Cookie header
  * changes after every request and a Cookie-varied entry would never be
  * reused. `private` keeps shared caches out; within one browser profile an
- * account switch can see an image the previous session was allowed to see
- * for at most the same short max-age (docs/media/storage-and-buckets.md).
+ * account switch can retain previously authorized images. Issued storage
+ * URLs also remain usable until expiry; see the separate signature and byte
+ * cache bounds in docs/media/storage-and-buckets.md.
  */
 class MediaAssetResponder
 {
@@ -43,23 +46,15 @@ class MediaAssetResponder
 
     public function respond(Request $request, Media $media, string $variant, bool $allowVideoOriginal = false): Response
     {
-        if ($variant === 'thumbnail') {
-            $disk = (string) config('media.thumbnail_disk');
-            $key = $media->playbackThumbnailKey();
-            $contentType = 'image/jpeg';
-        } else {
-            abort_unless($variant === 'original' && (! $media->type->isVideo() || $allowVideoOriginal), 404, 'Not found.');
-            if ($media->purpose === MediaPurpose::Event) {
-                $viewer = $request->user();
-                abort_unless($viewer instanceof User && app(EventAccess::class)->canDownloadOriginal($viewer, $media), 404, 'Not found.');
-            }
-            $disk = $media->disk;
-            $key = $media->playbackObjectKey();
-            $contentType = $media->mime_type;
+        $asset = $this->asset($media, $variant, $allowVideoOriginal);
+        abort_unless($asset !== null, 404, 'Not found.');
+        ['disk' => $disk, 'key' => $key, 'content_type' => $contentType] = $asset;
+        if ($variant === 'original' && $media->purpose === MediaPurpose::Event) {
+            $viewer = $request->user();
+            abort_unless($viewer instanceof User && app(EventAccess::class)->canDownloadOriginal($viewer, $media), 404, 'Not found.');
         }
-        abort_unless(is_string($key) && $key !== '', 404, 'Not found.');
 
-        if ($this->isCacheableImage($media, $variant) && $this->mayRedirect($disk, $key)) {
+        if ($this->canServeDirectly($media, $variant, $disk, $key)) {
             return $this->redirect($disk, $key, $contentType);
         }
 
@@ -101,6 +96,65 @@ class MediaAssetResponder
         }, 200, $headers);
     }
 
+    /** @return array{disk: string, key: string, content_type: string}|null */
+    private function asset(Media $media, string $variant, bool $allowVideoOriginal = false): ?array
+    {
+        if ($variant === 'thumbnail') {
+            $disk = (string) config('media.thumbnail_disk');
+            $key = $media->playbackThumbnailKey();
+            $contentType = 'image/jpeg';
+        } else {
+            if ($variant !== 'original' || ($media->type->isVideo() && ! $allowVideoOriginal)) {
+                return null;
+            }
+            $disk = $media->disk;
+            $key = $media->playbackObjectKey();
+            $contentType = $media->mime_type;
+        }
+
+        return is_string($key) && $key !== '' ? ['disk' => $disk, 'key' => $key, 'content_type' => $contentType] : null;
+    }
+
+    /**
+     * Image locations for a listing its caller has already authorized. The
+     * Library supplies its own route/ULID, retaining its independent access.
+     * No object reads, network requests or stored signed URLs are involved.
+     *
+     * @return array{url: ?string, thumbnail_url: ?string, url_fallback: ?string, thumbnail_url_fallback: ?string}
+     */
+    public function imageUrls(Media $media, string $routeName = 'media.asset', ?string $routeUlid = null, bool $previewOnly = false): array
+    {
+        $urls = ['url' => null, 'thumbnail_url' => null, 'url_fallback' => null, 'thumbnail_url_fallback' => null];
+        if (! $media->isReady()) {
+            return $urls;
+        }
+        $previewOnly = $previewOnly || $media->requiresPhotoPreview();
+        $variants = [];
+        if (! $media->type->isVideo() && (! $previewOnly || $media->playbackThumbnailKey() !== null)) {
+            $variants['url'] = $previewOnly ? 'thumbnail' : 'original';
+        }
+        if ($media->playbackThumbnailKey() !== null) {
+            $variants['thumbnail_url'] = 'thumbnail';
+        }
+        foreach ($variants as $field => $variant) {
+            $fallback = route($routeName, ['ulid' => $routeUlid ?? $media->ulid, 'variant' => $variant], false);
+            $asset = $this->asset($media, $variant);
+            if ($asset !== null && $this->canServeDirectly($media, $variant, $asset['disk'], $asset['key'])) {
+                $urls[$field] = $this->signedUrl($asset['disk'], $asset['key'], $asset['content_type'], self::directUrlTiming(now()->getTimestamp()));
+                $urls[$field.'_fallback'] = $fallback;
+            } else {
+                $urls[$field] = $fallback;
+            }
+        }
+
+        return $urls;
+    }
+
+    private function canServeDirectly(Media $media, string $variant, string $disk, string $key): bool
+    {
+        return $media->isReady() && $this->isCacheableImage($media, $variant) && $this->mayRedirect($disk, $key);
+    }
+
     /**
      * Seconds a browser may keep this variant, or 0 for `no-store`. Only
      * images of approved media are cacheable: a pending or rejected item can
@@ -118,7 +172,17 @@ class MediaAssetResponder
 
     private function isCacheableImage(Media $media, string $variant): bool
     {
-        return $media->isApprovedContent() && ! ($variant === 'original' && ($media->type->isVideo() || $media->purpose === MediaPurpose::Event));
+        if ($media->purpose === MediaPurpose::Event) {
+            // Revoking a guest's membership must also revoke a previously
+            // listed preview. Only all-attendee thumbnails can go direct.
+            // Never lazy-load an Event for each card in a mixed listing.
+            if ($variant !== 'thumbnail' || ! $media->relationLoaded('event')
+                || $media->event?->visibility !== EventVisibility::Everyone) {
+                return false;
+            }
+        }
+
+        return $media->isApprovedContent() && ! ($variant === 'original' && $media->type->isVideo());
     }
 
     /**
@@ -135,18 +199,20 @@ class MediaAssetResponder
     private function redirect(string $disk, string $key, string $contentType): Response
     {
         $timing = self::directUrlTiming(now()->getTimestamp());
-        $url = $this->storage->getStableViewUrl(
-            $disk,
-            $key,
-            $timing['signed_at'],
-            $timing['expires_at'],
-            $contentType,
-            'private, max-age='.$timing['image_max_age'],
-        );
+        $url = $this->signedUrl($disk, $key, $contentType, $timing);
 
         return redirect()->away($url, 302, [
             'Cache-Control' => $timing['redirect_max_age'] > 0 ? 'private, max-age='.$timing['redirect_max_age'] : 'private, no-store',
         ]);
+    }
+
+    /** @param array{signed_at: int, expires_at: int, redirect_max_age: int, image_max_age: int} $timing */
+    private function signedUrl(string $disk, string $key, string $contentType, array $timing): string
+    {
+        return $this->storage->getStableViewUrl(
+            $disk, $key, $timing['signed_at'], $timing['expires_at'], $contentType,
+            'private, max-age='.$timing['image_max_age'],
+        );
     }
 
     /**
@@ -160,16 +226,15 @@ class MediaAssetResponder
      */
     public static function directUrlTiming(int $now): array
     {
-        $ttl = min(604_800, max(60, (int) config('media.direct_assets.url_ttl', 1200)));
-        $bucket = max(1, min((int) config('media.direct_assets.url_bucket', 600), intdiv($ttl, 2)));
-        $signedAt = intdiv($now, $bucket) * $bucket;
+        $window = SignedUrlWindow::at($now, (int) config('media.direct_assets.url_ttl', 1200), (int) config('media.direct_assets.url_bucket', 600));
+        $ttl = $window['expires_at'] - $window['signed_at'];
 
         return [
-            'signed_at' => $signedAt,
-            'expires_at' => $signedAt + $ttl,
-            'redirect_max_age' => max(0, min((int) config('media.direct_assets.redirect_max_age', 300), $ttl - $bucket)),
-            // Only reachable through a redirect the app issued after
-            // authorization, so the bytes may live as long as the URL.
+            'signed_at' => $window['signed_at'],
+            'expires_at' => $window['expires_at'],
+            'redirect_max_age' => max(0, min((int) config('media.direct_assets.redirect_max_age', 300), $ttl - $window['bucket'])),
+            // Issued only after listing or asset-route authorization. Byte
+            // freshness starts at retrieval, independently of URL expiry.
             'image_max_age' => $ttl,
         ];
     }

@@ -8,12 +8,13 @@ use App\Models\Media;
 use App\Models\User;
 use App\Services\Events\EventAccess;
 use App\Services\Media\HlsService;
+use App\Services\Media\MediaAssetResponder;
 use App\Services\Media\PdqImageService;
 use Illuminate\Support\Collection;
 
 class LibraryPresenter
 {
-    public function __construct(private readonly LibraryAccess $access, private readonly HlsService $hls) {}
+    public function __construct(private readonly LibraryAccess $access, private readonly HlsService $hls, private readonly MediaAssetResponder $assets) {}
 
     /** @return array<string, mixed> */
     public function collection(LibraryCollection $collection, User $viewer): array
@@ -116,6 +117,10 @@ class LibraryPresenter
     /** @return array<string, mixed> */
     private function media(LibraryItem $item, Media $media, User $viewer, bool $resolveHls): array
     {
+        $live = $this->hls->liveStatus($media, $resolveHls);
+        if (($live['status'] ?? null) === 'ready') {
+            $live['master_url'] = route('library.live', ['ulid' => $item->ulid, 'path' => 'master.m3u8'], false);
+        }
         $video = $media->type->isVideo() ? $this->hls->status($media, $resolveHls) : null;
         if (($video['status'] ?? null) === 'ready') {
             $video['master_url'] = route('library.hls', ['ulid' => $item->ulid, 'path' => 'master.m3u8'], false);
@@ -127,11 +132,8 @@ class LibraryPresenter
             'type' => $media->type->value, 'purpose' => 'library',
             'title' => $item->title, 'mime_type' => $media->mime_type, 'size_bytes' => $media->size_bytes,
             'audience' => 'specific', 'discoverable' => false, 'upload_status' => $media->upload_status,
-            'url' => $this->displayUrl($item, $media, $viewer),
-            'thumbnail_url' => $media->playbackThumbnailKey() === null ? null
-                : route('library.asset', ['ulid' => $item->ulid, 'variant' => 'thumbnail'], false),
-            'video' => $video, 'display_crop' => PdqImageService::displayCrop($media),
+            'video' => $video, 'live' => $live, 'display_crop' => PdqImageService::displayCrop($media),
             'created_at' => $item->created_at?->toIso8601String(),
-        ];
+        ] + $this->assets->imageUrls($media, 'library.asset', $item->ulid, previewOnly: ! app(EventAccess::class)->canDownloadOriginal($viewer, $media));
     }
 }

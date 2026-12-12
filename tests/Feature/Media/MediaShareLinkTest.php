@@ -75,6 +75,7 @@ class MediaShareLinkTest extends TestCase
         $this->assertSame(hash('sha256', $link['token']), $stored->token_hash);
         $this->assertTrue($stored->expires_at->between(now()->addDays(7)->subMinute(), now()->addDays(7)->addMinute()));
 
+        $expiresAt = $stored->expires_at;
         $response = $this->visitAsGuest($link['token']);
         $response->assertOk();
         $response->assertSee('Sunset walk');
@@ -83,6 +84,10 @@ class MediaShareLinkTest extends TestCase
         $this->assertSame('no-referrer', $response->headers->get('Referrer-Policy'));
         $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
         $this->assertSame(1, $stored->refresh()->view_count);
+        $this->assertTrue($stored->expires_at->equalTo($expiresAt), 'Recording a view must leave the chosen expiry unchanged.');
+        $this->visitAsGuest($link['token'])->assertOk();
+        $this->assertSame(2, $stored->refresh()->view_count);
+        $this->assertTrue($stored->expires_at->equalTo($expiresAt));
     }
 
     private function mockSignedUrls(): void
@@ -390,6 +395,39 @@ class MediaShareLinkTest extends TestCase
 
         $this->app['auth']->forgetGuards();
         $this->get("/s/{$link['token']}/image/display")->assertNotFound();
+    }
+
+    public function test_only_the_owner_can_opt_a_new_link_into_live_playback_and_revocation_stops_it(): void
+    {
+        User::factory()->admin()->create(['id' => 1]);
+        $owner = $this->sharer();
+        $photo = Media::factory()->for($owner)->approved()->create([
+            'live_disk' => 's3', 'live_object_key' => 'clip.mov', 'live_reviewed_object_key' => 'reviewed/clip.mov',
+            'live_hls_content_id' => 'clip', 'live_duration_ms' => 2200,
+        ]);
+        $this->partialMock(FileStorageService::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('get')->once()->with('hls', 'by-id/clip/master.m3u8')
+                ->andReturn("#EXTM3U\n720p/index.m3u8\n");
+            $mock->shouldReceive('getStableViewUrl')->andReturn('https://storage.example.test/segment');
+        });
+        $endpoint = "/api/media/by-ulid/{$photo->ulid}/share-links";
+        $options = ['expires_in_days' => 7, 'include_live' => true];
+        $still = $this->createLink($owner, $photo);
+        $this->visitAsGuest($still['token'])->assertOk()->assertViewHas('initialData', fn ($data) => empty($data['share']['live']));
+        $this->get('/s/'.$still['token'].'/hls/master.m3u8')->assertNotFound();
+        $this->actingAs($this->sharer())->postJson($endpoint, $options)->assertForbidden();
+        $this->actingAs($owner)->getJson($endpoint)->assertJsonPath('meta.can_include_live', true);
+        $created = $this->postJson($endpoint, $options)->assertCreated()->assertJsonPath('data.include_live', true);
+        $token = basename($created->json('data.url'));
+        $base = "/s/{$token}/hls";
+        $this->visitAsGuest($token)->assertOk()->assertViewHas('initialData', fn ($data) => $data['share']['live']['master_url'] === $base.'/master.m3u8');
+        $this->get($base.'/master.m3u8')->assertOk()->assertSee($base.'/720p/index.m3u8', false);
+        $this->get($base.'/720p/seg_0.m4s')->assertRedirect('https://storage.example.test/segment');
+        $this->get($base.'/scenes.json')->assertNotFound();
+        $this->actingAs($owner)->deleteJson('/api/share-links/'.$created->json('data.ulid'))->assertOk();
+        $this->app['auth']->forgetGuards();
+        $this->get($base.'/master.m3u8')->assertNotFound();
+        $this->get($base.'/720p/seg_0.m4s')->assertNotFound();
     }
 
     public function test_video_plays_through_the_link_and_stops_when_revoked(): void

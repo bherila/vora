@@ -43,8 +43,8 @@ export function MediaPlayer({ item, className, onPlayback, chaptersTrackSrc = nu
     const alt = item.title || item.original_filename || 'Untitled media';
     const settled = onImageSettled ? { onLoad: onImageSettled, onError: onImageSettled } : {};
     const still = item.display_crop
-      ? <CroppedImage src={item.url} alt={alt} crop={item.display_crop} className={className} {...settled} />
-      : <ProtectedImage src={item.url} alt={alt} className={className} {...settled} />;
+      ? <CroppedImage src={item.url} fallbackSrc={item.url_fallback} alt={alt} crop={item.display_crop} className={className} {...settled} />
+      : <ProtectedImage src={item.url} fallbackSrc={item.url_fallback} alt={alt} className={className} {...settled} />;
     return withLivePlayback(still, item.live, item.id);
   }
 

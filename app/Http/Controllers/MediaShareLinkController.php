@@ -30,6 +30,7 @@ class MediaShareLinkController extends Controller
                 ->all(),
             'meta' => [
                 'can_create' => $this->links->canCreate($viewer, $media),
+                'can_include_live' => $this->links->canIncludeLive($viewer, $media),
                 'expiry_days' => ShareLinkService::EXPIRY_DAYS,
                 'default_expiry_days' => ShareLinkService::DEFAULT_EXPIRY_DAYS,
             ],
@@ -49,7 +50,7 @@ class MediaShareLinkController extends Controller
             return response()->json(['success' => false, 'message' => 'Revoke an existing link before creating another.'], 422);
         }
 
-        $created = $this->links->create($viewer, $media, (int) $request->validated('expires_in_days'));
+        $created = $this->links->create($viewer, $media, (int) $request->validated('expires_in_days'), $request->boolean('include_live'));
         $link = $created['link']->setRelation('creator', $viewer);
 
         return response()->json(['success' => true, 'data' => $this->present($link, $viewer)], 201);
@@ -96,6 +97,7 @@ class MediaShareLinkController extends Controller
             'expires_at' => $link->expires_at->toIso8601String(),
             'revoked_at' => $link->revoked_at?->toIso8601String(),
             'active' => $link->isActive(),
+            'include_live' => $link->include_live,
             'view_count' => $link->view_count,
             'last_viewed_at' => $link->last_viewed_at?->toIso8601String(),
             'created_at' => $link->created_at?->toIso8601String(),

@@ -13,6 +13,7 @@ use App\Services\Moderation\RestrictionGate;
 use App\Support\InstanceFeatures;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
@@ -52,6 +53,11 @@ class ShareLinkService
         return $this->creatorMayShare($user, $media) && $this->publiclyShowable($media);
     }
 
+    public function canIncludeLive(User $creator, Media $media): bool
+    {
+        return $media->user_id === $creator->id && $media->hasLiveClip() && $media->live_reviewed_object_key !== null;
+    }
+
     /**
      * Whether $user sees and may revoke every link to $media (its owner or an
      * administrator). Other creators see and revoke only their own.
@@ -75,18 +81,20 @@ class ShareLinkService
     /**
      * @return array{link: MediaShareLink, token: string}
      */
-    public function create(User $creator, Media $media, int $days): array
+    public function create(User $creator, Media $media, int $days, bool $includeLive = false): array
     {
         if (! in_array($days, self::EXPIRY_DAYS, true)) {
             throw new \InvalidArgumentException('Share links last 1, 7 or 30 days.');
         }
 
+        abort_if($includeLive && ! $this->canIncludeLive($creator, $media), 403);
         $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
         $link = new MediaShareLink;
         $link->forceFill([
             'ulid' => (string) Str::ulid(),
             'media_id' => $media->id,
             'created_by_user_id' => $creator->id,
+            'include_live' => $includeLive,
             'token_hash' => MediaShareLink::hashToken($token),
             'token' => $token,
             'expires_at' => now()->addDays($days),
@@ -169,8 +177,11 @@ class ShareLinkService
 
     public function recordView(MediaShareLink $link): void
     {
-        MediaShareLink::query()->whereKey($link->id)->update([
-            'view_count' => $link->view_count + 1,
+        MediaShareLink::query()->whereKey($link->id)->increment('view_count', 1, [
+            // MariaDB 10.6 can give the first required TIMESTAMP an implicit
+            // ON UPDATE CURRENT_TIMESTAMP. Keep the stored deadline unchanged
+            // when counting a page view, including concurrent requests.
+            'expires_at' => DB::raw('expires_at'),
             'last_viewed_at' => now(),
         ]);
     }

@@ -138,7 +138,7 @@ export function LibraryItemView({ item, collections, enabled, onItemChanged, onS
       </div>
       <div className="min-w-0 space-y-4">
         <div className="flex flex-wrap items-center gap-2">
-          {item.downloadable && <a href={`/api/library/items/${encodeURIComponent(item.ulid)}/download`} download className="text-sm underline underline-offset-4">Download</a>}
+          {item.downloadable && <a href={`/api/library/items/${encodeURIComponent(item.ulid)}/download`} download className="text-sm underline underline-offset-4">{item.media?.live ? 'Download photo and Live video' : 'Download'}</a>}
           {!item.owned && enabled && item.available && <SaveToLibraryButton itemUlid={item.ulid} />}
           {item.owned && <>
             {enabled && <Button variant="outline" size="sm" disabled={busy} aria-expanded={editing} onClick={toggleEditing}>{editing ? 'Cancel editing' : 'Edit'}</Button>}
@@ -190,9 +190,10 @@ interface LibraryItemPreviewProps {
 export function LibraryItemPreview({ item, priority = false }: LibraryItemPreviewProps) {
   if (!item.available) return <span className="text-sm text-muted-foreground">Unavailable</span>;
   const image = item.media?.thumbnail_url || (item.media?.type === 'photo' ? item.media.url : null);
+  const fallback = item.media?.thumbnail_url ? item.media.thumbnail_url_fallback : item.media?.url_fallback;
   const loading = tileImageProps(priority);
-  if (image && item.media?.display_crop) return <CroppedImage src={image} alt="" crop={item.media.display_crop} fit="cover" {...loading} className="h-full w-full" />;
-  if (image) return <ProtectedImage src={image} alt="" {...loading} className="h-full w-full object-cover" />;
+  if (image && item.media?.display_crop) return <CroppedImage src={image} fallbackSrc={fallback} alt="" crop={item.media.display_crop} fit="cover" {...loading} className="h-full w-full" />;
+  if (image) return <ProtectedImage src={image} fallbackSrc={fallback} alt="" {...loading} className="h-full w-full object-cover" />;
   if (item.body !== null) return <span className="line-clamp-6 whitespace-pre-wrap break-words p-4 text-left text-sm text-muted-foreground">{item.body}</span>;
   return <span className="text-sm text-muted-foreground">{item.media?.type === 'video' ? 'Video' : 'Media'}</span>;
 }

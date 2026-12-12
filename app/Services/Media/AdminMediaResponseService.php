@@ -36,6 +36,7 @@ class AdminMediaResponseService
                 $playbackKey,
                 $ttl,
                 $media->mime_type,
+                stable: ! $media->type->isVideo(),
             );
         }
 
@@ -55,6 +56,7 @@ class AdminMediaResponseService
                 $thumbnailKey,
                 $ttl,
                 'image/jpeg',
+                stable: true,
             );
         }
 
