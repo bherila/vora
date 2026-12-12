@@ -394,6 +394,7 @@ class MediaShareLinkTest extends TestCase
 
     public function test_only_the_owner_can_opt_a_new_link_into_live_playback_and_revocation_stops_it(): void
     {
+        User::factory()->admin()->create(['id' => 1]);
         $owner = $this->sharer();
         $photo = Media::factory()->for($owner)->approved()->create([
             'live_disk' => 's3', 'live_object_key' => 'clip.mov', 'live_reviewed_object_key' => 'reviewed/clip.mov',
@@ -415,8 +416,10 @@ class MediaShareLinkTest extends TestCase
         $token = basename($created->json('data.url'));
         $base = "/s/{$token}/hls";
         $this->visitAsGuest($token)->assertOk()->assertViewHas('initialData', fn ($data) => $data['share']['live']['master_url'] === $base.'/master.m3u8');
+        $this->withoutExceptionHandling();
         $this->get($base.'/master.m3u8')->assertOk()->assertSee($base.'/720p/index.m3u8', false);
         $this->get($base.'/720p/seg_0.m4s')->assertRedirect('https://storage.example.test/segment');
+        $this->withExceptionHandling();
         $this->get($base.'/scenes.json')->assertNotFound();
         $this->actingAs($owner)->deleteJson('/api/share-links/'.$created->json('data.ulid'))->assertOk();
         $this->app['auth']->forgetGuards();
