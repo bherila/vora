@@ -165,6 +165,39 @@ describe('FollowProfilePage (/me)', () => {
     )).toBeInTheDocument();
   });
 
+  it.each([null, { x: 0, y: 0.1, width: 1, height: 0.8, aspect_ratio: 2 }])(
+    'retries an expired Latest thumbnail only once with crop %p',
+    async (display_crop) => {
+      const thumbnail_url = 'https://storage.example.test/thumb.jpg?signature=example';
+      const thumbnail_url_fallback = '/api/media/by-ulid/01EXAMPLE/asset/thumbnail';
+      const photo = {
+        type: 'media', id: 1, title: 'Scan', href: '/m/scan', created_at: null,
+        thumbnail_url, thumbnail_url_fallback, display_crop,
+      };
+      (fetchWrapper.get as jest.Mock).mockImplementation((url: string) => Promise.resolve(
+        url.includes('content-counts')
+          ? { data: { media: 1, stories: 0, posts: 0, favorites: 0 } }
+          : { data: url.includes('recent-content') ? [photo] : [] },
+      ));
+      setInitialData(ownerInitialData());
+      render(<FollowProfilePage />);
+
+      const latest = await screen.findByRole('region', { name: 'Latest' });
+      const image = within(latest).getByRole('img', { name: 'Scan' });
+      expect(image).toHaveAttribute('src', thumbnail_url);
+      fireEvent.error(image);
+      expect(image).toHaveAttribute('src', thumbnail_url_fallback);
+
+      // Writing the same URL again would restart the request.
+      const changes = new MutationObserver(() => {});
+      changes.observe(image, { attributeFilter: ['src'] });
+      fireEvent.error(image);
+      expect(changes.takeRecords()).toHaveLength(0);
+      changes.disconnect();
+      expect(within(latest).getByRole('img', { name: 'Scan' })).toBe(image);
+    },
+  );
+
   it('shows the avatar, Latest strip and favorites without solid borders', async () => {
     const crop = { x: 0, y: 0.1, width: 1, height: 0.8, aspect_ratio: 2 };
     (fetchWrapper.get as jest.Mock).mockImplementation((url: string) => Promise.resolve(

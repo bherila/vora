@@ -163,6 +163,7 @@ function LatestStrip({ userId, identity }: { userId: number; identity: number | 
               item.thumbnail_url && item.display_crop ? (
                 <CroppedImage
                   src={item.thumbnail_url}
+                  fallbackSrc={item.thumbnail_url_fallback}
                   alt={item.title ?? 'Media'}
                   crop={item.display_crop}
                   fit="cover"
