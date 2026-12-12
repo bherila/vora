@@ -4,8 +4,10 @@ namespace Tests\Feature\Media;
 
 use App\Enums\Audience;
 use App\Enums\MediaPurpose;
+use App\Enums\OriginalDownloadOverride;
 use App\Models\Media;
 use App\Models\User;
+use App\Services\Events\EventPresenter;
 use App\Services\Library\LibraryPresenter;
 use App\Services\Media\AdminMediaResponseService;
 use App\Services\Media\MediaResponseService;
@@ -206,6 +208,16 @@ class ImageListingUrlsTest extends TestCase
         self::assertNull($payload['url_fallback'] ?? null);
         self::assertStringStartsWith('https://storage.example.test/', $payload['thumbnail_url']);
         self::assertSame('/api/media/by-ulid/'.$photo->ulid.'/asset/thumbnail', $payload['thumbnail_url_fallback']);
+    }
+
+    public function test_event_preview_renews_the_thumbnail_when_original_downloads_are_off(): void
+    {
+        $viewer = User::factory()->approved()->create();
+        $photo = $this->photo(['purpose' => MediaPurpose::Event, 'original_download' => OriginalDownloadOverride::Block]);
+        $payload = app(EventPresenter::class)->media($photo, $viewer);
+        self::assertStringStartsWith('https://storage.example.test/', $payload['url']);
+        self::assertSame($payload['thumbnail_url'], $payload['url']);
+        self::assertSame('/api/media/by-ulid/'.$photo->ulid.'/asset/thumbnail', $payload['url_fallback']);
     }
 
     public function test_library_direct_urls_keep_the_library_fallback_after_the_original_media_is_deleted(): void
