@@ -2,7 +2,7 @@ import { act, render, screen } from '@testing-library/react';
 
 import { fetchWrapper } from '@/fetchWrapper';
 
-import { STATUS_POLL_MS, VerifyEmailPage } from './verify-email';
+import { VerifyEmailPage } from './verify-email';
 
 jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.fn(), patch: jest.fn() } }));
 jest.mock('./event-joining', () => ({ EventJoiningNotice: () => null, getEventJoiningUrl: () => null }));
@@ -19,53 +19,25 @@ describe('VerifyEmailPage delivery status', () => {
   beforeEach(() => { jest.useFakeTimers(); jest.resetAllMocks(); });
   afterEach(() => jest.useRealTimers());
 
-  it('shows where the link went, warns once it bounces, and points to the sign-in account to fix it', async () => {
-    jest.mocked(fetchWrapper.get)
-      .mockResolvedValueOnce(status('guest@exmaple.test', { status: 'sent', ...sent }))
-      .mockResolvedValueOnce(status('guest@exmaple.test', { status: 'bounced', ...sent }));
+  it.each(['bounced', 'delivered', 'deferred', 'failed', 'blocked'])('keeps the same address guidance for a legacy %s response', async (outcome) => {
+    jest.mocked(fetchWrapper.get).mockResolvedValueOnce(status('guest@example.test', { status: outcome, ...sent }));
     render(<VerifyEmailPage />);
     await flush();
-    expect(screen.getByText('guest@exmaple.test')).toBeInTheDocument();
+    expect(screen.getByText('guest@example.test')).toBeInTheDocument();
+    expect(screen.getByText(/correct it in your sign-in account/)).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
-
-    await act(async () => { jest.advanceTimersByTime(STATUS_POLL_MS); });
-    await flush();
-    expect(screen.getByRole('alert')).toHaveTextContent("couldn't deliver the verification email to guest@exmaple.test");
-    expect(screen.getByRole('alert')).toHaveTextContent('correct it there, then sign in again');
-    // The address is the provider's, so nothing here edits it or asks for a password.
+    expect(screen.queryByText(/bounced|delivered|deferred|failed|blocked|delaying delivery/i)).toBeNull();
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.queryByLabelText(/password/i)).toBeNull();
     expect(fetchWrapper.patch).not.toHaveBeenCalled();
-    // A settled report stops polling.
-    await act(async () => { jest.advanceTimersByTime(STATUS_POLL_MS * 5); });
-    expect(fetchWrapper.get).toHaveBeenCalledTimes(2);
+    await act(async () => { jest.advanceTimersByTime(180000); });
+    expect(fetchWrapper.get).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps watching after a delivered report so a later bounce still surfaces', async () => {
-    jest.mocked(fetchWrapper.get)
-      .mockResolvedValueOnce(status('guest@exmaple.test', { status: 'delivered', ...sent }))
-      .mockResolvedValue(status('guest@exmaple.test', { status: 'bounced', ...sent }));
+  it('keeps resend available when the address hint fails', async () => {
+    jest.mocked(fetchWrapper.get).mockRejectedValueOnce(new Error('unavailable'));
     render(<VerifyEmailPage />);
     await flush();
-    expect(screen.queryByRole('alert')).toBeNull();
-    await act(async () => { jest.advanceTimersByTime(STATUS_POLL_MS); });
-    await flush();
-    expect(screen.getByRole('alert')).toHaveTextContent('guest@exmaple.test');
-  });
-
-  it('notes delays and stops polling after about three minutes', async () => {
-    jest.mocked(fetchWrapper.get).mockResolvedValueOnce(status('guest@example.test', { status: 'deferred', ...sent }));
-    const { unmount } = render(<VerifyEmailPage />);
-    await flush();
-    expect(screen.getByText(/delaying delivery to guest@example\.test/)).toBeInTheDocument();
-    unmount();
-
-    jest.mocked(fetchWrapper.get).mockReset().mockResolvedValue(status('guest@example.test', { status: 'sent', ...sent }));
-    render(<VerifyEmailPage />);
-    for (let i = 0; i < 25; i++) {
-      await flush();
-      await act(async () => { jest.advanceTimersByTime(STATUS_POLL_MS); });
-    }
-    expect(fetchWrapper.get).toHaveBeenCalledTimes(19);
+    expect(screen.getByRole('button', { name: 'Resend Verification Email' })).toBeEnabled();
   });
 });
