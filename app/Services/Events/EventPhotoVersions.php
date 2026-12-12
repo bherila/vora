@@ -13,6 +13,7 @@ use App\Support\PerceptualHash;
 use App\Support\RecolourMatch;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /** Likely visual versions only: no original, metadata or Saved reference is replaced. */
@@ -103,6 +104,27 @@ class EventPhotoVersions
             || $media->photo_width === null || $media->photo_height === null || $media->thumbnail_key === null) {
             return null;
         }
+        // Completion rechecks storage under lock. Do not spend the optional
+        // comparison budget on a missing original or an unusable thumbnail.
+        try {
+            $storage = app(FileStorageService::class);
+            if ($media->trashed() || ! $storage->fileExists($media->disk, $media->object_key)) {
+                return null;
+            }
+            $size = $storage->getFileSize((string) config('media.thumbnail_disk'), $media->thumbnail_key);
+            if ($size === null || $size < 1 || $size > $this->thumbnailLimit()) {
+                return null;
+            }
+            // Only one comparison per upload in this window, including concurrent
+            // retries. Keep storage reads and GD work outside the Event lock.
+            if (! Cache::add('event-recolour:'.$media->ulid, true, 600)) {
+                return null;
+            }
+        } catch (\Throwable $exception) {
+            report($exception);
+
+            return null;
+        }
         $query = $this->candidates($media);
         if ($this->hashCandidate($query, (string) $hash) !== null) {
             return null;
@@ -182,12 +204,18 @@ class EventPhotoVersions
         return $candidate;
     }
 
-    /** @return array{width: int, height: int, rgb: list<array{float, float, float}>}|null */
-    private function thumbnailSample(string $key): ?array
+    private function thumbnailLimit(): int
     {
         // Thumbnails are about 100 KB; 0 or less configures no upload limit.
         $configured = (int) config('media.thumbnail.max_bytes');
-        $limit = $configured > 0 ? min($configured, self::RECOLOUR_THUMBNAIL_MAX_BYTES) : self::RECOLOUR_THUMBNAIL_MAX_BYTES;
+
+        return $configured > 0 ? min($configured, self::RECOLOUR_THUMBNAIL_MAX_BYTES) : self::RECOLOUR_THUMBNAIL_MAX_BYTES;
+    }
+
+    /** @return array{width: int, height: int, rgb: list<array{float, float, float}>}|null */
+    private function thumbnailSample(string $key): ?array
+    {
+        $limit = $this->thumbnailLimit();
         $stream = app(FileStorageService::class)->readStream((string) config('media.thumbnail_disk'), $key);
         if (! is_resource($stream)) {
             return null;
