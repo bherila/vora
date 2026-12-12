@@ -98,6 +98,45 @@ describe('Live Photo metadata', () => {
     await expect(readStillContentId(file('notes.txt', jpegWithMakerNote(makerNote(ID))))).resolves.toBeNull();
   });
 
+  // Synthetic gradient encoded by libheif with the Apple MakerNote ID above.
+  // Its iloc stores the Exif position as a base offset and a zero extent offset.
+  it('uses HEIC identifiers ahead of file names for libheif exports', async () => {
+    const heic = readFileSync(join(__dirname, '../../../tests/Fixtures/media/libheif-live-still.heic'));
+    const photo = file('renamed.heic', heic, 'image/heic');
+    const matching = file('original.mov', quickTime(ID, 2), 'video/quicktime');
+    const conflicting = file('renamed.mov', quickTime(OTHER, 2), 'video/quicktime');
+
+    await expect(readStillContentId(photo)).resolves.toBe(ID);
+    const { pairs, rest } = await pairLivePhotos([photo, conflicting, matching]);
+    expect(pairs).toHaveLength(1);
+    expect(pairs[0]?.clip).toBe(matching);
+    expect(rest).toEqual([conflicting]);
+    await expect(readStillContentId(file('partial.heif', heic.subarray(0, -1)))).resolves.toBeNull();
+  });
+
+  it('reads file-relative Exif after the item-relative grid in a tiled HEIF', async () => {
+    // Two by two synthetic gradient tiles. Version 1 adds a construction method per item.
+    const grid = readFileSync(join(__dirname, '../../../tests/Fixtures/media/libheif-live-grid.heif'));
+    await expect(readStillContentId(file('grid.heif', grid, 'image/heif'))).resolves.toBe(ID);
+
+    // Exif is the sixth item. An idat-relative offset must not be treated as a file position.
+    const exif = grid.indexOf('iloc') + 4 + 8 + 5 * 20;
+    grid.writeUInt16BE(1, exif + 2);
+    await expect(readStillContentId(file('relative.heif', grid, 'image/heif'))).resolves.toBeNull();
+  });
+
+  it('adds the HEIF extent offset to the base and skips the TIFF preamble', async () => {
+    const heic = readFileSync(join(__dirname, '../../../tests/Fixtures/media/libheif-live-still.heic'));
+    // Split the Exif position between base and extent, then add the optional Exif prefix.
+    const location = heic.indexOf('iloc') + 4 + 8 + 18;
+    const start = heic.readUInt32BE(location + 4);
+    heic.writeUInt32BE(start - 16, location + 4);
+    heic.writeUInt32BE(16, location + 10);
+    heic.writeUInt32BE(heic.readUInt32BE(location + 14) + 6, location + 14);
+    const prefixed = bytes(heic.subarray(0, start), u32(6), 'Exif\0\0', heic.subarray(start + 4));
+    await expect(readStillContentId(file('photo.heif', prefixed, 'image/heif'))).resolves.toBe(ID);
+  });
+
   it('reads the clip\'s identifier and duration in both metadata layouts', () => {
     expect(parseQuickTime(quickTime(ID, 2.5))).toEqual({ contentId: ID, durationSeconds: 2.5 });
     expect(parseQuickTime(quickTime(ID, 1.5, 'udta'))).toEqual({ contentId: ID, durationSeconds: 1.5 });

@@ -100,7 +100,8 @@ export async function readStillContentId(file: File): Promise<string | null> {
       translateKeys: false, translateValues: false, reviveValues: false, mergeOutput: false,
     };
     // Exifr returns the raw MakerNote at the top level, whatever the output layout.
-    const parsed = await parse(file, options) as { makerNote?: unknown; exif?: Record<number, unknown> } | undefined;
+    const tiff = ['heic', 'heif'].includes(extension(file.name)) ? await libheifTiff(file) : null;
+    const parsed = await parse(tiff ?? file, options) as { makerNote?: unknown; exif?: Record<number, unknown> } | undefined;
     const note = parsed?.makerNote ?? parsed?.exif?.[0x927c];
     return note instanceof Uint8Array ? parseAppleMakerNoteContentId(note) : null;
   } catch {
@@ -131,6 +132,58 @@ function* boxes(view: DataView, start: number, end: number): Generator<Box> {
 
 function child(view: DataView, parent: Box, type: string): Box | null {
   for (const box of boxes(view, parent.start, parent.end)) if (box.type === type) return box;
+  return null;
+}
+
+/**
+ * exifr reads the extent offset alone. libheif also uses a nonzero base
+ * offset. For that single-extent layout, hand exifr just the TIFF payload.
+ * Leave other layouts to the normal file reader.
+ */
+async function libheifTiff(file: File): Promise<ArrayBuffer | null> {
+  const view = new DataView(await file.slice(0, 128 * 1024).arrayBuffer());
+  const meta = child(view, { type: 'file', start: 0, end: view.byteLength }, 'meta');
+  if (!meta || meta.start + 4 > meta.end) return null;
+  const inner = { ...meta, start: meta.start + 4 };
+  const info = child(view, inner, 'iinf');
+  const locations = child(view, inner, 'iloc');
+  if (!info || !locations || info.start + 6 > info.end || locations.start + 8 > locations.end) return null;
+  // Both iloc versions use 16-bit item IDs and here have 32-bit offsets and lengths.
+  const version = view.getUint8(locations.start);
+  if (view.getUint8(info.start) !== 0 || version > 1
+    || view.getUint16(locations.start + 4) !== 0x4440) return null;
+
+  let exifId: number | undefined;
+  for (const entry of boxes(view, info.start + 6, info.end)) {
+    if (entry.type !== 'infe' || entry.start + 12 > entry.end || view.getUint8(entry.start) !== 2) continue;
+    if (view.getUint32(entry.start + 8) === 0x45786966) { // Exif
+      exifId = view.getUint16(entry.start + 4);
+      break;
+    }
+  }
+  if (exifId === undefined) return null;
+
+  const count = view.getUint16(locations.start + 6);
+  let at = locations.start + 8;
+  for (let i = 0; i < count; i++) {
+    // Version 1 inserts a construction method before the data reference index.
+    const reference = at + (version === 1 ? 4 : 2);
+    const extent = reference + 8;
+    if (extent > locations.end) return null;
+    const extents = view.getUint16(reference + 6);
+    if (view.getUint16(at) === exifId) {
+      if (version === 1 && view.getUint16(at + 2) !== 0) return null;
+      if (extents !== 1 || extent + 8 > locations.end || view.getUint16(reference) !== 0) return null;
+      const base = view.getUint32(reference + 2);
+      const start = base + view.getUint32(extent);
+      const length = view.getUint32(extent + 4);
+      if (!base || length < 12 || length > 1024 * 1024 || start + length > file.size) return null;
+      const data = await file.slice(start, start + length).arrayBuffer();
+      const tiff = 4 + new DataView(data).getUint32(0);
+      return tiff + 8 <= data.byteLength ? data.slice(tiff) : null;
+    }
+    at = extent + extents * 8;
+  }
   return null;
 }
 

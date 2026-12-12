@@ -64,6 +64,14 @@ const PERSONA_AUDIENCE_LABELS: Record<Exclude<Audience, 'specific'>, string> = {
   mutuals: 'Mutuals',
 };
 
+/** Some file pickers omit the type for a MOV, including an unpaired Live clip. */
+function normalizeQueuedMovie(file: File): File {
+  if ((file.type === '' || file.type === 'application/octet-stream') && /\.mov$/i.test(file.name)) {
+    return new File([file], file.name, { type: 'video/quicktime', lastModified: file.lastModified });
+  }
+  return file;
+}
+
 function defaultTitleForFile(file: File): string {
   const lastDot = file.name.lastIndexOf('.');
   return lastDot > 0 ? file.name.slice(0, lastDot) : file.name;
@@ -210,7 +218,7 @@ export function MediaUploadDialog({
       updateQueue((items) => [...items, ...files.map((file): QueuedUpload => {
         const pair = clipFor.get(file);
         return {
-          id: nextIdRef.current++, file, title: defaultTitleForFile(file), status: 'queued', progress: 0, error: null, reservation: null,
+          id: nextIdRef.current++, file: normalizeQueuedMovie(file), title: defaultTitleForFile(file), status: 'queued', progress: 0, error: null, reservation: null,
           ...(pair ? { liveClip: { file: pair.clip, contentId: pair.contentId } } : {}),
         };
       })]);
