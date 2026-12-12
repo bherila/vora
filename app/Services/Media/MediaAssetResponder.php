@@ -2,7 +2,10 @@
 
 namespace App\Services\Media;
 
+use App\Enums\MediaPurpose;
 use App\Models\Media;
+use App\Models\User;
+use App\Services\Events\EventAccess;
 use App\Services\FileStorageService;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -24,7 +27,7 @@ use Symfony\Component\HttpFoundation\Response;
  * browser for `media.asset_cache_max_age` seconds, then revalidated with a
  * strong ETag. Every answer, 302 and 304 included, is produced only after the
  * caller's authorization ran, so caching never bypasses MediaPolicy or
- * Library access. Video originals and pending or rejected media are always
+ * Library access. Video and Event originals and pending or rejected media are always
  * streamed with `no-store`.
  *
  * There is deliberately no `Vary: Cookie`. Laravel re-encrypts the session
@@ -46,6 +49,10 @@ class MediaAssetResponder
             $contentType = 'image/jpeg';
         } else {
             abort_unless($variant === 'original' && (! $media->type->isVideo() || $allowVideoOriginal), 404, 'Not found.');
+            if ($media->purpose === MediaPurpose::Event) {
+                $viewer = $request->user();
+                abort_unless($viewer instanceof User && app(EventAccess::class)->canDownloadOriginal($viewer, $media), 404, 'Not found.');
+            }
             $disk = $media->disk;
             $key = $media->playbackObjectKey();
             $contentType = $media->mime_type;
@@ -111,7 +118,7 @@ class MediaAssetResponder
 
     private function isCacheableImage(Media $media, string $variant): bool
     {
-        return $media->isApprovedContent() && ! ($variant === 'original' && $media->type->isVideo());
+        return $media->isApprovedContent() && ! ($variant === 'original' && ($media->type->isVideo() || $media->purpose === MediaPurpose::Event));
     }
 
     /**
