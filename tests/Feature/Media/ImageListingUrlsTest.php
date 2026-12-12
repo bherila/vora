@@ -5,11 +5,13 @@ namespace Tests\Feature\Media;
 use App\Enums\Audience;
 use App\Enums\MediaPurpose;
 use App\Enums\OriginalDownloadOverride;
+use App\Models\Event;
 use App\Models\Media;
 use App\Models\User;
 use App\Services\Events\EventPresenter;
 use App\Services\Library\LibraryPresenter;
 use App\Services\Media\AdminMediaResponseService;
+use App\Services\Media\MediaAssetResponder;
 use App\Services\Media\MediaResponseService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -200,9 +202,32 @@ class ImageListingUrlsTest extends TestCase
         self::assertSame('20231114T223000Z', $this->signedQuery($renewed)['X-Amz-Date']);
     }
 
+    private function eventPhoto(string $visibility): Media
+    {
+        $event = Event::create(['name' => 'Example Event', 'visibility' => $visibility, 'timezone' => 'UTC']);
+
+        return $this->photo(['purpose' => MediaPurpose::Event, 'event_id' => $event->id])->load('event');
+    }
+
+    public function test_private_event_previews_remain_revocable_after_listing(): void
+    {
+        config(['instance.modules.events' => true]);
+        $viewer = User::factory()->approved()->create();
+        $photo = $this->eventPhoto('specific');
+        $photo->event->members()->attach($viewer->id);
+        $photo->forceFill(['mime_type' => 'image/heic'])->save();
+        $payload = app(EventPresenter::class)->media($photo, $viewer);
+        $preview = '/api/media/by-ulid/'.$photo->ulid.'/asset/thumbnail';
+        self::assertSame($preview, $payload['url']);
+        self::assertSame($preview, $payload['thumbnail_url']);
+        self::assertSame(0, app(MediaAssetResponder::class)->cacheMaxAge($photo, 'thumbnail'));
+        $photo->event->members()->detach($viewer->id);
+        $this->actingAs($viewer)->get($preview)->assertNotFound()->assertHeaderMissing('Location');
+    }
+
     public function test_direct_thumbnails_do_not_make_event_originals_cacheable(): void
     {
-        $photo = $this->photo(['purpose' => MediaPurpose::Event]);
+        $photo = $this->eventPhoto('everyone');
         $payload = app(MediaResponseService::class)->visitorItem($photo, resolveHls: false);
         self::assertSame('/api/media/by-ulid/'.$photo->ulid.'/asset/original', $payload['url']);
         self::assertNull($payload['url_fallback'] ?? null);
@@ -213,7 +238,8 @@ class ImageListingUrlsTest extends TestCase
     public function test_event_preview_renews_the_thumbnail_when_original_downloads_are_off(): void
     {
         $viewer = User::factory()->approved()->create();
-        $photo = $this->photo(['purpose' => MediaPurpose::Event, 'original_download' => OriginalDownloadOverride::Block]);
+        $photo = $this->eventPhoto('everyone');
+        $photo->original_download = OriginalDownloadOverride::Block;
         $payload = app(EventPresenter::class)->media($photo, $viewer);
         self::assertStringStartsWith('https://storage.example.test/', $payload['url']);
         self::assertSame($payload['thumbnail_url'], $payload['url']);

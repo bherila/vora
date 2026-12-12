@@ -362,6 +362,11 @@ ready, approved images with opaque keys on a presigning disk qualify, and
 locally; they are never persisted and listing construction reads no object
 bytes. Video originals remain absent from visitor listings.
 
+Event originals stay on the application route. A thumbnail can go direct only
+when the listing knows the Event is open to all attendees. For selected
+attendees the application rechecks access on each preview request and sends
+`private, no-store`, including when a HEIC preview is the display image.
+
 `url_fallback` and `thumbnail_url_fallback` are the corresponding authorized
 application routes when a direct URL is emitted, otherwise null. Library
 fallbacks use the Library item and its access checks, preserving retained-media

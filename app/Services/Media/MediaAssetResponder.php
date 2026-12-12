@@ -2,6 +2,7 @@
 
 namespace App\Services\Media;
 
+use App\Enums\EventVisibility;
 use App\Enums\MediaPurpose;
 use App\Models\Media;
 use App\Models\User;
@@ -171,7 +172,17 @@ class MediaAssetResponder
 
     private function isCacheableImage(Media $media, string $variant): bool
     {
-        return $media->isApprovedContent() && ! ($variant === 'original' && ($media->type->isVideo() || $media->purpose === MediaPurpose::Event));
+        if ($media->purpose === MediaPurpose::Event) {
+            // Revoking a guest's membership must also revoke a previously
+            // listed preview. Only all-attendee thumbnails can go direct.
+            // Never lazy-load an Event for each card in a mixed listing.
+            if ($variant !== 'thumbnail' || ! $media->relationLoaded('event')
+                || $media->event?->visibility !== EventVisibility::Everyone) {
+                return false;
+            }
+        }
+
+        return $media->isApprovedContent() && ! ($variant === 'original' && $media->type->isVideo());
     }
 
     /**
