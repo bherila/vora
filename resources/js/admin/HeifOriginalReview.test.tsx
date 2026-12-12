@@ -8,7 +8,7 @@ import { AdminMediaPage } from './media';
 
 jest.mock('@/media/heifPhoto', () => ({ ...jest.requireActual<typeof import('@/media/heifPhoto')>('@/media/heifPhoto'), prepareHeifPreview: jest.fn() }));
 jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.fn(), postResponse: jest.fn() } }));
-jest.mock('@/media/HlsVideoPlayer', () => ({ HlsVideoPlayer: () => <div data-testid="clip" /> }));
+jest.mock('@/media/HlsVideoPlayer', () => ({ HlsVideoPlayer: ({ src, controls, autoPlayMuted }: { src: string; controls?: boolean; autoPlayMuted?: boolean }) => <div data-testid="clip" data-src={src} data-audible={controls && !autoPlayMuted} /> }));
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() }, Toaster: () => null }));
 
 const item: AdminMediaItem = {
@@ -74,6 +74,15 @@ test('leaving the review queue aborts an in-flight original fetch', async () => 
   const signal = fetchOriginal.mock.calls[0]?.[1].signal as AbortSignal;
   view.unmount();
   expect(signal.aborted).toBe(true);
+});
+
+test.each(['image/heic', 'image/jpeg'])('reviewers can listen to %s Live Photo clips', async (mime_type) => {
+  const live = { status: 'ready' as const, master_url: '/api/media/41/live/master.m3u8', duration_ms: 2000 };
+  jest.mocked(fetchWrapper.get).mockResolvedValue({ data: [{ ...item, mime_type, live }], meta: { has_more: false } });
+  render(<AdminMediaPage />);
+  fireEvent.click(await screen.findByText('Review Live Photo with sound'));
+  expect(await screen.findByTestId('clip')).toHaveAttribute('data-audible', 'true');
+  expect(screen.getByTestId('clip')).toHaveAttribute('data-src', live.master_url);
 });
 
 test('a HEIC Live Photo keeps its original check and lets the reviewer play its clip', async () => {
