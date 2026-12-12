@@ -229,6 +229,14 @@ class ImportEventPhotosTest extends TestCase
         $this->assertSame('pending', Media::query()->sole()->upload_status);
     }
 
+    public function test_long_edge_is_checked_before_import(): void
+    {
+        $this->jpeg('wide.jpg', 16_385, 2);
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Unsupported image dimensions');
+        LocalPhoto::read($this->dir.'/wide.jpg', 'image/jpeg');
+    }
+
     public function test_capture_time_matches_the_browser_client(): void
     {
         $this->assertSame('2026-10-03T13:09:33-07:00', LocalPhoto::captureTime('2026:10:03 13:09:33', '-07:00'));

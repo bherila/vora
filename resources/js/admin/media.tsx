@@ -839,7 +839,7 @@ export function AdminMediaPage() {
                           src={(item.thumbnail_url ?? item.url) as string}
                           alt={`Without its border: ${item.title || item.original_filename}`}
                           crop={item.border_crop}
-                          className="w-full max-w-xs rounded-md bg-muted"
+                          className="max-h-80 w-full max-w-xs rounded-md bg-muted"
                         />
                       </>
                     )}

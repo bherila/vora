@@ -267,6 +267,8 @@ class PhotoBorderTest extends TestCase
             'no size' => ['detectorVersion' => 1, 'crop' => ['x' => 0, 'y' => 100, 'width' => 800, 'height' => 400]],
             'no version' => ['width' => 800, 'height' => 600, 'crop' => ['x' => 0, 'y' => 100, 'width' => 800, 'height' => 400]],
             'fractional pixels' => ['detectorVersion' => 1, 'width' => 800, 'height' => 600, 'crop' => ['x' => 0, 'y' => 0.5, 'width' => 800, 'height' => 400]],
+            'narrow crop' => ['detectorVersion' => 1, 'width' => 800, 'height' => 600, 'crop' => ['x' => 0, 'y' => 0, 'width' => 12, 'height' => 60]],
+            'tall crop' => ['detectorVersion' => 1, 'width' => 800, 'height' => 600, 'crop' => ['x' => 0, 'y' => 0, 'width' => 45, 'height' => 600]],
             'empty crop' => ['detectorVersion' => 1, 'width' => 800, 'height' => 600, 'crop' => ['x' => 0, 'y' => 0, 'width' => 0, 'height' => 400]],
         ] as $case => $border) {
             $photo = Media::factory()->for(User::factory()->approved())->approved()->create(['pdq_hash' => self::HASH]);
