@@ -279,19 +279,20 @@ class AccountStorageQuotaTest extends TestCase
             'created_at' => now()->subHours(2), 'multipart_expected_size_bytes' => 100,
         ]);
         $media->delete();
-        $this->mock(FileStorageService::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('fileExists')->once()->andReturn(true);
-            $mock->shouldReceive('deleteFile')->once()->andReturn(false);
+        $other = Media::factory()->for($user)->pendingUpload()->create([
+            'created_at' => now()->subHours(2), 'multipart_expected_size_bytes' => 20,
+        ]);
+        $this->mock(FileStorageService::class, function (MockInterface $mock) use ($media, $other): void {
+            $mock->shouldReceive('fileExists')->once()->with($media->disk, $media->object_key)->andReturn(true);
+            $mock->shouldReceive('deleteFile')->once()->with($media->disk, $media->object_key)->andReturn(false);
+            $mock->shouldReceive('fileExists')->once()->with($other->disk, $other->object_key)->andReturn(false);
         });
         $this->artisan('media:prune-orphans', ['--hours' => 1])->assertSuccessful();
-        $this->assertSame(100, $this->usage($user)['reserved_bytes']);
+        $this->assertSame(120, $this->usage($user)['reserved_bytes']);
         $this->travel(2)->hours();
-        try {
-            $this->artisan('media:prune-orphans', ['--hours' => 1])->run();
-            $this->fail('A failed deletion must leave the reservation in place.');
-        } catch (\RuntimeException $exception) {
-            $this->assertStringContainsString('Keeping the reservation', $exception->getMessage());
-        }
+        $this->artisan('media:prune-orphans', ['--hours' => 1])->assertFailed();
+        $this->assertDatabaseMissing('media', ['id' => $other->id]);
+        $this->assertSoftDeleted($media);
         $this->assertSame(100, $this->usage($user)['reserved_bytes']);
     }
 

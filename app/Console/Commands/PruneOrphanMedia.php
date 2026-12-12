@@ -51,6 +51,7 @@ class PruneOrphanMedia extends Command
             ->where('created_at', '<', $pendingCutoff)
             ->get();
 
+        $failed = 0;
         $objectsDeleted = 0;
         $pendingPruned = $dryRun ? $stale->count() : 0;
         foreach ($stale as $media) {
@@ -68,40 +69,45 @@ class PruneOrphanMedia extends Command
                 continue;
             }
 
-            $objectsDeleted += DB::transaction(function () use ($media, $storage, $thumbnailDisk, $pendingCutoff, &$pendingPruned): int {
-                // Re-check after locking: completion and a subsequent Save may
-                // have happened since the stale-upload listing was fetched.
-                $media = Media::withTrashed()->whereKey($media->id)->lockForUpdate()->first();
-                if (! $media instanceof Media || $media->upload_status !== 'pending' || $media->created_at >= $pendingCutoff) {
-                    return 0;
-                }
-                if ($media->multipart_upload_id !== null) {
-                    $storage->abortMultipartUpload($media->disk, $media->object_key, $media->multipart_upload_id);
-                }
-                $deleted = 0;
-                if ($storage->fileExists($media->disk, $media->object_key)) {
-                    if (! $storage->deleteFile($media->disk, $media->object_key)) {
-                        throw new \RuntimeException('Stale upload cleanup failed. Keeping the reservation for retry.');
+            try {
+                $objectsDeleted += DB::transaction(function () use ($media, $storage, $thumbnailDisk, $pendingCutoff, &$pendingPruned): int {
+                    // Re-check after locking: completion and a subsequent Save may
+                    // have happened since the stale-upload listing was fetched.
+                    $media = Media::withTrashed()->whereKey($media->id)->lockForUpdate()->first();
+                    if (! $media instanceof Media || $media->upload_status !== 'pending' || $media->created_at >= $pendingCutoff) {
+                        return 0;
                     }
-                    $deleted++;
-                }
-                if ($media->thumbnail_key !== null && $storage->fileExists($thumbnailDisk, $media->thumbnail_key)) {
-                    if (! $storage->deleteFile($thumbnailDisk, $media->thumbnail_key)) {
-                        throw new \RuntimeException('Stale upload cleanup failed. Keeping the reservation for retry.');
+                    if ($media->multipart_upload_id !== null) {
+                        $storage->abortMultipartUpload($media->disk, $media->object_key, $media->multipart_upload_id);
                     }
-                    $deleted++;
-                }
-                if ($media->live_disk !== null && $media->live_object_key !== null && $storage->fileExists($media->live_disk, $media->live_object_key)) {
-                    if (! $storage->deleteFile($media->live_disk, $media->live_object_key)) {
-                        throw new \RuntimeException('Stale upload cleanup failed. Keeping the reservation for retry.');
+                    $deleted = 0;
+                    if ($storage->fileExists($media->disk, $media->object_key)) {
+                        if (! $storage->deleteFile($media->disk, $media->object_key)) {
+                            throw new \RuntimeException('Stale upload cleanup failed. Keeping the reservation for retry.');
+                        }
+                        $deleted++;
                     }
-                    $deleted++;
-                }
-                $media->forceDelete();
-                $pendingPruned++;
+                    if ($media->thumbnail_key !== null && $storage->fileExists($thumbnailDisk, $media->thumbnail_key)) {
+                        if (! $storage->deleteFile($thumbnailDisk, $media->thumbnail_key)) {
+                            throw new \RuntimeException('Stale upload cleanup failed. Keeping the reservation for retry.');
+                        }
+                        $deleted++;
+                    }
+                    if ($media->live_disk !== null && $media->live_object_key !== null && $storage->fileExists($media->live_disk, $media->live_object_key)) {
+                        if (! $storage->deleteFile($media->live_disk, $media->live_object_key)) {
+                            throw new \RuntimeException('Stale upload cleanup failed. Keeping the reservation for retry.');
+                        }
+                        $deleted++;
+                    }
+                    $media->forceDelete();
+                    $pendingPruned++;
 
-                return $deleted;
-            });
+                    return $deleted;
+                });
+            } catch (\Throwable $exception) {
+                $failed++;
+                $this->error("Pending media #{$media->id} retained for retry (".get_class($exception).').');
+            }
         }
 
         // Orphaned ready profile pictures: referenced by no (live or soft-deleted)
@@ -143,6 +149,6 @@ class PruneOrphanMedia extends Command
         $verb = $dryRun ? 'Would prune' : 'Pruned';
         $this->info("{$verb} {$pendingPruned} abandoned upload(s) and {$orphanedAvatars->count()} orphaned profile picture(s); removed {$objectsDeleted} stray object(s).");
 
-        return self::SUCCESS;
+        return $failed === 0 ? self::SUCCESS : self::FAILURE;
     }
 }
