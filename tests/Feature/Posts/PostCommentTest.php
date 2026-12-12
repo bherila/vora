@@ -3,11 +3,14 @@
 namespace Tests\Feature\Posts;
 
 use App\Enums\Audience;
+use App\Enums\RestrictionCapability;
 use App\Models\Character;
 use App\Models\FollowRequest;
+use App\Models\Media;
 use App\Models\Post;
 use App\Models\PostComment;
 use App\Models\User;
+use App\Models\UserRestriction;
 use App\Notifications\PostCommentedOn;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
@@ -61,6 +64,22 @@ class PostCommentTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.0.author.id', $owner->id)
             ->assertJsonPath('data.0.author.display_name', 'Private Human');
+    }
+
+    public function test_persona_comment_respects_the_same_picture_restriction_as_account_comments(): void
+    {
+        User::factory()->admin()->create(['id' => 1]);
+        $owner = User::factory()->approved()->create();
+        $viewer = User::factory()->approved()->create();
+        $avatar = Media::factory()->for($owner)->profilePicture()->approved()->create();
+        $persona = Character::factory()->for($owner)->create(['is_linked' => false, 'profile_picture_media_id' => $avatar->id]);
+        $post = Post::factory()->for($owner)->approved()->create(['character_id' => $persona->id]);
+        PostComment::factory()->for($post)->for($owner)->create();
+        UserRestriction::factory()->for($viewer)->capability(RestrictionCapability::MediaView)->create();
+        $this->actingAs($viewer)->getJson("/api/posts/{$post->id}/comments")->assertOk()
+            ->assertJsonPath('data.0.author.id', $persona->id)
+            ->assertJsonPath('data.0.author.avatar_url', null)
+            ->assertJsonPath('data.0.author.avatar_crop', null);
     }
 
     public function test_owner_comment_on_a_soft_deleted_persona_post_never_falls_back_to_the_human(): void
