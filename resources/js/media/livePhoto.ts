@@ -148,8 +148,9 @@ async function libheifTiff(file: File): Promise<ArrayBuffer | null> {
   const info = child(view, inner, 'iinf');
   const locations = child(view, inner, 'iloc');
   if (!info || !locations || info.start + 6 > info.end || locations.start + 8 > locations.end) return null;
-  // Version 0 iinf and iloc, with 32-bit extent offset, length and base.
-  if (view.getUint8(info.start) !== 0 || view.getUint8(locations.start) !== 0
+  // Both iloc versions use 16-bit item IDs and here have 32-bit offsets and lengths.
+  const version = view.getUint8(locations.start);
+  if (view.getUint8(info.start) !== 0 || version > 1
     || view.getUint16(locations.start + 4) !== 0x4440) return null;
 
   let exifId: number | undefined;
@@ -164,19 +165,24 @@ async function libheifTiff(file: File): Promise<ArrayBuffer | null> {
 
   const count = view.getUint16(locations.start + 6);
   let at = locations.start + 8;
-  for (let i = 0; i < count && at + 10 <= locations.end; i++) {
-    const extents = view.getUint16(at + 8);
+  for (let i = 0; i < count; i++) {
+    // Version 1 inserts a construction method before the data reference index.
+    const reference = at + (version === 1 ? 4 : 2);
+    const extent = reference + 8;
+    if (extent > locations.end) return null;
+    const extents = view.getUint16(reference + 6);
     if (view.getUint16(at) === exifId) {
-      if (extents !== 1 || at + 18 > locations.end || view.getUint16(at + 2) !== 0) return null;
-      const base = view.getUint32(at + 4);
-      const start = base + view.getUint32(at + 10);
-      const length = view.getUint32(at + 14);
+      if (version === 1 && view.getUint16(at + 2) !== 0) return null;
+      if (extents !== 1 || extent + 8 > locations.end || view.getUint16(reference) !== 0) return null;
+      const base = view.getUint32(reference + 2);
+      const start = base + view.getUint32(extent);
+      const length = view.getUint32(extent + 4);
       if (!base || length < 12 || length > 1024 * 1024 || start + length > file.size) return null;
       const data = await file.slice(start, start + length).arrayBuffer();
       const tiff = 4 + new DataView(data).getUint32(0);
       return tiff + 8 <= data.byteLength ? data.slice(tiff) : null;
     }
-    at += 10 + extents * 8;
+    at = extent + extents * 8;
   }
   return null;
 }

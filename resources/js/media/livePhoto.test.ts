@@ -114,6 +114,17 @@ describe('Live Photo metadata', () => {
     await expect(readStillContentId(file('partial.heif', heic.subarray(0, -1)))).resolves.toBeNull();
   });
 
+  it('reads file-relative Exif after the item-relative grid in a tiled HEIF', async () => {
+    // Two by two synthetic gradient tiles. Version 1 adds a construction method per item.
+    const grid = readFileSync(join(__dirname, '../../../tests/Fixtures/media/libheif-live-grid.heif'));
+    await expect(readStillContentId(file('grid.heif', grid, 'image/heif'))).resolves.toBe(ID);
+
+    // Exif is the sixth item. An idat-relative offset must not be treated as a file position.
+    const exif = grid.indexOf('iloc') + 4 + 8 + 5 * 20;
+    grid.writeUInt16BE(1, exif + 2);
+    await expect(readStillContentId(file('relative.heif', grid, 'image/heif'))).resolves.toBeNull();
+  });
+
   it('adds the HEIF extent offset to the base and skips the TIFF preamble', async () => {
     const heic = readFileSync(join(__dirname, '../../../tests/Fixtures/media/libheif-live-still.heic'));
     // Split the Exif position between base and extent, then add the optional Exif prefix.
