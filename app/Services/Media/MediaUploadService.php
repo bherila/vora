@@ -624,7 +624,7 @@ class MediaUploadService
         } finally {
             $media->multipart_upload_id = null;
             $media->multipart_part_size_bytes = null;
-            $media->multipart_expected_size_bytes = null;
+            // The original direct PUT remains valid after a multipart abort.
             $media->multipart_max_part_number = null;
             $media->multipart_initiated_at = null;
             $media->save();
@@ -649,7 +649,7 @@ class MediaUploadService
             $media->forceFill([
                 'multipart_upload_id' => null,
                 'multipart_part_size_bytes' => null,
-                'multipart_expected_size_bytes' => null,
+                // Keep the reservation until pruning removes any late objects.
                 'multipart_max_part_number' => null,
                 'multipart_initiated_at' => null,
             ])->save();
