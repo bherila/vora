@@ -32,6 +32,8 @@ class EventOriginalDownloadTest extends TestCase
      */
     private const ORIGINAL_ROUTES = [
         'events.media.download',
+        'media.asset',
+        'library.asset',
         'bulk-transfer.events.prepare',
         'bulk-transfer.events.save',
         'bulk-transfer.library.prepare',
@@ -136,11 +138,26 @@ class EventOriginalDownloadTest extends TestCase
         $this->assertDownloads($attendee, $media, false);
     }
 
+    public function test_a_restricted_event_original_is_unavailable_even_without_a_thumbnail(): void
+    {
+        $owner = $this->account();
+        $media = $this->media($owner, $this->event(EventOriginalDownloads::OwnersAndOrganizers), video: false);
+        $media->forceFill(['thumbnail_key' => null, 'reviewed_thumbnail_key' => null])->save();
+        $asset = '/api/media/by-ulid/'.$media->ulid.'/asset/original';
+        $this->actingAs($this->account())->getJson($asset)->assertNotFound();
+        $this->getJson('/api/events/media/'.$media->ulid)->assertOk()->assertJsonPath('data.url', null);
+        foreach ([$owner, $this->admin] as $viewer) {
+            $this->actingAs($viewer)->get($asset)->assertOk()->assertStreamedContent('reviewed');
+        }
+    }
+
     public function test_a_saved_copy_stays_viewable_but_stops_downloading_when_blocked(): void
     {
         $owner = $this->account();
         $attendee = $this->account();
         $media = $this->media($owner, $this->event(), video: false);
+        $media->forceFill(['reviewed_thumbnail_key' => 'reviewed/thumb.jpg'])->save();
+        Storage::disk(config('media.thumbnail_disk'))->put('reviewed/thumb.jpg', 'preview');
         $saved = $this->actingAs($attendee)->postJson('/api/library/save', ['media_ulid' => $media->ulid])->assertCreated()->json('data.ulid');
         $this->getJson('/api/library/items/'.$saved)->assertOk()->assertJsonPath('data.downloadable', true);
         $this->get('/api/library/items/'.$saved.'/download')->assertOk();
@@ -149,7 +166,12 @@ class EventOriginalDownloadTest extends TestCase
 
         $this->actingAs($attendee->refresh());
         $this->getJson('/api/library/items/'.$saved)->assertOk()->assertJsonPath('data.available', true)->assertJsonPath('data.downloadable', false);
-        $this->get('/api/library/items/'.$saved.'/assets/original')->assertOk()->assertStreamedContent('reviewed');
+        $this->get('/api/library/items/'.$saved.'/assets/original')->assertNotFound();
+        $this->get('/api/media/by-ulid/'.$media->ulid.'/asset/original')->assertNotFound();
+        $preview = '/api/library/items/'.$saved.'/assets/thumbnail';
+        $this->getJson('/api/library/items/'.$saved)->assertJsonPath('data.media.url', $preview);
+        $this->get($preview)->assertOk()->assertStreamedContent('preview');
+        $this->getJson('/api/events/media/'.$media->ulid)->assertJsonPath('data.url', '/api/media/by-ulid/'.$media->ulid.'/asset/thumbnail');
         $this->get('/api/library/items/'.$saved.'/download')->assertNotFound();
         $this->postJson('/api/library/items/bulk-downloads', ['ulids' => [$saved]])->assertNotFound();
     }
