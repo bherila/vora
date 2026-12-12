@@ -272,17 +272,32 @@ class EventPhotoVersionsTest extends TestCase
             ->assertJsonPath('preferred_ulid', $approved->ulid)->assertJsonPath('data.0.photo_versions', null);
     }
 
+    public function test_matching_hints_and_legacy_groups_never_merge_different_uploaders(): void
+    {
+        $root = $this->photo();
+        $other = $this->photo(['user_id' => User::factory()->approved()->create()->id], ['width' => 2000, 'height' => 2000]);
+        $this->group($other);
+        $this->assertNull($other->refresh()->photo_group_ulid);
+        $other->forceFill(['photo_group_ulid' => $root->ulid])->save();
+        $this->actingAs($this->viewer)->getJson('/api/events/media')->assertOk()->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.photo_versions', null)->assertJsonPath('data.1.photo_versions', null);
+        foreach ([$root, $other] as $photo) {
+            $this->getJson('/api/events/media/'.$photo->ulid.'/variants')->assertOk()->assertJsonCount(1, 'data')
+                ->assertJsonPath('preferred_ulid', $photo->ulid);
+        }
+        $this->getJson('/api/events/media?attendee_id='.$this->owner->id)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.ulid', $root->ulid);
+    }
+
     public function test_collapsing_happens_after_concrete_favorite_and_attendee_filters(): void
     {
-        $other = User::factory()->approved()->create();
         $root = $this->photo();
-        $preferred = $this->photo(['user_id' => $other->id, 'photo_group_ulid' => $root->ulid], ['width' => 2000, 'height' => 2000]);
+        $preferred = $this->photo(['photo_group_ulid' => $root->ulid], ['width' => 2000, 'height' => 2000]);
         Favorite::create(['user_id' => $this->viewer->id, 'favoritable_id' => $root->id, 'favoritable_type' => (new Media)->getMorphClass()]);
         $this->actingAs($this->viewer)->getJson('/api/events/media')->assertOk()->assertJsonPath('data.0.ulid', $preferred->ulid);
         $this->getJson('/api/events/media?favorites_of='.$this->viewer->id)->assertOk()->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.ulid', $root->ulid)->assertJsonPath('data.0.favorited', true)
             ->assertJsonPath('data.0.photo_versions.is_preferred', false);
-        $this->getJson('/api/events/media?attendee_id='.$this->owner->id)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.ulid', $root->ulid);
+        $this->getJson('/api/events/media?attendee_id='.$this->owner->id)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.ulid', $preferred->ulid);
     }
 
     public function test_grouped_pagination_has_stable_unique_cards_without_loading_all_variants(): void
