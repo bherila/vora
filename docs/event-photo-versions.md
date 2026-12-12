@@ -6,9 +6,11 @@ metadata summary: location, capture time, and camera information. Format and fil
 size do not establish quality. This is a useful preference, not a proof of image
 fidelity. Every version remains available for inspection, Save, and download.
 
-Grouping applies to JPEG, PNG, HEIC and HEIF photos uploaded to the same Event.
+Grouping applies to JPEG, PNG, HEIC and HEIF photos from one uploader in the same Event.
+The gallery separates older groups by uploader when it reads them, so client
+metadata can only influence the ranking of that uploader’s own photos.
 Videos, GIF and AVIF images remain separate. An exact normalized visual hash can
-match any existing photo in that Event. Near matches compare at most the latest
+match any of that uploader’s photos in the Event. Near matches compare at most the latest
 512 eligible originals and allow a distance of four bits in a 256-bit perceptual
 hash. Near matching is best effort and can miss older variants or group similar
 images; originals are never merged or deleted. Existing photos are not scanned
@@ -20,7 +22,7 @@ mixes the colour channels differently in skin, sky and fabric, so block
 brightness moves unevenly. On one delivery, a black-and-white copy was a median
 8 bits from its own original, and some were much further, while other frames
 were as close as 8 bits. When no hash matches, grouping therefore also
-considers photos in the Event that have the same capture second and the same
+considers this uploader’s photos in the Event that have the same capture second and the same
 dimensions:
 - The server reads both thumbnails before the upload's completion takes its
   locks, and samples them at 64 px. Under the locks it only checks that the

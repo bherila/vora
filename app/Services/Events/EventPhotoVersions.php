@@ -172,6 +172,7 @@ class EventPhotoVersions
     {
         return Media::query()->where('purpose', MediaPurpose::Event)->where('type', MediaType::Photo)
             ->whereIn('mime_type', self::MIME_TYPES)
+            ->where('user_id', $media->user_id)
             ->where('event_id', $media->event_id)->where('upload_status', 'ready')->whereKeyNot($media->id)
             ->whereNotNull('perceptual_hash');
     }
@@ -237,7 +238,7 @@ class EventPhotoVersions
         $kind = 'CASE WHEN '.$published.' THEN 1 ELSE 0 END';
         $key = 'CASE WHEN '.$published.' THEN COALESCE(media.photo_group_ulid, media.ulid) ELSE media.ulid END';
         $ranked = (clone $query)->reorder()->setEagerLoads([])->select('media.id')
-            ->selectRaw('ROW_NUMBER() OVER (PARTITION BY media.event_id, '.$kind.', '.$key.' ORDER BY '.$this->rankOrder().') AS version_rank');
+            ->selectRaw('ROW_NUMBER() OVER (PARTITION BY media.event_id, media.user_id, '.$kind.', '.$key.' ORDER BY '.$this->rankOrder().') AS version_rank');
         $ids = DB::query()->fromSub($ranked->toBase(), 'ranked_photos')->select('id')->where('version_rank', 1);
 
         // Select only actual Media columns, never dirty synthetic attributes
@@ -264,7 +265,7 @@ class EventPhotoVersions
     {
         $root = $anchor->photo_group_ulid ?? $anchor->ulid;
 
-        return $query->where('event_id', $anchor->event_id)
+        return $query->where('event_id', $anchor->event_id)->where('user_id', $anchor->user_id)
             ->where(fn (Builder $group) => $group->where('photo_group_ulid', $root)
                 ->orWhere(fn (Builder $original) => $original->whereNull('photo_group_ulid')->where('ulid', $root)));
     }
@@ -292,14 +293,14 @@ class EventPhotoVersions
                 $groups->orWhere(fn (Builder $group) => $this->inGroup($group, $photo));
             }
         });
-        $partition = 'media.event_id, COALESCE(media.photo_group_ulid, media.ulid)';
-        $ranked = $query->select(['media.event_id', 'media.ulid'])->selectRaw('COALESCE(media.photo_group_ulid, media.ulid) AS photo_root')
+        $partition = 'media.event_id, media.user_id, COALESCE(media.photo_group_ulid, media.ulid)';
+        $ranked = $query->select(['media.event_id', 'media.user_id', 'media.ulid'])->selectRaw('COALESCE(media.photo_group_ulid, media.ulid) AS photo_root')
             ->selectRaw('COUNT(*) OVER (PARTITION BY '.$partition.') AS visible_count')
             ->selectRaw('ROW_NUMBER() OVER (PARTITION BY '.$partition.' ORDER BY '.$this->rankOrder().') AS version_rank');
-        $groups = DB::query()->fromSub($ranked->toBase(), 'visible_versions')->where('version_rank', 1)->get()->keyBy(fn (object $row): string => $row->event_id.':'.$row->photo_root);
+        $groups = DB::query()->fromSub($ranked->toBase(), 'visible_versions')->where('version_rank', 1)->get()->keyBy(fn (object $row): string => $row->event_id.':'.$row->user_id.':'.$row->photo_root);
         $result = [];
         foreach ($photos as $photo) {
-            $group = $groups->get($photo->event_id.':'.($photo->photo_group_ulid ?? $photo->ulid));
+            $group = $groups->get($photo->event_id.':'.$photo->user_id.':'.($photo->photo_group_ulid ?? $photo->ulid));
             if ($group !== null && (int) $group->visible_count > 1) {
                 $result[$photo->id] = ['visible_count' => (int) $group->visible_count, 'preferred_ulid' => $group->ulid, 'is_preferred' => $group->ulid === $photo->ulid];
             }
