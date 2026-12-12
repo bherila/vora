@@ -70,8 +70,9 @@ if ($expectedSignIn === SignIn::EMBEDDED) {
             fwrite(STDERR, "The embedded identity provider's {$type} signing key is missing or unreadable. Live files were not changed.\n");
             exit(1);
         }
-        if ($type === 'private' && (fileperms($file) & 0o007) !== 0) {
-            fwrite(STDERR, "The embedded identity provider's private signing key is readable by other accounts. Live files were not changed.\n");
+        $permissions = fileperms($file);
+        if ($type === 'private' && ($permissions === false || ($permissions & 0o077) !== 0)) {
+            fwrite(STDERR, "The embedded identity provider's private signing key must have owner-only permissions (0600 or 0400). Live files were not changed.\n");
             exit(1);
         }
     }
