@@ -11,6 +11,8 @@ use App\Models\User;
 use App\Services\FileStorageService;
 use App\Services\Media\AccountStorageUsage;
 use App\Services\Media\MediaUploadService;
+use Aws\Command;
+use Aws\S3\Exception\S3Exception;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -294,6 +296,28 @@ class AccountStorageQuotaTest extends TestCase
         $this->assertDatabaseMissing('media', ['id' => $other->id]);
         $this->assertSoftDeleted($media);
         $this->assertSame(100, $this->usage($user)['reserved_bytes']);
+    }
+
+    public function test_prune_retries_deletion_after_the_multipart_abort_already_succeeded(): void
+    {
+        $user = $this->account();
+        $media = Media::factory()->for($user)->video()->pendingUpload()->create([
+            'created_at' => now()->subHours(25), 'multipart_expected_size_bytes' => 100, 'multipart_upload_id' => 'upload-123',
+        ]);
+        $this->mock(FileStorageService::class, function (MockInterface $mock): void {
+            $command = new Command('AbortMultipartUpload');
+            $mock->shouldReceive('abortMultipartUpload')->once()->andReturn(true);
+            $mock->shouldReceive('abortMultipartUpload')->once()->andThrow(new S3Exception('Unavailable', $command, ['code' => 'ServiceUnavailable']));
+            $mock->shouldReceive('abortMultipartUpload')->once()->andThrow(new S3Exception('Gone', $command, ['code' => 'NoSuchUpload']));
+            $mock->shouldReceive('fileExists')->twice()->andReturn(true);
+            $mock->shouldReceive('deleteFile')->twice()->andReturn(false, true);
+        });
+        $this->artisan('media:prune-orphans')->assertFailed();
+        $this->artisan('media:prune-orphans')->assertFailed();
+        $this->assertSame(100, $this->usage($user)['reserved_bytes']);
+        $this->artisan('media:prune-orphans')->assertSuccessful();
+        $this->assertDatabaseMissing('media', ['id' => $media->id]);
+        $this->assertSame(0, $this->usage($user)['reserved_bytes']);
     }
 
     public function test_signing_failure_does_not_leave_a_quota_reservation(): void
