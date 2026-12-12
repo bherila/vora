@@ -2,7 +2,7 @@ import type { ComponentProps, MouseEvent } from 'react';
 import { useRef, useState } from 'react';
 
 import { cn } from '@/lib/utils';
-import { safeInternalUrl } from '@/security/dom-url';
+import { escapeUrlMetacharacters, safeInternalUrl } from '@/security/dom-url';
 
 interface ProtectedImageProps extends ComponentProps<'img'> {
   /** The authorized application asset route, used once if storage expires. */
@@ -10,6 +10,7 @@ interface ProtectedImageProps extends ComponentProps<'img'> {
 }
 
 export function ProtectedImage({ className, onContextMenu, src, fallbackSrc, onError, ...props }: ProtectedImageProps) {
+  const primary = src ? escapeUrlMetacharacters(src) : undefined;
   const fallback = safeInternalUrl(fallbackSrc);
   const key = `${src ?? ''}\0${fallback ?? ''}`;
   const attempted = useRef<string | null>(null);
@@ -23,7 +24,7 @@ export function ProtectedImage({ className, onContextMenu, src, fallbackSrc, onE
   return (
     <img
       {...props}
-      src={failed === key && fallback ? fallback : src}
+      src={failed === key && fallback ? fallback : primary}
       onError={(event) => {
         if (src && fallback && fallback !== src && attempted.current !== key) {
           attempted.current = key;

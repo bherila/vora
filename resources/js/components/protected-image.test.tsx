@@ -7,6 +7,15 @@ const signed = 'https://storage.example.test/photo.jpg?signature=first';
 const fallback = '/api/media/by-ulid/01EXAMPLE/asset/original';
 
 describe('ProtectedImage expired storage URLs', () => {
+  it('encodes URL metacharacters without rewriting existing storage signature escapes', () => {
+    const src = 'https://storage.example.test/a<photo>.jpg?signature=ab%2Bcd%3D&name="frame"';
+    render(<ProtectedImage src={src} fallbackSrc={fallback} alt="Example photo" />);
+    const image = screen.getByRole('img');
+    expect(image).toHaveAttribute('src', 'https://storage.example.test/a%3Cphoto%3E.jpg?signature=ab%2Bcd%3D&name=%22frame%22');
+    fireEvent.error(image);
+    expect(image).toHaveAttribute('src', fallback);
+  });
+
   it('uses the supplied storage URL first, then requests the authorized app route only once', () => {
     const onError = jest.fn();
     const ref = createRef<HTMLImageElement>();
