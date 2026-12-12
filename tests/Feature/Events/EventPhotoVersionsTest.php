@@ -81,6 +81,24 @@ class EventPhotoVersionsTest extends TestCase
         });
     }
 
+    public function test_comparison_requires_the_original_and_has_a_per_upload_budget(): void
+    {
+        $time = '2026-10-03 21:09:33';
+        $this->photo(['captured_at' => $time, 'perceptual_hash' => $this->farHash(20), 'thumbnail_key' => $this->thumbnail(RecolourMatchTest::scene())]);
+        $target = $this->photo(['captured_at' => $time, 'perceptual_hash' => $this->farHash(1),
+            'thumbnail_key' => $this->thumbnail(RecolourMatchTest::scene()), 'upload_status' => 'pending']);
+        Storage::disk($target->disk)->delete($target->object_key);
+        $versions = app(EventPhotoVersions::class);
+        $this->partialMock(FileStorageService::class, function ($mock): void {
+            $mock->shouldReceive('readStream')->twice()->andReturnUsing(
+                fn (string $disk, string $key) => Storage::disk($disk)->readStream($key));
+        });
+        $this->assertNull($versions->recolouredCandidateId($target));
+        Storage::disk($target->disk)->put($target->object_key, 'original');
+        $this->assertNotNull($versions->recolouredCandidateId($target));
+        $this->assertNull($versions->recolouredCandidateId($target));
+    }
+
     public function test_a_recolour_shot_the_same_second_joins_its_photo_though_its_hash_is_far(): void
     {
         // Thumbnails are read before completion takes its locks, never under them.
