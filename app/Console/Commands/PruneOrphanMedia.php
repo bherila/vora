@@ -44,9 +44,11 @@ class PruneOrphanMedia extends Command
         $cutoff = now()->subHours($hours);
         $thumbnailDisk = (string) config('media.thumbnail_disk');
 
+        // A shorter manual prune interval must still outlast the upload URL.
+        $pendingCutoff = now()->subMinutes(max(60 * $hours, (int) config('media.upload_url_ttl', 30) + 1));
         $stale = Media::withTrashed()
             ->where('upload_status', 'pending')
-            ->where('created_at', '<', $cutoff)
+            ->where('created_at', '<', $pendingCutoff)
             ->get();
 
         $objectsDeleted = 0;
@@ -66,11 +68,11 @@ class PruneOrphanMedia extends Command
                 continue;
             }
 
-            $objectsDeleted += DB::transaction(function () use ($media, $storage, $thumbnailDisk, $cutoff, &$pendingPruned): int {
+            $objectsDeleted += DB::transaction(function () use ($media, $storage, $thumbnailDisk, $pendingCutoff, &$pendingPruned): int {
                 // Re-check after locking: completion and a subsequent Save may
                 // have happened since the stale-upload listing was fetched.
                 $media = Media::withTrashed()->whereKey($media->id)->lockForUpdate()->first();
-                if (! $media instanceof Media || $media->upload_status !== 'pending' || $media->created_at >= $cutoff) {
+                if (! $media instanceof Media || $media->upload_status !== 'pending' || $media->created_at >= $pendingCutoff) {
                     return 0;
                 }
                 if ($media->multipart_upload_id !== null) {
@@ -78,15 +80,21 @@ class PruneOrphanMedia extends Command
                 }
                 $deleted = 0;
                 if ($storage->fileExists($media->disk, $media->object_key)) {
-                    $storage->deleteFile($media->disk, $media->object_key);
+                    if (! $storage->deleteFile($media->disk, $media->object_key)) {
+                        throw new \RuntimeException('Stale upload cleanup failed. Keeping the reservation for retry.');
+                    }
                     $deleted++;
                 }
                 if ($media->thumbnail_key !== null && $storage->fileExists($thumbnailDisk, $media->thumbnail_key)) {
-                    $storage->deleteFile($thumbnailDisk, $media->thumbnail_key);
+                    if (! $storage->deleteFile($thumbnailDisk, $media->thumbnail_key)) {
+                        throw new \RuntimeException('Stale upload cleanup failed. Keeping the reservation for retry.');
+                    }
                     $deleted++;
                 }
                 if ($media->live_disk !== null && $media->live_object_key !== null && $storage->fileExists($media->live_disk, $media->live_object_key)) {
-                    $storage->deleteFile($media->live_disk, $media->live_object_key);
+                    if (! $storage->deleteFile($media->live_disk, $media->live_object_key)) {
+                        throw new \RuntimeException('Stale upload cleanup failed. Keeping the reservation for retry.');
+                    }
                     $deleted++;
                 }
                 $media->forceDelete();
