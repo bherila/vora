@@ -4,6 +4,7 @@ namespace App\Services\Events;
 
 use App\Enums\MediaPurpose;
 use App\Enums\MediaType;
+use App\Enums\ModerationStatus;
 use App\Enums\RestrictionCapability;
 use App\Models\Media;
 use App\Models\User;
@@ -63,6 +64,24 @@ class EventPhotoVersions
             'photo_metadata' => array_intersect(array_keys($metadata), array_keys($flags)) === [] ? null : $flags,
             'photo_metadata_score' => ($flags['has_gps'] ? 4 : 0) + ($flags['has_capture_time'] ? 2 : 0) + ($flags['has_camera'] ? 1 : 0),
         ];
+    }
+
+    /** Resolve a named import target both before upload and under the completion lock. */
+    public function namedOriginal(int $userId, ?int $eventId, string $original): Media
+    {
+        $matches = $eventId !== null ? Media::query()->where('event_id', $eventId)->where('user_id', $userId)
+            ->where('purpose', MediaPurpose::Event)->where('type', MediaType::Photo)
+            ->where('original_filename', $original)->where('upload_status', 'ready')
+            ->where('moderation_status', '!=', ModerationStatus::Rejected)
+            ->orderBy('id')->get(['id', 'ulid', 'photo_group_ulid', 'original_filename']) : collect();
+        if ($matches->isEmpty()) {
+            throw new \RuntimeException("no photo named {$original} is in the Event to add this version to; import it first");
+        }
+        if ($matches->map(fn (Media $photo): string => $photo->photo_group_ulid ?? $photo->ulid)->unique()->count() > 1) {
+            throw new \RuntimeException("more than one photo named {$original} is in the Event; add this version in the app");
+        }
+
+        return $matches->first();
     }
 
     /**

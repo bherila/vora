@@ -6,12 +6,12 @@ use App\Enums\Audience;
 use App\Enums\EventVisibility;
 use App\Enums\MediaPurpose;
 use App\Enums\MediaType;
-use App\Enums\ModerationStatus;
 use App\Enums\RestrictionCapability;
 use App\Models\Event;
 use App\Models\Media;
 use App\Models\User;
 use App\Services\Events\EventAccess;
+use App\Services\Events\EventPhotoVersions;
 use App\Services\Events\LocalPhoto;
 use App\Services\Media\MediaDuplicateService;
 use App\Services\Media\MediaModerationService;
@@ -56,6 +56,9 @@ class ImportEventPhotos extends Command
 
     public function handle(EventAccess $access, RestrictionGate $restrictions): int
     {
+        foreach ($this->counts as $key => $_) {
+            $this->counts[$key] = 0;
+        }
         if (! $access->enabled()) {
             $this->error('The Event module is not enabled on this instance.');
 
@@ -166,16 +169,10 @@ class ImportEventPhotos extends Command
             if (is_string($reserved['thumbnail_upload_url'] ?? null)) {
                 $this->put($reserved['thumbnail_upload_url'], (array) $reserved['thumbnail_upload_headers'], fn (): string => $photo->thumbnail);
             }
-            if (! $uploads->completeUpload($media)) {
+            if (! $uploads->completeUpload($media, $versionOf)) {
                 throw new \RuntimeException('storage did not confirm the upload');
             }
             $media->refresh();
-            if ($versionOf !== null) {
-                // Completion grouped it by perceptual hash, if at all; the name
-                // decides. Set before approval, so it is never published alone.
-                $media->photo_group_ulid = $versionOf->photo_group_ulid ?? $versionOf->ulid;
-                $media->saveQuietly();
-            }
             $this->counts['uploaded']++;
             $status = 'up';
             if ($this->option('approve') && $media->isPendingReview()) {
@@ -205,19 +202,8 @@ class ImportEventPhotos extends Command
             return null;
         }
         $original = substr($stem, 0, -strlen($suffix)).($extension === '' ? '' : '.'.$extension);
-        $matches = $event->exists ? Media::query()->where('event_id', $event->id)->where('user_id', $user->id)
-            ->where('purpose', MediaPurpose::Event)->where('type', MediaType::Photo)
-            ->where('original_filename', $original)->where('upload_status', 'ready')
-            ->where('moderation_status', '!=', ModerationStatus::Rejected)
-            ->orderBy('id')->get() : collect();
-        if ($matches->isEmpty()) {
-            throw new \RuntimeException("no photo named {$original} is in the Event to add this version to; import it first");
-        }
-        if ($matches->map(fn (Media $photo): string => $photo->photo_group_ulid ?? $photo->ulid)->unique()->count() > 1) {
-            throw new \RuntimeException("more than one photo named {$original} is in the Event; add this version in the app");
-        }
 
-        return $matches->first();
+        return app(EventPhotoVersions::class)->namedOriginal($user->id, $event->id, $original);
     }
 
     /**

@@ -152,6 +152,34 @@ class ImportEventPhotosTest extends TestCase
         $this->assertFalse(Media::query()->where('original_filename', '0003copy.jpg')->exists());
     }
 
+    public function test_named_edit_is_grouped_on_its_first_ready_write_even_with_automatic_approval_and_a_retry(): void
+    {
+        $this->admin->forceFill(['event_uploads_auto_approved' => true, 'email_verified_at' => now()])->save();
+        $this->jpeg('frame.jpg', 640, 480, seed: 2);
+        $args = ['event' => 'Ceremony', 'paths' => [$this->dir.'/frame.jpg'], '--as' => $this->admin->email];
+        $this->artisan('events:import-photos', $args)->assertSuccessful();
+        $original = Media::query()->sole();
+        $this->jpeg('framecopy.jpg', 640, 480, seed: 13);
+        $args = [...$args, 'paths' => [$this->dir.'/framecopy.jpg'], '--version-suffix' => 'copy'];
+        $writes = [];
+        Media::updated(function (Media $media) use (&$writes): void {
+            if ($media->wasChanged('upload_status') && $media->isReady()) {
+                $writes[] = $media->photo_group_ulid;
+                if (count($writes) === 1) {
+                    throw new \RuntimeException('interrupted completion');
+                }
+            }
+        });
+        $this->artisan('events:import-photos', $args)->expectsOutputToContain('interrupted completion')->assertExitCode(1);
+        $this->assertSame(1, Media::query()->where('upload_status', 'ready')->count());
+        $this->artisan('events:import-photos', $args)->assertSuccessful();
+        $this->artisan('events:import-photos', $args)->assertSuccessful();
+        $this->assertSame([$original->ulid, $original->ulid], $writes);
+        $edit = Media::query()->where('original_filename', 'framecopy.jpg')->where('upload_status', 'ready')->sole();
+        $this->assertSame(ModerationStatus::Approved, $edit->moderation_status);
+        $this->assertSame($original->ulid, $edit->photo_group_ulid);
+    }
+
     public function test_version_suffix_refuses_a_name_shared_by_two_photos(): void
     {
         $this->jpeg('a/0001.jpg', 640, 480, seed: 2);
