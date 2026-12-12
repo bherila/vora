@@ -107,6 +107,27 @@ describe('MediaUploadDialog Live Photos', () => {
     expect(post.mock.calls.filter(([url]) => /\/complete$/.test(url))).toHaveLength(2);
   });
 
+  it.each([
+    ['', 'video/quicktime'],
+    ['application/octet-stream', 'video/quicktime'],
+    ['video/mp4', 'video/mp4'],
+  ])('queues a lone MOV reported as "%s" as an ordinary video', async (type, expected) => {
+    const refresh = jest.fn();
+    render(<MediaUploadDialog characters={[]} lastInterestIds={[]} onUploaded={refresh} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Upload media' }));
+    choose([new File([clip], clip.name, { type, lastModified: clip.lastModified })]);
+
+    expect(screen.getByLabelText(`Preview of ${clip.name}`).tagName).toBe('VIDEO');
+    expect(pair).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    const reservations = post.mock.calls.filter(([url]) => url === '/api/media');
+    expect(reservations).toHaveLength(1);
+    expect(reservations[0]![1]).toMatchObject({ filename: clip.name, type: 'video', content_type: expected });
+    expect(reservations[0]![1]).not.toHaveProperty('live_clip');
+    expect(put.mock.calls[0]![1]).toMatchObject({ type: expected, size: clip.size, lastModified: clip.lastModified });
+  });
+
   it('queues a selection that cannot hold a pair without reading it', () => {
     render(<MediaUploadDialog characters={[]} lastInterestIds={[]} onUploaded={jest.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Upload media' }));
