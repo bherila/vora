@@ -11,6 +11,8 @@ use App\Models\User;
 use App\Services\FileStorageService;
 use App\Services\Media\AccountStorageUsage;
 use App\Services\Media\MediaUploadService;
+use Aws\Command;
+use Aws\S3\Exception\S3Exception;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -122,7 +124,7 @@ class AccountStorageQuotaTest extends TestCase
         $this->assertSame(0, $this->usage($user)['reserved_bytes']);
     }
 
-    public function test_abort_and_stale_cleanup_release_reservations(): void
+    public function test_abort_keeps_the_direct_upload_reserved_until_stale_cleanup(): void
     {
         Storage::fake('photos');
         $user = $this->account();
@@ -134,13 +136,13 @@ class AccountStorageQuotaTest extends TestCase
             $mock->shouldReceive('fileExists')->andReturn(false);
         });
         $this->assertTrue(app(MediaUploadService::class)->abortMultipartUpload($media, 'upload-123'));
-        $this->assertSame(0, $this->usage($user)['reserved_bytes']);
+        $this->assertSame(60, $this->usage($user)['reserved_bytes']);
         Media::factory()->for($user)->pendingUpload()->create([
             'multipart_expected_size_bytes' => 90, 'created_at' => now()->subHours(25),
         ]);
-        $this->assertSame(90, $this->usage($user)['reserved_bytes']);
+        $this->assertSame(150, $this->usage($user)['reserved_bytes']);
         $this->artisan('media:prune-orphans')->assertSuccessful();
-        $this->assertSame(0, $this->usage($user)['reserved_bytes']);
+        $this->assertSame(60, $this->usage($user)['reserved_bytes']);
     }
 
     public function test_saves_are_idempotent_and_no_extra_charge_applies_to_own_active_upload(): void
@@ -226,7 +228,7 @@ class AccountStorageQuotaTest extends TestCase
         $this->assertNull($user->fresh()->storage_limit_bytes);
     }
 
-    public function test_cancel_releases_reservation_and_blocks_late_completion_without_purging_late_objects(): void
+    public function test_cancel_keeps_the_reservation_until_late_objects_are_pruned(): void
     {
         Storage::fake('photos');
         $user = $this->account(8);
@@ -237,7 +239,8 @@ class AccountStorageQuotaTest extends TestCase
         $user->forceFill(['library_enabled' => false])->save();
         $this->actingAs($user)->postJson('/api/media/'.$media->id.'/cancel-upload')->assertOk();
         $this->assertSoftDeleted($media);
-        $this->assertSame(0, $this->usage($user)['reserved_bytes']);
+        $this->assertSame(8, $this->usage($user)['reserved_bytes']);
+        $this->assertSame(0, $this->usage($user)['remaining_bytes']);
         $this->assertSame(0, $user->libraryItems()->count());
         Storage::disk('photos')->put($media->object_key, 'late PUT');
         $this->postJson('/api/media/'.$media->id.'/complete')->assertNotFound();
@@ -247,6 +250,7 @@ class AccountStorageQuotaTest extends TestCase
         $media->save();
         $this->artisan('media:prune-orphans')->assertSuccessful();
         Storage::disk('photos')->assertMissing($media->object_key);
+        $this->assertSame(0, $this->usage($user)['reserved_bytes']);
     }
 
     public function test_cancel_is_owner_only_refuses_ready_rows_and_aborts_pending_multipart(): void
@@ -265,8 +269,55 @@ class AccountStorageQuotaTest extends TestCase
         $this->actingAs($user)->postJson('/api/media/'.$ready->id.'/cancel-upload')->assertConflict();
         $this->assertNotSoftDeleted($ready);
         $this->postJson('/api/media/'.$pending->id.'/cancel-upload')->assertOk();
-        $this->assertSame(0, $this->usage($user)['reserved_bytes']);
+        $this->assertSame(8, $this->usage($user)['reserved_bytes']);
         $this->assertSoftDeleted($pending);
+    }
+
+    public function test_stale_cleanup_waits_for_expiry_and_retains_quota_if_deletion_fails(): void
+    {
+        config(['media.upload_url_ttl' => 180]);
+        $user = $this->account();
+        $media = Media::factory()->for($user)->pendingUpload()->create([
+            'created_at' => now()->subHours(2), 'multipart_expected_size_bytes' => 100,
+        ]);
+        $media->delete();
+        $other = Media::factory()->for($user)->pendingUpload()->create([
+            'created_at' => now()->subHours(2), 'multipart_expected_size_bytes' => 20,
+        ]);
+        $this->mock(FileStorageService::class, function (MockInterface $mock) use ($media, $other): void {
+            $mock->shouldReceive('fileExists')->once()->with($media->disk, $media->object_key)->andReturn(true);
+            $mock->shouldReceive('deleteFile')->once()->with($media->disk, $media->object_key)->andReturn(false);
+            $mock->shouldReceive('fileExists')->once()->with($other->disk, $other->object_key)->andReturn(false);
+        });
+        $this->artisan('media:prune-orphans', ['--hours' => 1])->assertSuccessful();
+        $this->assertSame(120, $this->usage($user)['reserved_bytes']);
+        $this->travel(2)->hours();
+        $this->artisan('media:prune-orphans', ['--hours' => 1])->assertFailed();
+        $this->assertDatabaseMissing('media', ['id' => $other->id]);
+        $this->assertSoftDeleted($media);
+        $this->assertSame(100, $this->usage($user)['reserved_bytes']);
+    }
+
+    public function test_prune_retries_deletion_after_the_multipart_abort_already_succeeded(): void
+    {
+        $user = $this->account();
+        $media = Media::factory()->for($user)->video()->pendingUpload()->create([
+            'created_at' => now()->subHours(25), 'multipart_expected_size_bytes' => 100, 'multipart_upload_id' => 'upload-123',
+        ]);
+        $this->mock(FileStorageService::class, function (MockInterface $mock): void {
+            $command = new Command('AbortMultipartUpload');
+            $mock->shouldReceive('abortMultipartUpload')->once()->andReturn(true);
+            $mock->shouldReceive('abortMultipartUpload')->once()->andThrow(new S3Exception('Unavailable', $command, ['code' => 'ServiceUnavailable']));
+            $mock->shouldReceive('abortMultipartUpload')->once()->andThrow(new S3Exception('Gone', $command, ['code' => 'NoSuchUpload']));
+            $mock->shouldReceive('fileExists')->twice()->andReturn(true);
+            $mock->shouldReceive('deleteFile')->twice()->andReturn(false, true);
+        });
+        $this->artisan('media:prune-orphans')->assertFailed();
+        $this->artisan('media:prune-orphans')->assertFailed();
+        $this->assertSame(100, $this->usage($user)['reserved_bytes']);
+        $this->artisan('media:prune-orphans')->assertSuccessful();
+        $this->assertDatabaseMissing('media', ['id' => $media->id]);
+        $this->assertSame(0, $this->usage($user)['reserved_bytes']);
     }
 
     public function test_signing_failure_does_not_leave_a_quota_reservation(): void

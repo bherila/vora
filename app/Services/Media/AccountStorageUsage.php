@@ -46,7 +46,7 @@ class AccountStorageUsage
         $activeBytes = (int) $totals->active_bytes;
         $retainedBytes = (int) $totals->retained_bytes;
 
-        $reservedBytes = (int) $user->media()->where('upload_status', 'pending')->sum('multipart_expected_size_bytes');
+        $reservedBytes = (int) $user->media()->withTrashed()->where('upload_status', 'pending')->sum('multipart_expected_size_bytes');
         $limit = $this->limits->forUser($user);
         $usedBytes = $activeBytes + $reservedBytes;
         $unknown = (int) $totals->active_unknown_size_file_count;

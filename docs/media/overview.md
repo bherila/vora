@@ -91,7 +91,7 @@ file from usage. Completed files without a recorded size are counted in
 
 This measures logical original-file usage, not the object-storage bill:
 thumbnails, reviewed copies, and HLS derivatives are excluded. Unfinished uploads
-reserve their declared original size separately until completion, cancellation,
+reserve their declared original size separately until completion
 or stale-upload cleanup.
 
 Admins set the site-wide default quota in Admin Users. Unset per-user limits
@@ -116,7 +116,9 @@ active file sizes block new storage under a finite limit until verified.
 
 Uploads and durable Saves serialize on the account before checking capacity;
 completion verifies actual object size before replacing its reservation. Failed
-direct uploads cancel their pending record so retries do not reserve space twice.
+direct uploads cancel their pending record. Canceled and aborted uploads still
+reserve space until stale-upload cleanup removes any late files after the
+upload URL expires. Retrying before cleanup requires additional free space.
 Reading, removing files, and revoking sharing remain available above the limit.
 Lowering either the default or an account override preserves existing content;
 new storage and completion of pending uploads use the current effective limit.

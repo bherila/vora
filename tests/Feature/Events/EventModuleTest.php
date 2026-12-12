@@ -314,7 +314,7 @@ class EventModuleTest extends TestCase
         $this->actingAs($owner)->postJson('/api/media/'.$pending->id.'/multipart/init')->assertNotFound();
         $this->postJson('/api/media/'.$pending->id.'/cancel-upload')->assertOk();
         $this->assertSoftDeleted($pending);
-        $this->assertSame(0, app(AccountStorageUsage::class)->forUser($owner)['reserved_bytes']);
+        $this->assertSame(8, app(AccountStorageUsage::class)->forUser($owner)['reserved_bytes']);
         $ready = Media::factory()->for($owner)->profilePicture()->approved()->create();
         $this->postJson('/api/media/'.$ready->id.'/cancel-upload')->assertStatus(409);
         $this->assertFalse($ready->fresh()->trashed());
