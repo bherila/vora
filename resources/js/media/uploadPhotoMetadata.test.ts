@@ -71,3 +71,11 @@ it('still completes a photo whose display copy could not be uploaded', async () 
   await uploadMediaFile({ file: original, title: '', destination: { kind: 'library', collectionUlid: null }, signal: new AbortController().signal, onProgress: jest.fn() });
   expect(post).toHaveBeenCalledWith('/api/media/41/complete', {}, expect.any(AbortSignal));
 });
+
+it('sends no display copy that is not smaller than the original', async () => {
+  jest.mocked(generatePhotoDerivatives).mockResolvedValue({ thumbnail: new Blob(['jpeg-preview'], { type: 'image/jpeg' }), display: new Blob(['a-display-copy-larger-than-it'], { type: 'image/jpeg' }), perceptualHash: 'visual-hash', width: 6000, height: 4000 });
+  await uploadMediaFile({ file: original, title: '', destination: { kind: 'library', collectionUlid: null }, signal: new AbortController().signal, onProgress: jest.fn() });
+  const payload = post.mock.calls.find(([url]) => url.endsWith('/uploads'))?.[1];
+  expect(payload).toEqual(expect.objectContaining({ has_display: false, display_size: null }));
+  expect(jest.mocked(putToSignedUrl).mock.calls.map(([url]) => url)).not.toContain('https://storage.test/display');
+});

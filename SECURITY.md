@@ -61,6 +61,9 @@ enforces are listed under "Security invariants" in [AGENTS.md](AGENTS.md).
   original, so a copy that does not match is caught there (an account exempt from review
   skips that check, as it skips the rest of review); approval then freezes it in a
   reviewed copy.
+  Storage quotas charge originals only, so a display copy may be no larger than its
+  original, and a HEIC/HEIF photo's display copy and thumbnail together stay within
+  `media.display.max_bytes` (`StoreMediaRequest`), the allowance its preview had before.
 
 - **A rebuilt thumbnail or display copy shows its original because the administrator's browser made it.**
   The admin rebuild tool (`MediaDerivativeRebuildService`, docs/media/thumbnail-rebuild.md)

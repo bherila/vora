@@ -92,3 +92,12 @@ test('a failed hash still tries the thumbnail on its own, and a failed thumbnail
   expect(post).toHaveBeenCalledWith('/api/events/event-one/uploads', expect.objectContaining({ has_thumbnail: true, thumbnail_size: 4, perceptual_hash: null }), expect.any(AbortSignal));
   expect(post).toHaveBeenCalledWith('/api/media/41/complete', {}, expect.any(AbortSignal));
 });
+
+test('a preview that leaves no room for the thumbnail in the shared budget is sent without one', async () => {
+  jest.mocked(supportsClientDerivatives).mockReturnValue(true);
+  preview.mockResolvedValue({ preview: new Blob([new Uint8Array(5 * 1024 * 1024)], { type: 'image/jpeg' }), width: 4000, height: 3000 });
+  jest.mocked(generatePhotoDerivatives).mockResolvedValue({ thumbnail: new Blob(['small'], { type: 'image/jpeg' }), display: null, perceptualHash: 'visual-hash', width: 2048, height: 1536 });
+  await upload();
+  expect(post).toHaveBeenCalledWith('/api/events/event-one/uploads', expect.objectContaining({ has_display: true, display_size: 5 * 1024 * 1024, has_thumbnail: false, thumbnail_size: null }), expect.any(AbortSignal));
+  expect(put.mock.calls.map(([url]) => url)).not.toContain('https://storage.test/thumbnail');
+});

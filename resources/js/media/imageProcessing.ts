@@ -13,6 +13,8 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { bmvbhash } from 'blockhash-core';
 
+import { DISPLAY_MAX_BYTES } from '@/media/derivativeLimits';
+
 /** Longest-edge bound for the generated thumbnail/poster JPEG. */
 const THUMBNAIL_MAX_EDGE = 480;
 const THUMBNAIL_QUALITY = 0.78;
@@ -26,8 +28,7 @@ export const DISPLAY_MAX_EDGE = 2048;
 const DISPLAY_QUALITY = 0.82;
 /** A photo within DISPLAY_MAX_EDGE and under this size is shown as is. */
 export const DISPLAY_SKIP_BELOW_BYTES = 1024 * 1024;
-/** The server refuses a larger display copy (config `media.display.max_bytes`). */
-export const DISPLAY_MAX_BYTES = 5 * 1024 * 1024;
+export { DISPLAY_MAX_BYTES };
 
 /** Blocks per side for the perceptual hash: 16×16 = 256 bits = 32 bytes. */
 const PHASH_BITS = 16;

@@ -108,10 +108,41 @@ class StoreMediaRequest extends FormRequest
                 $validator->errors()->add('size', 'This file exceeds the maximum allowed size.');
             }
 
+            if ($type === MediaType::Photo) {
+                $this->validateDerivativeBudget($validator, HeifPhoto::isMimeType($contentType), $size);
+            }
+
             if ($this->input('character_id') === null) {
                 $this->validateSpecificAudienceMembersAreMutuals($validator);
             }
         });
+    }
+
+    /**
+     * Derivatives are not charged to the storage quota, so keep what a photo
+     * can add bounded by what is charged. An ordinary photo's display copy may
+     * be no larger than its original (a bigger copy is pointless: viewers then
+     * load the original). A HEIC/HEIF photo's display copy and thumbnail
+     * together stay within the display limit, the allowance its preview had
+     * when it was stored in the thumbnail slot.
+     */
+    private function validateDerivativeBudget(Validator $validator, bool $heif, mixed $size): void
+    {
+        $displaySize = $this->input('display_size');
+        if (! $this->boolean('has_display') || ! is_numeric($displaySize)) {
+            return;
+        }
+        if ($heif) {
+            $thumbnailSize = $this->boolean('has_thumbnail') && is_numeric($this->input('thumbnail_size')) ? (int) $this->input('thumbnail_size') : 0;
+            if ((int) $displaySize + $thumbnailSize > (int) config('media.display.max_bytes')) {
+                $validator->errors()->add('thumbnail_size', 'This photo\'s preview and thumbnail are too large together. Please retry this photo.');
+            }
+
+            return;
+        }
+        if (is_numeric($size) && (int) $displaySize > (int) $size) {
+            $validator->errors()->add('display_size', 'A display copy may not be larger than its original.');
+        }
     }
 
     /** The display copy's declared size, or null when the client sends none. */

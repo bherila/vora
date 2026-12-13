@@ -106,6 +106,30 @@ class DisplayCopyTest extends TestCase
             ->assertUnprocessable()->assertJsonValidationErrors('display_size');
     }
 
+    public function test_derivatives_stay_within_what_the_quota_charges(): void
+    {
+        config(['instance.modules.library' => true]);
+        $owner = User::factory()->approved()->create(['library_enabled' => true]);
+        $this->partialMock(FileStorageService::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('getSignedUploadUrl')->andReturn(['url' => 'https://storage.example/put', 'headers' => []]);
+        });
+        $max = (int) config('media.display.max_bytes');
+
+        // An ordinary photo's display copy may not outgrow its charged original.
+        $photo = ['type' => 'photo', 'filename' => 'IMG_1.jpg', 'content_type' => 'image/jpeg', 'size' => 1_000, 'audience' => 'everyone', 'has_display' => true];
+        $this->actingAs($owner)->postJson('/api/media', $photo + ['display_size' => 1_001])
+            ->assertUnprocessable()->assertJsonValidationErrors('display_size');
+        $this->postJson('/api/media', $photo + ['display_size' => 1_000])->assertCreated();
+        $this->postJson('/api/library/uploads', $photo + ['filename' => 'IMG_2.jpg', 'display_size' => $max])
+            ->assertUnprocessable()->assertJsonValidationErrors('display_size');
+
+        // A HEIC photo's preview and thumbnail share the preview's old allowance.
+        $heic = ['type' => 'photo', 'filename' => 'IMG_3.HEIC', 'content_type' => 'image/heic', 'size' => 1_000, 'audience' => 'everyone', 'has_display' => true, 'has_thumbnail' => true];
+        $this->postJson('/api/media', $heic + ['display_size' => $max - 100, 'thumbnail_size' => 101])
+            ->assertUnprocessable()->assertJsonValidationErrors('thumbnail_size');
+        $this->postJson('/api/media', $heic + ['display_size' => $max - 100, 'thumbnail_size' => 100])->assertCreated();
+    }
+
     public function test_library_and_event_uploads_reserve_a_display_copy_too(): void
     {
         config(['instance.modules.events' => true, 'instance.modules.library' => true]);

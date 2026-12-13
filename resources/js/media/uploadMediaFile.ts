@@ -1,3 +1,4 @@
+import { DISPLAY_MAX_BYTES } from '@/media/derivativeLimits';
 import { heifMimeType, normalizeHeifFile, prepareHeifPhoto } from '@/media/heifPhoto';
 import { computeFileHash, generatePhotoDerivatives, generatePhotoThumbnail, generateVideoPoster, supportsClientDerivatives } from '@/media/imageProcessing';
 import { readPhotoMetadata } from '@/media/photoMetadata';
@@ -65,7 +66,10 @@ async function buildDerivatives(file: File, type: 'photo' | 'video', signal: Abo
         try { thumbnail = await generatePhotoThumbnail(display); } catch { /* Grids then fall back to the display copy. */ }
       }
     }
-    return { thumbnail, display, perceptualHash, width, height };
+    // The server budgets a HEIC photo's preview and thumbnail together; the
+    // thumbnail is optional, so drop it rather than the preview.
+    const fits = thumbnail === null || display.size + thumbnail.size <= DISPLAY_MAX_BYTES;
+    return { thumbnail: fits ? thumbnail : null, display, perceptualHash, width, height };
   }
   if (!supportsClientDerivatives()) {
     return NO_DERIVATIVES;
@@ -73,7 +77,10 @@ async function buildDerivatives(file: File, type: 'photo' | 'video', signal: Abo
   try {
     if (type === 'photo') {
       const { thumbnail, display, perceptualHash, width, height } = await generatePhotoDerivatives(file);
-      return { thumbnail, display, perceptualHash, width: width ?? null, height: height ?? null };
+      // A copy no smaller than the original saves viewers nothing, and the
+      // server refuses one: derivatives are not charged to storage quotas.
+      const smaller = display !== null && display.size < file.size ? display : null;
+      return { thumbnail, display: smaller, perceptualHash, width: width ?? null, height: height ?? null };
     }
     const thumbnail = await generateVideoPoster(file, signal);
     signal.throwIfAborted();
