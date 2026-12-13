@@ -57,3 +57,24 @@ application administration.
 
 To go back, turn it off. The balances moved to the provider are not moved back, so issue them
 again here if needed. Inviters already linked stay linked.
+
+## Restricting an inviter
+
+Banning (including keeping content visible), disabling, deactivating or deleting
+an account retires its outstanding invitations. This includes expired invitations
+that could otherwise be resent. The provider confirms each revocation. An
+invitation already consumed grants no further admission. Review that person's
+access separately if necessary.
+
+If the provider cannot confirm a revocation, the account action stops with a
+retryable error. **Do not assume the restriction took effect.** Restore provider
+connectivity or have an administrator revoke the pending invitations, then retry
+the action. Revocations already completed at the provider remain effective even
+if the local transaction rolls back. Provider deletion notices stay unacknowledged
+until processing succeeds. Permanent deletion disables the account before storage
+cleanup, so a partial cleanup leaves the account disabled while awaiting retry.
+
+For accounts restricted before this change, review outstanding invitations at
+the provider and revoke any still active. Check the provider's records even
+when the local list shows an address as joined. A matching sign-in address
+does not establish which link was used.

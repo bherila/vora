@@ -13,6 +13,7 @@ use App\Models\Post;
 use App\Models\Story;
 use App\Models\StoryInvolvement;
 use App\Models\User;
+use App\Services\Auth\ProviderInvitationService;
 use App\Services\Chat\ChatState;
 use App\Services\Library\LibraryService;
 use App\Services\Media\MediaService;
@@ -41,6 +42,18 @@ class UserAccountService
      */
     public function purge(User $user): void
     {
+        // A previously disabled account may still have links from before
+        // revocation was enforced. Check before destructive storage work.
+        DB::transaction(function () use ($user): void {
+            $locked = User::withTrashed()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+            if ($locked->is_disabled) {
+                app(ProviderInvitationService::class)->revokeForRestriction($locked);
+            } else {
+                // Also prevent new invites if storage cleanup has to be retried.
+                $locked->forceFill(['is_disabled' => true])->saveOrFail();
+            }
+        });
+
         foreach ($user->libraryItems()->get() as $item) {
             $this->library->remove($user, $item);
         }

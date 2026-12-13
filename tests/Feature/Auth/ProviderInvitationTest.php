@@ -4,15 +4,22 @@ namespace Tests\Feature\Auth;
 
 use App\Http\Middleware\RequireProviderAccount;
 use App\Models\InviteGrant;
+use App\Models\Media;
 use App\Models\ProviderInvitation;
+use App\Models\Report;
 use App\Models\User;
 use App\Services\Auth\ProviderInvitationService;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationError;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitations;
+use BWH\Auth\OAuth\Invitations\RevokedInvitation;
+use BWH\Auth\OAuth\Lifecycle\IdentityTombstone;
+use BWH\Auth\OAuth\Lifecycle\IdentityTombstoneHandler;
 use BWH\Auth\Testing\FakeApplicationInvitations;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use PDOException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
@@ -140,6 +147,123 @@ class ProviderInvitationTest extends TestCase
         $this->signedIn($admin)->postJson("/api/invitations/{$id}/revoke")->assertOk()->assertJsonPath('data.invitation.status', 'revoked');
         $this->provider->assertRevoked(1, actor: '7');
         $this->signedIn($sender)->postJson("/api/invitations/{$id}/resend")->assertStatus(409);
+    }
+
+    /** @return list<array{string}> */
+    public static function restrictions(): array
+    {
+        return [['ban'], ['disable'], ['deactivate'], ['delete'], ['purge']];
+    }
+
+    #[DataProvider('restrictions')]
+    public function test_restricting_an_inviter_retires_only_their_links(string $action): void
+    {
+        $admin = $this->bound('7', admin: true);
+        $sender = $this->bound('8');
+        InviteGrant::create(['user_id' => $sender->id, 'quantity' => 3, 'remaining' => 3]);
+        $service = app(ProviderInvitationService::class);
+        [$first] = $service->create($sender, 'friend@example.test');
+        [$courtesy] = $service->create($sender, 'courtesy@example.test');
+        // A matching sign-in email is not proof the provider consumed the link.
+        $courtesy->update(['status' => ProviderInvitation::ACCEPTED]);
+        [$joined] = $service->create($sender, 'joined@example.test');
+        $this->provider->accept($joined->provider_invitation_id);
+        [$other] = $service->create($admin, 'other@example.test');
+
+        (match ($action) {
+            'ban' => $this->signedIn($admin)->postJson("/api/admin/users/{$sender->id}/ban", ['hide_content' => false]),
+            'disable' => $this->signedIn($admin)->patchJson("/api/admin/users/{$sender->id}", ['is_disabled' => true]),
+            'deactivate' => $this->signedIn($sender)->postJson('/api/account/deactivate'),
+            'delete' => $this->signedIn($sender)->postJson('/api/account/delete'),
+            'purge' => $this->signedIn($admin)->deleteJson("/api/admin/users/{$sender->id}"),
+        })->assertOk();
+
+        $actor = in_array($action, ['deactivate', 'delete'], true) ? '8' : '7';
+        $this->provider->assertRevoked($first->provider_invitation_id, actor: $actor);
+        $this->provider->assertRevoked($courtesy->provider_invitation_id, actor: $actor);
+        $this->assertSame(ProviderInvitation::REVOKED, $first->fresh()->status);
+        $this->assertSame(ProviderInvitation::REVOKED, $courtesy->fresh()->status);
+        $this->assertSame(ProviderInvitation::ACCEPTED, $joined->fresh()->status);
+        $this->assertSame(ProviderInvitation::PENDING, $other->fresh()->status);
+    }
+
+    public function test_a_provider_failure_does_not_report_a_completed_ban_or_discard_retry_state(): void
+    {
+        $admin = $this->bound('7', admin: true);
+        $sender = $this->bound('8', admin: true);
+        [$link] = app(ProviderInvitationService::class)->create($sender, 'friend@example.test');
+        $this->provider->refuseNext('revoke', ApplicationInvitationError::Unavailable);
+
+        $this->signedIn($admin)->postJson("/api/admin/users/{$sender->id}/ban")->assertStatus(503);
+        $this->assertFalse($sender->fresh()->isBanned());
+        $this->assertSame(ProviderInvitation::PENDING, $link->fresh()->status);
+        $this->signedIn($admin)->postJson("/api/admin/users/{$sender->id}/ban")->assertOk();
+        $this->provider->assertRevoked($link->provider_invitation_id);
+    }
+
+    public function test_a_failed_purge_of_a_previously_disabled_inviter_preserves_media(): void
+    {
+        Storage::fake('photos');
+        $admin = $this->bound('7', admin: true);
+        $sender = $this->bound('8', admin: true);
+        [$link] = app(ProviderInvitationService::class)->create($sender, 'friend@example.test');
+        // A legacy disable predates the revocation hook.
+        User::whereKey($sender->id)->update(['is_disabled' => true]);
+        $media = Media::factory()->for($sender)->create(['disk' => 'photos']);
+        Storage::disk('photos')->put($media->object_key, 'fixture');
+        $this->provider->refuseNext('revoke', ApplicationInvitationError::Unavailable);
+
+        $this->signedIn($admin)->deleteJson("/api/admin/users/{$sender->id}")->assertStatus(503);
+        $this->assertSame($sender->id, $link->fresh()->inviter_user_id);
+        $this->assertModelExists($media);
+        Storage::disk('photos')->assertExists($media->object_key);
+    }
+
+    public function test_suspension_checks_provider_confirmation_before_removing_reported_content(): void
+    {
+        $admin = $this->bound('7', admin: true);
+        $sender = $this->bound('8', admin: true);
+        [$link] = app(ProviderInvitationService::class)->create($sender, 'friend@example.test');
+        $media = Media::factory()->for($sender)->approved()->create();
+        $report = Report::factory()->targeting($media)->create(['reporter_user_id' => $admin->id]);
+        $this->provider->respondNext('revoke', new RevokedInvitation($link->provider_invitation_id + 1, 'revoked'));
+
+        $url = "/api/admin/reports/{$report->id}/act";
+        $this->signedIn($admin)->postJson($url, ['action' => 'suspend_owner'])->assertStatus(503);
+        $this->assertNotSoftDeleted($media);
+        $this->assertFalse($sender->fresh()->isBanned());
+        $this->signedIn($admin)->postJson($url, ['action' => 'suspend_owner'])->assertOk();
+        $this->assertSoftDeleted($media);
+        $this->provider->assertRevoked($link->provider_invitation_id, actor: '7');
+    }
+
+    public function test_provider_deletion_retires_expired_but_resendable_rows(): void
+    {
+        $sender = $this->bound('8', admin: true);
+        [$link] = app(ProviderInvitationService::class)->create($sender, 'friend@example.test');
+        $this->travel(8)->days();
+        app(IdentityTombstoneHandler::class)->handle(new IdentityTombstone(
+            'aaaaaaaa-0000-4000-8000-000000000001', 'example', '8',
+            now()->toDateTimeImmutable(), now()->addMonth()->toDateTimeImmutable(), null,
+        ));
+        $this->assertSoftDeleted($sender);
+        $this->provider->assertRevoked($link->provider_invitation_id, actor: '8');
+    }
+
+    public function test_a_stale_sender_cannot_issue_or_refresh_links_after_a_visible_content_ban(): void
+    {
+        $sender = $this->bound('8', admin: true);
+        $service = app(ProviderInvitationService::class);
+        [$link] = $service->create($sender, 'friend@example.test');
+        $sender->fresh()->forceFill(['banned_at' => now(), 'ban_hides_content' => false])->saveOrFail();
+        try {
+            $service->create($sender, 'other@example.test');
+            $this->fail('A stale actor must be rechecked under lock.');
+        } catch (HttpException $refused) {
+            $this->assertSame(403, $refused->getStatusCode());
+        }
+        $this->expectException(HttpException::class);
+        $service->resend($this->bound('7', admin: true), $link);
     }
 
     public function test_an_accepted_invitation_cannot_be_revoked_and_is_shown_as_joined(): void

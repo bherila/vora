@@ -87,6 +87,54 @@ class ProviderInvitationService
     }
 
     /**
+     * Serialize link issuance with account restrictions. A visible-content ban
+     * still disallows invitations, so the public visibility scope is too broad.
+     */
+    private function lockInviter(?int $id): User
+    {
+        $user = User::query()->whereKey($id)->lockForUpdate()->first();
+        abort_if(! $user || $user->isBanned() || $user->isDeactivated() || ! $user->canLogin(), 403, self::NO_INVITES);
+
+        return $user;
+    }
+
+    /**
+     * Run inside the account change's transaction, before removing any data.
+     * Pending rows include expired but resendable links. A matching sign-in
+     * email is only a courtesy acceptance, so check live links in that state
+     * with the provider too. Its revoke operation is idempotent across retries.
+     */
+    public function revokeForRestriction(User $inviter): void
+    {
+        $locked = User::withTrashed()->whereKey($inviter->id)->lockForUpdate()->firstOrFail();
+        $links = ProviderInvitation::query()
+            ->where('inviter_user_id', $locked->id)
+            ->where('oauth_provider', SignIn::provider())
+            ->where(fn ($q) => $q->where('status', ProviderInvitation::PENDING)
+                ->orWhere(fn ($q) => $q->whereIn('status', [ProviderInvitation::ACCEPTED, ProviderInvitation::CLOSED])
+                    ->where('expires_at', '>', now())))
+            ->orderBy('id')->lockForUpdate()->get();
+        if ($links->isEmpty()) {
+            return;
+        }
+
+        $actor = auth()->user();
+        $actor = $actor instanceof User && $actor->isAdmin() ? $actor : $locked;
+        foreach ($links as $link) {
+            try {
+                $this->revoke($actor, $link);
+            } catch (ApplicationInvitationException $failure) {
+                if ($failure->error === ApplicationInvitationError::InvitationAccepted) {
+                    continue;
+                }
+
+                abort(503, 'The provider could not confirm invitation revocation. The account change was not applied. Please retry.');
+            }
+        }
+        $this->rules->forget($locked);
+    }
+
+    /**
      * Invite an address. Under the provider's invite rules the provider decides and spends the
      * person's allowance. Otherwise anyone but an administrator spends one invite here, and
      * only once the provider has created the invitation.
@@ -110,6 +158,8 @@ class ProviderInvitationService
         $atProvider = $authority !== false;
 
         return DB::transaction(function () use ($actor, $subject, $email, $atProvider): array {
+            $actor = $this->lockInviter($actor->id);
+            abort_if($this->subject($actor) !== $subject, 403, self::NO_INVITES);
             $grant = null;
             if (! $atProvider && ! $actor->isAdmin()) {
                 // Held until the invitation is recorded, so concurrent requests
@@ -151,17 +201,22 @@ class ProviderInvitationService
     {
         $subject = $this->subject($actor);
         try {
-            $issued = $this->call(fn (): IssuedInvitation => $this->provider->resend($subject, $invitation->provider_invitation_id));
+            return DB::transaction(function () use ($actor, $subject, $invitation): IssuedInvitation {
+                $this->lockInviter($invitation->inviter_user_id);
+                $current = ProviderInvitation::query()->lockForUpdate()->findOrFail($invitation->id);
+                abort_unless($current->status === ProviderInvitation::PENDING && $current->oauth_provider === SignIn::provider()
+                    && $this->canManage($actor, $current), 409, 'This invitation is no longer pending.');
+                $issued = $this->call(fn (): IssuedInvitation => $this->provider->resend($subject, $current->provider_invitation_id));
+                $current->update(['expires_at' => $issued->expiresAt, 'email_sent' => $issued->emailSent]);
+
+                return $issued;
+            });
         } catch (ApplicationInvitationConflict|ApplicationInvitationNotFound $refused) {
             $invitation->update(['status' => $refused->error === ApplicationInvitationError::InvitationAccepted
                 ? ProviderInvitation::ACCEPTED
                 : ProviderInvitation::CLOSED]);
             throw $refused;
         }
-
-        $invitation->update(['expires_at' => $issued->expiresAt, 'email_sent' => $issued->emailSent]);
-
-        return $issued;
     }
 
     /**
@@ -174,7 +229,10 @@ class ProviderInvitationService
     {
         $subject = $this->subject($actor);
         try {
-            $this->call(fn () => $this->provider->revoke($subject, $invitation->provider_invitation_id));
+            $revoked = $this->call(fn () => $this->provider->revoke($subject, $invitation->provider_invitation_id));
+            if ($revoked->id !== $invitation->provider_invitation_id || $revoked->status !== 'revoked') {
+                throw ApplicationInvitationException::for(ApplicationInvitationError::InvalidResponse);
+            }
         } catch (ApplicationInvitationConflict|ApplicationInvitationNotFound $refused) {
             $invitation->update(['status' => $refused->error === ApplicationInvitationError::InvitationAccepted
                 ? ProviderInvitation::ACCEPTED

@@ -28,6 +28,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class ProfileController extends Controller
@@ -153,7 +154,7 @@ class ProfileController extends Controller
         }
 
         $user->deactivated_at = now();
-        $user->save();
+        $user->saveOrFail();
         $this->chatState->touchUserAndPeers($user);
 
         return response()->json(['success' => true, 'message' => 'Account deactivated.']);
@@ -218,16 +219,18 @@ class ProfileController extends Controller
             }
         }
 
-        $recentProfiles->clear($user);
-        $this->chatState->touchUserAndPeers($user);
-        // A deleted account keeps its row until it is purged; its location is
-        // not kept for that period (restoring the account leaves it unset).
-        $user->forceFill([
-            'place_id' => null,
-            'location_country_audience' => LocationAudience::Nobody,
-            'location_city_audience' => LocationAudience::Nobody,
-        ])->save();
-        $user->delete();
+        DB::transaction(function () use ($user, $recentProfiles): void {
+            $recentProfiles->clear($user);
+            $this->chatState->touchUserAndPeers($user);
+            // A deleted account keeps its row until it is purged; its location is
+            // not kept for that period (restoring the account leaves it unset).
+            $user->forceFill([
+                'place_id' => null,
+                'location_country_audience' => LocationAudience::Nobody,
+                'location_city_audience' => LocationAudience::Nobody,
+            ])->save();
+            $user->delete();
+        });
 
         Auth::logout();
         $request->session()->invalidate();
