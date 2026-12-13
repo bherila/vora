@@ -943,6 +943,33 @@ class PreflightSignInTest(unittest.TestCase):
                 result = self.preflight(env)
                 self.assertEqual(result.returncode == 0, accepted, result.stderr)
 
+    def test_uncached_connection_url_must_keep_the_utc_pin_without_printing_values(self):
+        (self.target / 'config').mkdir()
+        previous = self.target / 'config/database.php'
+        source = (SCRIPT.parent.parent / 'config/database.php').read_text()
+        head, mariadb = source.split("'mariadb' => [", 1)
+        standard = "'url' => env('DB_URL'),"
+        self.assertIn(standard, mariadb)
+        env = 'APP_PROFILE=vora\nAUTH_SIGN_IN=provider\nDB_CONNECTION=mariadb\n'
+        literal = 'mariadb://example:synthetic-secret@database.example.test/example'
+        for url, accepted in (
+                (standard, True), ("'url' => env('DB_URL', null),", True), ('', True), ("'url' => null,", True),
+                (f"'url' => '{literal}',", True),
+                (f"'url' => '{literal}?timezone=-05:00',", False),
+                (f"'url' => '{literal}?timezone=%2B00:00',", True),
+                ("'url' => 'sqlite:///synthetic-secret.sqlite',", False),
+                ("'url' => env('OLD_DATABASE_URL'),", False),
+                (f"'url' => env('DB_URL', '{literal}?timezone=-05:00'),", False),
+                ("'url' => env('DB_URL') ?: env('OLD_DATABASE_URL'),", False),
+                (standard + " 'url' => null,", False)):
+            with self.subTest(url=url):
+                previous.write_text(head + "'mariadb' => [" + mariadb.replace(standard, url, 1))
+                result = self.preflight(env)
+                self.assertEqual(result.returncode == 0, accepted, result.stderr)
+                self.assertNotIn('synthetic-secret', result.stdout + result.stderr)
+                if not accepted:
+                    self.assertIn('docs/utc-upgrades.md', result.stderr)
+
     def test_stale_cache_overrides_pinned_source_without_executing_php_or_printing_values(self):
         (self.target / 'config').mkdir()
         shutil.copyfile(SCRIPT.parent.parent / 'config/database.php', self.target / 'config/database.php')

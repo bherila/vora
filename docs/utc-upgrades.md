@@ -18,10 +18,11 @@ If preflight stops publication, first check that the selected database connectio
 is correct. A database URL must not override the UTC pin or select a MySQL
 driver through a connection lacking that pin. A confirmation cannot override
 these checks. A missing, ambiguous or custom configuration needs review.
-For an uncached installation with a custom connection URL, verify the previous
-effective URL separately before publication, even if preflight passes. In
-particular, check for a literal URL or a variable other than `DB_URL` that
-could override the declared session zone.
+For an uncached installation, preflight also checks the selected connection's
+`url`, because a URL overrides the declared driver and session zone. It accepts
+no URL, `null`, `env('DB_URL')` and a literal URL that keeps a MySQL or MariaDB
+driver and the `+00:00` zone. Any other expression, such as a variable other
+than `DB_URL` or an `env('DB_URL')` fallback, needs review.
 
 - **New installation** — Verify the intended schema is empty. Only when the
   target also has no installed application, database configuration or cache,
