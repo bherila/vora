@@ -257,6 +257,21 @@ class ImportEventPhotosTest extends TestCase
         $this->assertSame('pending', Media::query()->sole()->upload_status);
     }
 
+    public function test_a_photo_larger_than_the_display_size_gets_an_upright_display_copy(): void
+    {
+        $this->jpeg('large.jpg', 3000, 1000, exif: ['orientation' => 6]);
+        $this->jpeg('small.jpg', 300, 200, seed: 2);
+
+        $this->artisan('events:import-photos', ['event' => 'Ceremony', 'paths' => [$this->dir], '--as' => 'organizer@example.test'])->assertExitCode(0);
+
+        $large = Media::query()->where('original_filename', 'large.jpg')->sole();
+        $display = getimagesizefromstring((string) Storage::disk('photos')->get((string) $large->display_key));
+        $this->assertSame([683, 2048, IMAGETYPE_JPEG], [$display[0], $display[1], $display[2]]);
+        $this->assertSame([683, 2048], [$large->display_width, $large->display_height]);
+        // A small photo is shown as it is.
+        $this->assertNull(Media::query()->where('original_filename', 'small.jpg')->sole()->display_key);
+    }
+
     public function test_long_edge_is_checked_before_import(): void
     {
         $this->jpeg('wide.jpg', 16_385, 2);

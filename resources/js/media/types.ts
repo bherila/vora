@@ -196,6 +196,11 @@ export interface AdminMediaItem extends MediaItem {
   moderated_at: string | null;
   moderated_by_user_id: number | null;
   download_url: string | null;
+  /**
+   * The ≤2048px display copy viewers load instead of the original, when the
+   * photo has one. Reviewed alongside the original: it is what people see.
+   */
+  display_url?: string | null;
   /** Sent back on approval so a stale review page cannot publish other bytes. */
   review_version: string;
   /** Admin-only dedup signals. */

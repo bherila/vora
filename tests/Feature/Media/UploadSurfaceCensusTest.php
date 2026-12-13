@@ -44,13 +44,13 @@ final class UploadSurfaceCensusTest extends TestCase
      * @var array<string, string>
      */
     private const PRESIGN_SITES = [
-        'App\Services\Media\MediaUploadService@createPendingUpload' => 'The original and its thumbnail for every '
+        'App\Services\Media\MediaUploadService@createPendingUpload' => 'The original, its thumbnail and a photo\'s display copy for every '
             .'media upload; each surface that reaches it is classified in UPLOAD_SURFACES.',
         'App\Services\Media\MediaUploadService@signedMultipartPartUrls' => 'Parts of an upload whose media row '
             .'createPendingUpload already reserved, so its duplicate check already ran.',
         'App\Services\Media\MediaUploadService@initMultipartUploadLocked' => 'Starts the multipart session for a '
             .'media row createPendingUpload already reserved; same as above.',
-        'App\Services\Media\MediaDerivativeRebuildService@presign' => 'An administrator\'s rebuilt thumbnail '
+        'App\Services\Media\MediaDerivativeRebuildService@presign' => 'An administrator\'s rebuilt thumbnail or display copy '
             .'(docs/media/thumbnail-rebuild.md): a derivative of an existing, reviewed-or-pending media row that '
             .'replaces its missing or bad one, not new media. No row is reserved and nothing is added to anyone\'s '
             .'media, so exact-duplicate and similarity checks do not apply. Reserved by an admin-only, throttled '

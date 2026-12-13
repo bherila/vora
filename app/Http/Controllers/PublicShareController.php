@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\MediaDerivativeKind;
 use App\Enums\RestrictionCapability;
 use App\Models\Media;
 use App\Models\MediaPlaybackAuditLog;
@@ -88,6 +89,12 @@ class PublicShareController extends Controller
         if ($variant === 'poster') {
             $disk = (string) config('media.thumbnail_disk');
             $key = $media->playbackThumbnailKey();
+            $contentType = 'image/jpeg';
+        } elseif ($media->playbackDisplayKey() !== null) {
+            // The display copy, never the original: a share link shows the
+            // photo, it does not hand out the uploaded file.
+            $disk = MediaDerivativeKind::Display->disk();
+            $key = $media->playbackDisplayKey();
             $contentType = 'image/jpeg';
         } elseif (! $media->type->isVideo() && ! HeifPhoto::isMimeType($media->mime_type)) {
             $disk = $media->disk;

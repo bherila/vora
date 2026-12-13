@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
 import { HeifOriginalReview } from '@/admin/HeifOriginalReview';
+import { ProtectedImage } from '@/components/protected-image';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -47,6 +48,10 @@ export function ReviewPanel({ item, onModerated }: ReviewPanelProps) {
       <HeifOriginalReview item={{ download_url: item.review.original_url, url: item.url, size_bytes: item.review.original_size_bytes, original_filename: item.review.original_filename, mime_type: item.mime_type }} onVerified={() => setOriginalChecked(true)} />
       {!originalChecked && <p className="text-xs text-muted-foreground">Check the stored HEIC original before approving.</p>}
     </>}
+    {!item.review.requires_original_check && item.review.display_url && <figure className="grid gap-1">
+      <ProtectedImage src={item.review.display_url} alt={`Display copy of ${item.review.original_filename}`} className="max-h-40 w-full rounded-md bg-muted object-contain" />
+      <figcaption className="text-xs text-muted-foreground">Display copy attendees see in the viewer: check it too.</figcaption>
+    </figure>}
     {preparing && <p className="text-xs text-muted-foreground">Preparing this video for review. Approval opens in a moment.</p>}
     {noteOpen
       ? <div className="grid gap-1"><Label htmlFor="review-note">Note for the review record (optional)</Label><Input id="review-note" maxLength={2000} value={note} onChange={(event) => setNote(event.target.value)} /></div>

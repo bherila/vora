@@ -61,15 +61,15 @@ class ThumbnailRebuildTest extends TestCase
         return $media;
     }
 
-    private function start(Media $media): TestResponse
+    private function start(Media $media, string $kind = 'thumbnail'): TestResponse
     {
-        return $this->actingAs($this->admin)->postJson("/api/admin/media/{$media->id}/derivative-rebuilds", ['kind' => 'thumbnail']);
+        return $this->actingAs($this->admin)->postJson("/api/admin/media/{$media->id}/derivative-rebuilds", ['kind' => $kind]);
     }
 
     /** Start, sign and land a derivative, as the page does. */
-    private function upload(Media $media, string $bytes): MediaDerivativeRebuild
+    private function upload(Media $media, string $bytes, string $kind = 'thumbnail'): MediaDerivativeRebuild
     {
-        $ulid = $this->start($media)->assertCreated()->json('data.rebuild');
+        $ulid = $this->start($media, $kind)->assertCreated()->json('data.rebuild');
         $this->postJson("/api/admin/media/derivative-rebuilds/{$ulid}/upload", ['size' => strlen($bytes)])->assertOk();
         $rebuild = MediaDerivativeRebuild::query()->where('ulid', $ulid)->firstOrFail();
         Storage::disk('photos')->put($rebuild->object_key, $bytes);
@@ -135,7 +135,8 @@ class ThumbnailRebuildTest extends TestCase
         $this->assertSame(['object_missing'], $data[$objectMissing->id]['issues']);
         $this->assertSame(['empty'], $data[$empty->id]['issues']);
         $this->assertSame(['oversized'], $data[$oversized->id]['issues']);
-        $this->assertSame(['preview_missing'], $data[$heif->id]['issues']);
+        // A HEIC/HEIF photo's thumbnail is an ordinary 480px thumbnail.
+        $this->assertSame(['missing'], $data[$heif->id]['issues']);
         $this->assertSame(['reviewed_copy_missing'], $data[$unsnapshotted->id]['issues']);
         $this->assertFalse($data->has($healthy->id));
         $this->assertSame(['missing'], $data[$video->id]['issues']);
@@ -149,7 +150,7 @@ class ThumbnailRebuildTest extends TestCase
         $this->getJson("/api/admin/media/thumbnails/scan?limit=3&type=photo&cursor={$cursor}")->assertOk()
             ->assertJsonPath('data.0.id', $oversized->id);
         $this->getJson('/api/admin/media/thumbnails/scan?limit=201')->assertUnprocessable()->assertJsonValidationErrors('limit');
-        $this->getJson('/api/admin/media/thumbnails/scan?kind=display')->assertUnprocessable()->assertJsonValidationErrors('kind');
+        $this->getJson('/api/admin/media/thumbnails/scan?kind=poster')->assertUnprocessable()->assertJsonValidationErrors('kind');
     }
 
     public function test_a_pending_photo_gets_a_new_working_thumbnail_and_no_reviewed_copy(): void
@@ -230,15 +231,71 @@ class ThumbnailRebuildTest extends TestCase
         $this->assertTrue(AuthAuditLog::query()->where('event', 'media_derivative_rebuilt')->sole()->metadata['reviewed_copy']);
     }
 
-    public function test_a_heif_photo_gets_a_display_preview_up_to_2048_pixels(): void
+    public function test_a_heif_photo_gets_a_display_preview_up_to_2048_pixels_and_a_480_pixel_thumbnail(): void
     {
         $media = $this->photo(['mime_type' => 'image/heic', 'thumbnail_key' => null]);
 
-        $this->start($media)->assertCreated()->assertJsonPath('data.method', 'heif_preview')->assertJsonPath('data.max_edge', 2048);
-        $this->complete($this->upload($media, $this->jpeg(2048, 1024)))->assertOk();
-        $this->assertNotNull($media->fresh()->thumbnail_key);
+        $this->start($media, 'display')->assertCreated()->assertJsonPath('data.method', 'heif_preview')->assertJsonPath('data.max_edge', 2048);
+        $this->complete($this->upload($media, $this->jpeg(2048, 1024), 'display'))->assertOk();
+        $this->assertStringStartsWith('uploads/displays/'.$media->ulid.'-', (string) $media->fresh()->display_key);
+        $this->assertSame([2048, 1024], [$media->fresh()->display_width, $media->fresh()->display_height]);
+        $this->assertNull($media->fresh()->thumbnail_key);
+        $this->complete($this->upload($media->fresh(), $this->jpeg(2049, 10), 'display'))->assertUnprocessable()->assertJsonPath('code', 'too_large_dimensions');
 
-        $this->complete($this->upload($media->fresh(), $this->jpeg(2049, 10)))->assertUnprocessable()->assertJsonPath('code', 'too_large_dimensions');
+        // Its grid tile is a 480px thumbnail decoded from the original, not the preview.
+        $this->start($media->fresh())->assertCreated()->assertJsonPath('data.method', 'heif_thumbnail')->assertJsonPath('data.max_edge', 480);
+        $this->complete($this->upload($media->fresh(), $this->jpeg(481, 10)))->assertUnprocessable()->assertJsonPath('code', 'too_large_dimensions');
+        $this->complete($this->upload($media->fresh(), $this->jpeg(480, 240)))->assertOk();
+        $this->assertNotNull($media->fresh()->thumbnail_key);
+    }
+
+    public function test_display_copies_are_scanned_rebuilt_and_counted_for_photos_that_need_one(): void
+    {
+        $disk = Storage::disk('photos');
+        $large = $this->photo(['size_bytes' => 3_000_000]);
+        $wide = $this->photo(['size_bytes' => 200_000, 'photo_width' => 4032, 'photo_height' => 3024]);
+        $heif = $this->photo(['mime_type' => 'image/heic', 'size_bytes' => 400_000]);
+        $small = $this->photo(['size_bytes' => 200_000]);
+        $gif = $this->photo(['mime_type' => 'image/gif', 'size_bytes' => 3_000_000]);
+        $present = $this->photo(['size_bytes' => 3_000_000, 'display_key' => 'uploads/displays/present.jpg']);
+        $disk->put('uploads/displays/present.jpg', 'ok');
+        $approved = $this->photo(['size_bytes' => 3_000_000, 'moderation_status' => ModerationStatus::Approved, 'display_key' => 'uploads/displays/approved.jpg']);
+        $disk->put('uploads/displays/approved.jpg', 'ok');
+        Media::factory()->video()->create(['disk' => 's3', 'size_bytes' => 9_000_000]);
+
+        $data = collect($this->actingAs($this->admin)->getJson('/api/admin/media/thumbnails/scan?kind=display&limit=200')
+            ->assertOk()->assertJsonPath('meta.kind', 'display')->assertJsonPath('meta.scanned', 7)
+            ->json('data'))->keyBy('id');
+        $this->assertSame(['missing'], $data[$large->id]['issues']);
+        $this->assertSame(['missing'], $data[$wide->id]['issues']);
+        $this->assertSame(['preview_missing'], $data[$heif->id]['issues']);
+        $this->assertSame(['reviewed_copy_missing'], $data[$approved->id]['issues']);
+        $this->assertFalse($data->has($small->id));
+        $this->assertFalse($data->has($gif->id));
+        $this->assertFalse($data->has($present->id));
+        $this->start($small, 'display')->assertUnprocessable()->assertJsonPath('code', 'not_needed');
+        $this->start($gif, 'display')->assertUnprocessable()->assertJsonPath('code', 'not_needed');
+
+        $this->artisan('media:thumbnails:check', ['--kind' => 'display', '--json' => true])->assertSuccessful()
+            ->expectsOutputToContain('"kind": "display"')
+            ->expectsOutputToContain('"with_issues": 4')
+            ->expectsOutputToContain('"missing": 2')
+            ->expectsOutputToContain('"preview_missing": 1');
+        $this->artisan('media:thumbnails:check', ['--kind' => 'poster'])->assertFailed();
+
+        $this->start($large, 'display')->assertCreated()->assertJsonPath('data.method', 'photo_display')->assertJsonPath('data.max_edge', 2048);
+        foreach ([$large, $wide, $heif] as $media) {
+            $this->complete($this->upload($media->fresh(), $this->jpeg(2048, 1536), 'display'))->assertOk();
+        }
+        $rebuild = $this->upload($approved->fresh(), $this->jpeg(1600, 1200), 'display');
+        $this->complete($rebuild)->assertOk();
+        $approved->refresh();
+        $this->assertSame($approved->reviewed_display_key, $approved->playbackDisplayKey());
+        $this->assertStringStartsWith('uploads/reviewed-displays/'.$approved->ulid.'-', (string) $approved->reviewed_display_key);
+        $disk->assertMissing('uploads/displays/approved.jpg');
+
+        $this->artisan('media:thumbnails:check', ['--kind' => 'display', '--json' => true])->assertSuccessful()
+            ->expectsOutputToContain('"with_issues": 0');
     }
 
     public function test_chosen_posters_and_videos_are_never_rebuilt(): void
@@ -383,7 +440,8 @@ class ThumbnailRebuildTest extends TestCase
             ->expectsOutputToContain('"with_issues": 4')
             ->expectsOutputToContain('"rebuildable": 3')
             ->expectsOutputToContain('"needs_transcoder": 1')
-            ->expectsOutputToContain('"preview_missing": 1');
+            ->expectsOutputToContain('"kind": "thumbnail"')
+            ->expectsOutputToContain('"missing": 3');
         $this->artisan('media:thumbnails:check', ['--limit' => 2])->assertSuccessful()->expectsOutputToContain('Resume with --after=');
         $this->artisan('media:thumbnails:check', ['--type' => 'audio'])->assertFailed();
 

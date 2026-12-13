@@ -70,6 +70,10 @@ class Media extends Model
         'reviewed_object_key',
         'reviewed_thumbnail_key',
         'thumbnail_key',
+        'display_key',
+        'reviewed_display_key',
+        'display_width',
+        'display_height',
         'multipart_upload_id',
         'multipart_part_size_bytes',
         'multipart_expected_size_bytes',
@@ -107,6 +111,7 @@ class Media extends Model
         'object_key',
         'reviewed_object_key',
         'thumbnail_key',
+        'display_key',
         'live_disk',
         'live_object_key',
         'live_original_filename',
@@ -114,6 +119,7 @@ class Media extends Model
         'live_expected_size_bytes',
         'live_content_id',
         'reviewed_thumbnail_key',
+        'reviewed_display_key',
         'original_filename',
         'mime_type',
         'perceptual_hash',
@@ -173,6 +179,8 @@ class Media extends Model
             'multipart_initiated_at' => 'datetime',
             'character_id' => 'integer',
             'event_id' => 'integer',
+            'display_width' => 'integer',
+            'display_height' => 'integer',
             'photo_width' => 'integer',
             'photo_height' => 'integer',
             'photo_pixel_area' => 'integer',
@@ -464,7 +472,11 @@ class Media extends Model
         // A Live clip is part of what is approved; other items keep their version.
         $live = $this->livePlaybackObjectKey();
 
-        return substr(hash('sha256', $this->playbackObjectKey().'|'.$this->playbackThumbnailKey().($live !== null ? '|'.$live : '')), 0, 16);
+        // So is a display copy; items without one keep their version.
+        $display = $this->playbackDisplayKey();
+
+        return substr(hash('sha256', $this->playbackObjectKey().'|'.$this->playbackThumbnailKey()
+            .($live !== null ? '|'.$live : '').($display !== null ? '|display:'.$display : '')), 0, 16);
     }
 
     public function playbackThumbnailKey(): ?string
@@ -474,6 +486,25 @@ class Media extends Model
         }
 
         return $this->thumbnail_key;
+    }
+
+    /**
+     * The display copy viewers show instead of the original: a JPEG of at
+     * most 2048 pixels on its longest edge (docs/media/storage-and-buckets.md).
+     * Approved media serves its immutable reviewed copy, as for thumbnails.
+     * Null for videos, small photos the browser left as they were, and
+     * uploads whose copy could not be made.
+     */
+    public function playbackDisplayKey(): ?string
+    {
+        if ($this->type !== MediaType::Photo) {
+            return null;
+        }
+        if (! $this->isRejected() && $this->reviewed_display_key !== null) {
+            return $this->reviewed_display_key;
+        }
+
+        return $this->display_key;
     }
 
     /**

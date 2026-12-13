@@ -22,13 +22,18 @@
  */
 
 import { prepareHeifPhoto } from '@/media/heifPhoto';
-import { generatePhotoThumbnail } from '@/media/imageProcessing';
+import { generatePhotoDisplay, generatePhotoThumbnail } from '@/media/imageProcessing';
 import { safeInternalUrl } from '@/security/dom-url';
 
 import { type ApiResponse, messageOf, requestJson, type RetryOptions, TRANSIENT_STATUSES, withRetry } from './retry';
 
-export type DerivativeKind = 'thumbnail';
-export type DerivativeMethod = 'photo_thumbnail' | 'heif_preview';
+export type DerivativeKind = 'thumbnail' | 'display';
+/**
+ * How the server asks for the JPEG to be made (MediaDerivativeKind::browserMethod):
+ * a 480px thumbnail or a 2048px display copy, from an ordinary photo or from a
+ * HEIC original, whose display copy is its JPEG preview.
+ */
+export type DerivativeMethod = 'photo_thumbnail' | 'photo_display' | 'heif_thumbnail' | 'heif_preview';
 
 export interface StartedRebuild {
   rebuild: string;
@@ -51,8 +56,18 @@ export interface RebuildDeps {
 }
 
 async function deriveInBrowser(method: DerivativeMethod, source: File, signal: AbortSignal): Promise<Blob> {
-  if (method === 'heif_preview') return (await prepareHeifPhoto(source, signal)).preview;
-  return await generatePhotoThumbnail(source);
+  switch (method) {
+    case 'heif_preview':
+      return (await prepareHeifPhoto(source, signal)).preview;
+    case 'heif_thumbnail':
+      // As an upload does: the thumbnail is made from the HEIC's JPEG preview.
+      return await generatePhotoThumbnail((await prepareHeifPhoto(source, signal)).preview);
+    case 'photo_display':
+      return await generatePhotoDisplay(source);
+    case 'photo_thumbnail':
+      return await generatePhotoThumbnail(source);
+  }
+  throw new Error('This browser cannot build that derivative.');
 }
 
 export const browserRebuildDeps: RebuildDeps = {

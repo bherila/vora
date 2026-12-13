@@ -2,6 +2,7 @@
 
 namespace App\Services\Events;
 
+use App\Enums\MediaDerivativeKind;
 use App\Support\Blockhash;
 use GdImage;
 use RuntimeException;
@@ -10,8 +11,9 @@ use RuntimeException;
  * What the browser's upload client derives from a photo before it asks for an
  * upload URL (resources/js/media/uploadMediaFile.ts), computed on the host from
  * a local JPEG or PNG for events:import-photos: the SHA-256, a JPEG thumbnail at
- * most 480 px on its long edge, the perceptual hash, the upright dimensions, the
- * EXIF summary flags and the capture time.
+ * most 480 px on its long edge, a display copy at most 2048 px unless the photo
+ * is already that small (MediaDerivativeKind::expects()), the perceptual hash,
+ * the upright dimensions, the EXIF summary flags and the capture time.
  */
 final class LocalPhoto
 {
@@ -20,6 +22,8 @@ final class LocalPhoto
     private const THUMBNAIL_MAX_EDGE = 480;
 
     private const THUMBNAIL_QUALITY = 78;
+
+    private const DISPLAY_QUALITY = 82;
 
     private const HASH_MAX_EDGE = 256;
 
@@ -35,6 +39,7 @@ final class LocalPhoto
         public readonly string $perceptualHash,
         public readonly array $metadata,
         public readonly ?string $capturedAt,
+        public readonly ?string $display = null,
     ) {}
 
     public static function mimeType(string $path): ?string
@@ -77,6 +82,14 @@ final class LocalPhoto
         // gives the same pixels as rotating the original.
         $thumbnail = self::upright(self::fit($image, self::THUMBNAIL_MAX_EDGE), $orientation);
         $hashImage = self::upright(self::fit($image, self::HASH_MAX_EDGE), $orientation);
+        $displayBytes = null;
+        if (max($width, $height) > MediaDerivativeKind::DISPLAY_MAX_EDGE || $size >= MediaDerivativeKind::DISPLAY_SKIP_BELOW_BYTES) {
+            $display = self::upright(self::fit($image, MediaDerivativeKind::DISPLAY_MAX_EDGE), $orientation);
+            ob_start();
+            imagejpeg($display, null, self::DISPLAY_QUALITY);
+            $displayBytes = (string) ob_get_clean();
+            unset($display);
+        }
         unset($image);
 
         ob_start();
@@ -102,6 +115,7 @@ final class LocalPhoto
                 'has_camera' => self::hasText($exif['Make'] ?? null) || self::hasText($exif['Model'] ?? null),
             ],
             capturedAt: self::captureTime($capture, $offset),
+            display: $displayBytes === '' ? null : $displayBytes,
         );
     }
 

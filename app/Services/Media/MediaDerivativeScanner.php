@@ -10,8 +10,8 @@ use App\Models\Media;
 use App\Services\FileStorageService;
 
 /**
- * Finds media whose derivative (today: the thumbnail slot) is missing or bad,
- * for the admin rebuild tool and `media:thumbnails:check`
+ * Finds media whose derivative (the thumbnail, or a photo's display copy) is
+ * missing or bad, for the admin rebuild tool and `media:thumbnails:check`
  * (docs/media/thumbnail-rebuild.md). Read-only.
  *
  * Rows are examined in id order after a cursor, at most MAX_BATCH per call,
@@ -38,6 +38,8 @@ final class MediaDerivativeScanner
             // Rejected media is never shown, and a rebuild must not touch it.
             ->where('moderation_status', '!=', ModerationStatus::Rejected->value)
             ->when($type !== null, fn ($query) => $query->where('type', $type?->value))
+            // Only photos have display copies.
+            ->when($kind === MediaDerivativeKind::Display, fn ($query) => $query->where('type', MediaType::Photo->value))
             ->when($after !== null, fn ($query) => $query->where('id', '>', $after))
             ->orderBy('id')
             ->limit($limit)
@@ -79,14 +81,17 @@ final class MediaDerivativeScanner
         $issues = [];
 
         if (! is_string($working)) {
-            $issues[] = $preview ? MediaDerivativeIssue::PreviewMissing : MediaDerivativeIssue::Missing;
+            // A small photo has no display copy by design.
+            if ($kind->expects($media)) {
+                $issues[] = $preview && $kind === MediaDerivativeKind::Display ? MediaDerivativeIssue::PreviewMissing : MediaDerivativeIssue::Missing;
+            }
         } else {
             $issue = $this->objectIssue($kind, $working);
             if ($issue === false) {
                 return null;
             }
             if ($issue !== null) {
-                $issues[] = $preview && $issue === MediaDerivativeIssue::ObjectMissing ? MediaDerivativeIssue::PreviewMissing : $issue;
+                $issues[] = $preview && $kind === MediaDerivativeKind::Display && $issue === MediaDerivativeIssue::ObjectMissing ? MediaDerivativeIssue::PreviewMissing : $issue;
             }
         }
 
@@ -120,7 +125,9 @@ final class MediaDerivativeScanner
             // A poster an owner chose from a moment is never replaced.
             MediaObjectKeys::isChosenPoster(is_string($working) ? $working : null),
             MediaObjectKeys::isChosenPoster(is_string($reviewed) ? $reviewed : null) => 'chosen_poster',
-            $kind->browserMethod($media) === null => 'needs_transcoder',
+            $kind->browserMethod($media) === null => $kind === MediaDerivativeKind::Display ? 'not_applicable' : 'needs_transcoder',
+            // A GIF keeps its animation; a small photo is shown as it is.
+            ! is_string($working) && ! $kind->expects($media) => 'not_needed',
             // A snapshot made before review is what approval publishes; only
             // review may replace it.
             $media->isPendingReview() && is_string($reviewed) => 'review_snapshot',

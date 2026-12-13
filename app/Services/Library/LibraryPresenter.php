@@ -103,15 +103,17 @@ class LibraryPresenter
         ];
     }
 
-    /** The image the item page shows for a photo; null for a video. */
+    /**
+     * The image the item page shows for a photo (its display copy when it has
+     * one, as `media.url`); null for a video.
+     */
     private function displayUrl(LibraryItem $item, Media $media, User $viewer): ?string
     {
-        $previewOnly = $media->requiresPhotoPreview() || ! app(EventAccess::class)->canDownloadOriginal($viewer, $media);
-        if ($media->type->isVideo() || ($previewOnly && $media->playbackThumbnailKey() === null)) {
-            return null;
-        }
+        $variant = $media->isReady()
+            ? $this->assets->displayVariant($media, previewOnly: ! app(EventAccess::class)->canDownloadOriginal($viewer, $media))
+            : null;
 
-        return route('library.asset', ['ulid' => $item->ulid, 'variant' => $previewOnly ? 'thumbnail' : 'original'], false);
+        return $variant === null ? null : route('library.asset', ['ulid' => $item->ulid, 'variant' => $variant], false);
     }
 
     /** @return array<string, mixed> */

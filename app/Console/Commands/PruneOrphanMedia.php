@@ -66,6 +66,9 @@ class PruneOrphanMedia extends Command
                 if ($media->thumbnail_key !== null) {
                     $this->line("  and thumbnail ({$thumbnailDisk}/{$media->thumbnail_key})");
                 }
+                if ($media->display_key !== null) {
+                    $this->line("  and display copy ({$thumbnailDisk}/{$media->display_key})");
+                }
 
                 continue;
             }
@@ -95,11 +98,13 @@ class PruneOrphanMedia extends Command
                         }
                         $deleted++;
                     }
-                    if ($media->thumbnail_key !== null && $storage->fileExists($thumbnailDisk, $media->thumbnail_key)) {
-                        if (! $storage->deleteFile($thumbnailDisk, $media->thumbnail_key)) {
-                            throw new \RuntimeException('Stale upload cleanup failed. Keeping the reservation for retry.');
+                    foreach (array_filter([$media->thumbnail_key, $media->display_key]) as $derivativeKey) {
+                        if ($storage->fileExists($thumbnailDisk, $derivativeKey)) {
+                            if (! $storage->deleteFile($thumbnailDisk, $derivativeKey)) {
+                                throw new \RuntimeException('Stale upload cleanup failed. Keeping the reservation for retry.');
+                            }
+                            $deleted++;
                         }
-                        $deleted++;
                     }
                     if ($media->live_disk !== null && $media->live_object_key !== null && $storage->fileExists($media->live_disk, $media->live_object_key)) {
                         if (! $storage->deleteFile($media->live_disk, $media->live_object_key)) {

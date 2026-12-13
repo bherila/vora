@@ -27,6 +27,14 @@ test('scans with the cursor and type filter, retrying a rate limit', async () =>
   );
 });
 
+test('scans for display copies when asked', async () => {
+  const fetchMock = jest.fn().mockResolvedValue(response(200, page(null)));
+  Object.defineProperty(globalThis, 'fetch', { configurable: true, value: fetchMock });
+
+  await fetchScanPage(null, 'photo', new AbortController().signal, 'display');
+  expect(fetchMock).toHaveBeenCalledWith('/api/admin/media/thumbnails/scan?kind=display&limit=100&type=photo', expect.anything());
+});
+
 test('a scan that keeps failing reports the server message', async () => {
   const fetchMock = jest.fn().mockResolvedValue(response(422, { message: 'The cursor field must be an integer.' }));
   Object.defineProperty(globalThis, 'fetch', { configurable: true, value: fetchMock });
@@ -44,7 +52,7 @@ test('the loop follows the cursor to the end, spacing request starts', async () 
     return pages[String(cursor)] as ScanPage;
   });
 
-  const run = scanLoop(fetchPage, { from: null, type: 'all', signal: new AbortController().signal, pacer: createScanPacer(2500), onPage: () => true });
+  const run = scanLoop(fetchPage, { from: null, type: 'all', kind: 'thumbnail', signal: new AbortController().signal, pacer: createScanPacer(2500), onPage: () => true });
   await jest.advanceTimersByTimeAsync(10_000);
 
   await expect(run).resolves.toBeNull();
@@ -55,8 +63,9 @@ test('the loop follows the cursor to the end, spacing request starts', async () 
 
 test('the loop stops when told to and returns where to continue', async () => {
   const fetchPage = jest.fn(async (cursor: number | null) => page((cursor ?? 0) + 100));
-  const run = scanLoop(fetchPage, { from: 400, type: 'all', signal: new AbortController().signal, pacer: createScanPacer(0), onPage: () => false });
+  const run = scanLoop(fetchPage, { from: 400, type: 'all', kind: 'display', signal: new AbortController().signal, pacer: createScanPacer(0), onPage: () => false });
 
   await expect(run).resolves.toBe(500);
+  expect(fetchPage).toHaveBeenCalledWith(400, 'all', expect.any(AbortSignal), 'display');
   expect(fetchPage).toHaveBeenCalledTimes(1);
 });

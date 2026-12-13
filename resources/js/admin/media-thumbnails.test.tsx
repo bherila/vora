@@ -35,8 +35,8 @@ const video = (id: number, reason = 'needs_transcoder'): DerivativeCandidate =>
 const range = (from: number, length: number): DerivativeCandidate[] => Array.from({ length }, (_, index) => candidate(from + index));
 
 /** Answers each scan by its cursor; an unknown cursor fails the test loudly. */
-function scanner(pages: Record<string, ScanPage>): jest.Mock<Promise<ScanPage>, [number | null, string, AbortSignal]> {
-  return jest.fn(async (cursor: number | null, _type: string, _signal: AbortSignal) => {
+function scanner(pages: Record<string, ScanPage>): jest.Mock<Promise<ScanPage>, [number | null, string, AbortSignal, string]> {
+  return jest.fn(async (cursor: number | null, _type: string, _signal: AbortSignal, _kind: string) => {
     const found = pages[String(cursor)];
     if (found === undefined) throw new Error(`Unexpected scan from ${String(cursor)}`);
     return found;
@@ -59,7 +59,7 @@ test('lists the batch with reasons, owner and why a video is not rebuildable', a
   render(<AdminMediaThumbnailsPage rebuild={jest.fn()} scanPage={scanPage} scanIntervalMs={0} />);
 
   expect(await screen.findByText('Photo 1')).toBeInTheDocument();
-  expect(scanPage).toHaveBeenCalledWith(null, 'all', expect.any(AbortSignal));
+  expect(scanPage).toHaveBeenCalledWith(null, 'all', expect.any(AbortSignal), 'thumbnail');
   expect(screen.getByText('Object missing')).toBeInTheDocument();
   expect(screen.getByText('Oversized')).toBeInTheDocument();
   expect(screen.getAllByText('Owner account')).toHaveLength(4);
@@ -67,7 +67,7 @@ test('lists the batch with reasons, owner and why a video is not rebuildable', a
   expect(screen.getByRole('button', { name: 'Rebuild all listed (3)' })).toBeEnabled();
 
   fireEvent.click(screen.getByRole('button', { name: 'Scan next batch' }));
-  await waitFor(() => expect(scanPage).toHaveBeenLastCalledWith(50, 'all', expect.any(AbortSignal)));
+  await waitFor(() => expect(scanPage).toHaveBeenLastCalledWith(50, 'all', expect.any(AbortSignal), 'thumbnail'));
   expect(await screen.findByText('Nothing listed. Scan on.')).toBeInTheDocument();
 });
 
@@ -118,6 +118,22 @@ test('rebuilds only the selected items', async () => {
   expect(rebuild).toHaveBeenCalledWith(3, 'thumbnail', expect.any(AbortSignal), expect.any(Function));
 });
 
+test('switching to display copies rescans for them and rebuilds that kind', async () => {
+  const rebuild = jest.fn(async () => {});
+  const scanPage = scanner({ null: page([candidate(5, { issues: ['missing'] }), candidate(6, { rebuildable: false, blocked_reason: 'not_needed', issues: [] })], null) });
+  render(<AdminMediaThumbnailsPage rebuild={rebuild} scanPage={scanPage} scanIntervalMs={0} />);
+  await screen.findByText('Photo 5');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Display copies' }));
+  await waitFor(() => expect(scanPage).toHaveBeenLastCalledWith(null, 'all', expect.any(AbortSignal), 'display'));
+  expect(await screen.findByText('Small enough to show as is')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Rebuild all listed (1)' }));
+
+  await waitFor(() => expect(screen.getByText('Rebuilt')).toBeInTheDocument());
+  expect(rebuild).toHaveBeenCalledWith(5, 'display', expect.any(AbortSignal), expect.any(Function));
+  expect(screen.getByRole('img', { name: 'Rebuilt display copy' })).toHaveAttribute('src', expect.stringContaining('/asset/display'));
+});
+
 describe('Scan to the end', () => {
   test('accumulates problems across batches, pausing between scans, until the end', async () => {
     jest.useFakeTimers();
@@ -127,9 +143,9 @@ describe('Scan to the end', () => {
       200: page([candidate(5)], null, 37),
     });
     const startedAt: number[] = [];
-    const scanPage = jest.fn((cursor: number | null, type: string, signal: AbortSignal) => {
+    const scanPage = jest.fn((cursor: number | null, type: string, signal: AbortSignal, kind: string) => {
       startedAt.push(Date.now());
-      return pages(cursor, type, signal);
+      return pages(cursor, type, signal, kind);
     });
     // Inside act so the first scan starts before any fake time passes.
     await act(async () => { render(<AdminMediaThumbnailsPage rebuild={jest.fn()} scanPage={scanPage} />); });

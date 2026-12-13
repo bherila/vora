@@ -149,7 +149,8 @@ final class MediaDerivativeRebuildService
             }
         }
 
-        $outcome = DB::transaction(function () use ($request, $admin, $rebuild, $kind, $reviewedKey): array {
+        $dimensions = @getimagesizefromstring((string) $bytes);
+        $outcome = DB::transaction(function () use ($request, $admin, $rebuild, $kind, $reviewedKey, $dimensions): array {
             $locked = MediaDerivativeRebuild::query()->whereKey($rebuild->id)->lockForUpdate()->firstOrFail();
             if ($locked->status === MediaDerivativeRebuild::STATUS_COMPLETED) {
                 return ['completed' => true, 'replaced' => []];
@@ -170,6 +171,9 @@ final class MediaDerivativeRebuildService
                 $kind->workingColumn() => $locked->object_key,
                 $kind->reviewedColumn() => $reviewedKey,
             ]);
+            if ($kind === MediaDerivativeKind::Display && $dimensions !== false) {
+                $media->forceFill(['display_width' => $dimensions[0], 'display_height' => $dimensions[1]]);
+            }
             // Quietly: a new derivative changes nothing an observer publishes.
             $media->saveQuietly();
             $locked->forceFill([
@@ -307,7 +311,8 @@ final class MediaDerivativeRebuildService
             return;
         }
         $referenced = Media::withTrashed()->where(function ($query) use ($key): void {
-            $query->where('thumbnail_key', $key)->orWhere('reviewed_thumbnail_key', $key);
+            $query->where('thumbnail_key', $key)->orWhere('reviewed_thumbnail_key', $key)
+                ->orWhere('display_key', $key)->orWhere('reviewed_display_key', $key);
         })->exists();
         if ($referenced) {
             return;

@@ -822,6 +822,20 @@ export function AdminMediaPage() {
                     : <MediaPlayer item={item} className="max-h-64 w-full object-contain" />}
                 </div>
                 {item.live?.status === 'ready' && item.live.master_url && <ClipReview key={item.live.master_url} src={item.live.master_url} />}
+                {item.display_url && !isHeifMimeType(item.mime_type) && (
+                  <div className="grid gap-1">
+                    <span className="text-xs text-muted-foreground">
+                      Display copy (shown in viewers — review this too)
+                    </span>
+                    <div className="overflow-hidden rounded-md bg-muted">
+                      <ProtectedImage
+                        src={item.display_url}
+                        alt={`Display copy of ${item.title || item.original_filename}`}
+                        className="max-h-64 w-full object-contain"
+                      />
+                    </div>
+                  </div>
+                )}
                 {item.thumbnail_url && (
                   <div className="grid gap-1">
                     <span className="text-xs text-muted-foreground">

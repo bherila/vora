@@ -239,6 +239,8 @@ class MediaController extends Controller implements HasMiddleware
             thumbnailSizeBytes: $request->validated('thumbnail_size') !== null ? (int) $request->validated('thumbnail_size') : null,
             uploadBatch: $request->validated('upload_batch'),
             liveClip: $request->liveClip(),
+            wantsDisplay: $request->displaySize() !== null,
+            displaySizeBytes: $request->displaySize(),
         );
 
         $media = $result['media'];
@@ -262,6 +264,8 @@ class MediaController extends Controller implements HasMiddleware
             'upload_headers' => $result['upload_headers'],
             'thumbnail_upload_url' => $result['thumbnail_upload_url'],
             'thumbnail_upload_headers' => $result['thumbnail_upload_headers'],
+            'display_upload_url' => $result['display_upload_url'],
+            'display_upload_headers' => $result['display_upload_headers'],
             'live_upload_url' => $result['live_upload_url'],
             'live_upload_headers' => $result['live_upload_headers'],
             'multipart' => [

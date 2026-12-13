@@ -65,6 +65,13 @@ const BLOCKED_LABELS: Record<string, string> = {
   review_snapshot: 'Review copy exists: review the item instead',
   rejected: 'Rejected',
   unavailable: 'Unavailable',
+  not_applicable: 'Videos have no display copy',
+  not_needed: 'Small enough to show as is',
+};
+
+const KIND_LABELS: Record<DerivativeKind, string> = {
+  thumbnail: 'Thumbnails',
+  display: 'Display copies',
 };
 
 const STATUS_LABELS: Record<RebuildStatus, string> = {
@@ -107,6 +114,7 @@ export function AdminMediaThumbnailsPage({
   scanPage = fetchScanPage,
   scanIntervalMs = SCAN_MIN_INTERVAL_MS,
 }: AdminMediaThumbnailsPageProps) {
+  const [kind, setKind] = useState<DerivativeKind>('thumbnail');
   const [type, setType] = useState<TypeFilter>('all');
   const [candidates, setCandidates] = useState<DerivativeCandidate[]>([]);
   const [cursor, setCursor] = useState<number | null>(null);
@@ -151,12 +159,12 @@ export function AdminMediaThumbnailsPage({
   };
 
   /** One batch: replaces the list (the first load, "Scan from the start", "Scan next batch"). */
-  const scanOnce = async (from: number | null, filter: TypeFilter): Promise<void> => {
+  const scanOnce = async (from: number | null, filter: TypeFilter, derivative: DerivativeKind = kind): Promise<void> => {
     const controller = begin('scanning');
     setFixTotals(null);
     try {
       await pacerRef.current.next(controller.signal);
-      const page = await scanPage(from, filter, controller.signal);
+      const page = await scanPage(from, filter, controller.signal, derivative);
       controller.signal.throwIfAborted();
       if (from === null) {
         setScanned(0);
@@ -174,9 +182,9 @@ export function AdminMediaThumbnailsPage({
   };
 
   useEffect(() => {
-    void scanOnce(null, type);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- rescan from the start only when the type filter changes
-  }, [type]);
+    void scanOnce(null, type, kind);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- rescan from the start only when the type filter or derivative changes
+  }, [type, kind]);
 
   const rebuildable = candidates.filter((item) => item.rebuildable);
   const untried = rebuildable.filter((item) => states[item.id] === undefined || ['queued', 'stopped'].includes(states[item.id]?.status ?? ''));
@@ -198,6 +206,7 @@ export function AdminMediaThumbnailsPage({
       await scanLoop(scanPage, {
         from: cursor,
         type,
+        kind,
         signal: controller.signal,
         pacer: pacerRef.current,
         onPage: (page) => {
@@ -219,7 +228,7 @@ export function AdminMediaThumbnailsPage({
     if (queue.length === 0 || activity !== 'idle') return;
     const controller = begin('rebuilding');
     setRunning({ total: queue.length });
-    const summary = await runQueue(queue, (item, signal, step) => rebuild(item.id, 'thumbnail', signal, step), {
+    const summary = await runQueue(queue, (item, signal, step) => rebuild(item.id, kind, signal, step), {
       concurrency: REBUILD_CONCURRENCY,
       signal: controller.signal,
       onUpdate,
@@ -257,7 +266,7 @@ export function AdminMediaThumbnailsPage({
     };
     const rebuildAll = async (items: DerivativeCandidate[]): Promise<void> => {
       if (items.length === 0) return;
-      const summary: QueueSummary = await runQueue(items, (item, itemSignal, step) => rebuild(item.id, 'thumbnail', itemSignal, step), {
+      const summary: QueueSummary = await runQueue(items, (item, itemSignal, step) => rebuild(item.id, kind, itemSignal, step), {
         concurrency: REBUILD_CONCURRENCY,
         signal,
         onUpdate,
@@ -274,6 +283,7 @@ export function AdminMediaThumbnailsPage({
         await scanLoop(scanPage, {
           from: cursor,
           type,
+          kind,
           signal,
           pacer: pacerRef.current,
           onPage: async (page) => {
@@ -332,10 +342,20 @@ export function AdminMediaThumbnailsPage({
       <div className="space-y-1">
         <h1 className="text-2xl font-bold">Thumbnail rebuild</h1>
         <p className="text-muted-foreground">
-          Media whose thumbnail or HEIC display preview is missing or bad. Rebuilding reads the original through the app, makes the
-          image in this browser with the upload code, and swaps it in once the server has checked it. Approved media is rebuilt from
-          its reviewed original; video posters need the transcoder and are only listed.
+          Media whose thumbnail or display copy is missing or bad. Thumbnails fill grids; display copies, at most 2048 pixels on
+          the longest edge, are what viewers load instead of the original, and a HEIC photo's display copy is its JPEG preview.
+          Rebuilding reads the original through the app, makes the image in this browser with the upload code, and swaps it in once
+          the server has checked it. Approved media is rebuilt from its reviewed original; video posters need the transcoder and are
+          only listed.
         </p>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2" aria-label="Derivative">
+        {(['thumbnail', 'display'] as const).map((option) => (
+          <Button key={option} type="button" size="sm" variant={kind === option ? 'default' : 'outline'} disabled={busy} aria-pressed={kind === option} onClick={() => setKind(option)}>
+            {KIND_LABELS[option]}
+          </Button>
+        ))}
       </div>
 
       <div className="flex flex-wrap items-center gap-2" aria-label="Media type">
@@ -428,7 +448,12 @@ export function AdminMediaThumbnailsPage({
                   )}
                 </div>
                 {state?.status === 'done' && (
-                  <ProtectedImage src={`/api/media/by-ulid/${item.ulid}/asset/thumbnail`} alt="Rebuilt thumbnail" loading="lazy" className="h-16 w-16 rounded object-cover" />
+                  <ProtectedImage
+                    src={`/api/media/by-ulid/${item.ulid}/asset/${kind}`}
+                    alt={kind === 'display' ? 'Rebuilt display copy' : 'Rebuilt thumbnail'}
+                    loading="lazy"
+                    className="h-16 w-16 rounded object-cover"
+                  />
                 )}
                 <Button type="button" size="sm" variant="outline" disabled={!item.rebuildable || busy || state?.status === 'done'} onClick={() => void start([item])}>
                   Rebuild

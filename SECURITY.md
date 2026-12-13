@@ -54,7 +54,18 @@ enforces are listed under "Security invariants" in [AGENTS.md](AGENTS.md).
   `media.hls_segments.url_ttl` (30 minutes), for every media purpose; repeat fetches inside
   that window are neither re-authorized nor audited (docs/media/s3-hls-integration.md).
 
-- **A rebuilt thumbnail shows its original because the administrator's browser made it.**
+- **A display copy shows its original because the uploader's browser made it.** Viewers
+  load a photo's display copy instead of its original (docs/media/storage-and-buckets.md,
+  "Display copies"). The server checks only that it is a JPEG within 2048 pixels and the
+  size limit, as it does for thumbnails. Admin review shows the display copy beside the
+  original, so a copy that does not match is caught there (an account exempt from review
+  skips that check, as it skips the rest of review); approval then freezes it in a
+  reviewed copy.
+  Storage quotas charge originals only, so a display copy may be no larger than its
+  original, and a HEIC/HEIF photo's display copy and thumbnail together stay within
+  `media.display.max_bytes` (`StoreMediaRequest`), the allowance its preview had before.
+
+- **A rebuilt thumbnail or display copy shows its original because the administrator's browser made it.**
   The admin rebuild tool (`MediaDerivativeRebuildService`, docs/media/thumbnail-rebuild.md)
   checks that the uploaded file is a JPEG of the signed size and allowed dimensions,
   then copies it to the reviewed key of approved media, but cannot check that the picture

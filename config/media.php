@@ -98,6 +98,14 @@ return [
         'max_bytes' => 5 * 1024 * 1024,
     ],
 
+    // A photo's display copy (at most 2048 px, JPEG) is stored on the
+    // thumbnail disk and checked on completion like the thumbnail; this is its
+    // hard limit (a typical copy is a few hundred KB). HEIC/HEIF photos must
+    // have one: it is how browsers show them.
+    'display' => [
+        'max_bytes' => 5 * 1024 * 1024,
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | Object key prefix

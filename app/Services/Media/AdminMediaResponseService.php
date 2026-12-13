@@ -2,6 +2,7 @@
 
 namespace App\Services\Media;
 
+use App\Enums\MediaDerivativeKind;
 use App\Models\Media;
 use App\Services\FileStorageService;
 use App\Support\MediaPresenter;
@@ -17,11 +18,16 @@ class AdminMediaResponseService
     ) {}
 
     /**
-     * @return array{url: ?string, download_url: ?string, thumbnail_url: ?string, video: ?array<string, mixed>, live: ?array<string, mixed>}
+     * Review shows the original (`url`, or for HEIC/HEIF its uploader preview,
+     * checked against the original in the browser) and, separately, the
+     * thumbnail and the display copy viewers are shown (`display_url`), so
+     * every image the approval publishes is seen.
+     *
+     * @return array{url: ?string, download_url: ?string, thumbnail_url: ?string, display_url: ?string, video: ?array<string, mixed>, live: ?array<string, mixed>}
      */
     public function extras(Media $media, bool $downloadAll = false): array
     {
-        $extras = ['url' => null, 'download_url' => null, 'thumbnail_url' => null, 'video' => null, 'live' => null];
+        $extras = ['url' => null, 'download_url' => null, 'thumbnail_url' => null, 'display_url' => null, 'video' => null, 'live' => null];
 
         if (! $media->isReady()) {
             return $extras;
@@ -60,8 +66,21 @@ class AdminMediaResponseService
             );
         }
 
+        $displayKey = $media->playbackDisplayKey();
+        if ($displayKey !== null) {
+            $extras['display_url'] = $this->storage->getSignedViewUrl(
+                MediaDerivativeKind::Display->disk(),
+                $displayKey,
+                $ttl,
+                'image/jpeg',
+                stable: true,
+            );
+        }
+
         if ($media->requiresPhotoPreview()) {
-            $extras['url'] = $extras['thumbnail_url'];
+            // The uploader's preview, now the display copy (older rows kept
+            // it in the thumbnail slot).
+            $extras['url'] = $extras['display_url'] ?? $extras['thumbnail_url'];
         }
 
         if ($media->type->isVideo()) {

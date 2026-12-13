@@ -518,6 +518,8 @@ async function checkPhotoVersions(admin: Page, uploader: Page, viewer: Page, vie
   for (const version of versions.data) expect((await viewer.request.get(version.download_url)).status()).toBe(200);
   const original = (await success<{ data: EventMedia }>(viewer, 'GET', `/api/events/media/${heic.data.ulid}`)).data;
   await expectOriginalHeic(viewer, await viewer.request.get(original.download_url));
+  // The viewer shows the HEIC's JPEG display copy; the original is only downloaded.
+  expect(original.url, 'Viewers load the display copy, not the original').toMatch(/asset\/display|displays\//);
   const jpegDownload = await viewer.request.get(versions.data[1].download_url);
   expect(new TextDecoder().decode(await jpegDownload.body())).toContain('Exif\0\0');
   expect(JSON.stringify(versions)).not.toMatch(/GPSLatitude|GPSLongitude|latitude|longitude|2026:10:22/);

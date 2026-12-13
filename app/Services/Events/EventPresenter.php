@@ -42,7 +42,9 @@ class EventPresenter
         $owned = $media->user_id === $viewer->id;
         $data = $owned ? $this->media->item($media, resolveHls: $resolveHls) : $this->media->visitorItem($media, resolveHls: $resolveHls);
         $canDownload = app(EventAccess::class)->canDownloadOriginal($viewer, $media);
-        if (! $canDownload && ! $media->type->isVideo()) {
+        // Without the original, a photo is shown from its display copy when it
+        // has one (already in `url`), otherwise from its thumbnail.
+        if (! $canDownload && ! $media->type->isVideo() && $media->playbackDisplayKey() === null) {
             $data['url'] = $data['thumbnail_url'] ?? null;
             $data['url_fallback'] = $data['thumbnail_url_fallback'] ?? null;
         }
@@ -83,7 +85,7 @@ class EventPresenter
      * original so the reviewer can decode it before approving.
      *
      * @param  array<string, mixed>  $data
-     * @return array{pending: true, review_version: string, preparing: bool, requires_original_check: bool, original_url: ?string, original_size_bytes: ?int, original_filename: string}|null
+     * @return array{pending: true, review_version: string, preparing: bool, requires_original_check: bool, original_url: ?string, original_size_bytes: ?int, original_filename: string, display_url: ?string}|null
      */
     private function review(Media $media, User $viewer, bool $owned, bool $resolveHls, array &$data): ?array
     {
@@ -111,6 +113,8 @@ class EventPresenter
             'original_url' => $media->requiresPhotoPreview() ? $extras['download_url'] : null,
             'original_size_bytes' => $media->size_bytes,
             'original_filename' => $media->original_filename,
+            // The display copy attendees will see instead of the original.
+            'display_url' => $extras['display_url'],
         ];
     }
 }
