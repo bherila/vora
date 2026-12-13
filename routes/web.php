@@ -398,7 +398,7 @@ Route::middleware(['auth', 'approved'])->group(function () {
         Route::delete('/bulk', [MediaController::class, 'bulkDestroy']);
         Route::get('/by-ulid/{ulid}', [MediaController::class, 'showByUlid']);
         Route::get('/by-ulid/{ulid}/asset/{variant}', [MediaAssetController::class, 'show'])
-            ->where('variant', 'original|thumbnail')
+            ->where('variant', 'original|display|thumbnail')
             ->name('media.asset');
         Route::get('/by-ulid/{ulid}/share-links', [MediaShareLinkController::class, 'index']);
         Route::post('/by-ulid/{ulid}/share-links', [MediaShareLinkController::class, 'store'])

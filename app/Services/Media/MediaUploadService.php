@@ -3,6 +3,7 @@
 namespace App\Services\Media;
 
 use App\Enums\Audience;
+use App\Enums\MediaDerivativeKind;
 use App\Enums\MediaPurpose;
 use App\Enums\MediaType;
 use App\Enums\ModerationStatus;
@@ -58,7 +59,9 @@ class MediaUploadService
      * URL. When $perceptualHash is supplied (photos) it is persisted for future
      * near-duplicate detection. When $wantsThumbnail is true a second presigned
      * URL is returned for the client-generated JPEG thumbnail/poster, which is
-     * stored on the dedicated thumbnail disk.
+     * stored on the dedicated thumbnail disk. When $wantsDisplay is true (photos
+     * only) a third is returned for the photo's display copy, the ≤2048px JPEG
+     * viewers show instead of the original; a HEIC/HEIF photo must send one.
      *
      * @param  list<int>  $interestIds
      * @param  array{filename: string, content_type: string, size: int, content_id: ?string}|null  $liveClip
@@ -68,6 +71,8 @@ class MediaUploadService
      *     upload_headers: array<string, string>,
      *     thumbnail_upload_url: ?string,
      *     thumbnail_upload_headers: ?array<string, string>,
+     *     display_upload_url: ?string,
+     *     display_upload_headers: ?array<string, string>,
      *     live_upload_url: ?string,
      *     live_upload_headers: ?array<string, string>,
      * }
@@ -94,8 +99,10 @@ class MediaUploadService
         ?string $capturedAt = null,
         ?string $uploadBatch = null,
         ?array $liveClip = null,
+        bool $wantsDisplay = false,
+        ?int $displaySizeBytes = null,
     ): array {
-        return DB::transaction(function () use ($user, $type, $filename, $mimeType, $title, $audience, $interestIds, $wantsThumbnail, $perceptualHash, $purpose, $discoverable, $characterId, $fileHash, $expectedSizeBytes, $announceOnApproval, $thumbnailSizeBytes, $eventId, $photoMetadata, $capturedAt, $uploadBatch, $liveClip): array {
+        return DB::transaction(function () use ($user, $type, $filename, $mimeType, $title, $audience, $interestIds, $wantsThumbnail, $perceptualHash, $purpose, $discoverable, $characterId, $fileHash, $expectedSizeBytes, $announceOnApproval, $thumbnailSizeBytes, $eventId, $photoMetadata, $capturedAt, $uploadBatch, $liveClip, $wantsDisplay, $displaySizeBytes): array {
             $user = $this->quota->lock($user);
             if ($purpose === MediaPurpose::Event) {
                 // Bind the immutable event ACL before an object key or URL can
@@ -121,13 +128,15 @@ class MediaUploadService
                 throw new \InvalidArgumentException('An upload must declare its size before it can be presigned.');
             }
             $wantsThumbnail = $wantsThumbnail && $thumbnailSizeBytes !== null && $thumbnailSizeBytes > 0;
-            if ($type === MediaType::Photo && HeifPhoto::isMimeType($mimeType) && ! $wantsThumbnail) {
+            $wantsDisplay = $wantsDisplay && $type === MediaType::Photo && $displaySizeBytes !== null && $displaySizeBytes > 0;
+            if ($type === MediaType::Photo && HeifPhoto::isMimeType($mimeType) && ! $wantsDisplay) {
                 throw new \InvalidArgumentException('HEIC/HEIF photos require a JPEG display preview.');
             }
 
             $ulid = (string) Str::ulid();
             $key = MediaObjectKeys::original($type, $user->id, $ulid, $this->extensionFor($filename, $mimeType));
             $thumbnailKey = $wantsThumbnail ? MediaObjectKeys::thumbnail($ulid) : null;
+            $displayKey = $wantsDisplay ? MediaObjectKeys::display($ulid) : null;
             $liveKey = $liveClip === null ? null : MediaObjectKeys::liveClip($user->id, $ulid, $this->extensionFor($liveClip['filename'], $liveClip['content_type']));
             if ($purpose === MediaPurpose::Event && $type === MediaType::Photo && EventPhotoVersions::supportsMime($mimeType)) {
                 $perceptualHash = EventPhotoVersions::normalizeHash($perceptualHash);
@@ -143,6 +152,7 @@ class MediaUploadService
                 'disk' => $type->disk(),
                 'object_key' => $key,
                 'thumbnail_key' => $thumbnailKey,
+                'display_key' => $displayKey,
                 'original_filename' => $filename,
                 'mime_type' => $mimeType,
                 'perceptual_hash' => $perceptualHash,
@@ -200,6 +210,11 @@ class MediaUploadService
                 )
                 : null;
 
+            // The display copy too: bound to its declared length and JPEG.
+            $displaySigned = $displayKey !== null
+                ? $this->storage->getSignedUploadUrl(MediaDerivativeKind::Display->disk(), $displayKey, self::THUMBNAIL_MIME, (int) $displaySizeBytes, $ttl)
+                : null;
+
             // The clip has its own PUT, bound to its declared length.
             $liveSigned = $liveKey !== null
                 ? $this->storage->getSignedUploadUrl((string) $media->live_disk, $liveKey, (string) $media->live_mime_type, (int) $media->live_expected_size_bytes, $ttl)
@@ -211,6 +226,8 @@ class MediaUploadService
                 'upload_headers' => $signed['headers'],
                 'thumbnail_upload_url' => $thumbnailSigned['url'] ?? null,
                 'thumbnail_upload_headers' => $thumbnailSigned['headers'] ?? null,
+                'display_upload_url' => $displaySigned['url'] ?? null,
+                'display_upload_headers' => $displaySigned['headers'] ?? null,
                 'live_upload_url' => $liveSigned['url'] ?? null,
                 'live_upload_headers' => $liveSigned['headers'] ?? null,
             ];
@@ -264,6 +281,9 @@ class MediaUploadService
             if ($media->thumbnail_key !== null) {
                 $this->storage->deleteFile((string) config('media.thumbnail_disk'), $media->thumbnail_key);
             }
+            if ($media->display_key !== null) {
+                $this->storage->deleteFile(MediaDerivativeKind::Display->disk(), $media->display_key);
+            }
             if ($media->hasLiveClip()) {
                 $this->storage->deleteFile((string) $media->live_disk, (string) $media->live_object_key);
             }
@@ -276,10 +296,13 @@ class MediaUploadService
         }
 
         // A HEIC original is not viewable in every browser. Its bounded JPEG
-        // display derivative must land before this upload can enter review.
+        // display copy must land before this upload can enter review.
         if ($media->requiresPhotoPreview() && ! $this->hasValidHeifPreview($media)) {
             return false;
         }
+        // Any other photo's display copy is best-effort, like its thumbnail:
+        // keep it only when the landed bytes are a JPEG within the limits.
+        $this->settleDisplayCopy($media);
 
         // The thumbnail is an optional best-effort derivative on its own
         // presigned PUT, so its size is unconstrained at upload time. Keep it
@@ -322,6 +345,7 @@ class MediaUploadService
         $media->multipart_initiated_at = null;
         $media->reviewed_object_key = null;
         $media->reviewed_thumbnail_key = null;
+        $media->reviewed_display_key = null;
         $media->hls_content_id = null;
         $media->hls_checked_at = null;
         $media->live_reviewed_object_key = null;
@@ -703,12 +727,12 @@ class MediaUploadService
 
     private function hasValidHeifPreview(Media $media): bool
     {
-        if ($media->thumbnail_key === null) {
+        if ($media->display_key === null) {
             return false;
         }
-        $disk = (string) config('media.thumbnail_disk');
-        $limit = (int) config('media.thumbnail.max_bytes');
-        $size = $this->storage->getFileSize($disk, $media->thumbnail_key);
+        $disk = MediaDerivativeKind::Display->disk();
+        $limit = MediaDerivativeKind::Display->maxBytes();
+        $size = $this->storage->getFileSize($disk, $media->display_key);
         if ($size === null || $size < 1 || $limit < 1 || $size > $limit) {
             return false;
         }
@@ -724,18 +748,70 @@ class MediaUploadService
         if ($header === false || ! HeifPhoto::hasStillImageBrand($header)) {
             return false;
         }
-        $preview = $this->storage->readStream($disk, $media->thumbnail_key);
-        if (! is_resource($preview)) {
+        $dimensions = $this->landedDisplayDimensions($media);
+        if ($dimensions === null) {
             return false;
+        }
+        $media->display_width = $dimensions[0];
+        $media->display_height = $dimensions[1];
+
+        return true;
+    }
+
+    /**
+     * Keep an ordinary photo's display copy only when it landed as a JPEG of
+     * at most DISPLAY_MAX_EDGE pixels and the size limit, recording its
+     * dimensions; otherwise delete it and forget the key, and viewers show
+     * the original. The caller saves.
+     */
+    private function settleDisplayCopy(Media $media): void
+    {
+        if ($media->display_key === null || $media->requiresPhotoPreview()) {
+            return;
+        }
+        $dimensions = $media->type === MediaType::Photo ? $this->landedDisplayDimensions($media) : null;
+        if ($dimensions === null) {
+            $this->storage->deleteFile(MediaDerivativeKind::Display->disk(), $media->display_key);
+            $media->display_key = null;
+            $media->display_width = null;
+            $media->display_height = null;
+
+            return;
+        }
+        $media->display_width = $dimensions[0];
+        $media->display_height = $dimensions[1];
+    }
+
+    /**
+     * Width and height of the landed display copy, read from its bytes, or
+     * null when it is missing, empty, too large, not a JPEG or larger than
+     * DISPLAY_MAX_EDGE on its longest edge.
+     *
+     * @return array{0: int, 1: int}|null
+     */
+    private function landedDisplayDimensions(Media $media): ?array
+    {
+        $disk = MediaDerivativeKind::Display->disk();
+        $limit = MediaDerivativeKind::Display->maxBytes();
+        if ($media->display_key === null || $limit < 1) {
+            return null;
+        }
+        $stream = $this->storage->readStream($disk, $media->display_key);
+        if (! is_resource($stream)) {
+            return null;
         }
         try {
             // Do not trust HEAD alone: an outstanding presign may overwrite it.
-            $bytes = stream_get_contents($preview, $limit + 1);
+            $bytes = stream_get_contents($stream, $limit + 1);
         } finally {
-            fclose($preview);
+            fclose($stream);
         }
+        if ($bytes === false || $bytes === '' || strlen($bytes) > $limit || ! HeifPhoto::isJpegPreview($bytes)) {
+            return null;
+        }
+        $image = @getimagesizefromstring($bytes);
 
-        return $bytes !== false && strlen($bytes) <= $limit && HeifPhoto::isJpegPreview($bytes);
+        return $image === false ? null : [(int) $image[0], (int) $image[1]];
     }
 
     /**

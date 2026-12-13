@@ -2,10 +2,12 @@
 
 namespace App\Services\Media;
 
+use App\Enums\MediaDerivativeKind;
 use App\Models\Media;
 use App\Models\User;
 use App\Services\FileStorageService;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class MediaModerationService
 {
@@ -117,6 +119,7 @@ class MediaModerationService
 
         $media->reviewed_object_key = null;
         $media->reviewed_thumbnail_key = null;
+        $media->reviewed_display_key = null;
         $media->hls_content_id = null;
         $media->hls_checked_at = null;
         // Its similarity record goes with its content id; the scheduled
@@ -137,6 +140,10 @@ class MediaModerationService
 
         if ($media->reviewed_thumbnail_key !== null) {
             $this->storage->deleteFile((string) config('media.thumbnail_disk'), $media->reviewed_thumbnail_key);
+        }
+
+        if ($media->reviewed_display_key !== null) {
+            $this->storage->deleteFile(MediaDerivativeKind::Display->disk(), $media->reviewed_display_key);
         }
 
         if ($media->live_reviewed_object_key !== null && $media->live_disk !== null) {
@@ -179,10 +186,14 @@ class MediaModerationService
     {
         return $media->reviewed_object_key !== null
             && ($media->thumbnail_key === null || $media->reviewed_thumbnail_key !== null)
+            && ($media->display_key === null || $media->reviewed_display_key !== null)
             && $this->storage->fileExists($media->disk, $media->reviewed_object_key);
     }
 
-    /** Snapshot the original (and thumbnail) into reviewed keys; the caller saves. */
+    /**
+     * Snapshot the original, its thumbnail and its display copy into reviewed
+     * keys; the caller saves. Nothing changes unless every copy succeeds.
+     */
     private function copyReviewedObjects(Media $media): bool
     {
         if (! $this->storage->fileExists($media->disk, $media->object_key)) {
@@ -191,35 +202,66 @@ class MediaModerationService
 
         $reviewedObjectKey = $this->reviewedObjectKey($media);
         $oldReviewedObjectKey = $media->reviewed_object_key;
-        $oldReviewedThumbnailKey = $media->reviewed_thumbnail_key;
         if (! $this->storage->copyFile($media->disk, $media->object_key, $media->disk, $reviewedObjectKey, $media->mime_type)) {
             return false;
         }
 
         $thumbnailDisk = (string) config('media.thumbnail_disk');
-        $reviewedThumbnailKey = null;
-        if ($media->thumbnail_key !== null) {
-            $reviewedThumbnailKey = $this->reviewedThumbnailKey($media);
-            if (! $this->storage->copyFile($thumbnailDisk, $media->thumbnail_key, $thumbnailDisk, $reviewedThumbnailKey, 'image/jpeg')) {
+        // Each derivative's reviewed copy, made from its working key. A key
+        // another column of the row still uses is never overwritten (a HEIC
+        // preview moved to the display slot keeps its reviewed-thumbnail key).
+        $derivatives = [
+            'reviewed_thumbnail_key' => [$media->thumbnail_key, $this->freshKey($media, MediaObjectKeys::reviewedThumbnail($media->ulid), MediaDerivativeKind::Thumbnail)],
+            'reviewed_display_key' => [$media->display_key, $this->freshKey($media, MediaObjectKeys::reviewedDisplay($media->ulid), MediaDerivativeKind::Display)],
+        ];
+        $made = [];
+        foreach ($derivatives as $column => [$working, $reviewed]) {
+            if ($working === null) {
+                $made[$column] = null;
+
+                continue;
+            }
+            if (! $this->storage->copyFile($thumbnailDisk, $working, $thumbnailDisk, $reviewed, 'image/jpeg')) {
                 $this->storage->deleteFile($media->disk, $reviewedObjectKey);
+                foreach (array_filter($made) as $copy) {
+                    $this->storage->deleteFile($thumbnailDisk, $copy);
+                }
 
                 return false;
             }
+            $made[$column] = $reviewed;
         }
 
         if ($oldReviewedObjectKey !== null && $oldReviewedObjectKey !== $reviewedObjectKey) {
             $this->storage->deleteFile($media->disk, $oldReviewedObjectKey);
         }
-        if ($oldReviewedThumbnailKey !== null && $oldReviewedThumbnailKey !== $reviewedThumbnailKey) {
-            $this->storage->deleteFile($thumbnailDisk, $oldReviewedThumbnailKey);
+        foreach ($made as $column => $reviewed) {
+            $old = $media->getAttribute($column);
+            if (is_string($old) && ! in_array($old, [...array_values($made), $media->thumbnail_key, $media->display_key], true)) {
+                $this->storage->deleteFile($thumbnailDisk, $old);
+            }
         }
 
         $media->reviewed_object_key = $reviewedObjectKey;
-        $media->reviewed_thumbnail_key = $reviewedThumbnailKey;
+        $media->reviewed_thumbnail_key = $made['reviewed_thumbnail_key'];
+        $media->reviewed_display_key = $made['reviewed_display_key'];
         $media->hls_content_id = null;
         $media->hls_checked_at = null;
 
         return true;
+    }
+
+    /**
+     * The reviewed key for a derivative, unless another key column of the
+     * row holds it: then a new one, so no copy overwrites bytes in use.
+     */
+    private function freshKey(Media $media, string $key, MediaDerivativeKind $kind): string
+    {
+        $inUse = [$media->thumbnail_key, $media->display_key];
+        $other = $kind === MediaDerivativeKind::Thumbnail ? $media->reviewed_display_key : $media->reviewed_thumbnail_key;
+        $inUse[] = $other;
+
+        return in_array($key, $inUse, true) ? $kind->reviewedKey($media, Str::lower((string) Str::ulid())) : $key;
     }
 
     private function reviewedObjectKey(Media $media): string
@@ -227,10 +269,5 @@ class MediaModerationService
         $extension = pathinfo($media->object_key, PATHINFO_EXTENSION) ?: 'bin';
 
         return MediaObjectKeys::reviewedOriginal($media->type, (int) $media->user_id, $media->ulid, $extension);
-    }
-
-    private function reviewedThumbnailKey(Media $media): string
-    {
-        return MediaObjectKeys::reviewedThumbnail($media->ulid);
     }
 }

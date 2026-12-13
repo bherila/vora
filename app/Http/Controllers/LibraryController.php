@@ -232,6 +232,7 @@ class LibraryController extends Controller
                 discoverable: false, fileHash: $request->validated('file_hash'),
                 expectedSizeBytes: (int) $request->validated('size'),
                 thumbnailSizeBytes: $request->validated('thumbnail_size'), liveClip: $request->liveClip(),
+                wantsDisplay: $request->displaySize() !== null, displaySizeBytes: $request->displaySize(),
             );
             $item = $this->library->referenceMedia($request->user(), $result['media']);
             $this->library->addToCollection($request->user(), $item, $request->validated('collection_ulid'));
@@ -247,6 +248,7 @@ class LibraryController extends Controller
             'success' => true, 'data' => $responder->item($result['media']),
             'upload_url' => $result['upload_url'], 'upload_headers' => $result['upload_headers'],
             'thumbnail_upload_url' => $result['thumbnail_upload_url'], 'thumbnail_upload_headers' => $result['thumbnail_upload_headers'],
+            'display_upload_url' => $result['display_upload_url'], 'display_upload_headers' => $result['display_upload_headers'],
             'live_upload_url' => $result['live_upload_url'], 'live_upload_headers' => $result['live_upload_headers'],
             'multipart' => [
                 'enabled' => (bool) config('media.multipart.enabled', true) && $result['media']->type->isVideo(),

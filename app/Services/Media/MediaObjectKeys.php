@@ -83,6 +83,31 @@ final class MediaObjectKeys
         return self::prefix().'/reviewed-thumbnails/'.$ulid.'-'.$unique.'.jpg';
     }
 
+    /**
+     * A photo's display copy (at most 2048 pixels) on the thumbnail disk.
+     * Opaque like the thumbnail: only the media ULID.
+     */
+    public static function display(string $ulid): string
+    {
+        return self::prefix().'/displays/'.$ulid.'.jpg';
+    }
+
+    public static function reviewedDisplay(string $ulid): string
+    {
+        return self::prefix().'/reviewed-displays/'.$ulid.'.jpg';
+    }
+
+    /** A display copy rebuilt by an administrator; a new key each time. */
+    public static function rebuiltDisplay(string $ulid, string $unique): string
+    {
+        return self::prefix().'/displays/'.$ulid.'-'.$unique.'.jpg';
+    }
+
+    public static function rebuiltReviewedDisplay(string $ulid, string $unique): string
+    {
+        return self::prefix().'/reviewed-displays/'.$ulid.'-'.$unique.'.jpg';
+    }
+
     /** Stem of a poster chosen from a video moment; callers add a unique suffix. */
     public static function posterStem(string $videoUlid, string $unique): string
     {

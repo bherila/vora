@@ -9,9 +9,10 @@ use App\Services\Media\MediaDerivativeScanner;
 use Illuminate\Console\Command;
 
 /**
- * How many media items have a missing or bad thumbnail, by reason, and how
- * many of them the admin rebuild tool can fix (docs/media/thumbnail-rebuild.md).
- * Run it before and after a rebuild pass.
+ * How many media items have a missing or bad thumbnail (or, with
+ * --kind=display, photos with a missing or bad display copy), by reason, and
+ * how many of them the admin rebuild tool can fix
+ * (docs/media/thumbnail-rebuild.md). Run it before and after a rebuild pass.
  *
  * Read-only: it never writes to the database or storage. It examines at most
  * --limit rows (one HEAD per stored key each), in id order from --after, and
@@ -26,9 +27,10 @@ class CheckMediaThumbnails extends Command
         {--limit=5000 : Rows to examine at most}
         {--after=0 : Resume after this media id}
         {--type= : Only photo or video}
+        {--kind=thumbnail : thumbnail, or display for photos\' display copies}
         {--json : Emit machine-readable JSON}';
 
-    protected $description = 'Count media with missing or bad thumbnails by reason (read-only)';
+    protected $description = 'Count media with missing or bad thumbnails or display copies by reason (read-only)';
 
     public function handle(MediaDerivativeScanner $scanner): int
     {
@@ -39,9 +41,14 @@ class CheckMediaThumbnails extends Command
             return self::INVALID;
         }
         $type = $type === null ? null : MediaType::from((string) $type);
+        $kind = MediaDerivativeKind::tryFrom((string) $this->option('kind'));
+        if ($kind === null) {
+            $this->error('--kind must be '.implode(' or ', MediaDerivativeKind::values()).'.');
+
+            return self::INVALID;
+        }
         $limit = max(1, min(self::MAX_LIMIT, (int) $this->option('limit')));
         $cursor = max(0, (int) $this->option('after'));
-        $kind = MediaDerivativeKind::Thumbnail;
 
         $counts = ['examined' => 0, 'unchecked' => 0, 'with_issues' => 0, 'rebuildable' => 0];
         $byIssue = array_fill_keys(MediaDerivativeIssue::values(), 0);
@@ -70,11 +77,12 @@ class CheckMediaThumbnails extends Command
         ksort($blocked);
 
         if ($this->option('json')) {
-            $this->line((string) json_encode(['counts' => $counts, 'issues' => $byIssue, 'blocked' => $blocked, 'resume_after' => $next], JSON_PRETTY_PRINT));
+            $this->line((string) json_encode(['kind' => $kind->value, 'counts' => $counts, 'issues' => $byIssue, 'blocked' => $blocked, 'resume_after' => $next], JSON_PRETTY_PRINT));
 
             return self::SUCCESS;
         }
 
+        $this->info('Derivative: '.$kind->label());
         $this->table(['Count', 'Media'], collect($counts)->map(fn (int $n, string $label): array => [str_replace('_', ' ', $label), $n])->values()->all());
         $this->table(['Reason', 'Media'], collect($byIssue)->map(fn (int $n, string $issue): array => [MediaDerivativeIssue::from($issue)->label(), $n])->values()->all());
         if ($blocked !== []) {

@@ -162,12 +162,17 @@ class ImportEventPhotos extends Command
                 wantsThumbnail: true, perceptualHash: $photo->perceptualHash, purpose: MediaPurpose::Event, discoverable: false,
                 fileHash: $photo->fileHash, expectedSizeBytes: $photo->size, thumbnailSizeBytes: strlen($photo->thumbnail),
                 eventId: $event->id, photoMetadata: $photo->metadata, capturedAt: $photo->capturedAt,
+                wantsDisplay: $photo->display !== null, displaySizeBytes: $photo->display === null ? null : strlen($photo->display),
             );
             /** @var Media $media */
             $media = $reserved['media'];
             $this->put((string) $reserved['upload_url'], (array) $reserved['upload_headers'], fn () => fopen($path, 'rb'));
             if (is_string($reserved['thumbnail_upload_url'] ?? null)) {
                 $this->put($reserved['thumbnail_upload_url'], (array) $reserved['thumbnail_upload_headers'], fn (): string => $photo->thumbnail);
+            }
+            if (is_string($reserved['display_upload_url'] ?? null) && $photo->display !== null) {
+                $display = $photo->display;
+                $this->put($reserved['display_upload_url'], (array) $reserved['display_upload_headers'], fn (): string => $display);
             }
             if (! $uploads->completeUpload($media, $versionOf)) {
                 throw new \RuntimeException('storage did not confirm the upload');

@@ -185,6 +185,7 @@ class EventMediaController extends Controller
             expectedSizeBytes: (int) $request->validated('size'), thumbnailSizeBytes: $request->validated('thumbnail_size'), eventId: $event->id,
             photoMetadata: $request->validated('type') === 'photo' ? $request->validated('photo_metadata') : null,
             capturedAt: $request->validated('captured_at'), liveClip: $request->liveClip(),
+            wantsDisplay: $request->displaySize() !== null, displaySizeBytes: $request->displaySize(),
         );
         $media = $result['media']->load(['event.members:id', 'user', 'interests']);
 
@@ -192,6 +193,7 @@ class EventMediaController extends Controller
             'success' => true, 'data' => $this->presenter->media($media, $request->user()),
             'upload_url' => $result['upload_url'], 'upload_headers' => $result['upload_headers'],
             'thumbnail_upload_url' => $result['thumbnail_upload_url'], 'thumbnail_upload_headers' => $result['thumbnail_upload_headers'],
+            'display_upload_url' => $result['display_upload_url'], 'display_upload_headers' => $result['display_upload_headers'],
             'live_upload_url' => $result['live_upload_url'], 'live_upload_headers' => $result['live_upload_headers'],
             'multipart' => [
                 'enabled' => (bool) config('media.multipart.enabled', true) && $media->type->isVideo(),

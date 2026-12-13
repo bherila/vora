@@ -44,7 +44,7 @@ class RekeyOpaqueMedia extends Command
 
     protected $description = 'Copy legacy image/thumbnail objects to opaque keys (or, with --delete-old, remove the legacy copies).';
 
-    private const KEY_COLUMNS = ['object_key', 'reviewed_object_key', 'thumbnail_key', 'reviewed_thumbnail_key'];
+    private const KEY_COLUMNS = ['object_key', 'reviewed_object_key', 'thumbnail_key', 'reviewed_thumbnail_key', 'display_key', 'reviewed_display_key'];
 
     private const MAX_LISTED = 50;
 
@@ -171,9 +171,12 @@ class RekeyOpaqueMedia extends Command
         $thumbnailDisk = (string) config('media.thumbnail_disk');
         $columns = ['thumbnail_key' => $thumbnailDisk, 'reviewed_thumbnail_key' => $thumbnailDisk];
 
+        // A photo's display copy shares the thumbnail disk. A HEIC/HEIF
+        // preview moved there from the thumbnail slot may have a legacy key.
         return $media->type->isVideo()
             ? $columns
-            : ['object_key' => (string) $media->disk, 'reviewed_object_key' => (string) $media->disk] + $columns;
+            : ['object_key' => (string) $media->disk, 'reviewed_object_key' => (string) $media->disk] + $columns
+                + ['display_key' => $thumbnailDisk, 'reviewed_display_key' => $thumbnailDisk];
     }
 
     /** @param  array{disk: string, old: string, new: string}  $object */

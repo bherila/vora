@@ -52,6 +52,10 @@ class StoreMediaRequest extends FormRequest
             // presigned URL when it has one to upload.
             'has_thumbnail' => ['nullable', 'boolean'],
             'thumbnail_size' => ['nullable', 'required_if_accepted:has_thumbnail', 'integer', 'min:1', 'max:'.(int) config('media.thumbnail.max_bytes')],
+            // A photo's display copy (≤2048px JPEG) viewers show instead of the
+            // original; its own presigned URL, bound to this length.
+            'has_display' => ['nullable', 'boolean'],
+            'display_size' => ['nullable', 'required_if_accepted:has_display', 'integer', 'min:1', 'max:'.(int) config('media.display.max_bytes')],
             // Base64 of a 32-byte blockhash (44 chars incl. padding). Photos only.
             'perceptual_hash' => ['nullable', 'string', 'max:64'],
             // Lowercase hex SHA-256 of the file bytes (64 chars), for exact-dup
@@ -95,8 +99,8 @@ class StoreMediaRequest extends FormRequest
                 $validator->errors()->add('content_type', 'This file type is not allowed for '.$typeValue.' uploads.');
             }
 
-            if ($type === MediaType::Photo && HeifPhoto::isMimeType($contentType) && ! $this->boolean('has_thumbnail')) {
-                $validator->errors()->add('has_thumbnail', 'A JPEG preview is required for HEIC/HEIF photos. Please retry this photo.');
+            if ($type === MediaType::Photo && HeifPhoto::isMimeType($contentType) && ! $this->boolean('has_display')) {
+                $validator->errors()->add('has_display', 'A JPEG preview is required for HEIC/HEIF photos. Please retry this photo.');
             }
 
             $size = $this->input('size');
@@ -108,6 +112,14 @@ class StoreMediaRequest extends FormRequest
                 $this->validateSpecificAudienceMembersAreMutuals($validator);
             }
         });
+    }
+
+    /** The display copy's declared size, or null when the client sends none. */
+    public function displaySize(): ?int
+    {
+        $size = $this->validated('display_size');
+
+        return $this->boolean('has_display') && $size !== null ? (int) $size : null;
     }
 
     /** @return array{filename: string, content_type: string, size: int, content_id: ?string}|null */

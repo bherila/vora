@@ -2,6 +2,7 @@
 
 namespace App\Services\Media;
 
+use App\Enums\MediaDerivativeKind;
 use App\Models\Media;
 use App\Services\FileStorageService;
 use App\Support\MediaPresenter;
@@ -40,7 +41,17 @@ class MediaResponseService
         $ttl = (int) config('media.view_url_ttl', 60);
 
         $shouldSignOriginal = ! $media->type->isVideo() || $includeOriginalVideoUrl;
-        if ($shouldSignOriginal && ! $media->requiresPhotoPreview()) {
+        $displayKey = $media->playbackDisplayKey();
+        if ($displayKey !== null) {
+            // Viewers show the display copy; the original is for downloads.
+            $extras['url'] = $this->storage->getSignedViewUrl(
+                MediaDerivativeKind::Display->disk(),
+                $displayKey,
+                $ttl,
+                'image/jpeg',
+                stable: true,
+            );
+        } elseif ($shouldSignOriginal && ! $media->requiresPhotoPreview()) {
             $extras['url'] = $this->storage->getSignedViewUrl(
                 $media->disk,
                 $media->playbackObjectKey(),
@@ -61,7 +72,7 @@ class MediaResponseService
             );
         }
 
-        if ($media->requiresPhotoPreview()) {
+        if ($media->requiresPhotoPreview() && $displayKey === null) {
             $extras['url'] = $extras['thumbnail_url'];
         }
 
@@ -152,39 +163,39 @@ class MediaResponseService
 
     /**
      * Opaque app-relative URL for scalar avatar contracts that have no retry
-     * field. Prefer the thumbnail
-     * when one exists and otherwise use the original photo.
+     * field. Prefer the thumbnail when one exists, then the display copy, and
+     * otherwise use the original photo.
      */
     public function visitorAssetUrl(Media $media): ?string
     {
         if (! $media->isReady()) {
             return null;
         }
-
-        if ($media->requiresPhotoPreview() && $media->playbackThumbnailKey() === null) {
+        $variant = match (true) {
+            $media->playbackThumbnailKey() !== null => 'thumbnail',
+            $media->type->isVideo() => 'original',
+            default => $this->assets->displayVariant($media),
+        };
+        if ($variant === null) {
             return null;
         }
-        $variant = $media->playbackThumbnailKey() !== null ? 'thumbnail' : 'original';
 
         return route('media.asset', ['ulid' => $media->ulid, 'variant' => $variant], false);
     }
 
     /**
      * The opaque app-relative URL a cross-user view shows for a photo (its
-     * original, or the preview for formats browsers cannot show); null for a
-     * video or an item that is not ready.
+     * display copy, else its original, or the preview for formats browsers
+     * cannot show); null for a video or an item that is not ready.
      */
     public function visitorDisplayUrl(Media $media): ?string
     {
-        if (! $media->isReady() || $media->type->isVideo()
-            || ($media->requiresPhotoPreview() && $media->playbackThumbnailKey() === null)) {
+        $variant = $media->isReady() ? $this->assets->displayVariant($media) : null;
+        if ($variant === null) {
             return null;
         }
 
-        return route('media.asset', [
-            'ulid' => $media->ulid,
-            'variant' => $media->requiresPhotoPreview() ? 'thumbnail' : 'original',
-        ], false);
+        return route('media.asset', ['ulid' => $media->ulid, 'variant' => $variant], false);
     }
 
     /**

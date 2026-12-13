@@ -385,6 +385,24 @@ class MediaShareLinkTest extends TestCase
         $this->get("/s/{$link['token']}/image/display")->assertNotFound();
     }
 
+    public function test_a_photo_with_a_display_copy_is_shown_from_it_not_from_the_original(): void
+    {
+        $owner = $this->sharer();
+        $media = Media::factory()->for($owner)->approved()->create(['display_key' => 'uploads/displays/shared.jpg', 'reviewed_display_key' => 'uploads/reviewed-displays/shared.jpg']);
+        Storage::fake($media->disk);
+        Storage::fake('photos');
+        config(['media.thumbnail_disk' => 'photos']);
+        Storage::disk($media->disk)->put($media->playbackObjectKey(), 'original-bytes');
+        Storage::disk('photos')->put('uploads/reviewed-displays/shared.jpg', 'display-bytes');
+        $link = $this->createLink($owner, $media);
+
+        $this->app['auth']->forgetGuards();
+        $this->flushSession();
+        $response = $this->get("/s/{$link['token']}/image/display")->assertOk();
+        $this->assertSame('display-bytes', $response->streamedContent());
+        $this->assertSame('image/jpeg', $response->headers->get('Content-Type'));
+    }
+
     public function test_a_videos_original_file_is_never_served(): void
     {
         $owner = $this->sharer();

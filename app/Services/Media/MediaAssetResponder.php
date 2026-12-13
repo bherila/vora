@@ -3,6 +3,7 @@
 namespace App\Services\Media;
 
 use App\Enums\EventVisibility;
+use App\Enums\MediaDerivativeKind;
 use App\Enums\MediaPurpose;
 use App\Models\Media;
 use App\Models\User;
@@ -13,8 +14,9 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Serves an image variant (`thumbnail` or `original`) of media the caller has
- * already authorized. Listings and the visitor/Library asset routes share
+ * Serves an image variant (`thumbnail`, `display` or `original`) of media the
+ * caller has already authorized. `display` is a photo's ≤2048px display copy,
+ * which viewers show instead of the original when there is one. Listings and the visitor/Library asset routes share
  * the same direct-delivery eligibility and signing window.
  *
  * An approved image whose storage key is opaque (MediaObjectKeys: no user-id
@@ -103,6 +105,10 @@ class MediaAssetResponder
             $disk = (string) config('media.thumbnail_disk');
             $key = $media->playbackThumbnailKey();
             $contentType = 'image/jpeg';
+        } elseif ($variant === 'display') {
+            $disk = MediaDerivativeKind::Display->disk();
+            $key = $media->playbackDisplayKey();
+            $contentType = 'image/jpeg';
         } else {
             if ($variant !== 'original' || ($media->type->isVideo() && ! $allowVideoOriginal)) {
                 return null;
@@ -128,10 +134,10 @@ class MediaAssetResponder
         if (! $media->isReady()) {
             return $urls;
         }
-        $previewOnly = $previewOnly || $media->requiresPhotoPreview();
         $variants = [];
-        if (! $media->type->isVideo() && (! $previewOnly || $media->playbackThumbnailKey() !== null)) {
-            $variants['url'] = $previewOnly ? 'thumbnail' : 'original';
+        $display = $this->displayVariant($media, $previewOnly);
+        if ($display !== null) {
+            $variants['url'] = $display;
         }
         if ($media->playbackThumbnailKey() !== null) {
             $variants['thumbnail_url'] = 'thumbnail';
@@ -148,6 +154,28 @@ class MediaAssetResponder
         }
 
         return $urls;
+    }
+
+    /**
+     * The variant a viewer shows as the photo itself: its display copy when
+     * it has one, otherwise the original, or the thumbnail when the original
+     * may not be shown ($previewOnly: an Event original this viewer may not
+     * download) or browsers cannot show it (HEIC/HEIF without a display copy).
+     * Null for a video, or when there is nothing to show.
+     */
+    public function displayVariant(Media $media, bool $previewOnly = false): ?string
+    {
+        if ($media->type->isVideo()) {
+            return null;
+        }
+        if ($media->playbackDisplayKey() !== null) {
+            return 'display';
+        }
+        if ($previewOnly || $media->requiresPhotoPreview()) {
+            return $media->playbackThumbnailKey() !== null ? 'thumbnail' : null;
+        }
+
+        return 'original';
     }
 
     private function canServeDirectly(Media $media, string $variant, string $disk, string $key): bool
@@ -174,9 +202,10 @@ class MediaAssetResponder
     {
         if ($media->purpose === MediaPurpose::Event) {
             // Revoking a guest's membership must also revoke a previously
-            // listed preview. Only all-attendee thumbnails can go direct.
+            // listed preview. Only all-attendee thumbnails and display copies
+            // can go direct; originals keep their download check.
             // Never lazy-load an Event for each card in a mixed listing.
-            if ($variant !== 'thumbnail' || ! $media->relationLoaded('event')
+            if ($variant === 'original' || ! $media->relationLoaded('event')
                 || $media->event?->visibility !== EventVisibility::Everyone) {
                 return false;
             }

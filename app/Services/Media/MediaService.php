@@ -3,6 +3,7 @@
 namespace App\Services\Media;
 
 use App\Enums\Audience;
+use App\Enums\MediaDerivativeKind;
 use App\Models\Character;
 use App\Models\Media;
 use App\Models\User;
@@ -112,6 +113,10 @@ class MediaService
         }
         if ($media->reviewed_thumbnail_key !== null) {
             $this->storage->deleteFile((string) config('media.thumbnail_disk'), $media->reviewed_thumbnail_key);
+        }
+        // So is the display copy and its reviewed snapshot.
+        foreach (array_filter([$media->display_key, $media->reviewed_display_key]) as $key) {
+            $this->storage->deleteFile(MediaDerivativeKind::Display->disk(), $key);
         }
 
         // A Live clip is part of the item; its HLS output is left to the

@@ -21,7 +21,7 @@ use App\Services\Media\PdqImageService;
  * source download URL, "video" for HLS status), so this class performs no I/O
  * and is trivial to test.
  *
- * @phpstan-type Extras array{url?: ?string, download_url?: ?string, thumbnail_url?: ?string, url_fallback?: ?string, thumbnail_url_fallback?: ?string, live?: ?array<string, mixed>, video?: ?array<string, mixed>}
+ * @phpstan-type Extras array{url?: ?string, download_url?: ?string, thumbnail_url?: ?string, display_url?: ?string, url_fallback?: ?string, thumbnail_url_fallback?: ?string, live?: ?array<string, mixed>, video?: ?array<string, mixed>}
  */
 class MediaPresenter
 {
@@ -84,6 +84,9 @@ class MediaPresenter
             'moderated_at' => $media->moderated_at?->toIso8601String(),
             'moderated_by_user_id' => $media->moderated_by_user_id,
             'download_url' => $extras['download_url'] ?? null,
+            // The display copy viewers see instead of the original; reviewed
+            // alongside it. Null when the photo has none.
+            'display_url' => $extras['display_url'] ?? null,
             'review_version' => $media->reviewVersion(),
             // Dedup signals are admin-only: the exact-bytes hash and a pointer to
             // an earlier item this one was flagged as a likely duplicate of.
