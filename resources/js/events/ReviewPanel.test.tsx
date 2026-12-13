@@ -34,6 +34,14 @@ describe('ReviewPanel', () => {
     expect(fetchWrapper.post).toHaveBeenLastCalledWith('/api/admin/media/41/moderate', { action: 'reject', notes: 'Blurry', review_version: 'v1' });
   });
 
+  it('shows the display copy attendees will see, unless the HEIC check already shows it', () => {
+    const { unmount } = render(<ReviewPanel item={pending({ display_url: '/display' })} onModerated={jest.fn()} />);
+    expect(screen.getByRole('img', { name: 'Display copy of toast.jpg' })).toHaveAttribute('src', '/display');
+    unmount();
+    render(<ReviewPanel item={pending({ display_url: '/display', requires_original_check: true, original_url: '/original' })} onModerated={jest.fn()} />);
+    expect(screen.queryByRole('img', { name: 'Display copy of toast.jpg' })).toBeNull();
+  });
+
   it('keeps Approve disabled while a video is being prepared for review, and still allows Reject', async () => {
     jest.mocked(fetchWrapper.post).mockResolvedValue({ success: true });
     const onModerated = jest.fn();

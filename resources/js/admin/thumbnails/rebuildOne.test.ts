@@ -1,7 +1,10 @@
-import { type RebuildDeps, rebuildOne } from './rebuildOne';
+import { prepareHeifPhoto } from '@/media/heifPhoto';
+import { generatePhotoDisplay, generatePhotoThumbnail } from '@/media/imageProcessing';
+
+import { browserRebuildDeps, type RebuildDeps, rebuildOne } from './rebuildOne';
 
 jest.mock('@/media/heifPhoto', () => ({ prepareHeifPhoto: jest.fn() }));
-jest.mock('@/media/imageProcessing', () => ({ generatePhotoThumbnail: jest.fn() }));
+jest.mock('@/media/imageProcessing', () => ({ generatePhotoThumbnail: jest.fn(), generatePhotoDisplay: jest.fn() }));
 
 /** jsdom has no fetch Response; the rebuild reads only these members. */
 function response(body: string | null, status = 200): Response {
@@ -150,4 +153,29 @@ test('an aborted rebuild stops before uploading', async () => {
   const injected = deps({ derive: jest.fn(async () => { controller.abort(); return new Blob(['jpeg'], { type: 'image/jpeg' }); }) });
   await expect(rebuildOne(7, 'thumbnail', controller.signal, () => {}, injected)).rejects.toBeDefined();
   expect(injected.calls.some((call) => call.endsWith('/upload'))).toBe(false);
+});
+
+test('the browser builds each method the way an upload does', async () => {
+  const signal = new AbortController().signal;
+  const source = new File(['original'], 'source', { type: 'image/heic' });
+  const preview = new Blob(['preview'], { type: 'image/jpeg' });
+  const small = new Blob(['small'], { type: 'image/jpeg' });
+  const large = new Blob(['large'], { type: 'image/jpeg' });
+  jest.mocked(prepareHeifPhoto).mockResolvedValue({ preview, width: 4000, height: 3000 });
+  jest.mocked(generatePhotoThumbnail).mockResolvedValue(small);
+  jest.mocked(generatePhotoDisplay).mockResolvedValue(large);
+
+  await expect(browserRebuildDeps.derive('heif_preview', source, signal)).resolves.toBe(preview);
+  await expect(browserRebuildDeps.derive('heif_thumbnail', source, signal)).resolves.toBe(small);
+  expect(generatePhotoThumbnail).toHaveBeenLastCalledWith(preview);
+  await expect(browserRebuildDeps.derive('photo_display', source, signal)).resolves.toBe(large);
+  expect(generatePhotoDisplay).toHaveBeenCalledWith(source);
+  await expect(browserRebuildDeps.derive('photo_thumbnail', source, signal)).resolves.toBe(small);
+  expect(generatePhotoThumbnail).toHaveBeenLastCalledWith(source);
+});
+
+test('a display rebuild asks the server for the display kind', async () => {
+  const injected = deps();
+  await rebuildOne(7, 'display', new AbortController().signal, () => {}, injected);
+  expect(injected.post).toHaveBeenCalledWith('/api/admin/media/7/derivative-rebuilds', { kind: 'display' }, expect.any(AbortSignal));
 });

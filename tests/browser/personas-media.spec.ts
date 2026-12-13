@@ -93,6 +93,8 @@ test('Linked and Separate personas retain their privacy across profiles, posts, 
     await expect(bob.getByRole('heading', { name: media.persona.title, exact: true })).toBeVisible();
     const image = bob.getByRole('img', { name: media.persona.title, exact: true });
     await expect(image).toBeVisible();
+    // Viewers load the photo's display copy; the original is for downloads.
+    await expect(image).toHaveAttribute('src', /\/asset\/display$/);
     await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0);
     await expect(bob.locator(`a[href="/users/${accounts.alice.id}"]`)).toHaveCount(0);
     const asset = await bob.request.get(assetUrl);

@@ -5,6 +5,7 @@
  * scan limiter (30 a minute per administrator).
  */
 
+import type { DerivativeKind } from './rebuildOne';
 import { messageOf, requestJson, type RetryOptions, TRANSIENT_STATUSES, waitFor, withRetry } from './retry';
 
 /** Rows the server examines per scan request (it allows at most 200). */
@@ -36,10 +37,10 @@ export interface ScanPage {
   meta: { scanned: number; unchecked: number; next_cursor: number | null };
 }
 
-export type FetchScanPage = (cursor: number | null, type: TypeFilter, signal: AbortSignal) => Promise<ScanPage>;
+export type FetchScanPage = (cursor: number | null, type: TypeFilter, signal: AbortSignal, kind: DerivativeKind) => Promise<ScanPage>;
 
-export function scanUrl(cursor: number | null, type: TypeFilter, limit: number = SCAN_BATCH_SIZE): string {
-  const query = new URLSearchParams({ kind: 'thumbnail', limit: String(limit) });
+export function scanUrl(cursor: number | null, type: TypeFilter, kind: DerivativeKind = 'thumbnail', limit: number = SCAN_BATCH_SIZE): string {
+  const query = new URLSearchParams({ kind, limit: String(limit) });
   if (cursor !== null) query.set('cursor', String(cursor));
   if (type !== 'all') query.set('type', type);
   return `/api/admin/media/thumbnails/scan?${query.toString()}`;
@@ -50,9 +51,10 @@ export async function fetchScanPage(
   cursor: number | null,
   type: TypeFilter,
   signal: AbortSignal,
+  kind: DerivativeKind = 'thumbnail',
   retry: Pick<RetryOptions, 'retries' | 'baseMs' | 'maxWaitMs' | 'random' | 'now'> = {},
 ): Promise<ScanPage> {
-  const url = scanUrl(cursor, type);
+  const url = scanUrl(cursor, type, kind);
   const response = await withRetry(() => requestJson('GET', url, undefined, signal), {
     ...retry,
     signal,
@@ -87,6 +89,7 @@ export function createScanPacer(minIntervalMs: number, now: () => number = Date.
 export interface ScanLoopOptions {
   from: number | null;
   type: TypeFilter;
+  kind: DerivativeKind;
   signal: AbortSignal;
   pacer: ScanPacer;
   /** Handles one batch; resolve false to stop after it. */
@@ -99,11 +102,11 @@ export interface ScanLoopOptions {
  * AbortError and requests nothing more; an answer that arrives after Stop is
  * dropped). Resolves with the cursor to continue from, null at the end.
  */
-export async function scanLoop(fetchPage: FetchScanPage, { from, type, signal, pacer, onPage }: ScanLoopOptions): Promise<number | null> {
+export async function scanLoop(fetchPage: FetchScanPage, { from, type, kind, signal, pacer, onPage }: ScanLoopOptions): Promise<number | null> {
   let cursor = from;
   for (;;) {
     await pacer.next(signal);
-    const page = await fetchPage(cursor, type, signal);
+    const page = await fetchPage(cursor, type, signal, kind);
     signal.throwIfAborted();
     const more = await onPage(page);
     cursor = page.meta.next_cursor;

@@ -12,6 +12,7 @@ use App\Models\Story;
 use App\Models\User;
 use App\Services\Events\EventSettings;
 use App\Services\FileStorageService;
+use App\Services\Media\MediaObjectKeys;
 use App\Services\Story\StoryService;
 use App\Services\UserAccountService;
 use Illuminate\Auth\Notifications\VerifyEmail;
@@ -94,10 +95,17 @@ class BrowserServerTest extends TestCase
             return in_array($key, $borderedKeys, true) ? $bordered : $image;
         };
         $storage = \Mockery::mock(FileStorageService::class);
+        // Owners are shown signed storage URLs; here each one is the asset
+        // route of the same variant, so a journey can tell which was loaded.
         $storage->shouldReceive('getSignedViewUrl')->andReturnUsing(function (string $disk, string $key): string {
-            $media = Media::query()->where('object_key', $key)->firstOrFail();
+            foreach (['object_key' => 'original', 'display_key' => 'display', 'thumbnail_key' => 'thumbnail'] as $column => $variant) {
+                $media = Media::query()->where($column, $key)->first();
+                if ($media !== null) {
+                    return route('media.asset', ['ulid' => $media->ulid, 'variant' => $variant], false);
+                }
+            }
 
-            return route('media.asset', ['ulid' => $media->ulid, 'variant' => 'original'], false);
+            throw new \RuntimeException("No browser fixture stores {$key}.");
         });
         // The admin list links each approved video's source for download.
         $storage->shouldReceive('getSignedDownloadUrl')->andReturnUsing(static fn (string $disk, string $key): string => '/__browser/download/'.rawurlencode($key));
@@ -176,6 +184,8 @@ class BrowserServerTest extends TestCase
                         'size_bytes' => strlen($image),
                         'audience' => Audience::Followers,
                     ]);
+                    // Viewers load this display copy, never the original.
+                    $item->forceFill(['display_key' => MediaObjectKeys::display($item->ulid)])->save();
                     $media[$name] = ['ulid' => $item->ulid, 'title' => $item->title];
                 }
                 $this->emitJson($input['id'], $media);
@@ -261,6 +271,8 @@ class BrowserServerTest extends TestCase
                         'event_id' => $event->id, 'mime_type' => 'image/png',
                         'audience' => Audience::Everyone, 'discoverable' => false, 'size_bytes' => strlen($image),
                     ]);
+                    // The Event viewer shows (and prefetches) display copies.
+                    $item->forceFill(['display_key' => MediaObjectKeys::display($item->ulid)])->save();
                     $media[] = ['id' => $item->id, 'ulid' => $item->ulid, 'title' => $item->title];
                 }
                 Favorite::create(['user_id' => $saver->id, 'favoritable_type' => (new Media)->getMorphClass(), 'favoritable_id' => $media[0]['id']]);

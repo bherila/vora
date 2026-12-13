@@ -107,6 +107,19 @@ describe('moderating in place', () => {
     expect(screen.getByRole('img', { name: 'Without its border: Row 1' })).toHaveAttribute('src', 'https://storage.test/1-thumb.jpg');
   });
 
+  it('shows the display copy viewers see beside the original', async () => {
+    jest.mocked(fetchWrapper.get).mockResolvedValueOnce(page([
+      row(1, { display_url: 'https://storage.test/1-display.jpg' }),
+      row(2),
+    ]));
+
+    render(<AdminMediaPage />);
+    await screen.findByText('Row 1');
+
+    expect(screen.getAllByText('Display copy (shown in viewers — review this too)')).toHaveLength(1);
+    expect(screen.getByRole('img', { name: 'Display copy of Row 1' })).toHaveAttribute('src', 'https://storage.test/1-display.jpg');
+  });
+
   it('lets an admin show a wrongly cropped photo whole, and crop it again', async () => {
     jest.mocked(fetchWrapper.get).mockResolvedValueOnce(page([
       row(1, { thumbnail_url: 'https://storage.test/1-thumb.jpg', border_crop: { x: 0, y: 0.1, width: 1, height: 0.8, aspect_ratio: 2 } }),

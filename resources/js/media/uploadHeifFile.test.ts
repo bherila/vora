@@ -1,4 +1,4 @@
-import { computeFileHash } from '@/media/imageProcessing';
+import { computeFileHash, generatePhotoDerivatives, generatePhotoThumbnail, supportsClientDerivatives } from '@/media/imageProcessing';
 import { putToSignedUrl } from '@/media/upload';
 import { postUpload } from '@/media/uploadRequest';
 
@@ -8,7 +8,10 @@ import { uploadMediaFile } from './uploadMediaFile';
 jest.mock('@/media/heifPhoto', () => ({
   ...jest.requireActual<typeof import('@/media/heifPhoto')>('@/media/heifPhoto'), prepareHeifPhoto: jest.fn(),
 }));
-jest.mock('@/media/imageProcessing', () => ({ supportsClientDerivatives: () => false, computeFileHash: jest.fn().mockResolvedValue('original-hash') }));
+jest.mock('@/media/imageProcessing', () => ({
+  supportsClientDerivatives: jest.fn(() => false), computeFileHash: jest.fn().mockResolvedValue('original-hash'),
+  generatePhotoDerivatives: jest.fn(), generatePhotoThumbnail: jest.fn(),
+}));
 jest.mock('@/media/uploadRequest', () => ({ ...jest.requireActual<typeof import('@/media/uploadRequest')>('@/media/uploadRequest'), postUpload: jest.fn() }));
 jest.mock('@/media/upload', () => ({
   ...jest.requireActual<typeof import('@/media/upload')>('@/media/upload'), putToSignedUrl: jest.fn(),
@@ -26,18 +29,20 @@ function upload(file = original): Promise<void> {
 
 beforeEach(() => {
   jest.clearAllMocks(); window.localStorage.clear();
+  jest.mocked(supportsClientDerivatives).mockReturnValue(false);
   preview.mockResolvedValue({ preview: new Blob(['jpeg-preview'], { type: 'image/jpeg' }), width: 4000, height: 3000 });
   put.mockResolvedValue();
   post.mockImplementation(async (url) => url.endsWith('/uploads') ? {
     data: { id: 41 }, upload_url: 'https://storage.test/original', upload_headers: { 'Content-Type': 'image/heic' },
-    thumbnail_upload_url: 'https://storage.test/preview', thumbnail_upload_headers: { 'Content-Type': 'image/jpeg' },
+    thumbnail_upload_url: 'https://storage.test/thumbnail', thumbnail_upload_headers: { 'Content-Type': 'image/jpeg' },
+    display_upload_url: 'https://storage.test/preview', display_upload_headers: { 'Content-Type': 'image/jpeg' },
     multipart: { enabled: false, threshold_bytes: 100, part_size_bytes: 100 },
   } : { success: true });
 });
 
 test('uploads the unchanged original and a separate required JPEG, charging/resuming by original bytes', async () => {
   await upload();
-  expect(post).toHaveBeenCalledWith('/api/events/event-one/uploads', expect.objectContaining({ filename: 'photo.HEIC', content_type: 'image/heic', size: original.size, has_thumbnail: true, thumbnail_size: 12, file_hash: 'original-hash', photo_metadata: { width: 4000, height: 3000 } }), expect.any(AbortSignal));
+  expect(post).toHaveBeenCalledWith('/api/events/event-one/uploads', expect.objectContaining({ filename: 'photo.HEIC', content_type: 'image/heic', size: original.size, has_display: true, display_size: 12, has_thumbnail: false, thumbnail_size: null, file_hash: 'original-hash', photo_metadata: { width: 4000, height: 3000 } }), expect.any(AbortSignal));
   expect(put.mock.calls[0]?.[1]).toBe(original);
   expect(put.mock.calls[1]?.[1]).toBeInstanceOf(Blob);
   expect(jest.mocked(computeFileHash)).toHaveBeenCalledWith(original, expect.any(Function), expect.any(AbortSignal));
@@ -63,4 +68,27 @@ test('a missing JPEG upload fails this file and removes its unfinished original 
   await expect(upload()).rejects.toThrow('JPEG preview could not be uploaded');
   expect(post).not.toHaveBeenCalledWith('/api/media/41/complete', {}, expect.any(AbortSignal));
   expect(post).toHaveBeenCalledWith('/api/media/41/cancel-upload', {});
+});
+
+test('the JPEG preview becomes the display copy and a 480px thumbnail is built from it for grids', async () => {
+  jest.mocked(supportsClientDerivatives).mockReturnValue(true);
+  const thumbnail = new Blob(['small'], { type: 'image/jpeg' });
+  jest.mocked(generatePhotoDerivatives).mockResolvedValue({ thumbnail, display: null, perceptualHash: 'visual-hash', width: 2048, height: 1536 });
+  await upload();
+  expect(jest.mocked(generatePhotoDerivatives)).toHaveBeenCalledWith(expect.any(File), { display: false });
+  expect(post).toHaveBeenCalledWith('/api/events/event-one/uploads', expect.objectContaining({ has_display: true, display_size: 12, has_thumbnail: true, thumbnail_size: 5, perceptual_hash: 'visual-hash', photo_metadata: { width: 4000, height: 3000 } }), expect.any(AbortSignal));
+  const puts = put.mock.calls.map(([url, body]) => [url, body]);
+  expect(puts[1]).toEqual(['https://storage.test/preview', expect.any(Blob)]);
+  expect(puts[2]).toEqual(['https://storage.test/thumbnail', thumbnail]);
+  expect(post).toHaveBeenCalledWith('/api/media/41/complete', {}, expect.any(AbortSignal));
+});
+
+test('a failed hash still tries the thumbnail on its own, and a failed thumbnail upload is optional', async () => {
+  jest.mocked(supportsClientDerivatives).mockReturnValue(true);
+  jest.mocked(generatePhotoDerivatives).mockRejectedValue(new Error('no hash'));
+  jest.mocked(generatePhotoThumbnail).mockResolvedValue(new Blob(['tiny'], { type: 'image/jpeg' }));
+  put.mockImplementation(async (url) => { if (url.endsWith('/thumbnail')) throw new Error('Offline'); });
+  await upload();
+  expect(post).toHaveBeenCalledWith('/api/events/event-one/uploads', expect.objectContaining({ has_thumbnail: true, thumbnail_size: 4, perceptual_hash: null }), expect.any(AbortSignal));
+  expect(post).toHaveBeenCalledWith('/api/media/41/complete', {}, expect.any(AbortSignal));
 });

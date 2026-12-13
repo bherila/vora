@@ -1,5 +1,5 @@
 import { heifMimeType, normalizeHeifFile, prepareHeifPhoto } from '@/media/heifPhoto';
-import { computeFileHash, generatePhotoDerivatives, generateVideoPoster, supportsClientDerivatives } from '@/media/imageProcessing';
+import { computeFileHash, generatePhotoDerivatives, generatePhotoThumbnail, generateVideoPoster, supportsClientDerivatives } from '@/media/imageProcessing';
 import { readPhotoMetadata } from '@/media/photoMetadata';
 import { type Audience, type MediaItem, mediaTypeForFile } from '@/media/types';
 import { type CompletedMultipartPart, type MultipartPartToSign, type MultipartUploadSession, putToSignedUrl, readMultipartSession, removeMultipartSession, saveMultipartSession, uploadMultipartFile, withRetries } from '@/media/upload';
@@ -14,6 +14,9 @@ interface StoreResponse {
   upload_headers: Record<string, string>;
   thumbnail_upload_url: string | null;
   thumbnail_upload_headers: Record<string, string> | null;
+  /** Present when a display copy was reserved (photos larger than viewers need). */
+  display_upload_url?: string | null;
+  display_upload_headers?: Record<string, string> | null;
   /** Present when a Live Photo clip was reserved with the still. */
   live_upload_url?: string | null;
   live_upload_headers?: Record<string, string> | null;
@@ -34,37 +37,49 @@ interface PresignMultipartPartsResponse {
 
 interface Derivatives {
   thumbnail: Blob | null;
+  /** The ≤2048px JPEG viewers load instead of the original; required for HEIC. */
+  display: Blob | null;
   perceptualHash: string | null;
   width: number | null;
   height: number | null;
 }
 
+const NO_DERIVATIVES: Derivatives = { thumbnail: null, display: null, perceptualHash: null, width: null, height: null };
+
 /**
- * Best-effort client-side thumbnail/poster (and, for photos, a perceptual hash).
- * Ordinary thumbnail failures are optional; HEIC photos require a JPEG display preview.
+ * Best-effort client-side thumbnail/poster and display copy (and, for photos,
+ * a perceptual hash). Ordinary derivative failures are optional; a HEIC photo
+ * requires its JPEG preview, which is its display copy, and gets a thumbnail
+ * built from that preview.
  */
 async function buildDerivatives(file: File, type: 'photo' | 'video', signal: AbortSignal): Promise<Derivatives> {
   if (heifMimeType(file) !== null) {
-    const { preview: thumbnail, width, height } = await prepareHeifPhoto(file, signal);
+    const { preview: display, width, height } = await prepareHeifPhoto(file, signal);
+    let thumbnail: Blob | null = null;
     let perceptualHash: string | null = null;
     if (supportsClientDerivatives()) {
-      try { perceptualHash = (await generatePhotoDerivatives(new File([thumbnail], 'preview.jpg', { type: 'image/jpeg' }))).perceptualHash; } catch { /* Hashing remains best-effort. */ }
+      try {
+        ({ thumbnail, perceptualHash } = await generatePhotoDerivatives(new File([display], 'preview.jpg', { type: 'image/jpeg' }), { display: false }));
+      } catch {
+        // The hash is best-effort; a thumbnail is still worth a second try on its own.
+        try { thumbnail = await generatePhotoThumbnail(display); } catch { /* Grids then fall back to the display copy. */ }
+      }
     }
-    return { thumbnail, perceptualHash, width, height };
+    return { thumbnail, display, perceptualHash, width, height };
   }
   if (!supportsClientDerivatives()) {
-    return { thumbnail: null, perceptualHash: null, width: null, height: null };
+    return NO_DERIVATIVES;
   }
   try {
     if (type === 'photo') {
-      const { thumbnail, perceptualHash, width, height } = await generatePhotoDerivatives(file);
-      return { thumbnail, perceptualHash, width: width ?? null, height: height ?? null };
+      const { thumbnail, display, perceptualHash, width, height } = await generatePhotoDerivatives(file);
+      return { thumbnail, display, perceptualHash, width: width ?? null, height: height ?? null };
     }
     const thumbnail = await generateVideoPoster(file, signal);
     signal.throwIfAborted();
-    return { thumbnail, perceptualHash: null, width: null, height: null };
+    return { ...NO_DERIVATIVES, thumbnail };
   } catch {
-    return { thumbnail: null, perceptualHash: null, width: null, height: null };
+    return NO_DERIVATIVES;
   }
 }
 
@@ -113,27 +128,35 @@ async function releaseStoredSession(session: Pick<MultipartUploadSession, 'media
   return ready;
 }
 
-async function uploadThumbnailBestEffort(
-  created: StoreResponse,
-  thumbnail: Blob | null,
+const HEIF_PREVIEW_FAILED = 'The HEIC/HEIF JPEG preview could not be uploaded. Please retry this photo.';
+
+async function uploadDerivativeBestEffort(
+  url: string | null | undefined,
+  headers: Record<string, string> | null | undefined,
+  derivative: Blob | null,
   signal: AbortSignal,
   required = false,
 ): Promise<void> {
-  if (!thumbnail || !created.thumbnail_upload_url || !created.thumbnail_upload_headers) {
-    if (required) throw new Error('The HEIC/HEIF JPEG preview could not be uploaded. Please retry this photo.');
+  if (!derivative || !url || !headers) {
+    if (required) throw new Error(HEIF_PREVIEW_FAILED);
     return;
   }
 
-  const { thumbnail_upload_url: url, thumbnail_upload_headers: headers } = created;
   try {
-    await withRetries(() => putToSignedUrl(url, thumbnail, headers, () => {}, { signal }), signal);
+    await withRetries(() => putToSignedUrl(url, derivative, headers, () => {}, { signal }), signal);
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
       throw err;
     }
-    if (required) throw new Error('The HEIC/HEIF JPEG preview could not be uploaded. Please retry this photo.');
-    /* Other thumbnails are optional. */
+    if (required) throw new Error(HEIF_PREVIEW_FAILED);
+    /* Other derivatives are optional: viewers fall back to the original. */
   }
+}
+
+/** The display copy goes first: a HEIC photo cannot complete without it. */
+async function uploadDerivatives(created: StoreResponse, derivatives: Pick<Derivatives, 'thumbnail' | 'display'>, signal: AbortSignal, heif: boolean): Promise<void> {
+  await uploadDerivativeBestEffort(created.display_upload_url, created.display_upload_headers, derivatives.display, signal, heif);
+  await uploadDerivativeBestEffort(created.thumbnail_upload_url, created.thumbnail_upload_headers, derivatives.thumbnail, signal);
 }
 
 export type MediaUploadDestination =
@@ -214,7 +237,7 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
     const inspectMetadata = isEvent && type === 'photo' && ['image/jpeg', 'image/png', 'image/heic', 'image/heif'].includes(selectedFile.type);
     phase = 'preparing';
     setProgress(0);
-    const [{ thumbnail, perceptualHash, width, height }, fileHash, metadata, videoCapturedAt] = await Promise.all([
+    const [{ thumbnail, display, perceptualHash, width, height }, fileHash, metadata, videoCapturedAt] = await Promise.all([
       buildDerivatives(selectedFile, type, signal),
       computeFileHash(selectedFile, (fraction) => setProgress(fraction * 100), signal),
       inspectMetadata ? readPhotoMetadata(selectedFile, signal) : Promise.resolve(null),
@@ -241,6 +264,8 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
       title: title.trim() || null,
       has_thumbnail: thumbnail !== null,
       thumbnail_size: thumbnail?.size ?? null,
+      // Only a photo has a display copy (the server ignores one for a video).
+      ...(type === 'photo' ? { has_display: display !== null, display_size: display?.size ?? null } : {}),
       perceptual_hash: perceptualHash,
       file_hash: fileHash,
       ...(inspectMetadata ? { photo_metadata: { width, height, ...(metadata === null ? {} : {
@@ -331,7 +356,7 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
         },
         complete: async (parts: CompletedMultipartPart[]) => {
           if (target !== null) {
-            await uploadThumbnailBestEffort(target, thumbnail, signal, heifMimeType(selectedFile) !== null);
+            await uploadDerivatives(target, { thumbnail, display }, signal, heifMimeType(selectedFile) !== null);
           }
 
           await postUpload(`/api/media/${session.mediaId}/multipart/complete`, {
@@ -380,7 +405,7 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
         }, { signal }), signal);
       }
 
-      await uploadThumbnailBestEffort(created, thumbnail, signal, heifMimeType(selectedFile) !== null);
+      await uploadDerivatives(created, { thumbnail, display }, signal, heifMimeType(selectedFile) !== null);
       await withRetries(() => postUpload(`/api/media/${created.data.id}/complete`, {}, signal), signal);
     }
 

@@ -1,8 +1,8 @@
 /**
  * Client-side derivative generation for media uploads.
  *
- * Thumbnails (and video poster frames) are produced in the browser so the app
- * server never decodes images. Downscaling uses a stepped OffscreenCanvas
+ * Thumbnails, display copies and video poster frames are produced in the
+ * browser so the app server never decodes images. Downscaling uses a stepped OffscreenCanvas
  * (recursive halving with high-quality smoothing), which avoids the aliasing a
  * single-pass drawImage produces for large reductions — no third-party resize
  * library required. Photos additionally get a perceptual (blockhash) hash for
@@ -17,6 +17,18 @@ import { bmvbhash } from 'blockhash-core';
 const THUMBNAIL_MAX_EDGE = 480;
 const THUMBNAIL_QUALITY = 0.78;
 
+/**
+ * The display copy viewers load instead of the original
+ * (docs/media/storage-and-buckets.md#display-copies). The server applies the
+ * same rule when it decides whether a photo should have one.
+ */
+export const DISPLAY_MAX_EDGE = 2048;
+const DISPLAY_QUALITY = 0.82;
+/** A photo within DISPLAY_MAX_EDGE and under this size is shown as is. */
+export const DISPLAY_SKIP_BELOW_BYTES = 1024 * 1024;
+/** The server refuses a larger display copy (config `media.display.max_bytes`). */
+export const DISPLAY_MAX_BYTES = 5 * 1024 * 1024;
+
 /** Blocks per side for the perceptual hash: 16×16 = 256 bits = 32 bytes. */
 const PHASH_BITS = 16;
 
@@ -29,6 +41,8 @@ const PHASH_MAX_EDGE = 256;
 export interface PhotoDerivatives {
   /** JPEG thumbnail. */
   thumbnail: Blob;
+  /** JPEG display copy, or null when the original is small enough to show as is. */
+  display: Blob | null;
   /** Base64-encoded 32-byte perceptual hash of the normalized image. */
   perceptualHash: string;
   width?: number;
@@ -92,17 +106,55 @@ export function supportsClientDerivatives(): boolean {
 }
 
 /**
- * Generate a thumbnail and perceptual hash for an image file. Both are derived
- * from a single decode of the source bitmap.
+ * Whether a photo gets a display copy: any photo larger than DISPLAY_MAX_EDGE
+ * on its longest edge or at least DISPLAY_SKIP_BELOW_BYTES, except a GIF,
+ * whose animation a JPEG would lose.
  */
-export async function generatePhotoDerivatives(file: File): Promise<PhotoDerivatives> {
+export function needsDisplayCopy(width: number, height: number, sizeBytes: number, mimeType: string): boolean {
+  if (mimeType.toLowerCase() === 'image/gif') return false;
+  return Math.max(width, height) > DISPLAY_MAX_EDGE || sizeBytes >= DISPLAY_SKIP_BELOW_BYTES;
+}
+
+interface PhotoDerivativeOptions {
+  /** False when the caller already has a display copy (a HEIC preview). */
+  display?: boolean;
+}
+
+/**
+ * Generate a thumbnail, a display copy when the photo needs one, and a
+ * perceptual hash for an image file, all from a single decode of the source
+ * bitmap. A display copy over the server's limit is left out: viewers then
+ * fall back to the original.
+ */
+export async function generatePhotoDerivatives(file: File, options: PhotoDerivativeOptions = {}): Promise<PhotoDerivatives> {
   const bitmap = await createImageBitmap(file);
   try {
-    const [thumbnail, perceptualHash] = await Promise.all([
+    const wantsDisplay = (options.display ?? true) && needsDisplayCopy(bitmap.width, bitmap.height, file.size, file.type);
+    const [thumbnail, display, perceptualHash] = await Promise.all([
       resizeToMaxEdge(bitmap, THUMBNAIL_MAX_EDGE, THUMBNAIL_QUALITY),
+      wantsDisplay ? resizeToMaxEdge(bitmap, DISPLAY_MAX_EDGE, DISPLAY_QUALITY, true) : Promise.resolve(null),
       computePerceptualHash(bitmap),
     ]);
-    return { thumbnail, perceptualHash, width: bitmap.width, height: bitmap.height };
+    return {
+      thumbnail,
+      display: display !== null && display.size <= DISPLAY_MAX_BYTES ? display : null,
+      perceptualHash,
+      width: bitmap.width,
+      height: bitmap.height,
+    };
+  } finally {
+    bitmap.close();
+  }
+}
+
+/**
+ * Generate only the JPEG display copy of an image, exactly as an upload does,
+ * for the admin rebuild tool.
+ */
+export async function generatePhotoDisplay(source: Blob): Promise<Blob> {
+  const bitmap = await createImageBitmap(source);
+  try {
+    return await resizeToMaxEdge(bitmap, DISPLAY_MAX_EDGE, DISPLAY_QUALITY, true);
   } finally {
     bitmap.close();
   }
@@ -269,9 +321,10 @@ function fitWithin(width: number, height: number, maxEdge: number): [number, num
 
 /**
  * Resize an ImageBitmap to fit within `maxEdge`, downscaling in steps of at most
- * 50% per pass for quality, then encode as JPEG.
+ * 50% per pass for quality, then encode as JPEG. With `flatten`, transparent
+ * areas become white (as a HEIC preview's do) instead of the encoder's black.
  */
-async function resizeToMaxEdge(source: ImageBitmap, maxEdge: number, quality: number): Promise<Blob> {
+async function resizeToMaxEdge(source: ImageBitmap, maxEdge: number, quality: number, flatten = false): Promise<Blob> {
   const [targetWidth, targetHeight] = fitWithin(source.width, source.height, maxEdge);
 
   let currentWidth = source.width;
@@ -286,15 +339,19 @@ async function resizeToMaxEdge(source: ImageBitmap, maxEdge: number, quality: nu
     currentHeight = nextHeight;
   }
 
-  const finalCanvas = drawTo(current, targetWidth, targetHeight);
+  const finalCanvas = drawTo(current, targetWidth, targetHeight, flatten);
   return await finalCanvas.convertToBlob({ type: 'image/jpeg', quality });
 }
 
-function drawTo(source: ImageBitmap | OffscreenCanvas, width: number, height: number): OffscreenCanvas {
+function drawTo(source: ImageBitmap | OffscreenCanvas, width: number, height: number, flatten = false): OffscreenCanvas {
   const canvas = new OffscreenCanvas(width, height);
   const ctx = canvas.getContext('2d');
   if (!ctx) {
     throw new Error('Could not get 2d context from OffscreenCanvas');
+  }
+  if (flatten) {
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, width, height);
   }
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';

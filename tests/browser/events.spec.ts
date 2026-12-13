@@ -61,9 +61,15 @@ test('attendees discover uploads, browse photos and Save privately without an or
   expect(secondTitle).toBeTruthy();
   await first.scrollIntoViewIfNeeded();
   const before = await page.evaluate(() => window.scrollY);
+  // The viewer and its neighbour prefetch load display copies, never originals.
+  const assetRequests: string[] = [];
+  page.on('request', (sent) => {
+    if (sent.url().includes('/asset/')) assetRequests.push(new URL(sent.url()).pathname);
+  });
   await first.click();
   const viewer = page.getByRole('dialog');
   await expect(viewer.getByRole('img')).toBeVisible();
+  await expect(viewer.getByRole('img')).toHaveAttribute('src', /\/asset\/display$/);
   await expect.poll(() => viewer.getByRole('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
   const firstTitle = await viewer.getByRole('heading').textContent();
   await viewer.getByRole('button', { name: 'Next item', exact: true }).click();
@@ -82,6 +88,8 @@ test('attendees discover uploads, browse photos and Save privately without an or
     await page.keyboard.press('ArrowLeft');
     await expect(viewer.getByRole('heading')).toHaveText(firstTitle ?? '');
   }
+  expect(assetRequests.some((path) => path.endsWith('/asset/display'))).toBe(true);
+  expect(assetRequests.filter((path) => path.endsWith('/asset/original'))).toEqual([]);
   await viewer.getByRole('button', { name: 'Save to my collection', exact: true }).click();
   await expect(viewer.getByRole('link', { name: 'View in my collection', exact: true })).toBeVisible();
   await expect(viewer.getByRole('heading', { name: 'Organize your saved item' })).toHaveCount(0);
