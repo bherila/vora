@@ -89,6 +89,14 @@ enforces are listed under "Security invariants" in [AGENTS.md](AGENTS.md).
 
 ## Identity
 
+- **The identity provider owns invitation redemption.** A local sign-in with
+  the invited address is a courtesy indication only. When restricting an
+  inviter, `ProviderInvitationService` relies on the provider to revoke a
+  specific invitation idempotently or confirm it has already been consumed.
+  Existing admissions are separate from pending links. Use the account
+  lifecycle actions, which serialize with issuance and resend. Bulk SQL
+  updates bypass the model hooks. See [provider invitations](docs/provider-invites.md).
+
 - **The identity provider is trusted for identity, and its subject is permanent.** Accounts are
   bound by provider name and the provider's opaque subject, never by email
   ([docs/auth-modes.md](docs/auth-modes.md)). vora relies on the provider never reassigning a

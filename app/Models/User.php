@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\Audience;
 use App\Enums\LocationAudience;
 use App\Http\Middleware\EnsureNotBanned;
+use App\Services\Auth\ProviderInvitationService;
 use App\Services\Location\LocationVisibility;
 use App\Support\InstanceFeatures;
 use BWH\Auth\OAuth\Session\RememberedProviderLogins;
@@ -36,6 +37,7 @@ class User extends Authenticatable implements MustVerifyEmail
 
     protected static function booted(): void
     {
+        static::deleting(fn (User $user) => app(ProviderInvitationService::class)->revokeForRestriction($user));
         static::deleting(fn (User $user) => app(RememberedProviderLogins::class)->forgetUser((string) $user->getAuthIdentifier()));
 
         static::creating(function (User $user): void {
@@ -46,6 +48,12 @@ class User extends Authenticatable implements MustVerifyEmail
         // old one, wherever it was changed (settings, reset, admin, console). An
         // account with no token has no cookie to retire, so none is minted.
         static::updating(function (User $user): void {
+            if (($user->isDirty('banned_at') && $user->isBanned())
+                || ($user->isDirty('deactivated_at') && $user->isDeactivated())
+                || ($user->isDirty('is_disabled') && ! $user->canLogin())) {
+                app(ProviderInvitationService::class)->revokeForRestriction($user);
+            }
+
             if ($user->isDirty('password') && ! $user->isDirty('remember_token')
                 && $user->getOriginal('remember_token') !== null) {
                 $user->remember_token = Str::random(60);

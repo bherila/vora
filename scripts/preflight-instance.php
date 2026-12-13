@@ -1,6 +1,7 @@
 <?php
 
 use App\Services\Auth\SignIn;
+use App\Support\UtcUpgrade;
 use Dotenv\Dotenv;
 use Illuminate\Support\Env;
 
@@ -76,6 +77,17 @@ if ($expectedSignIn === SignIn::EMBEDDED) {
             exit(1);
         }
     }
+}
+
+try {
+    $utcReady = UtcUpgrade::ready($target);
+} catch (Throwable) {
+    // Never expose cached configuration, a database URL or a parser error.
+    $utcReady = false;
+}
+if (! $utcReady) {
+    fwrite(STDERR, "Check the database UTC transition before publication. See docs/utc-upgrades.md. Live files were not changed.\n");
+    exit(1);
 }
 
 fwrite(STDOUT, "Incoming sign-in and instance configuration accepted.\n");

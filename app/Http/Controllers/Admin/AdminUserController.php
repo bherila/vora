@@ -272,7 +272,7 @@ class AdminUserController extends Controller
         }
 
         $stateChanged = $user->isDirty('is_disabled');
-        if (! $user->save()) {
+        if (! $user->saveOrFail()) {
             throw new RuntimeException('Account update was not persisted.');
         }
         if ($stateChanged) {
@@ -301,7 +301,7 @@ class AdminUserController extends Controller
             'banned_by_user_id' => $actor->id,
             'ban_reason' => $data['reason'] ?? null,
             'ban_hides_content' => (bool) ($data['hide_content'] ?? false),
-        ])->save();
+        ])->saveOrFail();
         $this->chatState->touchUserAndPeers($user);
 
         return response()->json(['success' => true, 'data' => $this->present($user, $this->settings->defaultStorageLimitBytes())]);

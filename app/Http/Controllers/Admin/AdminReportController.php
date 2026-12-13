@@ -131,12 +131,12 @@ class AdminReportController extends Controller
             default => null,
         };
 
-        if ($action !== 'dismiss') {
-            $this->removeItem($item);
-        }
-
         if ($action === 'suspend_owner' && $owner instanceof User) {
             $this->suspendOwner($owner, $admin, $notes);
+        }
+
+        if ($action !== 'dismiss') {
+            $this->removeItem($item);
         }
 
         if ($action === 'legal_hold_owner' && $owner instanceof User) {
@@ -277,7 +277,7 @@ class AdminReportController extends Controller
             'banned_by_user_id' => $admin->id,
             'ban_reason' => $notes,
             'ban_hides_content' => true,
-        ])->save();
+        ])->saveOrFail();
         $this->chatState->touchUserAndPeers($owner);
     }
 

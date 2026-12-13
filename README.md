@@ -155,7 +155,9 @@ The GitHub Actions deployment workflow installs Composer and pnpm dependencies,
 builds Vite assets and stages the release on the server. Before replacing live
 files it checks the target's `.env` against the incoming release
 (`scripts/preflight-instance.php`): a missing or unsupported `AUTH_SIGN_IN` or a
-mismatched instance profile stops the release. After publishing it runs:
+mismatched instance profile stops the release. MySQL and MariaDB installations
+also check the previous session time zone. Follow the [UTC upgrade procedure](docs/utc-upgrades.md)
+for first installs, legacy databases and restores. After publishing it runs:
 
 ```bash
 php artisan config:clear

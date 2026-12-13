@@ -691,7 +691,7 @@ class CandidatePublicationTest(unittest.TestCase):
         # Do not let this workstation's process configuration supply a missing
         # value and hide the production regression the fixture represents.
         env = {k: v for k, v in os.environ.items()
-               if not k.startswith(('AUTH_', 'APP_PROFILE', 'MODULE_'))}
+               if not k.startswith(('AUTH_', 'APP_PROFILE', 'MODULE_', 'DB_', 'APP_CONFIG_CACHE'))}
         return subprocess.run([
             'bash', str(PUBLISH_SCRIPT), str(self.live.relative_to(Path.home())),
             str((candidate or self.candidate).relative_to(Path.home())),
@@ -705,6 +705,25 @@ class CandidatePublicationTest(unittest.TestCase):
         self.assertEqual((self.live / 'storage/retained.bin').read_bytes(), b'original stored data')
         self.assertEqual(self.environment.read_text(), environment)
         self.assertEqual(self.web.readlink(), self.live / 'public')
+
+    def test_unconfirmed_utc_transition_stops_before_publication(self):
+        contents = self.environment.read_text() + 'DB_CONNECTION=mariadb\n'
+        self.environment.write_text(contents)
+        result = self.publish()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('docs/utc-upgrades.md', result.stderr)
+        self.assertNotIn('synthetic-private-value', result.stderr)
+        self.assert_live_unchanged(contents)
+
+    def test_review_marker_is_not_a_persistent_deployment_setting(self):
+        contents = self.environment.read_text() + 'DB_CONNECTION=mysql\n'
+        self.environment.write_text(contents)
+        marker = self.live / '.vora-utc-upgrade'
+        marker.write_text('reviewed\n')
+        result = self.publish()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(marker.exists())
+        self.assertEqual(self.environment.read_text(), contents)
 
     def test_missing_invalid_and_removed_auth_modes_leave_the_live_release_unchanged(self):
         for mode in (None, '', 'local', 'unknown'):
@@ -834,7 +853,7 @@ class PreflightSignInTest(unittest.TestCase):
     def preflight(self, environment, *sign_in, profile='vora'):
         (self.target / '.env').write_text(environment)
         env = {k: v for k, v in os.environ.items()
-               if not k.startswith(('AUTH_', 'APP_PROFILE', 'MODULE_', 'PASSPORT_'))}
+               if not k.startswith(('AUTH_', 'APP_PROFILE', 'MODULE_', 'PASSPORT_', 'DB_', 'APP_CONFIG_CACHE'))}
         result = subprocess.run([self.php, str(self.candidate / 'scripts/preflight-instance.php'),
                                  str(self.target), profile, *sign_in],
                                 env=env, text=True, capture_output=True, check=False)
@@ -889,6 +908,78 @@ class PreflightSignInTest(unittest.TestCase):
     def test_provider_mode_needs_no_provider_keys(self):
         result = self.preflight('APP_PROFILE=event\nAUTH_SIGN_IN=provider\n', 'provider', profile='event')
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_unpinned_database_needs_a_review_even_when_other_connections_are_utc(self):
+        (self.target / 'config').mkdir()
+        source = (SCRIPT.parent.parent / 'config/database.php').read_text()
+        previous = self.target / 'config/database.php'
+        env = 'APP_PROFILE=event\nAUTH_SIGN_IN=provider\nDB_CONNECTION=mysql\n'
+        previous.write_text(source.replace("'timezone' => '+00:00',", '', 1))
+        for value in ('', 'yes', 'empty'):
+            (self.target / '.vora-utc-upgrade').write_text(value)
+            result = self.preflight(env, 'provider', profile='event')
+            self.assertNotEqual(result.returncode, 0, value)
+            self.assertIn('docs/utc-upgrades.md', result.stderr)
+        marker = self.target / '.vora-utc-upgrade'
+        marker.write_text('reviewed\n')
+        self.assertEqual(self.preflight(env, 'provider', profile='event').returncode, 0)
+        marker.unlink()
+        previous.write_text(source)
+        self.assertEqual(self.preflight(env, 'provider', profile='event').returncode, 0)
+
+    def test_uncached_utc_pin_must_belong_to_the_selected_connection_and_driver(self):
+        (self.target / 'config').mkdir()
+        previous = self.target / 'config/database.php'
+        source = (SCRIPT.parent.parent / 'config/database.php').read_text()
+        env = 'APP_PROFILE=vora\nAUTH_SIGN_IN=provider\nDB_CONNECTION=mariadb\n'
+        default = "env('DB_CONNECTION', 'sqlite')"
+        for old, new, accepted in (
+                (default, default, True), (default, "'mariadb'", True),
+                (default, "'mysql'", False), (default, "env('OLD_DRIVER', 'mysql')", False),
+                ("'driver' => 'mariadb'", "'driver' => 'mysql'", False)):
+            with self.subTest(new=new):
+                self.assertIn(old, source)
+                previous.write_text(source.replace(old, new))
+                result = self.preflight(env)
+                self.assertEqual(result.returncode == 0, accepted, result.stderr)
+
+    def test_stale_cache_overrides_pinned_source_without_executing_php_or_printing_values(self):
+        (self.target / 'config').mkdir()
+        shutil.copyfile(SCRIPT.parent.parent / 'config/database.php', self.target / 'config/database.php')
+        cache = self.target / 'bootstrap/cache/config.php'
+        cache.parent.mkdir(parents=True)
+        self.write_keys(self.keys)
+        env = self.embedded_env() + 'DB_CONNECTION=mariadb\n'
+        pinned = ("<?php return array ('database' => array ('default' => 'mariadb', 'connections' => "
+                  "array ('mariadb' => array ('driver' => 'mariadb', 'url' => NULL, 'timezone' => '+00:00'))));")
+        cache.write_text(pinned)
+        result = self.preflight(env, 'embedded')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for stale in (pinned.replace('+00:00', '-05:00'), pinned.replace("'timezone'", "'other'"),
+                      pinned.replace("'+00:00'", "env('SYNTHETIC_ZONE')"),
+                      pinned.replace('NULL', "'mysql://database.example.test/example?timezone=-05:00'"),
+                      pinned.replace("'default' => 'mariadb'", "'default' => 'mysql'"),
+                      pinned.replace("'driver' => 'mariadb'", "'driver' => 'mysql'"),
+                      "<?php exit('synthetic-secret');", "<?php return ['synthetic-secret'"):
+            cache.write_text(stale)
+            result = self.preflight(env, 'embedded')
+            self.assertNotEqual(result.returncode, 0, stale)
+            self.assertNotIn('synthetic-secret', result.stdout + result.stderr)
+            self.assertIn('docs/utc-upgrades.md', result.stderr)
+
+    def test_empty_mysql_install_requires_explicit_confirmation_and_url_overrides_are_checked(self):
+        env = 'APP_PROFILE=vora\nAUTH_SIGN_IN=provider\nDB_CONNECTION=mysql\n'
+        self.assertNotEqual(self.preflight(env).returncode, 0)
+        marker = self.target / '.vora-utc-upgrade'
+        marker.write_text('empty\n')
+        self.assertEqual(self.preflight(env).returncode, 0)
+        marker.write_text('reviewed\n')
+        url = 'mysql://example:synthetic-secret@database.example.test/example'
+        for invalid in (env.replace('mysql', 'sqlite') + f'DB_URL={url}\n',
+                        env + f'DB_URL={url}?timezone=-05:00\n'):
+            result = self.preflight(invalid)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn('synthetic-secret', result.stdout + result.stderr)
 
     def test_the_cpanel_call_without_a_mode_is_unchanged(self):
         # publish-instance-remote.sh passes two arguments and checks no keys.
