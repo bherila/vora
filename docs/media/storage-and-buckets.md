@@ -163,15 +163,18 @@ ids.
 | Photo original | `<MEDIA_KEY_PREFIX>/<ulid>.<ext>` |
 | Video original | `<MEDIA_KEY_PREFIX>/<user-id>/<ulid>.<ext>` |
 | Thumbnail or poster (any type) | `<MEDIA_KEY_PREFIX>/thumbnails/<ulid>.jpg` |
+| Photo display copy | `<MEDIA_KEY_PREFIX>/displays/<ulid>.jpg` |
 | Approved photo copy | `<MEDIA_KEY_PREFIX>/reviewed/<ulid>.<ext>` |
 | Approved video copy | `<MEDIA_KEY_PREFIX>/reviewed/<user-id>/<ulid>.<ext>`, or `<MEDIA_REVIEWED_KEY_PREFIX>/<user-id>/<ulid>.<ext>` |
 | Approved thumbnail copy | `<MEDIA_KEY_PREFIX>/reviewed-thumbnails/<ulid>.jpg` |
+| Approved display copy | `<MEDIA_KEY_PREFIX>/reviewed-displays/<ulid>.jpg` |
 | Poster chosen from a video moment | `posters/<video-ulid>-<unique>.jpg` (and `-reviewed.jpg`) |
 | Thumbnail rebuilt by an admin | `<MEDIA_KEY_PREFIX>/thumbnails/<ulid>-<rebuild>.jpg`, reviewed copy `<MEDIA_KEY_PREFIX>/reviewed-thumbnails/<ulid>-<rebuild>.jpg` |
+| Display copy rebuilt by an admin | `<MEDIA_KEY_PREFIX>/displays/<ulid>-<rebuild>.jpg`, reviewed copy `<MEDIA_KEY_PREFIX>/reviewed-displays/<ulid>-<rebuild>.jpg` |
 
 **Image and thumbnail keys are opaque.** Personas are pseudonymous, so nothing
 that can reach a browser may link an image to an account's numeric id. Photo,
-thumbnail and poster keys carry only the media ULID, which lets the asset
+thumbnail, display-copy and poster keys carry only the media ULID, which lets the asset
 routes send a viewer to a presigned storage URL for them (see
 [Caching of protected images](#caching-of-protected-images)).
 `MediaObjectKeys::exposesUserId()` treats any all-digit path segment as a user
@@ -199,8 +202,8 @@ this rule may still carry the filename's extension. Opaque photo keys stay
 under `<MEDIA_KEY_PREFIX>/`, so the image-hashing worker's `SOURCE_PREFIX`
 still covers them.
 
-When an admin approves media, the app copies the reviewed source object and
-its thumbnail to the "approved copy" keys above.
+When an admin approves media, the app copies the reviewed source object, its
+thumbnail and its display copy to the "approved copy" keys above.
 `MEDIA_REVIEWED_KEY_PREFIX` optionally overrides the directory for **approved
 videos only**. For an existing bucket whose transcoder scans `videos/`, set
 `MEDIA_KEY_PREFIX=uploads` and `MEDIA_REVIEWED_KEY_PREFIX=videos/reviewed`. This
@@ -220,7 +223,8 @@ opaque keys above. It is a dry run unless `--apply` is given, and it prints
 counts and media ULIDs only, never storage keys.
 
 1. **Rekey pass.** For every ready row it takes the photo original and reviewed
-   copy, and the thumbnail and reviewed thumbnail of photos *and* videos,
+   copy and display copies, and the thumbnail and reviewed thumbnail of photos
+   *and* videos,
    whose key has an all-digit segment, and copies each object server-side
    (`CopyObject`, same bucket) to the same key with the user-id directory
    removed. It checks the copy's size and storage ETag against the source
@@ -261,12 +265,64 @@ What re-keying touches beyond the asset routes:
 - **ZIP downloads** prepared before a switch abort at that entry when streamed,
   like any other change to a selected item; prepare the archive again.
 
+## Display copies
+
+Viewers never load a photo's original. Each photo has up to three images:
+
+| Image | Size | Column (reviewed copy) | Used by |
+| --- | --- | --- | --- |
+| Thumbnail | at most 480 px on the longest edge | `thumbnail_key` (`reviewed_thumbnail_key`) | grid tiles and listings |
+| Display copy | at most 2048 px on the longest edge, at most 5 MiB (`media.display.max_bytes`) | `display_key` (`reviewed_display_key`) | the photo viewer, its neighbour prefetch, share-link images |
+| Original | as uploaded | `object_key` (`reviewed_object_key`) | downloads only |
+
+The browser makes the display copy at upload, from the same decode as the
+thumbnail, as a JPEG at quality 0.82; transparent areas become white. A photo
+no larger than 2048 px on its longest edge and under 1 MiB gets none: it is
+already the right size, and viewers show the original. GIFs never get one, to
+keep their animation. Videos are out of scope; their viewer streams HLS.
+`display_width` and `display_height` record the copy's dimensions once it has
+landed.
+
+The display copy is best-effort, as thumbnails are, except for HEIC/HEIF
+photos, where it is the required JPEG preview (see
+[HEIC/HEIF photos](#heicheif-photos)). The upload request declares it with
+`has_display` and `display_size`, and the reservation answers with
+`display_upload_url` and `display_upload_headers`, a PUT bound to
+`image/jpeg` and that exact length. At completion the server reads at most
+`media.display.max_bytes` of the landed object and keeps it only if it is a
+JPEG within 2048 px; otherwise it deletes it and the photo is shown from its
+original. Event, Library and gallery uploads all send one; profile and persona
+pictures, which are already small, do not. `php artisan events:import-photos`
+makes one with GD for the same photos.
+
+The `display` variant of the asset routes serves it
+(`/api/media/by-ulid/{ulid}/asset/display`,
+`/api/library/items/{ulid}/assets/display`). Presenters put it in `url`
+whenever a photo has one; without one, `url` is the original, or for a HEIC
+photo or a viewer who may not download the original, the thumbnail.
+`MediaAssetResponder::displayVariant()` makes that choice for every surface.
+Approved media serves the reviewed copy (`Media::playbackDisplayKey()`), and
+`Media::reviewVersion()` includes the display key, so an approval sent from a
+review page that predates a new display copy is refused as stale. Admin review
+shows the display copy beside the original: it is what viewers see, so a copy
+that does not match its original must be rejected there. Cleanup, pruning,
+re-keying and final-reference deletion treat both display columns like the
+thumbnail columns.
+
+Photos uploaded before display copies existed have none and keep showing their
+original until an administrator builds one (below). The migration that added
+the columns moved each HEIC photo's existing 2048 px preview from the
+thumbnail slot to the display slot, so those photos need a 480 px thumbnail
+built.
+
 ## Missing or bad thumbnails
 
-`php artisan media:thumbnails:check` (read-only) counts media whose thumbnail or
-HEIC display preview is missing, gone, empty, oversized or has no reviewed copy,
-and the admin page **Thumbnails** (`/admin/media/thumbnails`) rebuilds them in
-the administrator's browser, with a new key each time. See
+`php artisan media:thumbnails:check` (read-only) counts media whose thumbnail
+is missing, gone, empty, oversized or has no reviewed copy;
+`--kind=display` checks display copies instead (only photos that should have
+one: HEIC, or larger than 2048 px or 1 MiB, and not a GIF). The admin page
+**Thumbnails** (`/admin/media/thumbnails`) rebuilds either kind in the
+administrator's browser, with a new key each time. See
 [Rebuilding thumbnails](thumbnail-rebuild.md).
 
 ## Selected saves and downloads
@@ -337,7 +393,7 @@ Library access).
 
 | Response | When | `Cache-Control` | Validator |
 | --- | --- | --- | --- |
-| `302` to a presigned GET | Image (thumbnail, or a photo's original) of **approved** media whose key is opaque, on a disk that can presign | `private, max-age=MEDIA_DIRECT_ASSET_REDIRECT_MAX_AGE` (default 300 s) | none |
+| `302` to a presigned GET | Image (thumbnail, display copy, or a photo's original) of **approved** media whose key is opaque, on a disk that can presign | `private, max-age=MEDIA_DIRECT_ASSET_REDIRECT_MAX_AGE` (default 300 s) | none |
 | `200`, streamed | Any other image of approved media (a legacy key, or a disk that cannot presign) | `private, max-age=MEDIA_ASSET_CACHE_MAX_AGE` (default 300 s) | strong `ETag` |
 | `200`, streamed | Pending or rejected media, video originals | `private, no-store` | none |
 
@@ -362,10 +418,10 @@ ready, approved images with opaque keys on a presigning disk qualify, and
 locally; they are never persisted and listing construction reads no object
 bytes. Video originals remain absent from visitor listings.
 
-Event originals stay on the application route. A thumbnail can go direct only
-when the listing knows the Event is open to all attendees. For selected
-attendees the application rechecks access on each preview request and sends
-`private, no-store`, including when a HEIC preview is the display image.
+Event originals stay on the application route. A thumbnail or display copy can
+go direct only when the listing knows the Event is open to all attendees. For
+selected attendees the application rechecks access on each preview request and
+sends `private, no-store`.
 
 `url_fallback` and `thumbnail_url_fallback` are the corresponding authorized
 application routes when a direct URL is emitted, otherwise null. Library
@@ -503,13 +559,15 @@ origins are derived from the disk endpoint config, so no hosts are hard-coded.
 Still HEVC photos (`image/heic` and `image/heif`) retain their exact original
 bytes, filename, content hash and logical quota size. The browser prepares a
 JPEG display preview, at most 2048 pixels on its longest edge and 5 MiB, before
-requesting an upload reservation. If the browser exports JPEG from a camera
+requesting an upload reservation. That preview is the photo's display copy,
+and a 480 px thumbnail is made from it for grids. If the browser exports JPEG from a camera
 file, its JPEG MIME takes precedence over a historical `.HEIC` filename. Empty
 or octet-stream MIME metadata can be normalized from `.heic`/`.heif` filenames.
 Image sequences and other HEIF codecs are rejected with a per-file explanation.
 
-The JPEG uses the existing thumbnail slot; no extra media row or physical copy
-of the original is created by Save. Completion checks the source's bounded
+The JPEG uses the display-copy slot (`display_key`); the thumbnail made from it
+is optional, as other thumbnails are. No extra media row or physical copy of
+the original is created by Save. Completion checks the source's bounded
 still-image container header and the landed JPEG's bytes/dimensions before
 allowing review. These checks do not decode the HEIC on the application server
 or prove the uploaded preview corresponds to its original. Admin review labels
@@ -517,8 +575,8 @@ the uploader preview and requires **Check original**: the admin browser fetches
 the authorized stored original and decodes it independently before enabling
 Approve. A failed/unavailable original stays unapprovable in this interface.
 HEIC previews are required rather than best-effort: a missing, invalid or failed
-preview cannot silently become a ready upload. Other photo/video thumbnails keep
-their existing optional behavior. The same preview/reviewed-thumbnail keys follow
+preview cannot silently become a ready upload. Other photo/video thumbnails and
+display copies keep their optional behavior. The same preview/reviewed-display keys follow
 existing moderation snapshots, access revocation, durable Saves and final-reference
 cleanup. Display URLs use the JPEG; explicit downloads use the preserved original
 or its immutable reviewed snapshot, never the JPEG display derivative.

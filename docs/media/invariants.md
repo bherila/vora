@@ -14,7 +14,7 @@ them.
    action listed in `UPLOAD_SURFACES`, or a host-only console command listed in
    `OPERATOR_SURFACES` (today only `events:import-photos`), which needs no route
    or throttle because only someone with a shell on the host can run it.
-   An administrator's rebuilt thumbnail
+   An administrator's rebuilt thumbnail or display copy
    (`MediaDerivativeRebuildService::presign`, [thumbnail-rebuild.md](thumbnail-rebuild.md))
    is a presign site that reserves no row: it replaces a derivative of an
    existing media row, so it is exempt from duplicate checks.
