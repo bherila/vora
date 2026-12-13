@@ -165,7 +165,9 @@ class ProviderInvitationTest extends TestCase
         [$first] = $service->create($sender, 'friend@example.test');
         [$courtesy] = $service->create($sender, 'courtesy@example.test');
         // A matching sign-in email is not proof the provider consumed the link.
-        $courtesy->update(['status' => ProviderInvitation::ACCEPTED]);
+        // On legacy MariaDB installations a status update could also reset
+        // the local expiry. Only the provider knows if this link is usable.
+        $courtesy->update(['status' => ProviderInvitation::ACCEPTED, 'expires_at' => now()->subMinute()]);
         [$joined] = $service->create($sender, 'joined@example.test');
         $this->provider->accept($joined->provider_invitation_id);
         [$other] = $service->create($admin, 'other@example.test');

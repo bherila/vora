@@ -100,9 +100,10 @@ class ProviderInvitationService
 
     /**
      * Run inside the account change's transaction, before removing any data.
-     * Pending rows include expired but resendable links. A matching sign-in
-     * email is only a courtesy acceptance, so check live links in that state
-     * with the provider too. Its revoke operation is idempotent across retries.
+     * A matching sign-in email is only a courtesy acceptance. Even the local
+     * expiry can be stale after a status update on older MariaDB releases.
+     * Let the provider confirm retirement regardless of the local clock.
+     * Its revoke operation is idempotent across retries.
      */
     public function revokeForRestriction(User $inviter): void
     {
@@ -110,9 +111,7 @@ class ProviderInvitationService
         $links = ProviderInvitation::query()
             ->where('inviter_user_id', $locked->id)
             ->where('oauth_provider', SignIn::provider())
-            ->where(fn ($q) => $q->where('status', ProviderInvitation::PENDING)
-                ->orWhere(fn ($q) => $q->whereIn('status', [ProviderInvitation::ACCEPTED, ProviderInvitation::CLOSED])
-                    ->where('expires_at', '>', now())))
+            ->whereIn('status', [ProviderInvitation::PENDING, ProviderInvitation::ACCEPTED, ProviderInvitation::CLOSED])
             ->orderBy('id')->lockForUpdate()->get();
         if ($links->isEmpty()) {
             return;
