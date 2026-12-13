@@ -61,7 +61,7 @@ test('attendees discover uploads, browse photos and Save privately without an or
   expect(secondTitle).toBeTruthy();
   await first.scrollIntoViewIfNeeded();
   const before = await page.evaluate(() => window.scrollY);
-  // The viewer and its neighbour prefetch load display copies, never originals.
+  // The viewer and its neighbour prefetch show display copies, never originals.
   const assetRequests: string[] = [];
   page.on('request', (sent) => {
     if (sent.url().includes('/asset/')) assetRequests.push(new URL(sent.url()).pathname);
@@ -74,6 +74,7 @@ test('attendees discover uploads, browse photos and Save privately without an or
   const firstTitle = await viewer.getByRole('heading').textContent();
   await viewer.getByRole('button', { name: 'Next item', exact: true }).click();
   await expect(viewer.getByRole('heading')).toHaveText(secondTitle!);
+  await expect(viewer.getByRole('img')).toHaveAttribute('src', /\/asset\/display$/);
   await viewer.getByRole('button', { name: 'Previous item', exact: true }).click();
   await expect(viewer.getByRole('heading')).toHaveText(firstTitle ?? '');
   if (!testInfo.project.use.isMobile) {
@@ -88,7 +89,8 @@ test('attendees discover uploads, browse photos and Save privately without an or
     await page.keyboard.press('ArrowLeft');
     await expect(viewer.getByRole('heading')).toHaveText(firstTitle ?? '');
   }
-  expect(assetRequests.some((path) => path.endsWith('/asset/display'))).toBe(true);
+  // The grid may already have cached these display copies, so a request for
+  // one is not guaranteed; an original must never be fetched.
   expect(assetRequests.filter((path) => path.endsWith('/asset/original'))).toEqual([]);
   await viewer.getByRole('button', { name: 'Save to my collection', exact: true }).click();
   await expect(viewer.getByRole('link', { name: 'View in my collection', exact: true })).toBeVisible();
