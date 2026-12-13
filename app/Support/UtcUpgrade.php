@@ -56,7 +56,7 @@ final class UtcUpgrade
                 return false;
             }
             if ($url === null) {
-                if (! $cachedUrl instanceof Expr\ConstFetch || strtolower($cachedUrl->name->toString()) !== 'null') {
+                if (! $cachedUrl instanceof Expr || ! self::isNull($cachedUrl)) {
                     return false;
                 }
             } elseif (! $cachedUrl instanceof String_ || $cachedUrl->value !== $url) {
@@ -73,22 +73,89 @@ final class UtcUpgrade
         $zone = self::field($database, 'connections', $connection, 'timezone');
 
         return $driver instanceof String_ && $driver->value === $connection
-            && $zone instanceof String_ && $zone->value === '+00:00';
+            && $zone instanceof String_ && $zone->value === '+00:00'
+            && self::checkedSourceUrl(self::field($database, 'connections', $connection), $connection);
+    }
+
+    /**
+     * An uncached connection's URL overrides its declared driver and zone, so
+     * accept only one whose effective value preflight has already checked:
+     * none, null, env('DB_URL'), or a literal that keeps the UTC pin.
+     */
+    private static function checkedSourceUrl(?Expr $settings, string $connection): bool
+    {
+        if (! $settings instanceof Expr\Array_) {
+            return false;
+        }
+        $declared = [];
+        foreach ($settings->items as $item) {
+            if (! $item?->key instanceof String_) {
+                return false;
+            }
+            if ($item->key->value === 'url') {
+                $declared[] = $item->value;
+            }
+        }
+        if ($declared === []) {
+            return true;
+        }
+        if (count($declared) !== 1) {
+            return false;
+        }
+        [$url] = $declared;
+        if (self::isNull($url)) {
+            return true;
+        }
+        $fallback = self::envArguments($url, 'DB_URL');
+        if ($fallback !== null) {
+            return $fallback === [] || (count($fallback) === 1 && self::isNull($fallback[0]->value));
+        }
+        if (! $url instanceof String_) {
+            return false;
+        }
+        $options = (new ConfigurationUrlParser)->parseConfiguration([
+            'driver' => $connection, 'url' => $url->value, 'timezone' => '+00:00',
+        ]);
+
+        return in_array($options['driver'], ['mysql', 'mariadb'], true) && $options['timezone'] === '+00:00';
     }
 
     /** Recognize env('DB_CONNECTION', 'sqlite') without evaluating the previous release. */
     private static function usesDbConnection(?Expr $default): bool
     {
-        if (! $default instanceof Expr\FuncCall || ! $default->name instanceof Name
-            || $default->name->toString() !== 'env' || count($default->args) !== 2) {
-            return false;
-        }
-        [$key, $fallback] = $default->args;
+        $fallback = self::envArguments($default, 'DB_CONNECTION');
 
-        return $key instanceof Arg && $key->name === null && ! $key->unpack
-            && $key->value instanceof String_ && $key->value->value === 'DB_CONNECTION'
-            && $fallback instanceof Arg && $fallback->name === null && ! $fallback->unpack
-            && $fallback->value instanceof String_;
+        return $fallback !== null && count($fallback) === 1 && $fallback[0]->value instanceof String_;
+    }
+
+    /**
+     * The arguments after the key of a plain env('KEY', ...) call, or null for
+     * anything else.
+     *
+     * @return list<Arg>|null
+     */
+    private static function envArguments(?Expr $node, string $key): ?array
+    {
+        if (! $node instanceof Expr\FuncCall || ! $node->name instanceof Name || $node->name->toString() !== 'env') {
+            return null;
+        }
+        $arguments = [];
+        foreach ($node->args as $argument) {
+            if (! $argument instanceof Arg || $argument->name !== null || $argument->unpack) {
+                return null;
+            }
+            $arguments[] = $argument;
+        }
+        if ($arguments === [] || ! $arguments[0]->value instanceof String_ || $arguments[0]->value->value !== $key) {
+            return null;
+        }
+
+        return array_slice($arguments, 1);
+    }
+
+    private static function isNull(Expr $node): bool
+    {
+        return $node instanceof Expr\ConstFetch && strtolower($node->name->toString()) === 'null';
     }
 
     private static function read(string $path): ?Expr
