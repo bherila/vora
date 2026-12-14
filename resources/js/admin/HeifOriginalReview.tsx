@@ -12,14 +12,20 @@ interface HeifOriginalReviewProps {
   onVerified: () => void;
 }
 
-function originalUrl(value: string | null): string | null {
+const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
+
+/**
+ * The signed original's URL, if it may be fetched: HTTPS, or HTTP loopback object storage
+ * when the page itself is on a loopback host (disposable staging, served over HTTP or HTTPS).
+ * A deployed page never accepts plain HTTP.
+ */
+export function originalUrl(value: string | null, page: Pick<Location, 'hostname'> = window.location): string | null {
   const https = safeHttpsUrl(value);
   if (https !== null) return https;
-  // Disposable staging uses HTTP loopback object storage, never public HTTP.
-  if (value === null || window.location.protocol !== 'http:') return null;
+  if (value === null || !LOOPBACK_HOSTS.includes(page.hostname)) return null;
   try {
     const url = new URL(value);
-    return url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) ? url.href : null;
+    return url.protocol === 'http:' && LOOPBACK_HOSTS.includes(url.hostname) ? url.href : null;
   } catch { return null; }
 }
 

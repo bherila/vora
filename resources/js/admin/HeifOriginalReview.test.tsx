@@ -4,6 +4,7 @@ import { fetchWrapper } from '@/fetchWrapper';
 import { prepareHeifPreview } from '@/media/heifPhoto';
 import { type AdminMediaItem } from '@/media/types';
 
+import { originalUrl } from './HeifOriginalReview';
 import { AdminMediaPage } from './media';
 
 jest.mock('@/media/heifPhoto', () => ({ ...jest.requireActual<typeof import('@/media/heifPhoto')>('@/media/heifPhoto'), prepareHeifPreview: jest.fn() }));
@@ -100,4 +101,14 @@ test('a HEIC Live Photo keeps its original check and lets the reviewer play its 
   fireEvent.click(check);
   fireEvent.load(await screen.findByRole('img', { name: 'Verified preview decoded from the stored original' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled());
+});
+
+test('only a loopback page may fetch an original from HTTP loopback storage', () => {
+  const stored = 'http://127.0.0.1:19000/vora-staging-photos/uploads/original.heif';
+  expect(originalUrl(stored, { hostname: '127.0.0.1' })).toBe(stored);
+  expect(originalUrl(stored, { hostname: 'localhost' })).toBe(stored);
+  expect(originalUrl(stored, { hostname: 'vora.example.test' })).toBeNull();
+  expect(originalUrl('http://storage.example.test/original.heif', { hostname: '127.0.0.1' })).toBeNull();
+  expect(originalUrl('https://storage.test/stored-original.heic', { hostname: 'vora.example.test' })).toBe('https://storage.test/stored-original.heic');
+  expect(originalUrl(null, { hostname: '127.0.0.1' })).toBeNull();
 });
