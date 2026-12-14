@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 
-const base = new URL(process.env.STAGING_APP_URL ?? 'http://127.0.0.1:18080');
-assert(base.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname), 'Startup checks require the loopback staging application.');
+// The stack serves the app over HTTPS (docker/local/Caddyfile); Node trusts its
+// local CA through NODE_EXTRA_CA_CERTS.
+const base = new URL(process.env.STAGING_APP_URL ?? 'https://127.0.0.1:18080');
+assert(base.protocol === 'https:' && ['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname), 'Startup checks require the loopback staging application.');
 
 /** Fetches a page and checks that each module script it references is a built, correctly typed asset. */
 async function checkPage(path, { finalPath, mount, assets }) {

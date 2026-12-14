@@ -1,0 +1,23 @@
+# TLS for the disposable stack. auth-laravel accepts a plain-http identity
+# provider only in the local and testing environments, and this stack runs as
+# staging, so the app is served over HTTPS like a deployment. Caddy's internal
+# CA signs the certificate; the app and scheduler trust it
+# (trust-local-ca.sh), and CI hands it to Node and Chromium.
+{
+	admin off
+	auto_https disable_redirects
+	skip_install_trust
+	# Clients send no SNI for an IP address.
+	default_sni 127.0.0.1
+	# Only TCP 18080 is published; don't advertise HTTP/3.
+	servers {
+		protocols h1 h2
+	}
+}
+
+https://127.0.0.1:18080 {
+	tls internal
+	# PHP's server listens only inside the shared network namespace; the
+	# router (https-router.php) tells Laravel the request arrived over HTTPS.
+	reverse_proxy 127.0.0.1:18081
+}

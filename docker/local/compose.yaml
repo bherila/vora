@@ -5,7 +5,8 @@ x-app-environment: &app-environment
   APP_ENV: staging
   APP_PROFILE: ${LOCAL_STAGING_APP_PROFILE:-vora}
   APP_DEBUG: "false"
-  APP_URL: http://127.0.0.1:18080
+  # Served over HTTPS by the tls service (Caddyfile), as a deployment is.
+  APP_URL: https://127.0.0.1:18080
   APP_KEY: base64:yvKptnlsS+pVh5AkIHr6d3RucNmkbq/jfS4ceWSg8ZI=
   LOCAL_STAGING_ENABLED: "1"
   MEDIA_TRANSCODE_EXCLUDE_PREFIX: transcode-exclusions
@@ -38,7 +39,7 @@ x-app-environment: &app-environment
   HLS_BUCKET: vora-staging-hls
   MEDIA_MULTIPART_THRESHOLD_BYTES: ${LOCAL_STAGING_MULTIPART_THRESHOLD_BYTES:-104857600}
   WEBAUTHN_RP_NAME: Vora Local Staging
-  WEBAUTHN_ALLOWED_ORIGINS: http://127.0.0.1:18080
+  WEBAUTHN_ALLOWED_ORIGINS: https://127.0.0.1:18080
   # People sign in through the identity provider mounted under /auth, with a
   # password and then a code mailed to Mailpit. initialize.sh registers this
   # disposable client and seeds the provider's accounts (seed.php).
@@ -49,13 +50,10 @@ x-app-environment: &app-environment
   OAUTH_PROVIDER: local-staging
   OAUTH_CLIENT_ID: 6f1c2b9e-4d3a-4f7e-9a51-3c8d2e7b1a40
   OAUTH_CLIENT_SECRET: disposable-local-staging-client-secret
-  # The provider accepts a plain-http issuer only when APP_ENV is local or
-  # testing, and either would change what this stack exercises (testing skips
-  # CSRF; local adds the provider's development sign-in). The issuer is the
-  # provider's name in OAuth responses, not an address anything here fetches:
-  # requests use APP_URL plus /auth over loopback http, and vora expects the same name.
-  AUTH_MANAGER_OAUTH_ISSUER: https://127.0.0.1:18080/auth
-  OAUTH_PROVIDER_ISSUER: https://127.0.0.1:18080/auth
+  # The provider's issuer and vora's provider URL default to APP_URL plus /auth.
+  # Both must be HTTPS outside the local and testing environments, and either
+  # environment would change what this stack exercises (testing skips CSRF;
+  # local adds the provider's development sign-in), so the stack serves HTTPS.
   # The OAuth callback asks this same server for tokens while the browser's
   # request waits, so PHP's built-in server needs more than one worker.
   PHP_CLI_SERVER_WORKERS: "4"
@@ -71,15 +69,29 @@ services:
       target: app
     environment: *app-environment
     ports:
-      # The same port inside and out: the OAuth callback reaches the provider at APP_URL.
+      # The same port inside and out: the OAuth callback reaches the provider at
+      # APP_URL. The tls service, sharing this network namespace, listens on it.
       - "127.0.0.1:18080:18080"
       - "127.0.0.1:19000:19000"
       - "127.0.0.1:19001:19001"
     volumes:
       - database:/var/lib/vora-staging
       - app-storage:/app/storage
+      - tls-data:/var/lib/vora-staging-tls:ro
     depends_on:
       - mail
+
+  tls:
+    image: caddy:2.11.9-alpine
+    cpus: 0.25
+    mem_limit: 128m
+    network_mode: service:app
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Caddy's internal CA; the app and scheduler read it to trust the certificate.
+      - tls-data:/data
+    depends_on:
+      - app
 
   object-store:
     image: vora-local-staging-minio
@@ -93,7 +105,7 @@ services:
     environment:
       MINIO_ROOT_USER: vora-local-staging
       MINIO_ROOT_PASSWORD: disposable-storage-password
-      MINIO_API_CORS_ALLOW_ORIGIN: http://127.0.0.1:18080
+      MINIO_API_CORS_ALLOW_ORIGIN: https://127.0.0.1:18080
       GOMAXPROCS: "1"
     volumes:
       - object-storage:/data
@@ -130,6 +142,7 @@ services:
     volumes:
       - database:/var/lib/vora-staging
       - app-storage:/app/storage
+      - tls-data:/var/lib/vora-staging-tls:ro
     depends_on:
       - app
 
@@ -137,3 +150,4 @@ volumes:
   database:
   app-storage:
   object-storage:
+  tls-data:

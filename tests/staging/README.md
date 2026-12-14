@@ -24,8 +24,11 @@ on failure. Its cleanup stops containers without deleting volumes; GitHub then
 disposes of the ephemeral runner. No deployment secrets are required.
 
 The runner refuses non-loopback service URLs. Defaults are
-`http://127.0.0.1:18080` for the app and `http://127.0.0.1:18025` for Mailpit;
-`STAGING_APP_URL` and `STAGING_MAIL_URL` may select other loopback ports.
+`https://127.0.0.1:18080` for the app and `http://127.0.0.1:18025` for Mailpit;
+`STAGING_APP_URL` and `STAGING_MAIL_URL` may select other loopback ports. The app's
+certificate comes from the stack's local CA (see the Docker instructions): point
+`NODE_EXTRA_CA_CERTS` at it for Node, and trust it in Chromium's store, as CI does
+with `certutil` in `~/.pki/nssdb`.
 Credentials match the disposable Docker seed, never a deployed account.
 
 CI also runs `node tests/staging/check-startup.mjs` before acceptance. It requires
