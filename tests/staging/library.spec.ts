@@ -176,7 +176,7 @@ async function providerAdmin<T>(admin: Page, method: string, path: string, body:
   const directory = await admin.context().newPage();
   try {
     await directory.goto('/auth/admin/users');
-    await expect(directory.getByRole('heading', { name: 'Directory administration', exact: true })).toBeVisible();
+    await expect(directory.getByRole('heading', { name: 'People and groups', exact: true })).toBeVisible();
     const response = await directory.evaluate(async ({ method, path, body }) => {
       const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '';
       const result = await fetch(path, {

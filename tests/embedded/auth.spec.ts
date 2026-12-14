@@ -7,7 +7,7 @@ test('mounted directory changes provider authority and preserves its last admini
   await page.locator('#password-login-form').getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page).toHaveURL(/\/auth\/?$/);
   await page.goto('/auth/admin/users');
-  await expect(page.getByRole('heading', { name: 'Directory administration', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'People and groups', exact: true })).toBeVisible();
   await page.getByText('Confirm provider administration', { exact: true }).click();
   await page.getByLabel('Your current password', { exact: true }).fill('correct horse battery staple');
   await page.getByRole('button', { name: 'Confirm', exact: true }).click();
@@ -127,13 +127,13 @@ test('mounted provider signs in over OAuth, keeps separate cookies and ends both
   await page.locator('#password-login-form').getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page).toHaveURL(/\/auth\/applications\?access_denied=1$/);
   await expect(page.getByText('That application is not available to this account.', { exact: false })).toBeVisible();
-  await expect(page.getByText('You are signed in as', { exact: false })).toContainText('person@example.test');
+  await expect(page.getByText(/signed in as/i)).toContainText('person@example.test');
   expect((await page.request.get('/api/account/storage', { headers: { Accept: 'application/json' } })).status()).toBe(401);
   await page.request.post('/__embedded/delete');
   await page.goto('/login');
   await expect(page).toHaveURL(/\/auth\/applications\?access_denied=1$/);
   await expect(page.getByText('That application is not available to this account.', { exact: false })).toBeVisible();
-  await expect(page.getByText('You are signed in as', { exact: false })).toContainText('person@example.test');
+  await expect(page.getByText(/signed in as/i)).toContainText('person@example.test');
   expect((await page.request.get('/api/account/storage', { headers: { Accept: 'application/json' } })).status()).toBe(401);
   expect((await (await page.request.get('/__embedded/account')).json()).count).toBe(1);
   expect(failures).toEqual([]);
