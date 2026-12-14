@@ -8,6 +8,7 @@ use App\Services\Auth\SignIn;
 use BWH\Auth\Models\AuthAuditLog;
 use BWH\AuthManager\Embedded\EmbeddedContext;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Schema;
 use Tests\Support\EmbeddedAuthTestCase;
 
 class EmbeddedAuditTest extends EmbeddedAuthTestCase
@@ -54,6 +55,30 @@ class EmbeddedAuditTest extends EmbeddedAuthTestCase
             ->getJson('/api/auth/audit-log/all')->assertUnauthorized();
         $this->assertGuest('web');
         $this->getJson('/auth/api/auth/audit-log/all')->assertNotFound();
+    }
+
+    public function test_host_audit_log_records_and_filters_on_the_acting_subject_column(): void
+    {
+        [$provider] = $this->grantedClient();
+        $administrator = User::factory()->approved()->admin()->create([
+            'oauth_provider' => SignIn::provider(), 'oauth_subject' => (string) $provider->getKey(),
+        ]);
+        AuthAuditLog::create([
+            'user_id' => $administrator->getKey(), 'event' => 'viewed_as_event', 'succeeded' => true,
+            'acting_subject' => 'provider-subject-1',
+        ]);
+        AuthAuditLog::create([
+            'user_id' => $administrator->getKey(), 'event' => 'ordinary_event', 'succeeded' => true,
+        ]);
+
+        $this->assertTrue(Schema::hasColumn((new AuthAuditLog)->getTable(), 'acting_subject'));
+        $this->actingAs($administrator, 'web')->withSession([
+            RequireProviderAccount::SESSION_KEY => [$administrator->oauth_provider, $administrator->oauth_subject],
+        ]);
+
+        $this->getJson('/api/auth/audit-log/all?acting_subject=provider-subject-1')->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.event', 'viewed_as_event');
     }
 
     public function test_host_credential_routes_stay_off_and_provider_route_names_remain_mounted(): void
