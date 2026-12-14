@@ -36,7 +36,7 @@ provider's (`auth-manager:migrate`) and, once, creates its signing keys
 directory. Re-running initialization applies pending SQLite migrations and
 preserves existing users.
 
-- App: <http://127.0.0.1:18080>
+- App: <https://127.0.0.1:18080> (see HTTPS below)
 - Mailpit: <http://127.0.0.1:18025> (read the provider's emailed sign-in code here)
 - MinIO console: <http://127.0.0.1:19001>
 - S3 API: <http://127.0.0.1:19000>
@@ -57,12 +57,21 @@ people. A person added there with access to vora gets an approved vora account a
 their first sign-in. Library is enabled. Auth, CSRF, moderation, sharing, and the
 emailed sign-in code run normally.
 
-The provider accepts a plain-http issuer only in the `local` and `testing`
-environments, so Compose names the issuer `https://127.0.0.1:18080/auth` while the
-stack serves plain loopback HTTP. The issuer is only the provider's name in OAuth
-responses; requests use `APP_URL` plus `/auth`. The app listens on port 18080 inside
-the container too, with several PHP workers, because the OAuth callback asks the
-provider on the same server for tokens while it waits. MinIO login is `vora-local-staging` /
+**HTTPS.** The identity provider and vora's OAuth client accept plain HTTP only in
+the `local` and `testing` environments, and this stack runs as `staging`, so the app
+is served over HTTPS as a deployment is. A `tls` service (Caddy, see `Caddyfile`)
+shares the app's network namespace, listens on port 18080 and forwards to PHP's
+built-in server on 18081, which is reachable only inside that namespace. Its router,
+`https-router.php`, tells Laravel each request arrived over HTTPS. Caddy's internal
+CA signs the certificate and lives in the `tls-data` volume. The app and scheduler
+add it to their trust store at startup (`trust-local-ca.sh`), because the OAuth
+callback asks the provider on the same server for tokens while it waits, which is
+also why PHP runs several workers. To trust the certificate in your own browser,
+copy the CA out and import it as a trusted root (or accept the warning):
+
+```bash
+docker compose -f docker/local/compose.yaml exec -T tls cat /data/caddy/pki/authorities/local/root.crt > vora-local-staging-ca.crt
+``` MinIO login is `vora-local-staging` /
 `disposable-storage-password`. The application key and storage credentials in
 Compose, including the OAuth client secret, are intentionally disposable and contain no production secrets.
 

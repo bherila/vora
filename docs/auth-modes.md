@@ -305,14 +305,26 @@ so existing Vora sessions are checked within the provider-status freshness windo
 Retire these identities through the dedicated CLI lifecycle
 before exporting a live directory.
 
-**Release updates.** The provider uses the signed and attested `0.1.32`
-[source release](https://github.com/bherila/auth-manager/releases/tag/v0.1.32),
-from commit `0b59c4fdb5cef20e2c24dd631df14dd2c36a298b`. Its
-[embedded guide](https://github.com/bherila/auth-manager/blob/v0.1.32/docs/embedded-mode.md)
-covers the isolated provider integration. The host locks the published auth-laravel
-0.32.10 client alongside this release, preserving activation boundaries. The provider
-archive still requires `^0.32.10`; adopting the 0.33 client line awaits a compatible
-provider release, rather than overriding the archive's dependency contract. The `0.1.24`
+**Release updates.** The provider uses the signed and attested `0.1.37`
+[source release](https://github.com/bherila/auth-manager/releases/tag/v0.1.37),
+from commit `c1828a50e12184c1814a94bb63edef76bdd849ab`. Its
+[embedded guide](https://github.com/bherila/auth-manager/blob/v0.1.37/docs/embedded-mode.md)
+covers the isolated provider integration. The archive requires auth-laravel `^0.34.3`,
+and the host locks the published 0.34.3 client alongside it, preserving activation
+boundaries. Provider migrations since `0.1.32`, all applied by the deploy script's
+`auth-manager:migrate`: federation tables (`0.1.34`; federated sign-in stays off until
+configured), a unique `users.email_key` (`0.1.35`) and a nullable
+`registered_applications.icon_source` (`0.1.36`). The email-key migration refuses,
+before changing anything, when two provider accounts share an address apart from
+capitalization, and names their account ids; give all but one of each group another
+address and migrate again (deleting an account does not free its address). Accounts
+are never merged. The client's 0.33 line adds the expand-only
+`2026_12_10_000000_add_acting_subject_to_auth_audit_log` host migration, copied into
+`database/migrations` and run with vora's other migrations; until it runs the package
+records a view-as actor in the audit metadata only. Its Passport-server migrations
+(refresh-token families, client metadata documents) do not apply to the host, which
+runs no authorization server. The 0.34 client checks current account eligibility on
+credential use; its default policy recognizes vora's `is_disabled`. The `0.1.24`
 provider release adds four provider migrations (application access entries,
 admissions, invite allowances and invite codes), which the deploy script's
 `auth-manager:migrate` applies; the client adds no host migrations. Older baselines
@@ -352,17 +364,17 @@ For an upgrade from `0.1.3`, also review the
 Embedded confirmation/report names use `auth-manager.two-factor.*`; vora registers
 no credential routes of its own. Rebuild route caches when activating this version.
 
-The adopted `auth-manager-source-v0.1.32.zip` has SHA-256
-`9ff0929b78600c0ec585bf5ee05dce5ccab25c30c387f0289159a74ec2a8eb3e`.
+The adopted `auth-manager-source-v0.1.37.zip` has SHA-256
+`fc676d8ba7a1fe6fcd913ca1d2f793808dc135411a0529039dfaf3369c5487d7`.
 Its `SHA256SUMS-source` and provenance were verified against the exact source
-commit, `refs/tags/v0.1.32` and the provider's release workflow. The Composer
+commit, `refs/tags/v0.1.37` and the provider's release workflow. The Composer
 package definition repeats the archive's actual dependency/autoload/provider
 metadata and pins its release URL, version, source reference and SHA-1 checksum.
 For future updates, repeat the checksum and provenance checks in the provider's
-[packaging guide](https://github.com/bherila/auth-manager/blob/v0.1.32/docs/embedded-mode.md#packaging),
+[packaging guide](https://github.com/bherila/auth-manager/blob/v0.1.37/docs/embedded-mode.md#packaging),
 then run the host and embedded CI checks against the resulting lock file.
 
-The shared `auth-laravel` client uses the tagged `0.32.10` release. Mailed
+The shared `auth-laravel` client uses the tagged `0.34.3` release. Mailed
 confirmation/report links require the independent secret captured from the email;
 the public challenge token cannot finish sign-in or claim a mailbox-owner report.
 vora uses none of the package's email-code or password routes. vora's settings link to the provider and expose no

@@ -21,4 +21,4 @@ if [ ! -f /var/lib/vora-staging/.initialized ]; then
     su -s /bin/sh www-data -c 'php docker/local/seed.php --allow-disposable-accounts'
     touch /var/lib/vora-staging/.initialized
 fi
-echo 'Local staging is initialized. App: http://127.0.0.1:18080; Mail: http://127.0.0.1:18025'
+echo 'Local staging is initialized. App: https://127.0.0.1:18080; Mail: http://127.0.0.1:18025'

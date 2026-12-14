@@ -87,7 +87,7 @@ jobs:
       LOCAL_STAGING_APP_PROFILE: ${{ matrix.profile }}
       LOCAL_STAGING_ACCEPTANCE: '1'
       ALLOW_DISPOSABLE_ACCOUNT_PURGE: '1'
-      STAGING_APP_URL: http://127.0.0.1:18080
+      STAGING_APP_URL: https://127.0.0.1:18080
       STAGING_MAIL_URL: http://127.0.0.1:18025
       # Tiny real fixtures cover both upload transports without large videos.
       LOCAL_STAGING_MULTIPART_THRESHOLD_BYTES: '1024'
@@ -121,7 +121,8 @@ jobs:
           APT
           apt-config dump Acquire::Retries Acquire::http::Timeout Acquire::https::Timeout
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg
+          # certutil adds the stack's local CA to Chromium's trust store.
+          sudo apt-get install -y --no-install-recommends ffmpeg libnss3-tools
           pnpm exec playwright install --with-deps chromium
 
       - name: Set up Docker Buildx
@@ -164,17 +165,37 @@ jobs:
       - name: Start disposable loopback-only services
         run: docker compose -f docker/local/compose.yaml up -d --no-build
 
+      # The stack serves the app over HTTPS from Caddy's internal CA (docker/local/Caddyfile).
+      # Node (the startup check, Playwright's request context) and Chromium (its NSS
+      # store) trust that CA, so certificates are verified as they are in a deployment.
+      - name: Trust the stack's local certificate authority
+        run: |
+          ca="$RUNNER_TEMP/vora-local-staging-ca.crt"
+          for attempt in $(seq 60); do
+            if docker compose -f docker/local/compose.yaml exec -T tls cat /data/caddy/pki/authorities/local/root.crt > "$ca" 2>/dev/null \
+              && grep -q 'BEGIN CERTIFICATE' "$ca"; then
+              break
+            fi
+            sleep 2
+          done
+          grep -q 'BEGIN CERTIFICATE' "$ca"
+          echo "NODE_EXTRA_CA_CERTS=$ca" >> "$GITHUB_ENV"
+          mkdir -p "$HOME/.pki/nssdb"
+          [ -f "$HOME/.pki/nssdb/cert9.db" ] || certutil -d "sql:$HOME/.pki/nssdb" -N --empty-password
+          certutil -d "sql:$HOME/.pki/nssdb" -A -t 'C,,' -n vora-local-staging -i "$ca"
+
       - name: Explicitly initialize dedicated Docker staging SQLite
         run: docker compose -f docker/local/compose.yaml exec -T app sh docker/local/initialize.sh --initialize-sqlite
 
       - name: Wait for application, Mailpit and object storage
         run: |
           for endpoint in \
-            http://127.0.0.1:18080/up \
-            http://127.0.0.1:18080/auth/login \
+            https://127.0.0.1:18080/up \
+            https://127.0.0.1:18080/auth/login \
             http://127.0.0.1:18025/api/v1/messages \
             http://127.0.0.1:19000/minio/health/ready; do
-            curl --fail --silent --show-error --retry 60 --retry-delay 2 --retry-all-errors --max-time 5 "$endpoint" > /dev/null
+            curl --fail --silent --show-error --retry 60 --retry-delay 2 --retry-all-errors --max-time 5 \
+              --cacert "$NODE_EXTRA_CA_CERTS" "$endpoint" > /dev/null
           done
           node tests/staging/check-startup.mjs
 

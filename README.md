@@ -110,7 +110,7 @@ the ESLint engine.
 the installed/locked compiler inventory. Existing dependency-security tests and
 the root, browser and staging typechecks remain separate gates.
 
-Biome 2.6.7 checks only unused imports; its formatter, assist and other lint rules
+Biome 2.6.11 checks only unused imports; its formatter, assist and other lint rules
 are disabled. `pnpm run lint:imports` is read-only. Deliberate import removal uses
 `pnpm run lint:imports:fix -- path/to/file.tsx`, restricted to that rule and explicit
 paths. Removing a value import can affect module initialization, so review the
