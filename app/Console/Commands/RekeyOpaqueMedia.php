@@ -278,12 +278,15 @@ class RekeyOpaqueMedia extends Command
             }
 
             try {
-                $this->storage->deleteFile($first->disk, $first->old_key);
-                if ($pdqDisk !== null && $first->disk === $hashedDisk) {
-                    $this->storage->deleteFile($pdqDisk, 'image-mappings/'.$first->old_key.'.json');
+                $deleted = $this->storage->deleteFile($first->disk, $first->old_key);
+                if ($deleted && $pdqDisk !== null && $first->disk === $hashedDisk) {
+                    $deleted = $this->storage->deleteFile($pdqDisk, 'image-mappings/'.$first->old_key.'.json');
                 }
             } catch (\Throwable $e) {
                 report($e);
+                $deleted = false;
+            }
+            if (! $deleted) {
                 $this->noteUlid('old objects that failed to delete', $ulid);
 
                 continue;
