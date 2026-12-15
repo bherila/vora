@@ -882,9 +882,13 @@ export function UserSettingsPage() {
               <CardTitle>Sign-in and security</CardTitle>
               <CardDescription>Your password, passkeys and email address are managed by your sign-in provider.</CardDescription>
             </CardHeader>
-            {providerAccountUrl !== null && <CardContent>
-              <a href={providerAccountUrl} rel="noopener noreferrer" className={buttonVariants({ variant: 'outline' })}>Manage sign-in settings</a>
-            </CardContent>}
+            <CardContent>
+              {providerAccountUrl !== null ? (
+                <a href={providerAccountUrl} rel="noopener noreferrer" className={buttonVariants({ variant: 'outline' })}>Manage sign-in settings</a>
+              ) : (
+                <p className="text-sm text-muted-foreground">Sign-in settings are unavailable. Try again later or contact your administrator.</p>
+              )}
+            </CardContent>
           </Card>
         </TabsContent>
 
