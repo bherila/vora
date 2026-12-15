@@ -5,6 +5,7 @@ import type { InstanceBootstrap } from '@/instance';
 import { currentBrowserPushSubscription } from '@/push';
 
 let mockInstance: InstanceBootstrap['instance'];
+let mockMissingSettings = false;
 let mockPushSupported = false;
 let mockProviderAccountUrl: string | null = null;
 
@@ -22,7 +23,7 @@ jest.mock('@/fetchWrapper', () => ({
 jest.mock('@/initialData', () => ({
   readInitialData: () => ({
     instance: mockInstance,
-    userSettings: {
+    userSettings: mockMissingSettings ? undefined : {
       name: 'Account Name',
       display_name: 'Public Name',
       birth_date: '1990-01-01',
@@ -85,6 +86,7 @@ function notificationResponse() {
 
 describe('UserSettingsPage', () => {
   beforeEach(() => {
+    mockMissingSettings = false;
     mockInstance = undefined;
     mockPushSupported = false;
     mockProviderAccountUrl = null;
@@ -128,6 +130,7 @@ describe('UserSettingsPage', () => {
 
     render(<UserSettingsPage />);
 
+    expect(screen.queryByText(/Sign-in settings are unavailable/)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Manage sign-in settings' })).toHaveAttribute('href', 'https://id.example.test/settings');
     expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument();
 
@@ -137,8 +140,13 @@ describe('UserSettingsPage', () => {
     expect(screen.getByText('Your email is managed by your sign-in provider.')).toBeInTheDocument();
   });
 
-  it('never links to a provider address that is not https', () => {
-    mockProviderAccountUrl = 'javascript:alert(1)';
+  it.each([
+    { state: 'missing settings', url: null, missing: true },
+    { state: 'unconfigured provider', url: null, missing: false },
+    { state: 'invalid provider URL', url: 'javascript:alert(1)', missing: false },
+  ])('keeps credentials provider-managed with $state', ({ url, missing }) => {
+    mockMissingSettings = missing;
+    mockProviderAccountUrl = url;
     window.history.replaceState({}, '', '/user/settings?tab=security');
 
     render(<UserSettingsPage />);
@@ -146,6 +154,11 @@ describe('UserSettingsPage', () => {
     expect(screen.queryByRole('link', { name: 'Manage sign-in settings' })).not.toBeInTheDocument();
     expect(screen.getByText('Your password, passkeys and email address are managed by your sign-in provider.')).toBeInTheDocument();
     expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Sign-in settings are unavailable/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Account' }));
+    expect(screen.queryByRole('textbox', { name: 'Email' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Edit profile' })).toHaveAttribute('href', '/me/edit');
   });
 
   it('preserves unsaved notification changes while switching tabs', () => {
