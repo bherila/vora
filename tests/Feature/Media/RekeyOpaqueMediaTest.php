@@ -9,6 +9,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Mockery;
 use Mockery\MockInterface;
 use Tests\TestCase;
 
@@ -220,6 +221,52 @@ class RekeyOpaqueMediaTest extends TestCase
 
         [, $output] = $this->rekey('--delete-old', '--apply');
         $this->assertStringNotContainsString('deleted', $output);
+    }
+
+    public function test_delete_old_retries_failed_object_and_mapping_deletes_without_repeating_completed_moves(): void
+    {
+        $media = $this->legacyPhoto();
+        $photos = Storage::disk('photos');
+        $hls = Storage::disk('hls');
+        $originalMapping = 'image-mappings/'.$media->object_key.'.json';
+        $hls->put($originalMapping, '{}');
+        $mapping = 'image-mappings/'.$media->reviewed_object_key.'.json';
+        $hls->put($mapping, '{}');
+        $this->rekey('--apply');
+        $this->travel(25)->hours();
+
+        // One object fails, while another is removed but its mapping fails.
+        $objects = Mockery::mock($photos);
+        $objects->shouldReceive('delete')->andReturnUsing($photos->delete(...))->byDefault();
+        $objects->shouldReceive('delete')->once()->with($media->object_key)->andReturnFalse();
+        Storage::set('photos', $objects);
+        $mappings = Mockery::mock($hls);
+        $mappings->shouldReceive('delete')->andReturnUsing($hls->delete(...))->byDefault();
+        $mappings->shouldReceive('delete')->once()->with($mapping)->andReturnFalse();
+        Storage::set('hls', $mappings);
+
+        [$code, $output] = $this->rekey('--delete-old', '--apply');
+
+        $this->assertSame(1, $code, $output);
+        $this->assertStringContainsString('old objects that failed to delete: 2', $output);
+        $this->assertStringNotContainsString('uploads/', $output);
+        $this->assertEqualsCanonicalizing(
+            [$media->object_key, $media->reviewed_object_key],
+            DB::table('media_key_moves')->whereNull('old_deleted_at')->pluck('old_key')->all(),
+        );
+        $photos->assertExists($media->object_key);
+        $photos->assertMissing($media->reviewed_object_key);
+        $hls->assertExists([$originalMapping, $mapping]);
+
+        Storage::set('photos', $photos);
+        Storage::set('hls', $hls);
+        [$code, $output] = $this->rekey('--delete-old', '--apply');
+
+        $this->assertSame(0, $code, $output);
+        $this->assertStringContainsString('old objects checked: 2', $output);
+        $this->assertSame(4, DB::table('media_key_moves')->whereNotNull('old_deleted_at')->count());
+        $photos->assertMissing($media->object_key);
+        $hls->assertMissing([$originalMapping, $mapping]);
     }
 
     public function test_delete_old_keeps_a_legacy_object_whose_opaque_copy_is_gone(): void
