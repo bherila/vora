@@ -10,6 +10,15 @@ use Tests\Support\EmbeddedAuthTestCase;
  */
 class EmbeddedProviderPagesTest extends EmbeddedAuthTestCase
 {
+    public function test_the_invite_code_card_posts_to_the_mounted_provider(): void
+    {
+        $this->get('/auth/codes')
+            ->assertOk()
+            ->assertSee('data-test="invite-code-card"', false)
+            ->assertSee('action="'.url('/auth/codes').'"', false)
+            ->assertSeeInOrder(['id="invite-code"', 'id="invite-code-email"', 'Email me an invitation'], false);
+    }
+
     public function test_the_sign_in_page_carries_vora_colours_inline_and_links_no_stylesheet(): void
     {
         $page = $this->get('/auth/login')->assertOk();

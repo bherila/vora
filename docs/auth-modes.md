@@ -305,10 +305,10 @@ so existing Vora sessions are checked within the provider-status freshness windo
 Retire these identities through the dedicated CLI lifecycle
 before exporting a live directory.
 
-**Release updates.** The provider uses the signed and attested `0.1.37`
-[source release](https://github.com/bherila/auth-manager/releases/tag/v0.1.37),
-from commit `c1828a50e12184c1814a94bb63edef76bdd849ab`. Its
-[embedded guide](https://github.com/bherila/auth-manager/blob/v0.1.37/docs/embedded-mode.md)
+**Release updates.** The provider uses the signed and attested `0.1.38`
+[source release](https://github.com/bherila/auth-manager/releases/tag/v0.1.38),
+from commit `2d2c0a59a9bac1f4b1b1f7844d8e3d6caad165b2`. Its
+[embedded guide](https://github.com/bherila/auth-manager/blob/v0.1.38/docs/embedded-mode.md)
 covers the isolated provider integration. The archive requires auth-laravel `^0.34.3`,
 and the host locks the published 0.34.3 client alongside it, preserving activation
 boundaries. Provider migrations since `0.1.32`, all applied by the deploy script's
@@ -364,14 +364,14 @@ For an upgrade from `0.1.3`, also review the
 Embedded confirmation/report names use `auth-manager.two-factor.*`; vora registers
 no credential routes of its own. Rebuild route caches when activating this version.
 
-The adopted `auth-manager-source-v0.1.37.zip` has SHA-256
-`fc676d8ba7a1fe6fcd913ca1d2f793808dc135411a0529039dfaf3369c5487d7`.
+The adopted `auth-manager-source-v0.1.38.zip` has SHA-256
+`e0a300d1901146e88a1ac52da3b5bfa828bd5f89e7dd456f331681cc9a341f7f`.
 Its `SHA256SUMS-source` and provenance were verified against the exact source
-commit, `refs/tags/v0.1.37` and the provider's release workflow. The Composer
+commit, `refs/tags/v0.1.38` and the provider's release workflow. The Composer
 package definition repeats the archive's actual dependency/autoload/provider
 metadata and pins its release URL, version, source reference and SHA-1 checksum.
 For future updates, repeat the checksum and provenance checks in the provider's
-[packaging guide](https://github.com/bherila/auth-manager/blob/v0.1.37/docs/embedded-mode.md#packaging),
+[packaging guide](https://github.com/bherila/auth-manager/blob/v0.1.38/docs/embedded-mode.md#packaging),
 then run the host and embedded CI checks against the resulting lock file.
 
 The shared `auth-laravel` client uses the tagged `0.34.3` release. Mailed
