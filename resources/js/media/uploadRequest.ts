@@ -1,6 +1,6 @@
 /** Upload failures retain their status so permanent errors are never retried. */
 export class UploadHttpError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(readonly status: number, message: string, readonly duplicate = false) {
     super(message);
     this.name = 'UploadHttpError';
   }
@@ -30,7 +30,25 @@ export async function postUpload<T>(url: string, body: unknown, signal?: AbortSi
   if (!response.ok) {
     const message = typeof data === 'object' && data !== null && 'message' in data && typeof data.message === 'string'
       ? data.message : response.statusText || 'Upload request failed.';
-    throw new UploadHttpError(response.status, message);
+    const duplicate = response.status === 409 && typeof data === 'object' && data !== null && 'duplicate' in data && !!data.duplicate;
+    throw new UploadHttpError(response.status, message, duplicate);
   }
   return data as T;
+}
+
+/** A failed lookup leaves the selection intact. Reservations still check the hash. */
+export async function findUploadDuplicates(url: string, hashes: string[], signal: AbortSignal): Promise<Set<string> | null> {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  signal.addEventListener('abort', abort);
+  const timeout = setTimeout(abort, 15_000);
+  try {
+    const response = await postUpload<{ duplicates: string[] }>(url, { hashes }, controller.signal);
+    return Array.isArray(response?.duplicates) ? new Set(response.duplicates) : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+    signal.removeEventListener('abort', abort);
+  }
 }

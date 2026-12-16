@@ -177,7 +177,7 @@ export interface UploadReservation {
 }
 
 export class UploadAttemptError extends Error {
-  constructor(message: string, readonly canceled: boolean, readonly reservation: UploadReservation | null) {
+  constructor(message: string, readonly canceled: boolean, readonly reservation: UploadReservation | null, readonly duplicate = false) {
     super(message);
   }
 }
@@ -198,6 +198,8 @@ interface UploadMediaFileOptions {
   destination: MediaUploadDestination;
   signal: AbortSignal;
   reservation?: UploadReservation | null;
+  /** SHA-256 already computed for this exact File during selection. */
+  checkedHash?: string | null | undefined;
   /** A Live Photo's clip, paired with this still (see livePhoto.ts). */
   liveClip?: LiveClipUpload | null;
   onProgress: (phase: 'preparing' | 'uploading', percent: number) => void;
@@ -209,7 +211,7 @@ export interface LiveClipUpload {
 }
 
 /** One immutable destination and file; batch state belongs to the dialog. */
-export async function uploadMediaFile({ file, title, destination, signal, reservation, liveClip, onProgress }: UploadMediaFileOptions): Promise<void> {
+export async function uploadMediaFile({ file, title, destination, signal, reservation, checkedHash, liveClip, onProgress }: UploadMediaFileOptions): Promise<void> {
   const isEvent = destination.kind === 'event';
   const isLibrary = destination.kind === 'library';
   const eventUlid = destination.kind === 'event' ? destination.ulid : undefined;
@@ -246,7 +248,7 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
     setProgress(0);
     const [{ thumbnail, display, perceptualHash, width, height }, fileHash, metadata, videoCapturedAt] = await Promise.all([
       buildDerivatives(selectedFile, type, signal),
-      computeFileHash(selectedFile, (fraction) => setProgress(fraction * 100), signal),
+      checkedHash ?? computeFileHash(selectedFile, (fraction) => setProgress(fraction * 100), signal),
       inspectMetadata ? readPhotoMetadata(selectedFile, signal) : Promise.resolve(null),
       isEvent && type === 'video' ? readVideoCaptureTime(selectedFile, signal) : Promise.resolve(null),
     ]);
@@ -434,6 +436,7 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
     }
     const message = typeof error === 'string' ? error : error instanceof Error ? error.message : 'Request failed.';
     throw new UploadAttemptError(message, canceled,
-      pendingMediaId === null ? null : { mediaId: pendingMediaId, sessionKey });
+      pendingMediaId === null ? null : { mediaId: pendingMediaId, sessionKey },
+      pendingMediaId === null && error instanceof UploadHttpError && error.duplicate);
   }
 }

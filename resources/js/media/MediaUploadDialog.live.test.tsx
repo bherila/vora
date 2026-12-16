@@ -15,6 +15,7 @@ interface MockFileDropzoneProps {
 jest.mock('@/media/uploadRequest', () => ({
   ...jest.requireActual<typeof import('@/media/uploadRequest')>('@/media/uploadRequest'),
   postUpload: jest.fn(),
+  findUploadDuplicates: async () => new Set(),
 }));
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() } }));
 jest.mock('@/identity', () => ({ useActiveIdentityId: () => null }));
@@ -94,6 +95,7 @@ describe('MediaUploadDialog Live Photos', () => {
     expect(within(rows[0]!).getByText('LIVE')).toHaveAttribute('title', 'With its Live clip IMG_0001.MOV');
     expect(pair).toHaveBeenCalledWith([still, clip, other]);
 
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
     await waitFor(() => expect(refresh).toHaveBeenCalled());
 
@@ -119,6 +121,7 @@ describe('MediaUploadDialog Live Photos', () => {
 
     expect(screen.getByLabelText(`Preview of ${clip.name}`).tagName).toBe('VIDEO');
     expect(pair).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
     await waitFor(() => expect(refresh).toHaveBeenCalled());
     const reservations = post.mock.calls.filter(([url]) => url === '/api/media');
