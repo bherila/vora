@@ -54,6 +54,29 @@ test('attendees discover uploads, browse photos and Save privately without an or
   await expect(upload.getByRole('img', { name: `Preview of ${longFilename}`, exact: true })).toBeVisible();
   await expect(upload.getByRole('status')).toHaveText('0 of 2 uploaded');
   await page.screenshot({ path: testInfo.outputPath('event-upload.png'), fullPage: true });
+  if (testInfo.project.name === 'desktop') {
+    // A real Chromium directory drop alongside a loose file, then the native directory picker.
+    const root = new URL('./fixtures', import.meta.url).pathname;
+    const photo = `${root}/attendee-photo.png`;
+    const zone = upload.getByRole('button', { name: /Add more photos or videos/ });
+    await zone.scrollIntoViewIfNeeded();
+    const box = await zone.boundingBox();
+    if (!box) throw new Error('Upload drop zone is missing');
+    const session = await page.context().newCDPSession(page);
+    for (const type of ['dragEnter', 'dragOver', 'drop'] as const) {
+      await session.send('Input.dispatchDragEvent', {
+        type, x: box.x + 20, y: box.y + 20, data: { items: [], files: [root, photo], dragOperationsMask: 1 },
+      });
+    }
+    await session.detach();
+    await expect(upload.getByLabel('Title for fixtures/attendee-photo.png')).toHaveValue('attendee-photo');
+    await expect(upload.getByRole('listitem', { name: 'attendee-photo.png', exact: true })).toHaveCount(2);
+    await expect(upload.getByText('fixtures/synthetic-heic.md')).toHaveCount(0);
+    await expect(upload.getByLabel(`Title for ${longFilename}`)).toHaveValue('My edited photo title');
+    await upload.getByRole('button', { name: 'Clear selected files' }).click();
+    await upload.locator('input[webkitdirectory]').setInputFiles(root);
+    await expect(upload.getByLabel('Title for fixtures/synthetic.heic')).toHaveValue('synthetic');
+  }
   await upload.getByRole('link', { name: /Back to Events/ }).click();
   await expect(page).toHaveURL(atPath('/events'));
   await expect(page.locator('[data-slot="dialog-portal"]')).toHaveCount(0);
