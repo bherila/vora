@@ -22,7 +22,6 @@ import { ProfileMediaView } from '@/library/ProfileMediaView';
 import { StorageQuotaSummary, StorageQuotaWarning } from '@/library/StorageQuotaSummary';
 import { type AccountStorageUsage, EMPTY_STORAGE_USAGE, type LibraryCollection, libraryError, type LibraryItem } from '@/library/types';
 import { BulkTransferActions } from '@/media/BulkTransferActions';
-import { MediaUploadDialog } from '@/media/MediaUploadDialog';
 import { formatBytes, type PagedResponse } from '@/media/types';
 
 /** Columns at the item grid's widest breakpoint (xl:grid-cols-3): its first row loads first. */
@@ -71,7 +70,11 @@ export function LibraryPage() {
   const selectedCollection = collections.find((entry) => entry.ulid === collectionUlid);
   // Item pages link back to this section or collection.
   const returnPath = `/library${window.location.search}`;
-  const canAddHere = enabled && (!selectedCollection || selectedCollection.owned) && section !== 'shared';
+  const canAddHere = enabled && (!collectionUlid || selectedCollection?.owned) && section !== 'shared';
+  const uploadParams = new URLSearchParams();
+  if (collectionUlid) uploadParams.set('collection', collectionUlid);
+  if (returnPath !== '/library') uploadParams.set('from', returnPath);
+  const uploadUrl = uploadParams.size ? `/library/upload?${uploadParams}` : '/library/upload';
   const refresh = (): void => setRevision((value) => value + 1);
   const selectableItems = items.filter((item) => item.owned || item.available);
   const selected = items.filter((item) => selectedItems.includes(item.ulid));
@@ -152,7 +155,7 @@ export function LibraryPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{selectedCollection?.name ?? sections.find((entry) => entry.key === section)?.label}</h2>
           <div className="flex flex-wrap gap-2">
-            {canAddHere && <><MediaUploadDialog key={collectionUlid || 'all'} characters={[]} defaultCharacterId={null} lastInterestIds={[]} libraryCollectionUlid={collectionUlid || null} onUploaded={refresh} /><Button variant="outline" onClick={() => setNoteOpen(true)}>Add note</Button></>}
+            {canAddHere && <><Button asChild><a href={uploadUrl}>Upload media</a></Button><Button variant="outline" onClick={() => setNoteOpen(true)}>Add note</Button></>}
             {selectedCollection?.owned && <>
               {enabled && <Button variant="outline" onClick={() => setCollectionEditor(selectedCollection)}>Edit collection</Button>}
               <Button variant="outline" onClick={() => setShareTarget({ kind: 'collections', ulid: selectedCollection.ulid, title: selectedCollection.name, member_ids: selectedCollection.member_ids })}>Share collection</Button>

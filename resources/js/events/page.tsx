@@ -16,7 +16,7 @@ import { CuratorEditor, EventMediaDialog } from '@/events/EventDialogs';
 import { eventFormHref } from '@/events/links';
 import { EVENT_REFRESH_LIMIT, eventMediaStatus, eventRefreshDelay, mediaNeedsRefresh } from '@/events/media-status';
 import type { ReviewAction } from '@/events/ReviewPanel';
-import { registerShareTarget, takeSharedFiles } from '@/events/sharedFiles';
+import { registerShareTarget } from '@/events/sharedFiles';
 import { type EventAttendee, eventError, type EventMediaItem, type EventProfile, type EventSettings } from '@/events/types';
 import { fetchWrapper } from '@/fetchWrapper';
 import { moduleEnabled } from '@/instance';
@@ -24,7 +24,6 @@ import { BulkTransferActions } from '@/media/BulkTransferActions';
 import { LiveBadge } from '@/media/LivePhotoView';
 import { MediaGrid } from '@/media/MediaGrid';
 import { MediaThumbnailGrid, THUMBNAIL_GRID_FIRST_ROW } from '@/media/MediaThumbnailGrid';
-import { MediaUploadDialog } from '@/media/MediaUploadDialog';
 import { prefetchAllowed, prefetchInto, preloadImage, TtlCache } from '@/media/prefetch';
 import type { PageMeta } from '@/media/types';
 import { VideoQualityBadges } from '@/media/VideoQuality';
@@ -194,14 +193,7 @@ export function EventsPage() {
     window.history.replaceState(window.history.state, '', url);
     setLocation(window.location.pathname + window.location.search);
   };
-  const [sharedFiles, setSharedFiles] = useState<File[]>();
-  useEffect(() => {
-    registerShareTarget();
-    if (new URLSearchParams(window.location.search).get('shared') !== '1') return;
-    replaceLocation(pageUrl(new URLSearchParams(window.location.search), { shared: null }));
-    void takeSharedFiles().then((files) => { if (files.length > 0) setSharedFiles(files); }).catch(() => undefined);
-     
-  }, []);
+  useEffect(registerShareTarget, []);
   const navigate = (url: string, scrollPosition = window.scrollY): void => {
     pendingScrollRestore.current = null;
     const target = new URL(url, window.location.origin);
@@ -447,6 +439,9 @@ export function EventsPage() {
   const eventsUrl = pageUrl(params, { review: null, event_ulid: null, section: 'events', attendee_id: null, favorites_of: null, featured: null, video: null, page: null, item: null }, '/events');
   // The event form returns here, without an open item.
   const returnPath = pageUrl(params, { item: null }, parsed.pathname);
+  const uploadUrl = pageUrl(new URLSearchParams(), {
+    event_ulid: selectedEvent?.ulid ?? null, from: returnPath === '/events' ? null : returnPath,
+  }, '/events/upload');
   const attendeesUrl = pageUrl(params, { review: null, section: null, attendee_id: null, favorites_of: null, featured: null, video: null, page: null, item: null }, '/attendees');
   const featuredUrl = pageUrl(params, { review: null, section: null, attendee_id: null, favorites_of: null, featured: '1', page: null, item: null }, '/events');
   const mineUrl = pageUrl(params, { review: null, section: 'mine', attendee_id: null, favorites_of: null, featured: null, video: null, page: null, item: null }, '/events');
@@ -485,7 +480,7 @@ export function EventsPage() {
     <header className="flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0"><h1 className="text-xl font-bold sm:text-2xl">Event photos & videos</h1><p className="mt-1 hidden text-sm text-muted-foreground sm:block">Browse the moments attendees shared, or add your own.</p></div>
       {/* Full-width on phones so the primary action is a large thumb target. */}
-      {!initialLoading && !error && <div className="w-full sm:w-auto [&_button]:w-full sm:[&_button]:w-auto"><MediaUploadDialog eventOptions={events} eventUlid={selectedEvent?.ulid} eventUploadsRequireReview={settings?.uploads_require_review ?? true} sharedFiles={sharedFiles} characters={[]} lastInterestIds={[]} onUploaded={refresh} triggerLabel={<><ImagePlus aria-hidden="true" />Add photos & videos</>} /></div>}
+      {!initialLoading && !error && <Button asChild className="w-full sm:w-auto"><a href={uploadUrl}><ImagePlus aria-hidden="true" />Add photos & videos</a></Button>}
     </header>
     {/* One scrollable row on phones instead of wrapping onto several lines. */}
     <nav aria-label="Event navigation" className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0">

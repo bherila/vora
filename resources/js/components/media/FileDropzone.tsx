@@ -1,6 +1,8 @@
 import { type ChangeEvent, type DragEvent, useId, useRef, useState } from 'react';
 
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { droppedFolders, type FolderSelection, pickedFolder } from '@/media/folderSelection';
 
 interface FileDropzoneProps {
   accept: string;
@@ -9,6 +11,7 @@ interface FileDropzoneProps {
   label: string;
   multiple?: boolean;
   onFilesChange: (files: File[]) => void;
+  onFolders?: (selection: Promise<FolderSelection>) => void;
   helperText?: string;
   browseLabel?: string;
 }
@@ -32,9 +35,10 @@ function filesFromList(fileList: FileList | null, multiple: boolean): File[] {
   return multiple ? files : files.slice(0, 1);
 }
 
-export function FileDropzone({ accept, disabled = false, files, label, multiple = false, onFilesChange, helperText, browseLabel = 'Browse files' }: FileDropzoneProps) {
+export function FileDropzone({ accept, disabled = false, files, label, multiple = false, onFilesChange, onFolders, helperText, browseLabel = 'Browse files' }: FileDropzoneProps) {
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const folderRef = useRef<HTMLInputElement>(null);
   const [dragActive, setDragActive] = useState(false);
 
   const openPicker = (): void => {
@@ -59,7 +63,9 @@ export function FileDropzone({ accept, disabled = false, files, label, multiple 
     event.preventDefault();
     setDragActive(false);
     if (!disabled) {
-      onFilesChange(filesFromList(event.dataTransfer.files, multiple));
+      const folders = onFolders && droppedFolders(event.dataTransfer);
+      if (folders) onFolders(folders);
+      else onFilesChange(filesFromList(event.dataTransfer.files, multiple));
     }
   };
 
@@ -95,6 +101,26 @@ export function FileDropzone({ accept, disabled = false, files, label, multiple 
           {browseLabel}
         </span>
       </button>
+      {onFolders && 'webkitdirectory' in HTMLInputElement.prototype && <>
+        <input
+          type="file"
+          hidden
+          multiple
+          disabled={disabled}
+          ref={(input) => {
+            folderRef.current = input;
+            if (input) input.webkitdirectory = true;
+          }}
+          onChange={(event) => {
+            const selected = Array.from(event.target.files ?? []);
+            event.target.value = '';
+            if (selected.length) onFolders(Promise.resolve(pickedFolder(selected)));
+          }}
+        />
+        <Button type="button" variant="outline" className="justify-self-center" disabled={disabled} onClick={() => folderRef.current?.click()}>
+          Browse folders
+        </Button>
+      </>}
       <p id={`${inputId}-selected`} className="break-words text-sm text-muted-foreground">
         {formatFileList(files)}
       </p>

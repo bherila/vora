@@ -28,6 +28,7 @@ Route::post('/events/share', fn () => redirect('/events', 303))
 Route::middleware(['auth', 'approved', 'module:events'])->group(function (): void {
     Route::get('/events/continue', [EventJoinController::class, 'continue'])->name('events.join.continue');
     Route::get('/events', [EventController::class, 'page'])->name('events.index');
+    Route::get('/events/upload', [EventController::class, 'uploadPage'])->name('events.upload');
     Route::get('/attendees', [EventController::class, 'page'])->name('events.attendees');
     Route::get('/attendees/{user}', [EventController::class, 'page'])->name('events.attendee');
     Route::get('/api/events', [EventController::class, 'index']);
