@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 
 import { EVENT_REFRESH_LIMIT, eventRefreshDelay } from '@/events/media-status';
 import { EventsPage } from '@/events/page';
-import { registerShareTarget, takeSharedFiles } from '@/events/sharedFiles';
+import { registerShareTarget } from '@/events/sharedFiles';
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
 
@@ -12,8 +12,7 @@ jest.mock('sonner', () => ({ Toaster: () => null, toast: { success: jest.fn(), e
 jest.mock('@/components/favorite-button', () => ({ FavoriteButton: ({ id }: { id: number }) => <button data-media-id={id}>Favorite</button> }));
 jest.mock('@/library/SaveToLibraryButton', () => ({ SaveToLibraryButton: ({ mediaUlid }: { mediaUlid: string }) => <button data-media-ulid={mediaUlid}>Save to Library</button> }));
 jest.mock('@/media/MediaPlayer', () => ({ MediaPlayer: ({ item, onImageSettled }: { item: { video: { master_url: string } }; onImageSettled?: () => void }) => <div data-testid="player">{item.video?.master_url}{onImageSettled && <button type="button" onClick={onImageSettled}>Finish loading image</button>}</div> }));
-jest.mock('@/media/MediaUploadDialog', () => ({ MediaUploadDialog: ({ eventUlid, eventOptions, triggerLabel, sharedFiles }: { eventUlid?: string; eventOptions: unknown[]; triggerLabel: string; sharedFiles?: File[] }) => <button data-event={eventUlid ?? ''} data-options={eventOptions.length} data-shared={sharedFiles?.map((file) => file.name).join(',') ?? ''}>{triggerLabel}</button> }));
-jest.mock('@/events/sharedFiles', () => ({ registerShareTarget: jest.fn(), takeSharedFiles: jest.fn() }));
+jest.mock('@/events/sharedFiles', () => ({ registerShareTarget: jest.fn() }));
 
 const event = { ulid: 'event-one', name: 'Welcome', description: 'Welcome gathering', visibility: 'everyone', timezone: 'UTC', starts_at: null, ends_at: null, can_manage: true, member_ids: [] };
 const attendees = [{ id: 3, display_name: 'Alex' }, { id: 7, display_name: 'Sam' }];
@@ -49,30 +48,20 @@ describe('EventsPage', () => {
     render(<EventsPage />);
     expect(screen.getByRole('status')).toHaveTextContent('Loading events');
     expect(await screen.findByRole('link', { name: 'Open Welcome video' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Add photos & videos' })).toHaveAttribute('data-options', '1');
+    expect(screen.getByRole('link', { name: 'Add photos & videos' })).toHaveAttribute('href', '/events/upload');
     expect(screen.queryByLabelText('Uploaded by')).toBeNull();
     expect(screen.queryByLabelText('Favorites by')).toBeNull();
     fireEvent.change(screen.getByLabelText('Event'), { target: { value: 'event-one' } });
-    expect(await screen.findByRole('button', { name: 'Add photos & videos' })).toHaveAttribute('data-event', 'event-one');
+    expect(await screen.findByRole('link', { name: 'Add photos & videos' })).toHaveAttribute('href', '/events/upload?event_ulid=event-one&from=%2Fevents%3Fevent_ulid%3Devent-one');
     // The default audience needs no badge; only a restricted Event says so.
     expect(screen.queryByText('All attendees', { selector: '[data-slot=badge]' })).toBeNull();
     await waitFor(() => expect(fetchWrapper.get).toHaveBeenCalledWith('/api/events/media?page=1&event_ulid=event-one'));
   });
 
-  it('hands files shared from another app to the upload dialog once', async () => {
-    jest.mocked(takeSharedFiles).mockResolvedValue([new File(['a'], 'IMG_0001.HEIC', { type: 'image/heic' })]);
-    window.history.replaceState({}, '', '/events?shared=1');
+  it('registers the share target on a gallery visit', async () => {
     render(<EventsPage />);
-    expect(await screen.findByRole('button', { name: 'Add photos & videos' })).toHaveAttribute('data-shared', 'IMG_0001.HEIC');
-    expect(window.location.search).toBe('');
-    expect(takeSharedFiles).toHaveBeenCalledTimes(1);
+    await screen.findByRole('link', { name: 'Add photos & videos' });
     expect(registerShareTarget).toHaveBeenCalled();
-  });
-
-  it('does not read shared files on an ordinary visit', async () => {
-    render(<EventsPage />);
-    expect(await screen.findByRole('button', { name: 'Add photos & videos' })).toHaveAttribute('data-shared', '');
-    expect(takeSharedFiles).not.toHaveBeenCalled();
   });
 
   it('shares the eager image budget across capture days', async () => {

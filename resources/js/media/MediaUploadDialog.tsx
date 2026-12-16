@@ -15,6 +15,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { useActiveIdentityId } from '@/identity';
+import type { FolderSelection } from '@/media/folderSelection';
 import { isClipCandidate, isStillCandidate, type LivePhotoPair, pairLivePhotos } from '@/media/livePhoto';
 import { type Audience } from '@/media/types';
 import { UploadIdentityChips } from '@/media/UploadIdentityChips';
@@ -92,6 +93,8 @@ interface MediaUploadDialogProps {
   triggerVariant?: 'default' | 'outline';
   /** Defined (including null) for private Library uploads. */
   libraryCollectionUlid?: string | null;
+  libraryShared?: boolean;
+  doneHref?: string;
   /** Upload to an event, with access inherited from its attendee list. */
   eventUlid?: string | undefined;
   /** Presence keeps this flow in Event context, including when the list is empty. */
@@ -118,6 +121,8 @@ export function MediaUploadDialog({
   triggerSize = 'default',
   triggerVariant = 'default',
   libraryCollectionUlid,
+  libraryShared,
+  doneHref,
   eventUlid,
   eventOptions,
   eventUploadsRequireReview = true,
@@ -139,6 +144,8 @@ export function MediaUploadDialog({
   const uploadBatchRef = useRef<string | null>(null);
   const [discarding, setDiscarding] = useState(false);
   // Selections still being checked for Live Photo pairs.
+  const [scanning, setScanning] = useState(false);
+  const [folderNotice, setFolderNotice] = useState('');
   const [pairing, setPairing] = useState(0);
   const nextIdRef = useRef(0);
   const [pending, setPending] = useState<QueuedUpload[]>([]);
@@ -157,6 +164,7 @@ export function MediaUploadDialog({
   const selectedEvent = eventOptions?.find((option) => option.ulid === selectedEventUlid);
   const hasEvent = eventOptions === undefined ? selectedEventUlid !== '' : selectedEvent !== undefined;
   const locked = uploading || discarding || batchStarted;
+  const selecting = scanning || pairing > 0;
   const completed = pending.filter((item) => item.status === 'completed').length;
   const activeIndex = pending.findIndex((item) => item.status === 'preparing' || item.status === 'uploading');
   const activeItem = pending[activeIndex];
@@ -212,13 +220,14 @@ export function MediaUploadDialog({
    * Queue a selection, uploading each Live Photo's still and clip as one
    * item (in the still's place). Pairing reads only file headers.
    */
-  const queueFiles = async (newFiles: File[]): Promise<void> => {
+  const queueFiles = async (newFiles: File[], paths?: Map<File, string>): Promise<void> => {
     const queue = (files: File[], pairs: LivePhotoPair[] = []): void => {
       const clipFor = new Map(pairs.map((pair) => [pair.still, pair]));
       updateQueue((items) => [...items, ...files.map((file): QueuedUpload => {
         const pair = clipFor.get(file);
         return {
           id: nextIdRef.current++, file: normalizeQueuedMovie(file), title: defaultTitleForFile(file), status: 'queued', progress: 0, error: null, reservation: null,
+          displayPath: paths?.get(file) ?? file.name,
           ...(pair ? { liveClip: { file: pair.clip, contentId: pair.contentId } } : {}),
         };
       })]);
@@ -230,7 +239,7 @@ export function MediaUploadDialog({
     }
     setPairing((count) => count + 1);
     try {
-      const { pairs, rest } = await pairLivePhotos(newFiles);
+      const { pairs, rest } = paths ? await pairLivePhotos(newFiles, undefined, paths) : await pairLivePhotos(newFiles);
       const kept = new Set([...rest, ...pairs.map((pair) => pair.still)]);
       queue(newFiles.filter((file) => kept.has(file)), pairs);
     } finally {
@@ -238,8 +247,27 @@ export function MediaUploadDialog({
     }
   };
 
+  const addFolders = async (selection: Promise<FolderSelection>): Promise<void> => {
+    setScanning(true);
+    setFolderNotice('');
+    try {
+      const { files, paths, skipped, unreadable } = await selection;
+      await queueFiles(files, paths);
+      setFolderNotice([
+        files.length === 0 ? 'No supported photos or videos found.' : '',
+        skipped ? `Skipped ${skipped} hidden, empty or unsupported file${skipped === 1 ? '' : 's'}.` : '',
+        unreadable ? `Could not read ${unreadable} file${unreadable === 1 ? '' : 's'} or folder${unreadable === 1 ? '' : 's'}.` : '',
+      ].join(' ').trim());
+    } catch {
+      setFolderNotice('Could not read this folder. Try choosing the files directly.');
+    } finally {
+      setScanning(false);
+    }
+  };
+
   const handleFilesChange = (newFiles: File[]): void => {
     if (discarding || newFiles.length === 0) return;
+    setFolderNotice('');
     void queueFiles(newFiles);
   };
 
@@ -257,6 +285,7 @@ export function MediaUploadDialog({
   };
 
   const resetForm = (): void => {
+    setFolderNotice('');
     uploadBatchRef.current = null;
     updateQueue(() => []);
     setBatchStarted(false);
@@ -302,10 +331,11 @@ export function MediaUploadDialog({
 
   const upload = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
-    if (uploading || discarding || uploadAbortRef.current !== null) return;
+    if (uploading || discarding || selecting || uploadAbortRef.current !== null) return;
     if (isEvent && !hasEvent) { toast.error('Choose an available event before uploading.'); return; }
     if (pending.length === 0) { toast.error('Choose at least one file to upload.'); return; }
     if (completed === pending.length) {
+      if (doneHref) { window.location.assign(doneHref); return; }
       if (!isPage) setOpen(false);
       resetForm();
       return;
@@ -387,13 +417,16 @@ export function MediaUploadDialog({
     <FileDropzone
       accept="image/*,video/*,.heic,.heif"
       files={pending.map((item) => item.file)}
-      label={pending.length > 0 ? 'Add more photos or videos' : 'Drop photos or videos here'}
+      label={pending.length > 0 ? 'Add more photos or videos' : 'Drop photos, videos or folders here'}
       multiple
       onFilesChange={handleFilesChange}
-      disabled={discarding}
+      onFolders={(selection) => void addFolders(selection)}
+      disabled={discarding || scanning}
       browseLabel={pending.length > 0 ? 'Add more files' : 'Browse files'}
-      helperText="Choose photos and videos together. Each selection adds to your queue. HEIC/HEIF originals are kept with JPEG previews. To keep Live Photos, export them from Photos on a Mac with File → Export → Export Unmodified Original, then add each photo and its .MOV together."
+      helperText="Includes photos and videos in subfolders. Folder names stay on this device."
     />
+    {selecting && <p role="status" className="text-sm">{scanning ? 'Reading folders…' : 'Checking for Live Photos…'}</p>}
+    {folderNotice && <p role="status" className="text-sm text-muted-foreground">{folderNotice}</p>}
     {!isPage && <p className="text-sm text-muted-foreground">If iCloud photo selection is slow, choose 1–2 photos at a time and add more while uploads run. Your device may need to download photos before returning here. Vora keeps the original files your device supplies; previews are separate.</p>}
     {isEvent && <div className="grid gap-2 rounded-md border p-3">
       {eventOptions !== undefined ? <label className="grid gap-1 text-sm">Destination event
@@ -409,7 +442,7 @@ export function MediaUploadDialog({
     </div>}
     {pending.length > 0 && <>
       <p role="status" className="text-sm">{completed} of {pending.length} uploaded</p>
-      <UploadQueue items={pending} locked={locked} busy={uploading || discarding} onRemove={(id) => void removeItem(id)} onTitleChange={(id, title) => updateItem(id, { title })} />
+      <UploadQueue items={pending} locked={locked} busy={uploading || discarding || selecting} onRemove={(id) => void removeItem(id)} onTitleChange={(id, title) => updateItem(id, { title })} />
     </>}
   </>;
 
@@ -418,7 +451,7 @@ export function MediaUploadDialog({
       <p className="text-sm text-muted-foreground">{eventUploadsRequireReview ? 'Uploads are shared with people who can access this event after review.' : 'Your account can publish completed Event uploads without review. Each item shows its current status.'} Event access controls who can view them.</p>
     ) : isLibrary ? (
       <p className="text-sm text-muted-foreground">
-        Uploads stay in your private Library. If you selected a shared collection, its recipients can view and save new uploads{skipReview ? '' : ' after review'}.
+        {libraryShared ? `This collection is shared. Its recipients can view and save new uploads${skipReview ? '' : ' after review'}.` : 'Only you can see these uploads in your private Library.'}
       </p>
     ) : characterId === '' ? (
       <AudienceField
@@ -473,11 +506,11 @@ export function MediaUploadDialog({
 
   const actionsSection = <>
     <div className="flex flex-wrap items-center gap-3">
-      <Button type="submit" disabled={uploading || discarding || pairing > 0 || (isEvent && !hasEvent) || pending.length === 0}>
+      <Button type="submit" disabled={uploading || discarding || selecting || (isEvent && !hasEvent) || pending.length === 0}>
         {uploading ? 'Uploading…' : batchStarted ? (completed === pending.length ? 'Done' : pending.some((item) => item.status === 'queued' || item.status === 'canceled') ? 'Continue unfinished' : 'Retry failed') : 'Upload'}
       </Button>
-      {!batchStarted && pending.length > 0 && <Button type="button" variant="outline" disabled={discarding} onClick={() => updateQueue(() => [])}>Clear selected files</Button>}
-      {batchStarted && !uploading && <Button type="button" variant="outline" disabled={discarding} onClick={() => void discardBatch()}>{discarding ? 'Clearing…' : 'Choose different files'}</Button>}
+      {!batchStarted && pending.length > 0 && <Button type="button" variant="outline" disabled={discarding || selecting} onClick={() => { setFolderNotice(''); updateQueue(() => []); }}>Clear selected files</Button>}
+      {batchStarted && !uploading && <Button type="button" variant="outline" disabled={discarding || selecting} onClick={() => void discardBatch()}>{discarding ? 'Clearing…' : 'Choose different files'}</Button>}
     </div>
     {uploading && (
       <UploadProgress
@@ -497,6 +530,7 @@ export function MediaUploadDialog({
           <details className="rounded-md border border-border bg-card px-3 py-2 text-sm text-muted-foreground">
             <summary className="cursor-pointer text-foreground">Tips for large batches and iCloud photos</summary>
             <div className="mt-2 grid gap-2">
+              <p>HEIC/HEIF originals are kept with JPEG previews. To keep Live Photos, export them from Photos on a Mac with File → Export → Export Unmodified Original, then add each photo and its .MOV together.</p>
               <p className="text-sm text-muted-foreground">If iCloud photo selection is slow, choose 1–2 photos at a time and add more while uploads run. Your device may need to download photos before returning here. Vora keeps the original files your device supplies; previews are separate.</p>
               <p className="text-xs text-muted-foreground">{screenAwake ? 'Your screen stays on while this window is open. Stay on this page until uploads finish.' : 'Keep this page open and your device awake until uploads finish.'} Use Continue unfinished or Retry failed to retry this queue without adding the same files again. After reloading the page, choose the same files and destination: videos may resume uploaded parts. Photos and some videos restart. Uploaded files are kept when you retry.</p>
             </div>

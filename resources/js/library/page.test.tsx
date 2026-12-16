@@ -8,7 +8,6 @@ import { EMPTY_STORAGE_USAGE, type LibraryCollection, type LibraryItem } from '.
 
 jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.fn(), patch: jest.fn(), put: jest.fn(), delete: jest.fn() } }));
 jest.mock('@/initialData', () => ({ readInitialData: jest.fn() }));
-jest.mock('@/media/MediaUploadDialog', () => ({ MediaUploadDialog: () => <button>Upload media</button> }));
 jest.mock('@/components/protected-image', () => ({ ProtectedImage: () => <span>Image preview</span> }));
 jest.mock('@/media/MediaPlayer', () => ({ MediaPlayer: () => <span>Media player</span> }));
 jest.mock('sonner', () => ({ Toaster: () => null, toast: { success: jest.fn(), error: jest.fn() } }));
@@ -55,7 +54,7 @@ describe('LibraryPage', () => {
     render(<LibraryPage />);
     expect(await screen.findByRole('link', { name: 'Open Received note' })).toBeInTheDocument();
     expect(screen.getByText(/Library storage is enabled selectively/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Upload media' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Upload media' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'New collection' })).toBeNull();
   });
 
@@ -76,6 +75,7 @@ describe('LibraryPage', () => {
     collections = [{ ...collection, member_ids: [8] }];
     render(<LibraryPage />);
     await screen.findByText(/Current and future items you upload or write, including notes/);
+    expect(screen.getByRole('link', { name: 'Upload media' })).toHaveAttribute('href', '/library/upload?collection=my-collection&from=%2Flibrary%3Fcollection%3Dmy-collection');
     fireEvent.click(screen.getByRole('button', { name: 'Add note' }));
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText(/This note will be visible to this collection/)).toBeInTheDocument();

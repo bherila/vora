@@ -261,10 +261,10 @@ async function approveHeicOriginal(admin: Page, mediaId: number): Promise<void> 
 async function upload(page: Page, type: 'photo' | 'video', title: string, collection: string, eventUlid?: string, photoFilename = 'photo.png'): Promise<Upload> {
   const filename = type === 'photo' ? photoFilename : 'video.mp4';
   await page.goto(eventUlid ? `/events?event_ulid=${eventUlid}` : `/library?collection=${collection}`);
-  await page.getByRole('button', { name: eventUlid ? 'Add photos & videos' : 'Upload media', exact: true }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.locator('input[type="file"]').setInputFiles(new URL(`./.fixtures/${filename}`, import.meta.url).pathname);
-  await dialog.getByPlaceholder('Title (optional)', { exact: true }).fill(title);
+  await page.getByRole('link', { name: eventUlid ? 'Add photos & videos' : 'Upload media', exact: true }).click();
+  const form = page.locator('#media-upload');
+  await form.locator('input[type="file"]:not([webkitdirectory])').setInputFiles(new URL(`./.fixtures/${filename}`, import.meta.url).pathname);
+  await form.getByPlaceholder('Title (optional)', { exact: true }).fill(title);
   const pendingResponse = page.waitForResponse((response) => response.url().endsWith(eventUlid ? `/api/events/${eventUlid}/uploads` : '/api/library/uploads') && response.request().method() === 'POST');
   const completeResponse = page.waitForResponse((response) => /\/api\/media\/[0-9]+\/(?:multipart\/)?complete$/.test(response.url()) && response.request().method() === 'POST');
   const objectPuts: Response[] = [];
@@ -273,7 +273,7 @@ async function upload(page: Page, type: 'photo' | 'video', title: string, collec
   };
   page.on('response', capturePut);
   try {
-    await dialog.getByRole('button', { name: 'Upload', exact: true }).click();
+    await form.getByRole('button', { name: 'Upload', exact: true }).click();
     const pending = await pendingResponse;
     expect(pending.ok()).toBeTruthy();
     const result = await pending.json() as Upload;
@@ -311,9 +311,9 @@ async function upload(page: Page, type: 'photo' | 'video', title: string, collec
       expect(payload.parts[0].part_number).toBe(1);
       expect(payload.parts[0].etag === etag, 'The browser can read the CORS-exposed part ETag and submit it for completion').toBe(true);
     }
-    await expect(dialog.getByRole('button', { name: 'Done', exact: true })).toBeEnabled({ timeout: 30_000 });
-    await dialog.getByRole('button', { name: 'Done', exact: true }).click();
-    await expect(dialog).toHaveCount(0);
+    await expect(form.getByRole('button', { name: 'Done', exact: true })).toBeEnabled({ timeout: 30_000 });
+    await form.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(form).toHaveCount(0);
     return result;
   } finally {
     page.off('response', capturePut);
@@ -575,8 +575,8 @@ test('Event profile real media inherits restricted access, visible favorites and
     })).data;
     // Exercise the real batch UI: one bad file must not lose/reupload good files.
     await uploader.goto(`/events?event_ulid=${shared.ulid}`);
-    await uploader.getByRole('button', { name: 'Add photos & videos', exact: true }).click();
-    const batch = uploader.getByRole('dialog');
+    await uploader.getByRole('link', { name: 'Add photos & videos', exact: true }).click();
+    const batch = uploader.locator('#media-upload');
     let batchReservations = 0;
     const countReservation = (sent: Request): void => {
       if (sent.method() === 'POST' && new URL(sent.url()).pathname === `/api/events/${shared.ulid}/uploads`) batchReservations += 1;
@@ -597,13 +597,13 @@ test('Event profile real media inherits restricted access, visible favorites and
     };
     await uploader.route('**/api/media/*/complete', holdCompletion);
     try {
-      await batch.locator('input[type="file"]').setInputFiles(new URL('./.fixtures/batch-first.png', import.meta.url).pathname);
+      await batch.locator('input[type="file"]:not([webkitdirectory])').setInputFiles(new URL('./.fixtures/batch-first.png', import.meta.url).pathname);
       await expect(batch.getByRole('img', { name: 'Preview of batch-first.png', exact: true })).toBeVisible();
       await batch.getByRole('button', { name: 'Upload', exact: true }).click();
       await firstCompletionReached;
       await expect(batch.getByRole('button', { name: /Add more photos or videos/ })).toBeEnabled();
       await expect(batch.getByLabel('Destination event')).toBeDisabled();
-      await batch.locator('input[type="file"]').setInputFiles(['unsupported.txt', 'batch-last.png']
+      await batch.locator('input[type="file"]:not([webkitdirectory])').setInputFiles(['unsupported.txt', 'batch-last.png']
         .map((name) => new URL(`./.fixtures/${name}`, import.meta.url).pathname));
       await expect(batch.getByRole('status').filter({ hasText: '0 of 3 uploaded' })).toBeVisible();
       releaseFirstCompletion?.();

@@ -32,28 +32,53 @@ test('attendees discover uploads, browse photos and Save privately without an or
   expect(response.ok()).toBeTruthy();
   const fixture = await response.json() as EventFixtures;
   await login(page, accounts.bob, `Bob ${suffix}`, '/events');
-  await expect(page.getByRole('button', { name: 'Add photos & videos', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Add photos & videos', exact: true })).toBeVisible();
   await expectFitsViewport(page);
-  await page.getByRole('button', { name: 'Add photos & videos', exact: true }).click();
-  const upload = page.getByRole('dialog');
+  await page.getByRole('link', { name: 'Add photos & videos', exact: true }).click();
+  await expect(page).toHaveURL(atPath('/events/upload'));
+  const upload = page.locator('#media-upload');
   await expect(upload.getByRole('combobox')).toBeVisible();
   await expect(upload.getByRole('option', { name: fixture.event.name, exact: true })).toBeAttached();
   await expect(upload.getByRole('option', { name: 'Private shower', exact: true })).toHaveCount(0);
   await upload.getByRole('combobox').selectOption(fixture.event.ulid);
   await expect(upload.getByText(/All approved attendees/i)).toBeVisible();
   const longFilename = 'a-photo-with-a-long-original-camera-filename-to-check-the-upload-layout-on-small-screens.png';
-  await upload.locator('input[type="file"]').setInputFiles(new URL(`./fixtures/${longFilename}`, import.meta.url).pathname);
+  await upload.locator('input[type="file"]:not([webkitdirectory])').setInputFiles(new URL(`./fixtures/${longFilename}`, import.meta.url).pathname);
   await expect.poll(() => upload.getByRole('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
   await upload.getByLabel(`Title for ${longFilename}`).fill('My edited photo title');
   await expectFitsViewport(page);
   await expect(upload.getByRole('button', { name: /Add more photos or videos/ })).toBeEnabled();
-  await upload.locator('input[type="file"]').setInputFiles(new URL('./fixtures/attendee-photo.png', import.meta.url).pathname);
+  await upload.locator('input[type="file"]:not([webkitdirectory])').setInputFiles(new URL('./fixtures/attendee-photo.png', import.meta.url).pathname);
   await expect(upload.getByRole('img')).toHaveCount(2);
   await expect(upload.getByLabel(`Title for ${longFilename}`)).toHaveValue('My edited photo title');
   await expect(upload.getByRole('img', { name: `Preview of ${longFilename}`, exact: true })).toBeVisible();
   await expect(upload.getByRole('status')).toHaveText('0 of 2 uploaded');
   await page.screenshot({ path: testInfo.outputPath('event-upload.png'), fullPage: true });
-  await upload.getByRole('button', { name: 'Close', exact: true }).click();
+  if (testInfo.project.name === 'desktop') {
+    // A real Chromium directory drop alongside a loose file, then the native directory picker.
+    const root = new URL('./fixtures', import.meta.url).pathname;
+    const photo = `${root}/attendee-photo.png`;
+    const zone = upload.getByRole('button', { name: /Add more photos or videos/ });
+    await zone.scrollIntoViewIfNeeded();
+    const box = await zone.boundingBox();
+    if (!box) throw new Error('Upload drop zone is missing');
+    const session = await page.context().newCDPSession(page);
+    for (const type of ['dragEnter', 'dragOver', 'drop'] as const) {
+      await session.send('Input.dispatchDragEvent', {
+        type, x: box.x + 20, y: box.y + 20, data: { items: [], files: [root, photo], dragOperationsMask: 1 },
+      });
+    }
+    await session.detach();
+    await expect(upload.getByLabel('Title for fixtures/attendee-photo.png')).toHaveValue('attendee-photo');
+    await expect(upload.getByRole('listitem', { name: 'attendee-photo.png', exact: true })).toHaveCount(2);
+    await expect(upload.getByText('fixtures/synthetic-heic.md')).toHaveCount(0);
+    await expect(upload.getByLabel(`Title for ${longFilename}`)).toHaveValue('My edited photo title');
+    await upload.getByRole('button', { name: 'Clear selected files' }).click();
+    await upload.locator('input[webkitdirectory]').setInputFiles(root);
+    await expect(upload.getByLabel('Title for fixtures/synthetic.heic')).toHaveValue('synthetic');
+  }
+  await upload.getByRole('link', { name: /Back to Events/ }).click();
+  await expect(page).toHaveURL(atPath('/events'));
   await expect(page.locator('[data-slot="dialog-portal"]')).toHaveCount(0);
 
   const first = page.getByRole('link', { name: /^Open Welcome photo / }).first();

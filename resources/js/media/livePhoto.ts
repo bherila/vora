@@ -284,6 +284,7 @@ export async function readClipInfo(file: File): Promise<LiveClipInfo | null> {
 export async function pairLivePhotos(
   files: File[],
   read: { still: (file: File) => Promise<string | null>; clip: (file: File) => Promise<LiveClipInfo | null> } = { still: readStillContentId, clip: readClipInfo },
+  paths?: ReadonlyMap<File, string>,
 ): Promise<LivePhotoSelection> {
   const stills = files.filter(isStillCandidate);
   const clips = files.filter(isClipCandidate);
@@ -312,13 +313,17 @@ export async function pairLivePhotos(
   });
 
   // Fallback: same base name, when neither half carries a conflicting identifier.
+  const nameKey = (file: File): string => {
+    const path = paths?.get(file) ?? file.name;
+    return path.slice(0, path.lastIndexOf('/') + 1) + baseName(file.name);
+  };
   const clipByName = new Map<string, number>();
   clips.forEach((clip, index) => {
-    if (!paired.has(clip) && short(clipInfos[index]!) && !clipByName.has(baseName(clip.name))) clipByName.set(baseName(clip.name), index);
+    if (!paired.has(clip) && short(clipInfos[index]!) && !clipByName.has(nameKey(clip))) clipByName.set(nameKey(clip), index);
   });
   stills.forEach((still, index) => {
     if (paired.has(still)) return;
-    const clipIndex = clipByName.get(baseName(still.name));
+    const clipIndex = clipByName.get(nameKey(still));
     if (clipIndex === undefined) return;
     const clip = clips[clipIndex]!;
     const stillId = stillIds[index];

@@ -10,6 +10,7 @@ import { safeLocalBlobUrl } from '@/security/dom-url';
 export interface QueuedUpload {
   id: number;
   file: File;
+  displayPath: string;
   /** A Live Photo's clip, uploaded with the still as one item. */
   liveClip?: { file: File; contentId: string | null } | undefined;
   title: string;
@@ -64,18 +65,18 @@ function statusLabel(item: QueuedUpload): string {
 /** Local previews are revoked as soon as their queue row leaves the dialog. */
 export function UploadQueue({ items, locked, busy, onRemove, onTitleChange }: UploadQueueProps) {
   return <ol aria-label="Selected uploads" className="grid min-w-0 grid-cols-1 max-h-64 gap-3 overflow-y-auto rounded-md border p-3">
-    {items.map((item) => <li key={item.id} className="flex min-w-0 items-start gap-3" aria-label={item.file.name}>
+    {items.map((item) => <li key={item.id} className="flex min-w-0 items-start gap-3" aria-label={item.displayPath}>
       <FilePreview file={item.file} />
       <div className="grid min-w-0 flex-1 grid-cols-1 gap-1">
-        <div className="flex min-w-0 items-center justify-between gap-2"><p className="min-w-0 flex-1 truncate text-sm font-medium" title={item.file.name}>{item.file.name}{item.liveClip && <span className="ml-2 rounded border px-1 py-0.5 text-[10px] font-semibold tracking-wide" title={`With its Live clip ${item.liveClip.file.name}`}>LIVE</span>}</p>
-          {item.status !== 'completed' && <Button type="button" size="sm" variant="outline" className="shrink-0" aria-label={`Remove ${item.file.name}`} disabled={busy} onClick={() => onRemove(item.id)}>Remove</Button>}
+        <div className="flex min-w-0 items-center justify-between gap-2"><p className="min-w-0 flex-1 truncate text-sm font-medium" title={item.displayPath}>{item.displayPath}{item.liveClip && <span className="ml-2 rounded border px-1 py-0.5 text-[10px] font-semibold tracking-wide" title={`With its Live clip ${item.liveClip.file.name}`}>LIVE</span>}</p>
+          {item.status !== 'completed' && <Button type="button" size="sm" variant="outline" className="shrink-0" aria-label={`Remove ${item.displayPath}`} disabled={busy} onClick={() => onRemove(item.id)}>Remove</Button>}
         </div>
         <p className="text-xs text-muted-foreground">{statusLabel(item)}</p>
-        {['preparing', 'uploading'].includes(item.status) && <progress value={item.progress} max={100} aria-label={`Progress for ${item.file.name}`} className="h-2 w-full" />}
+        {['preparing', 'uploading'].includes(item.status) && <progress value={item.progress} max={100} aria-label={`Progress for ${item.displayPath}`} className="h-2 w-full" />}
         {item.error && <p role="alert" className="break-words text-xs text-destructive">{item.error}</p>}
         <details open={items.length === 1}>
           <summary className="cursor-pointer text-xs text-muted-foreground">Edit title (optional)</summary>
-          <Input value={item.title} aria-label={`Title for ${item.file.name}`} placeholder="Title (optional)" maxLength={255} disabled={locked}
+          <Input value={item.title} aria-label={`Title for ${item.displayPath}`} placeholder="Title (optional)" maxLength={255} disabled={locked}
             onChange={(event) => onTitleChange(item.id, event.target.value)} className="mt-1" />
         </details>
       </div>

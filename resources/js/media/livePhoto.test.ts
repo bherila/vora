@@ -189,6 +189,16 @@ describe('pairing a selection', () => {
     expect(result.rest).toEqual([b, bClip, c, cLong, d, dUnknown]);
   });
 
+  it('keeps name-based matches inside the same folder', async () => {
+    const photo = still('IMG_0001.HEIC', null);
+    const other = clip('IMG_0001.mov', null, 2);
+    const own = clip('IMG_0001.mov', null, 2);
+    const paths = new Map([[photo, 'Trip/A/IMG_0001.HEIC'], [other, 'Trip/a/IMG_0001.mov'], [own, 'Trip/A/IMG_0001.mov']]);
+    const result = await pairLivePhotos([photo, other, own], read, paths);
+    expect(result.rest).toEqual([other]);
+    expect(result.pairs[0]?.clip).toBe(own);
+  });
+
   it('gives each clip to one still', async () => {
     const heic = still('IMG_0001.HEIC', ID);
     const jpeg = still('IMG_0001.JPG', ID);

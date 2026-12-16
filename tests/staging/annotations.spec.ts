@@ -100,7 +100,7 @@ async function uploadGalleryVideo(page: Page, title: string): Promise<{ id: numb
     await setup.getByRole('button', { name: 'Continue to upload', exact: true }).click();
     await expect(form.getByRole('region', { name: 'Sharing' })).toBeVisible();
   }
-  await form.locator('input[type="file"]').setInputFiles(new URL('./.fixtures/scenes.mp4', import.meta.url).pathname);
+  await form.locator('input[type="file"]:not([webkitdirectory])').setInputFiles(new URL('./.fixtures/scenes.mp4', import.meta.url).pathname);
   await form.getByPlaceholder('Title (optional)', { exact: true }).fill(title);
   const created = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/media' && response.request().method() === 'POST');
   const completed = page.waitForResponse((response) => /\/api\/media\/[0-9]+\/(?:multipart\/)?complete$/.test(response.url()) && response.request().method() === 'POST');
