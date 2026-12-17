@@ -1,5 +1,7 @@
 <?php
 
+use App\Services\Media\HlsKeys;
+
 return [
 
     /*
@@ -25,6 +27,7 @@ return [
 
     // Transcoder output: playback reads; permanent cleanup deletes unreferenced artifacts.
     'hls_disk' => 'hls',
+    'hls_keks' => HlsKeys::parse(env('HLS_KEKS', '')),
 
     /*
     |--------------------------------------------------------------------------

@@ -324,3 +324,59 @@ It sets two thresholds:
 
 The badges describe the original file. Streams stop at 1080p.
 
+
+## Encrypted outputs
+
+Deploy Vora first. Keep the transcoder's encryption flag off until all
+consumers can decrypt and the web host has the intended KEK. Plain playlists
+continue to work with an empty unwrap set. Supply `HLS_KEKS` privately as
+comma-separated `id:base64` pairs. Each ID is unique and contains 1–16
+lowercase ASCII letters or digits. Each value encodes 32 random bytes.
+Malformed configuration prevents boot. Refresh the cached configuration
+and restart long-lived processes after changes.
+
+An AES-128 rendition declares its IV and `keys/<dkId>.key` before its init
+section. The same authorized HLS endpoints rewrite this virtual URI for
+media, Library items, Live Photos and usable public links. They return 16
+raw bytes privately with `no-store` and log an `hls_key` playback event.
+The share route has a 600 requests/minute budget, which includes the extra
+key fetch per rendition. The app reads the wrapped JSON at
+`by-id/<contentId>/keys/<dkId>.json` and authenticates it with AES-256-GCM
+and the associated data `<contentId>|<dkId>`. Only the envelope is cached
+for up to a minute. The decryption path never issues storage redirects.
+
+### Operator checks
+
+The following read-only commands sample the newest resolved video rows,
+including retained videos. Use a limit from 1 through 500. No command prints
+keys. A sample cannot prove coverage of the entire bucket or older media
+tags retained during a rotation.
+
+- Run `php artisan media:hls-keys:check --limit=100` after adding a KEK and
+  before removing one. It compares metadata with current envelopes and
+  reports missing IDs and unwrap failures. Check the number actually sampled.
+- Run `php artisan media:hls-encryption:status --limit=100` to count encrypted
+  videos by KEK, plain videos, older outputs of unknown state and unreadable
+  metadata.
+- Run `php artisan media:hls-encryption:verify --limit=5` or pass one media
+  ULID after the command. It verifies decryption of the first init and media
+  segment of each rendition and checks MP4 box types. A sample with no
+  encrypted renditions fails.
+
+Enable encryption on a test pair, verify a new output and play it signed in
+and through a share link. Include native iOS Safari and confirm its key
+requests carry cookies. Then follow the [transcoder runbooks](https://github.com/bherila/s3-hls-transcoder/tree/main/docs)
+for backfill, full-bucket checks, KEK rotation and rollback.
+
+### Cross-repository fixture
+
+With both repos checked out, use the Go worker's disposable fixture to check
+both Artisan commands on a real FFmpeg output. Run from the Vora checkout,
+with the transcoder checkout beside it. This uses the test worker's synthetic
+KEK and in-memory SQLite.
+
+~~~sh
+export HLS_FIXTURE_DIR="$(mktemp -d)/output"
+(cd ../s3-hls-transcoder && go test ./core -run '^TestEncryptedFixture$' -count=1)
+vendor/bin/phpunit tests/Interop/GoHlsOutputTest.php
+~~~

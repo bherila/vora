@@ -45,6 +45,7 @@ class HlsService
     public function __construct(
         private readonly FileStorageService $storage,
         private readonly MediaDuplicateService $duplicates,
+        private readonly HlsKeys $keys,
     ) {}
 
     private function disk(): string
@@ -360,7 +361,8 @@ class HlsService
     /** @return array{url: string, cache_control: string}|null */
     private function segmentRedirectFor(?string $contentId, string $relativePath): ?array
     {
-        if ($contentId === null) {
+        if ($contentId === null || ! $this->isSafeRelativePath($relativePath)
+            || ! $this->isPlayerAssetPath($relativePath) || $this->keyId($relativePath) !== null) {
             return null;
         }
         $timing = self::segmentUrlTiming(now()->getTimestamp());
@@ -430,7 +432,20 @@ class HlsService
      */
     public function isPlayerAssetPath(string $relativePath): bool
     {
-        return preg_match('/\.(m3u8|m4s|mp4|ts)$/i', $relativePath) === 1;
+        return $this->keyId($relativePath) !== null
+            || (! in_array('keys', explode('/', $relativePath), true) && preg_match('/\.(m3u8|m4s|mp4|ts)$/iD', $relativePath) === 1);
+    }
+
+    public function keyId(string $path): ?string
+    {
+        return preg_match('#^(?:[a-zA-Z0-9_-][a-zA-Z0-9._-]*/)+keys/([0-9a-f]{16})\.key$#D', $path, $match) ? $match[1] : null;
+    }
+
+    public function dataKey(Media $video, string $dkId, bool $live = false, bool $readOnly = false, ?string $expectedKek = null): ?string
+    {
+        $contentId = $live ? $video->live_hls_content_id : $video->hls_content_id;
+
+        return $contentId === null ? null : $this->keys->unwrap($contentId, $dkId, $readOnly, $expectedKek);
     }
 
     /**

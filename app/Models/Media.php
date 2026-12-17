@@ -64,6 +64,7 @@ class Media extends Model
      */
     protected $hidden = [
         'object_key',
+        'upload_request_id', 'upload_request_hash',
         'original_object_id',
         'reviewed_object_id',
         'thumbnail_object_id',
