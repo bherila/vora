@@ -74,7 +74,7 @@ class ProfileContentController extends Controller
         $viewer = $this->authorizeProfile($request, $user);
 
         $paginator = $this->queries->posts($user, $viewer, $character)
-            ->with(['user.profilePicture', 'character.profilePicture', 'contextInterest', 'attachments.attachable'])
+            ->with(Post::listingRelations())->withCount('attachments')
             ->withEngagementCounts($viewer)
             ->latest()
             ->paginate((int) config('media.page_size', 24));

@@ -32,8 +32,20 @@ class AnnouncementPostService
     /** Uploads by one identity this close together share one feed update. */
     public const BATCH_WINDOW_MINUTES = 15;
 
-    /** Most items one feed update announces; later ones start another. */
+    /**
+     * Most items one feed update gathers by upload time alone; later ones
+     * start another.
+     */
     public const MAX_BATCH_ITEMS = 100;
+
+    /**
+     * Most items one feed update holds for a single upload batch. A batch is
+     * one upload session, submitted in chunks of at most 100, and announces
+     * once however many chunks it took; its attachments are served a page at
+     * a time (Post::ATTACHMENT_PAGE_SIZE). The ceiling only keeps one update
+     * bounded: an implausibly large batch starts another update past it.
+     */
+    public const MAX_UPLOAD_BATCH_ITEMS = 2000;
 
     public function synchronize(Model $content): void
     {
@@ -239,8 +251,9 @@ class AnnouncementPostService
 
     /**
      * An update this item can join: the same identity and privacy, still
-     * shown, below MAX_BATCH_ITEMS, and holding an item from the same upload
-     * batch or uploaded within BATCH_WINDOW_MINUTES of this one.
+     * shown, and holding an item from the same upload batch (below
+     * MAX_UPLOAD_BATCH_ITEMS) or uploaded within BATCH_WINDOW_MINUTES of this
+     * one (below MAX_BATCH_ITEMS).
      *
      * Never an update people have already discussed as one item's own
      * discussion: those comments must keep following that item's privacy,
@@ -253,6 +266,17 @@ class AnnouncementPostService
         $until = $uploadedAt->copy()->addMinutes(self::BATCH_WINDOW_MINUTES);
 
         $candidates = Post::query()
+            ->select('posts.*')
+            ->when($media->upload_batch !== null, fn ($query) => $query->selectSub(
+                fn ($same) => $same->selectRaw('1')
+                    ->from('media')
+                    ->whereColumn('media.announcement_post_id', 'posts.id')
+                    ->where('media.id', '!=', $media->id)
+                    ->whereNull('media.deleted_at')
+                    ->where('media.upload_batch', $media->upload_batch)
+                    ->limit(1),
+                'holds_same_batch',
+            ))
             ->where('is_announcement', true)
             ->where('user_id', $media->user_id)
             ->where('character_id', $this->characterId($media))
@@ -273,7 +297,7 @@ class AnnouncementPostService
             ->lockForUpdate()
             ->get();
 
-        return $candidates->first(fn (Post $post): bool => $post->attachments_count < self::MAX_BATCH_ITEMS
+        return $candidates->first(fn (Post $post): bool => $post->attachments_count < ($post->getAttribute('holds_same_batch') !== null ? self::MAX_UPLOAD_BATCH_ITEMS : self::MAX_BATCH_ITEMS)
             && $this->privacyMatches($post, $media)
             && ! $this->isDiscussedAsOneItem($post));
     }
@@ -406,7 +430,8 @@ class AnnouncementPostService
         }
 
         if ($content instanceof Media) {
-            return $content->purpose === MediaPurpose::Gallery && $content->isReady();
+            // An upload waiting for Submit is never announced, whatever else it says.
+            return $content->purpose === MediaPurpose::Gallery && $content->isReady() && $content->isSubmitted();
         }
 
         return $content->status === StoryStatus::Published

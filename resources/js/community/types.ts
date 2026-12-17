@@ -49,7 +49,10 @@ export interface CommunityPost {
   /** Null for persona posts: the human author never reaches the client. */
   author: PostAuthor | null;
   as_character: CharacterRef | null;
+  /** The first page of attachments; a large feed update holds more. */
   attachments: PostAttachment[];
+  /** How many attachments the post has for this viewer, beyond the first page too. */
+  attachment_count?: number;
   context_interest: InterestRef | null;
   reaction_count: number;
   viewer_reacted: boolean;
@@ -90,4 +93,9 @@ export interface Envelope<T> {
   success: boolean;
   data: T;
   message?: string;
+}
+
+export interface PostAttachmentPage {
+  data: PostAttachment[];
+  meta: { current_page: number; last_page: number; per_page: number; total: number };
 }

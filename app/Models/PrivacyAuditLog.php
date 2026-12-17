@@ -21,6 +21,10 @@ class PrivacyAuditLog extends Model
 
     public const ACTION_UPDATED = 'updated';
 
+    public const ACTION_SUBMITTED = 'submitted';
+
+    public const ACTION_SHARE_LINK = 'share_link';
+
     protected $fillable = [
         'privacyable_type',
         'privacyable_id',

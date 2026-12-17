@@ -50,7 +50,8 @@ class PostPresenter
                 ? self::author($post->user, $mediaResponder, $viewer)
                 : null,
             'as_character' => self::asCharacter($post, $viewer, $mediaResponder, $canViewNonOwnedMedia),
-            'attachments' => self::attachments($post, $viewer, $canViewNonOwnedMedia, $mediaResponder),
+            'attachments' => $attachments = self::attachments($post, $viewer, $canViewNonOwnedMedia, $mediaResponder),
+            'attachment_count' => self::attachmentCount($post, count($attachments)),
             'context_interest' => $post->contextInterest === null ? null : [
                 'name' => $post->contextInterest->name,
                 'slug' => $post->contextInterest->slug,
@@ -195,6 +196,27 @@ class PostPresenter
     }
 
     /**
+     * How many attachments the post has for this viewer: those presented on
+     * the loaded first page, plus every attachment past that page. Listings
+     * load one page (Post::listingRelations()) and attachments_count, so a
+     * feed update for a large upload batch says how many items it holds while
+     * the rest are read from GET /api/posts/by-ulid/{ulid}/attachments.
+     * Only announcement updates outgrow a page, and every item they show
+     * carries the update's own privacy, so the remainder hides nothing.
+     */
+    private static function attachmentCount(Post $post, int $presented): int
+    {
+        if (! $post->relationLoaded('attachments')) {
+            return $presented;
+        }
+
+        $total = $post->getAttribute('attachments_count');
+        $remaining = $total === null ? 0 : max(0, (int) $total - $post->attachments->count());
+
+        return $presented + $remaining;
+    }
+
+    /**
      * @return list<array<string, mixed>>
      */
     private static function attachments(
@@ -207,7 +229,24 @@ class PostPresenter
             return [];
         }
 
-        return $post->attachments
+        return self::attachmentPage($post, $post->attachments, $viewer, $canViewNonOwnedMedia, $mediaResponder);
+    }
+
+    /**
+     * Present one page of a post's attachments (with attachable loaded),
+     * applying the same intersection rule as view().
+     *
+     * @param  iterable<int, PostAttachment>  $attachments
+     * @return list<array<string, mixed>>
+     */
+    public static function attachmentPage(
+        Post $post,
+        iterable $attachments,
+        ?User $viewer,
+        bool $canViewNonOwnedMedia = true,
+        ?MediaResponseService $mediaResponder = null,
+    ): array {
+        return collect($attachments)
             ->map(fn (PostAttachment $attachment): ?array => self::attachment(
                 $post,
                 $attachment->attachable,

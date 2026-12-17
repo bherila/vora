@@ -71,6 +71,10 @@ final class UploadSurfaceCensusTest extends TestCase
         'App\Http\Controllers\MediaController@store' => ['exact' => 'findExactDuplicate'],
         'App\Http\Controllers\Events\EventMediaController@upload' => ['exact' => 'findExactDuplicateInEvent'],
         'App\Http\Controllers\LibraryController@upload' => ['exact' => 'findExactDuplicateInLibrary'],
+        // A private upload (stored as gallery media until Submit) is checked in
+        // its intended destination's scope plus the owner's unsubmitted uploads,
+        // never the gallery's: Submit checks again in the final destination.
+        'App\Http\Controllers\UploadController@reserve' => ['exact' => 'findExactDuplicateForPrivateUpload'],
         'App\Http\Controllers\ProfileController@storeProfilePicture' => ['exact' => null, 'exempt' => 'One small '
             .'avatar that replaces the previous one, which is deleted once unreferenced; the client sends no hash.'],
         'App\Http\Controllers\CharacterController@storeProfilePicture' => ['exact' => null, 'exempt' => 'A '
@@ -87,6 +91,24 @@ final class UploadSurfaceCensusTest extends TestCase
      */
     private const OPERATOR_SURFACES = [
         'App\Console\Commands\ImportEventPhotos@importFile' => ['exact' => 'findExactDuplicateInEvent', 'command' => 'events:import-photos'],
+    ];
+
+    /**
+     * Methods that move an existing media row to another purpose (assign
+     * `purpose` outside MediaUploadService), keyed "Class@method", with the
+     * exact check that refuses a byte-identical file already in the new
+     * destination before the row moves, and the method that runs it. Today
+     * only Submit's transition of a private upload into an event.
+     *
+     * @var array<string, array{exact: string, checked_by: string, reason: string}>
+     */
+    private const PURPOSE_TRANSITIONS = [
+        'App\Services\Uploads\UploadSubmitService@adoptToEvent' => [
+            'exact' => 'findExactDuplicateInDestination',
+            'checked_by' => 'App\Services\Uploads\UploadSubmitService@adoptionRefusal',
+            'reason' => 'Submit plans every file (plan() calls adoptionRefusal(), which runs the event\'s exact check '
+                .'excluding the row itself) before it applies any; a duplicate refuses the whole Submit.',
+        ],
     ];
 
     /**
@@ -160,6 +182,41 @@ final class UploadSurfaceCensusTest extends TestCase
         $this->assertNotFalse($check, "{$site} must call MediaDuplicateService::{$exact}() before createPendingUpload().");
         $this->assertLessThan(strpos($body, 'createPendingUpload('), $check,
             "{$site} calls {$exact}() after createPendingUpload(): the duplicate must be refused before a URL is signed.");
+    }
+
+    public function test_every_purpose_transition_checks_its_new_destination_for_an_exact_duplicate(): void
+    {
+        $found = [];
+        foreach (Finder::create()->files()->in(app_path())->name('*.php') as $file) {
+            $source = $file->getContents();
+            if (preg_match_all('/->purpose\s*=(?!=)|[\'"]purpose[\'"]\s*=>\s*MediaPurpose::(?!class\b)/', $source, $assignments, PREG_OFFSET_CAPTURE) === 0) {
+                continue;
+            }
+            preg_match('/^namespace\s+([^;]+);/m', $source, $namespace);
+            preg_match('/^(?:final\s+|abstract\s+|readonly\s+)*class\s+(\w+)/m', $source, $class);
+            $fqcn = ($namespace[1] ?? '').'\\'.($class[1] ?? '');
+            if ($fqcn === 'App\Services\Media\MediaUploadService') {
+                continue;
+            }
+            foreach ($assignments[0] as [, $offset]) {
+                preg_match_all('/function\s+(\w+)\s*\(/', substr($source, 0, $offset), $functions);
+                $found[] = $fqcn.'@'.end($functions[1]);
+            }
+        }
+        $found = array_values(array_unique($found));
+
+        $this->assertSame([], array_values(array_diff($found, array_keys(self::PURPOSE_TRANSITIONS))),
+            'These methods change an existing media row\'s purpose but are not in UploadSurfaceCensusTest::'
+            .'PURPOSE_TRANSITIONS. Refuse a byte-identical file already in the new destination first and list it.');
+        $this->assertSame([], array_values(array_diff(array_keys(self::PURPOSE_TRANSITIONS), $found)),
+            'These PURPOSE_TRANSITIONS entries no longer change a purpose; remove them.');
+        foreach (self::PURPOSE_TRANSITIONS as $site => $policy) {
+            [$class, $method] = explode('@', $policy['checked_by']);
+            $this->assertTrue(method_exists(MediaDuplicateService::class, $policy['exact']), "{$site}: MediaDuplicateService::{$policy['exact']}() does not exist.");
+            $this->assertStringContainsString('->'.$policy['exact'].'(', $this->methodSource($class, $method),
+                "{$site}: {$policy['checked_by']} must call MediaDuplicateService::{$policy['exact']}().");
+            $this->assertNotEmpty($policy['reason']);
+        }
     }
 
     public function test_every_media_purpose_declares_its_similarity_scope(): void

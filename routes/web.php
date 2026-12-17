@@ -63,6 +63,7 @@ use App\Http\Controllers\StaticPageController;
 use App\Http\Controllers\Story\AuthorshipInviteController;
 use App\Http\Controllers\Story\StoryAuthorController;
 use App\Http\Controllers\StoryController;
+use App\Http\Controllers\UploadController;
 use App\Http\Controllers\UploadDuplicateController;
 use App\Http\Controllers\VideoChapterController;
 use App\Http\Controllers\VideoMomentController;
@@ -394,6 +395,19 @@ Route::middleware(['auth', 'approved'])->group(function () {
         Route::post('/{storyAuthor}/decline', [AuthorshipInviteController::class, 'decline']);
     });
 
+    // Upload now, share on Submit (docs/media/upload-draft-review.md). The
+    // reserved files complete through the /api/media routes below. These work
+    // on every instance that can upload, event-only ones included.
+    Route::prefix('api/uploads')->group(function () {
+        Route::post('/', [UploadController::class, 'reserve'])->middleware('throttle:120,1,upload-reserve');
+        Route::post('/duplicates', [UploadController::class, 'duplicates'])->middleware('throttle:60,1,upload-duplicates');
+        // Submit can announce a batch to followers: its own, tighter limiter.
+        Route::post('/commit', [UploadController::class, 'commit'])->middleware('throttle:upload-submit');
+        Route::get('/batches', [UploadController::class, 'batches']);
+        Route::get('/batches/{batch}', [UploadController::class, 'batch']);
+        Route::delete('/unsubmitted', [UploadController::class, 'discard'])->middleware('throttle:upload-discard');
+    });
+
     Route::prefix('api/media')->group(function () {
         Route::get('/', [MediaController::class, 'index']);
         Route::post('/upload-duplicates', UploadDuplicateController::class)->middleware(['module:profiles', 'throttle:60,1,media-upload-duplicates'])->name('media.upload-duplicates');
@@ -462,6 +476,9 @@ Route::middleware(['auth', 'approved'])->group(function () {
         // Each post fans out to every follower.
         Route::post('/', [PostController::class, 'store'])->middleware('throttle:10,1,post-create');
         Route::get('/by-ulid/{ulid}', [PostController::class, 'showByUlid']);
+        Route::get('/by-ulid/{ulid}/attachments', [PostController::class, 'attachments'])
+            ->middleware('throttle:120,1,post-attachments-read')
+            ->name('posts.attachments.index');
         Route::delete('/{post}', [PostController::class, 'destroy']);
         Route::post('/{post}/reactions', [PostReactionController::class, 'store'])->middleware('throttle:60,1,reactions');
         Route::delete('/{post}/reactions', [PostReactionController::class, 'destroy'])->middleware('throttle:60,1,reactions');

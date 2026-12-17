@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Enums\RestrictionCapability;
+use App\Http\Requests\Post\ListPostAttachmentsRequest;
 use App\Http\Requests\Post\StorePostRequest;
 use App\Models\Post;
 use App\Models\User;
@@ -45,7 +46,7 @@ class PostController extends Controller
 
         $posts = Post::query()
             ->where('user_id', $user?->id)
-            ->with(['user.profilePicture', 'character.profilePicture', 'contextInterest', 'attachments.attachable'])
+            ->with(Post::listingRelations())->withCount('attachments')
             ->withEngagementCounts($user)
             ->latest()
             ->get();
@@ -75,7 +76,7 @@ class PostController extends Controller
             $request->contextInterestId(),
         );
 
-        $post->load(['user.profilePicture', 'character.profilePicture', 'contextInterest', 'attachments.attachable']);
+        $post->load(Post::listingRelations())->loadCount('attachments');
 
         return response()->json([
             'success' => true,
@@ -102,9 +103,44 @@ class PostController extends Controller
         $post = Post::query()->where('ulid', $ulid)->withEngagementCounts($request->user())->first();
         $this->authorizeOr404('view', $post);
 
-        $post->load(['user.profilePicture', 'character.profilePicture', 'contextInterest', 'attachments.attachable']);
+        $post->load(Post::listingRelations())->loadCount('attachments');
 
         return $this->present($post, $request->user());
+    }
+
+    /**
+     * One page of a post's attachments, for an update holding more than the
+     * first page its listing shows (one feed update per upload batch). The
+     * post's own view policy gates the page; each attachment is then shown
+     * only to a viewer who could open it on its own, as in the listing.
+     */
+    public function attachments(ListPostAttachmentsRequest $request, string $ulid): JsonResponse
+    {
+        $post = Post::query()->where('ulid', $ulid)->first();
+        $this->authorizeOr404('view', $post);
+
+        $viewer = $request->user();
+        $page = $post->attachments()
+            ->with('attachable')
+            ->paginate(Post::ATTACHMENT_PAGE_SIZE, ['*'], 'page', $request->page());
+
+        return response()->json([
+            'success' => true,
+            'data' => PostPresenter::attachmentPage(
+                $post,
+                $page->items(),
+                $viewer,
+                canViewNonOwnedMedia: ! ($viewer instanceof User)
+                    || ! $this->restrictions->denies($viewer, RestrictionCapability::MediaView),
+                mediaResponder: $this->mediaResponder,
+            ),
+            'meta' => [
+                'current_page' => $page->currentPage(),
+                'last_page' => $page->lastPage(),
+                'per_page' => $page->perPage(),
+                'total' => $page->total(),
+            ],
+        ]);
     }
 
     /**

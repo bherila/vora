@@ -42,8 +42,27 @@ final class RateLimits
         'admin-derivative-complete' => 120,
     ];
 
+    /**
+     * Submit (POST /api/uploads/commit), per account: each call sends up to
+     * 100 files and may announce them to followers, so a batch of a few
+     * thousand fits while a script cannot fan out notifications.
+     */
+    public const UPLOAD_SUBMIT_PER_MINUTE = 30;
+
+    public const UPLOAD_SUBMIT_PER_HOUR = 300;
+
+    /** "Delete all not submitted" and discarding a batch, per account; each call deletes up to 500. */
+    public const UPLOAD_DISCARD_PER_MINUTE = 10;
+
     public static function register(): void
     {
+        RateLimiter::for('upload-submit', fn (Request $request): array => [
+            Limit::perMinute(self::UPLOAD_SUBMIT_PER_MINUTE)->by('upload-submit:minute:'.self::subject($request)),
+            Limit::perHour(self::UPLOAD_SUBMIT_PER_HOUR)->by('upload-submit:hour:'.self::subject($request)),
+        ]);
+        RateLimiter::for('upload-discard', fn (Request $request): Limit => Limit::perMinute(self::UPLOAD_DISCARD_PER_MINUTE)
+            ->by('upload-discard:'.self::subject($request)));
+
         foreach (self::ADMIN_DERIVATIVE_PER_MINUTE as $name => $perMinute) {
             RateLimiter::for($name, fn (Request $request): Limit => Limit::perMinute($perMinute)->by($name.':'.($request->user() !== null
                 ? 'user:'.$request->user()->getAuthIdentifier()
@@ -91,5 +110,12 @@ final class RateLimits
                     return response()->json(['message' => 'Too Many Attempts.'], 429, $headers);
                 });
         });
+    }
+
+    private static function subject(Request $request): string
+    {
+        return $request->user() !== null
+            ? 'user:'.$request->user()->getAuthIdentifier()
+            : 'ip:'.$request->ip();
     }
 }

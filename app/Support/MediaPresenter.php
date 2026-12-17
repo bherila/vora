@@ -37,6 +37,10 @@ class MediaPresenter
             'original_filename' => $media->original_filename,
             // Derived "not yet visible to others" flag (no decision/notes leaked).
             'under_review' => $media->moderation_status !== ModerationStatus::Approved,
+            // An upload reserved in private mode and not submitted yet reads
+            // "Not submitted". Owner-only and informational: never a gate.
+            'submitted' => $media->isSubmitted(),
+            'submitted_at' => $media->submitted_at?->toIso8601String(),
         ];
         // Owner listings count the allowlist so an empty one can read "Only me".
         $memberCount = $media->getAttribute('audience_members_count');

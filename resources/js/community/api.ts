@@ -1,6 +1,6 @@
 import { fetchWrapper } from '@/fetchWrapper';
 
-import type { CommunityPost, Envelope, FeedResponse, FeedScope, PostComment } from './types';
+import type { CommunityPost, Envelope, FeedResponse, FeedScope, PostAttachmentPage, PostComment } from './types';
 
 export class CommentApiError extends Error {
   constructor(message: string, public readonly status: number) {
@@ -37,6 +37,9 @@ export const communityApi = {
   },
   postByUlid: (ulid: string): Promise<CommunityPost> =>
     fetchWrapper.get(`/api/posts/by-ulid/${encodeURIComponent(ulid)}`).then((r) => (r as Envelope<CommunityPost>).data),
+  /** One page of a post's attachments; page 1 is what listings already carry. */
+  postAttachments: (ulid: string, page: number): Promise<PostAttachmentPage> =>
+    fetchWrapper.get(`/api/posts/by-ulid/${encodeURIComponent(ulid)}/attachments?page=${page}`) as Promise<PostAttachmentPage>,
   createPost: (input: PostInput): Promise<CommunityPost> =>
     fetchWrapper.post('/api/posts', input).then((r) => (r as Envelope<CommunityPost>).data),
   react: (postId: number): Promise<{ reaction_count: number; viewer_reacted: boolean }> =>

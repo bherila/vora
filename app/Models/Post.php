@@ -103,6 +103,31 @@ class Post extends Model
     }
 
     /**
+     * Attachments listings load and present per post: the first page. A feed
+     * update for a large upload batch holds every item of the batch; the
+     * rest are read a page at a time (GET /api/posts/{ulid}/attachments).
+     */
+    public const ATTACHMENT_PAGE_SIZE = 48;
+
+    /**
+     * What a post listing or page eager-loads: its author and identity, and
+     * the first page of attachments (limited per post) with their total in
+     * attachments_count (callers add withCount/loadCount('attachments')).
+     *
+     * @return array<int|string, mixed>
+     */
+    public static function listingRelations(): array
+    {
+        return [
+            'user.profilePicture',
+            'character.profilePicture',
+            'contextInterest',
+            'attachments' => fn ($attachments) => $attachments->limit(self::ATTACHMENT_PAGE_SIZE),
+            'attachments.attachable',
+        ];
+    }
+
+    /**
      * @return HasMany<PostReaction, $this>
      */
     public function reactions(): HasMany

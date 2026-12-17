@@ -14,6 +14,7 @@ use App\Services\FileStorageService;
 use App\Services\Post\AnnouncementPostService;
 use App\Services\Post\CanonicalDiscussionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -270,15 +271,71 @@ class BatchedAnnouncementTest extends TestCase
         $this->assertSame([$later->id], $this->shown(Post::query()->sole()));
     }
 
-    public function test_an_update_holds_at_most_the_batch_limit(): void
+    /**
+     * One upload batch announces once however many items it holds (it is
+     * submitted in chunks of at most 100); listings carry the first page of
+     * attachments and the total, and the rest are read a bounded page at a
+     * time. Grouping by upload time alone still stops at MAX_BATCH_ITEMS.
+     */
+    public function test_an_update_holds_its_whole_batch_and_serves_attachments_a_page_at_a_time(): void
     {
+        $this->partialMock(FileStorageService::class, fn ($mock) => $mock->shouldReceive('getSignedViewUrl')->andReturn('https://storage.example.test/view'));
         $batch = (string) Str::uuid();
         $items = collect(range(1, AnnouncementPostService::MAX_BATCH_ITEMS + 1))->map(fn () => $this->item(['upload_batch' => $batch]));
 
         $items->each(fn (Media $item) => $item->approve($this->admin));
 
+        $post = Post::query()->withCount('attachments')->sole();
+        $this->assertSame(AnnouncementPostService::MAX_BATCH_ITEMS + 1, $post->attachments_count);
+        Queue::assertPushed(NotifyFollowersOfPost::class, 1);
+
+        $view = $this->actingAs($this->owner)->getJson("/api/posts/by-ulid/{$post->ulid}")->assertOk();
+        $this->assertCount(Post::ATTACHMENT_PAGE_SIZE, $view->json('data.attachments'));
+        $this->assertSame(AnnouncementPostService::MAX_BATCH_ITEMS + 1, $view->json('data.attachment_count'));
+
+        $seen = [];
+        $lastPage = (int) ceil((AnnouncementPostService::MAX_BATCH_ITEMS + 1) / Post::ATTACHMENT_PAGE_SIZE);
+        foreach (range(1, $lastPage) as $page) {
+            $response = $this->getJson("/api/posts/by-ulid/{$post->ulid}/attachments?page={$page}")->assertOk();
+            $this->assertLessThanOrEqual(Post::ATTACHMENT_PAGE_SIZE, count($response->json('data')));
+            $this->assertSame($lastPage, $response->json('meta.last_page'));
+            $seen = [...$seen, ...array_column($response->json('data'), 'id')];
+        }
+        $this->assertSame($items->pluck('id')->all(), $seen);
+
+        $this->getJson("/api/posts/by-ulid/{$post->ulid}/attachments?page=0")->assertUnprocessable();
+        $stranger = User::factory()->approved()->create();
+        $post->update(['audience' => Audience::SpecificPeople]);
+        $this->actingAs($stranger)->getJson("/api/posts/by-ulid/{$post->ulid}/attachments")->assertNotFound();
+    }
+
+    public function test_items_grouped_by_time_alone_hold_at_most_the_batch_limit(): void
+    {
+        $items = collect(range(1, AnnouncementPostService::MAX_BATCH_ITEMS + 1))->map(fn () => $this->item());
+
+        $items->each(fn (Media $item) => $item->approve($this->admin));
+
         $counts = Post::query()->withCount('attachments')->orderBy('id')->pluck('attachments_count')->all();
         $this->assertSame([AnnouncementPostService::MAX_BATCH_ITEMS, 1], $counts);
+    }
+
+    public function test_an_upload_batch_past_the_ceiling_starts_another_update(): void
+    {
+        $this->assertGreaterThan(AnnouncementPostService::MAX_BATCH_ITEMS, AnnouncementPostService::MAX_UPLOAD_BATCH_ITEMS);
+        $batch = (string) Str::uuid();
+        $first = $this->item(['upload_batch' => $batch]);
+        $first->approve($this->admin);
+        $post = Post::query()->sole();
+        // Fill the update to its ceiling without approving thousands of rows.
+        $rows = collect(range(1, AnnouncementPostService::MAX_UPLOAD_BATCH_ITEMS - 1))
+            ->map(fn (int $position) => ['post_id' => $post->id, 'attachable_type' => $first->getMorphClass(), 'attachable_id' => 1_000_000 + $position, 'position' => $position, 'created_at' => now(), 'updated_at' => now()]);
+        $rows->chunk(500)->each(fn ($chunk) => DB::table('post_attachments')->insert($chunk->values()->all()));
+
+        $later = $this->item(['upload_batch' => $batch]);
+        $later->approve($this->admin);
+
+        $this->assertSame(2, Post::query()->count());
+        $this->assertNotSame($post->id, $later->fresh()->announcement_post_id);
     }
 
     public function test_older_single_item_announcements_are_left_as_they_were(): void

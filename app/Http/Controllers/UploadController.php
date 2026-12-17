@@ -1,0 +1,256 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Enums\MediaType;
+use App\Http\Requests\Uploads\CheckPrivateUploadDuplicatesRequest;
+use App\Http\Requests\Uploads\DiscardUploadsRequest;
+use App\Http\Requests\Uploads\PrivateUploadRequest;
+use App\Http\Requests\Uploads\SubmitUploadsRequest;
+use App\Models\Event;
+use App\Models\Media;
+use App\Models\UploadBatch;
+use App\Models\User;
+use App\Services\Events\EventAccess;
+use App\Services\Media\AccountStorageQuota;
+use App\Services\Media\MediaDuplicateService;
+use App\Services\Media\MediaResponseService;
+use App\Services\Media\MediaService;
+use App\Services\Media\MediaUploadService;
+use App\Services\Privacy\PrivacyAuditor;
+use App\Services\Uploads\UploadBatches;
+use App\Services\Uploads\UploadReuse;
+use App\Services\Uploads\UploadSubmitService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+/**
+ * Upload now, share on Submit (docs/media/upload-draft-review.md). Files are
+ * reserved privately ("Only me", not submitted) for an intended destination,
+ * uploaded and completed through the ordinary media routes, and shared only
+ * when the owner submits them. Everything here is the caller's own media.
+ */
+class UploadController extends Controller
+{
+    /** Unsubmitted uploads one discard call deletes; the response says how many remain. */
+    public const DISCARD_LIMIT = 500;
+
+    public function __construct(
+        private readonly MediaUploadService $uploads,
+        private readonly MediaDuplicateService $duplicates,
+        private readonly MediaResponseService $responder,
+        private readonly PrivacyAuditor $auditor,
+        private readonly AccountStorageQuota $quota,
+        private readonly UploadBatches $batches,
+        private readonly UploadReuse $reuse,
+    ) {}
+
+    /**
+     * Reserve a private upload and return its presigned URLs, as POST
+     * /api/media does. The exact-duplicate check uses the intended
+     * destination's scope plus the owner's unsubmitted uploads.
+     */
+    public function reserve(PrivateUploadRequest $request): JsonResponse
+    {
+        $user = $request->user();
+        $destination = $request->destination();
+        $batch = strtolower((string) $request->validated('upload_batch'));
+
+        $existing = $this->duplicates->findExactDuplicateForPrivateUpload($user, $request->validated('file_hash'), $destination);
+        if ($existing !== null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'You have already uploaded this file.',
+                'duplicate' => [
+                    'ulid' => $existing->ulid, 'title' => $existing->title, 'where' => $this->reuse->where($existing),
+                    'reusable' => $this->reuse->refusal($user, $existing, $destination, null, $destination->isSharedCollection()) === null,
+                ],
+            ], 409);
+        }
+
+        $result = DB::transaction(function () use ($request, $user, $destination, $batch): array {
+            $locked = $this->quota->lock($user);
+            if ($destination->event instanceof Event) {
+                // The destination's ACL under its lock, as an event upload binds it.
+                $event = Event::query()->whereKey($destination->event->id)->lockForUpdate()->first();
+                abort_unless(app(EventAccess::class)->canView($locked, $event), 404, 'Not found.');
+            }
+            $this->batches->reserve($locked, $batch, $destination);
+
+            return $this->uploads->createPendingUpload(
+                $locked,
+                MediaType::from($request->validated('type')),
+                $request->validated('filename'),
+                $request->validated('content_type'),
+                $request->validated('title'),
+                $request->audience(),
+                [],
+                (bool) $request->validated('has_thumbnail', false),
+                $request->validated('perceptual_hash'),
+                discoverable: false,
+                fileHash: $request->validated('file_hash'),
+                expectedSizeBytes: (int) $request->validated('size'),
+                thumbnailSizeBytes: $request->validated('thumbnail_size') !== null ? (int) $request->validated('thumbnail_size') : null,
+                photoMetadata: $request->validated('type') === 'photo' ? $request->validated('photo_metadata') : null,
+                capturedAt: $request->validated('captured_at'),
+                uploadBatch: $batch,
+                liveClip: $request->liveClip(),
+                wantsDisplay: $request->displaySize() !== null,
+                displaySizeBytes: $request->displaySize(),
+                submitted: false,
+            );
+        });
+
+        $media = $result['media'];
+        $this->auditor->recordCreation($media, $user, $media->privacySnapshot(), $request);
+        $media->load('interests');
+
+        return response()->json([
+            'success' => true,
+            'data' => $this->responder->item($media, includeOriginalVideoUrl: true),
+            'upload_batch' => $batch,
+            'destination' => $destination->toArray(),
+            'upload_url' => $result['upload_url'],
+            'upload_headers' => $result['upload_headers'],
+            'thumbnail_upload_url' => $result['thumbnail_upload_url'],
+            'thumbnail_upload_headers' => $result['thumbnail_upload_headers'],
+            'display_upload_url' => $result['display_upload_url'],
+            'display_upload_headers' => $result['display_upload_headers'],
+            'live_upload_url' => $result['live_upload_url'],
+            'live_upload_headers' => $result['live_upload_headers'],
+            'multipart' => [
+                'enabled' => (bool) config('media.multipart.enabled', true) && $media->type->isVideo(),
+                'threshold_bytes' => (int) config('media.multipart.threshold_bytes'),
+                'part_size_bytes' => (int) config('media.multipart.part_size_bytes'),
+            ],
+        ], 201);
+    }
+
+    /**
+     * The selection check: `duplicates` are the hashes a private reserve to
+     * this destination would refuse; `matches` name the owner's own uploads
+     * with each hash (never another account's, never deleted ones, never a
+     * numeric id) and whether Submit to this destination can include them.
+     */
+    public function duplicates(CheckPrivateUploadDuplicatesRequest $request): JsonResponse
+    {
+        $user = $request->user();
+        $destination = $request->destination();
+        $shared = $destination->isSharedCollection();
+        $hashes = $request->hashes();
+
+        $matches = [];
+        foreach ($this->duplicates->ownMatches($user, $hashes) as $hash => $rows) {
+            $matches[$hash] = array_map(fn (Media $media): array => [
+                'ulid' => $media->ulid,
+                'where' => $this->reuse->where($media),
+                'reusable' => $this->reuse->refusal($user, $media, $destination, $request->characterId(), $shared) === null,
+            ], $rows);
+        }
+
+        return response()->json([
+            'duplicates' => $this->duplicates->exactDuplicateHashesForPrivateUpload($user, $hashes, $destination),
+            'matches' => (object) $matches,
+        ]);
+    }
+
+    public function commit(SubmitUploadsRequest $request, UploadSubmitService $submit): JsonResponse
+    {
+        return response()->json(['success' => true, 'data' => $submit->submit($request->user(), $request)]);
+    }
+
+    /**
+     * Resume: the caller's upload sessions that still have unsubmitted
+     * uploads, newest first, with where each was meant to go.
+     */
+    public function batches(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $batches = UploadBatch::query()->where('user_id', $user->id)
+            ->whereExists(fn ($rows) => $rows->selectRaw('1')->from('media')
+                ->whereColumn('media.upload_batch', 'upload_batches.batch')
+                ->whereColumn('media.user_id', 'upload_batches.user_id')
+                ->whereNull('media.submitted_at')->whereNull('media.deleted_at'))
+            ->with(['event', 'collection:id,ulid,name'])
+            ->latest('updated_at')->latest('id')->limit(50)->get();
+        $counts = Media::query()->where('user_id', $user->id)->whereNull('submitted_at')
+            ->whereIn('upload_batch', $batches->pluck('batch'))
+            ->selectRaw('upload_batch, COUNT(*) AS total')->groupBy('upload_batch')->pluck('total', 'upload_batch');
+
+        return response()->json(['success' => true, 'data' => $batches->map(fn (UploadBatch $batch): array => [
+            ...$this->batchPayload($batch, $user),
+            'not_submitted_count' => (int) ($counts[$batch->batch] ?? 0),
+        ])->values()]);
+    }
+
+    /** One session's unsubmitted uploads and its intended destination. */
+    public function batch(Request $request, string $batch): JsonResponse
+    {
+        abort_unless(Str::isUuid($batch), 404, 'Not found.');
+        $user = $request->user();
+        $record = $this->batches->find($user, $batch);
+        abort_unless($record instanceof UploadBatch, 404, 'Not found.');
+        $record->load(['event', 'collection:id,ulid,name']);
+
+        $page = Media::query()->where('user_id', $user->id)->where('upload_batch', $record->batch)->whereNull('submitted_at')
+            ->with(['character:id,display_name', 'interests'])->withCount('audienceMembers')
+            ->oldest('id')->paginate(100);
+
+        return response()->json([
+            'success' => true,
+            'batch' => $this->batchPayload($record, $user),
+            ...$this->responder->page($page, includeOriginalVideoUrls: true),
+        ]);
+    }
+
+    /**
+     * Delete the caller's unsubmitted uploads: one batch, or all of them.
+     * Submitted uploads are never selected. Bounded per call; `remaining`
+     * says whether to call again.
+     */
+    public function discard(DiscardUploadsRequest $request, MediaService $media): JsonResponse
+    {
+        $user = $request->user();
+        assert($user instanceof User);
+        $scope = fn () => Media::query()->where('user_id', $user->id)->whereNull('submitted_at')
+            ->when($request->batch() !== null, fn ($rows) => $rows->where('upload_batch', $request->batch()))
+            ->when($request->has('media_id'), fn ($rows) => $rows->whereKey($request->integer('media_id')));
+
+        // A stale tab may be discarding a batch or removing a tile another
+        // tab has just submitted. Select and delete under Submit's locks.
+        $deleted = DB::transaction(function () use ($scope, $media, $user): int {
+            $this->quota->lock($user);
+            $rows = $scope()->orderBy('id')->limit(self::DISCARD_LIMIT)->lockForUpdate()->get();
+            foreach ($rows as $row) {
+                $media->softDelete($row);
+            }
+
+            return $rows->count();
+        });
+
+        return response()->json([
+            'success' => true,
+            'deleted_count' => $deleted,
+            'remaining' => $scope()->count(),
+        ]);
+    }
+
+    /** @return array{upload_batch: string, destination: array{kind: string, ulid: ?string, name: ?string}, updated_at: ?string} */
+    private function batchPayload(UploadBatch $batch, User $user): array
+    {
+        // An event the owner can no longer see is not named.
+        $event = $batch->event instanceof Event && app(EventAccess::class)->canView($user, $batch->event) ? $batch->event : null;
+
+        return [
+            'upload_batch' => $batch->batch,
+            'destination' => [
+                'kind' => $batch->destination_kind->value,
+                'ulid' => $event?->ulid ?? $batch->collection?->ulid,
+                'name' => $event?->name ?? $batch->collection?->name,
+            ],
+            'updated_at' => $batch->updated_at?->toIso8601String(),
+        ];
+    }
+}

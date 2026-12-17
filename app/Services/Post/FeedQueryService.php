@@ -49,7 +49,7 @@ class FeedQueryService
             })
             ->whereHas('user', fn (Builder $query) => $query->active()->whereNotNull('approved_at'))
             ->viewableBy($viewer)
-            ->with(['user.profilePicture', 'character.profilePicture', 'contextInterest', 'attachments.attachable']);
+            ->with(Post::listingRelations())->withCount('attachments');
 
         MuteGraph::excludeMutedIdentities($query, $viewerId, 'posts.user_id', 'posts.character_id');
 
