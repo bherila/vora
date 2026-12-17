@@ -93,6 +93,35 @@ describe('Navbar account and identity menu', () => {
     expect(screen.getByText('Unsafe brand').closest('span')).not.toBeNull();
   });
 
+  it('shares grouped admin links between the keyboard menu and a collapsed mobile section', async () => {
+    render(<Navbar authenticated navItems={[{ label: 'Events', href: '/events' }]}
+      adminMenu={{ label: 'Admin', items: [
+        { type: 'link', section: 'People', label: 'Users', href: '/admin/users' },
+        { type: 'link', section: 'Moderation', label: 'Abuse reports (2)', href: '/admin/reports' },
+      ] }}
+      accountMenu={accountMenu} guestMenuItems={[]} />);
+    const trigger = screen.getByRole('button', { name: 'Admin' });
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    const users = await screen.findByRole('menuitem', { name: 'Users' });
+    await waitFor(() => expect(users).toHaveFocus());
+    expect(screen.getByText('People')).toBeVisible();
+    expect(screen.getByText('Moderation')).toBeVisible();
+    fireEvent.keyDown(users, { key: 'ArrowDown' });
+    const reports = screen.getByRole('menuitem', { name: 'Abuse reports (2)' });
+    await waitFor(() => expect(reports).toHaveFocus());
+    fireEvent.keyDown(reports, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(trigger).toHaveFocus();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle navigation menu' }));
+    const toggle = screen.getByText('Admin', { selector: 'summary' });
+    expect(toggle.parentElement).not.toHaveAttribute('open');
+    fireEvent.click(toggle);
+    expect(screen.getByRole('link', { name: 'Users' })).toHaveAttribute('href', '/admin/users');
+    expect(screen.getByRole('link', { name: 'Abuse reports (2)' })).toHaveAttribute('href', '/admin/reports');
+  });
+
   it('makes invalid desktop, mobile, admin, and account destinations inert', () => {
     const { container } = render(
       <Navbar
@@ -115,7 +144,10 @@ describe('Navbar account and identity menu', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Admin' }));
+    const admin = screen.getByRole('button', { name: 'Admin' });
+    fireEvent.click(admin);
+    expect(screen.getByRole('menuitem', { name: 'Unsafe admin' })).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(admin);
     fireEvent.click(screen.getByRole('button', { name: 'Toggle navigation menu' }));
 
     expect(container.querySelectorAll('a')).toHaveLength(0);

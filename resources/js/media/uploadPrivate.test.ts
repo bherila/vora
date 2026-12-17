@@ -1,3 +1,5 @@
+import { TextEncoder as NodeTextEncoder } from 'node:util';
+
 import { readPhotoMetadata } from '@/media/photoMetadata';
 import { putToSignedUrl, readMultipartSession, saveMultipartSession, uploadMultipartFile } from '@/media/upload';
 import { postUpload, UploadHttpError } from '@/media/uploadRequest';
@@ -23,6 +25,10 @@ const reserved = (id: number, ulid: string, multipart = false) => ({
   data: { id, ulid }, upload_url: 'https://storage.test/original', upload_headers: {},
   thumbnail_upload_url: null, thumbnail_upload_headers: null,
   multipart: { enabled: multipart, threshold_bytes: 1, part_size_bytes: 4 },
+});
+
+beforeAll(() => {
+  Object.assign(globalThis, { TextEncoder: globalThis.TextEncoder ?? NodeTextEncoder });
 });
 
 beforeEach(() => {
@@ -157,4 +163,29 @@ test('reserves and completes a private file before any destination exists', asyn
   });
   expect(post).toHaveBeenCalledWith('/api/uploads', expect.objectContaining({ destination: null, upload_batch: batch }), expect.any(AbortSignal));
   expect(post).toHaveBeenCalledWith('/api/media/42/complete', {}, expect.any(AbortSignal));
+});
+
+test('an interrupted direct PUT reuses the reservation only for the exact request', async () => {
+  post.mockImplementation(async (url) => url === '/api/uploads' ? reserved(44, 'private') : { success: true });
+  let duringPut = '';
+  jest.mocked(putToSignedUrl).mockImplementationOnce(async () => {
+    duringPut = localStorage.getItem('vora:uploads:reservations')!;
+  });
+  const run = (title: string) => uploadMediaFile({
+    file: new File(['image'], 'private.jpg', { type: 'image/jpeg' }), title,
+    destination: { kind: 'private', uploadBatch: batch, destination: null },
+    signal: new AbortController().signal, onProgress: jest.fn(),
+  });
+  await run('private');
+  expect(duringPut).toBeTruthy();
+  expect(duringPut).not.toContain('private');
+  expect(localStorage.getItem('vora:uploads:reservations')).toBeNull();
+  localStorage.setItem('vora:uploads:reservations', duringPut);
+  await run('private');
+  localStorage.setItem('vora:uploads:reservations', duringPut);
+  await run('different');
+  const ids = post.mock.calls.filter(([url]) => url === '/api/uploads').map(([, body]) => (body as { upload_request_id: string }).upload_request_id);
+  expect(ids[0]).toBeTruthy();
+  expect(ids[1]).toBe(ids[0]);
+  expect(ids[2]).not.toBe(ids[0]);
 });

@@ -17,9 +17,10 @@ import { droppedFolders, type FolderSelection, pickedFolder } from '@/media/fold
 import type { Audience } from '@/media/types';
 import { type MediaUploadDestination, type ProfileUploadContext, type UploadCollectionOption, type UploadEventOption } from '@/media/uploadDestination';
 import { unfiledLabel, UploadDestinationPicker } from '@/media/UploadDestinationPicker';
-import { fetchBatchMedia, fetchUnsubmittedBatches, pageDestination, serverDestination, submitUploads, type UnsubmittedBatch } from '@/media/uploadGridApi';
+import { fetchBatchMedia, pageDestination, serverDestination, submitUploads, type UnsubmittedBatch } from '@/media/uploadGridApi';
 import { UploadGridTile } from '@/media/UploadGridTile';
 import { UploadIdentityChips } from '@/media/UploadIdentityChips';
+import { findRecovery, forgetUpload, type Recovery, rememberUpload } from '@/media/uploadRecovery';
 import { uploadsSkipReview } from '@/media/uploadReview';
 import { useCompactLayout } from '@/media/useCompactLayout';
 import { useEventDraftCheck } from '@/media/useEventDraftCheck';
@@ -153,7 +154,11 @@ export function UploadGrid({
   const [dragOver, setDragOver] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [folderNotice, setFolderNotice] = useState('');
-  const [offer, setOffer] = useState<UnsubmittedBatch | null>(null);
+  const [recovery, setRecovery] = useState<Recovery | null>(null);
+  const [restoreFailed, setRestoreFailed] = useState(false);
+  const [resumed, setResumed] = useState<{ batch: string; submitted: number; selected: number } | null>(null);
+  const offer = recovery?.batch;
+  const restored = resumed?.batch === grid.batch ? resumed : null;
   const filesRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
   const acceptedShare = useRef<File[] | undefined>(undefined);
@@ -230,17 +235,27 @@ export function UploadGrid({
     : destination.kind === 'library' || destination.kind === 'collection' ? (selectedCollection?.shared ? 'The collection is shared' : 'Share the collection to let others see')
       : 'Tap to change who can see these';
 
-  // Offer to continue a batch uploaded earlier and never submitted: the newest first.
+  // Remember a count, including files waiting to be checked. Progress events
+  // do not write storage. Server rows always determine what may be submitted.
+  const selectedCount = grid.tiles.filter((tile) => tile.status !== 'skipped').length;
+  const remainingSelection = Math.max(selectedCount, restored?.selected ?? 0);
+  const planned = remainingSelection + (restored?.submitted ?? 0);
+  const recorded = privateCount > 0 || !!restored;
+  useEffect(() => {
+    if (submitted || !selectedCount) forgetUpload(grid.batch);
+    else rememberUpload(grid.batch, planned, recorded);
+  }, [grid.batch, selectedCount, planned, recorded, submitted]);
+
   const loadOffer = (alive: () => boolean = () => true): void => {
-    void fetchUnsubmittedBatches().then((batches) => {
-      if (alive()) setOffer(batches.find((entry) => entry.not_submitted_count > 0 && entry.upload_batch !== grid.batch) ?? null);
-    }).catch(() => {});
+    setRestoreFailed(false);
+    void findRecovery().then((result) => {
+      if (alive()) setRecovery(result);
+    }).catch(() => { if (alive()) setRestoreFailed(true); });
   };
   useEffect(() => {
     let alive = true;
     loadOffer(() => alive);
     return () => { alive = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- asked once, when the page opens
   }, []);
 
   // A share from another app arrives once.
@@ -273,7 +288,7 @@ export function UploadGrid({
   const addFiles = (files: File[], paths?: Map<File, string>): void => {
     if (files.length === 0 || submitted || submitting || working) return;
     setFolderNotice('');
-    setOffer(null);
+    setRecovery(null);
     void grid.addFiles(files, paths).catch(() => toast.error('Could not read these files. Try choosing them again.'));
   };
 
@@ -308,9 +323,12 @@ export function UploadGrid({
 
   const removeTiles = useCallback((ids: number[]): void => {
     if (submitting || working) return;
+    setResumed((previous) => previous && previous.batch === grid.batch
+      ? { ...previous, selected: Math.max(0, previous.selected - ids.length) }
+      : previous);
     if (reasonFor !== null && ids.includes(reasonFor)) setReasonFor(null);
     void remove(ids).catch((error: unknown) => toast.error(typeof error === 'string' ? error : 'Could not delete an uploaded file. It stays private in Your media.'));
-  }, [remove, submitting, working, reasonFor]);
+  }, [remove, submitting, working, reasonFor, grid.batch]);
 
   const activate = useCallback((tile: GridTile): void => {
     if (selecting) {
@@ -332,6 +350,7 @@ export function UploadGrid({
   const startOver = (): void => {
     if (working || submitting) return;
     if (!unsaved) {
+      forgetUpload(grid.batch);
       grid.reset();
       requestIds.current.clear();
       setSubmitWarning('');
@@ -348,6 +367,7 @@ export function UploadGrid({
       scanGeneration.current++;
       setScanning(false);
       await grid.discard();
+      forgetUpload(grid.batch);
       requestIds.current.clear();
       setSubmitWarning('');
       setConfirm(null);
@@ -380,10 +400,30 @@ export function UploadGrid({
     }
     setWorking(true);
     try {
-      const items = await fetchBatchMedia(batch.upload_batch);
+      const { items, summary } = await fetchBatchMedia(batch.upload_batch);
+      const already = summary?.submitted_count ?? batch.submitted_count ?? 0;
+      if (items.length === 0) {
+        forgetUpload(batch.upload_batch);
+        setRecovery({ batch: null, finished: already, unreserved: 0 });
+        if (!already) toast.info('No files remain in this upload.');
+        return;
+      }
+      if (summary && (summary.destination.kind !== batch.destination.kind || summary.destination.ulid !== batch.destination.ulid)) {
+        loadOffer();
+        toast.error('The destination changed. Check it before continuing.');
+        return;
+      }
+      if (next.kind === 'profile') {
+        // Never silently default a private selection to Everyone on reload.
+        setAudience('specific');
+        setAudienceUserIds([]);
+        setAnnounce(false);
+        setDiscoverable(false);
+      }
+      setResumed({ batch: batch.upload_batch, submitted: already, selected: batch.not_submitted_count + (recovery?.unreserved ?? 0) });
       onDestinationChange(next);
       grid.adopt(batch.upload_batch, items, unassigned);
-      setOffer(null);
+      setRecovery(null);
     } catch (error) {
       toast.error(typeof error === 'string' ? error : 'Could not load those uploads. Try again.');
     } finally {
@@ -399,11 +439,12 @@ export function UploadGrid({
       let send = ulids;
       // A file finished by an earlier attempt may not have reported its ulid.
       if (unknown.length > 0) {
-        const rows = await fetchBatchMedia(grid.batch);
+        const { items: rows } = await fetchBatchMedia(grid.batch);
         const recovered = rows.filter((row) => unknown.includes(row.id) && row.upload_status === 'ready');
         if (recovered.length !== unknown.length) throw new Error('Could not confirm every upload. Reload to resume this batch.');
         send = [...new Set([...send, ...recovered.map((row) => row.ulid)])];
       }
+      rememberUpload(grid.batch, planned, true);
       const count = await submitUploads({
         uploadBatch: grid.batch,
         requestIds: requestIds.current,
@@ -431,7 +472,7 @@ export function UploadGrid({
   const reasonTile = reasonFor === null ? undefined : tiles.find((tile) => tile.id === reasonFor);
   const reason = reasonTile ? skipReason(reasonTile, place, libraryName) : null;
   const eventsOnly = grid.started && !!selectedEvent;
-  const canSwitchEvent = eventsOnly && (events?.length ?? 0) > 1;
+  const canSwitchEvent = eventsOnly && !restored?.submitted && (events?.length ?? 0) > 1;
   const locked = (grid.started && chosen && !canSwitchEvent) || submitting || submitted !== null || !!submitWarning;
   const verb = isProfile ? `Post ${plural(expected, 'file')}` : compact ? `Add ${plural(expected, 'file')}` : `Add ${plural(expected, 'file')} to ${place}`;
   const submitLabel = eventCheck.checking ? 'Checking event…' : submitting ? `Submitting ${submitCount} of ${expected}…` : busy && compact ? 'Waiting for uploads…' : verb;
@@ -511,16 +552,41 @@ export function UploadGrid({
     <CircleHelp aria-hidden="true" className="size-3.5 self-center" strokeWidth={2.2} /><span className="underline underline-offset-[3px]">Tips</span>
   </button> <a className="underline" href="/uploads/agent" target="_blank" rel="noopener noreferrer">Connect an agent</a></>;
 
-  const resumeOffer = offer && tiles.length === 0 && !submitted && <section aria-label="Not submitted" className={cn('flex flex-wrap items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100', compact ? 'mx-4 mb-3' : 'mb-4')}>
-    <div className="min-w-0 flex-[1_1_16rem]">
-      <p className="font-semibold">You have {plural(offer.not_submitted_count, 'uploaded file')} you haven&rsquo;t submitted</p>
-      <p>{offer.destination.name ? `Meant for ${offer.destination.name}. ` : ''}Only you can see them until you submit.</p>
-    </div>
-    <div className="flex flex-wrap gap-2">
-      <Button type="button" size="sm" disabled={working} onClick={() => void continueBatch(offer)}>Continue</Button>
-      <DiscardUnsubmittedButton count={offer.not_submitted_count} uploadBatch={offer.upload_batch} label="Discard" onDiscarded={() => { setOffer(null); loadOffer(); }} />
-    </div>
-  </section>;
+  const pending = offer?.pending_count ?? 0;
+  const ready = (offer?.not_submitted_count ?? 0) - pending;
+  const reselect = restored ? Math.max(0, restored.selected - selectedCount) : recovery?.unreserved ?? 0;
+  const unfinished = tiles.filter((tile) => tile.status === 'failed' && !tile.file);
+  const showReselect = !busy && (unfinished.length > 0 || reselect > 0);
+  const showRecovery = restored ? restored.submitted > 0 || isProfile || showReselect : !offer && !tiles.length && reselect > 0;
+  const resumeOffer = !submitted && <>
+    {tiles.length === 0 && restoreFailed && <p role="alert" className="mb-3 px-4 text-sm">
+      Couldn’t check for unfinished uploads. <button type="button" className="underline" onClick={() => loadOffer()}>Try again</button>
+    </p>}
+    {tiles.length === 0 && !!recovery?.finished && <p role="status" className="mb-3 px-4 text-sm">{plural(recovery.finished, 'file')} already submitted. No files remain in that batch.</p>}
+    {tiles.length === 0 && offer && <section aria-label="Not submitted" className={cn('flex flex-wrap items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100', compact ? 'mx-4 mb-3' : 'mb-4')}>
+      <div className="min-w-0 flex-[1_1_16rem]">
+        <p className="font-semibold">{pending || offer.submitted_count
+          ? [offer.submitted_count && `${offer.submitted_count} already submitted`, `${ready} uploaded privately`, pending && `${pending} unfinished`].filter(Boolean).join(' · ')
+          : `You have ${plural(ready, 'uploaded file')} you haven’t submitted`}</p>
+        <p>{offer.destination.name ? `Meant for ${offer.destination.name}. ` : ''}Continue to review the remaining files before submitting.</p>
+        {!!reselect && <p>Up to {plural(reselect, 'more file')} may still need to be selected again.</p>}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" size="sm" disabled={working} onClick={() => void continueBatch(offer)}>Continue</Button>
+        {!working && <DiscardUnsubmittedButton count={offer.not_submitted_count} uploadBatch={offer.upload_batch} label="Discard" onDiscarded={() => { forgetUpload(offer.upload_batch); setRecovery(null); loadOffer(); }} />}
+      </div>
+    </section>}
+    {showRecovery && <div className="mb-3 mx-4 rounded-lg bg-muted px-4 py-3 text-sm">
+      {!!restored?.submitted && <p>{plural(restored.submitted, 'file')} already submitted. Only the remaining files are shown.</p>}
+      {restored && isProfile && <p>Review your posting identity and audience again before submitting.</p>}
+      {showReselect && <>
+        <p>Choose the unfinished files again{reselect > 0 ? ` (up to ${unfinished.length + reselect})` : ''}. You can select the whole set again. Completed uploads are checked for duplicates.</p>
+        {unfinished.length > 0 && <details><summary className="cursor-pointer">{plural(unfinished.length, 'unfinished transfer')}</summary>
+          <ul className="max-h-40 overflow-y-auto break-all">{unfinished.map((tile) => <li key={tile.id}>{tile.name}</li>)}</ul></details>}
+        <Button type="button" className="mt-2" variant="outline" disabled={working || submitting} onClick={chooseFiles}>Reselect files</Button>
+      </>}
+    </div>}
+  </>;
 
   // Keep one picker within reach even when the first upload is many rows above.
   const destinationPicker = <div className="min-w-0">

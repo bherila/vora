@@ -110,6 +110,20 @@ class NavbarHydrationTest extends TestCase
         $this->assertSame('/library', $items[3]['href']);
     }
 
+    public function test_event_admin_has_one_gallery_link_and_only_enabled_admin_tools(): void
+    {
+        config(['instance.modules.events' => true, 'instance.modules.community' => false,
+            'instance.modules.profiles' => false, 'instance.modules.stories' => false, 'instance.modules.interests' => false]);
+        $admin = User::factory()->admin()->create();
+        $navbar = $this->initialData($this->actingAs($admin)->get('/events')->assertOk()->getContent())['navbar'];
+        $items = $navbar['adminMenu']['items'];
+
+        $this->assertContains('/events', array_column($navbar['navItems'], 'href'));
+        $this->assertNotContains('/events', array_column($items, 'href'));
+        $this->assertSame(['People', 'Moderation', 'Media tools', 'Site settings', 'Operations'], array_values(array_unique(array_column($items, 'section'))));
+        $this->assertSame([], array_intersect(['Posts review', 'Story review', 'City list', 'Interests'], array_column($items, 'label')));
+    }
+
     public function test_admin_navbar_menu_is_hydrated_from_blade(): void
     {
         $admin = User::factory()->admin()->create();
@@ -122,18 +136,18 @@ class NavbarHydrationTest extends TestCase
         $this->assertSame([
             'Users',
             'Invites & signups',
-            'Interests',
-            'Media review',
-            'Duplicate clusters',
-            'Thumbnails',
             'Abuse reports',
+            'Media review',
             'Story review',
             'Posts review',
             'Deleted content',
+            'Duplicate clusters',
+            'Thumbnails',
             'Static pages',
-            'Email delivery',
             'App icon & name',
+            'Interests',
             'City list',
+            'Email delivery',
             'Audit log',
         ], array_column($navbar['adminMenu']['items'], 'label'));
         $this->assertSame('/admin/users', $navbar['adminMenu']['items'][0]['href']);

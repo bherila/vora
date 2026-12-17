@@ -482,6 +482,14 @@ class Media extends Model
         return ! array_key_exists('submitted_at', $this->getAttributes()) || $this->submitted_at !== null;
     }
 
+    /** Item eligibility only. The caller must authorize the administrator separately. */
+    public function canBatchApproveEventPhoto(): bool
+    {
+        return $this->purpose === MediaPurpose::Event && $this->type === MediaType::Photo
+            && $this->isReady() && $this->isSubmitted() && $this->isPendingReview()
+            && ! $this->trashed() && ! $this->requiresPhotoPreview() && ! $this->hasLiveClip();
+    }
+
     /**
      * The owner's uploads reserved in private mode and not submitted yet.
      *

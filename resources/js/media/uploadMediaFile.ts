@@ -1,4 +1,5 @@
 import { DISPLAY_MAX_BYTES } from '@/media/derivativeLimits';
+import { pendingRequest } from '@/media/directUploadRecovery';
 import { heifMimeType, normalizeHeifFile, prepareHeifPhoto } from '@/media/heifPhoto';
 import { computeFileHash, generatePhotoDerivatives, generatePhotoThumbnail, generateVideoPoster, supportsClientDerivatives } from '@/media/imageProcessing';
 import { readPhotoMetadata } from '@/media/photoMetadata';
@@ -262,6 +263,7 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
   let mediaUlid: string | null = reservation?.mediaUlid ?? null;
   const uploaded = (id: number): UploadedMedia => ({ id, ulid: mediaUlid });
   let completedId: number | null = null;
+  let request: ReturnType<typeof pendingRequest> | null = null;
   try {
     // A failed direct-upload cleanup must succeed before another reservation.
     if (reservation !== undefined && reservation !== null && reservation.sessionKey === null) {
@@ -331,7 +333,7 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
       // Groups the batch into one feed update; not part of the resume context.
       ...(destination.kind === 'gallery' && destination.uploadBatch ? { upload_batch: destination.uploadBatch } : {}),
       // The server keeps it private (only you) until Submit; it decides the rest.
-      ...(destination.kind === 'private' ? { upload_batch: destination.uploadBatch, upload_request_id: crypto.randomUUID(), destination: destination.destination } : {}),
+      ...(destination.kind === 'private' ? { upload_batch: destination.uploadBatch, destination: destination.destination } : {}),
       ...(destination.kind === 'private' && sourcePath ? { source_path: sourcePath } : {}),
       ...(liveFile ? { live_clip: { filename: liveFile.name, content_type: LIVE_CLIP_MIME, size: liveFile.size, content_id: liveClip?.contentId ?? null } } : {}),
       ...(isEvent || isPrivate ? {} : isLibrary ? {
@@ -378,11 +380,18 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
         throw new Error('This upload already completed with different or unverified settings. Update the existing item’s settings before trying again.');
       }
     }
+    // Only the still is hashed for a Live Photo. Keep retries of the
+    // pair within this attempt, where we have both original files.
+    if (isPrivate) {
+      request = fileHash && !liveFile && !existingSession
+        ? pendingRequest(uploadPayload) : { id: crypto.randomUUID(), clear: () => {} };
+    }
     let expiresAt = Infinity;
     const reserve = async (): Promise<StoreResponse> => {
       const requestedAt = Date.now();
       const response = await postUpload<StoreResponse>(
-        isPrivate ? '/api/uploads' : isEvent ? `/api/events/${encodeURIComponent(destination.kind === 'event' ? destination.ulid : '')}/uploads` : isLibrary ? '/api/library/uploads' : '/api/media', uploadPayload, signal,
+        isPrivate ? '/api/uploads' : isEvent ? `/api/events/${encodeURIComponent(destination.kind === 'event' ? destination.ulid : '')}/uploads` : isLibrary ? '/api/library/uploads' : '/api/media',
+        request ? { ...uploadPayload, upload_request_id: request.id } : uploadPayload, signal,
       );
       if (isPrivate && response.upload_url_ttl_seconds) expiresAt = requestedAt + response.upload_url_ttl_seconds * 1000;
       return response;
@@ -514,5 +523,9 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
     throw new UploadAttemptError(message, canceled,
       pendingMediaId === null ? null : { mediaId: pendingMediaId, sessionKey, mediaUlid },
       duplicate, duplicate && error instanceof UploadHttpError ? error.duplicateMatch : null);
+  } finally {
+    // A closed tab never reaches finally. Ordinary retries have their own
+    // reservation cleanup, and multipart sessions keep their own part list.
+    request?.clear();
   }
 }

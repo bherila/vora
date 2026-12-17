@@ -14,6 +14,7 @@ use App\Services\Media\MediaResponseService;
 use App\Services\Media\MediaService;
 use App\Services\Media\VerifiedOriginals;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -220,5 +221,84 @@ final class VerifiedOriginalsTest extends TestCase
         $this->assertNull($b->hls_content_id);
         $this->assertSame('same', $other->refresh()->hls_content_id);
         Storage::disk('hls')->assertExists('by-id/same/keys/test.json');
+    }
+
+    public function test_consolidation_is_bounded_reference_aware_and_survives_rejection(): void
+    {
+        $first = $this->upload('first');
+        $second = $this->upload('second');
+        $key = $first->object_key;
+        $this->artisan('media:consolidate-approved --dry-run')->expectsOutputToContain('eligible=2 bytes=11')->assertSuccessful();
+        $this->assertSame($key, $first->fresh()->object_key);
+        $this->artisan('media:consolidate-approved --apply --limit=1')->assertSuccessful();
+        $this->assertSame($first->reviewed_object_id, $first->fresh()->original_object_id);
+        $this->assertSame($second->object_key, $second->fresh()->object_key);
+        Storage::disk('photos')->assertMissing($key);
+        $this->artisan('media:consolidate-approved --apply')->assertSuccessful();
+        $this->artisan('media:consolidate-approved --apply')->expectsOutputToContain('eligible=0 bytes=0')->assertSuccessful();
+        $moderation = app(MediaModerationService::class);
+        $admin = User::factory()->admin()->create();
+        $moderation->reject($first->refresh(), $admin);
+        $this->assertSame('first', Storage::disk('photos')->get($first->fresh()->playbackObjectKey()));
+        $this->assertTrue($moderation->approve($first->refresh(), $admin));
+        $this->assertSame('first', Storage::disk('photos')->get($first->fresh()->playbackObjectKey()));
+    }
+
+    public function test_consolidation_excludes_pending_video_live_retained_leased_and_mismatched_items(): void
+    {
+        $this->upload('pending', ['moderation_status' => 'pending']);
+        $this->upload('video', [], true);
+        $this->upload('live', ['live_object_key' => 'live.mov', 'live_disk' => 's3']);
+        $this->upload('retained')->delete();
+        $leased = $this->upload('leased');
+        app(MediaObjectService::class)->signed($leased, 30);
+        $wrong = $this->upload('wrong');
+        Storage::disk('photos')->put($wrong->reviewed_object_key, 'other');
+        $missing = $this->upload('missing');
+        Storage::disk('photos')->delete($missing->reviewed_object_key);
+        $this->artisan('media:consolidate-approved --apply')->expectsOutputToContain('eligible=0 bytes=0')->assertFailed();
+        $this->assertSame(0, Media::withTrashed()->whereColumn('original_object_id', 'reviewed_object_id')->count());
+        Storage::disk('photos')->assertExists([$wrong->object_key, $missing->object_key, $leased->object_key]);
+    }
+
+    public function test_consolidation_rechecks_a_renewed_upload_lease_after_streaming(): void
+    {
+        $item = $this->upload('photo');
+        $this->partialMock(FileStorageService::class, function ($storage) use ($item): void {
+            $storage->shouldReceive('readStream')->twice()->andReturnUsing(function ($disk, $key) use ($item) {
+                if ($key === $item->reviewed_object_key) {
+                    app(MediaObjectService::class)->signed($item, 30);
+                }
+
+                return Storage::disk($disk)->readStream($key);
+            });
+        });
+        $this->artisan('media:consolidate-approved --apply')->expectsOutputToContain('eligible=0 bytes=0')->assertSuccessful();
+        $this->assertSame($item->object_key, $item->fresh()->object_key);
+    }
+
+    public function test_consolidation_does_not_claim_bytes_held_by_another_slot_or_retained_row(): void
+    {
+        $one = $this->upload('one');
+        $two = $this->upload('two');
+        $one->thumbnail_key = $one->object_key;
+        $one->save();
+        // A legacy retained reference on the same disk must count even when soft deleted.
+        $other = Media::factory()->create();
+        $other->delete();
+        DB::table('media')->where('id', $other->id)->update([
+            'object_key' => $two->object_key, 'original_object_id' => $two->original_object_id,
+        ]);
+        $this->artisan('media:consolidate-approved --dry-run')->expectsOutputToContain('eligible=0 bytes=0')->assertSuccessful();
+        $this->artisan('media:consolidate-approved --apply')->expectsOutputToContain('eligible=0 bytes=0')->assertSuccessful();
+        Storage::disk('photos')->assertExists([$one->object_key, $two->object_key]);
+    }
+
+    public function test_consolidated_photo_cannot_be_signed_for_another_upload(): void
+    {
+        $item = $this->upload('photo');
+        $this->artisan('media:consolidate-approved --apply')->assertSuccessful();
+        $this->expectException(\LogicException::class);
+        app(MediaObjectService::class)->signed($item->refresh(), 30);
     }
 }

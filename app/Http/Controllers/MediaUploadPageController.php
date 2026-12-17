@@ -43,6 +43,7 @@ class MediaUploadPageController extends Controller
 
         return view('media.upload', ['initialData' => [
             'upload' => [
+                'ownerId' => $user->id,
                 'destination' => $this->destination($request, $user, $profiles, $events),
                 'profile' => $profiles ? MediaUploadContext::forUser($user) : null,
                 'events' => $events,

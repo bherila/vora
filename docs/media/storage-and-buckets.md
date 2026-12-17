@@ -216,6 +216,40 @@ Approved playback and public/discovery URLs use these reviewed copies. The
 original upload keys remain client-overwritable until their presigned URLs
 expire, so they are never the trust anchor after review.
 
+### Photo storage after approval
+
+Individual and bulk approvals initially retain both originals. The uploader's
+PUT link can still write to the first key. After it expires, the optional
+hourly sweep can make the immutable reviewed file serve both roles. A later
+rejection clears the review reference and keeps the full-resolution file for
+the owner. Quota and download permissions stay the same.
+
+1. Leave `MEDIA_CONSOLIDATE_APPROVED=false` during the pilot. Keep
+   `MEDIA_DEDUPLICATE_ORIGINALS` off. Cross-account deduplication is a
+   separate storage strategy and skips consolidated originals.
+2. Run `php artisan media:consolidate-approved --dry-run --limit=100`.
+   This streams both files, so allow for storage reads and transfer. Use
+   `--after-id=N` with the reported `last_id` until `scanned=0`. The default
+   is a dry run of 30 candidates. Each call checks at most 100.
+3. Investigate failures before proceeding. Run
+   `php artisan media:consolidate-approved --apply --limit=1` to pilot one
+   photo. Verify the owner's download, approved playback, both references and
+   retirement of the old upload. Applying permanently releases redundant files.
+4. Set `MEDIA_CONSOLIDATE_APPROVED=true` and refresh cached configuration to
+   process up to 30 photos hourly, including older approvals. Set it back to
+   false and refresh configuration to stop future batches. Already queued
+   deletions continue.
+
+The sweep checks ready approved stills with distinct objects. It excludes
+videos, Live Photos and derivatives. It verifies exact sizes and SHA-256 from
+storage, then rechecks the approval, both references and upload expiry under
+lock. A missing or mismatched file stays in place. Other references, retained
+Saves on separate rows, open rebuilds and legacy rekey holds prevent release.
+Unresolved items from an apply pass wait 24 hours before another attempt.
+The byte total estimates eligible storage, including releases still waiting
+for storage confirmation. The scheduler runs `media:retry-object-deletes`
+every minute. See [Stored objects and deletion](invariants.md#stored-objects-and-deletion).
+
 ### Re-keying legacy images
 
 `php artisan media:rekey-opaque` moves the objects of existing rows to the
