@@ -48,11 +48,11 @@ describe('EventsPage', () => {
     render(<EventsPage />);
     expect(screen.getByRole('status')).toHaveTextContent('Loading events');
     expect(await screen.findByRole('link', { name: 'Open Welcome video' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Add photos & videos' })).toHaveAttribute('href', '/events/upload');
+    expect(screen.getByRole('link', { name: 'Add photos & videos' })).toHaveAttribute('href', '/upload?to=event');
     expect(screen.queryByLabelText('Uploaded by')).toBeNull();
     expect(screen.queryByLabelText('Favorites by')).toBeNull();
     fireEvent.change(screen.getByLabelText('Event'), { target: { value: 'event-one' } });
-    expect(await screen.findByRole('link', { name: 'Add photos & videos' })).toHaveAttribute('href', '/events/upload?event_ulid=event-one&from=%2Fevents%3Fevent_ulid%3Devent-one');
+    expect(await screen.findByRole('link', { name: 'Add photos & videos' })).toHaveAttribute('href', '/upload?event=event-one&from=%2Fevents%3Fevent_ulid%3Devent-one');
     // The default audience needs no badge; only a restricted Event says so.
     expect(screen.queryByText('All attendees', { selector: '[data-slot=badge]' })).toBeNull();
     await waitFor(() => expect(fetchWrapper.get).toHaveBeenCalledWith('/api/events/media?page=1&event_ulid=event-one'));

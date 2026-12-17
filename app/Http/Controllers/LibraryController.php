@@ -62,21 +62,6 @@ class LibraryController extends Controller
         ]]]);
     }
 
-    public function uploadPage(Request $request): View
-    {
-        $user = $request->user();
-        abort_unless($user->canUseLibrary(), 403, 'Library storage is not enabled.');
-
-        $ulid = $request->query('collection');
-        abort_if($ulid !== null && ! Str::isUlid($ulid), 404);
-        $collection = $ulid === null ? null : $user->libraryCollections()->where('ulid', $ulid)->firstOrFail();
-
-        return view('media.upload', ['initialData' => ['libraryUpload' => [
-            'collection' => $collection?->only(['ulid', 'name']),
-            'shared' => $collection?->members()->exists() ?? false,
-        ]]]);
-    }
-
     public function index(LibraryListRequest $request): JsonResponse
     {
         $user = $request->user();

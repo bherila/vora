@@ -9,8 +9,8 @@ use App\Models\User;
 /**
  * What the profile media uploader needs to know about its owner: the personas
  * an upload can belong to (with the privacy each one passes on) and the
- * interests pre-filled from the owner's last upload. Hydrated into /me, which
- * opens the upload dialog, and /upload, the full-page uploader.
+ * interests pre-filled from the owner's last upload. Hydrated into /upload, the
+ * uploader, and /me, whose bulk edit offers the same personas.
  */
 final class MediaUploadContext
 {

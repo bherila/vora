@@ -28,24 +28,13 @@ class EventController extends Controller
     {
         // Installed share-target workers still open the gallery with this flag.
         if ($request->routeIs('events.index') && $request->query('shared') === '1') {
-            return redirect()->route('events.upload', ['shared' => 1]);
+            return redirect()->route('media.upload', ['to' => 'event', 'shared' => 1]);
         }
 
         abort_if($user !== null && ($user->trashed() || ! $user->isActive() || ! $user->isApproved()
             || ! BlockGraph::canViewIdentity($request->user(), $user->id)), 404, 'Not found.');
 
         return view('events.index', ['initialData' => ['eventApp' => $this->settings->payload($request->user())]]);
-    }
-
-    public function uploadPage(Request $request): View
-    {
-        $events = $this->access->visibleTo(Event::query(), $request->user())
-            ->orderBy('starts_at')->orderBy('id')->get(['ulid', 'name', 'visibility']);
-
-        return view('media.upload', ['initialData' => ['eventUpload' => [
-            'events' => $events,
-            'uploads_require_review' => ! $request->user()->event_uploads_auto_approved,
-        ]]]);
     }
 
     public function index(Request $request): JsonResponse

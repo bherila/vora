@@ -75,7 +75,7 @@ describe('LibraryPage', () => {
     collections = [{ ...collection, member_ids: [8] }];
     render(<LibraryPage />);
     await screen.findByText(/Current and future items you upload or write, including notes/);
-    expect(screen.getByRole('link', { name: 'Upload media' })).toHaveAttribute('href', '/library/upload?collection=my-collection&from=%2Flibrary%3Fcollection%3Dmy-collection');
+    expect(screen.getByRole('link', { name: 'Upload media' })).toHaveAttribute('href', '/upload?collection=my-collection&from=%2Flibrary%3Fcollection%3Dmy-collection');
     fireEvent.click(screen.getByRole('button', { name: 'Add note' }));
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText(/This note will be visible to this collection/)).toBeInTheDocument();

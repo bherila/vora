@@ -602,7 +602,8 @@ test('Event profile real media inherits restricted access, visible favorites and
       await batch.getByRole('button', { name: 'Upload', exact: true }).click();
       await firstCompletionReached;
       await expect(batch.getByRole('button', { name: /Add more photos or videos/ })).toBeEnabled();
-      await expect(batch.getByLabel('Destination event')).toBeDisabled();
+      // The destination is fixed once a batch starts (the picker, when shown, is disabled).
+      await expect(batch.getByText('To change where these go, choose different files.')).toBeVisible();
       await batch.locator('input[type="file"]:not([webkitdirectory])').setInputFiles(['unsupported.txt', 'batch-last.png']
         .map((name) => new URL(`./.fixtures/${name}`, import.meta.url).pathname));
       await expect(batch.getByRole('status').filter({ hasText: '0 of 3 uploaded' })).toBeVisible();
@@ -617,7 +618,7 @@ test('Event profile real media inherits restricted access, visible favorites and
       expect(batchReservations, 'Successful batch files are not uploaded again on retry').toBe(2);
 
       // Reselect both files on a fresh page. Neither should reach a reservation.
-      await uploader.goto(`/events/upload?event_ulid=${shared.ulid}`);
+      await uploader.goto(`/upload?event=${shared.ulid}`);
       await batch.locator('input[type="file"]:not([webkitdirectory])').setInputFiles(['batch-first.png', 'batch-last.png']
         .map((name) => new URL(`./.fixtures/${name}`, import.meta.url).pathname));
       await expect(batch.getByText('2 files are already shared here and were skipped.')).toBeVisible();

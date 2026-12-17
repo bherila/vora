@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { MediaBulkEditDialog } from '@/media/MediaBulkEditDialog';
 import { MediaGrid } from '@/media/MediaGrid';
-import type { CharacterOption } from '@/media/MediaUploadDialog';
+import type { CharacterOption } from '@/media/MediaUploader';
 import type { MediaItem, MediaTypeFilter, PageMeta } from '@/media/types';
 import { useMediaListing } from '@/media/useMediaListing';
 

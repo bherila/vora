@@ -11,8 +11,14 @@ jest.mock('@/events/sharedFiles', () => ({ takeSharedFiles: jest.fn() }));
 jest.mock('@/media/uploadMediaFile', () => ({ uploadMediaFile: jest.fn() }));
 jest.mock('@/components/interest-picker', () => ({ InterestPicker: () => null }));
 
-const library = { libraryUpload: { collection: { ulid: 'abc', name: 'Family' }, shared: true } };
-const events = { eventUpload: { events: [{ ulid: 'party', name: 'Party', visibility: 'specific' }], uploads_require_review: true } };
+const library = { upload: {
+  destination: { kind: 'collection', ulid: 'abc' }, profile: null, events: null, event_uploads_require_review: true,
+  collections: [{ ulid: 'abc', name: 'Family', shared: true }],
+} };
+const events = { upload: {
+  destination: { kind: 'event', ulid: 'party' }, profile: null, event_uploads_require_review: true, collections: null,
+  events: [{ ulid: 'party', name: 'Party', visibility: 'specific' }],
+} };
 
 function directory(name: string, ...batches: unknown[][]) {
   return { name, isDirectory: true, createReader: () => ({
@@ -32,7 +38,7 @@ function drop(...roots: unknown[]) {
 beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(readInitialData).mockReturnValue(library);
-  window.history.replaceState({}, '', '/library/upload?collection=abc&from=%2Flibrary%3Fcollection%3Dabc');
+  window.history.replaceState({}, '', '/upload?collection=abc&from=%2Flibrary%3Fcollection%3Dabc');
 });
 
 it('queues mixed roots and all directory batches with local paths and sends only basenames to the chosen collection', async () => {
@@ -73,15 +79,33 @@ it('leaves the queue alone on an empty folder and accepts ordinary drops without
 it('queues shared files once on the event page, keeps the selected event and excludes profile controls', async () => {
   jest.mocked(readInitialData).mockReturnValue(events);
   jest.mocked(takeSharedFiles).mockResolvedValue([new File(['photo'], 'shared.jpg', { type: 'image/jpeg' })]);
-  window.history.replaceState({}, '', '/events/upload?shared=1&event_ulid=party');
+  window.history.replaceState({}, '', '/upload?shared=1&event=party');
   render(<MediaUploadPage />);
   expect(await screen.findByText('0 of 1 uploaded')).toBeVisible();
-  expect(window.location.search).toBe('?event_ulid=party');
+  expect(window.location.search).toBe('?event=party');
   expect(screen.queryByRole('dialog')).toBeNull();
-  expect(screen.getByLabelText('Destination event')).toHaveValue('party');
+  // The only destination there is needs no picker; the event is still named.
+  expect(screen.queryByLabelText('Upload to')).toBeNull();
+  expect(screen.getByText('Party: Only selected attendees can view uploads.')).toBeVisible();
   expect(screen.queryByLabelText('Who can see this?')).toBeNull();
   await waitFor(() => expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
   await waitFor(() => expect(uploadMediaFile).toHaveBeenCalledWith(expect.objectContaining({ destination: { kind: 'event', ulid: 'party' } })));
+  expect(takeSharedFiles).toHaveBeenCalledTimes(1);
+});
+
+it('queues files shared to the app on Events and waits for an event before uploading', async () => {
+  jest.mocked(readInitialData).mockReturnValue({ upload: { ...events.upload, destination: { kind: 'event', ulid: null } } });
+  jest.mocked(takeSharedFiles).mockResolvedValue([new File(['photo'], 'shared.jpg', { type: 'image/jpeg' })]);
+  // Where public/sw.js opens the page after a share.
+  window.history.replaceState({}, '', '/upload?to=event&shared=1');
+  render(<MediaUploadPage />);
+  expect(await screen.findByText('0 of 1 uploaded')).toBeVisible();
+  expect(window.location.search).toBe('?to=event');
+  expect(screen.getByLabelText('Upload to')).toHaveValue('');
+  expect(screen.getByRole('button', { name: 'Upload' })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Upload to'), { target: { value: 'event:party' } });
+  expect(window.location.search).toBe('?event=party');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled());
   expect(takeSharedFiles).toHaveBeenCalledTimes(1);
 });

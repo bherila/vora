@@ -1,11 +1,12 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { type ComponentProps } from 'react';
+import { toast } from 'sonner';
 
 import { computeFileHash } from '@/media/imageProcessing';
 import { putToSignedUrl, uploadMultipartFile } from '@/media/upload';
 import { postUpload, UploadHttpError } from '@/media/uploadRequest';
 
-import { MediaUploadDialog } from './MediaUploadDialog';
+import { UploaderHarness } from './mediaUploaderTestUtils';
 
 interface MockFileDropzoneProps {
   onFilesChange: (files: File[]) => void;
@@ -18,7 +19,11 @@ jest.mock('@/media/uploadRequest', () => ({
   findUploadDuplicates: async () => new Set(),
 }));
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() } }));
-jest.mock('@/identity', () => ({ useActiveIdentityId: () => null }));
+jest.mock('@/identity', () => ({
+  useActiveIdentityId: () => null,
+  useIdentityStore: () => ({ identities: [], activeIdentityId: null }),
+  switchActiveIdentity: jest.fn(),
+}));
 jest.mock('@/restrictions', () => ({ activeRestriction: () => null }));
 jest.mock('@/community/AudienceField', () => ({ AudienceField: () => null }));
 jest.mock('@/components/interest-picker', () => ({ InterestPicker: () => null }));
@@ -54,15 +59,21 @@ function createdUpload(id = 41, useMultipart = false) {
   };
 }
 
-function openUpload(props: Partial<ComponentProps<typeof MediaUploadDialog>> = {}) {
-  const refresh = jest.fn();
-  const rendered = render(<MediaUploadDialog characters={[]} lastInterestIds={[]} onUploaded={refresh} {...props} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Upload media' }));
-  return { refresh, ...rendered };
+function openUpload(props: ComponentProps<typeof UploaderHarness> = {}) {
+  return render(<UploaderHarness {...props} />);
+}
+
+/** Each upload run ends with one toast, so this counts finished runs. */
+function finishedRuns(): number {
+  return [toast.success, toast.error, toast.info].reduce((count, notify) => count + jest.mocked(notify).mock.calls.length, 0);
 }
 
 const photos = [1, 2, 3].map((number) => new File([`photo-${number}`], `photo-${number}.jpg`, { type: 'image/jpeg', lastModified: number }));
 const events = [{ ulid: 'private-event', name: 'Private shower', visibility: 'specific' as const }, { ulid: 'public-event', name: 'Reception', visibility: 'everyone' as const }];
+const library = { destination: { kind: 'library' as const }, collections: [] };
+function inEvent(ulid: string | null) {
+  return { destination: { kind: 'event' as const, ulid }, events };
+}
 function choose(files = photos): void {
   fireEvent.change(screen.getByLabelText('Choose uploads'), { target: { files } });
 }
@@ -72,7 +83,7 @@ async function submit(): Promise<void> {
   fireEvent.click(button);
 }
 
-describe('MediaUploadDialog Event selection and recoverable batches', () => {
+describe('MediaUploader Event selection and recoverable batches', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     window.localStorage.clear();
@@ -85,14 +96,14 @@ describe('MediaUploadDialog Event selection and recoverable batches', () => {
   });
 
   it('labels HEIC photos without offering a broken native preview before preparation', () => {
-    openUpload({ eventOptions: events });
+    openUpload(inEvent(null));
     choose([new File(['heic'], 'camera.HEIC', { type: 'image/heic' })]);
     expect(screen.getByRole('img', { name: /HEIC\/HEIF photo camera.HEIC/ })).toHaveTextContent('HEIC/HEIF photo');
     expect(URL.createObjectURL).not.toHaveBeenCalled();
   });
 
   it('adds small selections without losing edited titles, canceling the picker or merging distinct files with the same metadata', async () => {
-    const { refresh } = openUpload({ libraryCollectionUlid: null });
+    openUpload(library);
     const first = photos[0]!;
     const sameMetadata = new File(['photo-X'], first.name, { type: first.type, lastModified: first.lastModified });
     expect(sameMetadata.size).toBe(first.size);
@@ -103,7 +114,7 @@ describe('MediaUploadDialog Event selection and recoverable batches', () => {
     expect(screen.getByText('0 of 3 uploaded')).toBeInTheDocument();
     expect(screen.getByDisplayValue('Edited title')).toBeInTheDocument();
     await submit();
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(finishedRuns()).toBe(1));
     expect(put.mock.calls.map((call) => call[1])).toEqual([first, photos[1], sameMetadata]);
     expect(put.mock.calls[0]![1]).toBe(first);
     expect(put.mock.calls[2]![1]).toBe(sameMetadata);
@@ -111,21 +122,21 @@ describe('MediaUploadDialog Event selection and recoverable batches', () => {
   });
 
   it('clears selected files before upload without changing the selected Event', () => {
-    openUpload({ eventOptions: events, eventUlid: 'private-event' });
+    openUpload(inEvent('private-event'));
     choose();
     fireEvent.click(screen.getByRole('button', { name: 'Clear selected files' }));
     expect(screen.queryByRole('list', { name: 'Selected uploads' })).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Destination event')).toHaveValue('private-event');
+    expect(screen.getByLabelText('Upload to')).toHaveValue('event:private-event');
     expect(screen.getByRole('button', { name: 'Upload' })).toBeDisabled();
     expect(post).not.toHaveBeenCalled();
   });
 
   it.each([
-    ['Event', { eventOptions: events, eventUlid: 'private-event' }, '/api/events/private-event/uploads'],
-    ['Library', { libraryCollectionUlid: null }, '/api/library/uploads'],
+    ['Event', inEvent('private-event'), '/api/events/private-event/uploads'],
+    ['Library', library, '/api/library/uploads'],
     ['Gallery', {}, '/api/media'],
   ] as const)('drains files added during a %s upload and retains selections made after the worker finishes', async (_surface, props, endpoint) => {
-    const { refresh } = openUpload(props);
+    openUpload(props);
     choose([photos[0]!]);
     let finishFirstPut: (() => void) | undefined;
     put.mockImplementationOnce((_url, _file, _headers, progress) => new Promise<void>((resolve) => {
@@ -135,14 +146,13 @@ describe('MediaUploadDialog Event selection and recoverable batches', () => {
     await submit();
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
     expect(screen.getByLabelText('Choose uploads')).toBeEnabled();
-    if (_surface === 'Event') expect(screen.getByLabelText('Destination event')).toBeDisabled();
+    if (_surface === 'Event') expect(screen.getByLabelText('Upload to')).toBeDisabled();
     choose([photos[1]!, photos[2]!]);
     expect(screen.getByText('Uploading 1 of 3: photo-1.jpg')).toBeInTheDocument();
     expect(screen.getByText('0 of 3 uploaded')).toBeInTheDocument();
     expect(post.mock.calls.filter(([url]) => url === endpoint)).toHaveLength(1);
     await act(async () => finishFirstPut?.());
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await waitFor(() => expect(finishedRuns()).toBe(1));
     expect(screen.getByText('3 of 3 uploaded')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled();
     expect(put.mock.calls.map((call) => call[1])).toEqual(photos);
@@ -153,24 +163,25 @@ describe('MediaUploadDialog Event selection and recoverable batches', () => {
     expect(screen.getByText('3 of 4 uploaded')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Continue unfinished' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Continue unfinished' }));
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(finishedRuns()).toBe(2));
     expect(put).toHaveBeenCalledTimes(4);
     expect(put.mock.calls[3]![1]).toBe(later);
     expect(post.mock.calls.filter(([url]) => url === endpoint)).toHaveLength(4);
     expect(post).not.toHaveBeenCalledWith('/api/media/41/cancel-upload', {});
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    // Without a page to return to, Done starts a new batch.
+    expect(screen.queryByRole('list', { name: 'Selected uploads' })).not.toBeInTheDocument();
     expect(put).toHaveBeenCalledTimes(4);
   });
 
-  it('chooses an Event inside the dialog, shows its audience and never falls back to Gallery', async () => {
-    const { refresh } = openUpload({ eventOptions: events });
+  it('chooses an Event on the page, shows its audience and never falls back to Gallery', async () => {
+    openUpload(inEvent(null));
     choose([photos[0]!]);
     expect(screen.getByRole('button', { name: 'Upload' })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Destination event'), { target: { value: 'private-event' } });
+    fireEvent.change(screen.getByLabelText('Upload to'), { target: { value: 'event:private-event' } });
     expect(screen.getByText(/Private shower: Only selected attendees/)).toBeInTheDocument();
     await submit();
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(finishedRuns()).toBe(1));
     expect(post).toHaveBeenCalledWith('/api/events/private-event/uploads', expect.objectContaining({ filename: 'photo-1.jpg' }), expect.any(AbortSignal));
     const payload = post.mock.calls.find(([url]) => url.endsWith('/uploads'))![1];
     expect(payload).not.toHaveProperty('audience');
@@ -180,29 +191,30 @@ describe('MediaUploadDialog Event selection and recoverable batches', () => {
   });
 
   it('handles empty and unavailable Event lists without allocating uploads', () => {
-    const view = openUpload({ eventOptions: [], eventUlid: 'removed' });
+    const view = openUpload({ destination: { kind: 'event', ulid: null }, events: [] });
     choose([photos[0]!]);
     expect(screen.getByText(/No events are available/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Upload' })).toBeDisabled();
-    view.rerender(<MediaUploadDialog characters={[]} lastInterestIds={[]} onUploaded={view.refresh} eventOptions={events} eventUlid="removed" />);
-    expect(screen.getByText(/selected event is no longer available/)).toBeInTheDocument();
+    view.rerender(<UploaderHarness key="removed" {...inEvent('removed')} />);
+    expect(screen.getByLabelText('Upload to')).toHaveValue('');
+    expect(screen.getByText('Choose where these photos and videos belong.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Upload' })).toBeDisabled();
     expect(post).not.toHaveBeenCalled();
   });
 
   it('continues after an individual failure and retries only that file with the destination frozen', async () => {
-    const { refresh } = openUpload({ eventOptions: events, eventUlid: 'public-event' });
+    openUpload(inEvent('public-event'));
     choose();
     put.mockResolvedValueOnce().mockRejectedValueOnce(new Error('Second photo failed.')).mockResolvedValueOnce();
     await submit();
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(finishedRuns()).toBe(1));
     expect(screen.getByText('2 of 3 uploaded')).toBeInTheDocument();
     expect(screen.getAllByText('Uploaded')).toHaveLength(2);
     expect(screen.getByText('Second photo failed.')).toBeInTheDocument();
-    expect(screen.getByLabelText('Destination event')).toBeDisabled();
+    expect(screen.getByLabelText('Upload to')).toBeDisabled();
     expect(post).toHaveBeenCalledWith('/api/media/42/cancel-upload', {});
     fireEvent.click(screen.getByRole('button', { name: 'Retry failed' }));
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(finishedRuns()).toBe(2));
     const allocations = post.mock.calls.filter(([url]) => url.endsWith('/uploads'));
     expect(allocations).toHaveLength(4);
     expect(allocations.map(([, body]) => (body as { filename: string }).filename)).toEqual(['photo-1.jpg', 'photo-2.jpg', 'photo-3.jpg', 'photo-2.jpg']);
@@ -216,13 +228,13 @@ describe('MediaUploadDialog Event selection and recoverable batches', () => {
     let next = 0;
     const randomUUID = jest.spyOn(globalThis.crypto, 'randomUUID')
       .mockImplementation(() => `00000000-0000-4000-8000-00000000000${++next}` as ReturnType<Crypto['randomUUID']>);
-    const { refresh } = openUpload();
+    openUpload();
     choose();
     put.mockResolvedValueOnce().mockRejectedValueOnce(new Error('Second photo failed.')).mockResolvedValueOnce();
     await submit();
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(finishedRuns()).toBe(1));
     fireEvent.click(screen.getByRole('button', { name: 'Retry failed' }));
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(finishedRuns()).toBe(2));
 
     const allocations = post.mock.calls.filter(([url]) => url === '/api/media');
     expect(allocations).toHaveLength(4);
@@ -232,10 +244,10 @@ describe('MediaUploadDialog Event selection and recoverable batches', () => {
   });
 
   it('marks an unsupported file as an individual failure and uploads the valid files', async () => {
-    const { refresh } = openUpload({ libraryCollectionUlid: null });
+    openUpload(library);
     choose([photos[0]!, new File(['text'], 'notes.txt', { type: 'text/plain' }), photos[2]!]);
     await submit();
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(finishedRuns()).toBe(1));
     expect(screen.getByText('2 of 3 uploaded')).toBeInTheDocument();
     expect(screen.getByText('Only image and video files can be uploaded.')).toBeInTheDocument();
     expect(post.mock.calls.filter(([url]) => url.endsWith('/uploads'))).toHaveLength(2);
@@ -247,7 +259,7 @@ describe('MediaUploadDialog Event selection and recoverable batches', () => {
   });
 
   it('shows current batch position and cancels only unfinished media before continuing the rest', async () => {
-    const { refresh } = openUpload({ libraryCollectionUlid: null });
+    openUpload(library);
     choose(photos.slice(0, 2));
     put.mockResolvedValueOnce().mockImplementationOnce((_url, _file, _headers, progress, options) => new Promise<void>((_resolve, reject) => {
       progress(0.5);
@@ -259,13 +271,13 @@ describe('MediaUploadDialog Event selection and recoverable batches', () => {
     expect(screen.getByText('Uploading 2 of 3: photo-2.jpg')).toBeInTheDocument();
     expect(within(screen.getByRole('listitem', { name: 'photo-2.jpg' })).getByRole('progressbar')).toHaveValue(50);
     fireEvent.click(screen.getByRole('button', { name: 'Cancel upload' }));
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(finishedRuns()).toBe(1));
     expect(post.mock.calls.filter(([url]) => url.endsWith('/uploads'))).toHaveLength(2);
     expect(post).toHaveBeenCalledWith('/api/media/42/cancel-upload', {});
     expect(post).not.toHaveBeenCalledWith('/api/media/41/cancel-upload', {});
     await waitFor(() => expect(screen.getByRole('button', { name: 'Continue unfinished' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Continue unfinished' }));
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(finishedRuns()).toBe(2));
     expect(post.mock.calls.filter(([url]) => url.endsWith('/uploads'))).toHaveLength(4);
   });
 
@@ -278,19 +290,19 @@ describe('MediaUploadDialog Event selection and recoverable batches', () => {
       return { success: true };
     });
     put.mockRejectedValueOnce(new Error('Storage unavailable.'));
-    const { refresh } = openUpload({ libraryCollectionUlid: null });
+    openUpload(library);
     choose([photos[0]!]); await submit();
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(finishedRuns()).toBe(1));
     fireEvent.click(screen.getByRole('button', { name: 'Retry failed' }));
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(finishedRuns()).toBe(2));
     expect(post.mock.calls.filter(([url]) => url === '/api/library/uploads')).toHaveLength(1);
     cleanupFails = false;
     fireEvent.click(screen.getByRole('button', { name: 'Retry failed' }));
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(finishedRuns()).toBe(3));
     expect(post.mock.calls.filter(([url]) => url === '/api/library/uploads')).toHaveLength(2);
   });
 
-  it('keeps multipart sessions scoped to the Event selected inside the dialog', async () => {
+  it('keeps multipart sessions scoped to the Event selected on the page', async () => {
     const otherKey = 'vora:media:multipart:v2:event:private-event:fixture-hash';
     const otherSession = { mediaId: 17, uploadId: 'other-event', partSizeBytes: 16, completedParts: [], createdAt: '2026-10-22T00:00:00Z', context: 'other-context' };
     window.localStorage.setItem(otherKey, JSON.stringify(otherSession));
@@ -305,10 +317,10 @@ describe('MediaUploadDialog Event selection and recoverable batches', () => {
       await options.complete([{ part_number: 1, etag: 'part-etag' }]);
       window.localStorage.removeItem(options.sessionKey);
     });
-    const { refresh } = openUpload({ eventOptions: events, eventUlid: 'private-event' });
-    fireEvent.change(screen.getByLabelText('Destination event'), { target: { value: 'public-event' } });
+    openUpload(inEvent('private-event'));
+    fireEvent.change(screen.getByLabelText('Upload to'), { target: { value: 'event:public-event' } });
     choose([new File(['video'], 'video.mp4', { type: 'video/mp4' })]); await submit();
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(finishedRuns()).toBe(1));
     expect(JSON.parse(window.localStorage.getItem(otherKey)!)).toEqual(otherSession);
     expect(post.mock.calls.some(([url]) => url.includes('/17/'))).toBe(false);
   });
@@ -320,21 +332,20 @@ describe('MediaUploadDialog Event selection and recoverable batches', () => {
       return { success: true };
     });
     multipart.mockRejectedValueOnce(new Error('Connection lost.'));
-    const { refresh } = openUpload({ eventOptions: events, eventUlid: 'private-event' });
+    openUpload(inEvent('private-event'));
     choose([new File(['video'], 'video.mp4', { type: 'video/mp4' })]); await submit();
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(finishedRuns()).toBe(1));
     expect(window.localStorage.length).toBe(1);
-    expect(screen.getByLabelText('Destination event')).toBeDisabled();
+    expect(screen.getByLabelText('Upload to')).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Choose different files' }));
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByLabelText('Upload to')).toBeEnabled());
     expect(post).toHaveBeenCalledWith('/api/media/41/cancel-upload', {});
     expect(window.localStorage.length).toBe(0);
-    expect(screen.getByLabelText('Destination event')).toBeEnabled();
     expect(screen.queryByRole('list', { name: 'Selected uploads' })).not.toBeInTheDocument();
   });
 
   it('keeps previews bounded, optional titles collapsed for batches, and releases preview URLs', async () => {
-    const { unmount } = openUpload({ eventOptions: events, eventUlid: 'private-event' });
+    const { unmount } = openUpload(inEvent('private-event'));
     choose();
     expect(screen.getAllByRole('img', { name: /Preview of/ })).toHaveLength(3);
     expect(screen.getByRole('list', { name: 'Selected uploads' })).toHaveClass('max-h-64', 'overflow-y-auto');
