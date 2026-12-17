@@ -376,8 +376,12 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   /** Undo a halt that did not end in a reset (a failed discard). */
   const resume = useCallback(() => {
     halted.current = false;
-    poke();
-  }, [poke]);
+    // halt() invalidated the old workers, so their abort handlers cannot
+    // clear an in-flight tile. Leave those files available for explicit retry.
+    update((items) => items.map((tile) => tile.status === 'preparing' || tile.status === 'uploading'
+      ? { ...tile, status: 'failed', progress: 0, error: 'Stopped before it finished.' }
+      : tile));
+  }, [update]);
 
   return { tiles, batch, started, pairing: pairing > 0, addFiles, remove, retry, halt, discard, reset, adopt, resume };
 }

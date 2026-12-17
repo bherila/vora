@@ -206,6 +206,32 @@ it('stops and discards only this batch after confirming', async () => {
   expect(fetchWrapper.delete).toHaveBeenCalledTimes(1);
 });
 
+it('allows retry of stopped files if the discard request fails', async () => {
+  const pending = holdUploads();
+  jest.mocked(fetchWrapper.delete).mockRejectedValueOnce(new Error('Offline'));
+  render(<Harness />);
+  choose(photos('a.jpg'));
+  await screen.findByRole('button', { name: /a\.jpg, (preparing|uploading)/ });
+  fireEvent.click(screen.getByRole('button', { name: 'Stop uploading' }));
+  const dialog = await screen.findByRole('alertdialog');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Stop and discard' }));
+  fireEvent.click(await within(dialog).findByRole('button', { name: 'Stay here' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry 1 failed' }));
+  await waitFor(() => expect(pending).toHaveLength(2));
+  pending[1]!.resolve({ id: 1, ulid: ulidOf(1) });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Add 1 file to Family' })).toBeEnabled());
+});
+
+it('shows the duration from a newly selected video before Submit', async () => {
+  jest.mocked(uploadMediaFile).mockImplementationOnce(async ({ onDuration }) => {
+    onDuration?.(75000);
+    return { id: 1, ulid: ulidOf(1) };
+  });
+  render(<Harness />);
+  choose(photos('clip.mov'));
+  expect(await screen.findByText('1:15')).toBeVisible();
+});
+
 it('asks before leaving: keep uploading, leave and keep private, or discard', async () => {
   render(<Harness />);
   choose(photos('a.jpg'));
