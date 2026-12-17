@@ -49,6 +49,10 @@ final class MediaDerivativeRebuildService
 
         return DB::transaction(function () use ($media, $admin, $kind, $ulid, $issues): MediaDerivativeRebuild {
             $media = Media::query()->lockForUpdate()->findOrFail($media->id);
+            $blocked = $this->scanner->blockedReason($kind, $media);
+            if ($blocked !== null) {
+                throw new MediaDerivativeRebuildRefused($blocked);
+            }
             $rebuild = MediaDerivativeRebuild::query()->create([
                 'ulid' => $ulid,
                 'media_id' => $media->id,
@@ -162,16 +166,10 @@ final class MediaDerivativeRebuildService
                 $locked->forceFill(['reviewed_key' => $reviewedKey])->save();
                 app(MediaObjectService::class)->pinRebuild($locked);
             });
-            $copied = $this->storage->copyFile($rebuild->disk, $rebuild->object_key, $rebuild->disk, $reviewedKey, MediaDerivativeKind::CONTENT_TYPE);
-            $copy = $copied ? $this->readBounded($rebuild->disk, $reviewedKey, $kind->maxBytes()) : null;
-            // The copy must be the bytes just checked, not a later overwrite.
-            if ($copy === null || ! hash_equals(hash('sha256', (string) $bytes), hash('sha256', $copy))) {
-                $this->refuse($rebuild, 'copy_failed');
-            }
         }
 
         $dimensions = @getimagesizefromstring((string) $bytes);
-        $outcome = DB::transaction(function () use ($request, $admin, $rebuild, $kind, $reviewedKey, $dimensions): array {
+        $outcome = DB::transaction(function () use ($request, $admin, $rebuild, $kind, $reviewedKey, $dimensions, $bytes): array {
             $locked = MediaDerivativeRebuild::query()->whereKey($rebuild->id)->lockForUpdate()->firstOrFail();
             if ($locked->status === MediaDerivativeRebuild::STATUS_COMPLETED) {
                 return ['completed' => true];
@@ -182,6 +180,18 @@ final class MediaDerivativeRebuildService
             $media = Media::withTrashed()->whereKey($locked->media_id)->lockForUpdate()->first();
             if (! $media instanceof Media || ! $this->stillCurrent($locked, $media)) {
                 return ['error' => 'stale'];
+            }
+
+            // The destination pin was committed before storage work. Serialize
+            // copying and publishing so prune or a second completion cannot
+            // release or overwrite the reviewed object between the two.
+            if ($reviewedKey !== null) {
+                $copied = $this->storage->copyFile($rebuild->disk, $rebuild->object_key, $rebuild->disk, $reviewedKey, MediaDerivativeKind::CONTENT_TYPE);
+                $copy = $copied ? $this->readBounded($rebuild->disk, $reviewedKey, $kind->maxBytes()) : null;
+                // The copy must be the bytes just checked, not a later overwrite.
+                if ($copy === null || ! hash_equals(hash('sha256', (string) $bytes), hash('sha256', $copy))) {
+                    return ['error' => 'copy_failed'];
+                }
             }
 
             $media->forceFill([
