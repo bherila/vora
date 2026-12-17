@@ -6,6 +6,7 @@ use App\Enums\Audience;
 use App\Enums\MediaPurpose;
 use App\Enums\MediaType;
 use App\Enums\ModerationStatus;
+use App\Jobs\GroupReviewedPhotos;
 use App\Models\Media;
 use App\Services\Events\EventPhotoVersions;
 use App\Support\PerceptualHash;
@@ -49,6 +50,83 @@ class PhotoVersionGroups
     }
 
     /**
+     * Submit bulk-writes ordinary drafts without model events. One dispatch
+     * per owner covers every approved, newly shared photo in that call.
+     *
+     * @param  iterable<Media>  $items
+     */
+    public function queue(iterable $items): void
+    {
+        // Inline drivers would decode an entire pass on a web worker.
+        // These installations keep using the scheduled sweep.
+        if (in_array(config('queue.default'), ['sync', 'deferred', 'null'], true)) {
+            return;
+        }
+        $owners = [];
+        foreach ($items as $media) {
+            if ($media->version_sha256 === null && $media->reviewed_object_key !== null
+                && $media->version_attempted_at === null && $this->shared($media)) {
+                $owners[$media->user_id] = true;
+            }
+        }
+        foreach (array_keys($owners) as $ownerId) {
+            DB::afterCommit(static function () use ($ownerId): void {
+                try {
+                    GroupReviewedPhotos::dispatch($ownerId);
+                } catch (\Throwable $error) {
+                    // The scheduled sweep still sees every ungrouped photo.
+                    report($error);
+                }
+            });
+        }
+    }
+
+    /** @return Builder<Media> */
+    private function pending(): Builder
+    {
+        return Media::query()->whereNull('version_group_ulid')->where('type', MediaType::Photo->value)
+            ->whereIn('mime_type', self::MIME_TYPES)->whereNotNull('user_id')
+            ->where('upload_status', 'ready')->where('moderation_status', ModerationStatus::Approved->value)
+            ->where(fn (Builder $shared) => $shared->where(fn (Builder $event) => $event->where('purpose', MediaPurpose::Event->value)->whereNotNull('event_id'))
+                ->orWhere(fn (Builder $explore) => $explore->where('purpose', MediaPurpose::Gallery->value)
+                    ->where('audience', Audience::Everyone->value)->where('discoverable', true)))
+            ->where(fn (Builder $ready) => $ready->whereNotNull('version_sha256')->orWhereNotNull('reviewed_object_key'))
+            ->where(fn (Builder $retry) => $retry->whereNotNull('version_sha256')->orWhereNull('version_attempted_at')->orWhere('version_attempted_at', '<', now()->subHour()));
+    }
+
+    /** The scheduler and the fast path share the same visibility and retry gates. */
+    public function processPending(int $limit, ?int $ownerId = null, ?float $deadline = null): int
+    {
+        $query = $this->pending()->when($ownerId !== null, fn ($q) => $q->where('user_id', $ownerId));
+        $items = (clone $query)->orderBy('version_attempted_at')->orderBy('id')->limit($limit)->get();
+        $reader = app(ReviewedPhotoFingerprint::class);
+        $grouped = 0;
+        $claimed = false;
+        foreach ($items as $media) {
+            if ($deadline !== null && microtime(true) >= $deadline) {
+                break;
+            }
+            if ($media->version_sha256 === null) {
+                // Claim before reading storage so the cron and queue workers
+                // cannot both measure the same key. A failed claim expires
+                // through the ordinary one-hour retry window.
+                if ((clone $query)->whereKey($media->id)->whereNull('version_sha256')
+                    ->where('reviewed_object_key', $media->reviewed_object_key)->where('disk', $media->disk)
+                    ->toBase()->update(['version_attempted_at' => now()]) !== 1) {
+                    continue;
+                }
+                $claimed = true;
+            }
+            $grouped += (int) $reader->verify($media);
+        }
+        if ($ownerId !== null && ($claimed || $grouped > 0) && $query->exists()) {
+            GroupReviewedPhotos::dispatch($ownerId);
+        }
+
+        return $grouped;
+    }
+
+    /**
      * Join a version group the first time the photo is shared with its place.
      * Only this row changes, and only while it has no group.
      */
@@ -60,7 +138,17 @@ class PhotoVersionGroups
                 return;
             }
         }
-        if (empty($attributes['version_sha256']) || ($attributes['version_group_ulid'] ?? null) !== null || ! $this->shared($media)) {
+        if (($attributes['version_group_ulid'] ?? null) !== null) {
+            return;
+        }
+        if (empty($attributes['version_sha256'])) {
+            if ($media->wasRecentlyCreated || $media->wasChanged(['disk', 'reviewed_object_key', 'upload_status', 'moderation_status', 'purpose', 'event_id', 'audience', 'discoverable', 'deleted_at'])) {
+                $this->queue([$media]);
+            }
+
+            return;
+        }
+        if (! $this->shared($media)) {
             return;
         }
         $media->version_inherited = false;
