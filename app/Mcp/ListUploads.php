@@ -25,8 +25,7 @@ final class ListUploads extends Tool
         $input = $request->validate(['after' => ['sometimes', 'string', 'ulid'], 'unsubmitted_only' => ['sometimes', 'boolean']]);
         $owner = request()->user();
         assert($owner instanceof User);
-        $query = $facts->owned($owner)->with(['character', 'event', 'libraryItems' => fn ($items) => $items->where('user_id', $owner->id)->with('collections')])
-            ->withCount(['shareLinks as active_links' => fn ($links) => $links->active(), 'audienceMembers']);
+        $query = $facts->owned($owner);
         if (isset($input['after'])) {
             $query->where('ulid', '>', strtoupper($input['after']));
         }
@@ -35,6 +34,7 @@ final class ListUploads extends Tool
         }
         $rows = $query->orderBy('ulid')->limit(51)->get();
         $page = $rows->take(50);
+        $facts->load($owner, $page);
 
         return Response::json([
             'files' => $page->filter(fn (Media $file) => $owner->can('view', $file))

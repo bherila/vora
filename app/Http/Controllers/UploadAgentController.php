@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\Uploads\ConfirmUploadReviewRequest;
 use App\Mcp\UploadConnection;
 use App\Mcp\UploadReview;
 use App\Models\User;
@@ -40,15 +41,9 @@ final class UploadAgentController
         return $this->showReview($request->user(), $id);
     }
 
-    public function confirm(Request $request, string $id): Response
+    public function confirm(ConfirmUploadReviewRequest $request, string $id): Response
     {
-        // Neither an MCP bearer nor a preview URL can consent. Accept only
-        // the one-time value from the signed-in owner's review page.
-        abort_if(array_diff(array_keys($request->all()), ['_token', 'confirmation']) !== [], 422);
-        $value = $request->post('confirmation');
-        abort_unless(is_string($value) && strlen($value) === 64, 422);
-
-        return $this->showReview($request->user(), $id, $value);
+        return $this->showReview($request->user(), $id, $request->validated('confirmation'));
     }
 
     private function showReview(User $owner, string $id, ?string $confirmation = null): Response

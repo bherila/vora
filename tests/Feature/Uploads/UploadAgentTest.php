@@ -4,9 +4,13 @@ namespace Tests\Feature\Uploads;
 
 use App\Enums\Audience;
 use App\Enums\MediaPurpose;
+use App\Enums\RestrictionCapability;
 use App\Models\Event;
+use App\Models\FollowRequest;
 use App\Models\Media;
+use App\Models\PrivacyAuditLog;
 use App\Models\User;
+use App\Models\UserRestriction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
@@ -184,6 +188,77 @@ class UploadAgentTest extends TestCase
             $this->post($url, compact('confirmation'))->assertConflict();
             $this->assertFalse($file->fresh()->isSubmitted());
         }
+    }
+
+    public function test_a_bearer_can_read_without_a_browser_but_cannot_approve_or_create_another_connection(): void
+    {
+        $file = $this->draft();
+        [$url, $confirmation] = $this->preview([$file]);
+        auth()->forgetGuards();
+        $this->flushSession();
+        $this->assertSame($file->ulid, $this->tool('list_uploads')['files'][0]['ulid']);
+        $headers = ['Authorization' => 'Bearer '.$this->token];
+        $this->postJson($url, compact('confirmation'), $headers)->assertUnauthorized();
+        $this->postJson('/uploads/agent/connect', [], $headers)->assertUnauthorized();
+        $this->assertFalse($file->fresh()->isSubmitted());
+        $this->owner->forceFill(['is_disabled' => true])->saveQuietly();
+        $this->rpc('tools/list')->assertUnauthorized();
+    }
+
+    public function test_existing_profile_edits_use_the_web_privacy_audit_and_recheck_recipients(): void
+    {
+        $file = Media::factory()->for($this->owner)->approved()->create(['audience' => Audience::Everyone]);
+        [$url, $confirmation] = $this->preview([$file]);
+        FollowRequest::create(['requester_id' => $this->other->id, 'recipient_id' => $this->owner->id, 'status' => 'accepted']);
+        $this->post($url, compact('confirmation'))->assertConflict();
+        $this->assertSame(Audience::Everyone, $file->fresh()->audience);
+        [$url, $confirmation] = $this->preview([$file]);
+        $this->post($url, compact('confirmation'))->assertOk();
+        $this->assertSame(Audience::Followers, $file->fresh()->audience);
+        $this->assertDatabaseHas('privacy_audit_logs', ['privacyable_id' => $file->id, 'action' => PrivacyAuditLog::ACTION_UPDATED, 'user_id' => $this->owner->id]);
+    }
+
+    public function test_a_new_restriction_stops_an_existing_proposal(): void
+    {
+        $file = $this->draft();
+        [$url, $confirmation] = $this->preview([$file]);
+        UserRestriction::create(['user_id' => $this->owner->id, 'capability' => RestrictionCapability::MediaUpload]);
+        $this->post($url, compact('confirmation'))->assertConflict();
+        $this->assertFalse($file->fresh()->isSubmitted());
+    }
+
+    public function test_oversized_or_ambiguous_proposals_are_refused(): void
+    {
+        $file = $this->draft();
+        $profile = ['kind' => 'profile', 'files' => [$file->ulid]];
+        foreach ([
+            $profile, $profile + ['audience' => 'only_me', 'discoverable' => true],
+            $profile + ['audience' => 'everyone', 'confirm' => true],
+            ['kind' => 'collection', 'files' => array_fill(0, 26, $file->ulid)],
+            ['kind' => 'collection', 'files' => [$file->ulid, $file->ulid]],
+        ] as $arguments) {
+            $this->rpc('tools/call', ['name' => 'preview_uploads', 'arguments' => $arguments])->assertJsonPath('result.isError', true);
+        }
+        $this->assertFalse($file->fresh()->isSubmitted());
+    }
+
+    public function test_lists_only_visible_events_and_the_owners_current_library_filing(): void
+    {
+        $file = $this->draft();
+        $event = Event::create(['name' => 'Reception', 'visibility' => 'specific', 'timezone' => 'UTC']);
+        $event->members()->attach($this->owner);
+        $eventFile = Media::factory()->for($this->owner)->approved()->create(['event_id' => $event->id, 'purpose' => MediaPurpose::Event]);
+        $group = $this->owner->libraryCollections()->create(['name' => 'Album']);
+        $group->members()->attach($this->other);
+        [$url, $confirmation] = $this->preview([$file], ['kind' => 'collection', 'target' => $group->ulid]);
+        $this->post($url, compact('confirmation'))->assertOk();
+        $rows = collect($this->tool('list_uploads')['files'])->keyBy('ulid');
+        $this->assertSame($group->ulid, $rows[$file->ulid]['collections'][0]['ulid']);
+        $this->assertTrue($rows[$file->ulid]['collections'][0]['shared']);
+        $this->assertSame('Reception', $rows[$eventFile->ulid]['event']['name']);
+        $event->members()->detach($this->owner);
+        $this->assertSame([], $this->tool('list_destinations')['events']);
+        $this->assertNull(collect($this->tool('list_uploads')['files'])->keyBy('ulid')[$eventFile->ulid]['event']);
     }
 
     public function test_revocation_and_expiry_end_access_and_invalidate_reviews(): void

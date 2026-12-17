@@ -19,7 +19,7 @@ final class PreviewUploads extends Tool
 
     protected string $name = 'preview_uploads';
 
-    protected string $description = 'Propose up to 25 files for one destination. Use one proposal per group. Pass the review URL to the owner for confirmation. No change is made here. A profile proposal sets privacy, including on existing posts, without a feed announcement.';
+    protected string $description = 'Propose up to 25 files for one destination. Use one proposal per group. Pass the review URL to the owner for confirmation. No change is made here. A profile proposal sets privacy, including on existing posts, and retains existing public links and Library access.';
 
     public function schema(JsonSchema $schema): array
     {

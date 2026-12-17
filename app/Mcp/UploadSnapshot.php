@@ -5,10 +5,12 @@ namespace App\Mcp;
 use App\Enums\EventOriginalDownloads;
 use App\Enums\EventVisibility;
 use App\Enums\OriginalDownloadOverride;
+use App\Models\FollowRequest;
 use App\Models\Media;
 use App\Models\PrivacyAuditLog;
 use App\Models\User;
 use App\Services\Uploads\Destinations\LockedDestination;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
 /** Capture both the visible diff and the authorization state behind it under Submit's locks. */
@@ -26,8 +28,15 @@ final class UploadSnapshot
         $state = [
             'input' => $input, 'owner' => $user->id, 'admin' => $user->isAdmin(),
             'modules' => config('instance.modules'), 'library' => $user->canUseLibrary(),
+            'profile' => $user->profile_audience,
+            'profile_members' => $user->profileAudienceMembers()->orderBy('user_id')->lockForUpdate()->pluck('user_id')->all(),
             'restrictions' => $user->restrictions()->active()->lockForUpdate()->orderBy('id')->pluck('capability', 'id')->all(),
         ];
+        if ($input['kind'] === 'profile') {
+            $state['relationships'] = FollowRequest::query()->where('status', FollowRequest::STATUS_ACCEPTED)
+                ->where(fn ($edges) => $edges->where('recipient_id', $user->id)->orWhere('requester_id', $user->id))
+                ->orderBy('id')->lockForUpdate()->get(['id', 'recipient_id', 'recipient_character_id', 'requester_id'])->toArray();
+        }
         $event = $target->event;
         $collection = $target->destination->collection;
         if ($event) {
@@ -45,21 +54,25 @@ final class UploadSnapshot
             $to = 'Add to your private Library. Existing access stays in place.';
         } else {
             $to = 'Profile · '.str_replace('_', ' ', $input['audience'])
-                .($input['discoverable'] ?? false ? ' · Listed in Explore' : ' · Hidden from Explore')
-                .'. No new feed post. Existing links and Library access stay in place.';
+                .(($input['discoverable'] ?? false) ? ' · Listed in Explore' : ' · Hidden from Explore')
+                .'. Existing posts follow this privacy. Public links and Library access stay in place.';
         }
 
+        $files = new Collection(array_column($plan, 'media'));
+        $this->facts->load($user, $files, lock: true);
+        $auditIds = PrivacyAuditLog::query()->where('privacyable_type', (new Media)->getMorphClass())
+            ->whereIn('privacyable_id', $files->modelKeys())->groupBy('privacyable_id')
+            ->selectRaw('privacyable_id, MAX(id) AS latest')->pluck('latest', 'privacyable_id');
+        $files->load(['shareLinks' => fn ($links) => $links->active()->orderBy('id')->lockForUpdate()
+            ->select(['id', 'media_id', 'expires_at', 'include_live'])]);
         $changes = [];
         foreach ($plan as ['media' => $file, 'action' => $action]) {
             abort_unless($file->user_id === $user->id && $user->can('view', $file) && $user->can('update', $file), 404);
-            $file->load(['libraryItems' => fn ($items) => $items->where('user_id', $user->id)->lockForUpdate()->with('collections')]);
-            $file->loadCount(['shareLinks as active_links' => fn ($links) => $links->active(), 'audienceMembers']);
             $before = $this->facts->describe($user, $file);
             $state['files'][] = [
                 $file->getRawOriginal(), $file->privacySnapshot(), $action,
                 $file->character?->getRawOriginal(), $file->character?->privacySnapshot(),
-                $file->shareLinks()->active()->orderBy('id')->lockForUpdate()->get(['id', 'expires_at', 'include_live'])->toArray(),
-                PrivacyAuditLog::query()->where('privacyable_type', $file->getMorphClass())->where('privacyable_id', $file->id)->max('id'),
+                $file->shareLinks->toArray(), $auditIds->get($file->id),
             ];
             foreach ($file->libraryItems as $item) {
                 $state['library'][$item->id] = [
@@ -72,11 +85,19 @@ final class UploadSnapshot
                 }
             }
             $effect = $to;
+            if ($collection && $file->libraryItems->contains(fn ($item) => $item->collections->contains($collection))) {
+                $action = 'unchanged';
+            } elseif ($input['kind'] === 'collection' && ! $collection && $before['in_library']) {
+                $action = 'unchanged';
+            }
+            if ($input['kind'] === 'profile' && $before['privacy']['specific_people'] > 0) {
+                $effect .= ' This replaces the current list of selected people.';
+            }
             if ($event) {
                 $downloads = match ($file->original_download ?? OriginalDownloadOverride::Inherit) {
                     OriginalDownloadOverride::Allow => true,
                     OriginalDownloadOverride::Block => false,
-                    OriginalDownloadOverride::Inherit => $event->original_downloads === EventOriginalDownloads::Everyone,
+                    OriginalDownloadOverride::Inherit => ($event->original_downloads ?? EventOriginalDownloads::Everyone) === EventOriginalDownloads::Everyone,
                 };
                 $effect .= $downloads ? ' · Attendees can download originals' : ' · Only owners and organizers can download originals';
             }
