@@ -184,8 +184,11 @@ export function EventOrganizerPage() {
         const memberships = data.events.filter((event) => attendee.event_ulids.includes(event.ulid));
         return <Card key={attendee.id} className="min-w-0"><CardContent className="space-y-3 p-4">
           <div className="flex flex-wrap items-center gap-2"><h2 className="break-words font-semibold">{attendee.display_name}</h2><Badge variant="outline">{attendee.approved ? 'Approved' : 'Awaiting approval'}</Badge>{attendee.is_admin && <Badge variant="outline">Administrator</Badge>}</div>
-          <p className="break-all text-sm text-muted-foreground">{attendee.email}</p>
-          {blocked && <p className="text-sm">{blocked} <a href="/admin/users" className="underline">Manage account</a></p>}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <span className="break-all text-muted-foreground">{attendee.email}</span>
+            <a href={`/admin/users#user-${attendee.id}`} className="underline underline-offset-4" aria-label={`Manage account for ${attendee.display_name}`}>Manage account</a>
+          </div>
+          {blocked && <p className="text-sm">{blocked}</p>}
           <p className="text-sm">{attendee.is_admin ? 'Administrator access to every Event.' : `Selected Events: ${memberships.length ? memberships.map((event) => event.name).join(', ') : 'None'}. All-attendee Events become available after account approval and eligibility checks.`}</p>
           <div className="flex flex-wrap gap-2">{!attendee.approved && <Button size="sm" aria-label={`Approve ${attendee.display_name}`} disabled={busy || !attendee.can_approve} onClick={() => void changeAttendee(attendee, true)}>Approve</Button>}<Button size="sm" variant="outline" aria-label={`Edit Event access for ${attendee.display_name}`} disabled={busy || !attendee.can_manage_access} onClick={() => setEditing(attendee)}>Edit Event access</Button></div>
           <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" aria-label={`Skip upload review for ${attendee.display_name}`} checked={attendee.event_uploads_auto_approved} disabled={busy} onChange={() => void changeAttendee(attendee, false)} /><span>Publish this attendee’s Event uploads without review.</span></label>
