@@ -216,6 +216,32 @@ Approved playback and public/discovery URLs use these reviewed copies. The
 original upload keys remain client-overwritable until their presigned URLs
 expire, so they are never the trust anchor after review.
 
+### Photo storage after approval
+
+Individual and bulk approvals both retain the original upload. If an admin
+later rejects the photo, Vora clears the reviewed references and uses the
+upload again. Deleting the upload directly from storage can break that path.
+
+The scheduler runs `media:retry-object-deletes` every minute. It processes
+deletions already queued after the last reference was released. It does not
+scan approved photos for duplicates. See [Stored objects and deletion](invariants.md#stored-objects-and-deletion).
+
+**Proposed consolidation (not implemented).** An hourly job would scan
+bounded batches of approved still photos regardless of approval date or
+method. A dry run would report eligible photos and estimated reclaimable
+bytes, counting shared objects only once and excluding those still in use.
+
+After the upload window closes, verify that the full-resolution upload and
+reviewed object have identical bytes. Equal sizes alone are insufficient.
+Skip missing, changed or unverifiable pairs. Under lock, recheck approval
+and both object identities, then use a Media model save to make the reviewed
+object the permanent original as well. This keeps it available after rejection.
+
+Let the existing deletion service release the old upload only after all
+references and holds clear, including retained Saves, open rebuilds and
+legacy rekey holds. A repeat scan should skip already consolidated photos.
+Videos, Live Photos and derivatives are outside this proposal.
+
 ### Re-keying legacy images
 
 `php artisan media:rekey-opaque` moves the objects of existing rows to the
