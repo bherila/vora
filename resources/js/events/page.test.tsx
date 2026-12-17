@@ -406,6 +406,62 @@ describe('EventsPage', () => {
     expect(screen.getByRole('button', { name: 'Load more' })).toBeEnabled();
   });
 
+  it('keeps a filtered review on the pending queue when search is cleared', async () => {
+    window.history.replaceState({}, '', '/events?event_ulid=event-one&review=1&title=Missing');
+    const original = jest.mocked(fetchWrapper.get).getMockImplementation()!;
+    const photo = {
+      ...media, type: 'photo', purpose: 'event', title: 'First dance', under_review: true,
+      review: { pending: true, batch_original_url: '/original', review_version: 'v1', requires_original_check: false },
+    };
+    jest.mocked(fetchWrapper.get).mockImplementation(async (url) => {
+      if (url === '/api/events/media?page=1&event_ulid=event-one&review=1&title=Missing') return { data: [], meta };
+      if (url === '/api/events/media?page=1&event_ulid=event-one&review=1') return { data: [photo], meta };
+      return original(url);
+    });
+    render(<EventsPage />);
+    await screen.findByText('No pending uploads match these filters.');
+    expect(screen.queryByRole('button', { name: 'Review photos in bulk' })).toBeNull();
+    fireEvent.click(screen.getByRole('link', { name: 'Clear filters' }));
+    expect(window.location.search).toBe('?event_ulid=event-one&review=1');
+    expect(await screen.findByRole('button', { name: 'Review photos in bulk' })).toBeVisible();
+  });
+
+  it('searches the selected event, resets pagination, and restores search fields with history', async () => {
+    window.history.replaceState({}, '', '/events?event_ulid=event-one&favorites_of=7&sort=recent&page=2');
+    render(<EventsPage />);
+    await screen.findByRole('link', { name: 'Open Welcome video' });
+    const title = screen.getByLabelText('Title contains');
+    expect(title).toHaveAttribute('maxlength', '100');
+    expect(screen.getByText(/Dates include both days in UTC/)).toBeVisible();
+    fireEvent.change(title, { target: { value: '  dinner & dancing  ' } });
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-11-01' } });
+    const through = screen.getByLabelText('Through');
+    expect(through).toHaveAttribute('min', '2026-11-01');
+    fireEvent.change(through, { target: { value: '2026-11-02' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    const toggle = screen.getByRole('button', { name: 'Filter media' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveFocus();
+    const filters = 'event_ulid=event-one&favorites_of=7&sort=recent&title=dinner+%26+dancing&from=2026-11-01&to=2026-11-02';
+    expect(window.location.search).toBe('?' + filters);
+    await waitFor(() => expect(fetchWrapper.get).toHaveBeenCalledWith('/api/events/media?page=1&' + filters));
+    expect(await screen.findByRole('link', { name: 'Open Welcome video' })).toHaveAttribute('href', '/events?' + filters + '&item=media-one');
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await waitFor(() => expect(fetchWrapper.get).toHaveBeenCalledWith('/api/events/media?page=2&' + filters));
+    fireEvent.click(screen.getByRole('link', { name: 'Clear filters' }));
+    expect(window.location.search).toBe('?event_ulid=event-one&sort=recent');
+    await waitFor(() => expect(fetchWrapper.get).toHaveBeenCalledWith('/api/events/media?page=1&event_ulid=event-one&sort=recent'));
+    act(() => { window.history.replaceState({}, '', '/events?' + filters); window.dispatchEvent(new PopStateEvent('popstate')); });
+    fireEvent.click(toggle);
+    expect(await screen.findByLabelText('Title contains')).toHaveValue('dinner & dancing');
+    expect(screen.getByLabelText('From')).toHaveValue('2026-11-01');
+    expect(screen.getByLabelText('Through')).toHaveValue('2026-11-02');
+    fireEvent.change(screen.getByLabelText('Event'), { target: { value: '' } });
+    expect(window.location.search).toBe('?favorites_of=7&sort=recent');
+    await screen.findByText('Select an event to search by title or date.');
+    expect(screen.queryByRole('search')).toBeNull();
+  });
+
   it('retains event and favorite filters through pagination and browser history', async () => {
     window.history.replaceState({}, '', '/events?event_ulid=event-one&favorites_of=7');
     render(<EventsPage />);

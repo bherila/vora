@@ -44,11 +44,48 @@ function pageUrl(params: URLSearchParams, changes: Record<string, string | null>
 
 type GalleryView = 'gallery' | 'details';
 
-interface ListingFilters {
-  page: number;
+const clearSearch = { title: null, from: null, to: null };
+
+interface GallerySearch {
+  title: string;
+  from: string;
+  to: string;
+}
+
+interface GallerySearchFormProps extends GallerySearch {
+  timezone: string;
+  onSearch: (values: GallerySearch) => void;
+}
+
+function GallerySearchForm({ title, from, to, timezone, onSearch }: GallerySearchFormProps) {
+  const [query, setQuery] = useState(title);
+  const [start, setStart] = useState(from);
+  const [end, setEnd] = useState(to);
+  return <form role="search" aria-label="Search event media" className="grid w-full min-w-0 gap-3 border-t pt-3 sm:grid-cols-2 lg:grid-cols-[1fr_11rem_11rem_auto] lg:items-end" onSubmit={(event) => {
+    event.preventDefault();
+    onSearch({ title: query.trim(), from: start, to: end });
+  }}>
+    <div className="grid min-w-0 gap-1 sm:col-span-2 lg:col-span-1">
+      <Label htmlFor="event-title">Title contains</Label>
+      <Input id="event-title" type="search" name="title" maxLength={100} value={query} onChange={(event) => setQuery(event.target.value)} />
+    </div>
+    <div className="grid min-w-0 gap-1">
+      <Label htmlFor="event-from">From</Label>
+      <Input id="event-from" type="date" name="from" min="1990-01-01" max="2100-12-31" value={start} onChange={(event) => setStart(event.target.value)} aria-describedby="event-date-help" />
+    </div>
+    <div className="grid min-w-0 gap-1">
+      <Label htmlFor="event-to">Through</Label>
+      <Input id="event-to" type="date" name="to" min={start || '1990-01-01'} max="2100-12-31" value={end} onChange={(event) => setEnd(event.target.value)} aria-describedby="event-date-help" />
+    </div>
+    <Button type="submit" className="sm:col-span-2 lg:col-span-1">Search</Button>
+    <p id="event-date-help" className="col-span-full text-xs text-muted-foreground">Dates include both days in {timezone}. We use the time taken, or upload time when unknown.</p>
+  </form>;
+}
+
+interface ListingFilters extends GallerySearch {
   eventUlid: string;
   section: string;
-  viewerId: number;
+  viewerId: number | undefined;
   attendeeId: string;
   favoritesOf: string;
   featured: boolean;
@@ -57,18 +94,25 @@ interface ListingFilters {
   reviewMode: boolean;
 }
 
-/** The media listing's query string, for the shown page or a neighbouring one. */
-function listingQuery({ page, eventUlid, section, viewerId, attendeeId, favoritesOf, featured, videoFilter, recent, reviewMode }: ListingFilters): string {
-  const search = new URLSearchParams({ page: String(page) });
+/** All pages, including prefetched neighbours, share a single filter set. */
+function listingFilters({ eventUlid, section, viewerId, attendeeId, favoritesOf, featured, videoFilter, recent, reviewMode, title, from, to }: ListingFilters): string {
+  const search = new URLSearchParams();
   if (eventUlid) search.set('event_ulid', eventUlid);
-  if (section === 'mine') search.set('attendee_id', String(viewerId));
+  if (section === 'mine' && viewerId) search.set('attendee_id', String(viewerId));
   else if (attendeeId) search.set('attendee_id', attendeeId);
   if (favoritesOf) search.set('favorites_of', favoritesOf);
   if (featured) search.set('featured', '1');
   if (videoFilter) search.set('video', videoFilter);
   if (recent) search.set('sort', 'recent');
   if (reviewMode) search.set('review', '1');
+  if (title) search.set('title', title);
+  if (from) search.set('from', from);
+  if (to) search.set('to', to);
   return search.toString();
+}
+
+function listingQuery(page: number, filters: string): string {
+  return `page=${page}${filters ? '&' + filters : ''}`;
 }
 
 interface DetailResponse { data: EventMediaItem }
@@ -156,6 +200,7 @@ export function EventsPage() {
   const [activeItem, setActiveItem] = useState<EventMediaItem | null>(null);
   const [revision, setRevision] = useState(0);
   const [curatorsOpen, setCuratorsOpen] = useState(false);
+  const filterButton = useRef<HTMLButtonElement>(null);
   const [filtersOpen, setFiltersOpen] = useState<boolean | null>(null);
   const [joiningLinkFallback, setJoiningLinkFallback] = useState('');
   const [listRevision, setListRevision] = useState(0);
@@ -180,6 +225,9 @@ export function EventsPage() {
   const attendeeId = attendeePath?.[1] ?? params.get('attendee_id') ?? '';
   const attendeeIndex = /^\/(?:events\/)?attendees\/?$/.test(parsed.pathname);
   const eventUlid = params.get('event_ulid') ?? '';
+  const title = eventUlid ? params.get('title') ?? '' : '';
+  const from = eventUlid ? params.get('from') ?? '' : '';
+  const to = eventUlid ? params.get('to') ?? '' : '';
   const favoritesOf = favoritesEnabled ? params.get('favorites_of') ?? '' : '';
   const featured = favoritesEnabled && params.get('featured') === '1';
   const recent = params.get('sort') === 'recent';
@@ -299,6 +347,7 @@ export function EventsPage() {
   }, [revision]);
 
   const viewerId = settings?.viewer_id;
+  const filters = listingFilters({ eventUlid, section, viewerId, attendeeId, favoritesOf, featured, videoFilter, recent, reviewMode, title, from, to });
   useEffect(() => {
     nextRequest.current?.abort();
     nextRequest.current = null;
@@ -308,13 +357,12 @@ export function EventsPage() {
     let active = true;
     let timer: number | undefined;
     let attempts = 0;
-    const filters = { eventUlid, section, viewerId, attendeeId, favoritesOf, featured, videoFilter, recent, reviewMode };
-    const base = viewerId + ':' + listingQuery({ page, ...filters });
+    const base = viewerId + ':' + listingQuery(page, filters);
     const changed = previousListing.current !== base;
     previousListing.current = base;
     const targetPage = changed ? page : detailPage.current ?? page;
     detailPage.current = null;
-    const key = listingQuery({ page: targetPage, ...filters });
+    const key = listingQuery(targetPage, filters);
     // A page the viewer warmed while at the edge of this one; later polls fetch afresh.
     let warmed = prefetchCachesOf(prefetchCaches).listing.take(key);
     if (changed) { setLoading(true); reset(); }
@@ -366,7 +414,7 @@ export function EventsPage() {
     };
     void load();
     return () => { active = false; window.clearTimeout(timer); nextRequest.current?.abort(); };
-  }, [reset, put, showMedia, viewerId, page, eventUlid, section, attendeeId, favoritesOf, featured, videoFilter, recent, reviewMode, revision, listRevision]);
+  }, [reset, put, showMedia, viewerId, page, filters, revision, listRevision]);
 
   useEffect(() => {
     let active = true;
@@ -410,7 +458,7 @@ export function EventsPage() {
   const loadNext = useCallback((openFirst = false): void => {
     if (!viewerId || !meta?.has_more || nextRequest.current || loading) return;
     const target = lastLoaded + 1;
-    const query = listingQuery({ page: target, eventUlid, section, viewerId, attendeeId, favoritesOf, featured, videoFilter, recent, reviewMode });
+    const query = listingQuery(target, filters);
     const controller = new AbortController();
     nextRequest.current = controller;
     setAppending(true);
@@ -440,7 +488,7 @@ export function EventsPage() {
         setAppending(false);
       }
     });
-  }, [viewerId, meta, loading, lastLoaded, eventUlid, section, attendeeId, favoritesOf, featured, videoFilter, recent, reviewMode, put, byId, page]);
+  }, [viewerId, meta, loading, lastLoaded, filters, put, byId, page]);
   const sentinel = useGallerySentinel(
     showMedia && !!meta?.has_more && !reviewMode && !itemUlid && !loading && !appending && !appendError,
     loadNext, prefetchAllowed() ? 720 : 0,
@@ -500,7 +548,7 @@ export function EventsPage() {
         .catch(() => undefined);
     };
     const warmPage = (target: number, edge: 'first' | 'last'): void => {
-      const query = listingQuery({ page: target, eventUlid, section, viewerId, attendeeId, favoritesOf, featured, videoFilter, recent, reviewMode });
+      const query = listingQuery(target, filters);
       void prefetchInto(caches.listing, query, () => fetchListing(query))
         .then(({ data }) => {
           const neighbour = edge === 'first' ? data[0] : data.at(-1);
@@ -515,7 +563,7 @@ export function EventsPage() {
     if (next) warmDetail(next.ulid);
     else if (hasMore) warmPage(lastLoaded + 1, 'first');
     return () => controller.abort();
-  }, [prefetchFrom, shownUlid, items, page, lastLoaded, hasMore, viewerId, eventUlid, section, attendeeId, favoritesOf, featured, videoFilter, recent, reviewMode]);
+  }, [prefetchFrom, shownUlid, items, page, lastLoaded, hasMore, viewerId, filters]);
   const copyJoiningLink = async (): Promise<void> => {
     if (!selectedEvent) return;
     try {
@@ -527,25 +575,32 @@ export function EventsPage() {
       toast.error('Clipboard access is unavailable. Select and copy the joining link below.');
     }
   };
-  const allMediaUrl = pageUrl(params, { review: null, event_ulid: null, section: null, attendee_id: null, favorites_of: null, featured: null, video: null, page: null, item: null }, '/events');
-  const eventsUrl = pageUrl(params, { review: null, event_ulid: null, section: 'events', attendee_id: null, favorites_of: null, featured: null, video: null, page: null, item: null }, '/events');
+  const allMediaUrl = pageUrl(params, { ...clearSearch, review: null, event_ulid: null, section: null, attendee_id: null, favorites_of: null, featured: null, video: null, page: null, item: null }, '/events');
+  const eventsUrl = pageUrl(params, { ...clearSearch, review: null, event_ulid: null, section: 'events', attendee_id: null, favorites_of: null, featured: null, video: null, page: null, item: null }, '/events');
   // The event form returns here, without an open item.
   const returnPath = pageUrl(params, { item: null }, parsed.pathname);
   // The upload page opens on this event, or on Events with none chosen yet.
   const uploadUrl = pageUrl(new URLSearchParams(), {
     to: selectedEvent ? null : 'event', event: selectedEvent?.ulid ?? null, from: returnPath === '/events' ? null : returnPath,
   }, '/upload');
-  const attendeesUrl = pageUrl(params, { review: null, section: null, attendee_id: null, favorites_of: null, featured: null, video: null, page: null, item: null }, '/attendees');
-  const featuredUrl = pageUrl(params, { review: null, section: null, attendee_id: null, favorites_of: null, featured: '1', page: null, item: null }, '/events');
-  const mineUrl = pageUrl(params, { review: null, section: 'mine', attendee_id: null, favorites_of: null, featured: null, video: null, page: null, item: null }, '/events');
+  const attendeesUrl = pageUrl(params, { ...clearSearch, review: null, section: null, attendee_id: null, favorites_of: null, featured: null, video: null, page: null, item: null }, '/attendees');
+  const featuredUrl = pageUrl(params, { ...clearSearch, review: null, section: null, attendee_id: null, favorites_of: null, featured: '1', page: null, item: null }, '/events');
+  const mineUrl = pageUrl(params, { ...clearSearch, review: null, section: 'mine', attendee_id: null, favorites_of: null, featured: null, video: null, page: null, item: null }, '/events');
 
   const curatorNames = settings?.featured_curators.map((curator) => curator.display_name).join(' & ') ?? '';
   const featuredLabel = curatorNames ? `${curatorNames}’s favorites` : 'Featured favorites';
-  const filtersActive = !!attendeeId || !!favoritesOf || featured || !!videoFilter || section === 'mine';
+  const filtersActive = !!title || !!from || !!to || !!attendeeId || !!favoritesOf || featured || !!videoFilter || section === 'mine';
   const filtersVisible = filtersOpen ?? filtersActive;
-  const reviewUrl = pageUrl(params, { review: '1', section: null, attendee_id: null, favorites_of: null, featured: null, video: null, page: null, item: null }, '/events');
+  const searchGallery = (values: GallerySearch): void => {
+    // On a phone the expanded filters can fill the screen. Reveal the
+    // results and leave keyboard focus on the button to edit the search.
+    setFiltersOpen(false);
+    filterButton.current?.focus({ preventScroll: true });
+    navigate(pageUrl(params, { ...values, page: null, item: null }));
+  };
+  const reviewUrl = pageUrl(params, { ...clearSearch, review: '1', section: null, attendee_id: null, favorites_of: null, featured: null, video: null, page: null, item: null }, '/events');
   const pendingReviewCount = settings?.pending_review_count ?? 0;
-  const clearFiltersUrl = pageUrl(params, { review: null, attendee_id: null, favorites_of: null, featured: null, video: null, section: null, page: null, item: null }, '/events');
+  const clearFiltersUrl = pageUrl(params, { ...clearSearch, review: reviewMode ? '1' : null, attendee_id: null, favorites_of: null, featured: null, video: null, section: null, page: null, item: null }, '/events');
   const videoFilterUrl = (value: string): string => pageUrl(params, { video: videoFilter === value ? null : value, review: null, page: null, item: null }, '/events');
   const mediaHeading = reviewMode ? 'Awaiting review' : featured ? featuredLabel : favoritesOf ? `${attendees.find((entry) => String(entry.id) === favoritesOf)?.display_name ?? 'Attendee'}’s favorites` : section === 'mine' ? 'My uploads' : selectedAttendee ? `Uploads by ${selectedAttendee.display_name}` : selectedEvent?.name ?? 'All photos & videos';
 
@@ -596,19 +651,19 @@ export function EventsPage() {
     {initialLoading ? <p role="status">Loading events…</p> : error ? <div role="alert" className="space-y-2 text-sm text-destructive"><p>{error}</p><Button variant="outline" onClick={refresh}>Try again</Button></div> : <>
       {isEventIndex && <section aria-label="Available events" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {events.length === 0 && <p className="text-sm text-muted-foreground">No events are available yet. An organizer will add them here.</p>}
-        {events.map((event) => <Card key={event.ulid} className="py-0"><CardContent className="grid gap-2 p-4"><h2 className="font-semibold"><a href={pageUrl(params, { event_ulid: event.ulid, section: null, page: null, item: null }, '/events')} className="block underline underline-offset-4">{event.name}</a></h2>{eventDate(event) && <p className="text-xs text-muted-foreground">{eventDate(event)}</p>}<p className="text-xs text-muted-foreground">{event.visibility === 'everyone' ? 'All attendees' : 'Selected attendees'}</p>{event.description && <p className="text-sm">{event.description}</p>}{event.can_manage && <Button asChild size="sm" variant="outline"><a href={eventFormHref(event.ulid, returnPath)}>Edit {event.name}</a></Button>}</CardContent></Card>)}
+        {events.map((event) => <Card key={event.ulid} className="py-0"><CardContent className="grid gap-2 p-4"><h2 className="font-semibold"><a href={pageUrl(params, { ...clearSearch, event_ulid: event.ulid, section: null, page: null, item: null }, '/events')} className="block underline underline-offset-4">{event.name}</a></h2>{eventDate(event) && <p className="text-xs text-muted-foreground">{eventDate(event)}</p>}<p className="text-xs text-muted-foreground">{event.visibility === 'everyone' ? 'All attendees' : 'Selected attendees'}</p>{event.description && <p className="text-sm">{event.description}</p>}{event.can_manage && <Button asChild size="sm" variant="outline"><a href={eventFormHref(event.ulid, returnPath)}>Edit {event.name}</a></Button>}</CardContent></Card>)}
       </section>}
       {listRefreshPaused && <p role="status" className="text-sm text-muted-foreground">Automatic updates have paused. Choose Check for updates to look again.</p>}
       {!isEventIndex && <div className="flex flex-wrap items-center gap-1 sm:gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-1">
           <div className="relative min-w-0 flex-1 md:max-w-64">
             <Label htmlFor="event-filter" className="sr-only">Event</Label>
-            <select id="event-filter" className="h-10 w-full min-w-0 appearance-none truncate rounded-md border bg-background pl-3 pr-7 text-sm font-medium hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" value={eventUlid} onChange={(event) => navigate(pageUrl(params, { event_ulid: event.target.value, section: null, page: null, item: null }))}><option value="">All events</option>{events.map((event) => <option key={event.ulid} value={event.ulid}>{event.name}</option>)}</select>
+            <select id="event-filter" className="h-10 w-full min-w-0 appearance-none truncate rounded-md border bg-background pl-3 pr-7 text-sm font-medium hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" value={eventUlid} onChange={(event) => navigate(pageUrl(params, { ...clearSearch, event_ulid: event.target.value, section: null, page: null, item: null }))}><option value="">All events</option>{events.map((event) => <option key={event.ulid} value={event.ulid}>{event.name}</option>)}</select>
             <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-1.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           </div>
           {selectedEvent && <Button variant="ghost" size="icon" aria-label="Copy joining link" title="Copy joining link" onClick={() => void copyJoiningLink()}><Link2 aria-hidden="true" /></Button>}
           {selectedEvent?.can_manage && <Button asChild variant="ghost" size="icon"><a href={eventFormHref(selectedEvent.ulid, returnPath)} aria-label="Edit event" title="Edit event"><Pencil aria-hidden="true" /></a></Button>}
-          <Button variant="ghost" size="icon" className="relative" aria-label="Filter media" title="Filter media" aria-expanded={filtersVisible} aria-controls="event-media-filters" onClick={() => setFiltersOpen((value) => !(value ?? filtersActive))}><SlidersHorizontal aria-hidden="true" />{filtersActive && <span aria-hidden="true" className="absolute right-1.5 top-1.5 size-2 rounded-full bg-primary" />}</Button>
+          <Button ref={filterButton} variant="ghost" size="icon" className="relative" aria-label="Filter media" title="Filter media" aria-expanded={filtersVisible} aria-controls="event-media-filters" onClick={() => setFiltersOpen((value) => !(value ?? filtersActive))}><SlidersHorizontal aria-hidden="true" />{filtersActive && <span aria-hidden="true" className="absolute right-1.5 top-1.5 size-2 rounded-full bg-primary" />}</Button>
           <Button variant="ghost" size="icon" aria-label="Check for updates" title="Check for updates" onClick={refresh}><RefreshCw aria-hidden="true" /></Button>
         </div>
         {filtersActive && <a href={clearFiltersUrl} className="basis-full whitespace-nowrap text-sm underline underline-offset-4 lg:basis-auto">Clear filters</a>}
@@ -628,6 +683,10 @@ export function EventsPage() {
         {favoritesEnabled && <div className="grid min-w-48 gap-1"><Label htmlFor="favorites-filter">Favorites by</Label><select id="favorites-filter" className="rounded-md border bg-background p-2" value={favoritesOf} onChange={(event) => navigate(pageUrl(params, { favorites_of: event.target.value, featured: null, page: null, item: null }, '/events'))}><option value="">Everyone / unfiltered</option>{attendees.map((attendee) => <option key={attendee.id} value={attendee.id}>{attendee.display_name}</option>)}</select></div>}
         <div className="grid gap-1"><span className="text-sm font-medium" id="video-filter-label">Videos</span><div className="flex gap-2" role="group" aria-labelledby="video-filter-label">{([['4k', '4K'], ['hfr', 'High frame rate']] as const).map(([value, label]) => <a key={value} href={videoFilterUrl(value)} aria-pressed={videoFilter === value} className={`rounded-full border px-3 py-1 text-sm ${videoFilter === value ? 'border-primary bg-primary text-primary-foreground' : ''}`}>{label}</a>)}</div></div>
         <a href={mineUrl} className="text-sm underline underline-offset-4">My uploads</a><a href={attendeesUrl} className="text-sm underline underline-offset-4">Browse attendees</a>
+        {showMedia && (selectedEvent
+          ? <GallerySearchForm key={JSON.stringify([eventUlid, title, from, to])} title={title} from={from} to={to} timezone={selectedEvent.timezone}
+              onSearch={searchGallery} />
+          : <p className="w-full text-sm text-muted-foreground">Select an event to search by title or date.</p>)}
       </section>}
       {/* The picker above shows the name; this keeps it in the heading outline and adds only what is informative. */}
       {selectedEvent && <section aria-label="Event details" className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -648,7 +707,7 @@ export function EventsPage() {
           <PhotoReviewBatch items={loading || mediaError ? [] : items} onFinished={refresh} />
         )}
         {view === 'details' && hasSelection && renderBulkActions(false)}
-        {mediaError ? <div role="alert" className="space-y-2 text-sm text-destructive"><p>{mediaError}</p><Button variant="outline" onClick={refresh}>Try again</Button></div> : loading ? <p role="status">Loading media…</p> : items.length === 0 && reviewMode ? <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">Nothing is waiting for review.</p> : items.length === 0 ? <div className="space-y-3 rounded-lg border border-dashed p-6 text-center"><p className="font-medium">{filtersActive ? 'No moments match these filters.' : events.length === 0 ? 'No events are available yet.' : 'Be the first to share a moment.'}</p><p className="text-sm text-muted-foreground">{filtersActive ? 'Try another attendee or remove the filters to see more.' : events.length === 0 ? 'An organizer will make events available here.' : 'Choose Add photos & videos to contribute.'}</p>{events.length === 0 && settings?.is_admin && <Button asChild><a href={eventFormHref(null, returnPath)}>Create event</a></Button>}{filtersActive && <a href={clearFiltersUrl} className="inline-block text-sm underline underline-offset-4">Show all media</a>}</div> : view === 'gallery' ? (recent ? renderThumbnails(items) : <div className="space-y-4">{gallerySections(items, selectedEvent?.timezone).map((section) => <section key={section.key} aria-label={section.label} className="space-y-1">
+        {mediaError ? <div role="alert" className="space-y-2 text-sm text-destructive"><p>{mediaError}</p><Button variant="outline" onClick={refresh}>Try again</Button></div> : loading ? <p role="status">Loading media…</p> : items.length === 0 && reviewMode ? <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">{filtersActive ? 'No pending uploads match these filters.' : 'Nothing is waiting for review.'}</p> : items.length === 0 ? <div className="space-y-3 rounded-lg border border-dashed p-6 text-center"><p className="font-medium">{filtersActive ? 'No moments match these filters.' : events.length === 0 ? 'No events are available yet.' : 'Be the first to share a moment.'}</p><p className="text-sm text-muted-foreground">{filtersActive ? 'Change or clear the filters to see more.' : events.length === 0 ? 'An organizer will make events available here.' : 'Choose Add photos & videos to contribute.'}</p>{events.length === 0 && settings?.is_admin && <Button asChild><a href={eventFormHref(null, returnPath)}>Create event</a></Button>}{filtersActive && <a href={clearFiltersUrl} className="inline-block text-sm underline underline-offset-4">Show all media</a>}</div> : view === 'gallery' ? (recent ? renderThumbnails(items) : <div className="space-y-4">{gallerySections(items, selectedEvent?.timezone).map((section) => <section key={section.key} aria-label={section.label} className="space-y-1">
           <h3 className="sticky top-0 z-10 -mx-4 flex items-baseline justify-between gap-2 bg-background/95 px-4 py-1.5 text-sm font-semibold backdrop-blur sm:mx-0 sm:px-0"><span>{section.label}</span>{section.span && <span className="text-xs font-normal text-muted-foreground">{section.span}</span>}</h3>
           {renderThumbnails(section.items, section.startIndex)}
         </section>)}</div>) : <MediaGrid items={items} thumbnailSize="compact" selectedIds={selectedIds} onSelectionChange={setSelectedIds} canSelect={canSelectItem} getHref={(item) => pageUrl(params, { item: item.ulid })} renderActions={(media) => {

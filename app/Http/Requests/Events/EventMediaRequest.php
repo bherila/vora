@@ -4,8 +4,10 @@ namespace App\Http\Requests\Events;
 
 use App\Support\InstanceFeatures;
 use App\Support\VideoQuality;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class EventMediaRequest extends FormRequest
 {
@@ -22,7 +24,10 @@ class EventMediaRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'event_ulid' => ['nullable', 'ulid'],
+            'event_ulid' => ['required_with:title,from,to', 'nullable', 'ulid'],
+            'title' => ['nullable', 'string', 'max:100'],
+            'from' => ['bail', 'nullable', 'string', 'date_format:Y-m-d', 'after_or_equal:1990-01-01', 'before_or_equal:2100-12-31'],
+            'to' => ['bail', 'nullable', 'string', 'date_format:Y-m-d', 'after_or_equal:1990-01-01', 'before_or_equal:2100-12-31'],
             'attendee_id' => ['nullable', 'integer', 'min:1'],
             'favorites_of' => ['nullable', 'integer', 'min:1'],
             'featured' => ['sometimes', 'boolean'],
@@ -31,5 +36,22 @@ class EventMediaRequest extends FormRequest
             'review' => ['sometimes', 'boolean'],
             'video' => ['sometimes', 'nullable', 'string', Rule::in(VideoQuality::FILTERS)],
         ];
+    }
+
+    /** @return array<\Closure(Validator): void> */
+    public function after(): array
+    {
+        return [function (Validator $validator): void {
+            if ($validator->errors()->hasAny(['from', 'to']) || ! $this->filled(['from', 'to'])) {
+                return;
+            }
+            $from = CarbonImmutable::parse($this->input('from'));
+            $to = CarbonImmutable::parse($this->input('to'));
+            if ($to->lt($from)) {
+                $validator->errors()->add('to', 'The end date must be on or after the start date.');
+            } elseif ($to->gte($from->addYearsNoOverflow(10))) {
+                $validator->errors()->add('to', 'Choose a date range of ten years or less.');
+            }
+        }];
     }
 }

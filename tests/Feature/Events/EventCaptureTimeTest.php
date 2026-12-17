@@ -100,4 +100,47 @@ class EventCaptureTimeTest extends TestCase
         $this->assertNull($undated['taken_at']);
         $this->assertSame('2026-10-24T18:00:00+00:00', $undated['gallery_at']);
     }
+
+    public function test_gallery_filters_inclusive_local_days_across_both_dst_changes_even_when_sorted_by_upload(): void
+    {
+        $owner = $this->account();
+        $event = $this->event($owner);
+        $url = '/api/events/media?event_ulid='.$event->ulid;
+        $this->actingAs($owner);
+        foreach ([
+            ['2026-03-08', '2026-03-08 08:00:00', '2026-03-09 07:00:00'],
+            ['2026-11-01', '2026-11-01 07:00:00', '2026-11-02 08:00:00'],
+        ] as [$day, $start, $end]) {
+            $times = [CarbonImmutable::parse($start)->subSecond(), CarbonImmutable::parse($start),
+                CarbonImmutable::parse($end)->subSecond(), CarbonImmutable::parse($end)];
+            foreach ($times as $index => $time) {
+                Media::factory()->for($owner)->approved()->create([
+                    'title' => $day.' '.$index, 'purpose' => MediaPurpose::Event, 'event_id' => $event->id,
+                    'created_at' => $index === 1 ? $time : '2026-12-01 00:00:00',
+                    'captured_at' => $index === 1 ? null : $time,
+                ]);
+            }
+            $query = $url.'&from='.$day.'&to='.$day;
+            $this->getJson($query)->assertOk()->assertJsonCount(2, 'data')
+                ->assertJsonPath('data.0.title', $day.' 1')->assertJsonPath('data.1.title', $day.' 2');
+            $this->getJson($query.'&sort=recent')->assertOk()->assertJsonCount(2, 'data')
+                ->assertJsonPath('data.0.title', $day.' 2')->assertJsonPath('data.1.title', $day.' 1');
+        }
+        $this->getJson($url.'&from=2026-11-01')->assertOk()->assertJsonCount(3, 'data');
+        $this->getJson($url.'&to=2026-03-08')->assertOk()->assertJsonCount(3, 'data');
+    }
+
+    public function test_gallery_search_requires_one_event_and_bounded_valid_dates_and_title(): void
+    {
+        $owner = $this->account();
+        $url = '/api/events/media?event_ulid='.$this->event($owner)->ulid;
+        $this->actingAs($owner);
+        foreach (['from=2026-02-29', 'from=1989-12-31', 'to=2101-01-01', 'to=today', 'from[]=2026-04-30',
+            'from=2026-04-02&to=2026-04-01', 'from=2000-01-01&to=2026-04-02', 'title='.str_repeat('a', 101)] as $invalid) {
+            $this->getJson($url.'&'.$invalid)->assertUnprocessable();
+        }
+        foreach (['title=cat', 'from=2026-04-01', 'to=2026-04-01'] as $withoutEvent) {
+            $this->getJson('/api/events/media?'.$withoutEvent)->assertUnprocessable()->assertJsonValidationErrors('event_ulid');
+        }
+    }
 }
