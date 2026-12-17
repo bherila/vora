@@ -9,6 +9,7 @@ import { Markdown } from '@/components/Markdown';
 import { READING_PAGE_WIDTH } from '@/components/page-width';
 import { ReportButton } from '@/components/report-button';
 import { readInitialData } from '@/initialData';
+import { moduleEnabled } from '@/instance';
 
 import { CyoaPlayer } from './CyoaPlayer';
 import type { StoryReader } from './types';
@@ -58,13 +59,13 @@ function StoryReaderPage() {
       </header>
 
       {story.type === 'cyoa' ? <CyoaPlayer story={story} /> : <Markdown source={story.body} />}
-      {story.canonical_post && (
+      {moduleEnabled('discussions') && moduleEnabled('community') && story.canonical_post && (
         <section>
           <h2 className="mb-3 text-lg font-semibold">Discussion</h2>
           <CommentThread postId={story.canonical_post.id} initialCount={story.canonical_post.comment_count} />
         </section>
       )}
-      {!story.canonical_post && (
+      {moduleEnabled('discussions') && moduleEnabled('community') && !story.canonical_post && (
         <StartDiscussion
           endpoint={`/api/stories/by-ulid/${encodeURIComponent(story.ulid)}/discussion`}
           onStarted={(post) => setStory((current) => current === null ? current : { ...current, canonical_post: post })}

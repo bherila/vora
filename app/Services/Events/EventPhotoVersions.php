@@ -376,8 +376,13 @@ class EventPhotoVersions
     /** @return Builder<Media> */
     public function visiblePhotos(User $viewer): Builder
     {
-        $query = Media::query()->where('purpose', MediaPurpose::Event)->where('type', MediaType::Photo)
-            ->whereIn('mime_type', self::MIME_TYPES)
+        return $this->publishedMedia($viewer)->where('type', MediaType::Photo)->whereIn('mime_type', self::MIME_TYPES);
+    }
+
+    /** @return Builder<Media> */
+    public function publishedMedia(User $viewer): Builder
+    {
+        $query = Media::query()->where('purpose', MediaPurpose::Event)
             ->where('upload_status', 'ready')->where('moderation_status', 'approved')->viewableBy($viewer)
             ->whereHas('user', fn (Builder $owner) => $owner->active()->whereNotNull('approved_at'));
         if (app(RestrictionGate::class)->denies($viewer, RestrictionCapability::MediaView)) {
@@ -394,6 +399,12 @@ class EventPhotoVersions
     public static function groupKey(Media $media): string
     {
         return $media->version_group_ulid ?? $media->photo_group_ulid ?? $media->ulid;
+    }
+
+    /** Same partition as the gallery window, including uploader for owner-only versions. */
+    public static function partitionKey(Media $photo): string
+    {
+        return $photo->event_id.':'.($photo->version_group_ulid === null ? $photo->user_id : 0).':'.self::groupKey($photo);
     }
 
     /** @param Builder<Media> $query @return Builder<Media> */
@@ -441,7 +452,7 @@ class EventPhotoVersions
         $groups = DB::query()->fromSub($ranked->toBase(), 'visible_versions')->where('version_rank', 1)->get()->keyBy(fn (object $row): string => $row->event_id.':'.$row->version_owner.':'.$row->photo_root);
         $result = [];
         foreach ($photos as $photo) {
-            $group = $groups->get($photo->event_id.':'.($photo->version_group_ulid === null ? $photo->user_id : 0).':'.self::groupKey($photo));
+            $group = $groups->get(self::partitionKey($photo));
             if ($group !== null && (int) $group->visible_count > 1) {
                 $result[$photo->id] = ['visible_count' => (int) $group->visible_count, 'preferred_ulid' => $group->ulid, 'is_preferred' => $group->ulid === $photo->ulid];
             }

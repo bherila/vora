@@ -51,6 +51,7 @@ final class InstanceFeatures
             'personas' => ['characters', 'characters/*', 'personas/*', 'c/*', 'api/c/*', 'api/explore/personas', 'api/characters', 'api/characters/*', 'api/identity', 'api/library/personas'],
             'stories' => ['stories', 's/*', 'api/c/*/stories', 'api/users/*/stories', 'api/explore/stories', 'api/stories', 'api/stories/*', 'api/authorship-invites', 'api/authorship-invites/*', 'admin/stories', 'api/admin/stories', 'api/admin/stories/*'],
             'chat' => ['messages', 'messages/*', 'api/chat', 'api/chat/*'],
+            'discussions' => ['api/media/by-ulid/*/discussion', 'api/stories/by-ulid/*/discussion', 'api/posts/*/comments', 'api/posts/*/comments/*'],
             'community' => ['feed', 'media', 'dashboard', 'api/c/*/posts', 'api/users/*/posts', 'api/feed', 'explore', 'api/explore', 'api/explore/*', 'me/activity', 'api/me/activity', 'api/me/activity/*', 'api/side-rail', 'api/side-rail/*', 'api/onboarding/*', 'api/posts', 'api/posts/*', 'p/*', 'api/media/by-ulid/*/discussion', 'admin/posts', 'api/admin/posts', 'api/admin/posts/*', 'api/admin/post-comments', 'api/admin/post-comments/*'],
             'profiles' => ['api/media/bulk', 'me', 'me/edit', 'me/privacy', 'm/*/edit', 'users', 'users/*', 'api/users', 'api/users/*'],
             'interests' => ['interests/*', 'api/interests', 'api/interests/*', 'admin/interests', 'api/admin/interests', 'api/admin/interests/*', 'api/admin/interest-requests', 'api/admin/interest-requests/*'],
