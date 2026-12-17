@@ -126,3 +126,14 @@ test.each([
   // No offset in EXIF: sent as read, for the server to keep until a destination is known.
   expect(post.mock.calls.find(([url]) => url === '/api/uploads')?.[1]).toMatchObject({ captured_at: '2026-06-01T14:30:00' });
 });
+
+test('reserves and completes a private file before any destination exists', async () => {
+  post.mockImplementation(async (url) => url === '/api/uploads' ? reserved(42, '01HZPRIVATE000000000000042') : { success: true });
+  await uploadMediaFile({
+    file: new File(['photo'], 'pic.jpg', { type: 'image/jpeg' }), title: 'pic',
+    destination: { kind: 'private', uploadBatch: batch, destination: null },
+    signal: new AbortController().signal, onProgress: jest.fn(),
+  });
+  expect(post).toHaveBeenCalledWith('/api/uploads', expect.objectContaining({ destination: null, upload_batch: batch }), expect.any(AbortSignal));
+  expect(post).toHaveBeenCalledWith('/api/media/42/complete', {}, expect.any(AbortSignal));
+});

@@ -1,5 +1,5 @@
 import { ChevronLeft, CircleHelp, Eye, Grid2x2Plus, Plus, Upload } from 'lucide-react';
-import { type DragEvent, type MouseEvent, useEffect, useId, useRef, useState } from 'react';
+import { type DragEvent, type MouseEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { AudienceField } from '@/community/AudienceField';
@@ -120,7 +120,7 @@ export function UploadGrid({
   const chosen = destination.kind === 'event' ? selectedEvent !== undefined : destination.kind === 'collection' ? selectedCollection !== undefined : true;
   const target = chosen ? serverDestination(destination) : null;
   const grid = useUploadGrid({ destination: target, characterId });
-  const { tiles } = grid;
+  const { tiles, remove, retry } = grid;
 
   const [audience, setAudience] = useState<Audience>('everyone');
   const [audienceUserIds, setAudienceUserIds] = useState<number[]>([]);
@@ -291,20 +291,20 @@ export function UploadGrid({
     else addFiles(Array.from(event.dataTransfer.files ?? []));
   };
 
-  const removeTiles = (ids: number[]): void => {
+  const removeTiles = useCallback((ids: number[]): void => {
     if (submitting || working) return;
     if (reasonFor !== null && ids.includes(reasonFor)) setReasonFor(null);
-    void grid.remove(ids).catch((error: unknown) => toast.error(typeof error === 'string' ? error : 'Could not delete an uploaded file. It stays private in Your media.'));
-  };
+    void remove(ids).catch((error: unknown) => toast.error(typeof error === 'string' ? error : 'Could not delete an uploaded file. It stays private in Your media.'));
+  }, [remove, submitting, working, reasonFor]);
 
-  const activate = (tile: GridTile): void => {
+  const activate = useCallback((tile: GridTile): void => {
     if (selecting) {
       setSelected((ids) => ids.includes(tile.id) ? ids.filter((id) => id !== tile.id) : [...ids, tile.id]);
       return;
     }
     if (tile.status === 'skipped') setReasonFor((open) => open === tile.id ? null : tile.id);
-    else if (tile.status === 'failed' && tile.file && !submitted && !submitting) grid.retry([tile.id]);
-  };
+    else if (tile.status === 'failed' && tile.file && !submitted && !submitting) retry([tile.id]);
+  }, [retry, selecting, submitted, submitting]);
 
   /** Back, Start over and Stop ask first while files are uploaded but not submitted. */
   const requestLeave = (event: MouseEvent<HTMLAnchorElement>): void => {
@@ -527,7 +527,7 @@ export function UploadGrid({
           : undefined;
         return <UploadGridTile key={tile.id} tile={tile} compact={compact} submitted={submitting || submitted !== null} selecting={selecting}
           selected={selected.includes(tile.id)} expanded={!compact && reasonFor === tile.id} reasonId={reasonId}
-          onActivate={() => activate(tile)} onRemove={() => removeTiles([tile.id])} reason={tileReason} />;
+          onActivate={activate} onRemove={removeTiles} reason={tileReason} />;
       })}
       {!selecting && !submitted && <li className="list-none">
         <button type="button" onClick={chooseFiles} aria-label={compact ? 'Add more photos and videos' : 'Add more files'}

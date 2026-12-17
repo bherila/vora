@@ -50,6 +50,7 @@ export interface GridTile {
   skip: SkipReason | null;
   /** A resumed file's server thumbnail. */
   thumbnailUrl: string | null;
+  preview?: Blob;
   durationMs: number | null;
   live: boolean;
   /** A video uploaded but still processing on the server. */
@@ -209,6 +210,8 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     if (target === null) unassigned.current = true;
     setStarted(true);
     patch(tile.id, { status: 'preparing', progress: 0, error: null });
+    let lastProgress = -1;
+    let lastPhase = '';
     const done = (async () => {
       try {
         const media = await uploadMediaFile({
@@ -217,8 +220,15 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
           sourcePath: folderSourcePath(tile.name),
           destination: { kind: 'private', uploadBatch: batchRef.current, destination: target },
           signal: controller.signal,
+          onThumbnail: (preview) => { if (generation.current === generationAtStart) patch(tile.id, { preview }); },
           onDuration: (durationMs) => { if (generation.current === generationAtStart) patch(tile.id, { durationMs }); },
-          onProgress: (phase, percent) => { if (generation.current === generationAtStart) patch(tile.id, { status: phase, progress: percent }); },
+          onProgress: (phase, percent) => {
+            const progress = Math.round(percent);
+            if (generation.current !== generationAtStart || (progress === lastProgress && phase === lastPhase)) return;
+            lastPhase = phase;
+            lastProgress = progress;
+            patch(tile.id, { status: phase, progress });
+          },
         });
         if (generation.current !== generationAtStart) return;
         if (!tilesRef.current.some((other) => other.id === tile.id)) {
