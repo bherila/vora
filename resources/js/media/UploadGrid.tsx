@@ -240,11 +240,11 @@ export function UploadGrid({
   const selectedCount = grid.tiles.filter((tile) => tile.status !== 'skipped').length;
   const remainingSelection = Math.max(selectedCount, restored?.selected ?? 0);
   const planned = remainingSelection + (restored?.submitted ?? 0);
-  const committing = submitting || !!submitWarning;
+  const recorded = privateCount > 0 || !!restored;
   useEffect(() => {
     if (submitted || !selectedCount) forgetUpload(grid.batch);
-    else rememberUpload(grid.batch, planned, committing);
-  }, [grid.batch, selectedCount, planned, committing, submitted]);
+    else rememberUpload(grid.batch, planned, recorded);
+  }, [grid.batch, selectedCount, planned, recorded, submitted]);
 
   const loadOffer = (alive: () => boolean = () => true): void => {
     setRestoreFailed(false);

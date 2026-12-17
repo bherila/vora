@@ -517,3 +517,33 @@ it('refuses to restore a partial list when another tab submits between pages', a
   await waitFor(() => expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled());
   expect(fetchWrapper.post).not.toHaveBeenCalled();
 });
+
+it('does not ask for files again after the owner discarded a completed transfer elsewhere', async () => {
+  const first = render(<Harness />);
+  choose(photos('removed.jpg'));
+  await screen.findByRole('button', { name: 'removed.jpg, uploaded' });
+  first.unmount();
+  jest.mocked(fetchWrapper.get).mockImplementation(async (url) => url === '/api/uploads/batches'
+    ? { data: [] } : { data: [], batch: { submitted_count: 0, not_submitted_count: 0 }, meta: { last_page: 1, total: 0 } });
+  render(<Harness />);
+  await waitFor(() => expect(localStorage.getItem('vora:uploads:7')).toBeNull());
+  expect(screen.queryByRole('button', { name: 'Reselect files' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Not submitted' })).toBeNull();
+});
+
+it('defaults a recovered profile batch to Only me until the owner chooses a new audience', async () => {
+  const batch = { upload_batch: crypto.randomUUID(), destination: { kind: 'profile', ulid: null, name: null },
+    not_submitted_count: 1, pending_count: 0, submitted_count: 100 };
+  jest.mocked(fetchWrapper.get).mockImplementation(async (url) => url === '/api/uploads/batches'
+    ? { data: [batch] } : { data: [{ id: 101, ulid: ulidOf(101), type: 'photo', original_filename: 'draft.jpg', upload_status: 'ready' }],
+      batch, meta: { last_page: 1, total: 1 } });
+  render(<Harness />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+  await screen.findByText(/Review your posting identity/);
+  expect(fetchWrapper.post).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Post 1 file' }));
+  await screen.findByText('Added 1 file to your profile');
+  expect(fetchWrapper.post).toHaveBeenCalledWith('/api/uploads/commit', expect.objectContaining({
+    audience: 'specific', audience_user_ids: [], announce: false, discoverable: false,
+  }));
+});

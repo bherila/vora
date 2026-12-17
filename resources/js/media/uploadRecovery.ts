@@ -6,7 +6,7 @@ import { fetchBatchPage, fetchUnsubmittedBatches, type UnsubmittedBatch } from '
 interface Checkpoint {
   batch: string;
   selected: number;
-  committing: boolean;
+  recorded: boolean;
   savedAt: number;
 }
 
@@ -26,7 +26,7 @@ function readCheckpoint(): Checkpoint | null {
     const value = JSON.parse(raw) as Checkpoint;
     if (typeof value?.batch === 'string' && /^[a-f0-9-]{36}$/i.test(value.batch)
       && Number.isSafeInteger(value.selected) && value.selected > 0
-      && typeof value.committing === 'boolean' && Number.isFinite(value.savedAt)
+      && typeof value.recorded === 'boolean' && Number.isFinite(value.savedAt)
       && Date.now() - value.savedAt <= MAX_AGE) return value;
     localStorage.removeItem(key);
   } catch { /* Private browsing or a damaged checkpoint. */ }
@@ -40,12 +40,12 @@ export function forgetUpload(batch: string): void {
   } catch { /* Server-side resume still works without storage. */ }
 }
 
-export function rememberUpload(batch: string, selected: number, committing: boolean): void {
+export function rememberUpload(batch: string, selected: number, recorded: boolean): void {
   const key = storageKey();
   if (!key) return;
   if (!selected) return forgetUpload(batch);
   try {
-    localStorage.setItem(key, JSON.stringify({ batch, selected, committing, savedAt: Date.now() }));
+    localStorage.setItem(key, JSON.stringify({ batch, selected, recorded, savedAt: Date.now() }));
   } catch { /* Server-side resume still works without storage. */ }
 }
 
@@ -59,17 +59,20 @@ export interface Recovery {
 export async function findRecovery(): Promise<Recovery> {
   const saved = readCheckpoint();
   const batches = await fetchUnsubmittedBatches();
-  const previous = batches.find((item) => item.upload_batch === saved?.batch);
+  let previous = batches.find((item) => item.upload_batch === saved?.batch);
   let finished = 0;
-  if (saved && !previous && saved.committing) {
-    // A lost final response: a completed batch drops out of the drafts list.
+  if (saved && !previous && saved.recorded) {
+    // A completed or discarded batch drops out of the drafts list. Another
+    // tab may have finished it, or the last response may have been lost.
     const result = await fetchBatchPage(saved.batch);
-    if (result.batch?.not_submitted_count) return { batch: result.batch, unreserved: 0, finished };
-    finished = result.batch?.submitted_count ?? 0;
-    forgetUpload(saved.batch);
+    if (result.batch?.not_submitted_count) previous = result.batch;
+    else {
+      finished = result.batch?.submitted_count ?? 0;
+      forgetUpload(saved.batch);
+    }
   }
   const batch = previous ?? batches.find((item) => item.not_submitted_count > 0) ?? null;
   const known = previous ? previous.not_submitted_count + previous.submitted_count : 0;
-  const unreserved = saved && !saved.committing && (previous || !batch) ? Math.max(0, saved.selected - known) : 0;
+  const unreserved = saved && (previous || (!saved.recorded && !batch)) ? Math.max(0, saved.selected - known) : 0;
   return { batch, unreserved, finished };
 }
