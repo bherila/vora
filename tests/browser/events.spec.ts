@@ -50,8 +50,7 @@ test('attendees discover uploads, browse photos and Save privately without an or
     await page.setViewportSize(viewport);
   }
   await expect(upload.getByLabel('Upload to')).toHaveValue('');
-  // The phone layout shows its Submit bar only once files are added.
-  if (testInfo.project.name === 'desktop') await expect(upload.getByRole('button', { name: /^Add \d+ files? to/ })).toBeDisabled();
+  await expect(upload.getByText(/Upload now and choose an event later/)).toBeVisible();
   await expect(upload.getByRole('option', { name: fixture.event.name, exact: true })).toBeAttached();
   await expect(upload.getByRole('option', { name: 'Private shower', exact: true })).toHaveCount(0);
   await upload.getByLabel('Upload to').selectOption(`event:${fixture.event.ulid}`);

@@ -92,7 +92,7 @@ it('asks for the profile before uploading, and skipping goes to the uploader', a
   expect(fetchWrapper.patch).not.toHaveBeenCalled();
 });
 
-it('opens on Events with nothing chosen and uploads nothing until an event is picked', () => {
+it('explains that uploads can start before choosing an event and keeps sharing separate', () => {
   mockDestination = { kind: 'event', ulid: null };
   mockProfileSetup = { display_name: 'Human Name', avatar_url: null, profile_audience: 'everyone', audience_user_ids: [] };
   window.history.replaceState({}, '', '/upload?to=event');
@@ -106,8 +106,8 @@ it('opens on Events with nothing chosen and uploads nothing until an event is pi
   const picker = screen.getByLabelText('Upload to');
   expect(picker).toHaveValue('');
   expect(screen.getByRole('option', { name: 'Choose an event' })).toBeInTheDocument();
-  expect(screen.getByText('Choose where these photos and videos belong.')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Add 0 files to an event' })).toBeDisabled();
+  expect(screen.getByText(/Upload now and choose an event later/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Add 0 files to an event' })).toBeNull();
 
   fireEvent.change(picker, { target: { value: 'event:party' } });
   expect(window.location.search).toBe('?event=party');

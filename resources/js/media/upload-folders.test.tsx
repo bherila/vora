@@ -134,7 +134,7 @@ it('uploads privately before an Event is chosen and saves the late choice withou
   expect(await screen.findByRole('button', { name: 'shared.jpg, uploaded' })).toBeVisible();
   expect(window.location.search).toBe('?to=event');
   expect(screen.getByLabelText('Upload to')).toHaveValue('');
-  expect(screen.getByText(/Choose where to submit. Until then/)).toBeVisible();
+  expect(screen.getByText(/Choose an event. Your files stay private/)).toBeVisible();
   expect(uploadMediaFile).toHaveBeenCalledWith(expect.objectContaining({ destination: expect.objectContaining({ kind: 'private', destination: null }) }));
   expect(screen.getByLabelText('Upload to')).toBeEnabled();
   expect(fetchWrapper.post).not.toHaveBeenCalled();
@@ -147,4 +147,43 @@ it('uploads privately before an Event is chosen and saves the late choice withou
   // Once a destination is chosen the batch keeps it.
   expect(screen.getByText('To change where these go, start over.')).toBeVisible();
   expect(takeSharedFiles).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the event picker beside phone upload progress until the owner chooses, then requires Add', async () => {
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    value: (query: string) => ({ matches: query.includes('max-width'), media: query, addEventListener: jest.fn(), removeEventListener: jest.fn() }),
+  });
+  try {
+    jest.mocked(readInitialData).mockReturnValue({ upload: { ...events.upload, destination: { kind: 'event', ulid: null } } });
+    window.history.replaceState({}, '', '/upload?to=event');
+    render(<MediaUploadPage />);
+    expect(screen.getByText(/Upload now and choose an event later/)).toBeVisible();
+    fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [new File(['photo'], 'late.jpg', { type: 'image/jpeg' })] } });
+    await screen.findByRole('button', { name: 'late.jpg, uploaded' });
+    const picker = screen.getByLabelText('Upload to');
+    const controls = within(screen.getByRole('region', { name: 'Upload controls' }));
+    expect(controls.getByLabelText('Upload to')).toBe(picker);
+    expect(controls.getByRole('status')).toHaveTextContent('1 of 1 uploaded');
+    expect(screen.queryByRole('button', { name: 'Add 1 file' })).toBeNull();
+    fireEvent.change(picker, { target: { value: 'event:party' } });
+    expect(screen.getByText('Selected attendees of Party')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Add 1 file' })).toBeEnabled();
+    expect(fetchWrapper.post).not.toHaveBeenCalled();
+    expect(uploadMediaFile).toHaveBeenCalledTimes(1);
+  } finally {
+    Reflect.deleteProperty(window, 'matchMedia');
+  }
+});
+
+it('explains how to get access if no event is available while allowing private uploads', async () => {
+  jest.mocked(readInitialData).mockReturnValue({ upload: { ...events.upload, events: [], destination: { kind: 'event', ulid: null } } });
+  window.history.replaceState({}, '', '/upload?to=event');
+  render(<MediaUploadPage />);
+  expect(screen.getByText(/You can upload privately now/)).toBeVisible();
+  expect(screen.getByLabelText('Upload to')).toBeDisabled();
+  drop(directory('Trip', [entry('private.jpg')]));
+  await screen.findByRole('button', { name: 'Trip/private.jpg, uploaded' });
+  expect(screen.getByText(/No events are available. Ask an organizer for access/)).toBeVisible();
+  expect(fetchWrapper.post).not.toHaveBeenCalled();
 });
