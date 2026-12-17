@@ -60,7 +60,7 @@ the batch. Review videos, Live Photos and photos requiring an original check
 individually. The queue refreshes after approval. If another organizer acted
 or a copy changed, check the refreshed queue before trying again. This action
 does not change access, download rights or future upload review settings.
-Both approval methods retain the original upload. See
+Both approval methods support optional scheduled cleanup of duplicate originals. See
 [Photo storage after approval](media/storage-and-buckets.md#photo-storage-after-approval).
 
 Event membership does not bypass

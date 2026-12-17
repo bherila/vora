@@ -157,6 +157,14 @@ content ID, stays under transcoder cleanup.
    by each reviewed copy. HLS data keys belong to the output, so existing
    transcoder cleanup still owns them.
 
+### Per-photo consolidation
+
+[Approved photo consolidation](storage-and-buckets.md#photo-storage-after-approval)
+can point both original slots on one row at the same reviewed object. This
+does not make it shareable between accounts or writable by the uploader.
+Rejecting the photo releases only the review slot. The remaining original
+reference keeps the object alive.
+
 ### Verified originals
 
 Every five minutes the scheduler runs `media:deduplicate-originals --limit=20`

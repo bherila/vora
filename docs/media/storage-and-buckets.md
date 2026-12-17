@@ -218,29 +218,37 @@ expire, so they are never the trust anchor after review.
 
 ### Photo storage after approval
 
-Individual and bulk approvals both retain the original upload. If an admin
-later rejects the photo, Vora clears the reviewed references and uses the
-upload again. Deleting the upload directly from storage can break that path.
+Individual and bulk approvals initially retain both originals. The uploader's
+PUT link can still write to the first key. After it expires, the optional
+hourly sweep can make the immutable reviewed file serve both roles. A later
+rejection clears the review reference and keeps the full-resolution file for
+the owner. Quota and download permissions stay the same.
 
-The scheduler runs `media:retry-object-deletes` every minute. It processes
-deletions already queued after the last reference was released. It does not
-scan approved photos for duplicates. See [Stored objects and deletion](invariants.md#stored-objects-and-deletion).
+1. Leave `MEDIA_CONSOLIDATE_APPROVED=false` during the pilot. Keep
+   `MEDIA_DEDUPLICATE_ORIGINALS` off. Cross-account deduplication is a
+   separate storage strategy and skips consolidated originals.
+2. Run `php artisan media:consolidate-approved --dry-run --limit=100`.
+   This streams both files, so allow for storage reads and transfer. Use
+   `--after-id=N` with the reported `last_id` until `scanned=0`. The default
+   is a dry run of 30 candidates. Each call checks at most 100.
+3. Investigate failures before proceeding. Run
+   `php artisan media:consolidate-approved --apply --limit=1` to pilot one
+   photo. Verify the owner's download, approved playback, both references and
+   retirement of the old upload. Applying permanently releases redundant files.
+4. Set `MEDIA_CONSOLIDATE_APPROVED=true` and refresh cached configuration to
+   process up to 30 photos hourly, including older approvals. Set it back to
+   false and refresh configuration to stop future batches. Already queued
+   deletions continue.
 
-**Proposed consolidation (not implemented).** An hourly job would scan
-bounded batches of approved still photos regardless of approval date or
-method. A dry run would report eligible photos and estimated reclaimable
-bytes, counting shared objects only once and excluding those still in use.
-
-After the upload window closes, verify that the full-resolution upload and
-reviewed object have identical bytes. Equal sizes alone are insufficient.
-Skip missing, changed or unverifiable pairs. Under lock, recheck approval
-and both object identities, then use a Media model save to make the reviewed
-object the permanent original as well. This keeps it available after rejection.
-
-Let the existing deletion service release the old upload only after all
-references and holds clear, including retained Saves, open rebuilds and
-legacy rekey holds. A repeat scan should skip already consolidated photos.
-Videos, Live Photos and derivatives are outside this proposal.
+The sweep checks ready approved stills with distinct objects. It excludes
+videos, Live Photos and derivatives. It verifies exact sizes and SHA-256 from
+storage, then rechecks the approval, both references and upload expiry under
+lock. A missing or mismatched file stays in place. Other references, retained
+Saves on separate rows, open rebuilds and legacy rekey holds prevent release.
+Unresolved items from an apply pass wait 24 hours before another attempt.
+The byte total estimates eligible storage, including releases still waiting
+for storage confirmation. The scheduler runs `media:retry-object-deletes`
+every minute. See [Stored objects and deletion](invariants.md#stored-objects-and-deletion).
 
 ### Re-keying legacy images
 

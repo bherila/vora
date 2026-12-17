@@ -22,6 +22,7 @@ return [
     ],
 
     // Sharing is also gated on a clean media:reconcile-objects inventory.
+    'consolidate_approved' => env('MEDIA_CONSOLIDATE_APPROVED', false) === true,
     'deduplicate_originals' => env('MEDIA_DEDUPLICATE_ORIGINALS', false) === true,
     'deduplicate_videos' => env('MEDIA_DEDUPLICATE_VIDEOS', false) === true,
 
