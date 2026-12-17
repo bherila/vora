@@ -174,6 +174,8 @@ class LivePhotoTest extends TestCase
         // Deleting the item removes both halves and their reviewed copies.
         $keys = [$media->live_object_key, $media->live_reviewed_object_key];
         app(MediaService::class)->delete($media->refresh());
+        $this->travel(32)->minutes();
+        $this->artisan('media:retry-object-deletes')->assertSuccessful();
         foreach ([...$keys, $marker] as $key) {
             Storage::disk('s3')->assertMissing($key);
         }
@@ -201,6 +203,8 @@ class LivePhotoTest extends TestCase
             $this->assertFalse($media->hasLiveClip());
             $this->assertNull($media->live_size_bytes);
         }
+        $this->travel(32)->minutes();
+        $this->artisan('media:retry-object-deletes')->assertSuccessful();
         $kept = array_filter(Storage::disk('s3')->allFiles(), fn (string $key): bool => ! str_contains($key, $byName->ulid) && ! str_contains($key, $unclaimed->ulid));
         $this->assertSame([], array_values($kept), 'refused clips are deleted');
         foreach ([$byName, $unclaimed] as $media) {

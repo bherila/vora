@@ -73,7 +73,7 @@ class FrameRequestService
     /** Remove a request once its answer has been read. */
     public function clearRequest(Media $video, string $contentId, int $ms): void
     {
-        $this->storage->deleteFile($video->disk, $this->requestKey($contentId, $ms));
+        app(MediaObjectService::class)->discard($video->disk, $this->requestKey($contentId, $ms));
     }
 
     /**

@@ -3,8 +3,10 @@
 namespace App\Console\Commands;
 
 use App\Models\Media;
+use App\Models\MediaObject;
 use App\Services\FileStorageService;
 use App\Services\Media\MediaObjectKeys;
+use App\Services\Media\MediaObjectService;
 use App\Services\Media\PdqImageService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
@@ -147,7 +149,20 @@ class RekeyOpaqueMedia extends Command
                     return false;
                 }
             }
-            DB::table('media')->where('id', $media->id)->update(array_map(fn (array $move): string => $move['new'], $moves));
+            // Keep legacy bytes until the explicit delete-old pass.
+            $updates = [];
+            foreach ($moves as $column => $move) {
+                [$fk, , $kind] = MediaObject::SLOTS[$column];
+                $object = app(MediaObjectService::class)->register($move['disk'], $move['new'], $kind);
+                app(MediaObjectService::class)->assertAttachable($object, $media->id);
+                $oldId = DB::table('media')->where('id', $media->id)->value($fk);
+                if ($oldId !== null) {
+                    MediaObject::lockForUpdate()->findOrFail($oldId);
+                }
+                $updates[$column] = $move['new'];
+                $updates[$fk] = $object->id;
+            }
+            DB::table('media')->where('id', $media->id)->update($updates);
             $now = now();
             DB::table('media_key_moves')->insert(array_map(fn (string $column, array $move): array => [
                 'media_id' => $media->id, 'column' => $column, 'disk' => $move['disk'],
@@ -216,7 +231,7 @@ class RekeyOpaqueMedia extends Command
         $target = $this->storage->objectMetadata($object['disk'], $object['new']);
         if ($target === null || ! $this->sameObject($source, $target)) {
             // Only this run's own, unreferenced copy is removed.
-            $this->storage->deleteFile($object['disk'], $object['new']);
+            app(MediaObjectService::class)->discard($object['disk'], $object['new']);
 
             return 'failing verification';
         }
@@ -278,9 +293,9 @@ class RekeyOpaqueMedia extends Command
             }
 
             try {
-                $deleted = $this->storage->deleteFile($first->disk, $first->old_key);
+                $deleted = app(MediaObjectService::class)->discard($first->disk, $first->old_key);
                 if ($deleted && $pdqDisk !== null && $first->disk === $hashedDisk) {
-                    $deleted = $this->storage->deleteFile($pdqDisk, 'image-mappings/'.$first->old_key.'.json');
+                    $deleted = app(MediaObjectService::class)->discard($pdqDisk, 'image-mappings/'.$first->old_key.'.json');
                 }
             } catch (\Throwable $e) {
                 report($e);

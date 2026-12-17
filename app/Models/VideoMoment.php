@@ -45,7 +45,7 @@ class VideoMoment extends Model
     ];
 
     /** @var list<string> */
-    protected $hidden = ['id', 'media_id', 'user_id', 'character_id', 'content_id', 'provisional_key', 'provisional_size_bytes'];
+    protected $hidden = ['id', 'media_id', 'user_id', 'character_id', 'content_id', 'provisional_key', 'provisional_object_id', 'provisional_size_bytes'];
 
     /**
      * @return list<string>
