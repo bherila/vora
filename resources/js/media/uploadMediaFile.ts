@@ -175,7 +175,7 @@ export type ServerUploadDestination =
 
 export type UploadTarget =
   /** Private until Submit: no audience, persona or interests until then. */
-  | { kind: 'private'; uploadBatch: string; destination: ServerUploadDestination }
+  | { kind: 'private'; uploadBatch: string; destination: ServerUploadDestination | null }
   | { kind: 'event'; ulid: string }
   | { kind: 'library'; collectionUlid: string | null }
   | { kind: 'gallery'; characterId: number | null; audience: Audience; audienceUserIds: number[]; discoverable: boolean; announce: boolean; interestIds: number[]; uploadBatch?: string | null };
@@ -226,6 +226,7 @@ interface UploadMediaFileOptions {
    */
   sourcePath?: string | null;
   onDuration?: (ms: number) => void;
+  onThumbnail?: (thumbnail: Blob) => void;
   onProgress: (phase: 'preparing' | 'uploading', percent: number) => void;
 }
 
@@ -235,7 +236,7 @@ export interface LiveClipUpload {
 }
 
 /** One immutable destination and file; batch state belongs to the uploader. */
-export async function uploadMediaFile({ file, title, destination, signal, reservation, checkedHash, liveClip, sourcePath, onDuration, onProgress }: UploadMediaFileOptions): Promise<UploadedMedia> {
+export async function uploadMediaFile({ file, title, destination, signal, reservation, checkedHash, liveClip, sourcePath, onDuration, onThumbnail, onProgress }: UploadMediaFileOptions): Promise<UploadedMedia> {
   const isPrivate = destination.kind === 'private';
   const isEvent = destination.kind === 'event';
   // Capture facts order an Event gallery. A private upload sends them for
@@ -289,6 +290,7 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
     const capturedAt = metadata?.captured_at ?? videoCapturedAt;
 
     signal.throwIfAborted();
+    if (thumbnail) onThumbnail?.(thumbnail);
     phase = 'uploading';
     setProgress(0);
     // The clip's presigned PUT is bound to the QuickTime type, whatever the OS reported.
@@ -296,7 +298,7 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
       ? (liveClip.file.type === LIVE_CLIP_MIME ? liveClip.file : new File([liveClip.file], liveClip.file.name, { type: LIVE_CLIP_MIME, lastModified: liveClip.file.lastModified }))
       : null;
     const scope = destination.kind === 'private'
-      ? `private:${destination.uploadBatch}:${destination.destination.kind}:${destination.destination.kind === 'profile' ? 'account' : destination.destination.ulid ?? 'none'}`
+      ? `private:${destination.uploadBatch}:${destination.destination?.kind ?? 'unassigned'}:${destination.destination?.kind === 'profile' ? 'account' : destination.destination?.ulid ?? 'none'}`
       : isEvent ? `event:${eventUlid}` : isLibrary ? `library:${libraryCollectionUlid ?? 'all'}` : `gallery:${selectedCharacterId ?? 'account'}`;
     const currentSessionKey = multipartSessionKey(fileHash, scope);
     sessionKey = currentSessionKey;
