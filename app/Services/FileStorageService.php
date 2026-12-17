@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\MediaObject;
 use App\Support\LengthBoundS3Signature;
 use App\Support\SignedUrlWindow;
 use Aws\S3\S3Client;
@@ -63,6 +64,7 @@ class FileStorageService
      */
     public function getSignedUploadUrl(string $disk, string $key, string $contentType, int $contentLength, int $ttlMinutes = 30, ?string $sha256Hex = null): array
     {
+        MediaObject::assertWritable($key);
         $args = [
             'Key' => $key,
             'ContentType' => $contentType,
@@ -80,6 +82,7 @@ class FileStorageService
 
     public function createMultipartUpload(string $disk, string $key, string $contentType): string
     {
+        MediaObject::assertWritable($key);
         $result = $this->s3Client($disk)->createMultipartUpload([
             'Bucket' => $this->bucket($disk),
             'Key' => $key,
@@ -101,6 +104,8 @@ class FileStorageService
      */
     public function getSignedMultipartUploadPartUrl(string $disk, string $key, string $uploadId, int $partNumber, int $contentLength, int $ttlMinutes = 30): array
     {
+        MediaObject::assertWritable($key);
+
         return $this->presignWithSignedLength($disk, 'UploadPart', [
             'Key' => $key,
             'UploadId' => $uploadId,
@@ -146,6 +151,7 @@ class FileStorageService
      */
     public function completeMultipartUpload(string $disk, string $key, string $uploadId, array $parts): bool
     {
+        MediaObject::assertWritable($key);
         $completed = collect($parts)
             ->sortBy('part_number')
             ->map(fn (array $part): array => [
@@ -178,6 +184,7 @@ class FileStorageService
 
     public function copyFile(string $sourceDisk, string $sourceKey, string $targetDisk, string $targetKey, ?string $contentType = null): bool
     {
+        MediaObject::assertWritable($targetKey);
         $source = $this->storage($sourceDisk);
         $target = $this->storage($targetDisk);
 
@@ -274,6 +281,8 @@ class FileStorageService
 
     public function uploadFile(string $disk, UploadedFile $file, string $key): bool
     {
+        MediaObject::assertWritable($key);
+
         return $this->storage($disk)->putFileAs(dirname($key), $file, basename($key)) !== false;
     }
 
@@ -303,6 +312,8 @@ class FileStorageService
      */
     public function putString(string $disk, string $key, string $contents, string $contentType): bool
     {
+        MediaObject::assertWritable($key);
+
         return $this->storage($disk)->put($key, $contents, ['ContentType' => $contentType]);
     }
 

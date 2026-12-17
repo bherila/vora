@@ -34,8 +34,8 @@ class CheckPrivateUploadDuplicatesRequest extends FormRequest
         return [
             'hashes' => ['required', 'list', 'max:100'],
             'hashes.*' => ['required', 'string', 'regex:/\A[0-9a-f]{64}\z/'],
-            'destination' => ['required', 'array:kind,ulid'],
-            'destination.kind' => ['required', 'string', Rule::in(UploadDestinationKind::values())],
+            'destination' => ['nullable', 'array:kind,ulid', 'required_array_keys:kind'],
+            'destination.kind' => ['required_with:destination', 'string', Rule::in(UploadDestinationKind::values())],
             'destination.ulid' => UploadDestinations::ulidRules(),
             // The identity a profile Submit would post as (null: the account).
             'character_id' => ['nullable', 'integer', UploadDestinations::fieldRule('character_id'),
@@ -43,8 +43,11 @@ class CheckPrivateUploadDuplicatesRequest extends FormRequest
         ];
     }
 
-    public function destination(): UploadDestination
+    public function destination(): ?UploadDestination
     {
+        if ($this->validated('destination') === null) {
+            return null;
+        }
         $user = $this->user();
         assert($user instanceof User);
 

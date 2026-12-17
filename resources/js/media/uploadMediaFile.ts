@@ -12,6 +12,7 @@ const LIVE_CLIP_MIME = 'video/quicktime';
 interface StoreResponse {
   data: MediaItem;
   upload_url: string;
+  upload_url_ttl_seconds?: number;
   upload_headers: Record<string, string>;
   thumbnail_upload_url: string | null;
   thumbnail_upload_headers: Record<string, string> | null;
@@ -105,7 +106,7 @@ async function beginMultipartSession(
     throw new Error('Upload session is missing.');
   }
 
-  const init = await postUpload<InitMultipartResponse>(`/api/media/${created.data.id}/multipart/init`, {}, signal);
+  const init = await withRetries(() => postUpload<InitMultipartResponse>(`/api/media/${created.data.id}/multipart/init`, {}, signal), signal);
   const session = {
     mediaId: created.data.id,
     ...(typeof created.data.ulid === 'string' ? { mediaUlid: created.data.ulid } : {}),
@@ -175,7 +176,7 @@ export type ServerUploadDestination =
 
 export type UploadTarget =
   /** Private until Submit: no audience, persona or interests until then. */
-  | { kind: 'private'; uploadBatch: string; destination: ServerUploadDestination }
+  | { kind: 'private'; uploadBatch: string; destination: ServerUploadDestination | null }
   | { kind: 'event'; ulid: string }
   | { kind: 'library'; collectionUlid: string | null }
   | { kind: 'gallery'; characterId: number | null; audience: Audience; audienceUserIds: number[]; discoverable: boolean; announce: boolean; interestIds: number[]; uploadBatch?: string | null };
@@ -226,6 +227,7 @@ interface UploadMediaFileOptions {
    */
   sourcePath?: string | null;
   onDuration?: (ms: number) => void;
+  onThumbnail?: (thumbnail: Blob) => void;
   onProgress: (phase: 'preparing' | 'uploading', percent: number) => void;
 }
 
@@ -235,7 +237,7 @@ export interface LiveClipUpload {
 }
 
 /** One immutable destination and file; batch state belongs to the uploader. */
-export async function uploadMediaFile({ file, title, destination, signal, reservation, checkedHash, liveClip, sourcePath, onDuration, onProgress }: UploadMediaFileOptions): Promise<UploadedMedia> {
+export async function uploadMediaFile({ file, title, destination, signal, reservation, checkedHash, liveClip, sourcePath, onDuration, onThumbnail, onProgress }: UploadMediaFileOptions): Promise<UploadedMedia> {
   const isPrivate = destination.kind === 'private';
   const isEvent = destination.kind === 'event';
   // Capture facts order an Event gallery. A private upload sends them for
@@ -289,6 +291,7 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
     const capturedAt = metadata?.captured_at ?? videoCapturedAt;
 
     signal.throwIfAborted();
+    if (thumbnail) onThumbnail?.(thumbnail);
     phase = 'uploading';
     setProgress(0);
     // The clip's presigned PUT is bound to the QuickTime type, whatever the OS reported.
@@ -296,7 +299,7 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
       ? (liveClip.file.type === LIVE_CLIP_MIME ? liveClip.file : new File([liveClip.file], liveClip.file.name, { type: LIVE_CLIP_MIME, lastModified: liveClip.file.lastModified }))
       : null;
     const scope = destination.kind === 'private'
-      ? `private:${destination.uploadBatch}:${destination.destination.kind}:${destination.destination.kind === 'profile' ? 'account' : destination.destination.ulid ?? 'none'}`
+      ? `private:${destination.uploadBatch}:${destination.destination?.kind ?? 'unassigned'}:${destination.destination?.kind === 'profile' ? 'account' : destination.destination?.ulid ?? 'none'}`
       : isEvent ? `event:${eventUlid}` : isLibrary ? `library:${libraryCollectionUlid ?? 'all'}` : `gallery:${selectedCharacterId ?? 'account'}`;
     const currentSessionKey = multipartSessionKey(fileHash, scope);
     sessionKey = currentSessionKey;
@@ -320,7 +323,7 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
       // Groups the batch into one feed update; not part of the resume context.
       ...(destination.kind === 'gallery' && destination.uploadBatch ? { upload_batch: destination.uploadBatch } : {}),
       // The server keeps it private (only you) until Submit; it decides the rest.
-      ...(destination.kind === 'private' ? { upload_batch: destination.uploadBatch, destination: destination.destination } : {}),
+      ...(destination.kind === 'private' ? { upload_batch: destination.uploadBatch, upload_request_id: crypto.randomUUID(), destination: destination.destination } : {}),
       ...(destination.kind === 'private' && sourcePath ? { source_path: sourcePath } : {}),
       ...(liveFile ? { live_clip: { filename: liveFile.name, content_type: LIVE_CLIP_MIME, size: liveFile.size, content_id: liveClip?.contentId ?? null } } : {}),
       ...(isEvent || isPrivate ? {} : isLibrary ? {
@@ -367,10 +370,18 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
         throw new Error('This upload already completed with different or unverified settings. Update the existing item’s settings before trying again.');
       }
     }
-    const createUpload = async (): Promise<StoreResponse> => {
-      const result = await postUpload<StoreResponse>(
+    let expiresAt = Infinity;
+    const reserve = async (): Promise<StoreResponse> => {
+      const requestedAt = Date.now();
+      const response = await postUpload<StoreResponse>(
         isPrivate ? '/api/uploads' : isEvent ? `/api/events/${encodeURIComponent(destination.kind === 'event' ? destination.ulid : '')}/uploads` : isLibrary ? '/api/library/uploads' : '/api/media', uploadPayload, signal,
       );
+      if (isPrivate && response.upload_url_ttl_seconds) expiresAt = requestedAt + response.upload_url_ttl_seconds * 1000;
+      return response;
+    };
+    const createUpload = async (): Promise<StoreResponse> => {
+      // Only the private endpoint binds retries to the original reservation.
+      const result = await (isPrivate ? withRetries(reserve, signal) : reserve());
       disposableUploadId = result.data.id;
       pendingMediaId = result.data.id;
       mediaUlid = typeof result.data.ulid === 'string' ? result.data.ulid : null;
@@ -410,10 +421,10 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
             await uploadDerivatives(target, { thumbnail, display }, signal, heifMimeType(selectedFile) !== null);
           }
 
-          await postUpload(`/api/media/${session.mediaId}/multipart/complete`, {
+          await withRetries(() => postUpload(`/api/media/${session.mediaId}/multipart/complete`, {
             upload_id: session.uploadId,
             parts,
-          }, signal);
+          }, signal), signal);
         },
         abort: async () => {
           // Explicit cancellation also removes the incomplete Library item
@@ -449,17 +460,26 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
       }
     } else if (created !== null) {
       const totalBytes = selectedFile.size + (liveFile?.size ?? 0);
-      await withRetries(() => putToSignedUrl(created.upload_url, selectedFile, created.upload_headers, (fraction) => {
-        setProgress(fraction * selectedFile.size / totalBytes * 100);
-      }, { signal }), signal);
-      const liveUrl = created.live_upload_url;
-      if (liveFile !== null && liveUrl) {
-        await withRetries(() => putToSignedUrl(liveUrl, liveFile, created.live_upload_headers ?? {}, (fraction) => {
-          setProgress((selectedFile.size + fraction * liveFile.size) / totalBytes * 100);
-        }, { signal }), signal);
-      }
+      // A long offline wait may outlive a PUT URL. Refresh under the same
+      // request id before sending more bytes. Never retry a permission error.
+      let target = created;
+      const transfer = (blob: Blob, offset: number): Promise<void> => withRetries(async () => {
+        if (Date.now() >= expiresAt) {
+          const renewed = await reserve();
+          if (renewed.data.id !== created.data.id) throw new UploadHttpError(409, 'The original upload expired.');
+          target = renewed;
+        }
+        const url = offset === 0 ? target.upload_url : target.live_upload_url;
+        const headers = offset === 0 ? target.upload_headers : target.live_upload_headers;
+        if (!url) throw new UploadHttpError(422, 'Missing upload URL.');
+        await putToSignedUrl(url, blob, headers ?? {}, (fraction) => {
+          setProgress((offset + fraction * blob.size) / totalBytes * 100);
+        }, { signal });
+      }, signal);
+      await transfer(selectedFile, 0);
+      if (liveFile && created.live_upload_url) await transfer(liveFile, selectedFile.size);
 
-      await uploadDerivatives(created, { thumbnail, display }, signal, heifMimeType(selectedFile) !== null);
+      await uploadDerivatives(target, { thumbnail, display }, signal, heifMimeType(selectedFile) !== null);
       await withRetries(() => postUpload(`/api/media/${created.data.id}/complete`, {}, signal), signal);
       completedId = created.data.id;
     }

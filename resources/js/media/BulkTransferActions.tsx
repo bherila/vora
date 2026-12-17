@@ -69,11 +69,12 @@ export function BulkTransferActions({ source, ulids, saveUlids = ulids, download
     <div className="flex flex-wrap items-center gap-2">
       {showSummary && <p className="mr-auto text-sm font-medium" role="status">{ulids.length} selected</p>}
       {/* Compact keeps the full action names for assistive tech, starting with the visible word. */}
-      {canSave && <Button variant="outline" size={compact ? 'sm' : 'default'} aria-label={compact && busy !== 'save' ? saveLabel : undefined} disabled={busy !== null} onClick={() => void transfer('save')}>{busy === 'save' ? 'Saving selected…' : compact ? 'Save' : saveLabel}</Button>}
+      {canSave && <Button variant="outline" size={compact ? 'sm' : 'default'} aria-label={compact && busy !== 'save' ? saveLabel : undefined} disabled={busy !== null || saveUlids.length > 100} onClick={() => void transfer('save')}>{busy === 'save' ? 'Saving selected…' : compact ? 'Save' : saveLabel}</Button>}
       <Button variant="outline" size={compact ? 'sm' : 'default'} aria-label={compact && busy !== 'download' ? 'Download selected (ZIP)' : undefined} disabled={busy !== null || downloadUlids.length === 0 || downloadUlids.length > 50} onClick={() => void transfer('download')}>{busy === 'download' ? 'Preparing ZIP…' : compact ? 'Download' : 'Download selected (ZIP)'}</Button>
       {onClear && !compact && <Button variant="ghost" disabled={busy !== null} onClick={onClear}>Clear selection</Button>}
     </div>
     {(!compact || downloadUlids.length > 50 || downloadUlids.length < ulids.length) && <p className="text-xs text-muted-foreground">ZIP downloads: up to 50 files and 2 GiB total. Download larger videos individually.{downloadUlids.length < ulids.length ? ' Notes and unavailable files are excluded from ZIP downloads.' : ''}</p>}
+    {canSave && saveUlids.length > 100 && <p className="text-xs text-muted-foreground">Save up to 100 items at a time.</p>}
     {canSave && !compact && <p className="text-xs text-muted-foreground">Saving adds private references without copying files and counts toward your storage limit.</p>}
     {message && <p role="status" className="text-sm">{message}</p>}
     {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}

@@ -4,8 +4,10 @@ import { Avatar } from '@/components/avatar';
 import { ProtectedImage } from '@/components/protected-image';
 import { Card, CardContent } from '@/components/ui/card';
 import { CroppedImage, type ImageLoadProps } from '@/media/CroppedImage';
-import { TileTypeBadges } from '@/media/TileBadges';
-import type { MediaItem } from '@/media/types';
+import { TileTypeBadges, VersionsBadge } from '@/media/TileBadges';
+import type { MediaByline, MediaItem } from '@/media/types';
+import { useNearbyPreview } from '@/media/useNearbyPreview';
+import { WINDOW_THRESHOLD } from '@/media/WindowedTileList';
 import { safeInternalUrl } from '@/security/dom-url';
 
 interface MediaGridProps {
@@ -83,6 +85,7 @@ export function MediaGrid({
           actions={renderActions?.(item)}
           href={getHref(item)}
           compact={compact}
+          windowPreviews={items.length > WINDOW_THRESHOLD}
           selected={selected.has(item.id)}
           onSelectedChange={onSelectionChange && canSelect(item) ? (checked) => toggle(item, checked) : undefined}
         />
@@ -96,23 +99,27 @@ interface MediaCardProps {
   actions?: ReactNode;
   href: string | null;
   compact: boolean;
+  windowPreviews: boolean;
   priority: boolean;
   selected: boolean;
   onSelectedChange?: ((checked: boolean) => void) | undefined;
 }
 
-function MediaCard({ item, actions, href, compact, priority, selected, onSelectedChange }: MediaCardProps) {
+function MediaCard({ item, actions, href, compact, priority, selected, onSelectedChange, windowPreviews }: MediaCardProps) {
+  const { ref, visible } = useNearbyPreview(windowPreviews, priority);
   const label = item.title || item.original_filename || 'Untitled media';
   const safeHref = safeInternalUrl(href);
+  const versionCount = item.versions?.count ?? 0;
   const preview = (
     <div className={`relative bg-muted ${compact ? 'aspect-square' : 'aspect-video'}`}>
-      <MediaThumbnail item={item} priority={priority} />
+      {visible && <MediaThumbnail item={item} priority={priority} />}
       <TileTypeBadges type={item.type} durationMs={item.video_duration_ms} live={item.live != null} clearSelection={onSelectedChange !== undefined} />
+      {versionCount > 1 && <span className="pointer-events-none absolute right-1.5 top-1.5"><VersionsBadge count={versionCount} /></span>}
     </div>
   );
 
   return (
-    <Card className="gap-0 overflow-hidden py-0">
+    <Card ref={ref} className="gap-0 overflow-hidden py-0">
       <div className="relative">
         {onSelectedChange && (
           <label className="absolute left-2 top-2 z-10 flex h-8 w-8 items-center justify-center rounded border border-background/80 bg-background/90 shadow-sm">
@@ -135,7 +142,8 @@ function MediaCard({ item, actions, href, compact, priority, selected, onSelecte
         <p className="truncate text-sm font-medium" title={label}>
           {label}
         </p>
-        {item.byline && <UploaderByline uploader={item.byline} />}
+        {item.byline && <UploaderByline uploader={item.byline} showAvatar={visible} />}
+        {versionCount > 1 && item.versions?.uploaders && item.versions.uploaders.length > 0 && <VersionUploaders uploaders={item.versions.uploaders} />}
         {item.interests.length > 0 && (
           <p className="truncate text-xs text-muted-foreground">
             {item.interests.map((i) => i.name).join(', ')}
@@ -147,12 +155,17 @@ function MediaCard({ item, actions, href, compact, priority, selected, onSelecte
   );
 }
 
-function UploaderByline({ uploader }: { uploader: NonNullable<MediaItem['byline']> }) {
+interface UploaderBylineProps {
+  uploader: NonNullable<MediaItem['byline']>;
+  showAvatar: boolean;
+}
+
+function UploaderByline({ uploader, showAvatar }: UploaderBylineProps) {
   const href = safeInternalUrl(uploader.href);
   const name = uploader.is_self ? `${uploader.display_name} (you)` : uploader.display_name;
   const content = (
     <>
-      <Avatar name={uploader.display_name} src={uploader.avatar_url} crop={uploader.avatar_crop} sizeClassName="h-5 w-5" />
+      <Avatar name={uploader.display_name} src={showAvatar ? uploader.avatar_url : null} crop={uploader.avatar_crop} sizeClassName="h-5 w-5" />
       <span className="truncate">{name}</span>
     </>
   );
@@ -164,6 +177,19 @@ function UploaderByline({ uploader }: { uploader: NonNullable<MediaItem['byline'
   ) : (
     <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" data-test="media-uploader">{content}</p>
   );
+}
+
+interface VersionUploadersProps {
+  uploaders: MediaByline[];
+}
+
+/** Who shared the versions a card stands for, when bylines are on. */
+function VersionUploaders({ uploaders }: VersionUploadersProps) {
+  const names = uploaders.map((uploader) => uploader.is_self ? `${uploader.display_name} (you)` : uploader.display_name).join(', ');
+
+  return <p className="truncate text-xs text-muted-foreground" title={`Versions shared by ${names}`} data-test="media-version-uploaders">
+    Versions shared by {names}
+  </p>;
 }
 
 interface MediaThumbnailProps {

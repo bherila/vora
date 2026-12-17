@@ -72,6 +72,13 @@ enforces are listed under "Security invariants" in [AGENTS.md](AGENTS.md).
   matches the original, as with every client-made thumbnail. It trusts administrators
   and the page's code.
 
+- **Photo versions across uploaders require server verification.** Vora reads
+  immutable reviewed bytes in the scheduler and uses its own SHA-256, blockhash
+  and measured dimensions. A browser claim cannot establish a cross-account
+  match or win its card. An inherited Event variant cannot seed another match
+  or outrank a direct match. Perceptual matches remain approximate and apply
+  only to gallery presentation. See [photo versions](docs/event-photo-versions.md).
+
 - **Public share links are bearer tokens.** Anyone holding a `/s/{token}` URL can view
   that one item without an account until the link expires (at most 30 days) or stops
   qualifying (see [docs/media/moderation-and-privacy.md](docs/media/moderation-and-privacy.md)).

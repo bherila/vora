@@ -1,4 +1,4 @@
-import { Video } from 'lucide-react';
+import { Layers, Video } from 'lucide-react';
 
 import { formatClock } from '@/media/videoTime';
 
@@ -8,6 +8,25 @@ export function LiveBadge({ overlay = false }: { overlay?: boolean }) {
     ? 'rounded bg-black/65 px-1 py-0.5 text-[11px] font-semibold tracking-wide text-white'
     : 'rounded border px-1.5 py-0.5 text-xs font-semibold tracking-wide'}>
     <span aria-hidden="true">LIVE</span><span className="sr-only">Live Photo</span>
+  </span>;
+}
+
+interface VersionsBadgeProps {
+  /** Versions of the photo the viewer can see, this one included. */
+  count: number;
+  /** Whether this tile is the preferred version. */
+  preferred?: boolean;
+}
+
+/**
+ * How many versions of one photo a tile stands for: copies from different
+ * uploaders, or one uploader's edits. Reads "3 versions" to screen readers.
+ */
+export function VersionsBadge({ count, preferred = false }: VersionsBadgeProps) {
+  return <span className="flex items-center gap-0.5 rounded bg-black/65 px-1 py-0.5 text-[11px] text-white" data-test="tile-versions-badge">
+    <Layers aria-hidden="true" className="size-3" />
+    <span aria-hidden="true">{count}</span>
+    <span className="sr-only">{count} versions{preferred ? ' · Preferred' : ''}</span>
   </span>;
 }
 

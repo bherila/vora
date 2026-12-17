@@ -18,6 +18,7 @@ use App\Services\UserAccountService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class LibraryTest extends TestCase
@@ -33,7 +34,7 @@ class LibraryTest extends TestCase
     {
         Storage::fake('photos');
         $media = Media::factory()->for($user)->approved()->create([
-            'disk' => 'photos', 'size_bytes' => 8, 'reviewed_object_key' => 'reviewed/photo.jpg',
+            'disk' => 'photos', 'size_bytes' => 8, 'reviewed_object_key' => 'reviewed/'.Str::ulid().'.jpg',
         ]);
         Storage::disk('photos')->put($media->object_key, 'original');
         Storage::disk('photos')->put($media->reviewed_object_key, 'reviewed');

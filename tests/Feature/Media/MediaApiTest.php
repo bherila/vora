@@ -762,13 +762,17 @@ class MediaApiTest extends TestCase
             ->assertJsonPath('data.0.part_number', 1)
             ->assertJsonPath('data.0.url', 'https://r2.example/part/1');
 
-        $this->actingAs($user)->postJson("/api/media/{$media->id}/multipart/complete", [
-            'upload_id' => $uploadId,
-            'parts' => [
-                ['part_number' => 1, 'etag' => '"etag-1"'],
-            ],
-        ])->assertOk()
-            ->assertJsonPath('data.upload_status', 'ready');
+        // The first response can be lost. Storage must consume the id exactly once.
+        for ($attempt = 0; $attempt < 2; $attempt++) {
+            $this->actingAs($user)->postJson("/api/media/{$media->id}/multipart/complete", [
+                'upload_id' => $uploadId,
+                'parts' => [
+                    ['part_number' => 1, 'etag' => '"etag-1"'],
+                ],
+            ])->assertOk()
+                ->assertJsonPath('data.upload_status', 'ready');
+
+        }
 
         $fresh = $media->fresh();
         $this->assertSame('ready', $fresh->upload_status);

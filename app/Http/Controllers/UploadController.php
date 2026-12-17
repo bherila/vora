@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Enums\MediaPurpose;
 use App\Enums\MediaType;
 use App\Http\Requests\Uploads\CheckPrivateUploadDuplicatesRequest;
+use App\Http\Requests\Uploads\ChooseBatchDestinationRequest;
 use App\Http\Requests\Uploads\DiscardUploadsRequest;
 use App\Http\Requests\Uploads\PrivateUploadRequest;
 use App\Http\Requests\Uploads\SubmitUploadsRequest;
@@ -68,17 +69,31 @@ class UploadController extends Controller
                 'duplicate' => [
                     'ulid' => $existing->ulid, 'title' => $existing->title, 'where' => $this->reuse->where($existing),
                     ...$this->libraryLink($user, $existing),
-                    'reusable' => $this->reuse->refusal($user, $existing, $destination, null, $destination->isSharedCollection()) === null,
+                    'reusable' => $destination !== null && $this->reuse->refusal($user, $existing, $destination, null, $destination->isSharedCollection()) === null,
                 ],
             ], 409);
         }
 
         $result = DB::transaction(function () use ($request, $user, $destination, $batch): array {
             $locked = $this->quota->lock($user);
-            $destination->strategy->lockForReserve($locked, $destination);
+            $destination?->strategy->lockForReserve($locked, $destination);
             $this->batches->reserve($locked, $batch, $destination);
 
-            return $this->uploads->createPendingUpload(
+            $id = $request->validated('upload_request_id');
+            $hash = hash('sha256', json_encode($request->validated(), JSON_THROW_ON_ERROR));
+            if ($id !== null) {
+                $prior = Media::withTrashed()->where('user_id', $locked->id)->where('upload_request_id', $id)->lockForUpdate()->first();
+                if ($prior !== null) {
+                    abort_unless($prior->upload_request_hash === $hash && $prior->submitted_at === null, 409);
+
+                    return ['replayed' => true] + $this->uploads->signPending(
+                        $prior, $request->validated('thumbnail_size') !== null ? (int) $request->validated('thumbnail_size') : null,
+                        $request->displaySize(),
+                    );
+                }
+            }
+
+            $result = $this->uploads->createPendingUpload(
                 $locked,
                 MediaType::from($request->validated('type')),
                 $request->validated('filename'),
@@ -101,18 +116,26 @@ class UploadController extends Controller
                 submitted: false,
                 sourcePath: $request->validated('source_path'),
             );
+            if ($id !== null) {
+                $result['media']->forceFill(['upload_request_id' => $id, 'upload_request_hash' => $hash])->saveQuietly();
+            }
+
+            return $result;
         });
 
         $media = $result['media'];
-        $this->auditor->recordCreation($media, $user, $media->privacySnapshot(), $request);
+        if (! isset($result['replayed'])) {
+            $this->auditor->recordCreation($media, $user, $media->privacySnapshot(), $request);
+        }
         $media->load('interests');
 
         return response()->json([
             'success' => true,
             'data' => $this->responder->forUploader($this->responder->item($media, includeOriginalVideoUrl: true), $media, $user),
             'upload_batch' => $batch,
-            'destination' => $destination->toArray(),
+            'destination' => $destination?->toArray(),
             'upload_url' => $result['upload_url'],
+            'upload_url_ttl_seconds' => (int) config('media.upload_url_ttl', 30) * 60,
             'upload_headers' => $result['upload_headers'],
             'thumbnail_upload_url' => $result['thumbnail_upload_url'],
             'thumbnail_upload_headers' => $result['thumbnail_upload_headers'],
@@ -138,7 +161,7 @@ class UploadController extends Controller
     {
         $user = $request->user();
         $destination = $request->destination();
-        $shared = $destination->isSharedCollection();
+        $shared = $destination?->isSharedCollection() ?? false;
         $hashes = $request->hashes();
 
         $matches = [];
@@ -147,7 +170,7 @@ class UploadController extends Controller
                 'ulid' => $media->ulid,
                 'where' => $this->reuse->where($media),
                 ...$this->libraryLink($user, $media),
-                'reusable' => $this->reuse->refusal($user, $media, $destination, $request->characterId(), $shared) === null,
+                'reusable' => $destination !== null && $this->reuse->refusal($user, $media, $destination, $request->characterId(), $shared) === null,
             ], $rows);
         }
 
@@ -170,6 +193,20 @@ class UploadController extends Controller
             : $user->libraryItems()->where('media_id', $media->id)->first();
 
         return $item === null ? [] : ['library_item_ulid' => $item->ulid];
+    }
+
+    /** Save a late choice for resume. Only Submit can publish or move media. */
+    public function choose(ChooseBatchDestinationRequest $request, string $batch): JsonResponse
+    {
+        $destination = $request->destination();
+        DB::transaction(function () use ($request, $batch, $destination): void {
+            $owner = $this->quota->lock($request->user());
+            abort_unless($this->batches->find($owner, $batch) !== null, 404);
+            $destination->strategy->lockForReserve($owner, $destination);
+            $this->batches->reserve($owner, $batch, $destination);
+        });
+
+        return response()->json(['success' => true]);
     }
 
     public function commit(SubmitUploadsRequest $request, UploadSubmitService $submit): JsonResponse
@@ -263,7 +300,7 @@ class UploadController extends Controller
         return [
             'upload_batch' => $batch->batch,
             'destination' => [
-                'kind' => $batch->destination_kind->value,
+                'kind' => $batch->destination_kind?->value ?? 'unassigned',
                 'ulid' => $event?->ulid ?? $batch->collection?->ulid,
                 'name' => $event?->name ?? $batch->collection?->name,
             ],

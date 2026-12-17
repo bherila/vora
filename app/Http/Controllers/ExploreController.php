@@ -15,6 +15,7 @@ use App\Models\Story;
 use App\Models\User;
 use App\Services\Favorites\FavoriteService;
 use App\Services\Media\MediaResponseService;
+use App\Services\Media\PhotoVersionGroups;
 use App\Services\Moderation\RestrictionGate;
 use App\Services\SettingsService;
 use App\Support\CharacterPresenter;
@@ -46,6 +47,7 @@ class ExploreController extends Controller
         private readonly FavoriteService $favorites,
         private readonly RestrictionGate $restrictions,
         private readonly SettingsService $settings,
+        private readonly PhotoVersionGroups $versions,
     ) {}
 
     /**
@@ -130,8 +132,7 @@ class ExploreController extends Controller
             ->whereHas('user', fn ($q) => $q->active())
             ->with($showUploader
                 ? ['interests', 'user.profilePicture', 'character.profilePicture']
-                : ['interests'])
-            ->latest();
+                : ['interests']);
 
         if ($viewer instanceof User) {
             if ($this->restrictions->denies($viewer, RestrictionCapability::MediaView)) {
@@ -151,16 +152,63 @@ class ExploreController extends Controller
             );
         }
 
-        $paginator = MediaFilter::fromRequest($request)
-            ->applyTo($query)
+        $visible = MediaFilter::fromRequest($request)->applyTo($query);
+        // Versions of one photo from different uploaders share a card. Every
+        // filter above runs first, so a version this viewer cannot see never
+        // picks the card, its image or its count.
+        $paginator = $this->versions->collapseExplore($visible)
+            ->latest()
             ->paginate((int) config('media.page_size', 24));
 
         $page = $this->responder->visitorPage($paginator);
+        $versions = $this->versions->exploreVersions($visible, $paginator->getCollection());
         if ($showUploader) {
             $page = $this->withUploaders($page, $paginator->items(), $viewer);
         }
+        $page = $this->withVersions($page, $versions, $showUploader, $viewer);
 
         return $this->favorites->annotateListing($page, $viewer, 'media');
+    }
+
+    /**
+     * How many versions a card stands for, and with bylines on who shared the
+     * best of them, each named as {@see self::uploader()} names one item.
+     *
+     * @param  array<string, mixed>  $page
+     * @param  array<int, array{count: int, ids: list<int>}>  $versions
+     * @return array<string, mixed>
+     */
+    private function withVersions(array $page, array $versions, bool $showUploader, ?User $viewer): array
+    {
+        if ($versions === []) {
+            return $page;
+        }
+        $media = $showUploader
+            ? Media::query()->whereIn('id', array_merge(...array_column($versions, 'ids')))
+                ->with(['user.profilePicture', 'character.profilePicture'])->get()->keyBy('id')
+            : collect();
+        $page['data'] = array_map(function (array $item) use ($versions, $media, $showUploader, $viewer): array {
+            $group = $versions[$item['id']] ?? null;
+            if ($group === null) {
+                return $item;
+            }
+            $summary = ['count' => $group['count']];
+            if ($showUploader) {
+                $uploaders = [];
+                foreach ($group['ids'] as $id) {
+                    $version = $media->get($id);
+                    $byline = $version instanceof Media ? $this->uploader($version, $viewer) : null;
+                    if ($byline !== null) {
+                        $uploaders[$byline['href']] ??= $byline;
+                    }
+                }
+                $summary['uploaders'] = array_values($uploaders);
+            }
+
+            return $item + ['versions' => $summary];
+        }, $page['data']);
+
+        return $page;
     }
 
     /**

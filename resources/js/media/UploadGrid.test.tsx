@@ -12,7 +12,7 @@ import { findPrivateUploadDuplicates } from '@/media/uploadRequest';
 jest.mock('@/initialData', () => ({ readInitialData: () => ({ navbar: { activeIdentityId: null, identities: [] } }) }));
 jest.mock('@/restrictions', () => ({ activeRestriction: () => null }));
 jest.mock('@/events/links', () => ({ ...jest.requireActual('@/events/links'), openPage: jest.fn() }));
-jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.fn(), delete: jest.fn() } }));
+jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.fn(), patch: jest.fn(async () => ({})), delete: jest.fn() } }));
 jest.mock('@/components/interest-picker', () => ({ InterestPicker: () => null }));
 jest.mock('@/media/imageProcessing', () => ({
   computeFileHash: jest.fn(async (file: File) => Array.from(file.name, (c) => c.charCodeAt(0).toString(16)).join('').padEnd(64, '0').slice(0, 64)),
@@ -89,6 +89,24 @@ beforeEach(() => {
 
 afterEach(() => {
   Reflect.deleteProperty(window, 'matchMedia');
+});
+
+it('accepts a late collection choice during upload, remembers it and submits only on the owner click', async () => {
+  const pending = holdUploads();
+  render(<Harness initial={{ kind: 'collection', ulid: null }} />);
+  choose(photos('late.jpg'));
+  await waitFor(() => expect(pending).toHaveLength(1));
+  expect(findPrivateUploadDuplicates).toHaveBeenCalledWith(expect.objectContaining({ destination: null }), expect.any(AbortSignal));
+  expect(screen.getByLabelText('Upload to')).toBeEnabled();
+  fireEvent.change(screen.getByLabelText('Upload to'), { target: { value: 'collection:fam' } });
+  expect(fetchWrapper.patch).not.toHaveBeenCalled();
+  pending[0]!.resolve({ id: 3, ulid: ulidOf(3) });
+  await screen.findByRole('button', { name: 'late.jpg, uploaded' });
+  expect(fetchWrapper.patch).toHaveBeenCalledWith('/api/uploads/batches/' + firstBatch() + '/destination', { destination: { kind: 'collection', ulid: 'fam' } });
+  expect(fetchWrapper.post).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Add 1 file to Family' }));
+  await waitFor(() => expect(fetchWrapper.post).toHaveBeenCalledWith('/api/uploads/commit', expect.objectContaining({ media_ulids: [ulidOf(3)] })));
+  expect(uploadMediaFile).toHaveBeenCalledTimes(1);
 });
 
 it('submits a shared collection in calls of at most 100, each with its own request id and the same batch', async () => {

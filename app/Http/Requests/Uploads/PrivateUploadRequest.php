@@ -37,9 +37,10 @@ class PrivateUploadRequest extends StoreMediaRequest
             'character_id' => ['prohibited'], 'interest_ids' => ['prohibited'], 'announce' => ['prohibited'],
             'purpose' => ['prohibited'], 'event_id' => ['prohibited'], 'collection_ulid' => ['prohibited'],
             // The upload session: every file of one Submit shares it.
+            'upload_request_id' => ['sometimes', 'uuid'],
             'upload_batch' => ['required', 'uuid'],
-            'destination' => ['required', 'array:kind,ulid'],
-            'destination.kind' => ['required', 'string', Rule::in(UploadDestinationKind::values())],
+            'destination' => ['nullable', 'array:kind,ulid', 'required_array_keys:kind'],
+            'destination.kind' => ['required_with:destination', 'string', Rule::in(UploadDestinationKind::values())],
             'destination.ulid' => UploadDestinations::ulidRules(),
             ...self::captureRules(),
             // Where the file sat in the folder its owner chose; only for a
@@ -50,8 +51,11 @@ class PrivateUploadRequest extends StoreMediaRequest
     }
 
     /** The intended destination, resolved for the caller (404 when not theirs to use). */
-    public function destination(): UploadDestination
+    public function destination(): ?UploadDestination
     {
+        if ($this->validated('destination') === null) {
+            return null;
+        }
         $user = $this->user();
         assert($user instanceof User);
 

@@ -138,6 +138,8 @@ class VideoMomentTest extends TestCase
         $moment->refresh();
         $this->assertSame(VideoMoment::FRAME_READY, $moment->frame_status);
         $this->assertNull($moment->provisional_key);
+        $this->travel(17)->minutes();
+        $this->artisan('media:retry-object-deletes')->assertSuccessful();
         Storage::disk('photos')->assertMissing("moments/provisional/{$author->id}/{$moment->ulid}.jpg");
         Storage::disk('s3')->assertMissing('frame-requests/'.self::CONTENT.'/12345.json');
         $this->actingAs($other)->get("/api/moments/{$moment->ulid}/image/thumb")
@@ -159,6 +161,8 @@ class VideoMomentTest extends TestCase
             $this->uploadCapture($moment, $bytes);
 
             $this->actingAs($owner)->postJson("/api/moments/{$moment->ulid}/provisional/complete")->assertUnprocessable();
+            $this->travel(17)->minutes();
+            $this->artisan('media:retry-object-deletes')->assertSuccessful();
             Storage::disk('photos')->assertMissing($key);
             $this->assertNull($moment->refresh()->provisional_key);
         }
@@ -383,6 +387,8 @@ class VideoMomentTest extends TestCase
         $this->uploadCapture($moment);
 
         app(MediaModerationService::class)->reject($video, $this->admin, 'Takedown');
+        $this->travel(17)->minutes();
+        $this->artisan('media:retry-object-deletes')->assertSuccessful();
         Storage::disk('photos')->assertMissing($key);
         $this->assertNull($moment->refresh()->provisional_key);
         $this->assertSame(1, VideoMoment::query()->count(), 'rejection hides moments; only permanent removal deletes them');
@@ -419,6 +425,8 @@ class VideoMomentTest extends TestCase
 
         app(UserAccountService::class)->purge($author);
 
+        $this->travel(17)->minutes();
+        $this->artisan('media:retry-object-deletes')->assertSuccessful();
         Storage::disk('photos')->assertMissing($key);
         $this->assertSame([$owner->id], VideoMoment::query()->pluck('user_id')->all());
     }

@@ -39,7 +39,16 @@ test('attendees discover uploads, browse photos and Save privately without an or
   expect(new URL(page.url()).searchParams.get('to')).toBe('event');
   const upload = page.locator('#media-upload');
   const tiles = upload.getByRole('list', { name: 'Files in this upload' });
-  // Opened from Events with no event chosen: nothing is preselected and nothing uploads yet.
+  // Opened from Events with no event chosen: files can upload privately before selection.
+  if (testInfo.project.name === 'desktop') {
+    const viewport = page.viewportSize()!;
+    await page.setViewportSize({ width: 980, height: 540 });
+    const controls = upload.getByRole('complementary', { name: 'Upload controls' });
+    const files = upload.getByRole('region', { name: 'Files', exact: true });
+    await expect(controls).toHaveCSS('position', 'sticky');
+    await expect.poll(async () => (await controls.boundingBox())!.x).toBeGreaterThan((await files.boundingBox())!.width);
+    await page.setViewportSize(viewport);
+  }
   await expect(upload.getByLabel('Upload to')).toHaveValue('');
   // The phone layout shows its Submit bar only once files are added.
   if (testInfo.project.name === 'desktop') await expect(upload.getByRole('button', { name: /^Add \d+ files? to/ })).toBeDisabled();

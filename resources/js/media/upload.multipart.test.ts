@@ -78,6 +78,19 @@ it('re-signs failed parts, persists completed parts, and resumes without reuploa
   ]);
 });
 
+it('retries a stalled PUT without repeating completed parts', async () => {
+  const opts = options();
+  const result = uploadMultipartFile(file, opts);
+  await jest.advanceTimersByTimeAsync(0);
+  FakeXhr.requests[0]!.finish(200);
+  await jest.advanceTimersByTimeAsync(61_000);
+  expect(opts.presignParts).toHaveBeenCalledTimes(3);
+  expect(opts.presignParts).toHaveBeenLastCalledWith([{ partNumber: 2, sizeBytes: 4 }]);
+  FakeXhr.requests[2]!.finish(200);
+  await result;
+  expect(opts.complete).toHaveBeenCalledTimes(1);
+});
+
 it('stops immediately on a permanent storage error', async () => {
   const opts = options();
   const result = uploadMultipartFile(file, opts);
