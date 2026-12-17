@@ -14,11 +14,13 @@ use App\Models\PostAttachment;
 use App\Models\Story;
 use App\Models\StoryAuthor;
 use App\Models\User;
+use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use WeakMap;
 
 /**
  * Creates and synchronizes the feed post that announces reviewed content.
@@ -47,9 +49,94 @@ class AnnouncementPostService
      */
     public const MAX_UPLOAD_BATCH_ITEMS = 2000;
 
+    /** @var WeakMap<Media, bool>|null Exact instances being submitted and whether an observer ran. */
+    private ?WeakMap $submitting = null;
+
+    /**
+     * Submit already holds the user lock and ordered media locks. Wait for
+     * the last save and membership change before publishing. Existing posts
+     * and discussions still synchronize immediately through their usual path.
+     *
+     * @param  list<Media>  $drafts
+     */
+    public function duringSubmit(array $drafts, Closure $apply): void
+    {
+        if ($drafts === [] || $this->submitting !== null) {
+            $apply();
+
+            return;
+        }
+
+        $pending = new WeakMap;
+        foreach ($drafts as $draft) {
+            if ($draft->canonical_post_id === null && $draft->announcement_post_id === null) {
+                $pending[$draft] = false;
+            }
+        }
+        $this->submitting = $pending;
+        try {
+            $apply();
+        } finally {
+            $this->submitting = null;
+        }
+
+        $ids = [];
+        foreach ($pending as $draft => $changed) {
+            if ($changed && ($draft->canonical_post_id !== null || $draft->announcement_post_id !== null || $this->isPublishable($draft))) {
+                $ids[] = $draft->getKey();
+            }
+        }
+        if ($ids === []) {
+            return;
+        }
+
+        // Read the final state in one pass. In particular, a loaded allowlist
+        // from before Submit can be stale, and a different model instance can
+        // have published a discussion during the callback.
+        $rows = Media::withTrashed()->whereKey($ids)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+        $rows->filter(fn (Media $item): bool => $item->audience === Audience::SpecificPeople)
+            ->load('audienceMembers:privacyable_id,user_id');
+
+        $groups = [];
+        foreach ($ids as $id) {
+            $item = $rows->get($id);
+            if (! $item) {
+                continue;
+            }
+            if ($item->canonical_post_id !== null || $item->announcement_post_id !== null || $item->upload_batch === null) {
+                $this->synchronize($item);
+
+                continue;
+            }
+            if (! $this->isPublishable($item)) {
+                continue;
+            }
+
+            $key = json_encode([
+                $item->user_id, $this->characterId($item), $item->upload_batch,
+                $item->privacySnapshot($item->audience === Audience::SpecificPeople
+                    ? $item->audienceMembers->pluck('user_id')->map('intval')->sort()->values()->all()
+                    : []),
+            ], JSON_THROW_ON_ERROR);
+            $groups[$key][] = $item;
+        }
+
+        foreach ($groups as $items) {
+            foreach ($this->appendToUpdates($items) as $post) {
+                NotifyFollowersOfPost::dispatch($post)->afterCommit();
+            }
+        }
+    }
+
     public function synchronize(Model $content): void
     {
         if (! $content instanceof Media && ! $content instanceof Story) {
+            return;
+        }
+
+        if ($content instanceof Media && isset($this->submitting[$content])) {
+            $this->submitting[$content] = true;
+
             return;
         }
 
@@ -100,17 +187,7 @@ class AnnouncementPostService
                 return null;
             }
 
-            $post = new Post([
-                'user_id' => $locked->user_id,
-                'character_id' => $this->characterId($locked),
-                'ulid' => (string) Str::ulid(),
-                'body' => $locked instanceof Media ? 'Shared new media.' : 'Published a new story.',
-                'audience' => $locked->audience,
-                'discoverable' => (bool) $locked->discoverable,
-                'is_announcement' => true,
-            ]);
-            $post->moderation_status = ModerationStatus::Approved;
-            $post->save();
+            $post = $this->createAnnouncement($locked);
             $post->attachments()->create([
                 'attachable_type' => $locked->getMorphClass(),
                 'attachable_id' => $locked->getKey(),
@@ -220,33 +297,87 @@ class AnnouncementPostService
             User::withTrashed()->whereKey($locked->user_id)->lockForUpdate()->first();
         }
 
-        $batch = $this->joinableUpdate($locked);
-        if ($batch instanceof Post) {
-            $this->attach($batch, $locked);
-            $this->releaseFirstItemDiscussion($batch);
+        $created = $this->appendToUpdates([$locked]);
 
-            return null;
-        }
+        return $notify ? ($created[0] ?? null) : null;
+    }
 
+    private function createAnnouncement(Media|Story $content): Post
+    {
         $post = new Post([
-            'user_id' => $locked->user_id,
-            'character_id' => $this->characterId($locked),
+            'user_id' => $content->user_id,
+            'character_id' => $this->characterId($content),
             'ulid' => (string) Str::ulid(),
-            'body' => 'Shared new media.',
-            'audience' => $locked->audience,
-            'discoverable' => (bool) $locked->discoverable,
+            'body' => $content instanceof Media ? 'Shared new media.' : 'Published a new story.',
+            'audience' => $content->audience,
+            'discoverable' => (bool) $content->discoverable,
             'is_announcement' => true,
         ]);
         $post->moderation_status = ModerationStatus::Approved;
         $post->save();
-        $this->attach($post, $locked);
-        if ($locked->canonical_post_id === null) {
-            // Alone, the item's discussion is its update's, as before batching.
-            $locked->forceFill(['canonical_post_id' => $post->id])->saveQuietly();
-        }
-        $this->copyPrivacy($post, $locked);
 
-        return $notify ? $post : null;
+        return $post;
+    }
+
+    /**
+     * The first item must pass the normal join checks, including the lower
+     * time-only limit. Once attached, the rest qualify by upload batch.
+     *
+     * @param  list<Media>  $items  Locked, publishable, with the same identity, privacy and batch.
+     * @return list<Post> Newly created updates.
+     */
+    private function appendToUpdates(array $items): array
+    {
+        $created = [];
+        while ($items !== []) {
+            $first = $items[0];
+            $existing = $this->joinableUpdate($first);
+            $post = $existing ?? $this->createAnnouncement($first);
+            $room = self::MAX_UPLOAD_BATCH_ITEMS - (int) ($existing?->attachments_count ?? 0);
+            $chunk = array_splice($items, 0, $room);
+            if (count($chunk) === 1) {
+                $this->attach($post, $first);
+                if (! $existing && $first->canonical_post_id === null) {
+                    // Alone, the item's discussion is its update's.
+                    $first->forceFill(['canonical_post_id' => $post->id])->saveQuietly();
+                }
+            } else {
+                $this->attachMany($post, $chunk);
+            }
+
+            if ($existing) {
+                $this->releaseFirstItemDiscussion($post);
+            } else {
+                $this->copyPrivacy($post, $first);
+                $created[] = $post;
+            }
+        }
+
+        return $created;
+    }
+
+    /** @param list<Media> $items */
+    private function attachMany(Post $post, array $items): void
+    {
+        $position = $this->nextPosition($post);
+        $attachments = [];
+        foreach ($items as $item) {
+            $attachments[] = [
+                'post_id' => $post->id, 'attachable_type' => $item->getMorphClass(),
+                'attachable_id' => $item->getKey(), 'position' => $position++,
+            ];
+        }
+
+        PostAttachment::query()->fillAndInsert($attachments);
+        // These locked drafts have no prior canonical discussion to release.
+        Media::whereKey(array_column($attachments, 'attachable_id'))->update(['announcement_post_id' => $post->id]);
+    }
+
+    private function nextPosition(Post $post): int
+    {
+        $max = $post->attachments()->max('position');
+
+        return $max === null ? 0 : (int) $max + 1;
     }
 
     /**
@@ -354,7 +485,7 @@ class AnnouncementPostService
         $post->attachments()->create([
             'attachable_type' => $media->getMorphClass(),
             'attachable_id' => $media->getKey(),
-            'position' => ((int) $post->attachments()->max('position')) + ($post->attachments()->exists() ? 1 : 0),
+            'position' => $this->nextPosition($post),
         ]);
         // Quietly: these links are this service's own bookkeeping, and a
         // saved event would re-enter synchronization half way through.

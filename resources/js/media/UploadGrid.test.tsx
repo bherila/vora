@@ -116,7 +116,16 @@ it('submits a shared collection in calls of at most 100, each with its own reque
   const submit = await screen.findByRole('button', { name: 'Add 101 files to Family' });
   await waitFor(() => expect(submit).toBeEnabled(), { timeout: 10_000 });
   expect(screen.getByText('Submitting adds these to Family. Its members can see them after review.')).toBeVisible();
+  let finish!: () => void;
+  const proceed = new Promise<void>((resolve) => { finish = resolve; });
+  const save = jest.mocked(fetchWrapper.post).getMockImplementation()!;
+  jest.mocked(fetchWrapper.post).mockImplementationOnce(save).mockImplementationOnce(async (...args) => {
+    await proceed;
+    return save(...args);
+  });
   fireEvent.click(submit);
+  expect(await screen.findByRole('button', { name: 'Submitting 100 of 101…' })).toBeDisabled();
+  finish();
 
   expect(await screen.findByText('Added 101 files to Family')).toBeVisible();
   const calls = jest.mocked(fetchWrapper.post).mock.calls.filter(([url]) => url === '/api/uploads/commit').map(([, body]) => body);

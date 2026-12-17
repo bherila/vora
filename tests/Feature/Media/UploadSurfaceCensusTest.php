@@ -116,10 +116,10 @@ final class UploadSurfaceCensusTest extends TestCase
      */
     private const PURPOSE_TRANSITIONS = [
         'App\Services\Uploads\Destinations\EventDestination@adopt' => [
-            'exact' => 'findExactDuplicateInDestination',
-            'checked_by' => 'App\Services\Uploads\UploadSubmitService@adoptionRefusal',
-            'reason' => 'Submit plans every file (plan() calls adoptionRefusal(), which runs the destination strategy\'s '
-                .'exact check excluding the row itself) before it applies any; a duplicate refuses the whole Submit. '
+            'exact' => 'exactDuplicateHashes',
+            'checked_by' => 'App\Services\Uploads\UploadSubmitService@adoptionRefusals',
+            'reason' => 'Submit plans every file (plan() calls adoptionRefusals(), which runs the destination strategy\'s '
+                .'bulk exact check excluding the drafts, then checks for repeats within the request) before it applies any; a duplicate refuses the whole Submit. '
                 .'UploadSubmitTest covers the event refusal by behaviour.',
         ],
     ];

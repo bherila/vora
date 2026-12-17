@@ -8,7 +8,6 @@ use App\Enums\UploadDestinationKind;
 use App\Http\Requests\Uploads\SubmitUploadsRequest;
 use App\Models\Character;
 use App\Models\Media;
-use App\Models\PrivacyAuditLog;
 use App\Models\User;
 use App\Services\Media\GalleryPrivacy;
 use App\Services\Media\MediaDuplicateService;
@@ -59,9 +58,9 @@ final class ProfileDestination implements UploadDestinationStrategy
         return $this->duplicates->findExactDuplicate($user, $fileHash, $excludeId);
     }
 
-    public function exactDuplicateHashes(User $user, array $hashes, UploadDestination $destination): array
+    public function exactDuplicateHashes(User $user, array $hashes, UploadDestination $destination, array $excludeIds = []): array
     {
-        return $this->duplicates->exactDuplicateHashes($user, $hashes, MediaPurpose::Gallery);
+        return $this->duplicates->exactDuplicateHashes($user, $hashes, MediaPurpose::Gallery, excludeIds: $excludeIds);
     }
 
     public function duplicateRefusal(): string
@@ -99,9 +98,9 @@ final class ProfileDestination implements UploadDestinationStrategy
         return $media->purpose === MediaPurpose::Gallery;
     }
 
-    public function adoptionRefusal(User $user, Media $media): ?string
+    public function adoptionRefusals(User $user, array $drafts): array
     {
-        return null;
+        return [];
     }
 
     /** Committed media is left as it is unless the owner opted in to an edit. */
@@ -115,30 +114,21 @@ final class ProfileDestination implements UploadDestinationStrategy
         return $current !== $edit && $current !== $this->targetSnapshot($request) ? 'conflict' : 'update';
     }
 
-    /**
-     * Through the same rules as an edit. Announce and the batch are set last,
-     * after the audience members, because saving is what announces an
-     * approved item (ContentAnnouncementObserver).
-     */
-    public function adopt(User $user, SubmitUploadsRequest $request, LockedDestination $target, Media $media): string
+    /** The entire batch takes one privacy policy, including a persona's exact allowlist. */
+    public function adopt(User $user, SubmitUploadsRequest $request, LockedDestination $target, array $drafts): void
     {
-        $before = $media->privacySnapshot();
-        if ($target->character instanceof Character) {
-            $this->privacy->assignCharacter($media, $target->character, $target->characterMembers);
-        } else {
-            $this->privacy->setPrivacy($media, $request->audience(), $request->discoverable(), $request->audienceUserIds());
-        }
-        $media->interests()->sync($request->interestIds());
-        $media->forceFill([
-            'upload_batch' => $request->batch(),
+        $character = $target->character;
+        $audience = $character?->audience ?? $request->audience();
+        $members = $character !== null ? $target->characterMembers : $request->audienceUserIds();
+        $this->privacy->replaceInterests($drafts, $request->interestIds());
+        $this->privacy->submitDrafts($drafts, $request->batch(), [
+            'character_id' => $character?->id,
+            'audience' => $audience,
+            'discoverable' => $character?->discoverable ?? $request->discoverable(),
             'announce_on_approval' => $request->announce(),
-            'submitted_at' => $media->freshTimestamp(),
-        ])->save();
-        $this->auditor->record($media, $user, $before, $media->privacySnapshot(), $request, PrivacyAuditLog::ACTION_SUBMITTED);
-        // Near-duplicates compare within the owner's gallery, now that it is there.
-        $this->duplicates->flagPerceptualDuplicate($media);
-
-        return 'submitted';
+        ]);
+        $this->privacy->replaceMembers($drafts, $audience === Audience::SpecificPeople ? $members : []);
+        $this->duplicates->flagSubmittedDuplicates($drafts);
     }
 
     /** The opted-in privacy edit of media already on the profile; never announced. */
