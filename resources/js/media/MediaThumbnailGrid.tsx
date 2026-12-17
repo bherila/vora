@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 
 import { MediaThumbnail } from '@/media/MediaGrid';
 import type { MediaItem } from '@/media/types';
+import { WindowedTileList } from '@/media/WindowedTileList';
 import { safeInternalUrl } from '@/security/dom-url';
 
 interface MediaThumbnailGridProps {
@@ -22,7 +23,7 @@ interface MediaThumbnailGridProps {
   priorityCount?: number;
 }
 
-/** Columns at the widest breakpoint (lg:grid-cols-6). */
+/** Columns at the widest gallery breakpoint in WindowedTileList. */
 export const THUMBNAIL_GRID_FIRST_ROW = 6;
 
 /**
@@ -45,15 +46,17 @@ export function MediaThumbnailGrid({
   };
 
   return (
-    <ul className="-mx-4 grid grid-cols-3 gap-0.5 sm:mx-0 sm:grid-cols-4 sm:gap-1 lg:grid-cols-6" data-layout="media-thumbnails">
-      {items.map((item, index) => {
+    <WindowedTileList layout="gallery" count={items.length} itemKey={(index) => items[index]!.id}
+      canFocus={(index) => selecting ? canSelect(items[index]!) : !!safeInternalUrl(getHref(items[index]!))}>
+      {(index) => {
+        const item = items[index]!;
         const label = item.title || item.original_filename || 'Untitled media';
         const href = safeInternalUrl(getHref(item));
         const selectable = selecting && !!onSelectionChange && canSelect(item);
         const tile = <MediaThumbnail item={item} priority={index < priorityCount} />;
 
         return (
-          <li key={item.id} className="relative aspect-square overflow-hidden bg-muted">
+          <>
             {selectable ? (
               <label className="block h-full w-full">
                 {/* Covers the tile, so tapping anywhere on it is tapping the checkbox. */}
@@ -81,9 +84,9 @@ export function MediaThumbnailGrid({
               </span>
             )}
             {renderOverlay?.(item)}
-          </li>
+          </>
         );
-      })}
-    </ul>
+      }}
+    </WindowedTileList>
   );
 }
