@@ -232,7 +232,11 @@ final class MediaObjectService
     {
         foreach (array_unique($ids) as $id) {
             $object = MediaObject::lockForUpdate()->findOrFail($id);
-            if (! $this->pinned($object)) {
+            // An open rebuild can outlive a rekey. Only rekey --delete-old
+            // may release its legacy bytes after the rollback window.
+            if (! $this->pinned($object) && ! DB::table('media_key_moves')
+                ->whereNull('old_deleted_at')->where('disk', $object->disk)
+                ->where('old_key', $object->key)->lockForUpdate()->first(['id'])) {
                 $this->schedule($object);
             }
         }
