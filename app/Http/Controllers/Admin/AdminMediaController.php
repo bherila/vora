@@ -207,7 +207,7 @@ class AdminMediaController extends Controller
             }
 
             return $media;
-        });
+        }, $request->validated()['action'] === 'reject' ? 3 : 1);
         if ($moderated instanceof JsonResponse) {
             return $moderated;
         }

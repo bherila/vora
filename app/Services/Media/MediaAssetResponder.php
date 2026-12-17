@@ -6,6 +6,7 @@ use App\Enums\EventVisibility;
 use App\Enums\MediaDerivativeKind;
 use App\Enums\MediaPurpose;
 use App\Models\Media;
+use App\Models\MediaObject;
 use App\Models\User;
 use App\Services\Events\EventAccess;
 use App\Services\FileStorageService;
@@ -277,6 +278,7 @@ class MediaAssetResponder
     private function mayRedirect(string $disk, string $key): bool
     {
         return (bool) config('media.direct_assets.enabled', false)
+            && ! str_starts_with($key, MediaObject::VERIFIED_PREFIX)
             && ! MediaObjectKeys::exposesUserId($key)
             && $this->storage->providesDirectUrls($disk);
     }

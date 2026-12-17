@@ -46,12 +46,13 @@ them.
    never. A flagged pair always points the newer item at the older one, only
    when the older item is in the newer item's own scope, and an existing flag is
    never replaced (`MediaSimilarityScopeTest`).
-4. **Matching never crosses owners.** Exact checks and similarity flags only
+4. **Upload checks are owner-scoped.** Exact checks and similarity flags only
    consider the uploader's own media. The transcoder's perceptual matches cover
    the whole bucket, so a match naming another account's video is dropped
    (`MediaSimilarityScopeTest`, `DestinationDedupTest`, `MediaDedupTest`). A
-   duplicate response names only the uploader's own item. The one exception is
-   display-only: photo versions from different uploaders
+   duplicate response names only the uploader's own item. Physical storage
+   sharing runs separately in the scheduler after upload. For display, photo
+   versions from different uploaders
    ([docs/event-photo-versions.md](../event-photo-versions.md)) compare only
    photos already shared with the same audience (approved in one Event, or
    approved Everyone + discoverable gallery photos) and are counted per viewer
@@ -135,15 +136,48 @@ content ID, stays under transcoder cleanup.
 1. Quiesce old writers and workers during migration and restart them on the new
    code. The migration backfills live and trashed rows, pending key moves,
    open rebuilds and provisional captures without reading the bucket. Existing
-   key columns remain the read path. No sharing or content matching is enabled.
+   key columns remain the read path. Storage sharing is off by default.
 2. Keep the scheduler running. Run `php artisan media:reconcile-objects` with
    read/list access to the media disks. It scans managed prefixes, checks ready
    objects, and reports missing or inconsistent references, unreferenced rows
    and unregistered keys. It returns nonzero on drift and never changes data.
    Run off peak and repeat on a quiet store to rule out concurrent changes.
-3. Investigate drift before any future sharing rollout. Require a clean report.
-   Verified copies must have fresh, write-once keys under `verified-media/`.
-   No current presigner, copy or upload path can write there.
+3. To opt in, set `MEDIA_DEDUPLICATE_ORIGINALS=true` and run
+   `php artisan media:deduplicate-originals --enable` off peak. It runs the
+   read-only reconciliation and records a clean result in the shared cache.
+   Clearing the cache or changing the configured media disks, key prefixes or
+   video flag requires repeating this step. A failed check leaves the sweep
+   disabled. Setting the flag to false stops new merges. Existing references
+   and takedown handling remain active.
+4. For videos, deploy HLS key playback (#397) first, configure its key ring,
+   and ensure the transcoder scans the reviewed source prefix
+   (`MEDIA_REVIEWED_KEY_PREFIX`). After verifying encrypted playback, set
+   `MEDIA_DEDUPLICATE_VIDEOS=true` and repeat the enable step. The command
+   refuses this mode without the ring and prefix. HLS mappings remain keyed
+   by each reviewed copy. HLS data keys belong to the output, so existing
+   transcoder cleanup still owns them.
+
+### Verified originals
+
+Every five minutes the scheduler runs `media:deduplicate-originals --limit=20`
+when enabled. The command accepts a limit of 1–100. Ready items with a reviewed
+snapshot wait until all original PUTs expire. The worker streams the working
+original and snapshot and requires matching lengths and SHA-256 digests. This
+also covers multipart uploads. Missing snapshots defer verification. A changed
+working copy stays independent and is reported for investigation. Failures
+rotate behind unprocessed files for an hour.
+
+One random write-once key under `verified-media/` holds each distinct original
+per disk and media type. The worker verifies the destination by reading it
+back, then checks both references and the PUT expiry under lock. A staged
+copy is scheduled for cleanup until that same transaction attaches its first
+reference. Replaced keys retire through the normal final-reference path.
+Reviewed copies, derivatives, Live clips and metadata remain per media row.
+Quota still charges each account for its row's full size.
+
+Rejecting an item also rejects every other row referencing its verified
+original, including soft-deleted and retained rows. The worker removes that
+object from future matches. Moderator notes stay on the selected item.
 
 ## Adding an upload path
 

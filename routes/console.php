@@ -20,6 +20,8 @@ Schedule::command('media:prune-orphans')->hourly();
 // for finished uploads, so near-duplicates are flagged even if nobody opens them.
 Schedule::command('media:resolve-derived')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('media:group-photo-versions --limit=20')->everyMinute()->withoutOverlapping();
+Schedule::command('media:deduplicate-originals --limit=20')->everyFiveMinutes()
+    ->when(fn (): bool => (bool) config('media.deduplicate_originals'))->withoutOverlapping();
 // Mark rejected videos for the transcoder to skip (and its cleanup to reclaim).
 Schedule::command('media:exclude-rejected')->everyFiveMinutes()->withoutOverlapping();
 // Publish frames the transcoder's frame worker has written for new moments.
