@@ -23,6 +23,7 @@ import { discardUploadReservation, type MediaUploadDestination, UploadAttemptErr
 import { type QueuedUpload,UploadQueue } from '@/media/UploadQueue';
 import { uploadsSkipReview } from '@/media/uploadReview';
 import { useScreenWakeLock } from '@/media/useScreenWakeLock';
+import { useUploadQueue } from '@/media/useUploadQueue';
 import { activeRestriction } from '@/restrictions';
 
 /** A character the upload can be associated with (privacy is inherited from it). */
@@ -148,8 +149,6 @@ export function MediaUploadDialog({
   const [folderNotice, setFolderNotice] = useState('');
   const [pairing, setPairing] = useState(0);
   const nextIdRef = useRef(0);
-  const [pending, setPending] = useState<QueuedUpload[]>([]);
-  const pendingRef = useRef<QueuedUpload[]>([]);
   const acceptedSharedFilesRef = useRef<File[] | undefined>(undefined);
   const [characterId, setCharacterId] = useState(resolvedDefaultCharacterId === null ? '' : String(resolvedDefaultCharacterId));
   const [audience, setAudience] = useState<Audience>('everyone');
@@ -163,6 +162,9 @@ export function MediaUploadDialog({
   const [progress, setProgress] = useState(0);
   const selectedEvent = eventOptions?.find((option) => option.ulid === selectedEventUlid);
   const hasEvent = eventOptions === undefined ? selectedEventUlid !== '' : selectedEvent !== undefined;
+  const checkUrl = isEvent ? (hasEvent ? `/api/events/${encodeURIComponent(selectedEventUlid)}/upload-duplicates` : null)
+    : isLibrary ? '/api/library/upload-duplicates' : '/api/media/upload-duplicates';
+  const { pending, selectionRef, updateQueue, updateItem, checkNext, skipped, skippedCount, unchecked, unverified } = useUploadQueue(checkUrl);
   const locked = uploading || discarding || batchStarted;
   const selecting = scanning || pairing > 0;
   const completed = pending.filter((item) => item.status === 'completed').length;
@@ -209,12 +211,6 @@ export function MediaUploadDialog({
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [uploading]);
-
-  // Keep the running upload loop in sync with selections made between awaits.
-  const updateQueue = (update: (items: QueuedUpload[]) => QueuedUpload[]): void => {
-    pendingRef.current = update(pendingRef.current);
-    setPending(pendingRef.current);
-  };
 
   /**
    * Queue a selection, uploading each Live Photo's still and clip as one
@@ -280,10 +276,6 @@ export function MediaUploadDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new share should reopen the dialog
   }, [sharedFiles]);
 
-  const updateItem = (id: number, update: Partial<QueuedUpload>): void => {
-    updateQueue((items) => items.map((item) => item.id === id ? { ...item, ...update } : item));
-  };
-
   const resetForm = (): void => {
     setFolderNotice('');
     uploadBatchRef.current = null;
@@ -331,7 +323,7 @@ export function MediaUploadDialog({
 
   const upload = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
-    if (uploading || discarding || selecting || uploadAbortRef.current !== null) return;
+    if (uploading || discarding || selecting || unchecked > 0 || uploadAbortRef.current !== null) return;
     if (isEvent && !hasEvent) { toast.error('Choose an available event before uploading.'); return; }
     if (pending.length === 0) { toast.error('Choose at least one file to upload.'); return; }
     if (completed === pending.length) {
@@ -354,13 +346,15 @@ export function MediaUploadDialog({
     let lastError = '';
     let canceled = false;
     try {
-      for (let index = 0; index < pendingRef.current.length; index += 1) {
-        const item = pendingRef.current[index]!;
-        if (item.status === 'completed') continue;
+      for (let index = 0; index < selectionRef.current.length; index += 1) {
+        // A drop can append files while an earlier upload is in flight.
+        if (selectionRef.current[index]!.check?.destination !== checkUrl) await checkNext();
+        const item = selectionRef.current[index]!;
+        if (item.status === 'completed' || skipped(item)) continue;
         if (controller.signal.aborted) { canceled = true; break; }
         updateItem(item.id, { status: 'preparing', progress: 0, error: null });
         try {
-          await uploadMediaFile({ file: item.file, liveClip: item.liveClip ?? null, title: item.title, destination, signal: controller.signal, reservation: item.reservation,
+          await uploadMediaFile({ file: item.file, checkedHash: item.check?.hash, liveClip: item.liveClip ?? null, title: item.title, destination, signal: controller.signal, reservation: item.reservation,
             onProgress: (phase, percent) => {
               updateItem(item.id, { status: phase, progress: percent });
               setProgress(percent);
@@ -369,6 +363,14 @@ export function MediaUploadDialog({
           totalCompleted += 1;
           updateItem(item.id, { status: 'completed', progress: 100, error: null, reservation: null });
         } catch (error) {
+          // A concurrent upload can finish between selection and reservation.
+          if (error instanceof UploadAttemptError && error.duplicate) {
+            updateItem(item.id, {
+              status: 'queued', reservation: null, progress: 0,
+              check: { destination: checkUrl, hash: item.check?.hash ?? null, result: 'duplicate' },
+            });
+            continue;
+          }
           canceled = error instanceof UploadAttemptError ? error.canceled : error instanceof DOMException && error.name === 'AbortError';
           lastError = error instanceof Error ? error.message : 'Upload failed.';
           updateItem(item.id, { status: canceled ? 'canceled' : 'failed', error: canceled ? null : lastError,
@@ -377,7 +379,7 @@ export function MediaUploadDialog({
         }
       }
       if (canceled) {
-        for (const item of pendingRef.current) {
+        for (const item of selectionRef.current) {
           if (item.reservation === null) continue;
           try {
             await discardUploadReservation(item.reservation);
@@ -388,16 +390,22 @@ export function MediaUploadDialog({
         }
       }
       onUploaded();
+      const total = selectionRef.current.filter((item) => !skipped(item)).length;
+      if (total === 0) {
+        setBatchStarted(false);
+        uploadBatchRef.current = null;
+        return;
+      }
       if (canceled) {
         toast.info(totalCompleted > 0 ? `${totalCompleted} upload${totalCompleted === 1 ? '' : 's'} completed before cancellation.` : 'Upload canceled.');
-      } else if (totalCompleted === pendingRef.current.length) {
+      } else if (totalCompleted === total) {
         toast.success(isEvent
           ? 'Upload complete. Each item shows its sharing and processing status.'
           : skipReview
-            ? (pendingRef.current.length === 1 ? 'Upload complete.' : 'Uploads complete.')
-            : pendingRef.current.length === 1 ? 'Upload complete. It will be reviewed before others can see it.' : 'Uploads complete. They will be reviewed before others can see them.');
+            ? (total === 1 ? 'Upload complete.' : 'Uploads complete.')
+            : total === 1 ? 'Upload complete. It will be reviewed before others can see it.' : 'Uploads complete. They will be reviewed before others can see them.');
       } else {
-        toast.error(pendingRef.current.length === 1 ? lastError : `${totalCompleted} of ${pendingRef.current.length} uploaded. Retry failed files below.`);
+        toast.error(total === 1 ? lastError : `${totalCompleted} of ${total} uploaded. Retry failed files below.`);
       }
     } finally {
       setUploading(false);
@@ -426,6 +434,13 @@ export function MediaUploadDialog({
       helperText="Includes photos and videos in subfolders. Folder names stay on this device."
     />
     {selecting && <p role="status" className="text-sm">{scanning ? 'Reading folders…' : 'Checking for Live Photos…'}</p>}
+    {unchecked > 0 && <p aria-live="polite" className="text-sm text-muted-foreground">
+      {checkUrl ? 'Checking for duplicates' : 'Reading files'}… {unchecked} remaining
+    </p>}
+    {unverified && <p role="status" className="text-sm text-muted-foreground">Some files couldn’t be checked in advance. They’ll stay in the queue.</p>}
+    {skippedCount > 0 && <p role="status" className="rounded-md bg-muted px-3 py-2 text-sm">
+      {skippedCount} {skippedCount === 1 ? 'file is' : 'files are'} already {isEvent ? 'shared here' : isLibrary ? 'in your Library' : 'uploaded'} and {skippedCount === 1 ? 'was' : 'were'} skipped.
+    </p>}
     {folderNotice && <p role="status" className="text-sm text-muted-foreground">{folderNotice}</p>}
     {!isPage && <p className="text-sm text-muted-foreground">If iCloud photo selection is slow, choose 1–2 photos at a time and add more while uploads run. Your device may need to download photos before returning here. Vora keeps the original files your device supplies; previews are separate.</p>}
     {isEvent && <div className="grid gap-2 rounded-md border p-3">
@@ -506,10 +521,10 @@ export function MediaUploadDialog({
 
   const actionsSection = <>
     <div className="flex flex-wrap items-center gap-3">
-      <Button type="submit" disabled={uploading || discarding || selecting || (isEvent && !hasEvent) || pending.length === 0}>
+      <Button type="submit" disabled={uploading || discarding || selecting || unchecked > 0 || (isEvent && !hasEvent) || pending.length === 0}>
         {uploading ? 'Uploading…' : batchStarted ? (completed === pending.length ? 'Done' : pending.some((item) => item.status === 'queued' || item.status === 'canceled') ? 'Continue unfinished' : 'Retry failed') : 'Upload'}
       </Button>
-      {!batchStarted && pending.length > 0 && <Button type="button" variant="outline" disabled={discarding || selecting} onClick={() => { setFolderNotice(''); updateQueue(() => []); }}>Clear selected files</Button>}
+      {!batchStarted && pending.length + skippedCount > 0 && <Button type="button" variant="outline" disabled={discarding || selecting} onClick={() => { setFolderNotice(''); updateQueue(() => []); }}>Clear selected files</Button>}
       {batchStarted && !uploading && <Button type="button" variant="outline" disabled={discarding || selecting} onClick={() => void discardBatch()}>{discarding ? 'Clearing…' : 'Choose different files'}</Button>}
     </div>
     {uploading && (

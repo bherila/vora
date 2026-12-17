@@ -60,6 +60,52 @@ class DestinationDedupTest extends TestCase
         ]);
     }
 
+    public function test_batch_lookup_confirms_only_the_owners_ready_hashes_in_the_chosen_destination(): void
+    {
+        $owner = $this->account();
+        $other = $this->account();
+        $event = $this->event($owner);
+        $otherEvent = $this->event($owner);
+        $event->members()->attach($other->id);
+        $eventHash = str_repeat('b', 64);
+        $libraryHash = str_repeat('c', 64);
+        $foreignHash = str_repeat('d', 64);
+        $pendingHash = str_repeat('e', 64);
+        $this->readyMedia($owner);
+        $this->readyMedia($owner, ['purpose' => MediaPurpose::Event, 'event_id' => $event->id, 'file_hash' => $eventHash]);
+        $library = $this->readyMedia($owner, ['purpose' => MediaPurpose::Library, 'file_hash' => $libraryHash]);
+        $owner->libraryItems()->create(['media_id' => $library->id, 'source' => 'upload']);
+        $foreign = $this->readyMedia($other, ['purpose' => MediaPurpose::Event, 'event_id' => $event->id, 'file_hash' => $foreignHash]);
+        $owner->libraryItems()->create(['media_id' => $foreign->id, 'source' => 'saved']);
+        $this->readyMedia($owner, ['file_hash' => $pendingHash, 'upload_status' => 'pending']);
+        $payload = ['hashes' => [self::HASH, $eventHash, $libraryHash, $foreignHash, $pendingHash, $eventHash]];
+        $this->actingAs($owner);
+        $this->postJson('/api/events/'.$event->ulid.'/upload-duplicates', $payload)
+            ->assertOk()->assertExactJson(['duplicates' => [$eventHash]]);
+        $this->postJson('/api/events/'.$otherEvent->ulid.'/upload-duplicates', $payload)
+            ->assertOk()->assertExactJson(['duplicates' => []]);
+        $this->postJson('/api/library/upload-duplicates', $payload)
+            ->assertOk()->assertExactJson(['duplicates' => [$libraryHash]]);
+        $this->postJson('/api/media/upload-duplicates', ['hashes' => [self::HASH, $foreignHash, $pendingHash]])
+            ->assertOk()->assertExactJson(['duplicates' => [self::HASH]]);
+        $this->assertDatabaseCount('media', 5);
+    }
+
+    public function test_duplicate_lookup_rejects_inaccessible_destinations_and_bounds_hashes(): void
+    {
+        User::factory()->admin()->create(['id' => 100]);
+        $event = $this->event($this->account());
+        $this->actingAs(User::factory()->approved()->create(['library_enabled' => false]));
+        $payload = ['hashes' => [self::HASH]];
+        $this->postJson('/api/events/'.$event->ulid.'/upload-duplicates', $payload)->assertNotFound();
+        $this->postJson('/api/library/upload-duplicates', $payload)->assertForbidden();
+        foreach ([[], ['photo.jpg'], array_fill(0, 101, self::HASH)] as $invalid) {
+            $this->postJson('/api/media/upload-duplicates', ['hashes' => $invalid])->assertUnprocessable();
+        }
+        config(['instance.modules.profiles' => false]);
+        $this->postJson('/api/media/upload-duplicates', $payload)->assertNotFound();
+    }
+
     public function test_event_upload_of_bytes_already_shared_in_that_event_is_blocked(): void
     {
         $owner = $this->account();

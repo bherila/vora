@@ -6,6 +6,7 @@ use App\Http\Controllers\Events\EventController;
 use App\Http\Controllers\Events\EventJoinController;
 use App\Http\Controllers\Events\EventMediaController;
 use App\Http\Controllers\Events\EventOrganizerController;
+use App\Http\Controllers\UploadDuplicateController;
 use App\Models\Event;
 use App\Services\Events\EventAccess;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -41,6 +42,7 @@ Route::middleware(['auth', 'approved', 'module:events'])->group(function (): voi
     Route::get('/api/events/media/{ulid}/variants', [EventMediaController::class, 'variants']);
     Route::put('/api/events/media/{ulid}/original-download', [EventMediaController::class, 'originalDownload'])->middleware('throttle:60,1,event-original-download')->name('events.media.original-download');
     Route::get('/api/events/media/{ulid}', [EventMediaController::class, 'show']);
+    Route::post('/api/events/{event:ulid}/upload-duplicates', UploadDuplicateController::class)->middleware('throttle:60,1,events-upload-duplicates')->name('events.upload-duplicates');
     Route::post('/api/events/{event:ulid}/uploads', [EventMediaController::class, 'upload']);
     Route::middleware('can:admin-only')->group(function (): void {
         Route::get('/events/organizer', [EventOrganizerController::class, 'page'])->name('events.organizer');
