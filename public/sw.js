@@ -43,8 +43,8 @@ self.addEventListener('notificationclick', (event) => {
 });
 
 // Android share sheet: the web app manifest's share_target posts shared photos
-// and videos here. Keep them in IndexedDB for the gallery to pick up, then open
-// it. Names match resources/js/events/sharedFiles.ts.
+// and videos here. Keep them in IndexedDB for the upload page to pick up, then
+// open it on the Event destination. Names match resources/js/events/sharedFiles.ts.
 const SHARE_PATH = '/events/share';
 
 function openShareDatabase() {
@@ -79,7 +79,7 @@ self.addEventListener('fetch', (event) => {
       const form = await event.request.formData();
       const files = form.getAll('media').filter((value) => value instanceof File && value.size > 0);
       await keepSharedFiles(files);
-      return Response.redirect('/events?shared=1', 303);
+      return Response.redirect('/upload?to=event&shared=1', 303);
     } catch {
       return Response.redirect('/events', 303);
     }

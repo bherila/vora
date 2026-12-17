@@ -6,6 +6,7 @@ use App\Http\Controllers\Events\EventController;
 use App\Http\Controllers\Events\EventJoinController;
 use App\Http\Controllers\Events\EventMediaController;
 use App\Http\Controllers\Events\EventOrganizerController;
+use App\Http\Controllers\MediaUploadPageController;
 use App\Http\Controllers\UploadDuplicateController;
 use App\Models\Event;
 use App\Services\Events\EventAccess;
@@ -29,7 +30,7 @@ Route::post('/events/share', fn () => redirect('/events', 303))
 Route::middleware(['auth', 'approved', 'module:events'])->group(function (): void {
     Route::get('/events/continue', [EventJoinController::class, 'continue'])->name('events.join.continue');
     Route::get('/events', [EventController::class, 'page'])->name('events.index');
-    Route::get('/events/upload', [EventController::class, 'uploadPage'])->name('events.upload');
+    Route::get('/events/upload', [MediaUploadPageController::class, 'eventsRedirect'])->name('events.upload');
     Route::get('/attendees', [EventController::class, 'page'])->name('events.attendees');
     Route::get('/attendees/{user}', [EventController::class, 'page'])->name('events.attendee');
     Route::get('/api/events', [EventController::class, 'index']);

@@ -2,29 +2,149 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Event;
+use App\Models\LibraryCollection;
+use App\Models\User;
+use App\Services\Events\EventAccess;
 use App\Services\Media\MediaResponseService;
+use App\Support\InstanceFeatures;
 use App\Support\MediaUploadContext;
 use App\Support\ProfileSetup;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 
 /**
- * The full-page profile media uploader. Uploads still go through the
- * throttled /api/media endpoints; this only renders the page and its context.
+ * The one full-page uploader, for every destination: the viewer's profile,
+ * an Event they can see, or their Library (optionally one of their own
+ * collections). The query picks where it starts: `?event=<ulid>`,
+ * `?collection=<ulid>`, or `?to=event|library|profile`; with none it starts on
+ * the profile, or the first destination this deployment offers. Uploads still
+ * go through each destination's own throttled endpoints; this only renders the
+ * page and the destinations the viewer may choose from.
  */
 class MediaUploadPageController extends Controller
 {
-    public function __construct(private readonly MediaResponseService $mediaResponder) {}
+    public function __construct(
+        private readonly MediaResponseService $mediaResponder,
+        private readonly EventAccess $eventAccess,
+    ) {}
 
-    public function __invoke(Request $request): View
+    public function page(Request $request): View
     {
         $user = $request->user();
+        $profiles = InstanceFeatures::enabled('profiles');
+        $events = $this->eventAccess->enabled() ? $this->events($user) : null;
+        $collections = $user->canUseLibrary() ? $this->collections($user) : null;
 
-        return view('media.upload', [
-            'initialData' => [
-                'mediaUpload' => MediaUploadContext::forUser($user),
-                'profileSetup' => ProfileSetup::payload($user, $this->mediaResponder),
+        return view('media.upload', ['initialData' => [
+            'upload' => [
+                'destination' => $this->destination($request, $user, $profiles, $events),
+                'profile' => $profiles ? MediaUploadContext::forUser($user) : null,
+                'events' => $events,
+                'event_uploads_require_review' => ! $user->event_uploads_auto_approved,
+                'collections' => $collections,
             ],
-        ]);
+            // Asked only before a profile upload; null once the account has saved it.
+            'profileSetup' => ProfileSetup::payload($user, $this->mediaResponder),
+        ]]);
+    }
+
+    /** The retired Library upload page: the same destination on /upload. */
+    public function libraryRedirect(Request $request): RedirectResponse
+    {
+        $collection = $request->query('collection');
+
+        return $this->redirectToPage($request, $collection === null ? ['to' => 'library'] : ['collection' => $collection]);
+    }
+
+    /** The retired Event upload page (and the share target's landing): the same destination on /upload. */
+    public function eventsRedirect(Request $request): RedirectResponse
+    {
+        $event = $request->query('event_ulid');
+
+        return $this->redirectToPage($request, $event === null ? ['to' => 'event'] : ['event' => $event]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $destination
+     */
+    private function redirectToPage(Request $request, array $destination): RedirectResponse
+    {
+        $kept = array_filter(['from' => $request->query('from'), 'shared' => $request->query('shared')], is_string(...));
+
+        return redirect()->route('media.upload', [...$destination, ...$kept]);
+    }
+
+    /**
+     * Where the page starts. An unusable collection answers as the Library
+     * page did (404, or 403 without Library storage); an Event the viewer
+     * cannot see is ignored, so the page asks for one, as the Event page did.
+     *
+     * @param  list<array{ulid: string, name: string, visibility: string}>|null  $events
+     * @return array{kind: 'profile'}|array{kind: 'event'|'collection', ulid: string|null}
+     */
+    private function destination(Request $request, User $user, bool $profiles, ?array $events): array
+    {
+        $to = $request->query('to');
+        $collection = $request->query('collection');
+        $event = $request->query('event');
+
+        if ($collection !== null || $to === 'library') {
+            abort_unless(InstanceFeatures::enabled('library'), 404);
+            abort_unless($user->canUseLibrary(), 403, 'Library storage is not enabled.');
+            abort_if($collection !== null && ! Str::isUlid($collection), 404);
+
+            return ['kind' => 'collection', 'ulid' => $collection === null ? null
+                : $user->libraryCollections()->where('ulid', $collection)->firstOrFail()->ulid];
+        }
+
+        if ($event !== null || $to === 'event') {
+            abort_if($events === null, 404);
+            $visible = is_string($event) && in_array($event, array_column($events, 'ulid'), true);
+
+            return ['kind' => 'event', 'ulid' => $visible ? $event : null];
+        }
+
+        abort_if($to === 'profile' && ! $profiles, 404);
+
+        return match (true) {
+            $profiles => ['kind' => 'profile'],
+            $events !== null => ['kind' => 'event', 'ulid' => null],
+            $user->canUseLibrary() => ['kind' => 'collection', 'ulid' => null],
+            default => abort(404),
+        };
+    }
+
+    /**
+     * Events the viewer can see, and so upload to.
+     *
+     * @return list<array{ulid: string, name: string, visibility: string}>
+     */
+    private function events(User $user): array
+    {
+        return $this->eventAccess->visibleTo(Event::query(), $user)
+            ->orderBy('starts_at')->orderBy('id')->get(['ulid', 'name', 'visibility'])
+            ->map(fn (Event $event): array => [
+                'ulid' => (string) $event->ulid,
+                'name' => (string) $event->name,
+                'visibility' => $event->visibility->value,
+            ])->values()->all();
+    }
+
+    /**
+     * The viewer's own collections: the only ones the Library upload accepts.
+     *
+     * @return list<array{ulid: string, name: string, shared: bool}>
+     */
+    private function collections(User $user): array
+    {
+        return $user->libraryCollections()->withExists('members')->orderBy('name')->orderBy('id')->get()
+            ->map(fn (LibraryCollection $collection): array => [
+                'ulid' => (string) $collection->ulid,
+                'name' => (string) $collection->name,
+                'shared' => (bool) $collection->members_exists,
+            ])->values()->all();
     }
 }
