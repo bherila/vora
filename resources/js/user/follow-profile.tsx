@@ -27,7 +27,7 @@ import { readInitialData } from '@/initialData';
 import { ProfileLocationLine } from '@/location/ProfileLocation';
 import { type VisibleLocation } from '@/location/types';
 import { type BorderCrop, CroppedImage } from '@/media/CroppedImage';
-import type { CharacterOption } from '@/media/MediaUploadDialog';
+import type { CharacterOption } from '@/media/MediaUploader';
 import { OwnerMediaManager } from '@/media/OwnerMediaManager';
 import { OwnerStoriesManager } from '@/stories/OwnerStoriesManager';
 import type { CharacterRecord } from '@/user/persona-editor';

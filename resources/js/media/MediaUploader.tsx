@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { AudienceField } from '@/community/AudienceField';
@@ -7,20 +7,15 @@ import { FileDropzone } from '@/components/media/FileDropzone';
 import { UploadProgress } from '@/components/media/UploadProgress';
 import { RestrictionNotice } from '@/components/restriction-notice';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog';
 import { useActiveIdentityId } from '@/identity';
 import type { FolderSelection } from '@/media/folderSelection';
 import { isClipCandidate, isStillCandidate, type LivePhotoPair, pairLivePhotos } from '@/media/livePhoto';
 import { type Audience } from '@/media/types';
+import { type MediaUploadDestination, type UploadCollectionOption, type UploadEventOption } from '@/media/uploadDestination';
+import { unfiledLabel, UploadDestinationPicker } from '@/media/UploadDestinationPicker';
 import { UploadIdentityChips } from '@/media/UploadIdentityChips';
-import { discardUploadReservation, type MediaUploadDestination, UploadAttemptError, uploadMediaFile } from '@/media/uploadMediaFile';
-import { type QueuedUpload,UploadQueue } from '@/media/UploadQueue';
+import { discardUploadReservation, UploadAttemptError, uploadMediaFile, type UploadTarget } from '@/media/uploadMediaFile';
+import { type QueuedUpload, UploadQueue } from '@/media/UploadQueue';
 import { uploadsSkipReview } from '@/media/uploadReview';
 import { useScreenWakeLock } from '@/media/useScreenWakeLock';
 import { useUploadQueue } from '@/media/useUploadQueue';
@@ -34,10 +29,10 @@ export interface CharacterOption {
   audience_user_ids: number[];
 }
 
-export interface EventUploadOption {
-  ulid: string;
-  name: string;
-  visibility: 'everyone' | 'specific';
+/** What a profile upload can choose from: the owner's personas and their last interests. */
+export interface ProfileUploadContext {
+  characters: CharacterOption[];
+  last_interest_ids: number[];
 }
 
 const AUDIENCE_READERS: Record<Exclude<Audience, 'specific'>, (owner: string) => string> = {
@@ -74,71 +69,70 @@ function normalizeQueuedMovie(file: File): File {
   return file;
 }
 
+/** Where a selection's hashes are checked: null until an Event or collection is chosen. */
+function duplicateCheckUrl(destination: MediaUploadDestination, chosen: boolean, eventUlid: string | undefined): string | null {
+  if (!chosen) return null;
+  switch (destination.kind) {
+    case 'profile': return '/api/media/upload-duplicates';
+    case 'library':
+    case 'collection': return '/api/library/upload-duplicates';
+    case 'event': return `/api/events/${encodeURIComponent(eventUlid ?? '')}/upload-duplicates`;
+  }
+}
+
+const SKIPPED_PLACES: Record<MediaUploadDestination['kind'], string> = {
+  profile: 'uploaded',
+  event: 'shared here',
+  library: 'in your Library',
+  collection: 'in your Library',
+};
+
 function defaultTitleForFile(file: File): string {
   const lastDot = file.name.lastIndexOf('.');
   return lastDot > 0 ? file.name.slice(0, lastDot) : file.name;
 }
 
-interface MediaUploadDialogProps {
-  /** Characters the upload can be attached to (privacy is inherited from them). */
-  characters: CharacterOption[];
-  /** Explicit profile identity; omit to use the navbar's active authoring identity. */
-  defaultCharacterId?: number | null;
-  /** Interests pre-selected from the user's last upload. */
-  lastInterestIds: number[];
-  /** Called after at least one upload completes, so the caller can refresh. */
-  onUploaded: () => void;
-  /** Label for the trigger button (defaults to "Upload media"). */
-  triggerLabel?: ReactNode;
-  triggerSize?: 'default' | 'sm';
-  triggerVariant?: 'default' | 'outline';
-  /** Defined (including null) for private Library uploads. */
-  libraryCollectionUlid?: string | null;
-  libraryShared?: boolean;
-  doneHref?: string;
-  /** Upload to an event, with access inherited from its attendee list. */
-  eventUlid?: string | undefined;
-  /** Presence keeps this flow in Event context, including when the list is empty. */
-  eventOptions?: EventUploadOption[] | undefined;
-  eventUploadsRequireReview?: boolean;
-  /** Files shared to the app from another app; opens the dialog with them queued. */
+interface MediaUploaderProps {
+  destination: MediaUploadDestination;
+  onDestinationChange: (destination: MediaUploadDestination) => void;
+  /** Null where the profile is not a destination. */
+  profile: ProfileUploadContext | null;
+  /** Events the viewer can upload to; null where Events are off. */
+  events: UploadEventOption[] | null;
+  eventUploadsRequireReview: boolean;
+  /** The viewer's own collections; null without Library storage. */
+  collections: UploadCollectionOption[] | null;
+  /** What the Library is called on this installation. */
+  libraryName: string;
+  /** Files shared to the app from another app; queued once each. */
   sharedFiles?: File[] | undefined;
-  /** `page` renders the same uploader inline in two columns instead of behind a trigger. */
-  presentation?: 'dialog' | 'page';
+  /** Where Done goes once a batch has finished; without it Done starts a new batch. */
+  doneHref?: string | undefined;
 }
 
 /**
- * The media upload flow as a self-contained dialog, or inline on the /upload
- * page. Media is uploaded *on* a profile (the user's own or one of their
- * characters), so this lives next to the profile container and is reused
- * wherever an owner can add media.
+ * The /upload page's uploader, for every destination. Profile uploads are
+ * made *on* a profile (the account or one of its personas) and choose their
+ * audience; Event and Library uploads take their access from the destination.
+ * Duplicate checks follow the destination, so changing it before the batch
+ * starts checks the queue again; once a batch starts the destination is fixed.
  */
-export function MediaUploadDialog({
-  characters,
-  defaultCharacterId,
-  lastInterestIds,
-  onUploaded,
-  triggerLabel = 'Upload media',
-  triggerSize = 'default',
-  triggerVariant = 'default',
-  libraryCollectionUlid,
-  libraryShared,
-  doneHref,
-  eventUlid,
-  eventOptions,
-  eventUploadsRequireReview = true,
+export function MediaUploader({
+  destination,
+  onDestinationChange,
+  profile,
+  events,
+  eventUploadsRequireReview,
+  collections,
+  libraryName,
   sharedFiles,
-  presentation = 'dialog',
-}: MediaUploadDialogProps) {
-  const isPage = presentation === 'page';
+  doneHref,
+}: MediaUploaderProps) {
   const uploadRestriction = activeRestriction('media.upload');
   const activeIdentityId = useActiveIdentityId();
-  const isEvent = eventOptions !== undefined || eventUlid !== undefined;
-  const isLibrary = !isEvent && libraryCollectionUlid !== undefined;
-  const resolvedDefaultCharacterId = isLibrary || isEvent ? null : defaultCharacterId === undefined ? activeIdentityId : defaultCharacterId;
-  // The page is always "open": that keeps the wake lock and identity re-scoping on.
-  const [open, setOpen] = useState(isPage);
-  const [selectedEventUlid, setSelectedEventUlid] = useState(eventUlid ?? '');
+  const characters = profile?.characters ?? [];
+  const lastInterestIds = profile?.last_interest_ids ?? [];
+  const resolvedDefaultCharacterId = destination.kind === 'profile' ? activeIdentityId : null;
   const [batchStarted, setBatchStarted] = useState(false);
   // One id for every file this batch sends, retries included, so the feed
   // shows them as one update.
@@ -157,13 +151,15 @@ export function MediaUploadDialog({
   const [announce, setAnnounce] = useState(true);
   const [uploadInterestIds, setUploadInterestIds] = useState<number[]>(lastInterestIds);
   const [uploading, setUploading] = useState(false);
-  // Held for the whole dialog: picking (iCloud downloads) and uploading.
-  const screenAwake = useScreenWakeLock(open);
+  // Held while the page is open: picking (iCloud downloads) and uploading.
+  const screenAwake = useScreenWakeLock(true);
   const [progress, setProgress] = useState(0);
-  const selectedEvent = eventOptions?.find((option) => option.ulid === selectedEventUlid);
-  const hasEvent = eventOptions === undefined ? selectedEventUlid !== '' : selectedEvent !== undefined;
-  const checkUrl = isEvent ? (hasEvent ? `/api/events/${encodeURIComponent(selectedEventUlid)}/upload-duplicates` : null)
-    : isLibrary ? '/api/library/upload-duplicates' : '/api/media/upload-duplicates';
+  const selectedEvent = destination.kind === 'event' ? events?.find((option) => option.ulid === destination.ulid) : undefined;
+  const selectedCollection = destination.kind === 'collection' ? collections?.find((option) => option.ulid === destination.ulid) : undefined;
+  // Opened on Events or the Library with nothing selected, the viewer must choose first.
+  const hasDestination = destination.kind === 'event' ? selectedEvent !== undefined
+    : destination.kind === 'collection' ? selectedCollection !== undefined : true;
+  const checkUrl = duplicateCheckUrl(destination, hasDestination, selectedEvent?.ulid);
   const { pending, selectionRef, updateQueue, updateItem, checkNext, skipped, skippedCount, unchecked, unverified } = useUploadQueue(checkUrl);
   const locked = uploading || discarding || batchStarted;
   const selecting = scanning || pairing > 0;
@@ -172,8 +168,8 @@ export function MediaUploadDialog({
   const activeItem = pending[activeIndex];
   const uploadLabel = activeItem ? `${activeItem.status === 'preparing' ? 'Preparing' : 'Uploading'} ${activeIndex + 1} of ${pending.length}: ${activeItem.file.name}` : 'Uploading…';
   const uploadAbortRef = useRef<AbortController | null>(null);
-  // Uploads go to the profile this dialog was opened for (or the navbar's
-  // active identity); a persona's own privacy setting then applies.
+  // Profile uploads go to the navbar's active identity, chosen with Post as;
+  // a persona's own privacy setting then applies.
   const uploadPersona = characterId === '' ? undefined : characters.find((character) => String(character.id) === characterId);
   const uploaderName = characterId === '' ? null : uploadPersona?.display_name ?? 'a persona';
   const privacyKnown = characterId === '' || uploadPersona !== undefined;
@@ -192,16 +188,10 @@ export function MediaUploadDialog({
       ...(characterId === '' ? [discoverable ? `${plural ? 'They are' : 'It is'} listed in Explore.` : `${plural ? 'They are' : 'It is'} not listed in Explore.`] : []),
     ].join(' ');
 
-  // Re-scope to the active identity each time the dialog opens.
+  // Follow the active identity (and the destination) until a batch starts.
   useEffect(() => {
-    if (open && !batchStarted) {
-      setCharacterId(resolvedDefaultCharacterId === null ? '' : String(resolvedDefaultCharacterId));
-    }
-  }, [open, resolvedDefaultCharacterId, batchStarted]);
-
-  useEffect(() => {
-    if (open && !batchStarted) setSelectedEventUlid(eventUlid ?? '');
-  }, [open, eventUlid, batchStarted]);
+    if (!batchStarted) setCharacterId(resolvedDefaultCharacterId === null ? '' : String(resolvedDefaultCharacterId));
+  }, [resolvedDefaultCharacterId, batchStarted]);
 
   useEffect(() => () => uploadAbortRef.current?.abort(), []);
 
@@ -272,8 +262,7 @@ export function MediaUploadDialog({
     if (!sharedFiles?.length || batchStarted || acceptedSharedFilesRef.current === sharedFiles) return;
     acceptedSharedFilesRef.current = sharedFiles;
     void queueFiles(sharedFiles);
-    setOpen(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new share should reopen the dialog
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new share should queue files
   }, [sharedFiles]);
 
   const resetForm = (): void => {
@@ -300,7 +289,6 @@ export function MediaUploadDialog({
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not clear unfinished uploads. Try again.');
     } finally {
-      onUploaded();
       setDiscarding(false);
     }
   };
@@ -316,7 +304,6 @@ export function MediaUploadDialog({
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not clear this unfinished upload. Try again.');
     } finally {
-      onUploaded();
       setDiscarding(false);
     }
   };
@@ -324,17 +311,16 @@ export function MediaUploadDialog({
   const upload = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
     if (uploading || discarding || selecting || unchecked > 0 || uploadAbortRef.current !== null) return;
-    if (isEvent && !hasEvent) { toast.error('Choose an available event before uploading.'); return; }
+    if (!hasDestination) { toast.error(destination.kind === 'collection' ? 'Choose a collection before uploading.' : 'Choose an available event before uploading.'); return; }
     if (pending.length === 0) { toast.error('Choose at least one file to upload.'); return; }
     if (completed === pending.length) {
       if (doneHref) { window.location.assign(doneHref); return; }
-      if (!isPage) setOpen(false);
       resetForm();
       return;
     }
 
-    const destination: MediaUploadDestination = isEvent ? { kind: 'event', ulid: selectedEventUlid }
-      : isLibrary ? { kind: 'library', collectionUlid: libraryCollectionUlid ?? null }
+    const target: UploadTarget = destination.kind === 'event' ? { kind: 'event', ulid: selectedEvent?.ulid ?? '' }
+      : destination.kind === 'collection' || destination.kind === 'library' ? { kind: 'library', collectionUlid: selectedCollection?.ulid ?? null }
         : { kind: 'gallery', characterId: characterId === '' ? null : Number(characterId), audience, audienceUserIds,
           discoverable: discoverable && !(characterId === '' && onlyMe), announce: announce && !onlyMe, interestIds: uploadInterestIds,
           uploadBatch: uploadBatchRef.current ??= newUploadBatchId() };
@@ -354,7 +340,7 @@ export function MediaUploadDialog({
         if (controller.signal.aborted) { canceled = true; break; }
         updateItem(item.id, { status: 'preparing', progress: 0, error: null });
         try {
-          await uploadMediaFile({ file: item.file, checkedHash: item.check?.hash, liveClip: item.liveClip ?? null, title: item.title, destination, signal: controller.signal, reservation: item.reservation,
+          await uploadMediaFile({ file: item.file, checkedHash: item.check?.hash, liveClip: item.liveClip ?? null, title: item.title, destination: target, signal: controller.signal, reservation: item.reservation,
             onProgress: (phase, percent) => {
               updateItem(item.id, { status: phase, progress: percent });
               setProgress(percent);
@@ -389,7 +375,6 @@ export function MediaUploadDialog({
           }
         }
       }
-      onUploaded();
       const total = selectionRef.current.filter((item) => !skipped(item)).length;
       if (total === 0) {
         setBatchStarted(false);
@@ -399,7 +384,7 @@ export function MediaUploadDialog({
       if (canceled) {
         toast.info(totalCompleted > 0 ? `${totalCompleted} upload${totalCompleted === 1 ? '' : 's'} completed before cancellation.` : 'Upload canceled.');
       } else if (totalCompleted === total) {
-        toast.success(isEvent
+        toast.success(destination.kind === 'event'
           ? 'Upload complete. Each item shows its sharing and processing status.'
           : skipReview
             ? (total === 1 ? 'Upload complete.' : 'Uploads complete.')
@@ -439,22 +424,9 @@ export function MediaUploadDialog({
     </p>}
     {unverified && <p role="status" className="text-sm text-muted-foreground">Some files couldn’t be checked in advance. They’ll stay in the queue.</p>}
     {skippedCount > 0 && <p role="status" className="rounded-md bg-muted px-3 py-2 text-sm">
-      {skippedCount} {skippedCount === 1 ? 'file is' : 'files are'} already {isEvent ? 'shared here' : isLibrary ? 'in your Library' : 'uploaded'} and {skippedCount === 1 ? 'was' : 'were'} skipped.
+      {skippedCount} {skippedCount === 1 ? 'file is' : 'files are'} already {SKIPPED_PLACES[destination.kind]} and {skippedCount === 1 ? 'was' : 'were'} skipped.
     </p>}
     {folderNotice && <p role="status" className="text-sm text-muted-foreground">{folderNotice}</p>}
-    {!isPage && <p className="text-sm text-muted-foreground">If iCloud photo selection is slow, choose 1–2 photos at a time and add more while uploads run. Your device may need to download photos before returning here. Vora keeps the original files your device supplies; previews are separate.</p>}
-    {isEvent && <div className="grid gap-2 rounded-md border p-3">
-      {eventOptions !== undefined ? <label className="grid gap-1 text-sm">Destination event
-        <select value={hasEvent ? selectedEventUlid : ''} onChange={(event) => setSelectedEventUlid(event.target.value)} disabled={locked || eventOptions.length === 0}
-          className="w-full rounded-md border border-input bg-background px-3 py-2">
-          <option value="">Choose an event</option>
-          {eventOptions.map((option) => <option key={option.ulid} value={option.ulid}>{option.name}</option>)}
-        </select>
-      </label> : <p className="text-sm font-medium">Destination: this event</p>}
-      {selectedEvent ? <p className="text-sm text-muted-foreground">{selectedEvent.name}: {selectedEvent.visibility === 'specific' ? 'Only selected attendees can view uploads.' : 'All approved attendees can view uploads.'}</p>
-        : eventOptions?.length === 0 ? <p className="text-sm text-muted-foreground">No events are available for uploads. Ask an administrator to add an event or grant access.</p>
-          : !hasEvent && <p className="text-sm text-muted-foreground">{selectedEventUlid ? 'The selected event is no longer available. Choose another event.' : 'Choose where these photos and videos belong.'}</p>}
-    </div>}
     {pending.length > 0 && <>
       <p role="status" className="text-sm">{completed} of {pending.length} uploaded</p>
       <UploadQueue items={pending} locked={locked} busy={uploading || discarding || selecting} onRemove={(id) => void removeItem(id)} onTitleChange={(id, title) => updateItem(id, { title })} />
@@ -462,11 +434,13 @@ export function MediaUploadDialog({
   </>;
 
   const sharingSection = <>
-    {isEvent ? (
+    {destination.kind === 'event' ? (
       <p className="text-sm text-muted-foreground">{eventUploadsRequireReview ? 'Uploads are shared with people who can access this event after review.' : 'Your account can publish completed Event uploads without review. Each item shows its current status.'} Event access controls who can view them.</p>
-    ) : isLibrary ? (
+    ) : destination.kind === 'collection' && !selectedCollection ? (
+      <p className="text-sm text-muted-foreground">Choose one of your collections, or {unfiledLabel(libraryName)} to keep these out of any collection.</p>
+    ) : destination.kind === 'collection' || destination.kind === 'library' ? (
       <p className="text-sm text-muted-foreground">
-        {libraryShared ? `This collection is shared. Its recipients can view and save new uploads${skipReview ? '' : ' after review'}.` : 'Only you can see these uploads in your private Library.'}
+        {selectedCollection?.shared ? `This collection is shared. Its recipients can view and save new uploads${skipReview ? '' : ' after review'}.` : 'Only you can see these uploads in your private Library.'}
       </p>
     ) : characterId === '' ? (
       <AudienceField
@@ -479,7 +453,7 @@ export function MediaUploadDialog({
         offerOnlyMe
       />
     ) : null}
-    {!isLibrary && !isEvent && <>
+    {destination.kind === 'profile' && <>
       {!onlyMe && <fieldset className="grid gap-3">
         <legend className="mb-1 text-sm font-medium">Where it shows up</legend>
         <div className="grid gap-0.5 text-sm">
@@ -521,7 +495,7 @@ export function MediaUploadDialog({
 
   const actionsSection = <>
     <div className="flex flex-wrap items-center gap-3">
-      <Button type="submit" disabled={uploading || discarding || selecting || unchecked > 0 || (isEvent && !hasEvent) || pending.length === 0}>
+      <Button type="submit" disabled={uploading || discarding || selecting || unchecked > 0 || !hasDestination || pending.length === 0}>
         {uploading ? 'Uploading…' : batchStarted ? (completed === pending.length ? 'Done' : pending.some((item) => item.status === 'queued' || item.status === 'canceled') ? 'Continue unfinished' : 'Retry failed') : 'Upload'}
       </Button>
       {!batchStarted && pending.length + skippedCount > 0 && <Button type="button" variant="outline" disabled={discarding || selecting} onClick={() => { setFolderNotice(''); updateQueue(() => []); }}>Clear selected files</Button>}
@@ -536,54 +510,44 @@ export function MediaUploadDialog({
     )}
   </>;
 
-  if (isPage) {
-    const allDone = batchStarted && pending.length > 0 && completed === pending.length;
-    return (
-      <form onSubmit={(event) => void upload(event)} className="flex flex-wrap items-start gap-6">
-        <div className="grid min-w-0 flex-[999_1_32rem] gap-4">
-          {filesSection}
-          <details className="rounded-md border border-border bg-card px-3 py-2 text-sm text-muted-foreground">
-            <summary className="cursor-pointer text-foreground">Tips for large batches and iCloud photos</summary>
-            <div className="mt-2 grid gap-2">
-              <p>HEIC/HEIF originals are kept with JPEG previews. To keep Live Photos, export them from Photos on a Mac with File → Export → Export Unmodified Original, then add each photo and its .MOV together.</p>
-              <p className="text-sm text-muted-foreground">If iCloud photo selection is slow, choose 1–2 photos at a time and add more while uploads run. Your device may need to download photos before returning here. Vora keeps the original files your device supplies; previews are separate.</p>
-              <p className="text-xs text-muted-foreground">{screenAwake ? 'Your screen stays on while this window is open. Stay on this page until uploads finish.' : 'Keep this page open and your device awake until uploads finish.'} Use Continue unfinished or Retry failed to retry this queue without adding the same files again. After reloading the page, choose the same files and destination: videos may resume uploaded parts. Photos and some videos restart. Uploaded files are kept when you retry.</p>
-            </div>
-          </details>
-        </div>
-        <section aria-label="Sharing" className="grid min-w-0 flex-[1_1_22rem] gap-4 rounded-lg border border-border bg-card p-4">
-          {!isEvent && !isLibrary && <UploadIdentityChips disabled={locked} />}
-          {personaPrivacy !== null && <p className="rounded-md bg-muted px-3 py-2 text-sm">{personaPrivacy}</p>}
-          {sharingSection}
-          {actionsSection}
-          {allDone && !isEvent && !isLibrary && <p className="text-sm"><a href="/me" className="font-medium underline underline-offset-4">See your uploads on your profile</a></p>}
-        </section>
-      </form>
-    );
-  }
-
+  const allDone = batchStarted && pending.length > 0 && completed === pending.length;
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!uploading && !discarding) setOpen(next); }}>
-      <DialogTrigger asChild>
-        <Button size={triggerSize} variant={triggerVariant}>{triggerLabel}</Button>
-      </DialogTrigger>
-      <DialogContent className="max-h-[90dvh] min-w-0 grid-cols-1 overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Upload media</DialogTitle>
-        </DialogHeader>
-        <form onSubmit={(event) => void upload(event)} className="grid min-w-0 grid-cols-1 gap-4">
-          {filesSection}
-          {!isEvent && !isLibrary && uploaderName !== null && (
-            <p className="rounded-md bg-muted px-3 py-2 text-sm">
-              <span className="font-medium">Uploading as {uploaderName}.</span>{' '}
-              {personaPrivacy ?? "The persona's privacy setting applies."}
-            </p>
-          )}
-          {sharingSection}
-          <p className="text-xs text-muted-foreground">{screenAwake ? 'Your screen stays on while this window is open. Stay on this page until uploads finish.' : 'Keep this page open and your device awake until uploads finish.'} Use Continue unfinished or Retry failed to retry this queue without adding the same files again. After reloading the page, choose the same files and destination: videos may resume uploaded parts. Photos and some videos restart. Uploaded files are kept when you retry.</p>
-          {actionsSection}
-        </form>
-      </DialogContent>
-    </Dialog>
+    <form onSubmit={(event) => void upload(event)} className="flex flex-wrap items-start gap-6">
+      <div className="grid min-w-0 flex-[999_1_32rem] gap-4">
+        {filesSection}
+        <details className="rounded-md border border-border bg-card px-3 py-2 text-sm text-muted-foreground">
+          <summary className="cursor-pointer text-foreground">Tips for large batches and iCloud photos</summary>
+          <div className="mt-2 grid gap-2">
+            <p>HEIC/HEIF originals are kept with JPEG previews. To keep Live Photos, export them from Photos on a Mac with File → Export → Export Unmodified Original, then add each photo and its .MOV together.</p>
+            <p className="text-sm text-muted-foreground">If iCloud photo selection is slow, choose 1–2 photos at a time and add more while uploads run. Your device may need to download photos before returning here. Vora keeps the original files your device supplies; previews are separate.</p>
+            <p className="text-xs text-muted-foreground">{screenAwake ? 'Your screen stays on while this window is open. Stay on this page until uploads finish.' : 'Keep this page open and your device awake until uploads finish.'} Use Continue unfinished or Retry failed to retry this queue without adding the same files again. After reloading the page, choose the same files and destination: videos may resume uploaded parts. Photos and some videos restart. Uploaded files are kept when you retry.</p>
+          </div>
+        </details>
+      </div>
+      <section aria-label="Sharing" className="grid min-w-0 flex-[1_1_22rem] gap-4 rounded-lg border border-border bg-card p-4">
+        <div className="grid gap-1">
+          <UploadDestinationPicker
+            destination={destination}
+            profile={profile !== null}
+            events={events}
+            collections={collections}
+            libraryName={libraryName}
+            disabled={locked}
+            onChange={onDestinationChange}
+          />
+          {batchStarted && <p className="text-xs text-muted-foreground">To change where these go, choose different files.</p>}
+        </div>
+        {destination.kind === 'event' && <p className="text-sm text-muted-foreground">
+          {selectedEvent ? `${selectedEvent.name}: ${selectedEvent.visibility === 'specific' ? 'Only selected attendees can view uploads.' : 'All approved attendees can view uploads.'}`
+            : events?.length === 0 ? 'No events are available for uploads. Ask an administrator to add an event or grant access.'
+              : 'Choose where these photos and videos belong.'}
+        </p>}
+        {destination.kind === 'profile' && <UploadIdentityChips disabled={locked} />}
+        {personaPrivacy !== null && <p className="rounded-md bg-muted px-3 py-2 text-sm">{personaPrivacy}</p>}
+        {sharingSection}
+        {actionsSection}
+        {allDone && destination.kind === 'profile' && <p className="text-sm"><a href="/me" className="font-medium underline underline-offset-4">See your uploads on your profile</a></p>}
+      </section>
+    </form>
   );
 }

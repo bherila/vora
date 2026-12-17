@@ -1,11 +1,12 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { toast } from 'sonner';
 
 import { computeFileHash } from '@/media/imageProcessing';
 import { pairLivePhotos } from '@/media/livePhoto';
 import { putToSignedUrl } from '@/media/upload';
 import { postUpload } from '@/media/uploadRequest';
 
-import { MediaUploadDialog } from './MediaUploadDialog';
+import { UploaderHarness } from './mediaUploaderTestUtils';
 
 interface MockFileDropzoneProps {
   onFilesChange: (files: File[]) => void;
@@ -18,7 +19,11 @@ jest.mock('@/media/uploadRequest', () => ({
   findUploadDuplicates: async () => new Set(),
 }));
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() } }));
-jest.mock('@/identity', () => ({ useActiveIdentityId: () => null }));
+jest.mock('@/identity', () => ({
+  useActiveIdentityId: () => null,
+  useIdentityStore: () => ({ identities: [], activeIdentityId: null }),
+  switchActiveIdentity: jest.fn(),
+}));
 jest.mock('@/restrictions', () => ({ activeRestriction: () => null }));
 jest.mock('@/community/AudienceField', () => ({ AudienceField: () => null }));
 jest.mock('@/components/interest-picker', () => ({ InterestPicker: () => null }));
@@ -68,7 +73,7 @@ function choose(files: File[]): void {
   fireEvent.change(screen.getByLabelText('Choose uploads'), { target: { files } });
 }
 
-describe('MediaUploadDialog Live Photos', () => {
+describe('MediaUploader Live Photos', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     window.localStorage.clear();
@@ -84,9 +89,7 @@ describe('MediaUploadDialog Live Photos', () => {
   });
 
   it('queues a still and its clip as one Live item and uploads the clip with it', async () => {
-    const refresh = jest.fn();
-    render(<MediaUploadDialog characters={[]} lastInterestIds={[]} onUploaded={refresh} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Upload media' }));
+    render(<UploaderHarness />);
     choose([still, clip, other]);
 
     const queue = await screen.findByRole('list', { name: 'Selected uploads' });
@@ -97,7 +100,7 @@ describe('MediaUploadDialog Live Photos', () => {
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
-    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
 
     const reservations = post.mock.calls.filter(([url]) => url === '/api/media');
     expect(reservations[0]![1]).toMatchObject({ filename: 'IMG_0001.JPG', live_clip: { filename: 'IMG_0001.MOV', content_type: 'video/quicktime', size: clip.size, content_id: ID } });
@@ -114,16 +117,14 @@ describe('MediaUploadDialog Live Photos', () => {
     ['application/octet-stream', 'video/quicktime'],
     ['video/mp4', 'video/mp4'],
   ])('queues a lone MOV reported as "%s" as an ordinary video', async (type, expected) => {
-    const refresh = jest.fn();
-    render(<MediaUploadDialog characters={[]} lastInterestIds={[]} onUploaded={refresh} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Upload media' }));
+    render(<UploaderHarness />);
     choose([new File([clip], clip.name, { type, lastModified: clip.lastModified })]);
 
     expect(screen.getByLabelText(`Preview of ${clip.name}`).tagName).toBe('VIDEO');
     expect(pair).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
-    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
     const reservations = post.mock.calls.filter(([url]) => url === '/api/media');
     expect(reservations).toHaveLength(1);
     expect(reservations[0]![1]).toMatchObject({ filename: clip.name, type: 'video', content_type: expected });
@@ -132,8 +133,7 @@ describe('MediaUploadDialog Live Photos', () => {
   });
 
   it('queues a selection that cannot hold a pair without reading it', () => {
-    render(<MediaUploadDialog characters={[]} lastInterestIds={[]} onUploaded={jest.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Upload media' }));
+    render(<UploaderHarness />);
     choose([still, other]);
     expect(within(screen.getByRole('list', { name: 'Selected uploads' })).getAllByRole('listitem')).toHaveLength(2);
     expect(pair).not.toHaveBeenCalled();

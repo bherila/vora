@@ -12,7 +12,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { fetchWrapper } from '@/fetchWrapper';
-import type { CharacterOption } from '@/media/MediaUploadDialog';
+import type { CharacterOption } from '@/media/MediaUploader';
 import type { Audience, MediaItem } from '@/media/types';
 
 function getErrorMessage(err: unknown): string {

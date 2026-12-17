@@ -5,7 +5,7 @@ import { computeFileHash } from '@/media/imageProcessing';
 import { putToSignedUrl, uploadMultipartFile } from '@/media/upload';
 import { postUpload } from '@/media/uploadRequest';
 
-import { MediaUploadDialog } from './MediaUploadDialog';
+import { UploaderHarness } from './mediaUploaderTestUtils';
 
 interface MockFileDropzoneProps {
   onFilesChange: (files: File[]) => void;
@@ -54,18 +54,19 @@ function createdUpload(id = 41, useMultipart = false) {
   };
 }
 
+/** Each upload run ends with one toast, so this counts finished runs. */
+function finishedRuns(): number {
+  return [toast.success, toast.error, toast.info].reduce((count, notify) => count + jest.mocked(notify).mock.calls.length, 0);
+}
+
 async function startUpload(files: File[] = [new File(['photo'], 'photo.jpg', { type: 'image/jpeg' })]) {
-  const refresh = jest.fn();
-  render(<MediaUploadDialog characters={[]} lastInterestIds={[]} onUploaded={refresh} libraryCollectionUlid={null} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Upload media' }));
+  render(<UploaderHarness destination={{ kind: 'library' }} collections={[]} />);
   fireEvent.change(screen.getByLabelText('Choose uploads'), { target: { files } });
   await waitFor(() => expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
-
-  return refresh;
 }
 
-describe('MediaUploadDialog reservation cleanup', () => {
+describe('MediaUploader reservation cleanup', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     window.localStorage.clear();
@@ -74,14 +75,14 @@ describe('MediaUploadDialog reservation cleanup', () => {
     post.mockImplementation(async (url) => url === '/api/library/uploads' ? createdUpload() : { success: true });
   });
 
-  it('cancels a failed direct PUT reservation and refreshes storage before allowing retry', async () => {
+  it('cancels a failed direct PUT reservation before allowing retry', async () => {
     put.mockRejectedValueOnce(new Error('Storage connection lost.'));
-    const refresh = await startUpload();
+    await startUpload();
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Storage connection lost.'));
     expect(post).toHaveBeenCalledWith('/api/media/41/cancel-upload', {});
     expect(post.mock.calls.map(([url]) => url)).not.toContain('/api/media/41/complete');
-    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(finishedRuns()).toBe(1);
     expect(screen.getByRole('button', { name: 'Retry failed' })).toBeEnabled();
   });
 
@@ -89,14 +90,14 @@ describe('MediaUploadDialog reservation cleanup', () => {
     put.mockImplementation((_url, _file, _headers, _onProgress, options) => new Promise<void>((_resolve, reject) => {
       options?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
     }));
-    const refresh = await startUpload();
+    await startUpload();
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel upload' }));
 
     await waitFor(() => expect(toast.info).toHaveBeenCalledWith('Upload canceled.'));
     expect(post).toHaveBeenCalledWith('/api/media/41/cancel-upload', {});
     expect(post.mock.calls.map(([url]) => url)).not.toContain('/api/media/41/complete');
-    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(finishedRuns()).toBe(1);
     expect(toast.error).not.toHaveBeenCalled();
   });
 
@@ -107,11 +108,11 @@ describe('MediaUploadDialog reservation cleanup', () => {
       if (url === '/api/media/41/cancel-upload') throw new Error('A completed upload cannot be canceled.');
       throw new Error(`Unexpected request: ${url}`);
     });
-    const refresh = await startUpload();
+    await startUpload();
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Completion response was lost.'));
     expect(post).toHaveBeenCalledWith('/api/media/41/cancel-upload', {});
-    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(finishedRuns()).toBe(1);
     expect(toast.error).toHaveBeenCalledTimes(1);
   });
 
@@ -122,13 +123,13 @@ describe('MediaUploadDialog reservation cleanup', () => {
       if (url === '/api/media/41/cancel-upload') return { success: true };
       throw new Error(`Unexpected request: ${url}`);
     });
-    const refresh = await startUpload([new File(['video'], 'video.mp4', { type: 'video/mp4' })]);
+    await startUpload([new File(['video'], 'video.mp4', { type: 'video/mp4' })]);
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Multipart initialization failed.'));
     expect(post).toHaveBeenCalledWith('/api/media/41/cancel-upload', {});
     expect(multipart).not.toHaveBeenCalled();
     expect(window.localStorage.length).toBe(0);
-    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(finishedRuns()).toBe(1);
   });
 
   it('cancels an initialized hashed multipart upload through the owner-only endpoint and preserves completed files', async () => {
@@ -146,7 +147,7 @@ describe('MediaUploadDialog reservation cleanup', () => {
       window.localStorage.removeItem(options.sessionKey);
     }).mockImplementationOnce((_file, options) => new Promise<void>((_resolve, reject) => {
       options.signal?.addEventListener('abort', () => {
-        // Exercise the dialog's actual abort callback. The upload helper's own
+        // Exercise the uploader's actual abort callback. The upload helper's own
         // tests cover invoking it and discarding local state on AbortError.
         void options.abort().then(() => {
           window.localStorage.removeItem(options.sessionKey);
@@ -154,7 +155,7 @@ describe('MediaUploadDialog reservation cleanup', () => {
         }).catch(reject);
       });
     }));
-    const refresh = await startUpload([
+    await startUpload([
       new File(['first'], 'first.mp4', { type: 'video/mp4' }),
       new File(['second'], 'second.mp4', { type: 'video/mp4' }),
     ]);
@@ -170,7 +171,7 @@ describe('MediaUploadDialog reservation cleanup', () => {
       upload_id: 'active-upload', parts: [{ part_number: 1, etag: 'first-complete' }],
     }, expect.any(AbortSignal));
     expect(window.localStorage.length).toBe(0);
-    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(finishedRuns()).toBe(1);
     expect(toast.error).not.toHaveBeenCalled();
   });
 
@@ -183,15 +184,15 @@ describe('MediaUploadDialog reservation cleanup', () => {
       throw new Error(`Unexpected request: ${url}`);
     });
     multipart.mockRejectedValue(new Error('Temporary part upload failure.'));
-    const refresh = await startUpload([new File(['video'], 'video.mp4', { type: 'video/mp4', lastModified: 1234 })]);
+    await startUpload([new File(['video'], 'video.mp4', { type: 'video/mp4', lastModified: 1234 })]);
 
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(finishedRuns()).toBe(1));
     expect(window.localStorage.length).toBe(1);
     expect(JSON.parse(window.localStorage.getItem(window.localStorage.key(0)!)!)).toMatchObject({
       mediaId: 41, uploadId: 'resumable-123',
     });
     fireEvent.click(screen.getByRole('button', { name: 'Retry failed' }));
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(finishedRuns()).toBe(2));
 
     expect(multipart).toHaveBeenCalledTimes(2);
     expect(post.mock.calls.map(([url]) => url)).toEqual(['/api/library/uploads', '/api/media/41/multipart/init']);
@@ -202,7 +203,7 @@ describe('MediaUploadDialog reservation cleanup', () => {
     let nextId = 41;
     post.mockImplementation(async (url) => url === '/api/library/uploads' ? createdUpload(nextId++) : { success: true });
     put.mockResolvedValueOnce().mockRejectedValueOnce(new Error('Second upload failed.'));
-    const refresh = await startUpload([
+    await startUpload([
       new File(['first'], 'first.jpg', { type: 'image/jpeg' }),
       new File(['second'], 'second.jpg', { type: 'image/jpeg' }),
     ]);
@@ -211,7 +212,7 @@ describe('MediaUploadDialog reservation cleanup', () => {
     expect(post).toHaveBeenCalledWith('/api/media/41/complete', {}, expect.any(AbortSignal));
     expect(post).toHaveBeenCalledWith('/api/media/42/cancel-upload', {});
     expect(post).not.toHaveBeenCalledWith('/api/media/41/cancel-upload', {});
-    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(finishedRuns()).toBe(1);
     expect(screen.getAllByPlaceholderText('Title (optional)')).toHaveLength(2);
     expect(screen.getByText('Uploaded')).toBeInTheDocument();
     expect(screen.getByText('Second upload failed.')).toBeInTheDocument();

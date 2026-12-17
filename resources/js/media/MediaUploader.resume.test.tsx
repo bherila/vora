@@ -13,7 +13,7 @@ import {
 } from '@/media/upload';
 import { postUpload, UploadHttpError } from '@/media/uploadRequest';
 
-import { MediaUploadDialog } from './MediaUploadDialog';
+import { UploaderHarness } from './mediaUploaderTestUtils';
 
 interface MockFileDropzoneProps {
   onFilesChange: (files: File[]) => void;
@@ -21,7 +21,11 @@ interface MockFileDropzoneProps {
 }
 
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() } }));
-jest.mock('@/identity', () => ({ useActiveIdentityId: () => null }));
+jest.mock('@/identity', () => ({
+  useActiveIdentityId: () => null,
+  useIdentityStore: () => ({ identities: [], activeIdentityId: null }),
+  switchActiveIdentity: jest.fn(),
+}));
 jest.mock('@/restrictions', () => ({ activeRestriction: () => null }));
 interface MockAudienceFieldProps {
   audience: Audience;
@@ -94,19 +98,20 @@ function createdUpload() {
   };
 }
 
+/** Each upload run ends with one toast, so this counts finished runs. */
+function finishedRuns(): number {
+  return [toast.success, toast.error, toast.info].reduce((count, notify) => count + jest.mocked(notify).mock.calls.length, 0);
+}
+
 async function startUpload(file = new File(['first'], 'video.mp4', { type: 'video/mp4', lastModified: 1234 }), configure?: () => void) {
-  const refresh = jest.fn();
-  render(<MediaUploadDialog characters={[]} lastInterestIds={[]} onUploaded={refresh} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Upload media' }));
+  render(<UploaderHarness />);
   fireEvent.change(screen.getByLabelText('Choose uploads'), { target: { files: [file] } });
   configure?.();
   await waitFor(() => expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
-
-  return refresh;
 }
 
-describe('MediaUploadDialog content-verified resume', () => {
+describe('MediaUploader content-verified resume', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     window.localStorage.clear();
@@ -135,9 +140,9 @@ describe('MediaUploadDialog content-verified resume', () => {
 
   it('resumes matching content without creating a duplicate reservation', async () => {
     storage.saveMultipartSession(resumeKey, existingSession);
-    const refresh = await startUpload();
+    await startUpload();
 
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(finishedRuns()).toBe(1));
 
     expect(readSession).toHaveBeenCalledWith(resumeKey);
     expect(multipart).toHaveBeenCalledWith(expect.any(File), expect.objectContaining({ session: existingSession }));
@@ -151,9 +156,9 @@ describe('MediaUploadDialog content-verified resume', () => {
   it('creates a fresh reservation for different bytes with identical file metadata', async () => {
     storage.saveMultipartSession(resumeKey, existingSession);
     hash.mockResolvedValue(differentHash);
-    const refresh = await startUpload(new File(['other'], 'video.mp4', { type: 'video/mp4', lastModified: 1234 }));
+    await startUpload(new File(['other'], 'video.mp4', { type: 'video/mp4', lastModified: 1234 }));
 
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(finishedRuns()).toBe(1));
 
     expect(readSession).toHaveBeenCalledWith(`vora:media:multipart:v2:gallery:account:${differentHash}`);
     expect(post).toHaveBeenCalledWith('/api/media', expect.objectContaining({ file_hash: differentHash }), expect.any(AbortSignal));
@@ -166,9 +171,9 @@ describe('MediaUploadDialog content-verified resume', () => {
   it('does not resume content-keyed sessions when hashing fails', async () => {
     hash.mockResolvedValue(null);
     readSession.mockImplementation((key) => key === resumeKey ? existingSession : null);
-    const refresh = await startUpload();
+    await startUpload();
 
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(finishedRuns()).toBe(1));
 
     expect(readSession).not.toHaveBeenCalledWith(resumeKey);
     expect(post).toHaveBeenCalledWith('/api/media', expect.objectContaining({ file_hash: null }), expect.any(AbortSignal));
@@ -181,9 +186,9 @@ describe('MediaUploadDialog content-verified resume', () => {
   it.each([404, 422])('replaces a stale session after HTTP %i without another user attempt', async (status) => {
     storage.saveMultipartSession(resumeKey, existingSession);
     multipart.mockRejectedValueOnce(new UploadHttpError(status, 'Session expired.'));
-    const refresh = await startUpload();
+    await startUpload();
 
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(finishedRuns()).toBe(1));
 
     expect(multipart).toHaveBeenCalledTimes(2);
     expect(jest.mocked(removeMultipartSession)).toHaveBeenCalledWith(resumeKey);
@@ -201,8 +206,8 @@ describe('MediaUploadDialog content-verified resume', () => {
     storage.saveMultipartSession(resumeKey, existingSession);
     multipart.mockRejectedValueOnce(new UploadHttpError(404, 'Not found.'));
     post.mockRejectedValueOnce(new UploadHttpError(404, 'Not found.'));
-    const refresh = await startUpload();
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    await startUpload();
+    await waitFor(() => expect(finishedRuns()).toBe(1));
     expect(post.mock.calls.map(([url]) => url).slice(0, 2)).toEqual(['/api/media/17/cancel-upload', '/api/media']);
     expect(multipart).toHaveBeenCalledTimes(2);
     expect(toast.error).not.toHaveBeenCalled();
@@ -212,8 +217,8 @@ describe('MediaUploadDialog content-verified resume', () => {
     storage.saveMultipartSession(resumeKey, existingSession);
     multipart.mockRejectedValueOnce(new UploadHttpError(422, 'Already completed.'));
     post.mockRejectedValueOnce(new UploadHttpError(409, 'A completed upload cannot be canceled.'));
-    const refresh = await startUpload();
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    await startUpload();
+    await waitFor(() => expect(finishedRuns()).toBe(1));
     expect(post.mock.calls.map(([url]) => url)).toEqual(['/api/media/17/cancel-upload']);
     expect(storage.readMultipartSession(resumeKey)).toBeNull();
     expect(toast.success).toHaveBeenCalled();
@@ -224,8 +229,8 @@ describe('MediaUploadDialog content-verified resume', () => {
     storage.saveMultipartSession(resumeKey, existingSession);
     multipart.mockRejectedValueOnce(new UploadHttpError(422, 'Session expired.'));
     post.mockRejectedValueOnce(new UploadHttpError(503, 'Cancellation unavailable.'));
-    const refresh = await startUpload();
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    await startUpload();
+    await waitFor(() => expect(finishedRuns()).toBe(1));
     expect(storage.readMultipartSession(resumeKey)).toEqual(existingSession);
     expect(post.mock.calls.map(([url]) => url)).toEqual(['/api/media/17/cancel-upload']);
     expect(toast.error).toHaveBeenCalledWith('Cancellation unavailable.');
@@ -239,8 +244,8 @@ describe('MediaUploadDialog content-verified resume', () => {
       if (url === '/api/media/41/multipart/init') throw new UploadHttpError(503, 'Initialization failed.');
       return implementation(url, body, signal);
     });
-    const refresh = await startUpload();
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    await startUpload();
+    await waitFor(() => expect(finishedRuns()).toBe(1));
     expect(post.mock.calls.map(([url]) => url)).toEqual([
       '/api/media/17/cancel-upload', '/api/media', '/api/media/41/multipart/init', '/api/media/41/cancel-upload',
     ]);
@@ -250,8 +255,8 @@ describe('MediaUploadDialog content-verified resume', () => {
   it('cancels an unresumable multipart failure when hashing was unavailable', async () => {
     hash.mockResolvedValue(null);
     multipart.mockRejectedValueOnce(new Error('Part upload failed.'));
-    const refresh = await startUpload();
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    await startUpload();
+    await waitFor(() => expect(finishedRuns()).toBe(1));
     expect(post).toHaveBeenCalledWith('/api/media/41/cancel-upload', {});
     expect(window.localStorage.length).toBe(0);
     expect(toast.error).toHaveBeenCalledWith('Part upload failed.');
@@ -263,8 +268,8 @@ describe('MediaUploadDialog content-verified resume', () => {
       if (context === undefined) delete session.context;
       else session.context = context;
       storage.saveMultipartSession(resumeKey, session);
-      const refresh = await startUpload();
-      await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+      await startUpload();
+      await waitFor(() => expect(finishedRuns()).toBe(1));
       expect(post.mock.calls.map(([url]) => url).slice(0, 2)).toEqual(['/api/media/17/cancel-upload', '/api/media']);
       expect(multipart).toHaveBeenCalledTimes(1);
       expect(multipart).toHaveBeenCalledWith(expect.any(File), expect.objectContaining({ session: expect.objectContaining({
@@ -275,10 +280,10 @@ describe('MediaUploadDialog content-verified resume', () => {
 
   it('recreates an Everyone upload as Only me, without a feed post or Explore listing, before retrying', async () => {
     storage.saveMultipartSession(resumeKey, existingSession);
-    const refresh = await startUpload(undefined, () => {
+    await startUpload(undefined, () => {
       fireEvent.change(screen.getByLabelText('Upload audience'), { target: { value: 'specific' } });
     });
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(finishedRuns()).toBe(1));
     expect(post.mock.calls.map(([url]) => url).slice(0, 2)).toEqual(['/api/media/17/cancel-upload', '/api/media']);
     expect(post).toHaveBeenCalledWith('/api/media', expect.objectContaining({
       audience: 'specific', audience_user_ids: [], discoverable: false, announce: false,
@@ -292,8 +297,8 @@ describe('MediaUploadDialog content-verified resume', () => {
   it('never claims changed settings were applied when the previous upload is already ready', async () => {
     storage.saveMultipartSession(resumeKey, { ...existingSession, context: 'old-publication-settings' });
     post.mockRejectedValueOnce(new UploadHttpError(409, 'Already completed.'));
-    const refresh = await startUpload();
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    await startUpload();
+    await waitFor(() => expect(finishedRuns()).toBe(1));
     expect(post.mock.calls.map(([url]) => url)).toEqual(['/api/media/17/cancel-upload']);
     expect(storage.readMultipartSession(resumeKey)).toBeNull();
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Update the existing item’s settings'));
@@ -305,8 +310,8 @@ describe('MediaUploadDialog content-verified resume', () => {
     const session = { ...existingSession, context: 'old-publication-settings' };
     storage.saveMultipartSession(resumeKey, session);
     post.mockRejectedValueOnce(new UploadHttpError(503, 'Cannot cancel now.'));
-    const refresh = await startUpload();
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    await startUpload();
+    await waitFor(() => expect(finishedRuns()).toBe(1));
     expect(storage.readMultipartSession(resumeKey)).toEqual(session);
     expect(post.mock.calls.map(([url]) => url)).toEqual(['/api/media/17/cancel-upload']);
     expect(multipart).not.toHaveBeenCalled();
@@ -317,8 +322,8 @@ describe('MediaUploadDialog content-verified resume', () => {
     const legacyKey = `vora:media:multipart:${file.name}:${file.size}:${file.lastModified}:${file.type}`;
     storage.saveMultipartSession(legacyKey, existingSession);
     if (status !== 200) post.mockRejectedValueOnce(new UploadHttpError(status, 'Legacy reservation unavailable.'));
-    const refresh = await startUpload(file);
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    await startUpload(file);
+    await waitFor(() => expect(finishedRuns()).toBe(1));
     expect(storage.readMultipartSession(legacyKey)).toBeNull();
     expect(post.mock.calls.map(([url]) => url).slice(0, 2)).toEqual(['/api/media/17/cancel-upload', '/api/media']);
     expect(multipart).toHaveBeenCalledWith(expect.any(File), expect.objectContaining({ session: expect.objectContaining({ mediaId: 41 }) }));
@@ -331,13 +336,11 @@ describe('MediaUploadDialog content-verified resume', () => {
     const implementation = post.getMockImplementation()!;
     post.mockImplementation(async (url, body, signal) => url === '/api/library/uploads'
       ? createdUpload() : implementation(url, body, signal));
-    const refresh = jest.fn();
-    render(<MediaUploadDialog characters={[]} lastInterestIds={[]} libraryCollectionUlid={null} onUploaded={refresh} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Upload media' }));
+    render(<UploaderHarness destination={{ kind: 'library' }} collections={[]} />);
     fireEvent.change(screen.getByLabelText('Choose uploads'), { target: { files: [file] } });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(finishedRuns()).toBe(1));
     expect(storage.readMultipartSession(legacyKey)).toBeNull();
     expect(post.mock.calls.map(([url]) => url).slice(0, 2)).toEqual(['/api/media/17/cancel-upload', '/api/library/uploads']);
     expect(toast.error).not.toHaveBeenCalled();
@@ -348,8 +351,8 @@ describe('MediaUploadDialog content-verified resume', () => {
     const legacyKey = `vora:media:multipart:${file.name}:${file.size}:${file.lastModified}:${file.type}`;
     storage.saveMultipartSession(legacyKey, existingSession);
     post.mockRejectedValueOnce(new UploadHttpError(503, 'Cannot cancel legacy reservation.'));
-    const refresh = await startUpload(file);
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    await startUpload(file);
+    await waitFor(() => expect(finishedRuns()).toBe(1));
     expect(storage.readMultipartSession(legacyKey)).toEqual(existingSession);
     expect(post.mock.calls.map(([url]) => url)).toEqual(['/api/media/17/cancel-upload']);
     expect(multipart).not.toHaveBeenCalled();
@@ -359,7 +362,7 @@ describe('MediaUploadDialog content-verified resume', () => {
     let finishHash: ((value: string) => void) | undefined;
     // When selection hashing fails the upload retries it during preparation.
     hash.mockResolvedValueOnce(null).mockImplementation(() => new Promise((resolve) => { finishHash = resolve; }));
-    const refresh = await startUpload();
+    await startUpload();
     await waitFor(() => expect(hash).toHaveBeenCalledTimes(2));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel upload' }));
 
@@ -369,7 +372,7 @@ describe('MediaUploadDialog content-verified resume', () => {
     expect(hash.mock.calls[1]?.[2]?.aborted).toBe(true);
     expect(post).not.toHaveBeenCalled();
     expect(multipart).not.toHaveBeenCalled();
-    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(finishedRuns()).toBe(1);
     expect(screen.getByRole('button', { name: 'Continue unfinished' })).toBeEnabled();
   });
   it('creates event uploads with a separate resume scope and no gallery publication fields', async () => {
@@ -378,13 +381,12 @@ describe('MediaUploadDialog content-verified resume', () => {
       ? createdUpload() : implementation(url, body, signal));
     // An existing gallery session with identical bytes must remain untouched.
     storage.saveMultipartSession(resumeKey, existingSession);
-    const refresh = jest.fn();
-    render(<MediaUploadDialog characters={[]} lastInterestIds={[9]} eventUlid="event-one" libraryCollectionUlid={null} onUploaded={refresh} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Upload media' }));
+    render(<UploaderHarness profile={{ characters: [], last_interest_ids: [9] }} destination={{ kind: 'event', ulid: 'event-one' }}
+      events={[{ ulid: 'event-one', name: 'Reception', visibility: 'everyone' }]} collections={[]} />);
     fireEvent.change(screen.getByLabelText('Choose uploads'), { target: { files: [new File(['first'], 'video.mp4', { type: 'video/mp4', lastModified: 1234 })] } });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(finishedRuns()).toBe(1));
     expect(post).toHaveBeenCalledWith('/api/events/event-one/uploads', {
       type: 'video', filename: 'video.mp4', content_type: 'video/mp4', size: 5,
       title: 'video', has_thumbnail: false, thumbnail_size: null,

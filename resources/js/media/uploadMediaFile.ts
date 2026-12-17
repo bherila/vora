@@ -166,7 +166,7 @@ async function uploadDerivatives(created: StoreResponse, derivatives: Pick<Deriv
   await uploadDerivativeBestEffort(created.thumbnail_upload_url, created.thumbnail_upload_headers, derivatives.thumbnail, signal);
 }
 
-export type MediaUploadDestination =
+export type UploadTarget =
   | { kind: 'event'; ulid: string }
   | { kind: 'library'; collectionUlid: string | null }
   | { kind: 'gallery'; characterId: number | null; audience: Audience; audienceUserIds: number[]; discoverable: boolean; announce: boolean; interestIds: number[]; uploadBatch?: string | null };
@@ -195,7 +195,7 @@ export async function discardUploadReservation(reservation: UploadReservation): 
 interface UploadMediaFileOptions {
   file: File;
   title: string;
-  destination: MediaUploadDestination;
+  destination: UploadTarget;
   signal: AbortSignal;
   reservation?: UploadReservation | null;
   /** SHA-256 already computed for this exact File during selection. */
@@ -210,7 +210,7 @@ export interface LiveClipUpload {
   contentId: string | null;
 }
 
-/** One immutable destination and file; batch state belongs to the dialog. */
+/** One immutable destination and file; batch state belongs to the uploader. */
 export async function uploadMediaFile({ file, title, destination, signal, reservation, checkedHash, liveClip, onProgress }: UploadMediaFileOptions): Promise<void> {
   const isEvent = destination.kind === 'event';
   const isLibrary = destination.kind === 'library';
