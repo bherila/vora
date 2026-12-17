@@ -114,7 +114,7 @@ function eventDate(event: EventProfile): string | null {
   } catch { return event.starts_at; }
 }
 
-function EventManagement({ returnPath, onCurators }: { returnPath: string; onCurators?: () => void }) {
+function EventManagement({ returnPath, onCurators }: { returnPath: string; onCurators: (() => void) | undefined }) {
   const [open, setOpen] = useState(false);
   const action = 'h-10 w-full justify-start';
   return <Popover open={open} onOpenChange={setOpen}>
