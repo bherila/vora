@@ -8,6 +8,7 @@ use App\Enums\MediaType;
 use App\Enums\ModerationStatus;
 use App\Enums\OriginalDownloadOverride;
 use App\Services\Events\EventAccess;
+use App\Services\Media\MediaObjectService;
 use App\Services\Media\PhotoVersionGroups;
 use App\Support\HeifPhoto;
 use App\Support\InstanceFeatures;
@@ -40,7 +41,19 @@ class Media extends Model
     }
     use Moderatable;
     use SerializesDatesAsLocal;
-    use SoftDeletes;
+    use SoftDeletes {
+        forceDelete as private forceDeleteRow;
+    }
+
+    public function save(array $options = []): bool
+    {
+        return app(MediaObjectService::class)->save($this, fn () => parent::save($options));
+    }
+
+    public function forceDelete(): ?bool
+    {
+        return app(MediaObjectService::class)->purge($this, fn () => $this->forceDeleteRow());
+    }
 
     protected $table = 'media';
 
@@ -50,6 +63,15 @@ class Media extends Model
      * @var list<string>
      */
     protected $hidden = [
+        'upload_request_id', 'upload_request_hash',
+        'original_object_id',
+        'reviewed_object_id',
+        'thumbnail_object_id',
+        'reviewed_thumbnail_object_id',
+        'display_object_id',
+        'reviewed_display_object_id',
+        'live_object_id',
+        'live_reviewed_object_id',
         'hls_content_id',
         'live_disk',
         'live_object_key',

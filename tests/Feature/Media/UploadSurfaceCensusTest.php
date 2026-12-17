@@ -52,7 +52,7 @@ final class UploadSurfaceCensusTest extends TestCase
      * @var array<string, string>
      */
     private const PRESIGN_SITES = [
-        'App\Services\Media\MediaUploadService@createPendingUpload' => 'The original, its thumbnail and a photo\'s display copy for every '
+        'App\Services\Media\MediaUploadService@signPending' => 'New or replayed reservations after the same owner and duplicate checks. The original, its thumbnail and a photo\'s display copy for every '
             .'media upload; each surface that reaches it is classified in UPLOAD_SURFACES.',
         'App\Services\Media\MediaUploadService@signedMultipartPartUrls' => 'Parts of an upload whose media row '
             .'createPendingUpload already reserved, so its duplicate check already ran.',

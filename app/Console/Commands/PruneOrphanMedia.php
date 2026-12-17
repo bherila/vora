@@ -8,6 +8,7 @@ use App\Models\Media;
 use App\Models\User;
 use App\Services\FileStorageService;
 use App\Services\Media\MediaDerivativeRebuildService;
+use App\Services\Media\MediaObjectService;
 use App\Services\Media\MediaService;
 use App\Services\Media\VideoMomentService;
 use Aws\S3\Exception\S3Exception;
@@ -74,12 +75,12 @@ class PruneOrphanMedia extends Command
             }
 
             try {
-                $objectsDeleted += DB::transaction(function () use ($media, $storage, $thumbnailDisk, $pendingCutoff, &$pendingPruned): int {
+                $jobs = DB::transaction(function () use ($media, $storage, $pendingCutoff): ?array {
                     // Re-check after locking: completion and a subsequent Save may
                     // have happened since the stale-upload listing was fetched.
                     $media = Media::withTrashed()->whereKey($media->id)->lockForUpdate()->first();
                     if (! $media instanceof Media || $media->upload_status !== 'pending' || $media->created_at >= $pendingCutoff) {
-                        return 0;
+                        return null;
                     }
                     if ($media->multipart_upload_id !== null) {
                         try {
@@ -91,32 +92,23 @@ class PruneOrphanMedia extends Command
                             }
                         }
                     }
-                    $deleted = 0;
-                    if ($storage->fileExists($media->disk, $media->object_key)) {
-                        if (! $storage->deleteFile($media->disk, $media->object_key)) {
-                            throw new \RuntimeException('Stale upload cleanup failed. Keeping the reservation for retry.');
-                        }
-                        $deleted++;
-                    }
-                    foreach (array_filter([$media->thumbnail_key, $media->display_key]) as $derivativeKey) {
-                        if ($storage->fileExists($thumbnailDisk, $derivativeKey)) {
-                            if (! $storage->deleteFile($thumbnailDisk, $derivativeKey)) {
-                                throw new \RuntimeException('Stale upload cleanup failed. Keeping the reservation for retry.');
-                            }
-                            $deleted++;
-                        }
-                    }
-                    if ($media->live_disk !== null && $media->live_object_key !== null && $storage->fileExists($media->live_disk, $media->live_object_key)) {
-                        if (! $storage->deleteFile($media->live_disk, $media->live_object_key)) {
-                            throw new \RuntimeException('Stale upload cleanup failed. Keeping the reservation for retry.');
-                        }
-                        $deleted++;
-                    }
-                    $media->forceDelete();
-                    $pendingPruned++;
 
-                    return $deleted;
+                    return app(MediaObjectService::class)->abandon($media);
                 });
+                if ($jobs === null) {
+                    continue;
+                }
+                foreach ($jobs as $job) {
+                    if (! $job->succeeded) {
+                        throw new \RuntimeException('Pending object deletion.');
+                    }
+                    $objectsDeleted++;
+                }
+                // Abandon made completion impossible. Keep the reservation
+                // for quota/retry until every job acknowledged its object.
+                Media::onlyTrashed()->whereKey($media->id)->where('upload_status', 'pending')
+                    ->whereNull('original_object_id')->forceDelete();
+                $pendingPruned++;
             } catch (\Throwable $exception) {
                 $failed++;
                 $this->error("Pending media #{$media->id} retained for retry (".get_class($exception).').');

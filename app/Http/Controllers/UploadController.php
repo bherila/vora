@@ -79,7 +79,21 @@ class UploadController extends Controller
             $destination?->strategy->lockForReserve($locked, $destination);
             $this->batches->reserve($locked, $batch, $destination);
 
-            return $this->uploads->createPendingUpload(
+            $id = $request->validated('upload_request_id');
+            $hash = hash('sha256', json_encode($request->validated(), JSON_THROW_ON_ERROR));
+            if ($id !== null) {
+                $prior = Media::withTrashed()->where('user_id', $locked->id)->where('upload_request_id', $id)->lockForUpdate()->first();
+                if ($prior !== null) {
+                    abort_unless($prior->upload_request_hash === $hash && $prior->submitted_at === null, 409);
+
+                    return ['replayed' => true] + $this->uploads->signPending(
+                        $prior, $request->validated('thumbnail_size') !== null ? (int) $request->validated('thumbnail_size') : null,
+                        $request->displaySize(),
+                    );
+                }
+            }
+
+            $result = $this->uploads->createPendingUpload(
                 $locked,
                 MediaType::from($request->validated('type')),
                 $request->validated('filename'),
@@ -102,10 +116,17 @@ class UploadController extends Controller
                 submitted: false,
                 sourcePath: $request->validated('source_path'),
             );
+            if ($id !== null) {
+                $result['media']->forceFill(['upload_request_id' => $id, 'upload_request_hash' => $hash])->saveQuietly();
+            }
+
+            return $result;
         });
 
         $media = $result['media'];
-        $this->auditor->recordCreation($media, $user, $media->privacySnapshot(), $request);
+        if (! isset($result['replayed'])) {
+            $this->auditor->recordCreation($media, $user, $media->privacySnapshot(), $request);
+        }
         $media->load('interests');
 
         return response()->json([
@@ -114,6 +135,7 @@ class UploadController extends Controller
             'upload_batch' => $batch,
             'destination' => $destination?->toArray(),
             'upload_url' => $result['upload_url'],
+            'upload_url_ttl_seconds' => (int) config('media.upload_url_ttl', 30) * 60,
             'upload_headers' => $result['upload_headers'],
             'thumbnail_upload_url' => $result['thumbnail_upload_url'],
             'thumbnail_upload_headers' => $result['thumbnail_upload_headers'],
