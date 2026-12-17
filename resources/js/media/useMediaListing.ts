@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { fetchWrapper } from '@/fetchWrapper';
+import { warmThumbnails } from '@/media/galleryLoading';
 import type { MediaItem, MediaTypeFilter, PagedResponse,PageMeta } from '@/media/types';
 
 interface MediaListingFilters {
@@ -35,6 +36,7 @@ export function buildListingQuery(filters: MediaListingFilters, page: number): s
 
 interface UseMediaListing {
   items: MediaItem[];
+  page: number;
   loading: boolean;
   loadingMore: boolean;
   hasMore: boolean;
@@ -82,6 +84,7 @@ export function useMediaListing(endpoint: string, filters: MediaListingFilters, 
       if (target > 1) {
         setLoadingMore(true);
       } else {
+        setHasMore(false);
         setLoading(true);
       }
       setError(null);
@@ -91,7 +94,12 @@ export function useMediaListing(endpoint: string, filters: MediaListingFilters, 
         const response = (await fetchWrapper.get(`${endpoint}?${query}`)) as PagedResponse<MediaItem>;
         if (request !== requestRef.current) return;
         const next = response.data ?? [];
-        setItems((current) => (target > 1 ? [...current, ...next] : next));
+        if (endpoint === '/api/explore' && target > 1) warmThumbnails(next);
+        setItems((current) => {
+          if (target === 1) return next;
+          const seen = new Set(current.map((item) => item.id));
+          return [...current, ...next.filter((item) => !seen.has(item.id))];
+        });
         setHasMore(response.meta?.has_more ?? false);
         if (target === 1) setMeta(response.meta ?? null);
         setPage(target);
@@ -121,10 +129,10 @@ export function useMediaListing(endpoint: string, filters: MediaListingFilters, 
   }, [loadPage]);
 
   const loadMore = useCallback(() => {
-    if (!loadingMore && hasMore) {
+    if (!loading && !loadingMore && hasMore) {
       void loadPage(page + 1);
     }
-  }, [loadPage, loadingMore, hasMore, page]);
+  }, [loadPage, loading, loadingMore, hasMore, page]);
 
   const reload = useCallback(() => {
     void loadPage(1);
@@ -134,5 +142,5 @@ export function useMediaListing(endpoint: string, filters: MediaListingFilters, 
     setItems((current) => current.filter((m) => m.id !== id));
   }, []);
 
-  return { items, loading, loadingMore, hasMore, error, meta, loadMore, reload, removeLocal };
+  return { items, page, loading, loadingMore, hasMore, error, meta, loadMore, reload, removeLocal };
 }

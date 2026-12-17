@@ -1,5 +1,5 @@
 import { ChevronDown, ImagePlus, Layers, LayoutGrid, Link2, List, Pencil, RefreshCw, SlidersHorizontal, Star } from 'lucide-react';
-import { type MouseEvent, type PointerEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
+import { type MouseEvent, type PointerEvent, type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
 
@@ -18,14 +18,15 @@ import { EVENT_REFRESH_LIMIT, eventMediaStatus, eventRefreshDelay, mediaNeedsRef
 import type { ReviewAction } from '@/events/ReviewPanel';
 import { registerShareTarget } from '@/events/sharedFiles';
 import { type EventAttendee, eventError, type EventMediaItem, type EventProfile, type EventSettings } from '@/events/types';
+import { type ListingResponse, useGalleryPages } from '@/events/useGalleryPages';
 import { fetchWrapper } from '@/fetchWrapper';
 import { moduleEnabled } from '@/instance';
 import { BulkTransferActions } from '@/media/BulkTransferActions';
+import { useGallerySentinel, warmThumbnails } from '@/media/galleryLoading';
 import { MediaGrid } from '@/media/MediaGrid';
 import { MediaThumbnailGrid, THUMBNAIL_GRID_FIRST_ROW } from '@/media/MediaThumbnailGrid';
 import { prefetchAllowed, prefetchInto, preloadImage, TtlCache } from '@/media/prefetch';
 import { LiveBadge } from '@/media/TileBadges';
-import type { PageMeta } from '@/media/types';
 import { VideoQualityBadges } from '@/media/VideoQuality';
 
 function pageUrl(params: URLSearchParams, changes: Record<string, string | null>, pathname = window.location.pathname): string {
@@ -67,7 +68,6 @@ function listingQuery({ page, eventUlid, section, viewerId, attendeeId, favorite
   return search.toString();
 }
 
-interface ListingResponse { data: EventMediaItem[]; meta: PageMeta }
 interface DetailResponse { data: EventMediaItem }
 
 const fetchListing = (query: string): Promise<ListingResponse> => fetchWrapper.get(`/api/events/media?${query}`) as Promise<ListingResponse>;
@@ -118,11 +118,16 @@ export function EventsPage() {
   const [events, setEvents] = useState<EventProfile[]>([]);
   const [attendees, setAttendees] = useState<EventAttendee[]>([]);
   const [settings, setSettings] = useState<EventSettings | null>(null);
-  const [items, setItems] = useState<EventMediaItem[]>([]);
+  const { pages, items, meta, put, reset, remove } = useGalleryPages();
+  const byId = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
+  const [appending, setAppending] = useState(false);
+  const [appendError, setAppendError] = useState('');
+  const nextRequest = useRef<AbortController | null>(null);
+  const [firstPage, setFirstPage] = useState<number | null>(null);
+  const detailPage = useRef<number | null>(null);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [view, setView] = useState<GalleryView>(storedGalleryView);
   const [selecting, setSelecting] = useState(false);
-  const [meta, setMeta] = useState<PageMeta | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -162,7 +167,10 @@ export function EventsPage() {
   const videoFilter = ['4k', 'hfr'].includes(params.get('video') ?? '') ? params.get('video')! : '';
   const reviewMode = params.get('review') === '1';
   const itemUlid = params.get('item') ?? params.get('media') ?? '';
-  const page = Math.max(1, Number.parseInt(params.get('page') ?? '1', 10) || 1);
+  const urlPage = Math.max(1, Number.parseInt(params.get('page') ?? '1', 10) || 1);
+  // A dialog URL can name a later page while the list underneath still starts at one.
+  const page = itemUlid && firstPage !== null ? firstPage : urlPage;
+  const lastLoaded = meta?.current_page ?? page;
   const selectedEvent = events.find((event) => event.ulid === eventUlid);
   const selectedAttendee = attendees.find((attendee) => String(attendee.id) === attendeeId);
   // The review queue holds other people's unapproved uploads, which bulk Save and ZIP
@@ -199,7 +207,12 @@ export function EventsPage() {
     const target = new URL(url, window.location.origin);
     const targetItem = target.searchParams.get('item') ?? target.searchParams.get('media');
     if (targetItem && itemRef.current) { replaceLocation(url); return; }
-    if (targetItem) { galleryScroll.current = scrollPosition; openedHere.current = true; }
+    if (targetItem) { setFirstPage(page); galleryScroll.current = scrollPosition; openedHere.current = true; }
+    if (!targetItem) {
+      setFirstPage(null);
+      dropPrefetched();
+      window.scrollTo(0, 0);
+    }
     window.history.pushState(targetItem ? { eventViewer: true } : {}, '', url);
     setLocation(window.location.pathname + window.location.search);
   };
@@ -211,8 +224,7 @@ export function EventsPage() {
     pendingEdge.current = null;
     dropPrefetched();
     if (openedHere.current && (window.history.state as { eventViewer?: boolean } | null)?.eventViewer) window.history.back();
-    else { replaceLocation(pageUrl(params, { item: null })); restoreScroll(); }
-    setListRevision((value) => value + 1);
+    else { replaceLocation(pageUrl(params, { item: null })); restoreScroll(); setListRevision((value) => value + 1); }
   };
   useEffect(() => { itemRef.current = itemUlid; }, [itemUlid]);
   const captureGalleryPointer = (event: PointerEvent<HTMLElement>): void => {
@@ -237,6 +249,10 @@ export function EventsPage() {
       const next = new URLSearchParams(window.location.search);
       if (itemRef.current && !next.get('item') && !next.get('media')) {
         pendingEdge.current = null;
+        setFirstPage(null);
+        prefetchCaches.current?.detail.clear();
+        prefetchCaches.current?.listing.clear();
+        setListRevision((value) => value + 1);
         pendingScrollRestore.current = galleryScroll.current;
         window.requestAnimationFrame(() => window.scrollTo(0, galleryScroll.current));
       }
@@ -265,16 +281,24 @@ export function EventsPage() {
 
   const viewerId = settings?.viewer_id;
   useEffect(() => {
+    nextRequest.current?.abort();
+    nextRequest.current = null;
+    setAppending(false);
+    setAppendError('');
     if (!showMedia || !viewerId) { pendingScrollRestore.current = null; return; }
     let active = true;
     let timer: number | undefined;
     let attempts = 0;
-    const key = listingQuery({ page, eventUlid, section, viewerId, attendeeId, favoritesOf, featured, videoFilter, recent, reviewMode });
+    const filters = { eventUlid, section, viewerId, attendeeId, favoritesOf, featured, videoFilter, recent, reviewMode };
+    const base = viewerId + ':' + listingQuery({ page, ...filters });
+    const changed = previousListing.current !== base;
+    previousListing.current = base;
+    const targetPage = changed ? page : detailPage.current ?? page;
+    detailPage.current = null;
+    const key = listingQuery({ page: targetPage, ...filters });
     // A page the viewer warmed while at the edge of this one; later polls fetch afresh.
     let warmed = prefetchCachesOf(prefetchCaches).listing.take(key);
-    const changed = previousListing.current !== key;
-    previousListing.current = key;
-    if (changed) { setLoading(true); setItems([]); setMeta(null); }
+    if (changed) { setLoading(true); reset(); }
     setMediaError('');
     setListRefreshPaused(false);
     const load = async (): Promise<void> => {
@@ -289,8 +313,7 @@ export function EventsPage() {
           replaceLocation(pageUrl(new URLSearchParams(window.location.search), { page: result.meta.last_page > 1 ? String(result.meta.last_page) : null }));
           return;
         }
-        setItems(result.data);
-        setMeta(result.meta);
+        put(result);
         if (pendingScrollRestore.current !== null) {
           const scroll = pendingScrollRestore.current;
           pendingScrollRestore.current = null;
@@ -310,7 +333,7 @@ export function EventsPage() {
         if (result.data.some(mediaNeedsRefresh)) schedule();
       } catch (error) {
         if (!active) return;
-        setItems([]); setMeta(null); setMediaError(eventError(error));
+        reset(); setMediaError(eventError(error));
       } finally { if (active) setLoading(false); }
     };
     const schedule = (): void => {
@@ -323,8 +346,8 @@ export function EventsPage() {
       }, eventRefreshDelay(attempts));
     };
     void load();
-    return () => { active = false; window.clearTimeout(timer); };
-  }, [showMedia, viewerId, page, eventUlid, section, attendeeId, favoritesOf, featured, videoFilter, recent, reviewMode, revision, listRevision]);
+    return () => { active = false; window.clearTimeout(timer); nextRequest.current?.abort(); };
+  }, [reset, put, showMedia, viewerId, page, eventUlid, section, attendeeId, favoritesOf, featured, videoFilter, recent, reviewMode, revision, listRevision]);
 
   useEffect(() => {
     let active = true;
@@ -348,7 +371,7 @@ export function EventsPage() {
       } catch (error) {
         if (!active) return;
         setActiveItem(null);
-        setItems((current) => current.filter((item) => item.ulid !== itemUlid));
+        remove(itemUlid);
         setDetailError(eventError(error));
       } finally { if (active) setDetailLoading(false); }
     };
@@ -363,16 +386,66 @@ export function EventsPage() {
     };
     void load();
     return () => { active = false; window.clearTimeout(timer); };
-  }, [itemUlid, detailRevision]);
+  }, [itemUlid, detailRevision, remove]);
+
+  const loadNext = useCallback((openFirst = false): void => {
+    if (!viewerId || !meta?.has_more || nextRequest.current || loading) return;
+    const target = lastLoaded + 1;
+    const query = listingQuery({ page: target, eventUlid, section, viewerId, attendeeId, favoritesOf, featured, videoFilter, recent, reviewMode });
+    const controller = new AbortController();
+    nextRequest.current = controller;
+    setAppending(true);
+    setAppendError('');
+    const warmed = prefetchCachesOf(prefetchCaches).listing.take(query);
+    const request = warmed ? warmed.catch(() => fetchListing(query)) : fetchListing(query);
+    void request.then((result) => {
+      if (controller.signal.aborted) return;
+      if (result.meta.current_page !== target) throw new Error('Unexpected gallery page.');
+      put(result);
+      if (openFirst && itemRef.current) {
+        const next = result.data.find((item) => !byId.has(item.id));
+        if (next) {
+          setFirstPage(page);
+          replaceLocation(pageUrl(new URLSearchParams(window.location.search), { item: next.ulid, page: String(target) }));
+        }
+      } else if (!itemRef.current) {
+        warmThumbnails(result.data);
+      }
+    }).catch((error: unknown) => {
+      if (controller.signal.aborted) return;
+      setAppendError(eventError(error));
+      if (openFirst && itemRef.current) toast.error(eventError(error));
+    }).finally(() => {
+      if (nextRequest.current === controller) {
+        nextRequest.current = null;
+        setAppending(false);
+      }
+    });
+  }, [viewerId, meta, loading, lastLoaded, eventUlid, section, attendeeId, favoritesOf, featured, videoFilter, recent, reviewMode, put, byId, page]);
+  const sentinel = useGallerySentinel(
+    showMedia && !!meta?.has_more && !reviewMode && !itemUlid && !loading && !appending && !appendError,
+    loadNext, prefetchAllowed() ? 720 : 0,
+  );
 
   const concreteIndex = items.findIndex((item) => item.ulid === itemUlid);
   const activeGroup = activeItem?.photo_versions?.preferred_ulid;
   const activeIndex = concreteIndex >= 0 ? concreteIndex : activeGroup ? items.findIndex((item) => item.photo_versions?.preferred_ulid === activeGroup || item.ulid === activeGroup) : -1;
+  useEffect(() => {
+    if (!itemUlid || activeIndex < 0) return;
+    for (const [index, result] of pages) {
+      if (result.data.some((item) => item.id === items[activeIndex]?.id)) {
+        detailPage.current = index;
+        break;
+      }
+    }
+  }, [pages, items, itemUlid, activeIndex]);
   const browse = (direction: -1 | 1): void => {
     if (activeIndex < 0) return;
     const target = activeIndex >= 0 ? items[activeIndex + direction] : undefined;
     if (target) replaceLocation(pageUrl(params, { item: target.ulid }));
+    else if (direction === 1 && !reviewMode) loadNext(true);
     else if (direction === -1 ? page > 1 : meta?.has_more) {
+      setFirstPage(null);
       pendingEdge.current = direction === -1 ? 'last' : 'first';
       replaceLocation(pageUrl(params, { page: String(page + direction) }));
     }
@@ -421,9 +494,9 @@ export function EventsPage() {
     if (previous) warmDetail(previous.ulid);
     else if (page > 1) warmPage(page - 1, 'last');
     if (next) warmDetail(next.ulid);
-    else if (hasMore) warmPage(page + 1, 'first');
+    else if (hasMore) warmPage(lastLoaded + 1, 'first');
     return () => controller.abort();
-  }, [prefetchFrom, shownUlid, items, page, hasMore, viewerId, eventUlid, section, attendeeId, favoritesOf, featured, videoFilter, recent, reviewMode]);
+  }, [prefetchFrom, shownUlid, items, page, lastLoaded, hasMore, viewerId, eventUlid, section, attendeeId, favoritesOf, featured, videoFilter, recent, reviewMode]);
   const copyJoiningLink = async (): Promise<void> => {
     if (!selectedEvent) return;
     try {
@@ -461,7 +534,7 @@ export function EventsPage() {
   const showEventHeading = !!selectedEvent && mediaHeading === selectedEvent.name;
   const hasSelection = !loading && selectedItems.length > 0;
   const renderThumbnails = (list: EventMediaItem[], startIndex = 0): ReactNode => <MediaThumbnailGrid items={list} priorityCount={Math.max(0, THUMBNAIL_GRID_FIRST_ROW - startIndex)} selecting={selecting} selectedIds={selectedIds} onSelectionChange={setSelectedIds} canSelect={canSelectItem} getHref={(item) => pageUrl(params, { item: item.ulid })} renderOverlay={(media) => {
-    const item = items.find((entry) => entry.id === media.id);
+    const item = byId.get(media.id);
     if (!item) return null;
     const status = eventMediaStatus(item);
     return <>
@@ -539,24 +612,29 @@ export function EventsPage() {
             </div>
           </div>
         </div>
-        {!loading && selectableItems.length > 0 && (view === 'details' || selecting) && <Label className="flex w-fit items-center gap-2 text-sm text-muted-foreground"><Checkbox checked={selectedItems.length === selectableItems.length} indeterminate={selectedItems.length > 0 && selectedItems.length < selectableItems.length} onCheckedChange={(checked) => setSelectedIds(checked ? selectableItems.map((item) => item.id) : [])} />Select all on this page</Label>}
+        {!loading && selectableItems.length > 0 && (view === 'details' || selecting) && <Label className="flex w-fit items-center gap-2 text-sm text-muted-foreground"><Checkbox checked={selectedItems.length === selectableItems.length} indeterminate={selectedItems.length > 0 && selectedItems.length < selectableItems.length} onCheckedChange={(checked) => setSelectedIds(checked ? selectableItems.map((item) => item.id) : [])} />Select all loaded items</Label>}
         {view === 'details' && hasSelection && renderBulkActions(false)}
         {mediaError ? <div role="alert" className="space-y-2 text-sm text-destructive"><p>{mediaError}</p><Button variant="outline" onClick={refresh}>Try again</Button></div> : loading ? <p role="status">Loading media…</p> : items.length === 0 && reviewMode ? <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">Nothing is waiting for review.</p> : items.length === 0 ? <div className="space-y-3 rounded-lg border border-dashed p-6 text-center"><p className="font-medium">{filtersActive ? 'No moments match these filters.' : events.length === 0 ? 'No events are available yet.' : 'Be the first to share a moment.'}</p><p className="text-sm text-muted-foreground">{filtersActive ? 'Try another attendee or remove the filters to see more.' : events.length === 0 ? 'An organizer will make events available here.' : 'Choose Add photos & videos to contribute.'}</p>{events.length === 0 && settings?.is_admin && <Button asChild><a href={eventFormHref(null, returnPath)}>Create event</a></Button>}{filtersActive && <a href={clearFiltersUrl} className="inline-block text-sm underline underline-offset-4">Show all media</a>}</div> : view === 'gallery' ? (recent ? renderThumbnails(items) : <div className="space-y-4">{gallerySections(items, selectedEvent?.timezone).map((section) => <section key={section.key} aria-label={section.label} className="space-y-1">
           <h3 className="sticky top-0 z-10 -mx-4 flex items-baseline justify-between gap-2 bg-background/95 px-4 py-1.5 text-sm font-semibold backdrop-blur sm:mx-0 sm:px-0"><span>{section.label}</span>{section.span && <span className="text-xs font-normal text-muted-foreground">{section.span}</span>}</h3>
           {renderThumbnails(section.items, section.startIndex)}
         </section>)}</div>) : <MediaGrid items={items} thumbnailSize="compact" selectedIds={selectedIds} onSelectionChange={setSelectedIds} canSelect={canSelectItem} getHref={(item) => pageUrl(params, { item: item.ulid })} renderActions={(media) => {
-          const item = items.find((entry) => entry.id === media.id);
+          const item = byId.get(media.id);
           return item && <div className="flex min-w-0 flex-wrap items-center gap-2">{favoritesEnabled && <FavoriteButton key={`${item.id}:${item.favorited}`} type="media" id={item.id} initialFavorited={item.favorited} />}<span className="min-w-0 break-words text-xs text-muted-foreground">{item.uploader.display_name}{item.event && !eventUlid ? ` · ${item.event.name}` : ''} · {eventMediaStatus(item)}</span>{item.photo_versions && <Badge variant="secondary">{item.photo_versions.visible_count} versions{item.photo_versions.is_preferred ? ' · Preferred' : ''}</Badge>}</div>;
         }} />}
         {/* Below the grid and pinned to the viewport, so tapping a tile never shifts the tiles. */}
         {view === 'gallery' && hasSelection && <div className="sticky bottom-2 z-20 rounded bg-background shadow-lg">{renderBulkActions(true)}</div>}
-        {meta && meta.last_page > 1 && <nav className="flex items-center justify-between gap-3" aria-label="Media pages"><Button variant="outline" disabled={page <= 1 || loading} onClick={() => navigate(pageUrl(params, { page: String(page - 1), item: null }))}>Previous</Button><span className="text-sm">Page {meta.current_page} of {meta.last_page}</span><Button variant="outline" disabled={!meta.has_more || loading} onClick={() => navigate(pageUrl(params, { page: String(page + 1), item: null }))}>Next</Button></nav>}
+        {!reviewMode && page > 1 && <Button variant="outline" onClick={() => navigate(pageUrl(params, { page: null, item: null }))}>Back to first page</Button>}
+        {!reviewMode && meta?.has_more && <div ref={sentinel} className="grid justify-items-center gap-2 py-4">
+          {appendError && <p role="alert" className="text-sm text-destructive">{appendError}</p>}
+          <Button variant="outline" disabled={appending} onClick={() => loadNext()}>{appending ? 'Loading more…' : appendError ? 'Try again' : 'Load more'}</Button>
+        </div>}
+        {reviewMode && meta && meta.last_page > 1 && <nav className="flex items-center justify-between gap-3" aria-label="Media pages"><Button variant="outline" disabled={page <= 1 || loading} onClick={() => navigate(pageUrl(params, { page: String(page - 1), item: null }))}>Previous</Button><span className="text-sm">Page {meta.current_page} of {meta.last_page}</span><Button variant="outline" disabled={!meta.has_more || loading} onClick={() => navigate(pageUrl(params, { page: String(page + 1), item: null }))}>Next</Button></nav>}
       </section>}
       {settings?.is_admin && <details className="rounded border p-3"><summary className="cursor-pointer text-sm font-medium">Manage events</summary><div className="mt-3 flex flex-wrap items-center gap-2"><Button asChild><a href={eventFormHref(null, returnPath)}>Create event</a></Button><a className="text-sm underline" href="/events/organizer">Manage attendees</a>{favoritesEnabled && <Button variant="outline" onClick={() => setCuratorsOpen(true)}>Manage featured curators</Button>}</div></details>}
     </>}
     {detailLoading && <p role="status">Loading media details…</p>}
     {detailError && <div role="alert" className="flex items-center gap-3 text-sm text-destructive"><p>{detailError}</p><Button variant="outline" onClick={reloadDetail}>Try again</Button><Button variant="outline" onClick={closeItem}>Dismiss</Button></div>}
-    {activeItem && <EventMediaDialog key={activeItem.ulid} item={activeItem} onClose={closeItem} onDeleted={refresh} onNavigate={browse} onChooseVersion={(ulid) => replaceLocation(pageUrl(params, { item: ulid }))} hasPrevious={activeIndex >= 0 && (activeIndex > 0 || page > 1)} hasNext={activeIndex >= 0 && (activeIndex < items.length - 1 || !!meta?.has_more)} navigationBusy={loading || detailLoading} position={activeIndex >= 0 ? `Item ${(page - 1) * (meta?.per_page ?? items.length) + activeIndex + 1}${meta ? ` of ${meta.total}` : ''}` : 'Shared media'} refreshPaused={detailRefreshPaused} onRefresh={reloadDetail} onModerated={moderated} onSettled={setSettledUlid} />}
+    {activeItem && <EventMediaDialog key={activeItem.ulid} item={activeItem} onClose={closeItem} onDeleted={refresh} onNavigate={browse} onChooseVersion={(ulid) => replaceLocation(pageUrl(params, { item: ulid }))} hasPrevious={activeIndex >= 0 && (activeIndex > 0 || page > 1)} hasNext={activeIndex >= 0 && (activeIndex < items.length - 1 || !!meta?.has_more)} navigationBusy={loading || detailLoading || appending} position={activeIndex >= 0 ? `Item ${(page - 1) * (meta?.per_page ?? items.length) + activeIndex + 1}${meta ? ` of ${meta.total}` : ''}` : 'Shared media'} refreshPaused={detailRefreshPaused} onRefresh={reloadDetail} onModerated={moderated} onSettled={setSettledUlid} />}
     {curatorsOpen && settings && <CuratorEditor settings={settings} attendees={attendees} onClose={() => setCuratorsOpen(false)} onSaved={refresh} />}
   </div>;
 }
