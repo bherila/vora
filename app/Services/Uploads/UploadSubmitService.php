@@ -13,6 +13,7 @@ use App\Models\Event;
 use App\Models\LibraryItem;
 use App\Models\Media;
 use App\Models\PostAttachment;
+use App\Models\PrivacyAuditLog;
 use App\Models\UploadSubmitRequest;
 use App\Models\User;
 use App\Services\Events\EventAccess;
@@ -60,18 +61,11 @@ class UploadSubmitService
     public function submit(User $user, SubmitUploadsRequest $request): array
     {
         $destination = $request->destination();
-        $shared = $destination->isSharedCollection();
-        if ($shared && ! $request->confirmsSharedCollection()) {
-            throw ValidationException::withMessages([
-                'destination.confirm_shared' => 'This collection is shared. Its members will see these files; confirm to continue.',
-            ]);
-        }
-        $character = $request->isProfile() ? $request->character() : null;
 
-        return DB::transaction(function () use ($user, $request, $destination, $shared, $character): array {
+        return DB::transaction(function () use ($user, $request, $destination): array {
             $user = $this->quota->lock($user);
 
-            $prior = UploadSubmitRequest::query()->where('user_id', $user->id)->where('request_id', $request->requestId())->first();
+            $prior = UploadSubmitRequest::query()->where('user_id', $user->id)->where('request_id', $request->requestId())->lockForUpdate()->first();
             if ($prior instanceof UploadSubmitRequest) {
                 if (! hash_equals($prior->fingerprint, $request->fingerprint())) {
                     throw ValidationException::withMessages(['request_id' => 'This request id was used for a different Submit. Send a new one.']);
@@ -87,6 +81,19 @@ class UploadSubmitService
                 abort_unless($this->events->canView($user, $event), 404, 'Not found.');
             }
 
+            $shared = false;
+            if ($destination->collection !== null) {
+                // Membership writers take this lock too. An invitation made
+                // since the upload must require fresh confirmation.
+                $collection = $user->libraryCollections()->lockForUpdate()->findOrFail($destination->collection->id);
+                $shared = $collection->members()->exists();
+                if ($shared && ! $request->confirmsSharedCollection()) {
+                    throw ValidationException::withMessages([
+                        'destination.confirm_shared' => 'This collection is shared. Its members will see these files. Confirm to continue.',
+                    ]);
+                }
+            }
+            $character = $request->isProfile() ? $request->character() : null;
             $ulids = $request->mediaUlids();
             /** @var Collection<string, Media> $rows */
             $rows = Media::withTrashed()->where('user_id', $user->id)->whereIn('ulid', $ulids)
@@ -135,7 +142,7 @@ class UploadSubmitService
 
                 continue;
             }
-            if ($this->alreadyInBatch($user, $media, $request->batch(), $destination)) {
+            if ($media->isReady() && ! $media->isRejected() && $this->alreadyInBatch($user, $media, $request->batch(), $destination)) {
                 $plan[] = ['media' => $media, 'action' => 'unchanged'];
 
                 continue;
@@ -313,7 +320,7 @@ class UploadSubmitService
             'announce_on_approval' => $request->announce(),
             'submitted_at' => $media->freshTimestamp(),
         ])->save();
-        $this->auditor->record($media, $user, $before, $media->privacySnapshot(), $request);
+        $this->auditor->record($media, $user, $before, $media->privacySnapshot(), $request, PrivacyAuditLog::ACTION_SUBMITTED);
         // Near-duplicates compare within the owner's gallery, now that it is there.
         $this->duplicates->flagPerceptualDuplicate($media);
 
@@ -358,7 +365,7 @@ class UploadSubmitService
         $media->save();
         $media->syncAudienceMembers([]);
         app(EventPhotoVersions::class)->groupCompletedPhoto($media);
-        $this->auditor->record($media, $user, $before, $media->privacySnapshot(), $request);
+        $this->auditor->record($media, $user, $before, $media->privacySnapshot(), $request, PrivacyAuditLog::ACTION_SUBMITTED);
         if ($media->isPendingReview()) {
             $id = $media->id;
             DB::afterCommit(fn () => $this->uploads->approveIfReviewExempt($id));
@@ -372,7 +379,9 @@ class UploadSubmitService
     {
         $item = $this->library->referenceMedia($user, $media);
         $this->library->addToCollection($user, $item, $destination->collection?->ulid);
+        $policy = $media->privacySnapshot();
         $media->forceFill(['upload_batch' => $request->batch(), 'submitted_at' => $media->freshTimestamp()])->save();
+        $this->auditor->record($media, $user, $policy, $policy, $request, PrivacyAuditLog::ACTION_SUBMITTED);
 
         return 'submitted';
     }

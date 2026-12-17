@@ -21,10 +21,10 @@ import { type EventAttendee, eventError, type EventMediaItem, type EventProfile,
 import { fetchWrapper } from '@/fetchWrapper';
 import { moduleEnabled } from '@/instance';
 import { BulkTransferActions } from '@/media/BulkTransferActions';
-import { LiveBadge } from '@/media/LivePhotoView';
 import { MediaGrid } from '@/media/MediaGrid';
 import { MediaThumbnailGrid, THUMBNAIL_GRID_FIRST_ROW } from '@/media/MediaThumbnailGrid';
 import { prefetchAllowed, prefetchInto, preloadImage, TtlCache } from '@/media/prefetch';
+import { LiveBadge } from '@/media/TileBadges';
 import type { PageMeta } from '@/media/types';
 import { VideoQualityBadges } from '@/media/VideoQuality';
 

@@ -168,7 +168,7 @@ export interface MediaItem {
   can_edit_chapters?: boolean;
   /** Videos on the single-media view: the WebVTT chapters track. */
   chapters_vtt_url?: string;
-  /** Videos on the single-media view: duration from the transcoder, when known. */
+  /** Videos: duration from the transcoder, when known; also labels grid tiles. */
   video_duration_ms?: number | null;
   /** Videos on the single-media view: exact frame rate such as `30000/1001`, when known. */
   video_frame_rate?: string | null;

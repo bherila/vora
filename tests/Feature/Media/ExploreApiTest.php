@@ -92,6 +92,22 @@ class ExploreApiTest extends TestCase
             ->assertJsonMissingPath('data.0.moderation_status');
     }
 
+    public function test_explore_tiles_carry_a_videos_duration_and_no_duration_for_photos(): void
+    {
+        $this->fakeStorage();
+        $viewer = User::factory()->approved()->create();
+        $other = User::factory()->approved()->create();
+        $video = Media::factory()->for($other)->approved()->video()->create(['video_duration_ms' => 75_000]);
+        $unread = Media::factory()->for($other)->approved()->video()->create(['video_duration_ms' => null]);
+        $photo = Media::factory()->for($other)->approved()->create(['video_duration_ms' => 5_000]);
+
+        $data = collect($this->actingAs($viewer)->getJson('/api/explore')->assertOk()->json('data'))->keyBy('id');
+
+        $this->assertSame(75_000, $data[$video->id]['video_duration_ms']);
+        $this->assertNull($data[$unread->id]['video_duration_ms']);
+        $this->assertNull($data[$photo->id]['video_duration_ms']);
+    }
+
     public function test_explore_uses_filename_free_visitor_media_shape(): void
     {
         $this->fakeStorage();
