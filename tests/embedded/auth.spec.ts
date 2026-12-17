@@ -16,18 +16,20 @@ test('mounted directory changes provider authority and preserves its last admini
   await page.getByRole('list', { name: 'People', exact: true })
     .getByRole('button', { name: /^Example Person / }).click();
   const person = page.getByRole('article', { name: 'Example Person', exact: true });
-  page.once('dialog', (dialog) => dialog.accept());
+  await person.getByRole('tab', { name: 'Administration', exact: true }).click();
   await person.getByRole('button', { name: 'Grant provider administrator', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Grant administrator', exact: true }).click();
   await expect(person.getByRole('button', { name: 'Remove provider administrator', exact: true })).toBeVisible();
-  page.once('dialog', (dialog) => dialog.accept());
   await person.getByRole('button', { name: 'Remove provider administrator', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Remove administrator', exact: true }).click();
   await expect(person.getByRole('button', { name: 'Grant provider administrator', exact: true })).toBeVisible();
 
   await page.getByRole('list', { name: 'People', exact: true })
     .getByRole('button', { name: /^Example Administrator / }).click();
   const administrator = page.getByRole('article', { name: 'Example Administrator', exact: true });
-  page.once('dialog', (dialog) => dialog.accept());
+  await administrator.getByRole('tab', { name: 'Administration', exact: true }).click();
   await administrator.getByRole('button', { name: 'Remove provider administrator', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Remove administrator', exact: true }).click();
   await expect(page.getByText('The last active provider administrator cannot be demoted.', { exact: false })).toBeVisible();
   await expect(administrator.getByRole('button', { name: 'Remove provider administrator', exact: true })).toBeVisible();
 });

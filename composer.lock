@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "c7a38756c820edad9b5f864fb122e8bc",
+    "content-hash": "b797f62b01089967c918bac53a842595",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -221,16 +221,16 @@
         },
         {
             "name": "bherila/auth-laravel",
-            "version": "v0.34.3",
+            "version": "v0.34.4",
             "source": {
                 "type": "git",
                 "url": "https://github.com/bherila/auth-laravel.git",
-                "reference": "a60ef6c375d27035604f9b06042d5aff03fecd26"
+                "reference": "0ebc843a5405449e821cf33c997fcb8c122813ca"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/bherila/auth-laravel/zipball/a60ef6c375d27035604f9b06042d5aff03fecd26",
-                "reference": "a60ef6c375d27035604f9b06042d5aff03fecd26",
+                "url": "https://api.github.com/repos/bherila/auth-laravel/zipball/0ebc843a5405449e821cf33c997fcb8c122813ca",
+                "reference": "0ebc843a5405449e821cf33c997fcb8c122813ca",
                 "shasum": ""
             },
             "require": {
@@ -244,14 +244,14 @@
                 "illuminate/routing": "^13.0",
                 "illuminate/support": "^13.0",
                 "illuminate/validation": "^13.0",
-                "lcobucci/jwt": "^5.6.2",
+                "lcobucci/jwt": "^5.7.0",
                 "php": "^8.5",
                 "symfony/uid": "^7.4 || ^8.0",
-                "web-auth/webauthn-lib": "^5.3.17"
+                "web-auth/webauthn-lib": "^5.3.19"
             },
             "require-dev": {
                 "laravel/passport": "^13.0",
-                "laravel/pint": "^1.32.3",
+                "laravel/pint": "^1.33.0",
                 "orchestra/testbench": "^11.0"
             },
             "suggest": {
@@ -281,27 +281,27 @@
                 "issues": "https://github.com/bherila/auth-laravel/issues",
                 "source": "https://github.com/bherila/auth-laravel"
             },
-            "time": "2026-12-13T08:31:50+00:00",
-            "published-time": "2026-12-13T08:38:12+00:00"
+            "time": "2026-12-16T23:27:59+00:00",
+            "published-time": "2026-12-16T23:28:03+00:00"
         },
         {
             "name": "bherila/auth-manager",
-            "version": "0.1.38",
+            "version": "0.1.42",
             "source": {
                 "type": "git",
                 "url": "https://github.com/bherila/auth-manager.git",
-                "reference": "2d2c0a59a9bac1f4b1b1f7844d8e3d6caad165b2"
+                "reference": "8beecb1fc9251d784a985edead7f06c79f9b0633"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://github.com/bherila/auth-manager/releases/download/v0.1.38/auth-manager-source-v0.1.38.zip",
-                "reference": "2d2c0a59a9bac1f4b1b1f7844d8e3d6caad165b2",
-                "shasum": "87fac943261296f3af6c7540ddf06836e66d0df7"
+                "url": "https://github.com/bherila/auth-manager/releases/download/v0.1.42/auth-manager-source-v0.1.42.zip",
+                "reference": "8beecb1fc9251d784a985edead7f06c79f9b0633",
+                "shasum": "1bd94c1e426a59c4dbb959af7679a635ae80cc98"
             },
             "require": {
-                "bherila/auth-laravel": "^0.34.3",
+                "bherila/auth-laravel": "^0.34.4",
                 "laravel/framework": "^13.46.0",
-                "laravel/passport": "^13.12",
+                "laravel/passport": "^13.13",
                 "laravel/tinker": "^3.2",
                 "league/flysystem-aws-s3-v3": "^3.35.3",
                 "php": "^8.5",
