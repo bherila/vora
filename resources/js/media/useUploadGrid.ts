@@ -74,6 +74,14 @@ function bestMatch(matches: DuplicateMatch[] | undefined): DuplicateMatch | null
 
 const BUSY: ReadonlySet<TileStatus> = new Set(['checking', 'waiting', 'preparing', 'uploading']);
 
+/**
+ * Delete one of this batch's files, only while it is not submitted: another
+ * tab may have submitted the batch since this page last looked.
+ */
+function deleteUnsubmitted(uploadBatch: string, mediaId: number): Promise<unknown> {
+  return fetchWrapper.delete('/api/uploads/unsubmitted', { upload_batch: uploadBatch, media_id: mediaId });
+}
+
 export function isBusy(tile: GridTile): boolean {
   return BUSY.has(tile.status);
 }
@@ -200,7 +208,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
         if (generation.current !== generationAtStart) return;
         if (!tilesRef.current.some((other) => other.id === tile.id)) {
           // Removed while it finished: it was never submitted, so delete it.
-          await fetchWrapper.delete(`/api/media/${media.id}`).catch(() => {});
+          await deleteUnsubmitted(batchRef.current, media.id).catch(() => {});
           return;
         }
         // A resumed file chosen again completes the same media: keep one tile.
@@ -291,8 +299,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     update((items) => items.filter((tile) => !ids.includes(tile.id)));
     for (const tile of removed) {
       uploads.current.get(tile.id)?.controller.abort();
-      if (tile.status === 'uploaded' && tile.media) await fetchWrapper.delete(`/api/media/${tile.media.id}`);
-      else if (tile.status === 'failed' && tile.media && !tile.file) await fetchWrapper.delete(`/api/media/${tile.media.id}`);
+      if (tile.media && (tile.status === 'uploaded' || (tile.status === 'failed' && !tile.file))) await deleteUnsubmitted(batchRef.current, tile.media.id);
       else if (tile.reservation) await discardUploadReservation(tile.reservation);
     }
   }, [update]);

@@ -283,7 +283,7 @@ describe('on a phone', () => {
     expect(screen.getByText('1 file selected')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
 
-    await waitFor(() => expect(fetchWrapper.delete).toHaveBeenCalledWith('/api/media/1'));
+    await waitFor(() => expect(fetchWrapper.delete).toHaveBeenCalledWith('/api/uploads/unsubmitted', { upload_batch: expect.stringMatching(/^[0-9a-f-]{36}$/), media_id: 1 }));
     expect(screen.queryByRole('button', { name: /^a\.jpg/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Add 1 file' })).toBeEnabled();
   });
