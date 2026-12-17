@@ -406,6 +406,26 @@ describe('EventsPage', () => {
     expect(screen.getByRole('button', { name: 'Load more' })).toBeEnabled();
   });
 
+  it('keeps a filtered review on the pending queue when search is cleared', async () => {
+    window.history.replaceState({}, '', '/events?event_ulid=event-one&review=1&title=Missing');
+    const original = jest.mocked(fetchWrapper.get).getMockImplementation()!;
+    const photo = {
+      ...media, type: 'photo', purpose: 'event', title: 'First dance', under_review: true,
+      review: { pending: true, batch_original_url: '/original', review_version: 'v1', requires_original_check: false },
+    };
+    jest.mocked(fetchWrapper.get).mockImplementation(async (url) => {
+      if (url === '/api/events/media?page=1&event_ulid=event-one&review=1&title=Missing') return { data: [], meta };
+      if (url === '/api/events/media?page=1&event_ulid=event-one&review=1') return { data: [photo], meta };
+      return original(url);
+    });
+    render(<EventsPage />);
+    await screen.findByText('No pending uploads match these filters.');
+    expect(screen.queryByRole('button', { name: 'Review photos in bulk' })).toBeNull();
+    fireEvent.click(screen.getByRole('link', { name: 'Clear filters' }));
+    expect(window.location.search).toBe('?event_ulid=event-one&review=1');
+    expect(await screen.findByRole('button', { name: 'Review photos in bulk' })).toBeVisible();
+  });
+
   it('searches the selected event, resets pagination, and restores search fields with history', async () => {
     window.history.replaceState({}, '', '/events?event_ulid=event-one&favorites_of=7&sort=recent&page=2');
     render(<EventsPage />);
