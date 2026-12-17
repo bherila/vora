@@ -8,13 +8,17 @@ use App\Models\Post;
 use App\Models\PostComment;
 use App\Models\User;
 use App\Notifications\PostCommentedOn;
+use App\Services\Events\EventDiscussions;
 use App\Services\Media\MediaResponseService;
+use App\Services\Post\CanonicalDiscussionService;
 use App\Support\NotificationDedupe;
 use App\Support\PostCommentPresenter;
 use DateInterval;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
@@ -33,10 +37,24 @@ class PostCommentController extends Controller
         // access is lost so the client can clear stale state and stop polling.
         abort_unless($request->user()?->can('view', $post), 403, 'Forbidden.');
 
+        return $this->thread($request, collect([$post->id => $post]));
+    }
+
+    public function eventIndex(Request $request, string $ulid, EventDiscussions $events): JsonResponse
+    {
+        $viewer = $request->user();
+        $anchor = $events->anchor($viewer, $ulid);
+
+        return $this->thread($request, $events->posts($viewer, $anchor));
+    }
+
+    /** @param Collection<int, Post> $posts */
+    private function thread(Request $request, Collection $posts): JsonResponse
+    {
         $viewer = $request->user();
         $token = hash_hmac(
             'sha256',
-            $post->id.':'.$post->comment_revision.':'.$viewer->id,
+            $posts->map(fn (Post $p) => $p->id.':'.$p->comment_revision)->implode(',').':'.$viewer->id,
             (string) config('app.key'),
         );
         $etag = '"'.$token.'"';
@@ -49,9 +67,11 @@ class PostCommentController extends Controller
             return response()->json(status: 304)->withHeaders($headers);
         }
 
-        $post->loadMissing('character.profilePicture');
+        foreach ($posts as $post) {
+            $post->loadMissing('character.profilePicture');
+        }
 
-        $comments = $post->comments()
+        $comments = PostComment::query()->whereIn('post_id', $posts->keys())
             ->withTrashed()
             ->with(['user:id,name,display_name,profile_picture_media_id', 'user.profilePicture'])
             ->where(function (Builder $query) use ($viewer): void {
@@ -95,15 +115,13 @@ class PostCommentController extends Controller
                             });
                     });
             })
-            ->orderBy('created_at')
+            ->orderBy('created_at')->orderBy('id')
             ->get();
 
         return response()->json([
             'success' => true,
-            'data' => $comments->map(function (PostComment $comment) use ($post, $viewer): array {
-                // Every comment here belongs to $post, so seed the relation to
-                // keep the delete-policy check from re-querying the post per row.
-                $comment->setRelation('post', $post);
+            'data' => $comments->map(function (PostComment $comment) use ($posts, $viewer): array {
+                $comment->setRelation('post', $posts[$comment->post_id]);
 
                 if ($comment->trashed() || $comment->removed_at !== null) {
                     return PostCommentPresenter::tombstone($comment);
@@ -122,6 +140,32 @@ class PostCommentController extends Controller
         // Visibility of $post is authorized in CommentRequest::authorize(), before
         // validation, so a hidden post 404s rather than leaking via a 422.
 
+        return $this->write($request, $post);
+    }
+
+    public function eventStore(CommentRequest $request, string $ulid, EventDiscussions $events, CanonicalDiscussionService $discussions): JsonResponse
+    {
+        return DB::transaction(function () use ($request, $ulid, $events, $discussions): JsonResponse {
+            $viewer = $request->user();
+            $anchor = $events->anchor($viewer, $ulid, true);
+            $parentId = $request->validated('parent_id');
+            if ($parentId === null) {
+                $post = $discussions->eventPost($anchor);
+            } else {
+                $posts = $events->posts($viewer, $anchor);
+                $parent = PostComment::query()->whereIn('post_id', $posts->keys())->find($parentId);
+                if ($parent === null) {
+                    throw ValidationException::withMessages(['parent_id' => 'You can only reply within this discussion.']);
+                }
+                $post = $posts[$parent->post_id];
+            }
+
+            return $this->write($request, $post);
+        });
+    }
+
+    private function write(CommentRequest $request, Post $post): JsonResponse
+    {
         /** @var User $user */
         $user = $request->user();
         $post->loadMissing('character.profilePicture');
@@ -154,6 +198,23 @@ class PostCommentController extends Controller
     }
 
     public function destroy(Request $request, Post $post, PostComment $comment): JsonResponse
+    {
+        abort_if($post->event_media_id !== null, 404);
+
+        return $this->remove($request, $post, $comment);
+    }
+
+    public function eventDestroy(Request $request, string $ulid, PostComment $comment, EventDiscussions $events): JsonResponse
+    {
+        $viewer = $request->user();
+        $anchor = $events->anchor($viewer, $ulid);
+        $post = $events->posts($viewer, $anchor)->get($comment->post_id);
+        abort_unless($post instanceof Post, 404);
+
+        return $this->remove($request, $post, $comment);
+    }
+
+    private function remove(Request $request, Post $post, PostComment $comment): JsonResponse
     {
         if ($comment->post_id !== $post->id) {
             return response()->json(['success' => false, 'message' => 'Not found.'], 404);

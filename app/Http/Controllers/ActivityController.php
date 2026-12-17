@@ -43,7 +43,7 @@ class ActivityController extends Controller
             ]);
         } else {
             $page = $this->paginate(
-                PostComment::query()
+                PostComment::query()->whereHas('post', fn (Builder $post) => $post->withTrashed()->whereNull('event_media_id'))
                     ->where('user_id', $user->id)
                     ->when($type === 'comments', fn (Builder $query): Builder => $query->whereNull('parent_id'))
                     ->when($type === 'replies', fn (Builder $query): Builder => $query->whereNotNull('parent_id'))
@@ -94,7 +94,7 @@ class ActivityController extends Controller
 
     public function destroyComment(Request $request, string $ulid): JsonResponse
     {
-        $comment = PostComment::query()
+        $comment = PostComment::query()->whereHas('post', fn (Builder $post) => $post->withTrashed()->whereNull('event_media_id'))
             ->where('ulid', $ulid)
             ->where('user_id', $request->user()?->id)
             ->first();

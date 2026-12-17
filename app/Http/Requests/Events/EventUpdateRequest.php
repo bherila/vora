@@ -25,6 +25,7 @@ class EventUpdateRequest extends FormRequest
             'description' => ['sometimes', 'nullable', 'string', 'max:20000'],
             'visibility' => ['sometimes', Rule::enum(EventVisibility::class)],
             'timezone' => ['sometimes', 'timezone:all'],
+            'discussions_enabled' => ['sometimes', 'boolean'],
             'original_downloads' => ['sometimes', Rule::enum(EventOriginalDownloads::class)],
             'starts_at' => ['sometimes', 'nullable', 'date'], 'ends_at' => ['sometimes', 'nullable', 'date'],
             'member_ids' => ['sometimes', 'array', 'max:1000'],

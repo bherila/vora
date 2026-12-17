@@ -18,6 +18,22 @@ const item: EventMediaItem = { id: 12, ulid: 'media-one', character_id: null, ty
 describe('Event administration and media actions', () => {
   beforeEach(() => { jest.resetAllMocks(); });
 
+  it('loads a shared discussion and posts using the selected version', async () => {
+    const originalFetch = global.fetch;
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, headers: new Headers(), json: () => ({ data: [] }) });
+    try {
+      jest.mocked(fetchWrapper.post).mockResolvedValue({ data: { id: 1, body: 'Lovely', parent_id: null, created_at: null } });
+      render(<EventMediaDialog item={{ ...item, discussion_count: 0 }} onClose={jest.fn()} onDeleted={jest.fn()} />);
+      await screen.findByText('No comments yet.');
+      expect(global.fetch).toHaveBeenCalledWith('/api/events/media/media-one/comments', expect.anything());
+      fireEvent.change(screen.getByPlaceholderText('Write a comment'), { target: { value: 'Lovely' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Post comment' }));
+      await waitFor(() => expect(fetchWrapper.post).toHaveBeenCalledWith('/api/events/media/media-one/comments', { body: 'Lovely', parent_id: null }));
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
   it('lets the uploader allow or block downloads of their own item, and shows nothing to others', async () => {
     jest.mocked(fetchWrapper.put).mockResolvedValue({ success: true });
     const refresh = jest.fn();

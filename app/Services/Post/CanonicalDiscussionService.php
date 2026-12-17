@@ -2,6 +2,7 @@
 
 namespace App\Services\Post;
 
+use App\Enums\Audience;
 use App\Enums\MediaPurpose;
 use App\Enums\ModerationStatus;
 use App\Enums\StoryStatus;
@@ -65,18 +66,7 @@ class CanonicalDiscussionService
             throw new NotFoundHttpException('Not found.');
         }
 
-        $post = new Post([
-            'user_id' => $locked->user_id,
-            'character_id' => $this->characterId($locked),
-            'ulid' => (string) Str::ulid(),
-            'body' => $locked instanceof Media ? 'Discuss this media.' : 'Discuss this story.',
-            'audience' => $locked->audience,
-            'discoverable' => (bool) $locked->discoverable,
-            'is_announcement' => false,
-            'is_feed_hidden' => true,
-        ]);
-        $post->moderation_status = ModerationStatus::Approved;
-        $post->save();
+        $post = $this->createHiddenPost($locked);
         $post->attachments()->create([
             'attachable_type' => $locked->getMorphClass(),
             'attachable_id' => $locked->getKey(),
@@ -84,6 +74,43 @@ class CanonicalDiscussionService
         ]);
         $locked->forceFill(['canonical_post_id' => $post->id])->save();
         $this->announcements->copyPrivacy($post, $locked);
+
+        return $post;
+    }
+
+    /** Caller holds the media row lock. Never copy event privacy onto a feed post. */
+    public function eventPost(Media $anchor): Post
+    {
+        abort_unless($anchor->purpose === MediaPurpose::Event && $anchor->isReady() && $anchor->isApprovedContent(), 404);
+        $post = Post::withTrashed()->where('event_media_id', $anchor->id)->first();
+        if ($post !== null) {
+            abort_unless(! $post->trashed() && $post->isApprovedContent(), 404);
+
+            return $post;
+        }
+
+        return $this->createHiddenPost($anchor);
+    }
+
+    private function createHiddenPost(Media|Story $locked): Post
+    {
+        $event = $locked instanceof Media && $locked->purpose === MediaPurpose::Event;
+        $post = new Post([
+            'user_id' => $locked->user_id,
+            'character_id' => $event ? null : $this->characterId($locked),
+            'ulid' => (string) Str::ulid(),
+            'body' => $locked instanceof Media ? 'Discuss this media.' : 'Discuss this story.',
+            'audience' => $event ? Audience::SpecificPeople : $locked->audience,
+            'discoverable' => ! $event && (bool) $locked->discoverable,
+            'is_announcement' => false,
+            'is_feed_hidden' => true,
+        ]);
+        $post->moderation_status = ModerationStatus::Approved;
+        if ($event) {
+            // Keep event discussions out of the gallery announcement lifecycle.
+            $post->event_media_id = $locked->id;
+        }
+        $post->save();
 
         return $post;
     }
