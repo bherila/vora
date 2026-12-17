@@ -684,12 +684,6 @@ export function UploadGrid({
         <h1 className="mb-1 mt-2 break-words text-3xl font-bold leading-tight">{heading}</h1>
         <p className="text-muted-foreground">Drop photos, videos or folders anywhere in the grid. They upload right away; nothing is shared until you submit. {tipsLink}</p>
       </div>
-      {isProfile && <UploadIdentityChips disabled={working || submitting || submitted !== null} />}
-      <div className="min-w-60 flex-[0_1_300px]">
-        <UploadDestinationPicker destination={destination} profile={profile !== null} events={events} collections={collections} libraryName={libraryName}
-          disabled={locked || working} onChange={onDestinationChange} />
-        {locked && !submitted && <p className="mt-1 text-xs text-muted-foreground">To change where these go, start over.</p>}
-      </div>
     </div>
     {resumeOffer}
     <div className="flex flex-wrap items-start gap-6">
@@ -719,7 +713,13 @@ export function UploadGrid({
           </div>}
         </section>
       </div>
-      <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-4">
+      <aside aria-label="Upload controls" className="flex min-w-0 flex-[1_1_320px] flex-col gap-4 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:p-1">
+      {isProfile && <UploadIdentityChips disabled={working || submitting || submitted !== null} />}
+      <div className="min-w-0">
+        <UploadDestinationPicker destination={destination} profile={profile !== null} events={events} collections={collections} libraryName={libraryName}
+          disabled={locked || working} onChange={onDestinationChange} />
+        {locked && !submitted && <p className="mt-1 text-xs text-muted-foreground">To change where these go, start over.</p>}
+      </div>
         {(tiles.length > 0 || submitted) && <div role="status" aria-live="polite" className="flex flex-col gap-2.5 rounded-[14px] border bg-card px-4 py-3.5 shadow-[0_10px_30px_rgba(0,0,0,0.10)]">
           <div className="flex items-center gap-2.5">
             {done && doneMark}
@@ -746,7 +746,7 @@ export function UploadGrid({
           </div>
           {submitNote && !submitted && <p id="upload-submit-note" className="-mt-2 text-[13px] text-muted-foreground">{submitNote}</p>}
         </section>
-      </div>
+      </aside>
     </div>
     {dialogs}
   </div>;
