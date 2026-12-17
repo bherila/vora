@@ -235,14 +235,38 @@ class UploadController extends Controller
                 ->whereNull('media.submitted_at')->whereNull('media.deleted_at'))
             ->with(['event', 'collection:id,ulid,name'])
             ->latest('updated_at')->latest('id')->limit(50)->get();
-        $counts = Media::query()->where('user_id', $user->id)->whereNull('submitted_at')
-            ->whereIn('upload_batch', $batches->pluck('batch'))
-            ->selectRaw('upload_batch, COUNT(*) AS total')->groupBy('upload_batch')->pluck('total', 'upload_batch');
+        $counts = $this->batchCounts($user, $batches->pluck('batch')->all());
 
         return response()->json(['success' => true, 'data' => $batches->map(fn (UploadBatch $batch): array => [
             ...$this->batchPayload($batch, $user),
-            'not_submitted_count' => (int) ($counts[$batch->batch] ?? 0),
+            ...$counts[$batch->batch],
         ])->values()]);
+    }
+
+    /**
+     * Count only this owner's live rows. A reservation isn't an upload, and
+     * a committed chunk counts even if the browser never got the response.
+     *
+     * @param  list<string>  $batches
+     * @return array<string, array{not_submitted_count: int, pending_count: int, submitted_count: int}>
+     */
+    private function batchCounts(User $user, array $batches): array
+    {
+        $counts = array_fill_keys($batches, ['not_submitted_count' => 0, 'pending_count' => 0, 'submitted_count' => 0]);
+        $rows = Media::query()->where('user_id', $user->id)->whereIn('upload_batch', $batches)
+            ->selectRaw('upload_batch, COUNT(*) AS total, COUNT(submitted_at) AS submitted')
+            ->selectRaw("SUM(CASE WHEN submitted_at IS NULL AND upload_status = 'ready' THEN 1 ELSE 0 END) AS ready")
+            ->groupBy('upload_batch')->toBase()->get();
+        foreach ($rows as $row) {
+            $drafts = (int) $row->total - (int) $row->submitted;
+            $counts[$row->upload_batch] = [
+                'not_submitted_count' => $drafts,
+                'pending_count' => $drafts - (int) $row->ready,
+                'submitted_count' => (int) $row->submitted,
+            ];
+        }
+
+        return $counts;
     }
 
     /** One session's unsubmitted uploads and its intended destination. */
@@ -260,7 +284,10 @@ class UploadController extends Controller
 
         return response()->json([
             'success' => true,
-            'batch' => $this->batchPayload($record, $user),
+            'batch' => [
+                ...$this->batchPayload($record, $user),
+                ...$this->batchCounts($user, [$record->batch])[$record->batch],
+            ],
             ...$this->responder->page($page, includeOriginalVideoUrls: true, uploader: $user),
         ]);
     }
