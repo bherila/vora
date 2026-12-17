@@ -42,6 +42,8 @@ export interface UnsubmittedBatch {
   destination: { kind: string; ulid: string | null; name: string | null };
   updated_at: string | null;
   not_submitted_count: number;
+  pending_count: number;
+  submitted_count: number;
 }
 
 export async function fetchUnsubmittedBatches(): Promise<UnsubmittedBatch[]> {
@@ -49,18 +51,34 @@ export async function fetchUnsubmittedBatches(): Promise<UnsubmittedBatch[]> {
   return Array.isArray(response?.data) ? response.data : [];
 }
 
-/** Every file of one session not submitted yet, oldest first (100 a page). */
-export async function fetchBatchMedia(batch: string, maxPages = 20): Promise<MediaItem[]> {
+interface BatchPage {
+  batch?: UnsubmittedBatch;
+  data: MediaItem[];
+  meta: { last_page: number; total?: number };
+}
+
+export async function fetchBatchPage(batch: string, page = 1): Promise<BatchPage> {
+  const response = await fetchWrapper.get(`/api/uploads/batches/${encodeURIComponent(batch)}?page=${page}`) as BatchPage;
+  if (!Array.isArray(response?.data) || !response.meta) throw new Error('Could not confirm the remaining uploads.');
+  return response;
+}
+
+/** Never present a partial snapshot as the whole batch. A concurrent
+ * Submit can move rows across page boundaries during recovery. */
+export async function fetchBatchMedia(batch: string): Promise<{ items: MediaItem[]; summary?: UnsubmittedBatch }> {
   const items: MediaItem[] = [];
-  for (let page = 1; page <= maxPages; page++) {
-    const response = await fetchWrapper.get(`/api/uploads/batches/${encodeURIComponent(batch)}?page=${page}`) as {
-      data?: MediaItem[]; meta?: { current_page?: number; last_page?: number };
-    };
-    items.push(...(Array.isArray(response?.data) ? response.data : []));
-    const last = response?.meta?.last_page ?? 1;
-    if (page >= last) break;
+  const changed = new Error('These uploads changed. Reload to check which files remain.');
+  const first = await fetchBatchPage(batch);
+  for (let page = 1; page <= first.meta.last_page; page++) {
+    const current = page === 1 ? first : await fetchBatchPage(batch, page);
+    if (current.meta.total !== first.meta.total || current.meta.last_page !== first.meta.last_page
+      || current.batch?.submitted_count !== first.batch?.submitted_count
+      || (current.batch && current.batch.not_submitted_count !== current.meta.total)) throw changed;
+    items.push(...current.data);
   }
-  return items;
+  if ((first.meta.total !== undefined && items.length !== first.meta.total)
+    || new Set(items.map((item) => item.id)).size !== items.length) throw changed;
+  return { items, ...(first.batch ? { summary: first.batch } : {}) };
 }
 
 /** Profile Submit settings; other destinations take their access from the destination. */
