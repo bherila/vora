@@ -20,8 +20,10 @@ class DiscardUploadsRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'upload_batch' => ['required_with:media_id', 'uuid'],
+            'upload_batch' => ['required_with:media_id,media_ids', 'uuid'],
             'media_id' => ['sometimes', 'required', 'integer', 'min:1'],
+            'media_ids' => ['sometimes', 'required', 'array', 'list', 'min:1', 'max:100', 'prohibits:media_id'],
+            'media_ids.*' => ['integer', 'min:1', 'distinct'],
         ];
     }
 
