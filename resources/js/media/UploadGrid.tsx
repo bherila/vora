@@ -24,6 +24,7 @@ import { uploadsSkipReview } from '@/media/uploadReview';
 import { useCompactLayout } from '@/media/useCompactLayout';
 import { useEventDraftCheck } from '@/media/useEventDraftCheck';
 import { useScreenWakeLock } from '@/media/useScreenWakeLock';
+import { useUploadEstimate } from '@/media/useUploadEstimate';
 import { type GridTile, isBusy, submittableUlids, useUploadGrid } from '@/media/useUploadGrid';
 import { WindowedTileList } from '@/media/WindowedTileList';
 import { activeRestriction } from '@/restrictions';
@@ -160,6 +161,7 @@ export function UploadGrid({
   const skipReview = uploadsSkipReview();
 
   const busy = grid.tiles.some(isBusy) || grid.pairing || scanning;
+  const estimate = useUploadEstimate(grid.tiles, online);
   const eventCheck = useEventDraftCheck(grid.tiles, selectedEvent?.ulid, busy);
   const tiles = eventCheck.display;
   const inEvent = tiles.filter((tile) => tile.skip?.kind === 'in_event');
@@ -462,10 +464,13 @@ export function UploadGrid({
       ? [{ label: 'Uploaded', value: String(uploadedCount) }, { label: 'In progress', value: String(activeCount) }, { label: 'Waiting', value: String(waitingCount) }, { label: 'Skipped', value: `${skippedCount} so far` }]
       : [{ label: 'Uploaded', value: String(uploadedCount) }, ...(failedCount ? [{ label: 'Failed', value: String(failedCount) }] : []), { label: 'Skipped', value: String(skippedCount) }];
   const done = submitted !== null || (!busy && counted.length > 0);
-  const progressBar = <svg aria-hidden="true" viewBox="0 0 100 6" preserveAspectRatio="none" className={cn('w-full overflow-hidden rounded-full', compact ? 'h-1' : 'h-1.5')}>
-    <rect width="100" height="6" className="fill-muted" />
-    <rect width={submitted ? 100 : Math.round(percent)} height="6" className={done ? 'fill-green-700' : 'fill-foreground'} />
-  </svg>;
+  const progressBar = <>
+    <svg aria-hidden="true" viewBox="0 0 100 6" preserveAspectRatio="none" className={cn('w-full overflow-hidden rounded-full', compact ? 'h-1' : 'h-1.5')}>
+      <rect width="100" height="6" className="fill-muted" />
+      <rect width={submitted ? 100 : Math.round(percent)} height="6" className={done ? 'fill-green-700' : 'fill-foreground'} />
+    </svg>
+    {estimate && <p aria-live="off" className="mt-1 text-xs tabular-nums text-muted-foreground">{estimate}</p>}
+  </>;
   const doneMark = <span className="flex size-7 flex-none items-center justify-center rounded-full bg-green-100 text-green-700"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg></span>;
 
   const profileControls = isProfile ? <div className="grid gap-4">
