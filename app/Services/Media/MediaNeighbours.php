@@ -32,7 +32,7 @@ class MediaNeighbours
     /**
      * @return array{previous: ?array<string, mixed>, next: ?array<string, mixed>}|null
      */
-    public function around(Media $media, User $viewer): ?array
+    public function around(Media $media, User $viewer, ?string $submitted = null): ?array
     {
         $owner = $media->user;
         $createdAt = $media->created_at;
@@ -52,7 +52,11 @@ class MediaNeighbours
             return null;
         }
 
-        $listing = fn (): Builder => $this->queries->media($owner, $viewer, $character);
+        $isOwner = $owner->is($viewer);
+        if (! $isOwner || ! in_array($submitted, ['submitted', 'not_submitted'], true)) {
+            $submitted = null;
+        }
+        $listing = fn (): Builder => $this->queries->media($owner, $viewer, $character, $submitted);
         if (! $listing()->whereKey($media->id)->exists()) {
             return null;
         }
@@ -74,15 +78,15 @@ class MediaNeighbours
         $visitor = $viewer->id !== $owner->id && ! $viewer->isAdmin();
 
         return [
-            'previous' => $this->present($newer, $visitor),
-            'next' => $this->present($older, $visitor),
+            'previous' => $this->present($newer, $visitor, $isOwner, $submitted),
+            'next' => $this->present($older, $visitor, $isOwner, $submitted),
         ];
     }
 
     /**
      * @return array{ulid: string, href: string, type: string, image_url: ?string}|null
      */
-    private function present(?Media $neighbour, bool $visitor): ?array
+    private function present(?Media $neighbour, bool $visitor, bool $isOwner, ?string $submitted): ?array
     {
         if (! $neighbour instanceof Media) {
             return null;
@@ -90,7 +94,8 @@ class MediaNeighbours
 
         return [
             'ulid' => $neighbour->ulid,
-            'href' => route('media.view', ['ulid' => $neighbour->ulid], false),
+            'href' => route('media.view', ['ulid' => $neighbour->ulid, 'submitted' => $submitted], false),
+            ...($isOwner ? ['submitted' => $neighbour->isSubmitted()] : []),
             'type' => $neighbour->type->value,
             'image_url' => $visitor ? $this->responder->visitorDisplayUrl($neighbour) : null,
         ];

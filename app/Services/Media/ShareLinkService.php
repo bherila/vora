@@ -8,8 +8,10 @@ use App\Enums\RestrictionCapability;
 use App\Models\Character;
 use App\Models\Media;
 use App\Models\MediaShareLink;
+use App\Models\PrivacyAuditLog;
 use App\Models\User;
 use App\Services\Moderation\RestrictionGate;
+use App\Services\Privacy\PrivacyAuditor;
 use App\Support\InstanceFeatures;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -91,6 +93,10 @@ class ShareLinkService
         $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
         $link = new MediaShareLink;
         DB::transaction(function () use ($link, $creator, $media, $includeLive, $token, $days): void {
+            if (! $media->isSubmitted()) {
+                $media = Media::query()->lockForUpdate()->findOrFail($media->id);
+                abort_unless($this->canCreate($creator, $media), 403);
+            }
             $link->forceFill([
                 'ulid' => (string) Str::ulid(),
                 'media_id' => $media->id,
@@ -102,9 +108,11 @@ class ShareLinkService
             ])->save();
             // A public link shares the item as an edit widening its privacy
             // does: an unsubmitted upload counts as submitted from now on.
-            // The link row is its record; nothing is announced.
+            // The policy itself stays unchanged. Record the new grant.
             if ($media->user_id === $creator->id && $media->isGalleryMedia() && ! $media->isSubmitted()) {
                 $media->forceFill(['submitted_at' => $media->freshTimestamp()])->save();
+                $policy = $media->privacySnapshot();
+                app(PrivacyAuditor::class)->record($media, $creator, $policy, $policy, request(), PrivacyAuditLog::ACTION_SHARE_LINK);
             }
         });
 

@@ -53,6 +53,11 @@ class UploadReuse
             return 'This file is still uploading. Submit again when it finishes.';
         }
         if ($media->purpose === MediaPurpose::Gallery && ! $media->isSubmitted()) {
+            // An owner may already have assigned an Only me persona by PATCH.
+            if ($media->character_id !== null && ($destination->kind !== UploadDestinationKind::Profile || $media->character_id !== $characterId)) {
+                return 'Detach the persona before submitting this file elsewhere.';
+            }
+
             return null;
         }
 
@@ -65,7 +70,7 @@ class UploadReuse
                 default => null,
             },
             UploadDestinationKind::Collection => match (true) {
-                $media->purpose === MediaPurpose::Event => 'Event media cannot be added to a collection here.',
+                ! in_array($media->purpose, [MediaPurpose::Gallery, MediaPurpose::Library], true) => 'Only gallery or Library media can be added to a collection here.',
                 $media->purpose === MediaPurpose::Library => null,
                 $media->character instanceof Character && ! $media->character->is_linked => 'Media posted as a Separate persona cannot be added to your Library.',
                 $media->character_id !== null && ! $media->character instanceof Character => 'This upload cannot be shared.',

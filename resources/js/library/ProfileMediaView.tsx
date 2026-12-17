@@ -163,7 +163,7 @@ export function ProfileMediaView({ characters, variant = 'library' }: ProfileMed
             {plural(notSubmitted, 'upload hasn\u2019t', 'uploads haven\u2019t')} been submitted. Only you can see {notSubmitted === 1 ? 'it' : 'them'} until you submit {notSubmitted === 1 ? 'it' : 'them'} from Upload{canEdit ? ' or change who can see ' + (notSubmitted === 1 ? 'it' : 'them') : ''}.
           </p>
           <span className="flex flex-wrap gap-2">
-            {submitted !== 'not_submitted' && <Button type="button" size="sm" variant="outline" onClick={() => setSubmitted('not_submitted')}>Show {notSubmitted === 1 ? 'it' : 'them'}</Button>}
+            {submitted !== 'not_submitted' && <Button type="button" size="sm" variant="outline" onClick={() => { clearFilters(); setSubmitted('not_submitted'); }}>Show {notSubmitted === 1 ? 'it' : 'them'}</Button>}
             <DiscardUnsubmittedButton count={notSubmitted} onDiscarded={() => { setSelectedIds([]); listing.reload(); }} />
           </span>
         </div>
@@ -306,6 +306,7 @@ export function ProfileMediaView({ characters, variant = 'library' }: ProfileMed
       ) : (
         <MediaGrid
           items={listing.items}
+          getHref={(item) => `/m/${item.ulid}${submitted ? `?submitted=${submitted}` : ''}`}
           thumbnailSize="compact"
           selectedIds={selectedIds}
           {...(canEdit ? { onSelectionChange: setSelectedIds } : {})}

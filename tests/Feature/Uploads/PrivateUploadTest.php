@@ -289,6 +289,36 @@ class PrivateUploadTest extends TestCase
         $this->deleteJson('/api/uploads/unsubmitted', ['upload_batch' => 'nope'])->assertUnprocessable();
     }
 
+    public function test_tile_discard_requires_its_batch_and_ignores_a_submit_from_another_tab(): void
+    {
+        $owner = $this->account();
+        $batch = (string) Str::uuid();
+        $make = fn () => Media::factory()->for($owner)->unsubmitted()->create(['upload_batch' => $batch]);
+        $item = $make();
+        $other = $make();
+        $this->actingAs($owner)->deleteJson('/api/uploads/unsubmitted', ['media_id' => $item->id])->assertUnprocessable();
+        $this->deleteJson('/api/uploads/unsubmitted', ['upload_batch' => null])->assertUnprocessable();
+        $this->deleteJson('/api/uploads/unsubmitted', ['upload_batch' => (string) Str::uuid(), 'media_id' => $item->id])->assertJsonPath('deleted_count', 0);
+        $this->patchJson('/api/media/'.$item->id, ['audience' => 'followers'])->assertOk();
+        $this->deleteJson('/api/uploads/unsubmitted', ['upload_batch' => $batch, 'media_id' => $item->id])->assertJsonPath('deleted_count', 0);
+        $this->assertNotSoftDeleted($item);
+        $this->assertNotSoftDeleted($other);
+        $this->deleteJson('/api/uploads/unsubmitted', ['upload_batch' => $batch, 'media_id' => $other->id])->assertJsonPath('deleted_count', 1);
+        $this->assertSoftDeleted($other);
+    }
+
+    public function test_discard_count_includes_filtered_out_uploads_and_is_separate_from_review(): void
+    {
+        $owner = $this->account();
+        Media::factory()->for($owner)->unsubmitted()->create(['title' => 'Visible']);
+        Media::factory()->for($owner)->unsubmitted()->create(['title' => 'Other']);
+        Media::factory()->for($this->account())->unsubmitted()->create();
+        $this->actingAs($owner)->getJson('/api/media?sharing_counts=1&q=Visible')->assertOk()
+            ->assertJsonCount(1, 'data')->assertJsonPath('meta.sharing_counts.not_submitted', 2)
+            ->assertJsonPath('meta.sharing_counts.in_review', 0);
+        $this->getJson('/api/media?review=in_review')->assertOk()->assertJsonCount(0, 'data');
+    }
+
     public function test_existing_media_counts_as_submitted_and_direct_uploads_are_submitted_when_created(): void
     {
         $owner = $this->account();
@@ -371,6 +401,7 @@ class PrivateUploadTest extends TestCase
 
         $item->refresh();
         $this->assertNotNull($item->submitted_at);
+        $this->assertDatabaseHas('privacy_audit_logs', ['privacyable_id' => $item->id, 'user_id' => $owner->id, 'action' => PrivacyAuditLog::ACTION_SHARE_LINK]);
         $this->assertSame(Audience::SpecificPeople, $item->audience);
         $this->assertSame(0, Post::query()->count());
     }

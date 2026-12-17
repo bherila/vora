@@ -68,6 +68,24 @@ class MediaPageNeighboursTest extends TestCase
         ]);
     }
 
+    public function test_only_the_owner_can_filter_the_gallery_and_its_neighbours_by_submission(): void
+    {
+        $owner = $this->owner();
+        $draft = ['submitted_at' => null, 'audience' => Audience::SpecificPeople, 'announce_on_approval' => false];
+        $first = $this->media($owner, 1, $draft);
+        $middle = $this->media($owner, 2);
+        $last = $this->media($owner, 3, $draft);
+        $filter = '?submitted=not_submitted';
+        $this->actingAs($owner)->getJson("/api/users/{$owner->id}/media".$filter)
+            ->assertOk()->assertJsonCount(2, 'data')->assertJsonPath('data.0.audience_member_count', 0);
+        $around = $this->neighbours($this->get("/m/{$first->ulid}".$filter)->assertOk());
+        $this->assertFalse($around['next']['submitted']);
+        $this->assertSame("/m/{$last->ulid}".$filter, $around['next']['href']);
+
+        $this->actingAs(User::factory()->approved()->create())->getJson("/api/users/{$owner->id}/media".$filter)
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.ulid', $middle->ulid)->assertJsonMissingPath('data.0.submitted');
+    }
+
     public function test_neighbours_follow_the_gallery_newest_first_and_end_with_null(): void
     {
         $owner = $this->owner();

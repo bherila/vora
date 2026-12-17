@@ -22,10 +22,11 @@ interface OwnerMediaManagerProps {
  * Library's Profile media view, which this links to.
  */
 export function OwnerMediaManager({ userId, identity, characters }: OwnerMediaManagerProps) {
+  const [submitted, setSubmitted] = useState('');
   const listing = useMediaListing(`/api/users/${userId}/media`, {
     type: 'all',
     interestIds: [],
-    extraParams: identity === null ? {} : { character_id: identity },
+    extraParams: { ...(identity === null ? {} : { character_id: identity }), ...(submitted ? { submitted } : {}) },
   });
 
   // Bulk selection + editing across the visible items.
@@ -64,7 +65,14 @@ export function OwnerMediaManager({ userId, identity, characters }: OwnerMediaMa
           </div>
         ) : <span />}
         <div className="flex flex-wrap items-center gap-2">
-          <a href="/library?section=media" className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">Manage all media</a>
+          <label className="text-sm">Submitted
+            <select className="ml-2 rounded border bg-background p-1" value={submitted} onChange={(event) => setSubmitted(event.target.value)}>
+              <option value="">Any</option>
+              <option value="not_submitted">Not submitted</option>
+              <option value="submitted">Submitted</option>
+            </select>
+          </label>
+          <a href="/me/media" className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">Manage all media</a>
           {/* The owner's profile always shows the active identity, which /upload also uploads as. */}
           <Button asChild size="sm">
             <a href="/upload">Upload media</a>
@@ -83,12 +91,16 @@ export function OwnerMediaManager({ userId, identity, characters }: OwnerMediaMa
       ) : (
         <MediaGrid
           items={listing.items}
+          getHref={(item) => `/m/${item.ulid}${submitted ? `?submitted=${submitted}` : ''}`}
           thumbnailSize="large"
           selectedIds={selectedIds}
           onSelectionChange={setSelectedIds}
           renderActions={(item) => (
             <div className="flex flex-wrap items-center gap-2">
-              <PrivacyBadge audience={item.audience} discoverable={item.discoverable} />
+              {item.audience === 'specific' && item.audience_member_count === 0
+                ? <Badge variant="secondary">Only me</Badge>
+                : <PrivacyBadge audience={item.audience} discoverable={item.discoverable} />}
+              {(item.active_share_link_count ?? 0) > 0 && <Badge variant="outline">Public link</Badge>}
               {item.submitted === false
                 ? <Badge variant="outline" className="border-sky-600 text-sky-800 dark:text-sky-200">Not submitted</Badge>
                 : item.under_review && <Badge variant="outline" className="text-amber-600">In review</Badge>}

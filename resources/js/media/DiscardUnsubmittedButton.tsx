@@ -47,7 +47,10 @@ export function DiscardUnsubmittedButton({ count, uploadBatch, label = 'Delete a
       for (let round = 0; round < MAX_ROUNDS; round++) {
         const response = await fetchWrapper.delete('/api/uploads/unsubmitted', uploadBatch ? { upload_batch: uploadBatch } : undefined) as DiscardResponse;
         deleted += response.deleted_count ?? 0;
-        if ((response.remaining ?? 0) === 0 || (response.deleted_count ?? 0) === 0) break;
+        if ((response.remaining ?? 0) === 0) break;
+        if (round === MAX_ROUNDS - 1 || !response.deleted_count) {
+          throw new Error('Some uploads remain private. Refresh and try again to delete the rest.');
+        }
       }
       toast.success(deleted === 1 ? 'Deleted 1 upload.' : `Deleted ${deleted} uploads.`);
       setOpen(false);
@@ -71,6 +74,7 @@ export function DiscardUnsubmittedButton({ count, uploadBatch, label = 'Delete a
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {files} you haven&rsquo;t submitted?</AlertDialogTitle>
           <AlertDialogDescription>
+            {!uploadBatch && 'This deletes all unsubmitted uploads across all batches, including uploads hidden by filters. '}
             Only you can see {count === 1 ? 'it' : 'them'}. Anything you&rsquo;ve already submitted stays as it is.
           </AlertDialogDescription>
         </AlertDialogHeader>

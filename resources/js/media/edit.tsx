@@ -83,6 +83,9 @@ export function MediaEditPage({ navigate = (href) => window.location.assign(href
             </div>
             <p className="min-w-0 truncate text-sm font-medium">{name}</p>
           </div>
+          {(item.active_share_link_count ?? 0) > 0 && (
+            <p className="text-sm">A public link is active. Anyone with the link can still open this item even if you choose Only me. <a className="underline" href={viewHref} onClick={confirmLeave}>Manage public links</a></p>
+          )}
           <MediaEditForm
             mediaId={item.id}
             editable={item.editable}

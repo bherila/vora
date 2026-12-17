@@ -21,6 +21,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
+import { moduleEnabled } from '@/instance';
 import { SaveToLibraryButton } from '@/library/SaveToLibraryButton';
 import { ChapterBar } from '@/media/ChapterBar';
 import { ChapterEditor } from '@/media/ChapterEditor';
@@ -115,12 +116,13 @@ export function MediaViewPage() {
     previewUrls.current.forEach((url) => URL.revokeObjectURL(url));
   }, []);
 
+  const profiles = moduleEnabled('profiles');
   if (deleted) {
     return (
       <div className="mx-auto max-w-3xl space-y-3 px-4 py-8">
         <h1 className="text-xl font-semibold">Media deleted.</h1>
         <p className="text-muted-foreground">The item is hidden from your profile and retained for admin recovery.</p>
-        <a href="/me" className="inline-flex text-sm underline underline-offset-4">Return to your profile</a>
+        <a href={profiles ? '/me' : '/me/media'} className="inline-flex text-sm underline underline-offset-4">{profiles ? 'Return to your profile' : 'Return to Your media'}</a>
         <Toaster position="top-right" richColors closeButton />
       </div>
     );
@@ -167,7 +169,7 @@ export function MediaViewPage() {
     ? `${item.chapters_vtt_url}?v=${chaptersVersion}`
     : null;
   const owner = item.owner ?? null;
-  const ownerHref = safeInternalUrl(owner?.href);
+  const ownerHref = profiles ? safeInternalUrl(owner?.href) : null;
   const editable = item.editable;
 
   const deleteItem = async (): Promise<void> => {
@@ -189,8 +191,8 @@ export function MediaViewPage() {
     // fraction of the viewport height; object-contain scales the photo/video up
     // or down to fill it while preserving the original aspect ratio.
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-6">
-      <a href="/explore" className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground underline-offset-4 hover:underline">
-        <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to Explore
+      <a href={profiles ? '/explore' : '/me/media'} className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground underline-offset-4 hover:underline">
+        <ArrowLeft className="h-4 w-4" aria-hidden="true" /> {profiles ? 'Back to Explore' : 'Back to Your media'}
       </a>
 
       {/* Frame the item inside the uploader's profile: their identity heads the
@@ -237,7 +239,7 @@ export function MediaViewPage() {
         <div className="flex items-center gap-3">
           {editable && (
             <>
-              <Button asChild size="sm" variant="outline"><a href={`/m/${encodeURIComponent(item.ulid)}/edit`}>Edit</a></Button>
+              {profiles && <Button asChild size="sm" variant="outline"><a href={`/m/${encodeURIComponent(item.ulid)}/edit`}>Edit</a></Button>}
               <Button type="button" size="sm" variant="destructive" onClick={() => setDeleteOpen(true)}>Delete</Button>
             </>
           )}
