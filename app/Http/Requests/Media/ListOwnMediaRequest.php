@@ -41,6 +41,8 @@ class ListOwnMediaRequest extends ListMediaRequest
             // "account" for the person's own profile, or one of their persona ids.
             'posted_as' => ['nullable', 'string', 'regex:/^(account|[1-9][0-9]{0,9})$/'],
             'review' => ['nullable', Rule::in(['in_review', 'live'])],
+            // Uploads reserved in private mode that the owner has not submitted.
+            'submitted' => ['nullable', Rule::in(['submitted', 'not_submitted'])],
             'sort' => ['nullable', Rule::in(self::SORTS)],
             'q' => ['nullable', 'string', 'max:100'],
         ];
@@ -83,6 +85,13 @@ class ListOwnMediaRequest extends ListMediaRequest
             $query->where('moderation_status', '!=', ModerationStatus::Approved->value);
         } elseif ($review === 'live') {
             $query->where('moderation_status', ModerationStatus::Approved->value);
+        }
+
+        $submitted = $this->validated('submitted');
+        if ($submitted === 'not_submitted') {
+            $query->whereNull('submitted_at');
+        } elseif ($submitted === 'submitted') {
+            $query->whereNotNull('submitted_at');
         }
 
         $search = $this->validated('q');

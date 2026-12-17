@@ -75,6 +75,27 @@ class StoreMediaRequest extends FormRequest
         ];
     }
 
+    /**
+     * What the browser read from a photo's file, for uploads that may become
+     * Event media: dimensions and which metadata it carried (never the values),
+     * and the capture time as sent.
+     *
+     * @return array<string, mixed>
+     */
+    protected static function captureRules(): array
+    {
+        return [
+            'photo_metadata' => ['sometimes', 'array:width,height,has_gps,has_capture_time,has_camera', 'prohibited_unless:type,photo'],
+            'photo_metadata.width' => ['nullable', 'required_with:photo_metadata.height', 'integer', 'min:1', 'max:100000'],
+            'photo_metadata.height' => ['nullable', 'required_with:photo_metadata.width', 'integer', 'min:1', 'max:100000'],
+            'photo_metadata.has_gps' => ['sometimes', 'boolean'],
+            'photo_metadata.has_capture_time' => ['sometimes', 'boolean'],
+            'photo_metadata.has_camera' => ['sometimes', 'boolean'],
+            // An ordering hint only; CaptureTime discards anything implausible.
+            'captured_at' => ['sometimes', 'nullable', 'string', 'max:40'],
+        ];
+    }
+
     public function announce(): bool
     {
         return (bool) $this->validated('announce', true);

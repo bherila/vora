@@ -92,6 +92,8 @@ class Media extends Model
         'border_pdq_pending',
         'photo_border_kept',
         'video_metadata_checked_at',
+        // The browser's raw capture time for a private upload; owner-only.
+        'reported_captured_at',
     ];
 
     /**
@@ -193,6 +195,7 @@ class Media extends Model
             'video_height' => 'integer',
             'video_fps' => 'float',
             'video_metadata_checked_at' => 'datetime',
+            'submitted_at' => 'datetime',
         ];
     }
 
@@ -202,6 +205,12 @@ class Media extends Model
         // otherwise when the upload began.
         static::creating(function (Media $media): void {
             $media->gallery_sort_at ??= $media->captured_at ?? $media->created_at ?? $media->freshTimestamp();
+            // Every upload goes straight to its destination, except one
+            // reserved in private mode, which sets submitted_at to null itself
+            // and is submitted later (UploadSubmitService).
+            if (! array_key_exists('submitted_at', $media->getAttributes())) {
+                $media->submitted_at = $media->freshTimestamp();
+            }
         });
     }
 
@@ -336,7 +345,7 @@ class Media extends Model
     /** Event publication access is independent of the generic media audience. */
     public function audienceAllows(User $viewer): bool
     {
-        if ($this->isGalleryMedia() && ! $viewer->isAdmin() && ! InstanceFeatures::enabled('profiles')) {
+        if ($this->hiddenByInstanceFrom($viewer)) {
             return false;
         }
 
@@ -350,7 +359,7 @@ class Media extends Model
 
     public function isViewableBy(?User $viewer): bool
     {
-        if ($this->isGalleryMedia() && ! $viewer?->isAdmin() && ! InstanceFeatures::enabled('profiles')) {
+        if ($this->hiddenByInstanceFrom($viewer)) {
             return false;
         }
 
@@ -374,7 +383,14 @@ class Media extends Model
         }
 
         if (! InstanceFeatures::enabled('profiles')) {
-            $query->where('media.purpose', '!=', MediaPurpose::Gallery->value);
+            // Without profiles nobody else sees gallery media, but its owner
+            // still sees their own uploads ("Your media").
+            $query->where(function (Builder $gallery) use ($viewer): void {
+                $gallery->where('media.purpose', '!=', MediaPurpose::Gallery->value);
+                if ($viewer instanceof User) {
+                    $gallery->orWhere('media.user_id', $viewer->id);
+                }
+            });
         }
 
         return $query->where(function (Builder $visible) use ($viewer): void {
@@ -397,6 +413,40 @@ class Media extends Model
     public function isGalleryMedia(): bool
     {
         return $this->purpose === MediaPurpose::Gallery;
+    }
+
+    /**
+     * Gallery media belongs to profiles: an instance without them (an
+     * event-only instance) shows it to nobody but its owner and admins. The
+     * owner can always see, filter and delete their own uploads.
+     */
+    public function hiddenByInstanceFrom(?User $viewer): bool
+    {
+        return $this->isGalleryMedia() && ! InstanceFeatures::enabled('profiles')
+            && ! ($viewer instanceof User && ($viewer->isAdmin() || $viewer->id === $this->user_id));
+    }
+
+    /**
+     * Whether the owner has submitted this upload. Never a visibility gate
+     * (privacy is the audience); it drives the "Not submitted" badge, a
+     * filter and counts, and keeps an upload waiting for Submit out of the
+     * feed. A row loaded without the column counts as submitted, as every
+     * row did before private uploads.
+     */
+    public function isSubmitted(): bool
+    {
+        return ! array_key_exists('submitted_at', $this->getAttributes()) || $this->submitted_at !== null;
+    }
+
+    /**
+     * The owner's uploads reserved in private mode and not submitted yet.
+     *
+     * @param  Builder<Media>  $query
+     * @return Builder<Media>
+     */
+    public function scopeNotSubmitted(Builder $query): Builder
+    {
+        return $query->whereNull('media.submitted_at');
     }
 
     public function supportsMultipartUpload(): bool

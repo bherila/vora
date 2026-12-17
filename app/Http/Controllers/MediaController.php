@@ -25,6 +25,7 @@ use App\Models\User;
 use App\Services\Events\EventAccess;
 use App\Services\Favorites\FavoriteService;
 use App\Services\Library\LibraryAccess;
+use App\Services\Media\GalleryPrivacy;
 use App\Services\Media\HlsService;
 use App\Services\Media\MediaDuplicateService;
 use App\Services\Media\MediaNeighbours;
@@ -52,7 +53,9 @@ class MediaController extends Controller implements HasMiddleware
     /** @return list<Middleware> */
     public static function middleware(): array
     {
-        return [new Middleware('module:profiles', only: ['update'])];
+        // The owner's own list ("Your media") works on every instance that
+        // can upload, event-only ones included; publishing to a profile does not.
+        return [new Middleware('module:profiles', only: ['store', 'update'])];
     }
 
     public function __construct(
@@ -67,6 +70,7 @@ class MediaController extends Controller implements HasMiddleware
         private readonly VideoChapterService $chapters,
         private readonly ShareLinkService $shareLinks,
         private readonly MediaNeighbours $neighbours,
+        private readonly GalleryPrivacy $privacy,
     ) {}
 
     /**
@@ -156,11 +160,12 @@ class MediaController extends Controller implements HasMiddleware
     /**
      * The Privacy check's summary, under the same filters as the audience
      * counts: Everyone split by Explore listing, items with an active public
-     * link (any audience), and items others cannot see yet because they await
-     * review.
+     * link (any audience), items others cannot see yet because they await
+     * review, and uploads not submitted yet (labelled apart from review: they
+     * are also counted in in_review until approved).
      *
      * @param  Builder<Media>  $query
-     * @return array{explore: int, unlisted: int, public_link: int, in_review: int}
+     * @return array{explore: int, unlisted: int, public_link: int, in_review: int, not_submitted: int}
      */
     private function sharingCounts(Builder $query): array
     {
@@ -176,6 +181,7 @@ class MediaController extends Controller implements HasMiddleware
             'unlisted' => $everyone[0] ?? 0,
             'public_link' => (clone $query)->whereHas('shareLinks', fn (Builder $links) => $links->active())->count(),
             'in_review' => (clone $query)->where('moderation_status', '!=', ModerationStatus::Approved->value)->count(),
+            'not_submitted' => (clone $query)->whereNull('submitted_at')->count(),
         ];
     }
 
@@ -248,7 +254,7 @@ class MediaController extends Controller implements HasMiddleware
         // Apply the allowlist. Character-associated media inherits from the
         // character; standalone media uses its own specific-people selection.
         $media->syncAudienceMembers($character instanceof Character
-            ? $this->characterAudienceUserIds($character)
+            ? $this->privacy->characterAudienceUserIds($character)
             : ($audience === Audience::SpecificPeople ? $request->audienceUserIds() : []));
         $this->auditor->recordCreation($media, $request->user(), $media->privacySnapshot(), $request);
 
@@ -275,18 +281,6 @@ class MediaController extends Controller implements HasMiddleware
                 'part_size_bytes' => (int) config('media.multipart.part_size_bytes'),
             ],
         ], 201);
-    }
-
-    /**
-     * @return list<int>
-     */
-    private function characterAudienceUserIds(Character $character): array
-    {
-        if ($character->audience !== Audience::SpecificPeople) {
-            return [];
-        }
-
-        return $character->audienceMembers()->pluck('user_id')->map('intval')->sort()->values()->all();
     }
 
     public function initMultipart(InitMultipartMediaUploadRequest $request, Media $media): JsonResponse
@@ -579,11 +573,7 @@ class MediaController extends Controller implements HasMiddleware
             if ($request->has('character_id')) {
                 $character = $request->character();
                 if ($character instanceof Character) {
-                    $media->character_id = $character->id;
-                    $media->audience = $character->audience;
-                    $media->discoverable = $character->discoverable;
-                    $media->save();
-                    $media->syncAudienceMembers($this->characterAudienceUserIds($character));
+                    $this->privacy->assignCharacter($media, $character);
                 } else {
                     $media->character_id = null;
                     $media->save();
@@ -595,15 +585,13 @@ class MediaController extends Controller implements HasMiddleware
                         'message' => 'Character media inherits character privacy. Detach the character to set privacy directly.',
                     ], 422);
                 }
-                $media->audience = $request->audience();
-                $media->discoverable = $request->discoverable();
-                $media->save();
-                $media->syncAudienceMembers($media->audience === Audience::SpecificPeople ? $request->audienceUserIds() : []);
+                $this->privacy->setPrivacy($media, $request->audience(), $request->discoverable(), $request->audienceUserIds());
             } else {
                 $media->save();
             }
 
             $this->auditor->record($media, $user, $privacyBefore, $media->privacySnapshot(), $request);
+            $this->privacy->submitIfShared($media);
 
             return response()->json([
                 'success' => true,
@@ -632,7 +620,7 @@ class MediaController extends Controller implements HasMiddleware
 
         $action = $request->action();
         $character = $request->character();
-        $characterAudienceUserIds = $character instanceof Character ? $this->characterAudienceUserIds($character) : [];
+        $characterAudienceUserIds = $character instanceof Character ? $this->privacy->characterAudienceUserIds($character) : [];
 
         DB::transaction(function () use (
             $media,
@@ -646,21 +634,16 @@ class MediaController extends Controller implements HasMiddleware
                 $privacyBefore = $item->privacySnapshot();
 
                 if ($action === BulkUpdateMediaRequest::ACTION_ASSIGN_CHARACTER && $character instanceof Character) {
-                    $item->character_id = $character->id;
-                    $item->audience = $character->audience;
-                    $item->discoverable = $character->discoverable;
-                    $item->save();
-                    $item->syncAudienceMembers($characterAudienceUserIds);
+                    $this->privacy->assignCharacter($item, $character, $characterAudienceUserIds);
                     $this->auditor->record($item, $user, $privacyBefore, $item->privacySnapshot(), $request);
+                    $this->privacy->submitIfShared($item);
                 } elseif ($action === BulkUpdateMediaRequest::ACTION_CLEAR_CHARACTER) {
                     $item->character_id = null;
                     $item->save();
                 } elseif ($action === BulkUpdateMediaRequest::ACTION_SET_PRIVACY) {
-                    $item->audience = $request->audience();
-                    $item->discoverable = $request->discoverable();
-                    $item->save();
-                    $item->syncAudienceMembers($item->audience === Audience::SpecificPeople ? $request->audienceUserIds() : []);
+                    $this->privacy->setPrivacy($item, $request->audience(), $request->discoverable(), $request->audienceUserIds());
                     $this->auditor->record($item, $user, $privacyBefore, $item->privacySnapshot(), $request);
+                    $this->privacy->submitIfShared($item);
                 }
             }
         });

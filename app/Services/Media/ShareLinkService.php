@@ -90,15 +90,23 @@ class ShareLinkService
         abort_if($includeLive && ! $this->canIncludeLive($creator, $media), 403);
         $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
         $link = new MediaShareLink;
-        $link->forceFill([
-            'ulid' => (string) Str::ulid(),
-            'media_id' => $media->id,
-            'created_by_user_id' => $creator->id,
-            'include_live' => $includeLive,
-            'token_hash' => MediaShareLink::hashToken($token),
-            'token' => $token,
-            'expires_at' => now()->addDays($days),
-        ])->save();
+        DB::transaction(function () use ($link, $creator, $media, $includeLive, $token, $days): void {
+            $link->forceFill([
+                'ulid' => (string) Str::ulid(),
+                'media_id' => $media->id,
+                'created_by_user_id' => $creator->id,
+                'include_live' => $includeLive,
+                'token_hash' => MediaShareLink::hashToken($token),
+                'token' => $token,
+                'expires_at' => now()->addDays($days),
+            ])->save();
+            // A public link shares the item as an edit widening its privacy
+            // does: an unsubmitted upload counts as submitted from now on.
+            // The link row is its record; nothing is announced.
+            if ($media->user_id === $creator->id && $media->isGalleryMedia() && ! $media->isSubmitted()) {
+                $media->forceFill(['submitted_at' => $media->freshTimestamp()])->save();
+            }
+        });
 
         return ['link' => $link, 'token' => $token];
     }

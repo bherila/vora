@@ -4,10 +4,12 @@ namespace App\Services\Media;
 
 use App\Enums\MediaPurpose;
 use App\Enums\MediaType;
+use App\Enums\UploadDestinationKind;
 use App\Models\Event;
 use App\Models\Media;
 use App\Models\User;
 use App\Services\Events\EventPhotoVersions;
+use App\Services\Uploads\UploadDestination;
 use App\Support\PerceptualHash;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -86,7 +88,7 @@ class MediaDuplicateService
      * if any. Scoped to the event: the same photo in the owner's gallery or in
      * another event lives under a different audience, so it is not a duplicate.
      */
-    public function findExactDuplicateInEvent(User $user, ?string $fileHash, Event $event): ?Media
+    public function findExactDuplicateInEvent(User $user, ?string $fileHash, Event $event, ?int $excludeId = null): ?Media
     {
         if ($fileHash === null || $fileHash === '') {
             return null;
@@ -94,6 +96,7 @@ class MediaDuplicateService
 
         return $this->exactScope($user, MediaPurpose::Event, $event)
             ->where('file_hash', $fileHash)
+            ->when($excludeId !== null, fn ($q) => $q->whereKeyNot($excludeId))
             ->first();
     }
 
@@ -102,7 +105,7 @@ class MediaDuplicateService
      * any. Only media the owner uploaded counts, never an item they saved from
      * someone else, so this stays an owner-scoped answer like every other check.
      */
-    public function findExactDuplicateInLibrary(User $user, ?string $fileHash): ?Media
+    public function findExactDuplicateInLibrary(User $user, ?string $fileHash, ?int $excludeId = null): ?Media
     {
         if ($fileHash === null || $fileHash === '') {
             return null;
@@ -110,7 +113,93 @@ class MediaDuplicateService
 
         return $this->exactScope($user, MediaPurpose::Library)
             ->where('file_hash', $fileHash)
+            ->when($excludeId !== null, fn ($q) => $q->whereKeyNot($excludeId))
             ->first();
+    }
+
+    /**
+     * The owner's byte-identical upload already in a Submit destination: the
+     * gallery check for the profile, the event's own check for an event, and
+     * the Library check for a collection. Submit runs it for the final
+     * destination, excluding the row being submitted.
+     */
+    public function findExactDuplicateInDestination(User $user, ?string $fileHash, UploadDestination $destination, ?int $excludeId = null): ?Media
+    {
+        return match ($destination->kind) {
+            UploadDestinationKind::Profile => $this->findExactDuplicate($user, $fileHash, $excludeId),
+            UploadDestinationKind::Event => $this->findExactDuplicateInEvent($user, $fileHash, $destination->event ?? throw new \InvalidArgumentException('Missing event.'), $excludeId),
+            UploadDestinationKind::Collection => $this->findExactDuplicateInLibrary($user, $fileHash, $excludeId),
+        };
+    }
+
+    /**
+     * A private upload is checked in its intended destination, not in the
+     * gallery it is stored in until Submit: a photo already in the owner's
+     * gallery may still be uploaded for an event. The owner's own unsubmitted
+     * uploads count as well, wherever they were meant to go, because Submit
+     * can adopt one instead of storing the bytes twice.
+     */
+    public function findExactDuplicateForPrivateUpload(User $user, ?string $fileHash, UploadDestination $destination): ?Media
+    {
+        if ($fileHash === null || $fileHash === '') {
+            return null;
+        }
+
+        return $this->findExactDuplicateInDestination($user, $fileHash, $destination)
+            ?? $this->unsubmittedScope($user)->where('file_hash', $fileHash)->orderBy('id')->first();
+    }
+
+    /**
+     * The selection check for private uploads, agreeing with
+     * findExactDuplicateForPrivateUpload().
+     *
+     * @param  list<string>  $hashes
+     * @return list<string>
+     */
+    public function exactDuplicateHashesForPrivateUpload(User $user, array $hashes, UploadDestination $destination): array
+    {
+        $inDestination = match ($destination->kind) {
+            UploadDestinationKind::Profile => $this->exactDuplicateHashes($user, $hashes, MediaPurpose::Gallery),
+            UploadDestinationKind::Event => $this->exactDuplicateHashes($user, $hashes, MediaPurpose::Event, $destination->event),
+            UploadDestinationKind::Collection => $this->exactDuplicateHashes($user, $hashes, MediaPurpose::Library),
+        };
+        $unsubmitted = $this->unsubmittedScope($user)->whereIn('file_hash', $hashes)->distinct()->pluck('file_hash')->all();
+
+        return array_values(array_unique([...$inDestination, ...$unsubmitted]));
+    }
+
+    /**
+     * The owner's own ready, untrashed uploads with these hashes, newest
+     * first, at most $perHash each: what a selection check may say about a
+     * match. Never another account's media.
+     *
+     * @param  list<string>  $hashes
+     * @return array<string, list<Media>>
+     */
+    public function ownMatches(User $user, array $hashes, int $perHash = 5): array
+    {
+        $matches = [];
+        $rows = Media::query()->where('user_id', $user->id)->where('upload_status', 'ready')
+            ->whereIn('purpose', [MediaPurpose::Gallery->value, MediaPurpose::Event->value, MediaPurpose::Library->value])
+            ->whereIn('file_hash', $hashes)
+            ->with(['character:id,is_linked', 'event:id,ulid'])
+            ->orderByDesc('id')->limit(count($hashes) * $perHash)
+            ->get();
+        foreach ($rows as $media) {
+            $hash = (string) $media->file_hash;
+            if (count($matches[$hash] ?? []) < $perHash) {
+                $matches[$hash][] = $media;
+            }
+        }
+
+        return $matches;
+    }
+
+    /** @return Builder<Media> */
+    private function unsubmittedScope(User $user): Builder
+    {
+        return Media::query()->where('user_id', $user->id)->where('upload_status', 'ready')
+            ->where('purpose', MediaPurpose::Gallery->value)->whereNull('submitted_at');
     }
 
     /**

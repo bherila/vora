@@ -63,6 +63,7 @@ use App\Http\Controllers\StaticPageController;
 use App\Http\Controllers\Story\AuthorshipInviteController;
 use App\Http\Controllers\Story\StoryAuthorController;
 use App\Http\Controllers\StoryController;
+use App\Http\Controllers\UploadController;
 use App\Http\Controllers\UploadDuplicateController;
 use App\Http\Controllers\VideoChapterController;
 use App\Http\Controllers\VideoMomentController;
@@ -391,6 +392,19 @@ Route::middleware(['auth', 'approved'])->group(function () {
         Route::get('/count', [AuthorshipInviteController::class, 'count']);
         Route::post('/{storyAuthor}/accept', [AuthorshipInviteController::class, 'accept']);
         Route::post('/{storyAuthor}/decline', [AuthorshipInviteController::class, 'decline']);
+    });
+
+    // Upload now, share on Submit (docs/media/upload-draft-review.md). The
+    // reserved files complete through the /api/media routes below. These work
+    // on every instance that can upload, event-only ones included.
+    Route::prefix('api/uploads')->group(function () {
+        Route::post('/', [UploadController::class, 'reserve'])->middleware('throttle:120,1,upload-reserve');
+        Route::post('/duplicates', [UploadController::class, 'duplicates'])->middleware('throttle:60,1,upload-duplicates');
+        // Submit can announce a batch to followers: its own, tighter limiter.
+        Route::post('/commit', [UploadController::class, 'commit'])->middleware('throttle:upload-submit');
+        Route::get('/batches', [UploadController::class, 'batches']);
+        Route::get('/batches/{batch}', [UploadController::class, 'batch']);
+        Route::delete('/unsubmitted', [UploadController::class, 'discard'])->middleware('throttle:upload-discard');
     });
 
     Route::prefix('api/media')->group(function () {

@@ -430,7 +430,8 @@ class AnnouncementPostService
         }
 
         if ($content instanceof Media) {
-            return $content->purpose === MediaPurpose::Gallery && $content->isReady();
+            // An upload waiting for Submit is never announced, whatever else it says.
+            return $content->purpose === MediaPurpose::Gallery && $content->isReady() && $content->isSubmitted();
         }
 
         return $content->status === StoryStatus::Published
