@@ -35,12 +35,15 @@ test('attendees discover uploads, browse photos and Save privately without an or
   await expect(page.getByRole('link', { name: 'Add photos & videos', exact: true })).toBeVisible();
   await expectFitsViewport(page);
   await page.getByRole('link', { name: 'Add photos & videos', exact: true }).click();
-  await expect(page).toHaveURL(atPath('/events/upload'));
+  await expect(page).toHaveURL(atPath('/upload'));
+  expect(new URL(page.url()).searchParams.get('to')).toBe('event');
   const upload = page.locator('#media-upload');
-  await expect(upload.getByRole('combobox')).toBeVisible();
+  // Opened from Events with no event chosen: nothing is preselected and nothing uploads yet.
+  await expect(upload.getByLabel('Upload to')).toHaveValue('');
+  await expect(upload.getByRole('button', { name: 'Upload', exact: true })).toBeDisabled();
   await expect(upload.getByRole('option', { name: fixture.event.name, exact: true })).toBeAttached();
   await expect(upload.getByRole('option', { name: 'Private shower', exact: true })).toHaveCount(0);
-  await upload.getByRole('combobox').selectOption(fixture.event.ulid);
+  await upload.getByLabel('Upload to').selectOption(`event:${fixture.event.ulid}`);
   await expect(upload.getByText(/All approved attendees/i)).toBeVisible();
   const longFilename = 'a-photo-with-a-long-original-camera-filename-to-check-the-upload-layout-on-small-screens.png';
   await upload.locator('input[type="file"]:not([webkitdirectory])').setInputFiles(new URL(`./fixtures/${longFilename}`, import.meta.url).pathname);

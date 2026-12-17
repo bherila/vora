@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { MediaBulkEditDialog } from '@/media/MediaBulkEditDialog';
 import { MediaGrid } from '@/media/MediaGrid';
-import type { CharacterOption } from '@/media/MediaUploadDialog';
+import type { CharacterOption } from '@/media/MediaUploader';
 import { useMediaListing } from '@/media/useMediaListing';
 
 interface OwnerMediaManagerProps {

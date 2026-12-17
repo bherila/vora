@@ -261,10 +261,11 @@ Route::middleware(['auth', 'approved'])->group(function () {
     Route::get('/media', fn () => redirect()->route('explore'))->name('media');
     Route::get('/m/{ulid}', [MediaController::class, 'viewPage'])->name('media.view');
     Route::get('/m/{ulid}/edit', [MediaController::class, 'editPage'])->where('ulid', '[0-9A-HJKMNP-TV-Z]{26}')->name('media.edit');
-    Route::get('/upload', MediaUploadPageController::class)->name('media.upload');
+    // One upload page for every destination; the query picks where it starts.
+    Route::get('/upload', [MediaUploadPageController::class, 'page'])->name('media.upload');
 
     Route::get('/library', [LibraryController::class, 'page'])->name('library');
-    Route::get('/library/upload', [LibraryController::class, 'uploadPage'])->name('library.upload');
+    Route::get('/library/upload', [MediaUploadPageController::class, 'libraryRedirect'])->name('library.upload');
     Route::get('/library/items/{ulid}', [LibraryController::class, 'itemPage'])->where('ulid', '[0-9A-HJKMNP-TV-Z]{26}')->name('library.items.show');
     Route::get('/api/bulk-downloads/{token}', [BulkTransferController::class, 'download'])->where('token', '[A-Za-z0-9]{48}')->middleware('throttle:10,1,bulk-download')->name('bulk-transfer.download');
     Route::prefix('api/library')->group(function () {

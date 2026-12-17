@@ -71,10 +71,10 @@ export function LibraryPage() {
   // Item pages link back to this section or collection.
   const returnPath = `/library${window.location.search}`;
   const canAddHere = enabled && (!collectionUlid || selectedCollection?.owned) && section !== 'shared';
-  const uploadParams = new URLSearchParams();
-  if (collectionUlid) uploadParams.set('collection', collectionUlid);
+  // The upload page opens on this collection, or on the Library outside any collection.
+  const uploadParams = new URLSearchParams(collectionUlid ? { collection: collectionUlid } : { to: 'library' });
   if (returnPath !== '/library') uploadParams.set('from', returnPath);
-  const uploadUrl = uploadParams.size ? `/library/upload?${uploadParams}` : '/library/upload';
+  const uploadUrl = `/upload?${uploadParams}`;
   const refresh = (): void => setRevision((value) => value + 1);
   const selectableItems = items.filter((item) => item.owned || item.available);
   const selected = items.filter((item) => selectedItems.includes(item.ulid));
