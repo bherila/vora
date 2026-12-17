@@ -2,11 +2,13 @@
 
 namespace App\Notifications;
 
+use App\Models\Media;
 use App\Models\Post;
 use App\Models\User;
 use App\Notifications\Concerns\DeliversWebPush;
 use App\Notifications\Concerns\HasDatabaseActor;
 use App\Notifications\Concerns\SuppressesMutedActor;
+use App\Services\Events\EventAccess;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Notification;
@@ -36,6 +38,10 @@ class PostCommentedOn extends Notification implements ShouldQueue
             return [];
         }
 
+        if ($this->post->event_media_id !== null && $this->eventUrl($notifiable) === null) {
+            return [];
+        }
+
         return $this->deliveryChannels($notifiable, 'notify_post_comment');
     }
 
@@ -50,7 +56,7 @@ class PostCommentedOn extends Notification implements ShouldQueue
             'actor_name' => $this->actor->display_name ?: $this->actor->name,
             'post_id' => $this->post->id,
             'post_ulid' => $this->post->ulid,
-            'url' => '/p/'.$this->post->ulid,
+            'url' => $this->post->event_media_id === null ? '/p/'.$this->post->ulid : $this->eventUrl($notifiable),
         ];
     }
 
@@ -60,11 +66,24 @@ class PostCommentedOn extends Notification implements ShouldQueue
         return $this->withDatabaseActor($this->toArray($notifiable), $this->actor->id);
     }
 
+    private function eventUrl(object $recipient): ?string
+    {
+        if (! $recipient instanceof User || ! config('instance.modules.discussions')) {
+            return null;
+        }
+        $item = Media::query()->find($this->post->event_media_id);
+        if (! $item || ! $item->event?->discussions_enabled || ! app(EventAccess::class)->canView($recipient, $item->event)) {
+            return null;
+        }
+
+        return '/events?item='.$item->ulid;
+    }
+
     public function toWebPush(object $notifiable, Notification $notification): WebPushMessage
     {
         $data = $this->toArray($notifiable);
         $actor = (string) ($data['actor_name'] ?? 'Someone');
 
-        return $this->webPushMessage('New comment', $actor.' commented on your post.', $data);
+        return $this->webPushMessage('New comment', $actor.($this->post->event_media_id === null ? ' commented on your post.' : ' commented on your event upload.'), $data);
     }
 }

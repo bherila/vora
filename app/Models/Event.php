@@ -12,7 +12,7 @@ use Illuminate\Support\Str;
 
 class Event extends Model
 {
-    protected $fillable = ['name', 'description', 'visibility', 'timezone', 'starts_at', 'ends_at', 'original_downloads'];
+    protected $fillable = ['name', 'description', 'visibility', 'timezone', 'starts_at', 'ends_at', 'original_downloads', 'discussions_enabled'];
 
     protected static function booted(): void
     {
@@ -23,7 +23,7 @@ class Event extends Model
 
     protected function casts(): array
     {
-        return ['visibility' => EventVisibility::class, 'original_downloads' => EventOriginalDownloads::class, 'starts_at' => 'immutable_datetime', 'ends_at' => 'immutable_datetime'];
+        return ['discussions_enabled' => 'boolean', 'visibility' => EventVisibility::class, 'original_downloads' => EventOriginalDownloads::class, 'starts_at' => 'immutable_datetime', 'ends_at' => 'immutable_datetime'];
     }
 
     /** @return BelongsToMany<User, $this> */

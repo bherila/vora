@@ -1,5 +1,5 @@
 import { BookOpen, Images, VenetianMask } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
 
@@ -17,6 +17,7 @@ import { useStoryListing } from '@/explore/useStoryListing';
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
 import { moduleEnabled } from '@/instance';
+import { GalleryBackToTop } from '@/media/GalleryBackToTop';
 import { useGallerySentinel } from '@/media/galleryLoading';
 import { MediaGrid } from '@/media/MediaGrid';
 import { prefetchAllowed } from '@/media/prefetch';
@@ -53,6 +54,7 @@ const TAB_TRIGGER_CLASS = 'h-auto flex-none rounded-none border-0 border-b-2 bor
  * Back from an item.
  */
 export function ExplorePage() {
+  const heading = useRef<HTMLHeadingElement>(null);
   const initial = readInitialData<{ explore?: ExploreInitial }>().explore;
   const defaultInterestIds = useMemo(() => initial?.default_interest_ids ?? [], [initial]);
   const [fromUrl] = useState(() => parseExploreQuery(window.location.search));
@@ -126,7 +128,7 @@ export function ExplorePage() {
     <div className={`${BROWSING_PAGE_WIDTH} space-y-4 px-4 py-6`}>
       <Tabs value={tab} onValueChange={(value) => { if (isExploreTab(value)) setTab(value); }} className="gap-0">
         <div className="flex flex-wrap items-end gap-x-6 gap-y-1 border-b border-border">
-          <h1 className="pb-2 text-2xl font-bold">Explore</h1>
+          <h1 ref={heading} tabIndex={-1} className="pb-2 text-2xl font-bold">Explore</h1>
           <TabsList aria-label="Explore content type" className="h-auto gap-1 rounded-none bg-transparent p-0">
             {TABS.map(({ value, label, Icon }) => (
               <TabsTrigger key={value} value={value} className={TAB_TRIGGER_CLASS}>
@@ -199,6 +201,7 @@ export function ExplorePage() {
           </Button>
         </div>
       )}
+      {!loading && activeListing.items.length > 0 && <GalleryBackToTop heading={heading} />}
       <Toaster position="top-right" richColors closeButton />
     </div>
   );

@@ -8,9 +8,8 @@ import { takeSharedFiles } from '@/events/sharedFiles';
 import { readInitialData } from '@/initialData';
 import { instanceProfile } from '@/instance';
 import { libraryReturnPath } from '@/library/links';
-import type { ProfileUploadContext } from '@/media/MediaUploader';
 import { type ProfileSetupData, ProfileSetupStep } from '@/media/ProfileSetupStep';
-import { destinationUrl, type MediaUploadDestination, type UploadCollectionOption, type UploadEventOption } from '@/media/uploadDestination';
+import { destinationUrl, type MediaUploadDestination, type ProfileUploadContext, type UploadCollectionOption, type UploadEventOption } from '@/media/uploadDestination';
 import { UploadGrid } from '@/media/UploadGrid';
 
 interface UploadBootstrap {

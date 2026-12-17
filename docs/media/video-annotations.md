@@ -291,7 +291,7 @@ policies. Every write has a named limiter in `App\Support\RateLimits`.
 | `POST /api/moments/{moment}/retry` | author | re-requests a failed frame |
 | `PATCH /api/moments/{moment}` | author | caption, visibility; `throttle:60,1,video-moment-edits` |
 | `DELETE /api/moments/{moment}` | author, uploader, or admin | `throttle:60,1,video-moment-edits` |
-| `GET /api/moments/{moment}/image/{full\|thumb}` | per the table above | signed redirect, `Cache-Control: private, no-store` |
+| `GET /api/moments/{moment}/image/{full\|thumb}` | per the table above | image bytes, `Cache-Control: private, no-store` |
 | `POST /api/media/by-ulid/{ulid}/cover` | uploader | from a ready moment on an approved video; `throttle:10,1,video-cover` |
 
 Every moment route resolves the video first (`MediaPolicy@view`, the
@@ -318,7 +318,21 @@ directly; without them, the worker's own poll applies.
 
 ### Authorization and visibility
 
-One scope, `VideoMoment::scopeVisibleTo($viewer)`, applies everywhere:
+The gallery moments list combines approved videos only when they reference
+the same verified immutable original and the same HLS output. The uploader's
+hash alone cannot establish a match. Each moment stays attached to its own
+video. The source video's access rules apply before pagination, so private
+moments and inaccessible copies cannot affect the visible count or cursor.
+The source uploader retains curation rights. A moment from another copy
+cannot be used as a cover or imported as a chapter.
+
+Every request for the list or either frame size checks current access. Both
+responses are private and marked `no-store`. The image route returns bytes
+directly so a signed storage URL cannot extend access. An open page showing
+moments from other copies rechecks on focus, reconnect and approximately
+every ten seconds while visible. Bytes already delivered cannot be recalled.
+
+`VideoMomentService::visibleTo` applies the following rules:
 
 - the viewer can view the video (`MediaPolicy@view` and the existing
   restricted-viewer check);

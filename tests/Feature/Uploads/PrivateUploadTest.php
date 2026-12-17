@@ -296,6 +296,55 @@ class PrivateUploadTest extends TestCase
             ->assertNotFound();
     }
 
+    public function test_changing_events_updates_resume_without_moving_or_reuploading_drafts(): void
+    {
+        $owner = $this->account();
+        $batch = (string) Str::uuid();
+        $first = ['kind' => 'event', 'ulid' => $this->event($owner)->ulid];
+        $event = $this->event($owner);
+        $second = ['kind' => 'event', 'ulid' => $event->ulid];
+        $path = "/api/uploads/batches/$batch/destination";
+        $reserve = ['upload_batch' => $batch, 'destination' => $first];
+        $id = $this->reserve($owner, $reserve)->assertCreated()->json('data.id');
+        $draft = Media::findOrFail($id);
+        $draft->forceFill(['upload_status' => 'ready'])->save();
+        $this->patchJson($path, ['destination' => ['kind' => 'profile']])->assertUnprocessable();
+        $this->patchJson($path, ['destination' => $second])->assertOk();
+        $this->reserve($owner, $reserve)->assertCreated(); // A stale reservation arrives late.
+        $this->getJson('/api/uploads/batches')->assertOk()->assertJsonPath('data.0.destination.ulid', $event->ulid);
+        $this->assertNull($draft->refresh()->submitted_at);
+        $this->assertNull($draft->event_id);
+        $this->postJson('/api/uploads/commit', [
+            'upload_batch' => $batch, 'request_id' => (string) Str::uuid(),
+            'media_ulids' => [$draft->ulid], 'destination' => $second,
+        ])->assertOk();
+        $this->patchJson($path, ['destination' => $first])->assertConflict();
+        $this->assertSame($event->id, $draft->refresh()->event_id);
+    }
+
+    public function test_event_duplicate_preview_rechecks_only_own_drafts_and_own_event_media(): void
+    {
+        $owner = $this->account();
+        $other = $this->account();
+        $event = $this->event($owner, $other);
+        $otherHash = str_repeat('b', 64);
+        $draft = $this->ready($owner, ['submitted_at' => null]);
+        $new = $this->ready($owner, ['submitted_at' => null, 'file_hash' => $otherHash]);
+        $foreign = $this->ready($other, ['submitted_at' => null]);
+        $inEvent = ['purpose' => MediaPurpose::Event, 'event_id' => $event->id];
+        $this->ready($owner, $inEvent);
+        $this->ready($other, $inEvent + ['file_hash' => $otherHash]);
+        $body = ['destination' => ['kind' => 'event', 'ulid' => $event->ulid],
+            'draft_ulids' => [$draft->ulid, $new->ulid, $foreign->ulid]];
+        $path = '/api/uploads/duplicates';
+        $this->actingAs($owner)->postJson($path, $body)->assertOk()->assertExactJson(['already_in_event' => [$draft->ulid]]);
+        $this->postJson($path, $body + ['hashes' => [self::HASH]])->assertUnprocessable();
+        $this->postJson($path, ['draft_ulids' => array_fill(0, 101, $draft->ulid)] + $body)->assertUnprocessable();
+        $this->postJson($path, ['destination' => ['kind' => 'profile']] + $body)->assertUnprocessable();
+        $this->postJson($path, ['destination' => ['kind' => 'event', 'ulid' => $this->event($other)->ulid]] + $body)->assertNotFound();
+        $this->assertNull($draft->refresh()->submitted_at);
+    }
+
     public function test_an_upload_session_keeps_one_destination(): void
     {
         $owner = $this->account();

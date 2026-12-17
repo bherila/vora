@@ -17,7 +17,7 @@ export interface NotificationItem {
 export interface NotificationPage {
   success: boolean;
   data: NotificationItem[];
-  meta: { current_page: number; last_page: number; total: number; has_more: boolean };
+  meta: { current_page: number; last_page: number; total: number; has_more: boolean; unsubmitted_uploads?: number };
 }
 
 export const NOTIFICATIONS_READ = 'vora:notifications-read';
@@ -53,7 +53,7 @@ export function notificationLabel(notification: NotificationItem): string {
   switch (notification.type ?? notification.data.type) {
     case 'new_post': return `${actor} posted something new.`;
     case 'post_reaction': return `${actor} reacted to your post.`;
-    case 'post_comment': return `${actor} commented on your post.`;
+    case 'post_comment': return notification.data.url?.startsWith('/events?') ? `${actor} commented on your event upload.` : `${actor} commented on your post.`;
     case 'follow_request': return `${actor} sent a follow request.`;
     case 'follow_accepted': return `${actor} accepted your follow request.`;
     case 'co_author_invite': return `${actor} invited you to co-author.`;

@@ -127,6 +127,33 @@ it('does not let a delayed history response undo a read completed in the bell', 
 });
 
 
+it('shows a single upload reminder only in the open bell and refreshes it separately from unread notifications', async () => {
+  let drafts = 2;
+  get.mockImplementation((url: string) => Promise.resolve(url.includes('unread-count')
+    ? { success: true, data: { count: 0 } }
+    : { ...page([]), meta: { ...page([]).meta, total: 0, unsubmitted_uploads: drafts } }));
+  render(<NotificationBell />);
+  const bell = screen.getByRole('button', { name: 'Notifications' });
+  expect(get.mock.calls).toEqual([['/api/notifications/unread-count']]);
+  fireEvent.click(bell);
+  expect(await screen.findByRole('link', { name: 'View 2 unsubmitted uploads' })).toHaveAttribute('href', '/me/media?submitted=not_submitted');
+  expect(within(bell).queryByText('2')).toBeNull();
+  expect(screen.queryByText('No notifications.')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Mark all read' })).toBeDisabled();
+
+  fireEvent.click(bell);
+  drafts = 1;
+  fireEvent.click(bell);
+  expect(await screen.findByRole('link', { name: 'View 1 unsubmitted upload' })).toBeInTheDocument();
+  fireEvent.click(bell);
+  drafts = 0;
+  fireEvent.click(bell);
+  expect(await screen.findByText('No notifications.')).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: /unsubmitted/ })).toBeNull();
+  expect(post).not.toHaveBeenCalled();
+  expect(get.mock.calls.every(([url]) => url.startsWith('/api/notifications'))).toBe(true);
+});
+
 it('refreshes the unread badge when notifications arrive before the bell reopens', async () => {
   let unread = 0;
   get.mockImplementation((url: string) => Promise.resolve(url.includes('unread-count')

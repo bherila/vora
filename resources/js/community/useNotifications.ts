@@ -45,12 +45,12 @@ export function useNotifications(page: number, enabled = true) {
   }, [revision, enabled]);
 
   useEffect(() => {
+    setMeta(null);
     if (!enabled) return;
     let active = true;
     setLoading(true);
     setLoadError(null);
     setItems([]);
-    setMeta(null);
     const changes: NotificationReadChange[] = [];
     function captureRead(event: Event): void {
       changes.push((event as CustomEvent<NotificationReadChange>).detail);

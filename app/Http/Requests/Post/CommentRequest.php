@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Post;
 
 use App\Enums\RestrictionCapability;
+use App\Services\Events\EventDiscussions;
 use App\Services\Moderation\RestrictionGate;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -19,7 +20,11 @@ class CommentRequest extends FormRequest
         // cannot see an existing post gets the same generic 404 as a missing post
         // (the {post} route binding already 404s missing rows) rather than a 422
         // that would reveal the post exists.
-        abort_unless($user->can('view', $this->route('post')), 404, 'Not found.');
+        if ($this->routeIs('events.comments.store')) {
+            app(EventDiscussions::class)->anchor($user, (string) $this->route('ulid'));
+        } else {
+            abort_unless($user->can('view', $this->route('post')), 404, 'Not found.');
+        }
 
         return ! app(RestrictionGate::class)->denies($user, RestrictionCapability::CommentCreate);
     }

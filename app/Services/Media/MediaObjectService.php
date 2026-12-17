@@ -303,7 +303,7 @@ final class MediaObjectService
     private function schedule(MediaObject $object, bool $probe = false): DeleteMediaObject
     {
         $when = $object->put_until ? max(now(), Carbon::parse($object->put_until)) : now();
-        $object->forceFill(['delete_after' => $when])->save();
+        $object->forceFill(['dedup_identity' => null, 'delete_after' => $when])->save();
         $job = new DeleteMediaObject($object->id, $probe);
         DB::afterCommit(fn () => $job->handle($this));
 

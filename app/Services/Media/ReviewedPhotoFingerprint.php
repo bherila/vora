@@ -6,6 +6,7 @@ use App\Enums\MediaType;
 use App\Models\Media;
 use App\Services\Events\LocalPhoto;
 use App\Services\FileStorageService;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -14,20 +15,32 @@ final class ReviewedPhotoFingerprint
 {
     public function __construct(private readonly FileStorageService $storage) {}
 
-    public function verify(Media $media): void
+    /** Whether this pass grouped the photo. Already verified rows need no storage access. */
+    public function verify(Media $media): bool
     {
         $key = $media->reviewed_object_key;
-        if ($key === null) {
-            return;
+        if ($media->version_sha256 === null && $key === null) {
+            return false;
         }
-        $facts = $this->measure($media, $key);
-        DB::transaction(function () use ($media, $key, $facts): void {
+        $facts = $media->version_sha256 === null ? $this->measure($media, $key) : [];
+
+        // Two workers publishing matching photos for different uploaders
+        // must see each other's committed group. Serialize just publication,
+        // never the storage read or image decode.
+        return Cache::lock('media:publish-photo-version', 30)->block(5, fn () => DB::transaction(function () use ($media, $key, $facts): bool {
             $current = Media::query()->whereKey($media->id)->lockForUpdate()->first();
-            if ($current === null || $current->reviewed_object_key !== $key || $current->disk !== $media->disk || $current->version_sha256 !== null) {
-                return;
+            if ($current === null || $current->reviewed_object_key !== $key || $current->disk !== $media->disk
+                || $current->version_sha256 !== $media->version_sha256 || $current->version_group_ulid !== null) {
+                return false;
             }
-            $current->forceFill(['version_attempted_at' => now(), ...$facts])->save();
-        });
+            if ($current->version_sha256 === null) {
+                // Publishing the server's measurement has no effect on announcements.
+                $current->forceFill(['version_attempted_at' => now(), ...$facts])->saveQuietly();
+            }
+            app(PhotoVersionGroups::class)->assign($current);
+
+            return $current->version_group_ulid !== null;
+        }));
     }
 
     /** @return array<string, mixed> */

@@ -33,6 +33,8 @@ export interface VideoMoment {
   can_edit: boolean;
   can_delete: boolean;
   can_use_as_cover: boolean;
+  /** A moment from another authorized copy of this video. */
+  from_copy: boolean;
   can_report: boolean;
   author: { id: number | null; display_name: string; avatar_url: string | null; avatar_crop?: BorderCrop | null } | null;
   /** Same-origin routes; null when this viewer has no image for it yet. */

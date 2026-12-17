@@ -32,7 +32,9 @@ class CheckPrivateUploadDuplicatesRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'hashes' => ['required', 'list', 'max:100'],
+            'hashes' => ['required_without:draft_ulids', 'prohibits:draft_ulids', 'list', 'min:1', 'max:100'],
+            'draft_ulids' => ['sometimes', 'required', 'list', 'min:1', 'max:100', 'prohibited_unless:destination.kind,event'],
+            'draft_ulids.*' => ['required', 'string', 'ulid', 'distinct:ignore_case'],
             'hashes.*' => ['required', 'string', 'regex:/\A[0-9a-f]{64}\z/'],
             'destination' => ['nullable', 'array:kind,ulid', 'required_array_keys:kind'],
             'destination.kind' => ['required_with:destination', 'string', Rule::in(UploadDestinationKind::values())],

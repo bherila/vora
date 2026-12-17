@@ -197,6 +197,21 @@ describe('uploads not submitted yet', () => {
     await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(calls));
   });
 
+  it('opens the bell link filtered to unsubmitted uploads from the first request without profiles', async () => {
+    mockModules.profiles = false;
+    const previous = window.location.href;
+    window.history.replaceState(null, '', '/me/media?submitted=not_submitted');
+    try {
+      render(<ProfileMediaView characters={[]} variant="uploads" />);
+      await screen.findByText('Unsent');
+      expect(screen.getByLabelText('Submitted')).toHaveValue('not_submitted');
+      expect(get.mock.calls[0]?.[0]).toContain('submitted=not_submitted');
+      expect(screen.queryByRole('button', { name: 'Show them' })).toBeNull();
+    } finally {
+      window.history.replaceState(null, '', previous);
+    }
+  });
+
   it('lists and deletes without privacy edits when the instance has no profiles', async () => {
     mockModules.profiles = false;
     render(<ProfileMediaView characters={[]} variant="uploads" />);

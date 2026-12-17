@@ -3,8 +3,6 @@ import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
 
-import { CommentThread } from '@/community/CommentThread';
-import { StartDiscussion } from '@/community/StartDiscussion';
 import { Avatar } from '@/components/avatar';
 import { FavoriteButton } from '@/components/favorite-button';
 import { ReportButton } from '@/components/report-button';
@@ -22,11 +20,13 @@ import { Button } from '@/components/ui/button';
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
 import { moduleEnabled } from '@/instance';
+import { useAdaptivePolling } from '@/lib/useAdaptivePolling';
 import { SaveToLibraryButton } from '@/library/SaveToLibraryButton';
 import { ChapterBar } from '@/media/ChapterBar';
 import { ChapterEditor } from '@/media/ChapterEditor';
 import { ChapterList } from '@/media/ChapterList';
 import { chapterListProblems } from '@/media/chapters';
+import { MediaDiscussion } from '@/media/MediaDiscussion';
 import { MediaPlayer } from '@/media/MediaPlayer';
 import { MomentCapture } from '@/media/MomentCapture';
 import { listMoments } from '@/media/moments';
@@ -74,10 +74,8 @@ export function MediaViewPage() {
   const [capturing, setCapturing] = useState(false);
   const [localPreviews, setLocalPreviews] = useState<ReadonlyMap<string, string>>(() => new Map());
   const previewUrls = useRef(new Set<string>());
-  const pendingPolls = useRef(0);
-  // Bumped after every poll, successful or not, so a failed request still
-  // schedules the next one.
-  const [pollTick, setPollTick] = useState(0);
+  const [pendingPolls, setPendingPolls] = useState(0);
+  const [refreshCopies, setRefreshCopies] = useState(false);
 
   const momentsUlid = item?.type === 'video' ? item.ulid : null;
   useEffect(() => {
@@ -97,20 +95,31 @@ export function MediaViewPage() {
     };
   }, [momentsUlid]);
 
-  // While any visible frame is being prepared, check back every 10 s for up
-  // to 5 minutes. Other viewers need this most: until the server's frame
-  // exists they see only a placeholder.
+  // Recheck copies on focus, reconnect and while visible, even after all
+  // their frames are ready. Ordinary pending frames still get up to 30 polls.
+  const hasCopies = moments.some((moment) => moment.from_copy);
   const waitingForFrames = moments.some((moment) => moment.frame_status === 'pending');
-  useEffect(() => {
-    if (momentsUlid === null || !waitingForFrames || pendingPolls.current >= 30) {
-      return undefined;
-    }
-    const timer = window.setTimeout(() => {
-      pendingPolls.current += 1;
-      listMoments(momentsUlid).then(setMoments).catch(() => undefined).finally(() => setPollTick((tick) => tick + 1));
-    }, 10_000);
-    return () => window.clearTimeout(timer);
-  }, [momentsUlid, waitingForFrames, moments, pollTick]);
+  useAdaptivePolling({
+    enabled: !deleted && momentsUlid !== null && (hasCopies || refreshCopies || (waitingForFrames && pendingPolls < 30)),
+    intervalMs: 10_000,
+    onPoll: async () => {
+      if (momentsUlid === null) return;
+      if (waitingForFrames) setPendingPolls((count) => count + 1);
+      try {
+        const next = await listMoments(momentsUlid);
+        setMoments((current) => current === moments ? next : current);
+        setRefreshCopies(false);
+      } catch (error) {
+        if (hasCopies) {
+          // If access cannot be confirmed, hide those moments until a
+          // successful refresh. The adaptive poller backs off on errors.
+          setRefreshCopies(true);
+          setMoments((current) => current.filter((moment) => !moment.from_copy));
+        }
+        throw error;
+      }
+    },
+  });
 
   useEffect(() => () => {
     previewUrls.current.forEach((url) => URL.revokeObjectURL(url));
@@ -136,7 +145,11 @@ export function MediaViewPage() {
   const imageSettles = item.type === 'photo' && item.upload_status === 'ready' && !!item.url;
 
   const replaceMoment = (moment: VideoMoment): void => {
-    setMoments((current) => current.map((candidate) => (candidate.ulid === moment.ulid ? moment : candidate)));
+    // Edits return the moment in its source video's context.
+    setMoments((current) => current.map((candidate) => {
+      if (candidate.ulid !== moment.ulid) return candidate;
+      return candidate.from_copy ? { ...moment, from_copy: true, can_use_as_cover: false } : moment;
+    }));
   };
 
   const makeChapterFromMoment = async (moment: VideoMoment): Promise<void> => {
@@ -296,7 +309,7 @@ export function MediaViewPage() {
                   previewUrls.current.add(preview);
                   setLocalPreviews((current) => new Map(current).set(moment.ulid, preview));
                 }
-                pendingPolls.current = 0;
+                setPendingPolls(0);
                 setCapturing(false);
                 toast.success('Moment saved.');
               }}
@@ -336,18 +349,7 @@ export function MediaViewPage() {
       {item.interests.length > 0 && (
         <p className="text-sm text-muted-foreground">{item.interests.map((i) => i.name).join(', ')}</p>
       )}
-      {item.canonical_post && (
-        <section className="mx-auto w-full max-w-3xl">
-          <h2 className="mb-3 text-lg font-semibold">Discussion</h2>
-          <CommentThread postId={item.canonical_post.id} initialCount={item.canonical_post.comment_count} />
-        </section>
-      )}
-      {!item.canonical_post && (
-        <StartDiscussion
-          endpoint={`/api/media/by-ulid/${encodeURIComponent(item.ulid)}/discussion`}
-          onStarted={(post) => setItem((current) => current === null ? current : { ...current, canonical_post: post })}
-        />
-      )}
+      <MediaDiscussion key={item.ulid} media={item} onStarted={(post) => setItem((current) => current === null ? current : { ...current, canonical_post: post })} />
 
       {item.share_links?.available && <ShareLinksDialog mediaUlid={item.ulid} open={shareOpen} onOpenChange={setShareOpen} />}
       <AlertDialog open={deleteOpen} onOpenChange={(open) => { if (!deleteBusy) setDeleteOpen(open); }}>

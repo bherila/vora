@@ -301,7 +301,15 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
     const scope = destination.kind === 'private'
       ? `private:${destination.uploadBatch}:${destination.destination?.kind ?? 'unassigned'}:${destination.destination?.kind === 'profile' ? 'account' : destination.destination?.ulid ?? 'none'}`
       : isEvent ? `event:${eventUlid}` : isLibrary ? `library:${libraryCollectionUlid ?? 'all'}` : `gallery:${selectedCharacterId ?? 'account'}`;
-    const currentSessionKey = multipartSessionKey(fileHash, scope);
+    // Event choice is a mutable hint for a private batch. A video started
+    // before choosing, or before switching events, still has the same bytes
+    // and owner. Honor an older event-specific session when one exists.
+    const scopedKey = multipartSessionKey(fileHash, scope);
+    const mutableEvent = destination.kind === 'private' && destination.destination?.kind === 'event'
+      && fileHash !== null && !readMultipartSession(scopedKey);
+    const currentSessionKey = mutableEvent
+      ? multipartSessionKey(fileHash, `private:${destination.uploadBatch}:unassigned:none`)
+      : scopedKey;
     sessionKey = currentSessionKey;
     const uploadPayload = {
       type,
@@ -337,7 +345,7 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
         character_id: selectedCharacterId,
       }),
     };
-    const context = destination.kind === 'private' ? JSON.stringify({ private: destination.destination, title: uploadPayload.title }) : JSON.stringify({
+    const context = destination.kind === 'private' ? JSON.stringify({ private: mutableEvent ? null : destination.destination, title: uploadPayload.title }) : JSON.stringify({
       audience: 'audience' in uploadPayload ? uploadPayload.audience : null,
       audience_user_ids: [...new Set('audience_user_ids' in uploadPayload ? uploadPayload.audience_user_ids : [])].sort((a, b) => a - b),
       discoverable: 'discoverable' in uploadPayload ? uploadPayload.discoverable : null,
