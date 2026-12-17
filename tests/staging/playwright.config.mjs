@@ -18,6 +18,7 @@ export default defineConfig({
   metadata: {
     profile: process.env.LOCAL_STAGING_APP_PROFILE ?? 'vora',
     mailUrl: process.env.STAGING_MAIL_URL ?? 'http://127.0.0.1:18025',
+    encryptedHls: !!process.env.LOCAL_STAGING_HLS_KEKS,
     expectMultipartVideo: process.env.LOCAL_STAGING_MULTIPART_THRESHOLD_BYTES === '1024',
     transcoderImage: process.env.STAGING_TRANSCODER_IMAGE ?? '',
   },

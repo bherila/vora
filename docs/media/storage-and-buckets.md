@@ -590,3 +590,12 @@ without adding JavaScript eval or WebAssembly eval permissions. The unmodified
 heic-to dependency's LGPL license is distributed at
 `public/licenses/heic-to-LICENSE.txt`; its version/source are pinned in the pnpm
 lockfile and [upstream source](https://github.com/hoppergee/heic-to).
+
+## Optional HLS encryption at rest
+
+With encryption enabled at the transcoder, the HLS destination disk holds
+AES-128-CBC encrypted init sections and media segments. The wrapped data key
+is under the same output prefix and is reclaimed by the transcoder with that
+tree. Manifests, IVs, metadata, scenes, frames, thumbnails, mappings and
+fingerprints remain readable. This feature leaves video sources, review
+copies and the photo bucket unchanged. See [playback and rollout](s3-hls-integration.md#encrypted-outputs).

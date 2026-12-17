@@ -246,15 +246,16 @@ trait HasPrivacyPolicy
      * A snapshot of the current privacy policy, used as the before/after state
      * for {@see PrivacyAuditor}.
      *
+     * @param  list<int>|null  $sortedMemberIds  Preloaded under the content locks.
      * @return array{audience: string, discoverable: bool, member_ids: list<int>}
      */
-    public function privacySnapshot(): array
+    public function privacySnapshot(?array $sortedMemberIds = null): array
     {
         return [
             'audience' => $this->audience->value,
             'discoverable' => (bool) $this->discoverable,
             'member_ids' => $this->audience === Audience::SpecificPeople
-                ? $this->audienceMembers()->pluck('user_id')->map('intval')->sort()->values()->all()
+                ? $sortedMemberIds ?? $this->audienceMembers()->pluck('user_id')->map('intval')->sort()->values()->all()
                 : [],
         ];
     }

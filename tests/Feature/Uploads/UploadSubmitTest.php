@@ -339,4 +339,41 @@ class UploadSubmitTest extends TestCase
 
         $this->assertDatabaseHas('upload_batches', ['user_id' => $this->owner->id, 'batch' => $this->batch, 'destination_kind' => 'profile', 'event_id' => null]);
     }
+
+    public function test_large_submit_batches_duplicate_and_privacy_queries_for_each_destination(): void
+    {
+        $collection = $this->owner->libraryCollections()->create(['name' => 'Trip']);
+        $event = $this->event();
+        foreach ([
+            ['kind' => 'profile'],
+            ['kind' => 'event', 'ulid' => $event->ulid],
+            ['kind' => 'collection', 'ulid' => $collection->ulid],
+        ] as $destination) {
+            $items = collect(range(1, 40))->map(fn (int $minute) => $this->draft(['reported_captured_at' => sprintf('2025-08-01T12:%02d:00', $minute)]));
+            $profile = $destination['kind'] === 'profile';
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            try {
+                $this->actingAs($this->owner)->postJson('/api/uploads/commit', [
+                    'request_id' => (string) Str::uuid(),
+                    'upload_batch' => $this->batch,
+                    'destination' => $destination,
+                    'media_ulids' => $items->pluck('ulid')->all(),
+                    ...($profile ? ['audience' => 'everyone', 'discoverable' => true, 'announce' => true] : []),
+                ])->assertOk()->assertJsonCount(40, 'data.results');
+                $queries = DB::getQueryLog();
+            } finally {
+                DB::disableQueryLog();
+            }
+            // The limit includes HTTP middleware and the idempotency receipt.
+            $this->assertLessThan(50, count($queries), $destination['kind']);
+            if ($destination['kind'] === 'event') {
+                $this->assertSame(40, Media::where('event_id', $event->id)->distinct()->count('captured_at'));
+                $this->assertFalse(Media::where('event_id', $event->id)->whereColumn('captured_at', '!=', 'gallery_sort_at')->exists());
+            }
+            $this->assertSame(40, PrivacyAuditLog::query()->where('action', PrivacyAuditLog::ACTION_SUBMITTED)
+                ->whereIn('privacyable_id', $items->pluck('id'))->count());
+        }
+        $this->assertSame(40, $collection->items()->count());
+    }
 }

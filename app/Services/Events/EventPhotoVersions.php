@@ -49,9 +49,16 @@ class EventPhotoVersions
 
     public static function normalizeHash(?string $hash): ?string
     {
-        $bytes = $hash === null ? false : base64_decode($hash, true);
+        $bytes = self::decodeHash($hash);
 
-        return $bytes !== false && strlen($bytes) === 32 ? base64_encode($bytes) : null;
+        return $bytes === null ? null : base64_encode($bytes);
+    }
+
+    private static function decodeHash(?string $hash): ?string
+    {
+        $bytes = PerceptualHash::decode($hash);
+
+        return $bytes !== null && strlen($bytes) === 32 ? $bytes : null;
     }
 
     /** @param array<string, mixed>|null $metadata @return array<string, mixed> */
@@ -106,18 +113,78 @@ class EventPhotoVersions
         if (! $this->groupable($media, $hash) || ! $media->isReady()) {
             return;
         }
-        $query = $this->candidates($media);
-        $candidate = $this->hashCandidate($query, (string) $hash);
-        if ($candidate === null && $recolouredId !== null && $media->thumbnail_key !== null) {
-            $candidate = (clone $query)->whereKey($recolouredId)->first(['id', 'ulid', 'photo_group_ulid']);
+        $this->groupSubmittedPhotos([$media]);
+        if ($media->photo_group_ulid === null && $recolouredId !== null && $media->thumbnail_key !== null) {
+            $candidate = $this->candidates($media)->whereKey($recolouredId)->first(['id', 'ulid', 'photo_group_ulid']);
+            if ($candidate !== null) {
+                $this->join($media, $candidate->photo_group_ulid ?? $candidate->ulid);
+            }
         }
-        if ($candidate !== null) {
-            // An unmatched root keeps NULL and implicitly owns its ULID. Only
-            // the new locked row changes; older media locks and Saves stay intact.
-            $media->photo_group_ulid = $candidate->photo_group_ulid ?? $candidate->ulid;
-            $media->saveQuietly();
-            // An approved photo joined a version group on approval; it now
-            // follows its own versions instead.
+    }
+
+    /**
+     * The drafts have all been saved as Event media. Start with the pool
+     * before Submit and introduce them in submission order, as though each
+     * had been grouped immediately after its own save.
+     *
+     * @param  list<Media>  $media  Locked rows for one owner and Event
+     */
+    public function groupSubmittedPhotos(array $media): void
+    {
+        $photos = $hashes = $decoded = [];
+        $first = null;
+        foreach ($media as $photo) {
+            if (! $this->eventPhoto($photo) || ! $photo->isReady() || $photo->perceptual_hash === null) {
+                continue;
+            }
+            $first ??= $photo;
+            if ($photo->user_id !== $first->user_id || $photo->event_id !== $first->event_id) {
+                throw new \LogicException('An Event grouping pass must stay within one uploader and Event.');
+            }
+            $photos[$photo->id] = $photo;
+            $bytes = $decoded[$photo->id] = self::decodeHash($photo->perceptual_hash);
+            if ($bytes !== null) {
+                $hashes[$photo->id] = base64_encode($bytes);
+            }
+        }
+        if ($first === null || $hashes === []) {
+            return;
+        }
+
+        $pool = $this->candidates($first, array_keys($photos));
+        $exact = $this->exactMatches($pool, array_values(array_unique($hashes)));
+        // Skip the recent scan when all inputs already have exact matches.
+        [$recent, $roots] = array_diff($hashes, array_keys($exact)) === [] ? [[], []] : $this->recentMatches($pool);
+        foreach ($photos as $id => $photo) {
+            $hash = $hashes[$id] ?? null;
+            $bytes = $decoded[$id];
+            if ($hash !== null && $photo->photo_group_ulid === null) {
+                $match = $exact[$hash]['root'] ?? null;
+                if ($match === null) {
+                    $near = PerceptualHash::nearest($bytes, $recent, self::MAX_DISTANCE, self::NEAR_CANDIDATE_LIMIT);
+                    $match = $near === null ? null : $roots[$near];
+                }
+                if ($match !== null) {
+                    $this->join($photo, $match);
+                }
+            }
+            // A grouped exact match wins over an ungrouped one, then the oldest id wins.
+            $roots[$id] = $photo->photo_group_ulid ?? $photo->ulid;
+            $rank = [$photo->photo_group_ulid === null, $id];
+            if ($hash !== null && $photo->perceptual_hash === $hash && (! isset($exact[$hash]) || $rank < $exact[$hash]['rank'])) {
+                $exact[$hash] = ['rank' => $rank, 'root' => $roots[$id]];
+            }
+            $recent[$id] = $bytes;
+            krsort($recent, SORT_NUMERIC);
+        }
+    }
+
+    private function join(Media $media, string $root): void
+    {
+        // Only the new locked row changes. An unmatched root implicitly owns its ULID.
+        $media->photo_group_ulid = $root;
+        $media->saveQuietly();
+        if ($media->version_group_ulid !== null || $media->version_sha256 !== null) {
             app(PhotoVersionGroups::class)->reassign($media);
         }
     }
@@ -158,7 +225,11 @@ class EventPhotoVersions
             return null;
         }
         $query = $this->candidates($media);
-        if ($this->hashCandidate($query, (string) $hash) !== null) {
+        if (isset($this->exactMatches($query, [(string) $hash])[$hash])) {
+            return null;
+        }
+        [$recent] = $this->recentMatches($query);
+        if (PerceptualHash::nearest(PerceptualHash::decode($hash), $recent, self::MAX_DISTANCE, self::NEAR_CANDIDATE_LIMIT) !== null) {
             return null;
         }
         $candidates = (clone $query)->where('captured_at', $media->captured_at)
@@ -194,47 +265,69 @@ class EventPhotoVersions
 
     private function groupable(Media $media, ?string $hash): bool
     {
-        return $media->purpose === MediaPurpose::Event && $media->type === MediaType::Photo
-            && self::supportsMime($media->mime_type)
-            && $media->event_id !== null && $hash !== null && $media->photo_group_ulid === null;
+        return $this->eventPhoto($media) && $hash !== null && $media->photo_group_ulid === null;
     }
 
-    /** @return Builder<Media> */
-    private function candidates(Media $media): Builder
+    private function eventPhoto(Media $media): bool
+    {
+        return $media->purpose === MediaPurpose::Event && $media->type === MediaType::Photo
+            && self::supportsMime($media->mime_type) && $media->event_id !== null;
+    }
+
+    /**
+     * @param  list<int>|null  $exclude
+     * @return Builder<Media>
+     */
+    private function candidates(Media $media, ?array $exclude = null): Builder
     {
         return Media::query()->where('purpose', MediaPurpose::Event)->where('type', MediaType::Photo)
             ->whereIn('mime_type', self::MIME_TYPES)
             ->where('user_id', $media->user_id)
-            ->where('event_id', $media->event_id)->where('upload_status', 'ready')->whereKeyNot($media->id)
+            ->where('event_id', $media->event_id)->where('upload_status', 'ready')->whereKeyNot($exclude ?? $media->id)
             ->whereNotNull('perceptual_hash');
     }
 
-    /** @param Builder<Media> $query */
-    private function hashCandidate(Builder $query, string $hash): ?Media
+    /**
+     * Find one winner per encoded hash even outside the recent window.
+     * Keep the indexed lookup. HEX separates case variants under MariaDB's
+     * default collation, and the PHP map looks up the exact encoded bytes.
+     *
+     * @param  Builder<Media>  $query
+     * @param  list<string>  $hashes
+     * @return array<string, array{root: string, rank: array{bool,int}}>
+     */
+    private function exactMatches(Builder $query, array $hashes): array
     {
-        // The indexed exact lookup is not restricted by the recent near-match
-        // window, so an older exact visual hash remains discoverable.
-        $exact = (clone $query)->where('perceptual_hash', $hash)
-            // Base64 is case-sensitive; MariaDB's default text collation is
-            // not. Keep the indexed lookup and verify exact encoded bytes.
-            ->whereRaw('HEX(perceptual_hash) = ?', [strtoupper(bin2hex($hash))]);
-        $candidate = (clone $exact)->whereNotNull('photo_group_ulid')->orderBy('id')->first(['id', 'ulid', 'photo_group_ulid'])
-            ?? $exact->orderBy('id')->first(['id', 'ulid', 'photo_group_ulid']);
-        if ($candidate !== null) {
-            return $candidate;
-        }
-        $distance = self::MAX_DISTANCE + 1;
-        foreach ((clone $query)->orderByDesc('id')->limit(self::NEAR_CANDIDATE_LIMIT)->get(['id', 'ulid', 'photo_group_ulid', 'perceptual_hash']) as $possible) {
-            $normalized = self::normalizeHash($possible->perceptual_hash);
-            $bits = $normalized === null ? null : PerceptualHash::hammingDistance($hash, $normalized);
-            if ($bits !== null && $bits <= self::MAX_DISTANCE
-                && ($candidate === null || $bits < $distance || ($bits === $distance && $possible->id < $candidate->id))) {
-                $candidate = $possible;
-                $distance = $bits;
-            }
+        $ids = (clone $query)->whereIn('perceptual_hash', $hashes)
+            ->whereIn(DB::raw('HEX(perceptual_hash)'), array_map(static fn (string $hash): string => strtoupper(bin2hex($hash)), $hashes))
+            ->selectRaw('COALESCE(MIN(CASE WHEN photo_group_ulid IS NOT NULL THEN id END), MIN(id))')
+            ->groupByRaw('HEX(perceptual_hash)');
+        $matches = [];
+        foreach (Media::whereIn('id', $ids->toBase())->toBase()->get(['id', 'ulid', 'photo_group_ulid', 'perceptual_hash']) as $row) {
+            $matches[$row->perceptual_hash] = [
+                'root' => $row->photo_group_ulid ?? $row->ulid,
+                'rank' => [$row->photo_group_ulid === null, $row->id],
+            ];
         }
 
-        return $candidate;
+        return $matches;
+    }
+
+    /**
+     * @param  Builder<Media>  $query
+     * @return array{array<int, ?string>, array<int, string>}
+     */
+    private function recentMatches(Builder $query): array
+    {
+        $recent = $roots = [];
+        $rows = (clone $query)->orderByDesc('id')->limit(self::NEAR_CANDIDATE_LIMIT)
+            ->toBase()->get(['id', 'ulid', 'photo_group_ulid', 'perceptual_hash']);
+        foreach ($rows as $row) {
+            $recent[$row->id] = self::decodeHash($row->perceptual_hash);
+            $roots[$row->id] = $row->photo_group_ulid ?? $row->ulid;
+        }
+
+        return [$recent, $roots];
     }
 
     private function thumbnailLimit(): int
