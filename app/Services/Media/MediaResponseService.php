@@ -4,6 +4,7 @@ namespace App\Services\Media;
 
 use App\Enums\MediaDerivativeKind;
 use App\Models\Media;
+use App\Models\MediaObject;
 use App\Models\User;
 use App\Services\FileStorageService;
 use App\Support\MediaPresenter;
@@ -39,6 +40,10 @@ class MediaResponseService
             return $extras;
         }
 
+        if ($this->assets->upgradeRoute($media)) {
+            return array_replace($extras, $this->assets->imageUrls($media), ['live' => $this->hls->liveStatus($media, $resolveHls)]);
+        }
+
         $ttl = (int) config('media.view_url_ttl', 60);
 
         $shouldSignOriginal = ! $media->type->isVideo() || $includeOriginalVideoUrl;
@@ -53,13 +58,12 @@ class MediaResponseService
                 stable: true,
             );
         } elseif ($shouldSignOriginal && ! $media->requiresPhotoPreview()) {
-            $extras['url'] = $this->storage->getSignedViewUrl(
-                $media->disk,
-                $media->playbackObjectKey(),
-                $ttl,
-                $media->mime_type,
-                stable: ! $media->type->isVideo(),
-            );
+            // A rejected item's working original can be a shared object.
+            // Never expose its common storage key to the uploader.
+            $key = $media->playbackObjectKey();
+            $extras['url'] = str_starts_with($key, MediaObject::VERIFIED_PREFIX)
+                ? route('media.asset', ['ulid' => $media->ulid, 'variant' => 'original'], false)
+                : $this->storage->getSignedViewUrl($media->disk, $key, $ttl, $media->mime_type, stable: ! $media->type->isVideo());
         }
 
         $thumbnailKey = $media->playbackThumbnailKey();
@@ -135,6 +139,7 @@ class MediaResponseService
      */
     public function page(LengthAwarePaginator $paginator, bool $includeOriginalVideoUrls = false, ?User $uploader = null): array
     {
+        $this->assets->prepareRoutes($paginator->items());
         $data = collect($paginator->items())
             ->map(fn (Media $m): array => $this->forUploader($this->item($m, resolveHls: false, includeOriginalVideoUrl: $includeOriginalVideoUrls), $m, $uploader))
             ->values()
@@ -154,6 +159,7 @@ class MediaResponseService
      */
     public function visitorPage(LengthAwarePaginator $paginator): array
     {
+        $this->assets->prepareRoutes($paginator->items());
         $data = collect($paginator->items())
             ->map(fn (Media $media): array => $this->visitorItem($media, resolveHls: false))
             ->values()

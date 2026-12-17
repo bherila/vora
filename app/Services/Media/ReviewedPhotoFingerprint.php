@@ -33,21 +33,7 @@ final class ReviewedPhotoFingerprint
     /** @return array<string, mixed> */
     private function measure(Media $media, string $key): array
     {
-        $stream = $this->storage->readStream($media->disk, $key);
-        if (! is_resource($stream)) {
-            return [];
-        }
-        $temporary = tmpfile();
-        try {
-            if ($temporary === false) {
-                return [];
-            }
-            $limit = MediaType::Photo->maxBytes();
-            $size = stream_copy_to_stream($stream, $temporary, $limit + 1);
-            if ($size === false || $size < 1 || $size > $limit || $size !== (int) $media->size_bytes) {
-                return [];
-            }
-            $path = stream_get_meta_data($temporary)['uri'];
+        return $this->read($media, $key, static function (string $path): array {
             $facts = ['version_sha256' => LocalPhoto::hash($path)];
             $mime = LocalPhoto::mimeType($path);
             if ($mime !== null && extension_loaded('gd')) {
@@ -59,6 +45,32 @@ final class ReviewedPhotoFingerprint
             }
 
             return $facts;
+        }) ?? [];
+    }
+
+    /** @template T
+     * @param  callable(string): T  $consume
+     * @return T|null
+     */
+    public function read(Media $media, string $key, callable $consume): mixed
+    {
+        $stream = $this->storage->readStream($media->disk, $key);
+        if (! is_resource($stream)) {
+            return null;
+        }
+        $temporary = tmpfile();
+        try {
+            if ($temporary === false) {
+                return null;
+            }
+            $limit = MediaType::Photo->maxBytes();
+            $size = stream_copy_to_stream($stream, $temporary, $limit + 1);
+            if ($size === false || $size < 1 || $size > $limit || $size !== (int) $media->size_bytes) {
+                return null;
+            }
+            $path = stream_get_meta_data($temporary)['uri'];
+
+            return $consume($path);
         } finally {
             fclose($stream);
             if (is_resource($temporary)) {

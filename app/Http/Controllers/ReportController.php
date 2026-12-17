@@ -106,12 +106,12 @@ class ReportController extends Controller
         $video = $moment?->media;
         if (! $moment instanceof VideoMoment
             || ! $video instanceof Media
-            || $video->trashed()
+            || $video->trashed() || $video->isRejected() || ! $video->type->isVideo()
             || $video->purpose !== MediaPurpose::Gallery
             || $moment->user_id === $reporter->id
             || ! Gate::allows('view', $video)
             || ($video->user_id !== $reporter->id && $this->restrictions->denies($reporter, RestrictionCapability::MediaView))
-            || ! $this->moments->visibleTo($video, $reporter)->whereKey($moment->id)->exists()) {
+            || ! $this->moments->visibleTo($video, $reporter, includeCopies: false)->whereKey($moment->id)->exists()) {
             return response()->json(['success' => false, 'message' => 'Not found.'], 404);
         }
 

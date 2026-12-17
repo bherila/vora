@@ -113,6 +113,29 @@ class MediaModerationService
 
     public function reject(Media $media, User $admin, ?string $notes = null): void
     {
+        DB::transaction(function () use ($media, $admin, $notes): void {
+            // A worker can have promoted this row since it was read. Hold the
+            // original lock through the entire takedown, including retained
+            // Library rows. A racing attach must see the retired identity.
+            $media->setRawAttributes(Media::withTrashed()->lockForUpdate()->findOrFail($media->id)->getAttributes(), true);
+            if (str_starts_with($media->object_key, MediaObject::VERIFIED_PREFIX)) {
+                $object = MediaObject::lockForUpdate()->findOrFail($media->original_object_id);
+                $object->forceFill(['dedup_identity' => null, 'taken_down_at' => now()])->save();
+                $others = Media::withTrashed()->where('original_object_id', $object->id)
+                    ->whereKeyNot($media->id)->orderBy('id')->lockForUpdate()->get();
+                foreach ($others as $other) {
+                    if (! $other->isRejected()) {
+                        $this->rejectOne($other, $admin, null);
+                    }
+                }
+            }
+
+            $this->rejectOne($media, $admin, $notes);
+        }, 3);
+    }
+
+    private function rejectOne(Media $media, User $admin, ?string $notes): void
+    {
         // Clearing the reviewed slots releases their bytes at commit.
         // Browser captures of the video live outside its HLS output; delete
         // them now rather than leave copies of rejected content behind.

@@ -3,6 +3,7 @@
 namespace App\Services\Library;
 
 use App\Enums\MediaPurpose;
+use App\Models\LibraryCollection;
 use App\Models\LibraryItem;
 use App\Models\Media;
 use App\Models\User;
@@ -10,6 +11,7 @@ use App\Services\Events\EventAccess;
 use App\Services\Media\AccountStorageQuota;
 use App\Services\Media\MediaService;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class LibraryService
 {
@@ -85,6 +87,35 @@ class LibraryService
             'source' => $media->user_id === $user->id ? 'upload' : 'saved',
             'title' => $title ?? $media->title,
         ]);
+    }
+
+    /**
+     * Submit already holds the account, collection and media locks. Reuse
+     * existing items (including titles) and fetch just this batch's IDs.
+     *
+     * @param  list<Media>  $drafts
+     */
+    public function referenceUploads(User $owner, array $drafts, ?LibraryCollection $collection): void
+    {
+        $items = $owner->libraryItems()->whereIn('media_id', array_column($drafts, 'id'));
+        $existing = (clone $items)->pluck('id', 'media_id');
+        $new = [];
+        foreach ($drafts as $media) {
+            abort_unless($media->user_id === $owner->id && ! $media->trashed(), 404);
+            if (! $existing->has($media->id)) {
+                $this->quota->assertCanReference($owner, $media);
+                $new[] = ['user_id' => $owner->id, 'media_id' => $media->id, 'source' => 'upload', 'title' => $media->title, 'ulid' => (string) Str::ulid()];
+            }
+        }
+        if ($new !== []) {
+            LibraryItem::query()->fillAndInsert($new);
+        }
+        if ($collection !== null) {
+            abort_unless($collection->user_id === $owner->id, 404);
+            $ids = $items->pluck('id');
+            $attached = $collection->items()->whereIn('library_items.id', $ids)->pluck('library_items.id');
+            $collection->items()->attach($ids->diff($attached)->all());
+        }
     }
 
     public function addToCollection(User $user, LibraryItem $item, ?string $ulid): void

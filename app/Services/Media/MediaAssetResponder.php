@@ -6,6 +6,7 @@ use App\Enums\EventVisibility;
 use App\Enums\MediaDerivativeKind;
 use App\Enums\MediaPurpose;
 use App\Models\Media;
+use App\Models\MediaObject;
 use App\Models\User;
 use App\Services\Events\EventAccess;
 use App\Services\FileStorageService;
@@ -44,10 +45,56 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class MediaAssetResponder
 {
-    public function __construct(private readonly FileStorageService $storage) {}
+    /** @var \WeakMap<Media, bool> */
+    private \WeakMap $upgradeRoutes;
+
+    public function __construct(private readonly FileStorageService $storage, private readonly PhotoDisplayUpgrade $upgrades)
+    {
+        $this->upgradeRoutes = new \WeakMap;
+    }
+
+    /** @param list<Media> $items */
+    public function prepareRoutes(array $items): void
+    {
+        $viewer = auth()->user();
+        $widths = $viewer instanceof User ? $this->upgrades->largest($items, $viewer) : [];
+        foreach ($items as $item) {
+            $this->upgradeRoutes[$item] = PhotoDisplayUpgrade::eligible($item)
+                && ($widths[$item->version_group_ulid] ?? 0) > $item->version_width;
+        }
+    }
+
+    public function upgradeRoute(Media $media): bool
+    {
+        if (! PhotoDisplayUpgrade::eligible($media)) {
+            return false;
+        }
+        if (! isset($this->upgradeRoutes[$media])) {
+            $this->prepareRoutes([$media]);
+        }
+
+        return $this->upgradeRoutes[$media];
+    }
 
     public function respond(Request $request, Media $media, string $variant, bool $allowVideoOriginal = false): Response
     {
+        $kind = MediaDerivativeKind::tryFrom($variant);
+        $viewer = $request->user();
+        if ($kind !== null && $viewer instanceof User) {
+            $jpeg = $this->upgrades->jpeg($media, $viewer, $kind);
+            if ($jpeg !== null) {
+                return response($jpeg, 200, [
+                    'Content-Type' => 'image/jpeg', 'Cache-Control' => 'private, no-store',
+                    'X-Content-Type-Options' => 'nosniff', 'Content-Disposition' => 'inline',
+                ]);
+            }
+        }
+        // Small gallery photos have no display derivative. If a better
+        // version disappears, serve the same source their listing used.
+        if ($variant === 'display' && $media->isGalleryMedia() && ! $media->type->isVideo()
+            && $media->playbackDisplayKey() === null && ! $media->requiresPhotoPreview() && $media->version_sha256 !== null) {
+            $variant = 'original';
+        }
         $asset = $this->asset($media, $variant, $allowVideoOriginal);
         abort_unless($asset !== null, 404, 'Not found.');
         ['disk' => $disk, 'key' => $key, 'content_type' => $contentType] = $asset;
@@ -134,6 +181,16 @@ class MediaAssetResponder
         if (! $media->isReady()) {
             return $urls;
         }
+        if ($this->upgradeRoute($media)) {
+            foreach (['url' => 'display', 'thumbnail_url' => 'thumbnail'] as $field => $kind) {
+                if ($kind === 'thumbnail' && $media->playbackThumbnailKey() === null) {
+                    continue;
+                }
+                $urls[$field] = route($routeName, ['ulid' => $routeUlid ?? $media->ulid, 'variant' => $kind], false);
+            }
+
+            return $urls;
+        }
         $variants = [];
         $display = $this->displayVariant($media, $previewOnly);
         if ($display !== null) {
@@ -168,7 +225,7 @@ class MediaAssetResponder
         if ($media->type->isVideo()) {
             return null;
         }
-        if ($media->playbackDisplayKey() !== null) {
+        if ($media->playbackDisplayKey() !== null || $this->upgradeRoute($media)) {
             return 'display';
         }
         if ($previewOnly || $media->requiresPhotoPreview()) {
@@ -221,6 +278,7 @@ class MediaAssetResponder
     private function mayRedirect(string $disk, string $key): bool
     {
         return (bool) config('media.direct_assets.enabled', false)
+            && ! str_starts_with($key, MediaObject::VERIFIED_PREFIX)
             && ! MediaObjectKeys::exposesUserId($key)
             && $this->storage->providesDirectUrls($disk);
     }

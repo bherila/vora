@@ -13,14 +13,14 @@ use App\Models\VideoMoment;
 use App\Services\Media\VideoMomentService;
 use App\Services\Moderation\RestrictionGate;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
 
 /**
  * Saved frames of a gallery video. Everyone who can watch the video may save
  * moments and see shared ones; images are served per viewer (see
- * VideoMomentService::imageUrl).
+ * VideoMomentService::imageBytes).
  */
 class VideoMomentController extends Controller
 {
@@ -35,9 +35,9 @@ class VideoMomentController extends Controller
     public function index(Request $request, string $ulid): JsonResponse
     {
         $viewer = $this->viewer($request);
-        $video = $this->findVideo($request, $ulid);
+        $video = $this->findVideo($viewer, $ulid);
         $page = $this->moments->visibleTo($video, $viewer)
-            ->with(['user.profilePicture', 'character.profilePicture'])
+            ->with(['user.profilePicture', 'character.profilePicture', 'media:id,user_id'])
             ->orderBy('time_ms')->orderBy('id')
             ->cursorPaginate(self::PAGE_SIZE);
 
@@ -45,13 +45,13 @@ class VideoMomentController extends Controller
             'success' => true,
             'data' => collect($page->items())->map(fn (VideoMoment $m): array => $this->moments->present($m, $video, $viewer))->values(),
             'next_cursor' => $page->nextCursor()?->encode(),
-        ]);
+        ])->header('Cache-Control', 'private, no-store');
     }
 
     public function store(StoreVideoMomentRequest $request, string $ulid): JsonResponse
     {
         $viewer = $this->viewer($request);
-        $video = $this->findVideo($request, $ulid);
+        $video = $this->findVideo($viewer, $ulid);
         $result = $this->moments->create(
             $video,
             $viewer,
@@ -108,21 +108,27 @@ class VideoMomentController extends Controller
         return response()->json(['success' => true]);
     }
 
-    public function image(Request $request, VideoMoment $moment, string $variant): RedirectResponse
+    public function image(Request $request, VideoMoment $moment, string $variant): Response
     {
         [$viewer] = $this->authorizeMoment($request, $moment, authorOnly: false);
-        $url = $this->moments->imageUrl($moment, $viewer, $variant === 'thumb');
-        abort_if($url === null, 404, 'Not found.');
+        $bytes = $this->moments->imageBytes($moment, $viewer, $variant === 'thumb');
+        abort_if($bytes === null, 404, 'Not found.');
 
-        return redirect()->away($url, 302)->header('Cache-Control', 'private, no-store');
+        // A storage redirect would grant access even after the source
+        // video's audience changed. Reauthorize every image request.
+        return response($bytes, 200, [
+            'Content-Type' => str_starts_with($bytes, 'RIFF') ? 'image/webp' : 'image/jpeg',
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store',
+        ]);
     }
 
     public function useAsCover(UseMomentAsCoverRequest $request, string $ulid): JsonResponse
     {
         $viewer = $this->viewer($request);
-        $video = $this->findVideo($request, $ulid);
+        $video = $this->findVideo($viewer, $ulid);
         abort_unless(Gate::allows('update', $video) && $video->isApprovedContent(), 403, 'Only the uploader can change the cover.');
-        $moment = $this->moments->visibleTo($video, $viewer)->where('ulid', (string) $request->validated('moment'))->first();
+        $moment = $this->moments->visibleTo($video, $viewer, includeCopies: false)->where('ulid', (string) $request->validated('moment'))->first();
         abort_unless($moment instanceof VideoMoment, 404, 'Not found.');
         $this->moments->useAsCover($video, $moment);
 
@@ -137,16 +143,16 @@ class VideoMomentController extends Controller
         return $viewer;
     }
 
-    private function findVideo(Request $request, string $ulid): Media
+    private function findVideo(User $viewer, string $ulid): Media
     {
-        $video = Media::query()
-            ->where('purpose', MediaPurpose::Gallery->value)
-            ->where('ulid', $ulid)
-            ->first();
+        return $this->authorizeVideo($viewer, Media::query()->where('ulid', $ulid)->first());
+    }
+
+    private function authorizeVideo(User $viewer, ?Media $video): Media
+    {
+        abort_unless($video instanceof Media && $video->purpose === MediaPurpose::Gallery
+            && $video->type->isVideo() && ! $video->trashed() && ! $video->isRejected(), 404, 'Not found.');
         $this->authorizeOr404('view', $video);
-        /** @var Media $video */
-        abort_unless($video->type->isVideo(), 404, 'Not found.');
-        $viewer = $this->viewer($request);
         if ($video->user_id !== $viewer->id && $this->restrictions->denies($viewer, RestrictionCapability::MediaView)) {
             abort(403, 'Your account is restricted from viewing media.');
         }
@@ -163,13 +169,8 @@ class VideoMomentController extends Controller
     private function authorizeMoment(Request $request, VideoMoment $moment, bool $authorOnly): array
     {
         $viewer = $this->viewer($request);
-        $video = $moment->media;
-        abort_unless($video instanceof Media && $video->purpose === MediaPurpose::Gallery, 404, 'Not found.');
-        $this->authorizeOr404('view', $video);
-        if ($video->user_id !== $viewer->id && $this->restrictions->denies($viewer, RestrictionCapability::MediaView)) {
-            abort(403, 'Your account is restricted from viewing media.');
-        }
-        abort_unless($this->moments->visibleTo($video, $viewer)->whereKey($moment->id)->exists(), 404, 'Not found.');
+        $video = $this->authorizeVideo($viewer, $moment->media);
+        abort_unless($this->moments->visibleTo($video, $viewer, includeCopies: false)->whereKey($moment->id)->exists(), 404, 'Not found.');
         abort_if($authorOnly && $moment->user_id !== $viewer->id, 403, 'Only the author can change this moment.');
 
         return [$viewer, $video];

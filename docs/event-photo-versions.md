@@ -96,3 +96,31 @@ original downloads naturally retain whatever metadata the original contained.
 Client-supplied summaries and visual hashes are hints rather than independent
 server verification of image quality. Across uploaders they decide which copy a
 card shows; see [SECURITY.md](../SECURITY.md).
+
+## Display upgrades
+
+For verified gallery copies, Vora chooses a higher-resolution version at image
+request time. The listing can point to the recipient's own asset route when
+a wider candidate exists. The route always checks the viewer again. Only
+approved, ready, Everyone and discoverable photos from active accounts are
+eligible sources. Blocks, mutes, access restrictions, removed personas and
+the viewer's own-media preference apply. Private Event copies, Library-only
+uploads, inherited variants and public bearer links cannot provide upgrades.
+
+The eight widest candidates in the same group and aspect ratio are considered
+in order. A donor must have a server blockhash at most two bits away and pass
+a direct comparison against the recipient. Both reviewed files are checked
+against their verified SHA-256. Upright RGB images scaled to a 64-pixel long
+edge must have root mean square channel error at most 2 out of 255 and no
+channel difference greater than 16. A five-minute server cache holds only the
+recipient's comparison sample, keyed by its immutable digest. A mismatch,
+unsupported format or missing file falls back to that item's own image.
+
+The server renders a fresh JPEG thumbnail (480 px maximum) or display image
+(2048 px maximum) from the exact pixels it compared. No source metadata is
+copied. Originals and downloads always remain the requested uploader's.
+The upgraded response is private and no-store, without a redirect, signed
+URL or validator. The maximum reuse window for an upgraded response is
+**zero seconds** (zero redirect lifetime plus zero storage URL lifetime).
+The next request after a revocation uses another qualifying version or the
+recipient's own copy. This cannot recall bytes already received or in flight.

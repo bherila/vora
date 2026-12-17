@@ -2,11 +2,16 @@
 
 namespace App\Services\Media;
 
+use App\Enums\MediaPurpose;
+use App\Enums\MediaType;
+use App\Enums\RestrictionCapability;
 use App\Models\Character;
 use App\Models\Media;
+use App\Models\MediaObject;
 use App\Models\User;
 use App\Models\VideoMoment;
 use App\Services\FileStorageService;
+use App\Services\Moderation\RestrictionGate;
 use App\Support\BlockGraph;
 use App\Support\UserPresenter;
 use Illuminate\Database\Eloquent\Builder;
@@ -29,6 +34,7 @@ class VideoMomentService
         private readonly FrameRequestService $frames,
         private readonly HlsService $hls,
         private readonly MediaResponseService $responder,
+        private readonly RestrictionGate $restrictions,
     ) {}
 
     private function provisionalDisk(): string
@@ -39,14 +45,14 @@ class VideoMomentService
     /**
      * Moments of a video the viewer may see: shared ones and their own, from
      * authors who are active, not blocked either way, and whose persona (if
-     * any) still exists.
+     * any) still exists. The caller has authorized the requested gallery
+     * video. Apply the source check in SQL before counting or paginating.
      *
      * @return Builder<VideoMoment>
      */
-    public function visibleTo(Media $video, User $viewer): Builder
+    public function visibleTo(Media $video, User $viewer, bool $includeCopies = true): Builder
     {
         $query = VideoMoment::query()
-            ->where('video_moments.media_id', $video->id)
             ->where(fn (Builder $q) => $q->where('visibility', VideoMoment::VISIBILITY_SHARED)->orWhere('video_moments.user_id', $viewer->id))
             ->whereHas('user', fn (Builder $author) => $author->active())
             ->where(fn (Builder $q) => $q->whereNull('video_moments.character_id')->orWhereHas('character'));
@@ -54,7 +60,40 @@ class VideoMomentService
         /** @var Builder<VideoMoment> $visible */
         $visible = BlockGraph::visibleTo($query, $viewer, 'video_moments.user_id', 'video_moments.character_id');
 
-        return $visible;
+        if ($video->isHlsReady()) {
+            $visible->where('video_moments.content_id', $video->hls_content_id);
+        }
+        if (! $includeCopies || ! $this->hasVerifiedOriginal($video)) {
+            return $visible->where('video_moments.media_id', $video->id);
+        }
+
+        // The uploader's hash and the transcoder's content id alone are
+        // insufficient. Require the same immutable bytes AND playback output.
+        $sources = Media::query()->select('media.id')
+            ->where('original_object_id', $video->original_object_id)
+            ->where('hls_content_id', $video->hls_content_id)
+            ->where('type', MediaType::Video->value)
+            ->where('purpose', MediaPurpose::Gallery->value)
+            ->where('upload_status', 'ready')->where('moderation_status', 'approved')
+            ->whereHas('user', fn (Builder $owner) => $owner->active())
+            ->where(fn (Builder $q) => $q->whereNull('media.character_id')->orWhereHas('character'))
+            ->viewableBy($viewer);
+        if ($this->restrictions->denies($viewer, RestrictionCapability::MediaView)) {
+            $sources->where('media.user_id', $viewer->id);
+        }
+
+        return $visible->whereIn('video_moments.media_id', $sources);
+    }
+
+    private function hasVerifiedOriginal(Media $video): bool
+    {
+        if (! $video->isHlsReady() || ! $video->isApprovedContent() || ! str_starts_with($video->object_key, MediaObject::VERIFIED_PREFIX)) {
+            return false;
+        }
+        $object = MediaObject::find($video->original_object_id);
+
+        return $object instanceof MediaObject && $object->kind === 'original' && $object->shareable()
+            && $object->key === $video->object_key && $object->disk === $video->disk;
     }
 
     /**
@@ -151,18 +190,18 @@ class VideoMomentService
     }
 
     /**
-     * The URL of the image this viewer may see for a moment, or null:
+     * The image this viewer may see for a moment, or null:
      * the authoritative frame for everyone once it exists, otherwise the
      * provisional capture for its author only.
      */
-    public function imageUrl(VideoMoment $moment, User $viewer, bool $thumbnail): ?string
+    public function imageBytes(VideoMoment $moment, User $viewer, bool $thumbnail): ?string
     {
         if ($moment->frameReady()) {
-            return $this->frames->signedFrameUrl($moment->content_id, $moment->time_ms, $thumbnail);
+            return $this->frames->frameBytes($moment->content_id, $moment->time_ms, $thumbnail);
         }
         if ($moment->user_id === $viewer->id && $moment->provisional_key !== null
             && $moment->provisional_status === VideoMoment::PROVISIONAL_UPLOADED) {
-            return $this->storage->getSignedViewUrl($this->provisionalDisk(), $moment->provisional_key, 10, 'image/jpeg');
+            return $this->storage->get($this->provisionalDisk(), $moment->provisional_key);
         }
 
         return null;
@@ -177,6 +216,8 @@ class VideoMomentService
     public function present(VideoMoment $moment, Media $video, User $viewer): array
     {
         $isMine = $moment->user_id === $viewer->id;
+        $local = $moment->media_id === $video->id;
+        $uploader = $local ? $video->user_id : $moment->media?->user_id;
         $hasImage = $moment->frameReady()
             || ($isMine && $moment->provisional_status === VideoMoment::PROVISIONAL_UPLOADED);
 
@@ -187,12 +228,13 @@ class VideoMomentService
             'visibility' => $isMine ? $moment->visibility : VideoMoment::VISIBILITY_SHARED,
             'frame_status' => $moment->frame_status,
             'is_mine' => $isMine,
+            'from_copy' => ! $local,
             'can_edit' => $isMine,
-            'can_delete' => $isMine || $video->user_id === $viewer->id || $viewer->isAdmin(),
+            'can_delete' => $isMine || $uploader === $viewer->id || $viewer->isAdmin(),
             // Anyone but the author can report a moment they can see.
             'can_report' => ! $isMine,
-            'can_use_as_cover' => $moment->frameReady() && ($video->user_id === $viewer->id) && $video->isApprovedContent(),
-            'author' => $this->author($moment, $video),
+            'can_use_as_cover' => $local && $moment->frameReady() && ($video->user_id === $viewer->id) && $video->isApprovedContent(),
+            'author' => $this->author($moment),
             'image' => $hasImage ? [
                 // The URL changes when the server frame replaces the author's
                 // capture, so the browser fetches the new image.
@@ -207,7 +249,7 @@ class VideoMomentService
     /**
      * @return array<string, mixed>|null
      */
-    private function author(VideoMoment $moment, Media $video): ?array
+    private function author(VideoMoment $moment): ?array
     {
         $character = $moment->character;
         if ($moment->character_id !== null && $character instanceof Character && ! $character->is_linked) {

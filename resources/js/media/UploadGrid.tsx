@@ -134,7 +134,8 @@ export function UploadGrid({
   const [reasonFor, setReasonFor] = useState<number | null>(null);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [working, setWorking] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const [submitCount, setSubmitCount] = useState<number | null>(null);
+  const submitting = submitCount !== null;
   const [submitWarning, setSubmitWarning] = useState('');
   const requestIds = useRef(new Map<string, string>());
   const leaving = useRef(false);
@@ -380,7 +381,7 @@ export function UploadGrid({
 
   const submit = async (): Promise<void> => {
     if (submitDisabled || target === null) return;
-    setSubmitting(true);
+    setSubmitCount(0);
     let confirmed = 0;
     try {
       let send = ulids;
@@ -398,7 +399,7 @@ export function UploadGrid({
         confirmShared: selectedCollection?.shared === true,
         profile: isProfile ? { characterId, audience, audienceUserIds, discoverable: discoverable && !(characterId === null && onlyMe), announce: announce && !onlyMe, interestIds } : null,
         ulids: send,
-      }, (done) => { confirmed = done; });
+      }, (done) => { confirmed = done; setSubmitCount(done); });
       setSubmitWarning('');
       setSubmitted({ count, skipped: skippedCount });
       setSelecting(false);
@@ -409,7 +410,7 @@ export function UploadGrid({
       }
       toast.error(typeof error === 'string' ? error : error instanceof Error ? error.message : 'Could not submit. Try again.');
     } finally {
-      setSubmitting(false);
+      setSubmitCount(null);
     }
   };
 
@@ -419,7 +420,7 @@ export function UploadGrid({
   const reason = reasonTile ? skipReason(reasonTile, place, libraryName) : null;
   const locked = (grid.started && chosen) || submitting || submitted !== null;
   const verb = isProfile ? `Post ${plural(expected, 'file')}` : compact ? `Add ${plural(expected, 'file')}` : `Add ${plural(expected, 'file')} to ${place}`;
-  const submitLabel = submitting ? 'Submitting…' : busy && compact ? 'Waiting for uploads…' : verb;
+  const submitLabel = submitting ? `Submitting ${submitCount} of ${expected}…` : busy && compact ? 'Waiting for uploads…' : verb;
   const submitDisabled = busy || working || submitting || target === null || ulids.length + unknown.length === 0;
   const left = activeCount + waitingCount;
   const chooseBeforeSubmit = target === null && tiles.length > 0;
@@ -427,7 +428,7 @@ export function UploadGrid({
     ? compact ? `You can submit when uploading finishes (${left} left).` : `Available when uploading finishes (${left} left).${hasVideo ? ' Videos can keep processing after you submit.' : ''}`
     : hasVideo && ulids.length > 0 ? 'Videos keep processing after you submit.' : '';
 
-  const progressTitle = submitted ? `Added ${plural(submitted.count, 'file')} to ${place}`
+  const progressTitle = submitting ? submitLabel : submitted ? `Added ${plural(submitted.count, 'file')} to ${place}`
     : busy && !online ? 'Offline · waiting to reconnect'
     : busy ? (compact ? `Uploading ${uploadedCount} of ${counted.length}` : `Uploading ${plural(counted.length, 'file')}`)
       : counted.length === 0 ? 'Nothing new to upload'

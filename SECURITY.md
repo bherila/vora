@@ -72,6 +72,14 @@ enforces are listed under "Security invariants" in [AGENTS.md](AGENTS.md).
   matches the original, as with every client-made thumbnail. It trusts administrators
   and the page's code.
 
+- **Only the storage worker may create verified originals.** Keep external
+  writers out of `verified-media/`. The scheduler reads and verifies exact
+  bytes after PUT expiry, reserves fresh random keys, and rechecks leases and
+  object identity when attaching. It trusts the storage provider to preserve
+  those bytes. The upload API only checks the uploader's own duplicate scope.
+  Reviewed copies keep their own playback keys. Shared original identifiers
+  stay out of user responses. See [media invariants](docs/media/invariants.md).
+
 - **Photo versions across uploaders require server verification.** Vora reads
   immutable reviewed bytes in the scheduler and uses its own SHA-256, blockhash
   and measured dimensions. A browser claim cannot establish a cross-account
