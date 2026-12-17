@@ -288,6 +288,18 @@ describe('on a phone', () => {
     expect(screen.getByRole('button', { name: 'Add 1 file' })).toBeEnabled();
   });
 
+  it('removes selected uploads in one request scoped to their batch', async () => {
+    render(<Harness />);
+    choose(photos('a.jpg', 'b.jpg', 'c.jpg'));
+    await screen.findByRole('button', { name: 'Add 3 files' });
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+    for (const name of ['Select a.jpg', 'Select c.jpg']) fireEvent.click(screen.getByRole('button', { name }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(fetchWrapper.delete).toHaveBeenCalledWith('/api/uploads/unsubmitted', { upload_batch: firstBatch(), media_ids: [1, 3] }));
+    expect(fetchWrapper.delete).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Add 1 file' })).toBeEnabled();
+  });
+
   it('opens a skipped file’s reason in a bottom sheet', async () => {
     render(<Harness />);
     choose([new File(['x'], 'IMG_2047.AAE', { type: 'application/octet-stream' })]);

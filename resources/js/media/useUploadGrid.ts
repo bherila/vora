@@ -75,11 +75,17 @@ function bestMatch(matches: DuplicateMatch[] | undefined): DuplicateMatch | null
 const BUSY: ReadonlySet<TileStatus> = new Set(['checking', 'waiting', 'preparing', 'uploading']);
 
 /**
- * Delete one of this batch's files, only while it is not submitted: another
+ * Delete this batch’s selected drafts in bounded requests. Another
  * tab may have submitted the batch since this page last looked.
  */
-function deleteUnsubmitted(uploadBatch: string, mediaId: number): Promise<unknown> {
-  return fetchWrapper.delete('/api/uploads/unsubmitted', { upload_batch: uploadBatch, media_id: mediaId });
+async function deleteUnsubmitted(uploadBatch: string, mediaIds: number[]): Promise<void> {
+  for (let start = 0; start < mediaIds.length; start += 100) {
+    const ids = mediaIds.slice(start, start + 100);
+    await fetchWrapper.delete('/api/uploads/unsubmitted', {
+      upload_batch: uploadBatch,
+      ...(ids.length === 1 ? { media_id: ids[0] } : { media_ids: ids }),
+    });
+  }
 }
 
 export function isBusy(tile: GridTile): boolean {
@@ -210,7 +216,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
         if (generation.current !== generationAtStart) return;
         if (!tilesRef.current.some((other) => other.id === tile.id)) {
           // Removed while it finished: it was never submitted, so delete it.
-          await deleteUnsubmitted(batchRef.current, media.id).catch(() => {});
+          await deleteUnsubmitted(batchRef.current, [media.id]).catch(() => {});
           return;
         }
         // A resumed file chosen again completes the same media: keep one tile.
@@ -302,10 +308,11 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   const remove = useCallback(async (ids: number[]): Promise<void> => {
     const removed = tilesRef.current.filter((tile) => ids.includes(tile.id));
     update((items) => items.filter((tile) => !ids.includes(tile.id)));
+    for (const tile of removed) uploads.current.get(tile.id)?.controller.abort();
+    const mediaIds = removed.flatMap((tile) => tile.media && (tile.status === 'uploaded' || (tile.status === 'failed' && !tile.file)) ? [tile.media.id] : []);
+    await deleteUnsubmitted(batchRef.current, mediaIds);
     for (const tile of removed) {
-      uploads.current.get(tile.id)?.controller.abort();
-      if (tile.media && (tile.status === 'uploaded' || (tile.status === 'failed' && !tile.file))) await deleteUnsubmitted(batchRef.current, tile.media.id);
-      else if (tile.reservation) await discardUploadReservation(tile.reservation);
+      if (!tile.media && tile.reservation) await discardUploadReservation(tile.reservation);
     }
   }, [update]);
 

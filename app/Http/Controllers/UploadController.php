@@ -216,7 +216,8 @@ class UploadController extends Controller
         assert($user instanceof User);
         $scope = fn () => Media::query()->where('user_id', $user->id)->whereNull('submitted_at')
             ->when($request->batch() !== null, fn ($rows) => $rows->where('upload_batch', $request->batch()))
-            ->when($request->has('media_id'), fn ($rows) => $rows->whereKey($request->integer('media_id')));
+            ->when($request->has('media_id'), fn ($rows) => $rows->whereKey($request->integer('media_id')))
+            ->when($request->has('media_ids'), fn ($rows) => $rows->whereKey($request->validated('media_ids')));
 
         // A stale tab may be discarding a batch or removing a tile another
         // tab has just submitted. Select and delete under Submit's locks.

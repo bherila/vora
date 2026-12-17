@@ -307,6 +307,29 @@ class PrivateUploadTest extends TestCase
         $this->assertSoftDeleted($other);
     }
 
+    public function test_selected_tiles_are_bounded_and_scoped_to_unsubmitted_media_in_one_batch(): void
+    {
+        $owner = $this->account();
+        $batch = (string) Str::uuid();
+        [$first, $second, $keep] = Media::factory()->count(3)->for($owner)->unsubmitted()->create(['upload_batch' => $batch]);
+        $other = Media::factory()->for($owner)->unsubmitted()->create(['upload_batch' => (string) Str::uuid()]);
+        $submitted = Media::factory()->for($owner)->create(['upload_batch' => $batch]);
+        $url = '/api/uploads/unsubmitted';
+        $this->actingAs($owner)->deleteJson($url, ['media_ids' => [$first->id]])->assertUnprocessable();
+        foreach ([[], range(1, 101), [$first->id, $first->id]] as $invalid) {
+            $this->deleteJson($url, ['upload_batch' => $batch, 'media_ids' => $invalid])->assertUnprocessable();
+        }
+        $this->deleteJson($url, [
+            'upload_batch' => $batch,
+            'media_ids' => [$first->id, $second->id, $other->id, $submitted->id],
+        ])->assertOk()->assertJsonPath('deleted_count', 2);
+        $this->assertSoftDeleted($first);
+        $this->assertSoftDeleted($second);
+        $this->assertNotSoftDeleted($keep);
+        $this->assertNotSoftDeleted($other);
+        $this->assertNotSoftDeleted($submitted);
+    }
+
     public function test_discard_count_includes_filtered_out_uploads_and_is_separate_from_review(): void
     {
         $owner = $this->account();
