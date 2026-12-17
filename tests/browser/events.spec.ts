@@ -49,7 +49,7 @@ test('attendees discover uploads, browse photos and Save privately without an or
   const longFilename = 'a-photo-with-a-long-original-camera-filename-to-check-the-upload-layout-on-small-screens.png';
   await upload.locator('input[type="file"]:not([hidden])').first().setInputFiles(new URL(`./fixtures/${longFilename}`, import.meta.url).pathname);
   // A file uploads as soon as it is added, so its tile may be at any stage; only its name is stable.
-  await expect(tiles.getByRole('button', { name: new RegExp(`^${longFilename.replace(/[.]/g, '\\.')}, `) })).toBeVisible();
+  await expect(tiles.getByRole('button', { name: `${longFilename},` })).toBeVisible();
   await expect(upload.getByText(`Everyone at ${fixture.event.name}`, { exact: false }).first()).toBeVisible();
   await expect.poll(() => tiles.locator('img').first().evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
   if (testInfo.project.name === 'desktop') await expect(upload.getByText('To change where these go, start over.')).toBeVisible();
