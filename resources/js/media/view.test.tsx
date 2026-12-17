@@ -218,14 +218,33 @@ function videoWithMoments(canEditChapters: boolean) {
 function pendingMoment(overrides: Record<string, unknown> = {}) {
   return {
     ulid: '01MOMENT', time_ms: 61_068, caption: null, visibility: 'shared', frame_status: 'pending',
-    is_mine: false, can_edit: false, can_delete: false, can_use_as_cover: false, can_report: true,
+    is_mine: false, from_copy: false, can_edit: false, can_delete: false, can_use_as_cover: false, can_report: true,
     author: { id: 9, display_name: 'Aunt May', avatar_url: null }, image: null, created_at: null,
     ...overrides,
   };
 }
 
+it('keeps captions from another copy out of chapters and drops the moment on access revocation', async () => {
+  mockReadInitialData.mockReturnValue({ mediaView: videoWithMoments(true) });
+  const get = jest.mocked(fetchWrapper.get);
+  get.mockResolvedValueOnce({ data: [pendingMoment({
+    frame_status: 'ready', from_copy: true, caption: 'Borrowed caption',
+    image: { full_url: '/full', thumb_url: '/thumb', provisional: false },
+  })] }).mockResolvedValueOnce({ data: [] });
+  render(<MediaViewPage />);
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Open the moment at 1:01' }));
+  expect(within(screen.getByRole('dialog')).getByText('Borrowed caption')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Start a chapter here' })).toBeNull();
+  fireEvent.focus(window);
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(screen.queryByText('Borrowed caption')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Open the moment at 1:01' })).toBeNull();
+});
+
 it('keeps polling for pending frames after a failed request', async () => {
   jest.useFakeTimers();
+  const jitter = jest.spyOn(Math, 'random').mockReturnValue(0.5);
   try {
     mockReadInitialData.mockReturnValue({ mediaView: videoWithMoments(false) });
     const get = jest.mocked(fetchWrapper.get);
@@ -239,10 +258,14 @@ it('keeps polling for pending frames after a failed request', async () => {
 
     await act(async () => { await jest.advanceTimersByTimeAsync(10_000); });
     expect(get).toHaveBeenCalledTimes(2);
+    // The shared poller doubles the interval on failure.
+    await act(async () => { await jest.advanceTimersByTimeAsync(10_000); });
+    expect(get).toHaveBeenCalledTimes(2);
     await act(async () => { await jest.advanceTimersByTimeAsync(10_000); });
     expect(get).toHaveBeenCalledTimes(3);
     expect(screen.queryByText('Frame being prepared')).toBeNull();
   } finally {
+    jitter.mockRestore();
     jest.useRealTimers();
   }
 });

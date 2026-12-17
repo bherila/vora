@@ -99,9 +99,9 @@ class FrameRequestService
         return $this->storage->getSignedViewUrl($this->hlsDisk(), $this->frameKey($contentId, $ms, $thumbnail), 10, 'image/jpeg');
     }
 
-    public function frameBytes(string $contentId, int $ms): ?string
+    public function frameBytes(string $contentId, int $ms, bool $thumbnail = false): ?string
     {
-        return $this->storage->get($this->hlsDisk(), $this->frameKey($contentId, $ms));
+        return $this->storage->get($this->hlsDisk(), $this->frameKey($contentId, $ms, $thumbnail));
     }
 
     public function wake(): void

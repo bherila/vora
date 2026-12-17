@@ -117,21 +117,38 @@ describe('EventsPage', () => {
     expect(await screen.findByText('25 items')).toBeInTheDocument();
   });
 
+  it('keeps organizer actions ahead of the gallery and event cards on the Events tab', async () => {
+    render(<EventsPage />);
+    const photo = await screen.findByRole('link', { name: 'Open Welcome video' });
+    const manage = within(screen.getByRole('banner')).getByRole('button', { name: 'Manage events' });
+    expect(manage.compareDocumentPosition(photo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Available events' })).toBeNull();
+    fireEvent.click(manage);
+    const menu = await screen.findByRole('dialog', { name: 'Manage events' });
+    expect(within(menu).getByRole('link', { name: 'Manage attendees' })).toHaveAttribute('href', '/events/organizer');
+    expect(within(menu).getByRole('button', { name: 'Manage featured curators' })).toBeVisible();
+    fireEvent.click(manage);
+    fireEvent.click(screen.getByRole('link', { name: 'Events' }));
+    expect(await screen.findByRole('link', { name: 'Welcome' })).toHaveAttribute('href', '/events?event_ulid=event-one');
+    expect(screen.queryByRole('combobox', { name: 'Event' })).toBeNull();
+  });
+
   it('opens the event form as its own page instead of drawing it here', async () => {
     window.history.replaceState({}, '', '/events?section=events');
     render(<EventsPage />);
     const edit = await screen.findByRole('link', { name: 'Edit Welcome' });
     expect(edit).toHaveAttribute('href', `/events/event-one/edit?from=${encodeURIComponent('/events?section=events')}`);
-    const create = screen.getByRole('link', { name: 'Create event' });
+    fireEvent.click(screen.getByRole('button', { name: 'Manage events' }));
+    const create = await screen.findByRole('link', { name: 'Create event' });
     expect(create).toHaveAttribute('href', `/events/new?from=${encodeURIComponent('/events?section=events')}`);
     // The gallery follows its own views in place; the form and organizer pages load normally.
     const followed: boolean[] = [];
     const record = (click: Event): void => { followed.push(!click.defaultPrevented); click.preventDefault(); };
     document.addEventListener('click', record);
     try {
-      fireEvent.click(edit);
       fireEvent.click(create);
       fireEvent.click(screen.getByRole('link', { name: 'Manage attendees' }));
+      fireEvent.click(edit);
       fireEvent.click(screen.getByRole('link', { name: 'All media' }));
     } finally {
       document.removeEventListener('click', record);
@@ -254,13 +271,19 @@ describe('EventsPage', () => {
       expect(FakeImage.sources).toEqual(['/later-small']);
       expect(window.location.search).toBe('');
       Object.defineProperty(window, 'scrollY', { configurable: true, value: 1200 });
+      fireEvent.scroll(window);
+      expect(screen.getByRole('button', { name: 'Back to top' })).toBeVisible();
       fireEvent.click(tile);
       await screen.findByRole('dialog');
+      expect(screen.queryByTitle('Back to top')).toBeNull();
       act(() => { window.history.back(); });
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       await waitFor(() => expect(window.scrollTo).toHaveBeenCalledWith(0, 1200));
       expect(screen.getByRole('link', { name: 'Open Later' })).toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Open Welcome video' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Back to top' })).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+      expect(screen.queryByRole('button', { name: 'Back to top' })).toBeNull();
     } finally {
       window.IntersectionObserver = OriginalObserver;
       window.Image = OriginalImage;
@@ -414,6 +437,7 @@ describe('EventsPage', () => {
     jest.mocked(fetchWrapper.get).mockRejectedValue('Event access is unavailable.');
     render(<EventsPage />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Event access is unavailable.');
+    expect(screen.queryByRole('button', { name: 'Manage events' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Create event' })).toBeNull();
     expect(screen.queryByLabelText('Event')).toBeNull();
   });
@@ -423,6 +447,7 @@ describe('EventsPage', () => {
     jest.mocked(fetchWrapper.get).mockImplementation(async (url) => url === '/api/events/settings' ? { data: { ...settings, is_admin: false } } : url === '/api/events' ? { data: [{ ...event, can_manage: false }] } : implementation(url));
     render(<EventsPage />);
     await screen.findByRole('link', { name: 'Open Welcome video' });
+    expect(screen.queryByRole('button', { name: 'Manage events' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Create event' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Manage featured curators' })).toBeNull();
     expect(within(screen.getByLabelText('Event')).getAllByRole('option')).toHaveLength(2);
@@ -446,7 +471,7 @@ describe('EventsPage', () => {
   it('reveals filters on demand and clears attendee filters through URL navigation', async () => {
     render(<EventsPage />);
     await screen.findByRole('link', { name: 'Open Welcome video' });
-    expect(screen.getByRole('link', { name: 'Welcome' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Welcome' })).toHaveValue(event.ulid);
     expect(screen.queryByLabelText('Uploaded by')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Filter media' }));
     expect(screen.getByLabelText('Uploaded by')).toBeInTheDocument();

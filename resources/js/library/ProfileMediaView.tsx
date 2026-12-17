@@ -8,8 +8,8 @@ import { moduleEnabled } from '@/instance';
 import { DiscardUnsubmittedButton } from '@/media/DiscardUnsubmittedButton';
 import { MediaBulkEditDialog } from '@/media/MediaBulkEditDialog';
 import { MediaGrid } from '@/media/MediaGrid';
-import type { CharacterOption } from '@/media/MediaUploader';
 import type { MediaItem, MediaTypeFilter, PageMeta } from '@/media/types';
+import type { CharacterOption } from '@/media/uploadDestination';
 import { useMediaListing } from '@/media/useMediaListing';
 
 type AudienceFilter = NonNullable<keyof NonNullable<PageMeta['audience_counts']>>;
@@ -85,7 +85,9 @@ export function ProfileMediaView({ characters, variant = 'library' }: ProfileMed
   const [postedAs, setPostedAs] = useState('');
   const [type, setType] = useState<MediaTypeFilter>('all');
   const [review, setReview] = useState('');
-  const [submitted, setSubmitted] = useState('');
+  const [submitted, setSubmitted] = useState<string>(() =>
+    variant === 'uploads' && new URLSearchParams(window.location.search).get('submitted') === 'not_submitted' ? 'not_submitted' : '',
+  );
   const [sort, setSort] = useState('newest');
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');

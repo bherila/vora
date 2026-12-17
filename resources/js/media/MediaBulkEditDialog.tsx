@@ -12,8 +12,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { fetchWrapper } from '@/fetchWrapper';
-import type { CharacterOption } from '@/media/MediaUploader';
 import type { Audience, MediaItem } from '@/media/types';
+import type { CharacterOption } from '@/media/uploadDestination';
 
 function getErrorMessage(err: unknown): string {
   return typeof err === 'string' ? err : err instanceof Error ? err.message : 'Request failed.';

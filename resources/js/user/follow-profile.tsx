@@ -27,8 +27,8 @@ import { readInitialData } from '@/initialData';
 import { ProfileLocationLine } from '@/location/ProfileLocation';
 import { type VisibleLocation } from '@/location/types';
 import { type BorderCrop, CroppedImage } from '@/media/CroppedImage';
-import type { CharacterOption } from '@/media/MediaUploader';
 import { OwnerMediaManager } from '@/media/OwnerMediaManager';
+import type { ProfileUploadContext } from '@/media/uploadDestination';
 import { OwnerStoriesManager } from '@/stories/OwnerStoriesManager';
 import type { CharacterRecord } from '@/user/persona-editor';
 import { type PersonaProfileData, PersonaProfileView } from '@/user/persona-profile';
@@ -88,15 +88,12 @@ interface RecentItem {
 /** Per-identity content totals for the identity rail (owner's /me only). */
 interface IdentityCounts { self: number; characters: Record<string, number>; }
 
-/** Upload context for the owner's own profile: character privacy options + last interests. */
-interface ProfileMediaData { characters: CharacterOption[]; last_interest_ids: number[]; }
-
 function getInitialProfile(): ProfileData | null {
   return readInitialData<{ followProfile?: ProfileData }>().followProfile ?? null;
 }
 
-function getProfileMedia(): ProfileMediaData {
-  return readInitialData<{ profileMedia?: ProfileMediaData }>().profileMedia ?? { characters: [], last_interest_ids: [] };
+function getProfileMedia(): ProfileUploadContext {
+  return readInitialData<{ profileMedia?: ProfileUploadContext }>().profileMedia ?? { characters: [], last_interest_ids: [] };
 }
 
 function getProfileCharacters(): CharacterRecord[] {
@@ -321,7 +318,7 @@ export function FollowProfilePage() {
   const [profile, setProfile] = useState<ProfileData | null>(getInitialProfile);
   const [personaProfile] = useState<PersonaProfileData | null>(getPersonaProfile);
   const [viewAs] = useState<ProfileViewAs | null>(getProfileViewAs);
-  const [profileMedia, setProfileMedia] = useState<ProfileMediaData>(getProfileMedia);
+  const [profileMedia, setProfileMedia] = useState<ProfileUploadContext>(getProfileMedia);
   const [profileCharacters, setProfileCharacters] = useState<CharacterRecord[]>(getProfileCharacters);
   const [identityCounts] = useState<IdentityCounts | null>(getIdentityCounts);
   const [message, setMessage] = useState('');

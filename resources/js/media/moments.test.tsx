@@ -15,7 +15,7 @@ jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }))
 function moment(overrides: Partial<VideoMoment> = {}): VideoMoment {
   return {
     ulid: '01MOMENT', time_ms: 61_068, caption: null, visibility: 'shared', frame_status: 'ready',
-    is_mine: false, can_edit: false, can_delete: false, can_use_as_cover: false, can_report: true,
+    is_mine: false, from_copy: false, can_edit: false, can_delete: false, can_use_as_cover: false, can_report: true,
     author: { id: 9, display_name: 'Aunt May', avatar_url: null },
     image: { full_url: '/api/moments/01MOMENT/image/full', thumb_url: '/api/moments/01MOMENT/image/thumb', provisional: false },
     created_at: null,
@@ -31,6 +31,16 @@ beforeEach(() => {
 });
 
 describe('listMoments', () => {
+  it('includes pages beyond one video’s limit and stops on a repeated cursor', async () => {
+    const get = jest.mocked(fetchWrapper.get);
+    for (let page = 0; page < 26; page++) {
+      get.mockResolvedValueOnce({ data: [moment({ ulid: String(page) })], next_cursor: String(page) });
+    }
+    get.mockResolvedValueOnce({ data: [moment({ ulid: '26' })], next_cursor: '25' });
+    await expect(listMoments('01VIDEO')).resolves.toHaveLength(27);
+    expect(get).toHaveBeenCalledTimes(27);
+  });
+
   it('follows the cursor to the last page', async () => {
     jest.mocked(fetchWrapper.get)
       .mockResolvedValueOnce({ data: [moment({ ulid: 'A' })], next_cursor: 'page 2' })

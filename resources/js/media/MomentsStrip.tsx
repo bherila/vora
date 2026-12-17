@@ -161,7 +161,7 @@ export function MomentsStrip({ mediaUlid, playback, moments, localPreviews, onCh
               {open.is_mine && open.frame_status === 'failed' && (
                 <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void run(async () => onChange(await retryMoment(open.ulid)))}>Try again</Button>
               )}
-              {onMakeChapter !== undefined && (
+              {!open.from_copy && onMakeChapter !== undefined && (
                 <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => { onMakeChapter(open); setOpenUlid(null); }}>Start a chapter here</Button>
               )}
               {open.can_use_as_cover && (

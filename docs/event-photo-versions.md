@@ -74,10 +74,16 @@ HEIC, HEIF and unsupported sizes qualify only for byte-identical matches.
 - A verified Event variant can follow its uploader’s verified original. It
   cannot seed a cross-account match or outrank a directly matched version.
   Before verification, Event groups stay scoped to their uploader.
-- The scheduler runs `php artisan media:group-photo-versions --limit=20` each
-  minute. Manual runs handle up to 1,000 photos. Failed reads wait an hour
-  before retrying. Verification runs outside web requests. Changing the
-  reviewed key invalidates the fingerprint and group.
+- When approval or Submit makes a reviewed photo eligible, an asynchronous
+  worker starts verification after commit. Each uploader has at most one
+  pending job, even across Submit batches. A pass handles up to 20 photos
+  and queues another pass if more remain. The worker rechecks eligibility
+  before reading storage and checks the current scope when assigning groups.
+- The scheduler still runs `php artisan media:group-photo-versions --limit=20`
+  each minute for missed jobs and installations with a synchronous queue.
+  Manual runs handle up to 1,000 photos. Failed reads wait an hour before
+  retrying. Verification runs outside web requests. Changing the reviewed
+  key invalidates the fingerprint and group.
 
 The gallery chooses its card after applying attendee and Favorites filters.
 Version counts and preferences use only photos the current viewer can access
@@ -96,3 +102,31 @@ original downloads naturally retain whatever metadata the original contained.
 Client-supplied summaries and visual hashes are hints rather than independent
 server verification of image quality. Across uploaders they decide which copy a
 card shows; see [SECURITY.md](../SECURITY.md).
+
+## Display upgrades
+
+For verified gallery copies, Vora chooses a higher-resolution version at image
+request time. The listing can point to the recipient's own asset route when
+a wider candidate exists. The route always checks the viewer again. Only
+approved, ready, Everyone and discoverable photos from active accounts are
+eligible sources. Blocks, mutes, access restrictions, removed personas and
+the viewer's own-media preference apply. Private Event copies, Library-only
+uploads, inherited variants and public bearer links cannot provide upgrades.
+
+The eight widest candidates in the same group and aspect ratio are considered
+in order. A donor must have a server blockhash at most two bits away and pass
+a direct comparison against the recipient. Both reviewed files are checked
+against their verified SHA-256. Upright RGB images scaled to a 64-pixel long
+edge must have root mean square channel error at most 2 out of 255 and no
+channel difference greater than 16. A five-minute server cache holds only the
+recipient's comparison sample, keyed by its immutable digest. A mismatch,
+unsupported format or missing file falls back to that item's own image.
+
+The server renders a fresh JPEG thumbnail (480 px maximum) or display image
+(2048 px maximum) from the exact pixels it compared. No source metadata is
+copied. Originals and downloads always remain the requested uploader's.
+The upgraded response is private and no-store, without a redirect, signed
+URL or validator. The maximum reuse window for an upgraded response is
+**zero seconds** (zero redirect lifetime plus zero storage URL lifetime).
+The next request after a revocation uses another qualifying version or the
+recipient's own copy. This cannot recall bytes already received or in flight.

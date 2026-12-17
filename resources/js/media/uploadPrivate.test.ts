@@ -79,6 +79,27 @@ test('keeps the media ulid with a resumable video session, so a resumed upload c
   expect(post).toHaveBeenCalledWith('/api/uploads', expect.objectContaining({ upload_batch: 'another-batch' }), expect.anything());
 });
 
+test('an interrupted private video resumes the same parts after changing events', async () => {
+  post.mockImplementation(async (url) => url === '/api/uploads' ? reserved(52, 'clip-id', true)
+    : url.endsWith('/multipart/init') ? { data: { upload_id: 'up', part_size_bytes: 4, expires_in_minutes: 60 } } : { success: true });
+  const file = new File(['moving pictures'], 'clip.mov', { type: 'video/quicktime' });
+  const upload = async (ulid: string) => uploadMediaFile({
+    file, title: 'clip', destination: { kind: 'private', uploadBatch: batch, destination: { kind: 'event', ulid } },
+    signal: new AbortController().signal, onProgress: jest.fn(),
+  });
+  let key = '';
+  jest.mocked(uploadMultipartFile).mockImplementationOnce(async (_file, options) => {
+    key = options.sessionKey;
+    throw new Error('Interrupted');
+  });
+  await expect(upload('first')).rejects.toBeInstanceOf(UploadAttemptError);
+  expect(readMultipartSession(key)).toMatchObject({ mediaId: 52 });
+  jest.mocked(uploadMultipartFile).mockResolvedValueOnce();
+  await expect(upload('second')).resolves.toEqual({ id: 52, ulid: 'clip-id' });
+  expect(post.mock.calls.filter(([url]) => url === '/api/uploads')).toHaveLength(1);
+  expect(jest.mocked(uploadMultipartFile).mock.calls[1]![1].sessionKey).toBe(key);
+});
+
 test('a refused duplicate names the copy already there', async () => {
   post.mockRejectedValue(new UploadHttpError(409, 'You have already uploaded this file.', true, { ulid: '01HZOLD0000000000000000000', where: 'not_submitted', reusable: true }));
   const attempt = uploadMediaFile({

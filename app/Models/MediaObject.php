@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 /**
  * One physical key. The locator indexes long, case-sensitive storage names
  * even under MariaDB's case-insensitive default collation. It is NOT a digest
- * of the contents. Only a future verification worker can supply sha256.
+ * of the contents. Only the verification worker can supply sha256.
  */
 final class MediaObject extends Model
 {
@@ -50,7 +50,7 @@ final class MediaObject extends Model
     {
         return str_starts_with($this->key, self::VERIFIED_PREFIX)
             && preg_match('/^[0-9a-f]{64}$/D', (string) $this->sha256) === 1
-            && $this->put_until === null && $this->retired_at === null && $this->delete_after === null;
+            && $this->taken_down_at === null && $this->put_until === null && $this->retired_at === null && $this->delete_after === null;
     }
 
     /** @return array<string, array{string,string,string,?int}> */

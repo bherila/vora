@@ -1,4 +1,4 @@
-import { ChevronDown, ImagePlus, LayoutGrid, Link2, List, Pencil, RefreshCw, SlidersHorizontal, Star } from 'lucide-react';
+import { CalendarPlus, ChevronDown, FolderHeart, ImagePlus, LayoutGrid, Link2, List, Pencil, RefreshCw, SlidersHorizontal, Star, Users } from 'lucide-react';
 import { type MouseEvent, type PointerEvent, type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
@@ -11,6 +11,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { gallerySections } from '@/events/capture-time';
 import { CuratorEditor, EventMediaDialog } from '@/events/EventDialogs';
 import { eventFormHref } from '@/events/links';
@@ -22,6 +23,7 @@ import { type ListingResponse, useGalleryPages } from '@/events/useGalleryPages'
 import { fetchWrapper } from '@/fetchWrapper';
 import { moduleEnabled } from '@/instance';
 import { BulkTransferActions } from '@/media/BulkTransferActions';
+import { GalleryBackToTop } from '@/media/GalleryBackToTop';
 import { useGallerySentinel, warmThumbnails } from '@/media/galleryLoading';
 import { MediaGrid } from '@/media/MediaGrid';
 import { MediaThumbnailGrid, THUMBNAIL_GRID_FIRST_ROW } from '@/media/MediaThumbnailGrid';
@@ -113,7 +115,23 @@ function eventDate(event: EventProfile): string | null {
   } catch { return event.starts_at; }
 }
 
+function EventManagement({ returnPath, onCurators }: { returnPath: string; onCurators: (() => void) | undefined }) {
+  const [open, setOpen] = useState(false);
+  const action = 'h-10 w-full justify-start';
+  return <Popover open={open} onOpenChange={setOpen}>
+    <PopoverTrigger asChild>
+      <Button variant="outline" className="h-10 flex-1 sm:flex-none">Manage events <ChevronDown aria-hidden="true" /></Button>
+    </PopoverTrigger>
+    <PopoverContent aria-label="Manage events" align="start" className="w-60 p-1">
+      <Button asChild variant="ghost" className={action}><a href={eventFormHref(null, returnPath)}><CalendarPlus aria-hidden="true" />Create event</a></Button>
+      <Button asChild variant="ghost" className={action}><a href="/events/organizer"><Users aria-hidden="true" />Manage attendees</a></Button>
+      {onCurators && <Button variant="ghost" className={action} onClick={() => { setOpen(false); onCurators(); }}><Star aria-hidden="true" />Manage featured curators</Button>}
+    </PopoverContent>
+  </Popover>;
+}
+
 export function EventsPage() {
+  const heading = useRef<HTMLHeadingElement>(null);
   const [location, setLocation] = useState(() => window.location.pathname + window.location.search);
   const [events, setEvents] = useState<EventProfile[]>([]);
   const [attendees, setAttendees] = useState<EventAttendee[]>([]);
@@ -530,7 +548,7 @@ export function EventsPage() {
   const videoFilterUrl = (value: string): string => pageUrl(params, { video: videoFilter === value ? null : value, review: null, page: null, item: null }, '/events');
   const mediaHeading = reviewMode ? 'Awaiting review' : featured ? featuredLabel : favoritesOf ? `${attendees.find((entry) => String(entry.id) === favoritesOf)?.display_name ?? 'Attendee'}’s favorites` : section === 'mine' ? 'My uploads' : selectedAttendee ? `Uploads by ${selectedAttendee.display_name}` : selectedEvent?.name ?? 'All photos & videos';
 
-  const tabClassName = 'shrink-0 whitespace-nowrap rounded-full bg-muted px-3 py-1.5 text-sm hover:bg-accent aria-[current=page]:bg-foreground aria-[current=page]:text-background';
+  const tabClassName = 'shrink-0 whitespace-nowrap border-b-2 border-transparent py-2.5 text-sm max-[360px]:text-xs sm:px-1 font-medium text-muted-foreground hover:text-foreground aria-[current=page]:border-primary aria-[current=page]:text-foreground';
   const showEventHeading = !!selectedEvent && mediaHeading === selectedEvent.name;
   const hasSelection = !loading && selectedItems.length > 0;
   const renderThumbnails = (list: EventMediaItem[], startIndex = 0): ReactNode => <MediaThumbnailGrid items={list} gallerySize={items.length} priorityCount={Math.max(0, THUMBNAIL_GRID_FIRST_ROW - startIndex)} selecting={selecting} selectedIds={selectedIds} onSelectionChange={setSelectedIds} canSelect={canSelectItem} getHref={(item) => pageUrl(params, { item: item.ulid })} renderOverlay={(media) => {
@@ -550,69 +568,80 @@ export function EventsPage() {
   }} />;
   const renderBulkActions = (compact: boolean): ReactNode => <BulkTransferActions compact={compact} source="events" ulids={selectedItems.map((item) => item.ulid)} saveUlids={selectedItems.filter((item) => item.can_save_to_library).map((item) => item.ulid)} downloadUlids={selectedItems.filter((item) => item.download_url !== null).map((item) => item.ulid)} canSave={moduleEnabled('library') && selectedItems.some((item) => item.can_save_to_library)} onSaved={() => { setSelectedIds([]); refresh(); }} onClear={() => setSelectedIds([])} />;
 
-  return <div className={`mx-auto w-full ${BROWSING_PAGE_WIDTH} space-y-4 sm:space-y-6 sm:px-4 sm:py-8`} onPointerDownCapture={captureGalleryPointer} onClick={followInternalLink}>
+  return <div className={`mx-auto w-full ${BROWSING_PAGE_WIDTH} space-y-3 sm:px-4 sm:py-4`} onPointerDownCapture={captureGalleryPointer} onClick={followInternalLink}>
     <Toaster />
-    <header className="flex flex-wrap items-end justify-between gap-3">
-      <div className="min-w-0"><h1 className="text-xl font-bold sm:text-2xl">Event photos & videos</h1><p className="mt-1 hidden text-sm text-muted-foreground sm:block">Browse the moments attendees shared, or add your own.</p></div>
-      {/* Full-width on phones so the primary action is a large thumb target. */}
-      {!initialLoading && !error && <Button asChild className="w-full sm:w-auto"><a href={uploadUrl}><ImagePlus aria-hidden="true" />Add photos & videos</a></Button>}
+    <header className="flex flex-wrap items-center justify-between gap-x-5 gap-y-1 border-b">
+      <h1 ref={heading} tabIndex={-1} className="sr-only">Event photos & videos</h1>
+      {!initialLoading && !error && <div className="flex w-full items-center gap-2 sm:w-auto lg:order-last lg:pb-1">
+        {settings?.is_admin && <EventManagement returnPath={returnPath} onCurators={favoritesEnabled ? () => setCuratorsOpen(true) : undefined} />}
+        <Button asChild className="h-10 flex-1 sm:flex-none">
+          <a href={uploadUrl} aria-label="Add photos & videos"><ImagePlus aria-hidden="true" /><span className="hidden min-[400px]:inline">Add photos & videos</span><span className="min-[400px]:hidden">Add media</span></a>
+        </Button>
+      </div>}
+      <nav aria-label="Event navigation" className="flex w-full min-w-0 items-center justify-between gap-2 overflow-x-auto [scrollbar-width:none] sm:justify-start sm:gap-4 lg:w-auto lg:flex-1 lg:gap-5">
+        <a href={allMediaUrl} aria-current={showMedia && !filtersActive && !eventUlid && !reviewMode ? 'page' : undefined} className={tabClassName} aria-label="All media">All<span className="hidden sm:inline"> media</span></a>
+        <a href={eventsUrl} aria-current={isEventIndex ? 'page' : undefined} className={tabClassName}>Events</a>
+        {favoritesEnabled && curatorNames && <a href={featuredUrl} aria-current={featured ? 'page' : undefined} className={`${tabClassName} max-w-52 truncate`} title={featuredLabel} aria-label={featuredLabel}>
+          <span className="sm:hidden">Favorites</span><span className="hidden sm:inline">{featuredLabel}</span>
+        </a>}
+        {settings?.is_admin && (pendingReviewCount > 0 || reviewMode) && <a href={reviewUrl} aria-current={reviewMode ? 'page' : undefined} className={tabClassName} aria-label={`Awaiting review (${pendingReviewCount})`}>
+          <span className="sm:hidden">Review</span><span className="hidden sm:inline">Awaiting review</span> ({pendingReviewCount})
+        </a>}
+        {moduleEnabled('library') && <a href="/library" className={tabClassName} aria-label="My collection" title="My collection">
+          <FolderHeart aria-hidden="true" className="size-5 sm:hidden" /><span className="hidden sm:inline">My collection</span>
+        </a>}
+      </nav>
     </header>
-    {/* One scrollable row on phones instead of wrapping onto several lines. */}
-    <nav aria-label="Event navigation" className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0">
-      <a href={allMediaUrl} aria-current={showMedia && !filtersActive && !eventUlid && !reviewMode ? 'page' : undefined} className={tabClassName}>All media</a>
-      <a href={eventsUrl} aria-current={isEventIndex ? 'page' : undefined} className={tabClassName}>Events</a>
-      {favoritesEnabled && curatorNames && <a href={featuredUrl} aria-current={featured ? 'page' : undefined} className={tabClassName}>{featuredLabel}</a>}
-      {settings?.is_admin && (pendingReviewCount > 0 || reviewMode) && <a href={reviewUrl} aria-current={reviewMode ? 'page' : undefined} className={tabClassName}>Awaiting review ({pendingReviewCount})</a>}
-      {moduleEnabled('library') && <a href="/library" className="ml-auto shrink-0 whitespace-nowrap pl-2 text-sm underline underline-offset-4">My collection</a>}
-    </nav>
     {initialLoading ? <p role="status">Loading events…</p> : error ? <div role="alert" className="space-y-2 text-sm text-destructive"><p>{error}</p><Button variant="outline" onClick={refresh}>Try again</Button></div> : <>
-      {(!selectedEvent || isEventIndex) && !filtersActive && !attendeeIndex && (events.length > 0 || isEventIndex) && <section aria-label="Available events" className={isEventIndex ? 'grid gap-3 sm:grid-cols-2 lg:grid-cols-3' : '-mx-4 flex snap-x gap-3 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-2 sm:px-0 lg:grid-cols-3'}>
+      {isEventIndex && <section aria-label="Available events" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {events.length === 0 && <p className="text-sm text-muted-foreground">No events are available yet. An organizer will add them here.</p>}
-        {events.map((event) => <Card key={event.ulid} className={isEventIndex ? undefined : 'w-56 shrink-0 snap-start py-0 sm:w-auto'}><CardContent className="grid gap-2 p-4"><h2 className="font-semibold"><a href={pageUrl(params, { event_ulid: event.ulid, section: null, page: null, item: null }, '/events')} className="block underline underline-offset-4">{event.name}</a></h2>{eventDate(event) && <p className="text-xs text-muted-foreground">{eventDate(event)}</p>}<p className="text-xs text-muted-foreground">{event.visibility === 'everyone' ? 'All attendees' : 'Selected attendees'}</p>{isEventIndex && event.description && <p className="text-sm">{event.description}</p>}{event.can_manage && isEventIndex && <Button asChild size="sm" variant="outline"><a href={eventFormHref(event.ulid, returnPath)}>Edit {event.name}</a></Button>}</CardContent></Card>)}
+        {events.map((event) => <Card key={event.ulid} className="py-0"><CardContent className="grid gap-2 p-4"><h2 className="font-semibold"><a href={pageUrl(params, { event_ulid: event.ulid, section: null, page: null, item: null }, '/events')} className="block underline underline-offset-4">{event.name}</a></h2>{eventDate(event) && <p className="text-xs text-muted-foreground">{eventDate(event)}</p>}<p className="text-xs text-muted-foreground">{event.visibility === 'everyone' ? 'All attendees' : 'Selected attendees'}</p>{event.description && <p className="text-sm">{event.description}</p>}{event.can_manage && <Button asChild size="sm" variant="outline"><a href={eventFormHref(event.ulid, returnPath)}>Edit {event.name}</a></Button>}</CardContent></Card>)}
       </section>}
       {listRefreshPaused && <p role="status" className="text-sm text-muted-foreground">Automatic updates have paused. Choose Check for updates to look again.</p>}
-      {/* The Event picker doubles as the section title; its actions sit beside it as icons. */}
-      <div className="flex flex-wrap items-center gap-1 sm:gap-2">
-        <div className="relative min-w-0 flex-1 sm:max-w-sm">
-          <Label htmlFor="event-filter" className="sr-only">Event</Label>
-          <select id="event-filter" className="h-10 w-full min-w-0 appearance-none truncate rounded-md bg-transparent pl-1 pr-7 text-lg font-semibold hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" value={eventUlid} onChange={(event) => navigate(pageUrl(params, { event_ulid: event.target.value, section: null, page: null, item: null }))}><option value="">All events</option>{events.map((event) => <option key={event.ulid} value={event.ulid}>{event.name}</option>)}</select>
-          <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-1.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+      {!isEventIndex && <div className="flex flex-wrap items-center gap-1 sm:gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-1">
+          <div className="relative min-w-0 flex-1 md:max-w-64">
+            <Label htmlFor="event-filter" className="sr-only">Event</Label>
+            <select id="event-filter" className="h-10 w-full min-w-0 appearance-none truncate rounded-md border bg-background pl-3 pr-7 text-sm font-medium hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" value={eventUlid} onChange={(event) => navigate(pageUrl(params, { event_ulid: event.target.value, section: null, page: null, item: null }))}><option value="">All events</option>{events.map((event) => <option key={event.ulid} value={event.ulid}>{event.name}</option>)}</select>
+            <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-1.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          </div>
+          {selectedEvent && <Button variant="ghost" size="icon" aria-label="Copy joining link" title="Copy joining link" onClick={() => void copyJoiningLink()}><Link2 aria-hidden="true" /></Button>}
+          {selectedEvent?.can_manage && <Button asChild variant="ghost" size="icon"><a href={eventFormHref(selectedEvent.ulid, returnPath)} aria-label="Edit event" title="Edit event"><Pencil aria-hidden="true" /></a></Button>}
+          <Button variant="ghost" size="icon" className="relative" aria-label="Filter media" title="Filter media" aria-expanded={filtersVisible} aria-controls="event-media-filters" onClick={() => setFiltersOpen((value) => !(value ?? filtersActive))}><SlidersHorizontal aria-hidden="true" />{filtersActive && <span aria-hidden="true" className="absolute right-1.5 top-1.5 size-2 rounded-full bg-primary" />}</Button>
+          <Button variant="ghost" size="icon" aria-label="Check for updates" title="Check for updates" onClick={refresh}><RefreshCw aria-hidden="true" /></Button>
         </div>
-        {selectedEvent && <Button variant="ghost" size="icon" aria-label="Copy joining link" title="Copy joining link" onClick={() => void copyJoiningLink()}><Link2 aria-hidden="true" /></Button>}
-        {selectedEvent?.can_manage && <Button asChild variant="ghost" size="icon"><a href={eventFormHref(selectedEvent.ulid, returnPath)} aria-label="Edit event" title="Edit event"><Pencil aria-hidden="true" /></a></Button>}
-        <Button variant="ghost" size="icon" className="relative" aria-label="Filter media" title="Filter media" aria-expanded={filtersVisible} aria-controls="event-media-filters" onClick={() => setFiltersOpen((value) => !(value ?? filtersActive))}><SlidersHorizontal aria-hidden="true" />{filtersActive && <span aria-hidden="true" className="absolute right-1.5 top-1.5 size-2 rounded-full bg-primary" />}</Button>
-        <Button variant="ghost" size="icon" aria-label="Check for updates" title="Check for updates" onClick={refresh}><RefreshCw aria-hidden="true" /></Button>
-        {filtersActive && <a href={clearFiltersUrl} className="basis-full whitespace-nowrap text-sm underline underline-offset-4 sm:basis-auto">Clear filters</a>}
-      </div>
-      {filtersVisible && <section id="event-media-filters" aria-label="Media filters" className="flex flex-wrap items-end gap-4 rounded border p-4">
-        <div className="grid min-w-48 gap-1"><Label htmlFor="attendee-filter">Uploaded by</Label><select id="attendee-filter" className="rounded-md border bg-background p-2" value={section === 'mine' ? String(viewerId) : attendeeId} onChange={(event) => navigate(pageUrl(params, { attendee_id: event.target.value, section: null, page: null, item: null }, '/events'))}><option value="">All attendees</option>{attendees.map((attendee) => <option key={attendee.id} value={attendee.id}>{attendee.display_name}</option>)}</select></div>
-        {favoritesEnabled && <div className="grid min-w-48 gap-1"><Label htmlFor="favorites-filter">Favorites by</Label><select id="favorites-filter" className="rounded-md border bg-background p-2" value={favoritesOf} onChange={(event) => navigate(pageUrl(params, { favorites_of: event.target.value, featured: null, page: null, item: null }, '/events'))}><option value="">Everyone / unfiltered</option>{attendees.map((attendee) => <option key={attendee.id} value={attendee.id}>{attendee.display_name}</option>)}</select></div>}
-        <div className="grid gap-1"><span className="text-sm font-medium" id="video-filter-label">Videos</span><div className="flex gap-2" role="group" aria-labelledby="video-filter-label">{([['4k', '4K'], ['hfr', 'High frame rate']] as const).map(([value, label]) => <a key={value} href={videoFilterUrl(value)} aria-pressed={videoFilter === value} className={`rounded-full border px-3 py-1 text-sm ${videoFilter === value ? 'border-primary bg-primary text-primary-foreground' : ''}`}>{label}</a>)}</div></div>
-        <a href={mineUrl} className="text-sm underline underline-offset-4">My uploads</a><a href={attendeesUrl} className="text-sm underline underline-offset-4">Browse attendees</a>
-      </section>}
-      {/* The picker above shows the name; this keeps it in the heading outline and adds only what is informative. */}
-      {selectedEvent && <section aria-label="Event details" className="space-y-2">
-        <h2 className="sr-only">{selectedEvent.name}</h2>
-        {(eventDate(selectedEvent) || selectedEvent.visibility !== 'everyone') && <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">{eventDate(selectedEvent) && <span>{eventDate(selectedEvent)}</span>}{selectedEvent.visibility !== 'everyone' && <Badge variant="outline">Selected attendees only</Badge>}</div>}
-        {joiningLinkFallback === `${window.location.origin}/events/join/${selectedEvent.ulid}` && <div className="grid gap-1"><Label htmlFor="event-joining-link">Joining link</Label><Input id="event-joining-link" readOnly value={joiningLinkFallback} onFocus={(event) => event.target.select()} /></div>}
-        {selectedEvent.description && <p className="whitespace-pre-wrap text-sm">{selectedEvent.description}</p>}
-      </section>}
-      {eventUlid && !selectedEvent && <p role="alert" className="text-sm text-destructive">This event is unavailable or you do not have access.</p>}
-      {attendeeIndex ? <section aria-label="Attendee galleries" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {attendees.length === 0 && <p>No attendee galleries are available yet.</p>}
-        {attendees.map((attendee) => <Card key={attendee.id}><CardContent className="grid gap-3 p-4"><h2 className="font-semibold">{attendee.display_name}</h2><a className="text-sm underline" href={pageUrl(params, { section: null, favorites_of: null, page: null, item: null }, `/attendees/${attendee.id}`)}>View uploads by {attendee.display_name}</a>{favoritesEnabled && <a className="text-sm underline" href={pageUrl(params, { section: null, favorites_of: String(attendee.id), page: null, item: null }, '/events')}>View favorites by {attendee.display_name}</a>}</CardContent></Card>)}
-      </section> : !isEventIndex && <section className="space-y-4" aria-label="Event media">
-        <div className="flex flex-wrap items-center gap-2">
-          {showEventHeading ? <p className="mr-auto text-sm text-muted-foreground">{!loading && meta ? `${meta.total} ${meta.total === 1 ? 'item' : 'items'}` : ''}</p> : <h2 className="mr-auto min-w-0 truncate text-lg font-semibold">{mediaHeading}</h2>}
-          <div className="ml-auto flex items-center gap-2">
-            <select aria-label="Sort media" className="h-8 rounded-md border bg-background px-2 text-sm" value={recent ? 'recent' : ''} onChange={(event) => navigate(pageUrl(params, { sort: event.target.value || null, page: null, item: null }))}><option value="">Time taken</option><option value="recent">Recently added</option></select>
+        {filtersActive && <a href={clearFiltersUrl} className="basis-full whitespace-nowrap text-sm underline underline-offset-4 lg:basis-auto">Clear filters</a>}
+        {showMedia && (
+          <div className="ml-auto flex w-full flex-wrap items-center justify-end gap-2 md:w-auto">
+            <select aria-label="Sort media" className="mr-auto h-9 min-w-0 rounded-md border bg-background px-2 text-sm md:mr-0" value={recent ? 'recent' : ''} onChange={(event) => navigate(pageUrl(params, { sort: event.target.value || null, page: null, item: null }))}><option value="">Time taken</option><option value="recent">Recently added</option></select>
             {view === 'gallery' && !loading && selectableItems.length > 0 && <Button size="sm" variant={selecting ? 'default' : 'outline'} aria-pressed={selecting} onClick={() => { if (selecting) setSelectedIds([]); setSelecting(!selecting); }}>{selecting ? 'Cancel' : 'Select'}</Button>}
             <div role="group" aria-label="Layout" className="inline-flex overflow-hidden rounded-md border">
               <Button variant="ghost" size="icon-sm" className="rounded-none aria-pressed:bg-muted" aria-label="Gallery view" title="Gallery view" aria-pressed={view === 'gallery'} onClick={() => changeView('gallery')}><LayoutGrid aria-hidden="true" /></Button>
               <Button variant="ghost" size="icon-sm" className="rounded-none aria-pressed:bg-muted" aria-label="Details view" title="Details view" aria-pressed={view === 'details'} onClick={() => changeView('details')}><List aria-hidden="true" /></Button>
             </div>
           </div>
-        </div>
+        )}
+      </div>}
+      {!isEventIndex && filtersVisible && <section id="event-media-filters" aria-label="Media filters" className="flex flex-wrap items-end gap-4 rounded border p-4">
+        <div className="grid min-w-48 gap-1"><Label htmlFor="attendee-filter">Uploaded by</Label><select id="attendee-filter" className="rounded-md border bg-background p-2" value={section === 'mine' ? String(viewerId) : attendeeId} onChange={(event) => navigate(pageUrl(params, { attendee_id: event.target.value, section: null, page: null, item: null }, '/events'))}><option value="">All attendees</option>{attendees.map((attendee) => <option key={attendee.id} value={attendee.id}>{attendee.display_name}</option>)}</select></div>
+        {favoritesEnabled && <div className="grid min-w-48 gap-1"><Label htmlFor="favorites-filter">Favorites by</Label><select id="favorites-filter" className="rounded-md border bg-background p-2" value={favoritesOf} onChange={(event) => navigate(pageUrl(params, { favorites_of: event.target.value, featured: null, page: null, item: null }, '/events'))}><option value="">Everyone / unfiltered</option>{attendees.map((attendee) => <option key={attendee.id} value={attendee.id}>{attendee.display_name}</option>)}</select></div>}
+        <div className="grid gap-1"><span className="text-sm font-medium" id="video-filter-label">Videos</span><div className="flex gap-2" role="group" aria-labelledby="video-filter-label">{([['4k', '4K'], ['hfr', 'High frame rate']] as const).map(([value, label]) => <a key={value} href={videoFilterUrl(value)} aria-pressed={videoFilter === value} className={`rounded-full border px-3 py-1 text-sm ${videoFilter === value ? 'border-primary bg-primary text-primary-foreground' : ''}`}>{label}</a>)}</div></div>
+        <a href={mineUrl} className="text-sm underline underline-offset-4">My uploads</a><a href={attendeesUrl} className="text-sm underline underline-offset-4">Browse attendees</a>
+      </section>}
+      {/* The picker above shows the name; this keeps it in the heading outline and adds only what is informative. */}
+      {selectedEvent && <section aria-label="Event details" className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h2 className="sr-only">{selectedEvent.name}</h2>
+        {showEventHeading && showMedia && !loading && meta && <span className="text-sm text-muted-foreground">{meta.total} {meta.total === 1 ? 'item' : 'items'}</span>}
+        {(eventDate(selectedEvent) || selectedEvent.visibility !== 'everyone') && <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">{eventDate(selectedEvent) && <span>{eventDate(selectedEvent)}</span>}{selectedEvent.visibility !== 'everyone' && <Badge variant="outline">Selected attendees only</Badge>}</div>}
+        {joiningLinkFallback === `${window.location.origin}/events/join/${selectedEvent.ulid}` && <div className="grid gap-1"><Label htmlFor="event-joining-link">Joining link</Label><Input id="event-joining-link" readOnly value={joiningLinkFallback} onFocus={(event) => event.target.select()} /></div>}
+        {selectedEvent.description && <p className="min-w-0 whitespace-pre-wrap break-words text-sm">{selectedEvent.description}</p>}
+      </section>}
+      {eventUlid && !selectedEvent && <p role="alert" className="text-sm text-destructive">This event is unavailable or you do not have access.</p>}
+      {attendeeIndex ? <section aria-label="Attendee galleries" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {attendees.length === 0 && <p>No attendee galleries are available yet.</p>}
+        {attendees.map((attendee) => <Card key={attendee.id}><CardContent className="grid gap-3 p-4"><h2 className="font-semibold">{attendee.display_name}</h2><a className="text-sm underline" href={pageUrl(params, { section: null, favorites_of: null, page: null, item: null }, `/attendees/${attendee.id}`)}>View uploads by {attendee.display_name}</a>{favoritesEnabled && <a className="text-sm underline" href={pageUrl(params, { section: null, favorites_of: String(attendee.id), page: null, item: null }, '/events')}>View favorites by {attendee.display_name}</a>}</CardContent></Card>)}
+      </section> : !isEventIndex && <section className="space-y-2" aria-label="Event media">
+        {!showEventHeading && <h2 className={reviewMode || filtersActive ? 'truncate text-base font-semibold' : 'sr-only'}>{mediaHeading}</h2>}
         {!loading && selectableItems.length > 0 && (view === 'details' || selecting) && <Label className="flex w-fit items-center gap-2 text-sm text-muted-foreground"><Checkbox checked={selectedItems.length === selectableItems.length} indeterminate={selectedItems.length > 0 && selectedItems.length < selectableItems.length} onCheckedChange={(checked) => setSelectedIds(checked ? selectableItems.map((item) => item.id) : [])} />Select all loaded items</Label>}
         {view === 'details' && hasSelection && renderBulkActions(false)}
         {mediaError ? <div role="alert" className="space-y-2 text-sm text-destructive"><p>{mediaError}</p><Button variant="outline" onClick={refresh}>Try again</Button></div> : loading ? <p role="status">Loading media…</p> : items.length === 0 && reviewMode ? <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">Nothing is waiting for review.</p> : items.length === 0 ? <div className="space-y-3 rounded-lg border border-dashed p-6 text-center"><p className="font-medium">{filtersActive ? 'No moments match these filters.' : events.length === 0 ? 'No events are available yet.' : 'Be the first to share a moment.'}</p><p className="text-sm text-muted-foreground">{filtersActive ? 'Try another attendee or remove the filters to see more.' : events.length === 0 ? 'An organizer will make events available here.' : 'Choose Add photos & videos to contribute.'}</p>{events.length === 0 && settings?.is_admin && <Button asChild><a href={eventFormHref(null, returnPath)}>Create event</a></Button>}{filtersActive && <a href={clearFiltersUrl} className="inline-block text-sm underline underline-offset-4">Show all media</a>}</div> : view === 'gallery' ? (recent ? renderThumbnails(items) : <div className="space-y-4">{gallerySections(items, selectedEvent?.timezone).map((section) => <section key={section.key} aria-label={section.label} className="space-y-1">
@@ -631,8 +660,8 @@ export function EventsPage() {
         </div>}
         {reviewMode && meta && meta.last_page > 1 && <nav className="flex items-center justify-between gap-3" aria-label="Media pages"><Button variant="outline" disabled={page <= 1 || loading} onClick={() => navigate(pageUrl(params, { page: String(page - 1), item: null }))}>Previous</Button><span className="text-sm">Page {meta.current_page} of {meta.last_page}</span><Button variant="outline" disabled={!meta.has_more || loading} onClick={() => navigate(pageUrl(params, { page: String(page + 1), item: null }))}>Next</Button></nav>}
       </section>}
-      {settings?.is_admin && <details className="rounded border p-3"><summary className="cursor-pointer text-sm font-medium">Manage events</summary><div className="mt-3 flex flex-wrap items-center gap-2"><Button asChild><a href={eventFormHref(null, returnPath)}>Create event</a></Button><a className="text-sm underline" href="/events/organizer">Manage attendees</a>{favoritesEnabled && <Button variant="outline" onClick={() => setCuratorsOpen(true)}>Manage featured curators</Button>}</div></details>}
     </>}
+    {showMedia && !reviewMode && !loading && items.length > 0 && !selecting && !hasSelection && !itemUlid && !curatorsOpen && <GalleryBackToTop heading={heading} />}
     {detailLoading && <p role="status">Loading media details…</p>}
     {detailError && <div role="alert" className="flex items-center gap-3 text-sm text-destructive"><p>{detailError}</p><Button variant="outline" onClick={reloadDetail}>Try again</Button><Button variant="outline" onClick={closeItem}>Dismiss</Button></div>}
     {activeItem && <EventMediaDialog key={activeItem.ulid} item={activeItem} onClose={closeItem} onDeleted={refresh} onNavigate={browse} onChooseVersion={(ulid) => replaceLocation(pageUrl(params, { item: ulid }))} hasPrevious={activeIndex >= 0 && (activeIndex > 0 || page > 1)} hasNext={activeIndex >= 0 && (activeIndex < items.length - 1 || !!meta?.has_more)} navigationBusy={loading || detailLoading || appending} position={activeIndex >= 0 ? `Item ${(page - 1) * (meta?.per_page ?? items.length) + activeIndex + 1}${meta ? ` of ${meta.total}` : ''}` : 'Shared media'} refreshPaused={detailRefreshPaused} onRefresh={reloadDetail} onModerated={moderated} onSettled={setSettledUlid} />}

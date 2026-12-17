@@ -18,6 +18,7 @@ use App\Services\Events\EventPhotoVersions;
 use App\Services\Media\GalleryPrivacy;
 use App\Services\Media\MediaDuplicateService;
 use App\Services\Media\MediaUploadService;
+use App\Services\Media\PhotoVersionGroups;
 use App\Services\Uploads\UploadDestination;
 use App\Support\CaptureTime;
 use Illuminate\Support\Facades\DB;
@@ -208,6 +209,7 @@ final class EventDestination implements UploadDestinationStrategy
         }
         $this->privacy->replaceMembers($drafts, []);
         app(EventPhotoVersions::class)->groupSubmittedPhotos($drafts);
+        app(PhotoVersionGroups::class)->queue($drafts);
     }
 
     public function update(User $user, SubmitUploadsRequest $request, LockedDestination $target, Media $media): string

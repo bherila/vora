@@ -31,6 +31,7 @@ export type SkipReason =
   | { kind: 'duplicate'; match: DuplicateMatch | null }
   /** The same file twice in this upload. */
   | { kind: 'repeat' }
+  | { kind: 'in_event' }
   | { kind: 'unsupported' };
 
 export interface GridTile {
@@ -45,6 +46,8 @@ export interface GridTile {
   progress: number;
   error: string | null;
   hash: string | null;
+  /** Only an upload reserved in this event has already passed its exact check. */
+  reservedEvent?: string | undefined;
   reservation: UploadReservation | null;
   media: UploadedMedia | null;
   skip: SkipReason | null;
@@ -121,7 +124,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   const tilesRef = useRef<GridTile[]>([]);
   const [batch, setBatch] = useState(newUuid);
   const batchRef = useRef(batch);
-  // Once a file is reserved with a destination, that choice is fixed.
+  // A started batch can change events, but cannot change destination types.
   const [started, setStarted] = useState(false);
   const [choiceError, setChoiceError] = useState(false);
   const [pairing, setPairing] = useState(0);
@@ -137,7 +140,8 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   const characterRef = useRef(characterId);
   const checkedIdentity = useRef(characterId);
   const checkedDestination = useRef(destinationKey);
-  const unassigned = useRef(false);
+  const saveChoice = useRef(false);
+  const pendingChoice = useRef(Promise.resolve());
   // Declared first, so the effects below see the current destination.
   useEffect(() => {
     destinationRef.current = destination;
@@ -159,10 +163,12 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     const controller = new AbortController();
     checkJob.current = controller;
     const stale = () => controller.signal.aborted || generation.current !== generationAtStart || JSON.stringify(destinationRef.current) !== key;
-    const hashed: { id: number; hash: string | null }[] = [];
+    const hashed = new Map<number, string | null>();
+    let idleLimit = 4;
     const flush = async (): Promise<void> => {
-      const round = hashed.splice(0);
-      const hashes = [...new Set(round.map((entry) => entry.hash).filter((hash): hash is string => hash !== null))];
+      const round = new Map(hashed);
+      hashed.clear();
+      const hashes = [...new Set([...round.values()].filter((hash): hash is string => hash !== null))];
       const result = hashes.length === 0 ? null : await findPrivateUploadDuplicates({
         hashes, destination: target, ...(target?.kind === 'profile' ? { character_id: characterRef.current } : {}),
       }, controller.signal);
@@ -171,31 +177,37 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
         const seen = new Set(items.filter((tile) => tile.status !== 'checking' && tile.status !== 'skipped' && tile.hash !== null).map((tile) => tile.hash));
         const ours = new Set(items.flatMap((tile) => tile.media?.ulid ? [tile.media.ulid] : []));
         return items.map((tile) => {
-          const entry = round.find((candidate) => candidate.id === tile.id);
-          if (!entry || tile.status !== 'checking') return tile;
-          if (entry.hash !== null && seen.has(entry.hash)) return { ...tile, hash: entry.hash, status: 'skipped', skip: { kind: 'repeat' } };
-          if (entry.hash !== null) seen.add(entry.hash);
-          if (entry.hash !== null && result?.duplicates.has(entry.hash)) {
-            const match = bestMatch(result.matches.get(entry.hash));
-            return { ...tile, hash: entry.hash, status: 'skipped', skip: match && ours.has(match.ulid) ? { kind: 'repeat' } : { kind: 'duplicate', match } };
+          const hash = round.get(tile.id);
+          if (hash === undefined || tile.status !== 'checking') return tile;
+          if (hash !== null && seen.has(hash)) return { ...tile, hash, status: 'skipped', skip: { kind: 'repeat' } };
+          if (hash !== null) seen.add(hash);
+          if (hash !== null && result?.duplicates.has(hash)) {
+            const matches = result.matches.get(hash);
+            const match = (target?.kind === 'event' ? matches?.find((row) => row.where === 'event' && row.reusable) : null) ?? bestMatch(matches);
+            return { ...tile, hash, status: 'skipped', skip: match && ours.has(match.ulid) ? { kind: 'repeat' } : { kind: 'duplicate', match } };
           }
-          return { ...tile, hash: entry.hash, status: 'waiting' };
+          return { ...tile, hash, status: 'waiting' };
         });
       });
     };
     try {
       for (;;) {
         if (stale()) return;
-        const next = tilesRef.current.find((tile) => tile.status === 'checking' && !hashed.some((entry) => entry.id === tile.id));
-        if (!next) break;
-        const hash = next.hash ?? (next.file ? await computeFileHash(next.file, undefined, controller.signal).catch(() => null) : null);
-        if (stale()) return;
-        hashed.push({ id: next.id, hash });
-        // Check in batches while uploads keep the network busy; at once when they wait on us.
-        const idle = uploads.current.size === 0 && !tilesRef.current.some((tile) => tile.status === 'waiting');
-        if (hashed.length >= CHECK_BATCH || idle) await flush();
+        // Start small, then fill the next request even if every photo so
+        // far was a duplicate. Never turn a folder of repeats into one
+        // network round trip per file. Large files still hash one at a time.
+        const pending = tilesRef.current.filter((tile) => tile.status === 'checking').slice(0, CHECK_BATCH);
+        if (!pending.length) break;
+        for (const tile of pending) {
+          const hash = tile.hash ?? (tile.file ? await computeFileHash(tile.file, undefined, controller.signal).catch(() => null) : null);
+          if (stale()) return;
+          hashed.set(tile.id, hash);
+          const idle = uploads.current.size === 0 && !tilesRef.current.some((item) => item.status === 'waiting');
+          if (idle && (tile.type === 'video' || (tile.file?.size ?? 0) > 8 * 1024 * 1024 || hashed.size >= idleLimit)) break;
+        }
+        await flush();
+        idleLimit = Math.min(CHECK_BATCH, idleLimit * 4);
       }
-      if (hashed.length > 0 && !stale()) await flush();
     } finally {
       if (checkJob.current === controller) checkJob.current = null;
       poke();
@@ -207,7 +219,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     const file = tile.file;
     const generationAtStart = generation.current;
     const controller = new AbortController();
-    if (target === null) unassigned.current = true;
+    if (target === null) saveChoice.current = true;
     setStarted(true);
     patch(tile.id, { status: 'preparing', progress: 0, error: null });
     let lastProgress = -1;
@@ -238,12 +250,19 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
         }
         // A resumed file chosen again completes the same media: keep one tile.
         update((items) => items.filter((other) => other.id === tile.id || other.media?.id !== media.id).map((other) => other.id === tile.id
-          ? { ...other, status: 'uploaded', progress: 100, error: null, reservation: null, media, processing: other.type === 'video' }
+          ? { ...other, status: 'uploaded', progress: 100, error: null, reservation: null,
+            // A video may have resumed parts reserved before switching events.
+            reservedEvent: tile.type === 'photo' && !tile.reservation && target?.kind === 'event' ? target.ulid : undefined, media, processing: other.type === 'video' }
           : other));
       } catch (error) {
         if (generation.current !== generationAtStart) return;
         if (error instanceof UploadAttemptError && error.duplicate) {
-          patch(tile.id, { status: 'skipped', reservation: null, skip: { kind: 'duplicate', match: error.duplicateMatch } });
+          // A reserve for the previous event may finish after the picker changed.
+          if (JSON.stringify(target) !== JSON.stringify(destinationRef.current)) {
+            patch(tile.id, { status: 'checking', reservation: null, skip: null });
+          } else {
+            patch(tile.id, { status: 'skipped', reservation: null, skip: { kind: 'duplicate', match: error.duplicateMatch } });
+          }
           return;
         }
         const canceled = error instanceof UploadAttemptError ? error.canceled : error instanceof DOMException && error.name === 'AbortError';
@@ -260,6 +279,18 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     uploads.current.set(tile.id, { controller, done });
   }, [patch, update, poke]);
 
+  // Switching personas can change whether a skipped upload is reusable.
+  useEffect(() => {
+    if (checkedIdentity.current === characterId && checkedDestination.current === destinationKey) return;
+    if (checkedDestination.current !== destinationKey && started) saveChoice.current = true;
+    checkedDestination.current = destinationKey;
+    checkedIdentity.current = characterId;
+    checkJob.current?.abort();
+    checkJob.current = null;
+    update((items) => items.map((tile) => tile.status === 'waiting' || (tile.status === 'skipped' && tile.skip?.kind !== 'unsupported')
+      ? { ...tile, status: 'checking', skip: null } : tile));
+  }, [destinationKey, characterId, started, update]);
+
   // Check and upload whatever is ready, whenever the queue or destination changes.
   useEffect(() => {
     const target = destinationRef.current;
@@ -271,29 +302,24 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     }
   }, [tiles, wake, destinationKey, runCheck, startUpload]);
 
-  // Switching personas can change whether a skipped upload is reusable.
-  useEffect(() => {
-    if (checkedIdentity.current === characterId && checkedDestination.current === destinationKey) return;
-    checkedDestination.current = destinationKey;
-    checkedIdentity.current = characterId;
-    checkJob.current?.abort();
-    checkJob.current = null;
-    update((items) => items.map((tile) => tile.status === 'waiting' || (tile.status === 'skipped' && tile.skip?.kind !== 'unsupported')
-      ? { ...tile, status: 'checking', skip: null } : tile));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new destination or identity re-checks
-  }, [destinationKey, characterId]);
-
   // The first completed upload guarantees the batch exists, even when the
   // owner chose the destination while the reservation was still in flight.
   const hasUpload = tiles.some((tile) => tile.status === 'uploaded');
   useEffect(() => {
-    if (!hasUpload || !unassigned.current || destinationRef.current === null) return;
-    unassigned.current = false;
-    void fetchWrapper.patch('/api/uploads/batches/' + encodeURIComponent(batch) + '/destination', {
-      destination: destinationRef.current,
-    }).catch(() => {
-      // Submit still rechecks and records the final destination.
-      if (batch === batchRef.current) setChoiceError(true);
+    const choice = destinationRef.current;
+    if (!hasUpload || !saveChoice.current || choice === null) return;
+    saveChoice.current = false;
+    // Preserve click order across quick changes. Submit independently
+    // authorizes its explicit target, even when saving for resume fails.
+    pendingChoice.current = pendingChoice.current.then(async () => {
+      const current = () => batch === batchRef.current && JSON.stringify(destinationRef.current) === destinationKey;
+      if (!current()) return;
+      try {
+        await fetchWrapper.patch('/api/uploads/batches/' + encodeURIComponent(batch) + '/destination', { destination: choice });
+        if (current()) setChoiceError(false);
+      } catch {
+        if (current()) setChoiceError(true);
+      }
     });
   }, [batch, destinationKey, hasUpload]);
 
@@ -371,7 +397,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     batchRef.current = nextBatch;
     setBatch(nextBatch);
     setChoiceError(false);
-    unassigned.current = false;
+    saveChoice.current = false;
     setStarted(false);
     update(() => []);
   }, [update]);
@@ -394,7 +420,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     batchRef.current = uploadBatch;
     setBatch(uploadBatch);
     setChoiceError(false);
-    unassigned.current = needsDestination;
+    saveChoice.current = needsDestination;
     setStarted(true);
     update(() => items.map((media): GridTile => {
       const ready = media.upload_status === 'ready';

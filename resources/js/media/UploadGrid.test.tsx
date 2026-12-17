@@ -7,7 +7,7 @@ import type { MediaItem } from '@/media/types';
 import type { MediaUploadDestination } from '@/media/uploadDestination';
 import { UploadGrid } from '@/media/UploadGrid';
 import { UploadAttemptError, type UploadedMedia, uploadMediaFile } from '@/media/uploadMediaFile';
-import { findPrivateUploadDuplicates } from '@/media/uploadRequest';
+import { findPrivateUploadDuplicates, postUpload } from '@/media/uploadRequest';
 
 jest.mock('@/initialData', () => ({ readInitialData: () => ({ navbar: { activeIdentityId: null, identities: [] } }) }));
 jest.mock('@/restrictions', () => ({ activeRestriction: () => null }));
@@ -17,7 +17,7 @@ jest.mock('@/components/interest-picker', () => ({ InterestPicker: () => null })
 jest.mock('@/media/imageProcessing', () => ({
   computeFileHash: jest.fn(async (file: File) => Array.from(file.name, (c) => c.charCodeAt(0).toString(16)).join('').padEnd(64, '0').slice(0, 64)),
 }));
-jest.mock('@/media/uploadRequest', () => ({ ...jest.requireActual('@/media/uploadRequest'), findPrivateUploadDuplicates: jest.fn() }));
+jest.mock('@/media/uploadRequest', () => ({ ...jest.requireActual('@/media/uploadRequest'), findPrivateUploadDuplicates: jest.fn(), postUpload: jest.fn() }));
 jest.mock('@/media/uploadMediaFile', () => ({ ...jest.requireActual('@/media/uploadMediaFile'), uploadMediaFile: jest.fn() }));
 
 const hashOf = (name: string): string => Array.from(name, (c) => c.charCodeAt(0).toString(16)).join('').padEnd(64, '0').slice(0, 64);
@@ -36,7 +36,10 @@ function Harness({ initial = { kind: 'collection', ulid: 'fam' }, shared = false
     destination={destination}
     onDestinationChange={(next) => { setDestination(next); onDestination?.(next); }}
     profile={{ characters: [], last_interest_ids: [] }}
-    events={null}
+    events={initial.kind === 'event' ? [
+      { ulid: 'first', name: 'First', visibility: 'everyone' },
+      { ulid: 'second', name: 'Second', visibility: 'specific' },
+    ] : null}
     eventUploadsRequireReview
     collections={[{ ...family, shared }]}
     libraryName="Library"
@@ -378,4 +381,67 @@ describe('on a phone', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(uploadMediaFile).not.toHaveBeenCalled();
   });
+});
+
+it('switches events mid-flight, keeps completed drafts and excludes copies already in the new event', async () => {
+  const pending = holdUploads();
+  jest.mocked(postUpload).mockResolvedValue({ already_in_event: [ulidOf(1)] });
+  render(<Harness initial={{ kind: 'event', ulid: 'first' }} />);
+  choose(photos('first.jpg', 'second.jpg'));
+  await waitFor(() => expect(pending).toHaveLength(2));
+  pending[0]!.resolve({ id: 1, ulid: ulidOf(1) });
+  await screen.findByRole('button', { name: 'first.jpg, uploaded' });
+  const picker = screen.getByLabelText('Upload to');
+  expect(screen.queryByRole('option', { name: 'Your profile' })).toBeNull();
+  fireEvent.change(picker, { target: { value: 'event:second' } });
+  pending[1]!.resolve({ id: 2, ulid: ulidOf(2) });
+  expect(await screen.findByText(/1 already in Second · 1 to add/)).toBeVisible();
+  expect(fetchWrapper.patch).toHaveBeenCalledWith('/api/uploads/batches/' + firstBatch() + '/destination', { destination: { kind: 'event', ulid: 'second' } });
+  expect(postUpload).toHaveBeenCalledWith('/api/uploads/duplicates', {
+    destination: { kind: 'event', ulid: 'second' }, draft_ulids: [ulidOf(1), ulidOf(2)],
+  }, expect.any(AbortSignal), 15000);
+  fireEvent.click(screen.getByRole('button', { name: 'first.jpg, skipped. Show why' }));
+  expect(screen.getByText('Already in Second')).toBeVisible();
+  fireEvent.change(picker, { target: { value: 'event:first' } });
+  expect(screen.getByRole('button', { name: 'Add 2 files to First' })).toBeEnabled();
+  fireEvent.change(picker, { target: { value: 'event:second' } });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Add 1 file to Second' })).toBeEnabled());
+  expect(fetchWrapper.post).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Add 1 file to Second' }));
+  await screen.findByText('Added 1 file to Second');
+  expect(fetchWrapper.post).toHaveBeenCalledWith('/api/uploads/commit', expect.objectContaining({
+    destination: { kind: 'event', ulid: 'second' }, media_ulids: [ulidOf(2)],
+  }));
+  expect(uploadMediaFile).toHaveBeenCalledTimes(2);
+  expect(fetchWrapper.delete).not.toHaveBeenCalled();
+});
+
+it('rechecks a skipped photo for a different event without re-uploading the rest', async () => {
+  const hash = hashOf('old.jpg');
+  jest.mocked(findPrivateUploadDuplicates).mockResolvedValueOnce({
+    duplicates: new Set([hash]),
+    matches: new Map([[hash, [{ ulid: ulidOf(55), where: 'event', reusable: true }]]]),
+  });
+  jest.mocked(postUpload).mockResolvedValue({ already_in_event: [] });
+  render(<Harness initial={{ kind: 'event', ulid: 'first' }} />);
+  choose(photos('old.jpg', 'new.jpg'));
+  await screen.findByText('1 already in First · 1 to add.');
+  expect(uploadMediaFile).toHaveBeenCalledTimes(1);
+  fireEvent.change(screen.getByLabelText('Upload to'), { target: { value: 'event:second' } });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Add 2 files to Second' })).toBeEnabled());
+  expect(uploadMediaFile).toHaveBeenCalledTimes(2);
+  expect(jest.mocked(uploadMediaFile).mock.calls.map(([arg]) => arg.file.name)).toEqual(['new.jpg', 'old.jpg']);
+});
+
+it('checks a 600 photo folder of duplicates in bounded rounds even when the network queue is idle', async () => {
+  jest.mocked(findPrivateUploadDuplicates).mockImplementation(async ({ hashes }) => ({
+    duplicates: new Set(hashes),
+    matches: new Map(hashes.map((hash) => [hash, [{ ulid: hash, where: 'event', reusable: true }]])),
+  }));
+  render(<Harness initial={{ kind: 'event', ulid: 'first' }} />);
+  choose(photos(...Array.from({ length: 600 }, (_, i) => `photo-${i}.jpg`)));
+  expect(await screen.findByText(/600 already in First · 0 to add/)).toBeVisible();
+  expect(findPrivateUploadDuplicates).toHaveBeenCalledTimes(9);
+  expect(uploadMediaFile).not.toHaveBeenCalled();
+  expect(fetchWrapper.post).not.toHaveBeenCalled();
 });

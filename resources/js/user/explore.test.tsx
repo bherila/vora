@@ -254,3 +254,31 @@ it('rebuilds Explore from the API on Back, saving only the query, page and posit
   restored.rerender(<ExplorePage />);
   await waitFor(() => expect(window.scrollTo).toHaveBeenCalledWith(0, 1800));
 });
+
+it.each([true, false])('returns to the heading after a viewport of scrolling (reduced motion %s)', async (reduced) => {
+  const { scrollY, scrollTo, matchMedia } = window;
+  const scroll = (value: number): void => {
+    Object.defineProperty(window, 'scrollY', { configurable: true, value });
+    fireEvent.scroll(window);
+  };
+  try {
+    window.scrollTo = jest.fn();
+    window.matchMedia = jest.fn((query: string) => ({ matches: reduced && query === '(prefers-reduced-motion: reduce)' }) as MediaQueryList);
+    scroll(0);
+    render(<ExplorePage />);
+    await screen.findByRole('list', { name: 'Selected interests' });
+    expect(screen.queryByRole('button', { name: 'Back to top' })).toBeNull();
+
+    scroll(window.innerHeight + 1);
+    fireEvent.click(screen.getByRole('button', { name: 'Back to top' }));
+    expect(window.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: reduced ? 'instant' : 'smooth' });
+    expect(screen.getByRole('heading', { name: 'Explore' })).toHaveFocus();
+    scroll(0);
+    expect(screen.queryByRole('button', { name: 'Back to top' })).toBeNull();
+    expect(mockLoadMore).not.toHaveBeenCalled();
+  } finally {
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: scrollY });
+    window.scrollTo = scrollTo;
+    window.matchMedia = matchMedia;
+  }
+});

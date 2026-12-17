@@ -185,6 +185,29 @@ class FileStorageService
     public function copyFile(string $sourceDisk, string $sourceKey, string $targetDisk, string $targetKey, ?string $contentType = null): bool
     {
         MediaObject::assertWritable($targetKey);
+
+        return $this->copy($sourceDisk, $sourceKey, $targetDisk, $targetKey, $contentType);
+    }
+
+    /** The verification worker holds a lock on its freshly reserved staging object. */
+    public function copyOriginalOnce(string $sourceKey, MediaObject $target, string $contentType): bool
+    {
+        if (! str_starts_with($target->key, MediaObject::VERIFIED_PREFIX)
+            || $target->kind !== 'original' || $target->sha256 !== null || $target->delete_after === null
+            || $target->retired_at !== null || $target->put_until !== null
+            || $this->storage($target->disk)->exists($target->key)) {
+            throw new \LogicException('Expected a fresh verified object key.');
+        }
+
+        $storage = $this->storage($target->disk);
+
+        return $storage instanceof AwsS3V3Adapter
+            ? $this->copy($target->disk, $sourceKey, $target->disk, $target->key, $contentType)
+            : $storage->copy($sourceKey, $target->key);
+    }
+
+    private function copy(string $sourceDisk, string $sourceKey, string $targetDisk, string $targetKey, ?string $contentType): bool
+    {
         $source = $this->storage($sourceDisk);
         $target = $this->storage($targetDisk);
 

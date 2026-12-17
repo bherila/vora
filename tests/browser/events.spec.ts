@@ -50,8 +50,7 @@ test('attendees discover uploads, browse photos and Save privately without an or
     await page.setViewportSize(viewport);
   }
   await expect(upload.getByLabel('Upload to')).toHaveValue('');
-  // The phone layout shows its Submit bar only once files are added.
-  if (testInfo.project.name === 'desktop') await expect(upload.getByRole('button', { name: /^Add \d+ files? to/ })).toBeDisabled();
+  await expect(upload.getByText(/Upload now and choose an event later/)).toBeVisible();
   await expect(upload.getByRole('option', { name: fixture.event.name, exact: true })).toBeAttached();
   await expect(upload.getByRole('option', { name: 'Private shower', exact: true })).toHaveCount(0);
   await upload.getByLabel('Upload to').selectOption(`event:${fixture.event.ulid}`);
@@ -61,7 +60,7 @@ test('attendees discover uploads, browse photos and Save privately without an or
   await expect(tiles.getByRole('button', { name: new RegExp(`^${longFilename.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}, `) })).toBeVisible();
   await expect(upload.getByText(`Everyone at ${fixture.event.name}`, { exact: false }).first()).toBeVisible();
   await expect.poll(() => tiles.locator('img').first().evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
-  if (testInfo.project.name === 'desktop') await expect(upload.getByText('To change where these go, start over.')).toBeVisible();
+  await expect(upload.getByText('To change where these go, start over.')).toHaveCount(0);
   await expectFitsViewport(page);
   await upload.locator('input[type="file"]:not([hidden])').first().setInputFiles(new URL('./fixtures/attendee-photo.png', import.meta.url).pathname);
   await expect(tiles.getByRole('button', { name: /^attendee-photo\.png, / })).toBeVisible();
@@ -162,7 +161,9 @@ test('organizers create and edit an Event on its own page, and return to the Eve
   const { admin } = await response.json() as EventFixtures;
   await login(page, admin, 'Browser Admin', '/events');
 
-  await page.getByText('Manage events', { exact: true }).click();
+  const manage = page.getByRole('button', { name: 'Manage events', exact: true });
+  await expect(manage).toBeInViewport();
+  await manage.click();
   await page.getByRole('link', { name: 'Create event', exact: true }).click();
   await expect(page).toHaveURL(atPath('/events/new'));
   await expect(page.getByRole('heading', { level: 1, name: 'Create event' })).toBeVisible();
