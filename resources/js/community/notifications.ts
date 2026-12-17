@@ -17,7 +17,7 @@ export interface NotificationItem {
 export interface NotificationPage {
   success: boolean;
   data: NotificationItem[];
-  meta: { current_page: number; last_page: number; total: number; has_more: boolean };
+  meta: { current_page: number; last_page: number; total: number; has_more: boolean; unsubmitted_uploads?: number };
 }
 
 export const NOTIFICATIONS_READ = 'vora:notifications-read';

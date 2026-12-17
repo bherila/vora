@@ -183,7 +183,7 @@ class MediaController extends Controller implements HasMiddleware
             'unlisted' => $everyone[0] ?? 0,
             'public_link' => (clone $query)->whereHas('shareLinks', fn (Builder $links) => $links->active())->count(),
             'in_review' => (clone $query)->whereNotNull('submitted_at')->where('moderation_status', '!=', ModerationStatus::Approved->value)->count(),
-            'not_submitted' => Media::query()->where('user_id', $owner->id)->notSubmitted()->count(),
+            'not_submitted' => $owner->unsubmittedUploadCount(),
         ];
     }
 

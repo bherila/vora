@@ -1,4 +1,4 @@
-import { Bell } from 'lucide-react';
+import { Bell, Upload } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -9,6 +9,8 @@ import { useNotifications } from './useNotifications';
 export function NotificationBell() {
   const [open, setOpen] = useState(false);
   const inbox = useNotifications(1, open);
+  const drafts = inbox.meta?.unsubmitted_uploads ?? 0;
+  const hasUnread = inbox.count > 0 || inbox.items.some((item) => item.read_at === null);
   const ref = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -31,14 +33,22 @@ export function NotificationBell() {
         <div className="absolute right-0 top-full z-50 mt-2 w-80 rounded-md border border-border bg-background shadow-lg">
           <div className="flex items-center justify-between border-b border-border px-3 py-2">
             <span className="text-sm font-medium">Notifications</span>
-            <Button type="button" size="sm" variant="ghost" disabled={inbox.loading || inbox.pending !== null} onClick={() => void inbox.markRead(null)}>Mark all read</Button>
+            <Button type="button" size="sm" variant="ghost" disabled={inbox.loading || inbox.pending !== null || !hasUnread} onClick={() => void inbox.markRead(null)}>Mark all read</Button>
           </div>
           <div className="max-h-96 overflow-auto">
+            {drafts > 0 && (
+              <a href="/me/media?submitted=not_submitted" className="flex items-center gap-2 border-b border-border bg-muted/50 px-3 py-3 text-sm font-medium hover:underline">
+                <Upload aria-hidden="true" className="size-4 shrink-0" />
+                View {drafts} unsubmitted {drafts === 1 ? 'upload' : 'uploads'}
+              </a>
+            )}
             {inbox.loadError && <div role="alert" className="space-y-2 p-3"><p>{inbox.loadError}</p><Button type="button" size="sm" variant="outline" onClick={inbox.retry}>Retry</Button></div>}
             {inbox.actionError && <p role="alert" className="p-3 text-sm">{inbox.actionError}</p>}
-            {inbox.loading ? <p role="status" className="px-3 py-4 text-sm text-muted-foreground">Loading notifications…</p> : inbox.items.length === 0 && !inbox.loadError ? (
+            {inbox.loading ? <p role="status" className="px-3 py-4 text-sm text-muted-foreground">Loading notifications…</p> : inbox.items.length > 0 ? (
+              <NotificationList items={inbox.items} pending={inbox.pending} markRead={inbox.markRead} />
+            ) : !inbox.loadError && drafts === 0 && (
               <p className="px-3 py-4 text-sm text-muted-foreground">No notifications.</p>
-            ) : <NotificationList items={inbox.items} pending={inbox.pending} markRead={inbox.markRead} />}
+            )}
           </div>
           <a href="/notifications" className="block border-t border-border px-3 py-3 text-center text-sm font-medium hover:underline">View all notifications</a>
         </div>

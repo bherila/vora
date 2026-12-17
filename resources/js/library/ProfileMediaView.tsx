@@ -85,7 +85,9 @@ export function ProfileMediaView({ characters, variant = 'library' }: ProfileMed
   const [postedAs, setPostedAs] = useState('');
   const [type, setType] = useState<MediaTypeFilter>('all');
   const [review, setReview] = useState('');
-  const [submitted, setSubmitted] = useState('');
+  const [submitted, setSubmitted] = useState<string>(() =>
+    variant === 'uploads' && new URLSearchParams(window.location.search).get('submitted') === 'not_submitted' ? 'not_submitted' : '',
+  );
   const [sort, setSort] = useState('newest');
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
