@@ -56,7 +56,7 @@ class PrivacyAuditor
         $discoverableChanged = $before['discoverable'] !== $after['discoverable'];
         $membersChanged = $added !== [] || $removed !== [];
 
-        if ($action !== PrivacyAuditLog::ACTION_CREATED
+        if ($action === PrivacyAuditLog::ACTION_UPDATED
             && ! $audienceChanged
             && ! $discoverableChanged
             && ! $membersChanged) {

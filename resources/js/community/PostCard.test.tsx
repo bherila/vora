@@ -1,5 +1,6 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
+import { communityApi } from '@/community/api';
 import { PostCard, relativeTime } from '@/community/PostCard';
 import type { CommunityPost } from '@/community/types';
 
@@ -19,6 +20,7 @@ jest.mock('@/community/api', () => ({
     deleteComment: jest.fn(),
     react: jest.fn(),
     unreact: jest.fn(),
+    postAttachments: jest.fn(),
   },
 }));
 
@@ -192,6 +194,36 @@ describe('relativeTime', () => {
 
       expect(screen.getAllByRole('link', { name: /^Open photo:/ })).toHaveLength(7);
       expect(screen.queryByRole('link', { name: /^Show all/ })).toBeNull();
+    });
+
+    it('counts the items a large update holds past its first page', () => {
+      render(<PostCard post={{ ...many(48), attachment_count: 120 }} />);
+
+      const more = screen.getByRole('link', { name: 'Show all 120 items' });
+      expect(more).toHaveTextContent('+117');
+      expect(screen.queryByRole('button', { name: /Show more/ })).toBeNull();
+    });
+
+    it('reads the rest of a large update a page at a time on the post page', async () => {
+      const page = (from: number, count: number) => Array.from({ length: count }, (_, index) => ({
+        type: 'media' as const, id: 100 + from + index, ulid: `01MEDIA${from + index}`, label: `Photo ${from + index + 1}`, media_type: 'photo' as const, thumbnail_url: `/thumb/${from + index}`,
+      }));
+      const postAttachments = communityApi.postAttachments as jest.Mock;
+      postAttachments
+        .mockResolvedValueOnce({ data: page(2, 2), meta: { current_page: 2, last_page: 3, per_page: 2, total: 5 } })
+        .mockResolvedValueOnce({ data: page(4, 1), meta: { current_page: 3, last_page: 3, per_page: 2, total: 5 } });
+
+      render(<PostCard post={{ ...many(2), attachment_count: 5 }} expanded />);
+      expect(screen.getAllByRole('link', { name: /^Open photo:/ })).toHaveLength(2);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Show more (3 more)' }));
+      await waitFor(() => expect(screen.getAllByRole('link', { name: /^Open photo:/ })).toHaveLength(4));
+      expect(postAttachments).toHaveBeenLastCalledWith('01POST', 2);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Show more (1 more)' }));
+      await waitFor(() => expect(screen.getAllByRole('link', { name: /^Open photo:/ })).toHaveLength(5));
+      expect(postAttachments).toHaveBeenLastCalledWith('01POST', 3);
+      expect(screen.queryByRole('button', { name: /Show more/ })).toBeNull();
     });
   });
 

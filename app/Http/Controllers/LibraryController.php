@@ -114,10 +114,12 @@ class LibraryController extends Controller
 
     public function shareCollection(LibraryShareRequest $request, string $ulid): JsonResponse
     {
-        $collection = $request->user()->libraryCollections()->where('ulid', $ulid)->firstOrFail();
-        $ids = $request->validated('user_ids');
-        abort_unless($request->user()->canUseLibrary() || array_diff($ids, $collection->members()->pluck('users.id')->all()) === [], 403, 'Library storage is not enabled.');
-        $collection->members()->sync($ids);
+        DB::transaction(function () use ($request, $ulid): void {
+            $collection = $request->user()->libraryCollections()->where('ulid', $ulid)->lockForUpdate()->firstOrFail();
+            $ids = $request->validated('user_ids');
+            abort_unless($request->user()->canUseLibrary() || array_diff($ids, $collection->members()->pluck('users.id')->all()) === [], 403, 'Library storage is not enabled.');
+            $collection->members()->sync($ids);
+        });
 
         return response()->json(['success' => true]);
     }

@@ -103,4 +103,18 @@ class MediaFactory extends Factory
     {
         return $this->state(fn (): array => ['moderation_status' => ModerationStatus::Rejected]);
     }
+
+    /**
+     * Uploaded privately and not submitted yet: "Only me", unlisted, not
+     * announced (docs/media/upload-draft-review.md).
+     */
+    public function unsubmitted(): static
+    {
+        return $this->state(fn (): array => [
+            'audience' => Audience::SpecificPeople,
+            'discoverable' => false,
+            'announce_on_approval' => false,
+            'submitted_at' => null,
+        ]);
+    }
 }

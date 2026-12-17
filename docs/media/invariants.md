@@ -26,6 +26,13 @@ them.
    owner's own uploads in their Library). An exemption needs a written reason;
    today only the account and character avatars are exempt. Multipart part URLs
    belong to a row that was already checked when it was reserved.
+   A private upload (`POST /api/uploads`, [upload-draft-review.md](upload-draft-review.md))
+   names its intended destination and uses
+   `findExactDuplicateForPrivateUpload`: that destination's scope, plus the
+   owner's other uploads still waiting for Submit, wherever they were meant to
+   go. Bytes already on the owner's profile can therefore still be sent to an
+   event. The `409` body names the owner's item by ulid with `where` and
+   `reusable`, never by numeric id.
 3. **Near-duplicate flags stay in their destination.** Every `MediaPurpose`
    declares what its flags compare against, and
    `MediaDuplicateService::similarityScope()` must agree: gallery with the
@@ -69,7 +76,22 @@ them.
    refresh; perceptual matches are only read by the schedule
    (`AdminReviewLatencyTest`). A delayed result is applied only to the row,
    state and copy it was read for.
-9. **Rejection revokes processing.** A rejected video is never resolved back,
+9. **A purpose change re-checks its new destination.** Submit can turn an
+   owner's unsubmitted gallery upload into Event media
+   (`UploadSubmitService::adoptToEvent`). Before it does, the same Submit runs
+   `findExactDuplicateInDestination` for the event and refuses the file if the
+   owner already shared those bytes there. The census lists every code path
+   that assigns `purpose` outside `MediaUploadService` in `PURPOSE_TRANSITIONS`
+   with the method that makes that check. Library and profile Submits re-check
+   their own scopes too. The near-duplicate flag is cleared on the way into an
+   event (events group versions instead), and a profile Submit raises it
+   against the owner's gallery once the file is there.
+10. **The owner always sees their own uploads.** With the profiles module off
+   (an event-only instance), gallery media stays hidden from everyone but its
+   owner and administrators; the owner can still list (`GET /api/media`), open,
+   delete and discard their own uploads, including private uploads that never
+   reached an event (`InstanceProfileTest`, `PrivateUploadTest`).
+11. **Rejection revokes processing.** A rejected video is never resolved back,
    its preview returns 404 to everyone, and its original is marked for the
    transcoder to skip and reclaim, without deleting the original or output
    another live video shares (`RejectedVideoLifecycleTest`).
@@ -123,3 +145,6 @@ content ID, stays under transcoder cleanup.
 - For a new `MediaPurpose`, add a `similarityScope()` arm, or decide it is never
   flagged.
 - Classify the method in the census with the reason.
+- If a path changes an existing row's `purpose`, list it in the census's
+  `PURPOSE_TRANSITIONS` with the method that checks the new destination for an
+  exact duplicate.

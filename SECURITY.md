@@ -78,6 +78,23 @@ enforces are listed under "Security invariants" in [AGENTS.md](AGENTS.md).
   vora cannot tell who forwarded it. HLS segments are still served from presigned URLs, so a
   segment URL fetched before revocation works until it expires.
 
+- **"Only me" is an empty Specific-people list.** A private upload
+  (docs/media/upload-draft-review.md) is stored with the Specific-people audience and no
+  members, so the ordinary audience check admits its owner and administrators only. Nothing
+  else hides it: any code path that treats Specific people as "the owner's followers" or
+  skips the member check would expose uploads the owner has not submitted. `submitted_at`
+  is never a visibility gate; it only keeps the item out of the feed and labels it. Widening
+  its privacy by an edit, or creating a public share link for it, counts as submitting it to
+  the profile (no feed update is made).
+- **A shared Library collection overrides an item's own privacy.** Its members see every item
+  in it. Submit to a shared collection therefore requires the client to send
+  `destination.confirm_shared`, and committed gallery media cannot be added to one from
+  Submit; vora trusts the client to have shown that warning.
+- **Submit trusts its own idempotency records.** Each `POST /api/uploads/commit` stores its
+  `request_id`, a hash of its input and its result (`upload_submit_requests`); a retry with the
+  same id and input replays that result without re-checking the files, so a file deleted or
+  changed since gets the recorded answer. The records are kept, not pruned.
+
 ## Requests
 
 - **The client IP is the TCP peer unless proxies are configured.** `bootstrap/app.php` trusts

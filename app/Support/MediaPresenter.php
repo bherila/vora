@@ -37,6 +37,10 @@ class MediaPresenter
             'original_filename' => $media->original_filename,
             // Derived "not yet visible to others" flag (no decision/notes leaked).
             'under_review' => $media->moderation_status !== ModerationStatus::Approved,
+            // An upload reserved in private mode and not submitted yet reads
+            // "Not submitted". Owner-only and informational: never a gate.
+            'submitted' => $media->isSubmitted(),
+            'submitted_at' => $media->submitted_at?->toIso8601String(),
         ];
         // Owner listings count the allowlist so an empty one can read "Only me".
         $memberCount = $media->getAttribute('audience_members_count');
@@ -131,6 +135,9 @@ class MediaPresenter
             'live' => $extras['live'] ?? null,
             // The original's 4K / high-frame-rate badges; null until read.
             'video_quality' => VideoQuality::payload($media),
+            // A video's length for its grid tile; null for photos and until
+            // the transcoder's metadata has been read.
+            'video_duration_ms' => $media->type->isVideo() ? $media->video_duration_ms : null,
             // The picture inside a solid border, shown instead of the whole
             // image when MEDIA_PHOTO_BORDERS is "on"; null otherwise.
             'display_crop' => PdqImageService::displayCrop($media),

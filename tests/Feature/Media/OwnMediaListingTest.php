@@ -145,7 +145,7 @@ class OwnMediaListingTest extends TestCase
 
         $response = $this->actingAs($this->owner)->getJson('/api/media?sharing_counts=1')->assertOk();
 
-        $this->assertSame(['explore' => 1, 'unlisted' => 1, 'public_link' => 1, 'in_review' => 2], $response->json('meta.sharing_counts'));
+        $this->assertSame(['explore' => 1, 'unlisted' => 1, 'public_link' => 1, 'in_review' => 2, 'not_submitted' => 0], $response->json('meta.sharing_counts'));
         $counts = array_column($response->json('data'), 'active_share_link_count', 'title');
         $this->assertSame(['Cosplay' => 0, 'Alps' => 0, 'Birthday clip' => 1, 'Beach draft' => 0, 'Garden' => 0], $counts);
 
@@ -161,7 +161,7 @@ class OwnMediaListingTest extends TestCase
 
         $this->assertNull($this->actingAs($this->owner)->getJson('/api/media')->assertOk()->json('meta.sharing_counts'));
         $this->assertSame(
-            ['explore' => 0, 'unlisted' => 0, 'public_link' => 0, 'in_review' => 1],
+            ['explore' => 0, 'unlisted' => 0, 'public_link' => 0, 'in_review' => 1, 'not_submitted' => 0],
             $this->actingAs($this->owner)->getJson('/api/media?'.http_build_query(['sharing_counts' => 1, 'posted_as' => (string) $this->persona->id]))->json('meta.sharing_counts'),
         );
     }
