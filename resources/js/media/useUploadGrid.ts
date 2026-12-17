@@ -104,7 +104,7 @@ export function submittableUlids(tiles: GridTile[]): string[] {
 }
 
 interface UseUploadGridOptions {
-  /** Null until an Event or collection is chosen: files wait, unchecked. */
+  /** Null means upload privately before choosing where to submit. */
   destination: ServerUploadDestination | null;
   /** The profile's "Post as" identity, which decides whether a copy can be reused. */
   characterId: number | null;
@@ -120,8 +120,9 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   const tilesRef = useRef<GridTile[]>([]);
   const [batch, setBatch] = useState(newUuid);
   const batchRef = useRef(batch);
-  // Once a file is reserved, the batch's destination is fixed.
+  // Once a file is reserved with a destination, that choice is fixed.
   const [started, setStarted] = useState(false);
+  const [choiceError, setChoiceError] = useState(false);
   const [pairing, setPairing] = useState(0);
   const [wake, setWake] = useState(0);
   const nextId = useRef(0);
@@ -134,6 +135,8 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   const destinationRef = useRef(destination);
   const characterRef = useRef(characterId);
   const checkedIdentity = useRef(characterId);
+  const checkedDestination = useRef(destinationKey);
+  const unassigned = useRef(false);
   // Declared first, so the effects below see the current destination.
   useEffect(() => {
     destinationRef.current = destination;
@@ -149,7 +152,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   }, [update]);
   const poke = useCallback(() => setWake((count) => count + 1), []);
 
-  const runCheck = useCallback(async (target: ServerUploadDestination) => {
+  const runCheck = useCallback(async (target: ServerUploadDestination | null) => {
     const generationAtStart = generation.current;
     const key = JSON.stringify(target);
     const controller = new AbortController();
@@ -160,7 +163,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
       const round = hashed.splice(0);
       const hashes = [...new Set(round.map((entry) => entry.hash).filter((hash): hash is string => hash !== null))];
       const result = hashes.length === 0 ? null : await findPrivateUploadDuplicates({
-        hashes, destination: target, ...(target.kind === 'profile' ? { character_id: characterRef.current } : {}),
+        hashes, destination: target, ...(target?.kind === 'profile' ? { character_id: characterRef.current } : {}),
       }, controller.signal);
       if (stale()) return;
       update((items) => {
@@ -198,11 +201,12 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     }
   }, [update, poke]);
 
-  const startUpload = useCallback((tile: GridTile, target: ServerUploadDestination) => {
+  const startUpload = useCallback((tile: GridTile, target: ServerUploadDestination | null) => {
     if (!tile.file) return;
     const file = tile.file;
     const generationAtStart = generation.current;
     const controller = new AbortController();
+    if (target === null) unassigned.current = true;
     setStarted(true);
     patch(tile.id, { status: 'preparing', progress: 0, error: null });
     const done = (async () => {
@@ -249,7 +253,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   // Check and upload whatever is ready, whenever the queue or destination changes.
   useEffect(() => {
     const target = destinationRef.current;
-    if (target === null || halted.current) return;
+    if (halted.current) return;
     if (checkJob.current === null && tilesRef.current.some((tile) => tile.status === 'checking')) void runCheck(target);
     for (const tile of tilesRef.current) {
       if (uploads.current.size >= UPLOAD_CONCURRENCY) break;
@@ -259,14 +263,29 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
 
   // Switching personas can change whether a skipped upload is reusable.
   useEffect(() => {
-    if (started && checkedIdentity.current === characterId) return;
+    if (checkedIdentity.current === characterId && checkedDestination.current === destinationKey) return;
+    checkedDestination.current = destinationKey;
     checkedIdentity.current = characterId;
     checkJob.current?.abort();
     checkJob.current = null;
-    update((items) => items.map((tile) => (!started && tile.status === 'waiting') || (tile.status === 'skipped' && tile.skip?.kind !== 'unsupported')
+    update((items) => items.map((tile) => tile.status === 'waiting' || (tile.status === 'skipped' && tile.skip?.kind !== 'unsupported')
       ? { ...tile, status: 'checking', skip: null } : tile));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new destination or identity re-checks
   }, [destinationKey, characterId]);
+
+  // The first completed upload guarantees the batch exists, even when the
+  // owner chose the destination while the reservation was still in flight.
+  const hasUpload = tiles.some((tile) => tile.status === 'uploaded');
+  useEffect(() => {
+    if (!hasUpload || !unassigned.current || destinationRef.current === null) return;
+    unassigned.current = false;
+    void fetchWrapper.patch('/api/uploads/batches/' + encodeURIComponent(batch) + '/destination', {
+      destination: destinationRef.current,
+    }).catch(() => {
+      // Submit still rechecks and records the final destination.
+      if (batch === batchRef.current) setChoiceError(true);
+    });
+  }, [batch, destinationKey, hasUpload]);
 
   // Abort everything when the page goes away.
   useEffect(() => () => {
@@ -341,6 +360,8 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     generation.current++;
     batchRef.current = nextBatch;
     setBatch(nextBatch);
+    setChoiceError(false);
+    unassigned.current = false;
     setStarted(false);
     update(() => []);
   }, [update]);
@@ -357,11 +378,13 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   }, [halt, reset]);
 
   /** Continue a batch uploaded earlier: its files become tiles, and new files join it. */
-  const adopt = useCallback((uploadBatch: string, items: MediaItem[]) => {
+  const adopt = useCallback((uploadBatch: string, items: MediaItem[], needsDestination = false) => {
     halted.current = false;
     generation.current++;
     batchRef.current = uploadBatch;
     setBatch(uploadBatch);
+    setChoiceError(false);
+    unassigned.current = needsDestination;
     setStarted(true);
     update(() => items.map((media): GridTile => {
       const ready = media.upload_status === 'ready';
@@ -386,5 +409,5 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
       : tile));
   }, [update]);
 
-  return { tiles, batch, started, pairing: pairing > 0, addFiles, remove, retry, halt, discard, reset, adopt, resume };
+  return { tiles, batch, started, choiceError, pairing: pairing > 0, addFiles, remove, retry, halt, discard, reset, adopt, resume };
 }

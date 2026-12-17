@@ -9,7 +9,7 @@ import { MediaUploadPage } from './upload-page';
 
 jest.mock('@/initialData', () => ({ readInitialData: jest.fn() }));
 jest.mock('@/events/sharedFiles', () => ({ takeSharedFiles: jest.fn() }));
-jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.fn(), delete: jest.fn() } }));
+jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.fn(), patch: jest.fn(async () => ({})), delete: jest.fn() } }));
 jest.mock('@/media/imageProcessing', () => ({
   // The same name and size stand in for the same bytes.
   computeFileHash: jest.fn(async (file: File) => Array.from(`${file.name}:${file.size}`, (c) => c.charCodeAt(0).toString(16)).join('').padEnd(64, '0').slice(0, 64)),
@@ -125,22 +125,26 @@ it('uploads shared files once on the event page, keeping the selected event and 
   expect(takeSharedFiles).toHaveBeenCalledTimes(1);
 });
 
-it('holds files shared to the app on Events until an event is chosen, then uploads them', async () => {
+it('uploads privately before an Event is chosen and saves the late choice without reuploading', async () => {
   jest.mocked(readInitialData).mockReturnValue({ upload: { ...events.upload, destination: { kind: 'event', ulid: null } } });
   jest.mocked(takeSharedFiles).mockResolvedValue([new File(['photo'], 'shared.jpg', { type: 'image/jpeg' })]);
   // Where public/sw.js opens the page after a share.
   window.history.replaceState({}, '', '/upload?to=event&shared=1');
   render(<MediaUploadPage />);
-  expect(await screen.findByRole('button', { name: 'shared.jpg, checking for duplicates' })).toBeVisible();
+  expect(await screen.findByRole('button', { name: 'shared.jpg, uploaded' })).toBeVisible();
   expect(window.location.search).toBe('?to=event');
   expect(screen.getByLabelText('Upload to')).toHaveValue('');
-  expect(screen.getByText('Choose where these go to start uploading')).toBeVisible();
-  expect(uploadMediaFile).not.toHaveBeenCalled();
+  expect(screen.getByText(/Choose where to submit. Until then/)).toBeVisible();
+  expect(uploadMediaFile).toHaveBeenCalledWith(expect.objectContaining({ destination: expect.objectContaining({ kind: 'private', destination: null }) }));
+  expect(screen.getByLabelText('Upload to')).toBeEnabled();
+  expect(fetchWrapper.post).not.toHaveBeenCalled();
 
   fireEvent.change(screen.getByLabelText('Upload to'), { target: { value: 'event:party' } });
   expect(window.location.search).toBe('?event=party');
   expect(await screen.findByRole('button', { name: 'shared.jpg, uploaded' })).toBeVisible();
-  // Once a file is reserved, the destination is fixed for this upload.
+  expect(uploadMediaFile).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(fetchWrapper.patch).toHaveBeenCalledWith(expect.stringMatching(/\/destination$/), { destination: { kind: 'event', ulid: 'party' } }));
+  // Once a destination is chosen the batch keeps it.
   expect(screen.getByText('To change where these go, start over.')).toBeVisible();
   expect(takeSharedFiles).toHaveBeenCalledTimes(1);
 });

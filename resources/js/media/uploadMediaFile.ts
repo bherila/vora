@@ -175,7 +175,7 @@ export type ServerUploadDestination =
 
 export type UploadTarget =
   /** Private until Submit: no audience, persona or interests until then. */
-  | { kind: 'private'; uploadBatch: string; destination: ServerUploadDestination }
+  | { kind: 'private'; uploadBatch: string; destination: ServerUploadDestination | null }
   | { kind: 'event'; ulid: string }
   | { kind: 'library'; collectionUlid: string | null }
   | { kind: 'gallery'; characterId: number | null; audience: Audience; audienceUserIds: number[]; discoverable: boolean; announce: boolean; interestIds: number[]; uploadBatch?: string | null };
@@ -296,7 +296,7 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
       ? (liveClip.file.type === LIVE_CLIP_MIME ? liveClip.file : new File([liveClip.file], liveClip.file.name, { type: LIVE_CLIP_MIME, lastModified: liveClip.file.lastModified }))
       : null;
     const scope = destination.kind === 'private'
-      ? `private:${destination.uploadBatch}:${destination.destination.kind}:${destination.destination.kind === 'profile' ? 'account' : destination.destination.ulid ?? 'none'}`
+      ? `private:${destination.uploadBatch}:${destination.destination?.kind ?? 'unassigned'}:${destination.destination?.kind === 'profile' ? 'account' : destination.destination?.ulid ?? 'none'}`
       : isEvent ? `event:${eventUlid}` : isLibrary ? `library:${libraryCollectionUlid ?? 'all'}` : `gallery:${selectedCharacterId ?? 'account'}`;
     const currentSessionKey = multipartSessionKey(fileHash, scope);
     sessionKey = currentSessionKey;

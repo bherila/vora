@@ -194,7 +194,7 @@ export function UploadGrid({
       : selectedCollection?.shared
         ? `This collection is shared. Its members can view and save these${skipReview ? '' : ' after review'}.`
         : 'Only you. Share the collection to let others view them.';
-  const summary = isProfile
+  const summary = target === null ? 'Files upload privately. Choose a destination before submitting.' : isProfile
     ? onlyMe
       ? `Only you can see ${several ? 'these uploads' : 'this upload'}. Nothing is posted to the feed.`
       : [
@@ -207,11 +207,11 @@ export function UploadGrid({
       : selectedCollection?.shared
         ? `Submitting adds ${these} to ${place}. Its members can see ${several ? 'them' : 'it'}${skipReview ? '' : ' after review'}.`
         : `Submitting adds ${these} to ${place}. Only you can see ${several ? 'them' : 'it'}.`;
-  const privacyTitle = destination.kind === 'event' ? (selectedEvent ? `${selectedEvent.visibility === 'specific' ? 'Selected attendees of' : 'Everyone at'} ${selectedEvent.name}` : 'Choose an event')
+  const privacyTitle = target === null ? 'Only you' : destination.kind === 'event' ? (selectedEvent ? `${selectedEvent.visibility === 'specific' ? 'Selected attendees of' : 'Everyone at'} ${selectedEvent.name}` : 'Choose an event')
     : destination.kind === 'library' || destination.kind === 'collection' ? (selectedCollection?.shared ? `Members of ${selectedCollection.name}` : 'Only you')
       : persona ? `${persona.display_name}’s privacy: ${audienceLabel(persona.audience, persona.audience_user_ids.length)}`
         : `${audienceLabel(audience, audienceUserIds.length)}${announce && !onlyMe ? ' · posted to the feed' : ''}`;
-  const privacySub = destination.kind === 'event' ? `${eventUploadsRequireReview ? 'After review · ' : ''}event access decides this`
+  const privacySub = target === null ? 'Choose where to submit' : destination.kind === 'event' ? `${eventUploadsRequireReview ? 'After review · ' : ''}event access decides this`
     : destination.kind === 'library' || destination.kind === 'collection' ? (selectedCollection?.shared ? 'The collection is shared' : 'Share the collection to let others see')
       : 'Tap to change who can see these';
 
@@ -355,7 +355,10 @@ export function UploadGrid({
   };
 
   const continueBatch = async (batch: UnsubmittedBatch): Promise<void> => {
-    const next = pageDestination(batch.destination);
+    const unassigned = batch.destination.kind === 'unassigned';
+    const next: MediaUploadDestination | null = unassigned
+      ? (collections && !events?.length ? { kind: 'collection', ulid: null } : { kind: 'event', ulid: null })
+      : pageDestination(batch.destination);
     if (next === null) {
       toast.error('That upload’s destination is no longer available. Discard it, or submit its files from Your media.');
       return;
@@ -364,7 +367,7 @@ export function UploadGrid({
     try {
       const items = await fetchBatchMedia(batch.upload_batch);
       onDestinationChange(next);
-      grid.adopt(batch.upload_batch, items);
+      grid.adopt(batch.upload_batch, items, unassigned);
       setOffer(null);
     } catch (error) {
       toast.error(typeof error === 'string' ? error : 'Could not load those uploads. Try again.');
@@ -412,12 +415,13 @@ export function UploadGrid({
 
   const reasonTile = reasonFor === null ? undefined : tiles.find((tile) => tile.id === reasonFor);
   const reason = reasonTile ? skipReason(reasonTile, place, libraryName) : null;
-  const locked = grid.started || submitting || submitted !== null;
+  const locked = (grid.started && chosen) || submitting || submitted !== null;
   const verb = isProfile ? `Post ${plural(expected, 'file')}` : compact ? `Add ${plural(expected, 'file')}` : `Add ${plural(expected, 'file')} to ${place}`;
   const submitLabel = submitting ? 'Submitting…' : busy && compact ? 'Waiting for uploads…' : verb;
   const submitDisabled = busy || working || submitting || target === null || ulids.length + unknown.length === 0;
   const left = activeCount + waitingCount;
-  const submitNote = busy
+  const chooseBeforeSubmit = target === null && tiles.length > 0;
+  const submitNote = chooseBeforeSubmit ? 'Choose where to submit. Until then, only you can see these files.' : busy
     ? compact ? `You can submit when uploading finishes (${left} left).` : `Available when uploading finishes (${left} left).${hasVideo ? ' Videos can keep processing after you submit.' : ''}`
     : hasVideo && ulids.length > 0 ? 'Videos keep processing after you submit.' : '';
 
@@ -428,9 +432,9 @@ export function UploadGrid({
   const progressSub = submitted
     ? (destination.kind === 'library' || (destination.kind === 'collection' && !selectedCollection?.shared) ? 'Only you can see them.'
       : `${(isProfile ? !skipReview : destination.kind === 'event' ? eventUploadsRequireReview : !skipReview) ? 'Visible after review' : 'Shared'}${hasVideo ? ' · videos finish processing in the background' : ''}`)
-    : busy ? (target === null ? 'Choose where these go to start uploading' : 'Keep this page open')
+    : busy ? (target === null ? 'Uploading privately. Choose where to submit when ready.' : 'Keep this page open')
       : counted.length === 0 ? (ulids.length > 0 ? 'Files you added before can still be submitted' : '')
-        : `Ready to submit${failedCount ? ` · ${failedCount} failed` : ''}`;
+        : chooseBeforeSubmit ? 'Only you can see these files.' : `Ready to submit${failedCount ? ` · ${failedCount} failed` : ''}`;
   const counts: { label: string; value: string }[] = submitted
     ? [{ label: 'Added', value: String(submitted.count) }, { label: 'Skipped', value: String(submitted.skipped) }]
     : busy
@@ -544,6 +548,7 @@ export function UploadGrid({
     ? <Button asChild className={cn('w-full font-semibold', compact ? 'h-12 rounded-xl text-base' : 'h-12 rounded-[10px] text-base')}><a href={doneHref}>View {place}</a></Button>
     : <>
       {reusing && <p className="text-sm">Previously submitted files keep their existing privacy settings.</p>}
+      {grid.choiceError && <p role="alert" className="text-sm">Could not save the destination for resume. You can still submit here.</p>}
       {submitWarning && <p role="alert" className="text-sm">{submitWarning}</p>}
       <Button type="button" disabled={submitDisabled} aria-describedby={submitNote ? 'upload-submit-note' : undefined} onClick={() => void submit()}
       className={cn('w-full font-semibold', compact ? 'h-12 rounded-xl text-base' : 'h-12 rounded-[10px] text-base')}>{submitLabel}</Button>
@@ -734,7 +739,7 @@ export function UploadGrid({
           {!submitted && profileControls}
           {!submitted && <p className="rounded-[10px] border border-blue-200 bg-blue-50 px-3.5 py-3 text-sm text-blue-950 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-100">{summary}</p>}
           <div className="relative flex flex-col">
-            {busy && !submitted && !confirm && !tipsOpen && <div role="tooltip" id="upload-submit-tip" className="absolute bottom-[calc(100%+10px)] left-1/2 w-max max-w-65 -translate-x-1/2 rounded-lg bg-zinc-900 px-2.5 py-1.5 text-center text-[13px] leading-snug text-white">
+            {busy && !chooseBeforeSubmit && !submitted && !confirm && !tipsOpen && <div role="tooltip" id="upload-submit-tip" className="absolute bottom-[calc(100%+10px)] left-1/2 w-max max-w-65 -translate-x-1/2 rounded-lg bg-zinc-900 px-2.5 py-1.5 text-center text-[13px] leading-snug text-white">
               Wait for uploads to finish<span aria-hidden="true" className="absolute -bottom-1.25 left-1/2 -ml-1.25 size-2.5 rotate-45 bg-zinc-900" />
             </div>}
             {submitButton}
