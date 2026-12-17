@@ -250,7 +250,9 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
         }
         // A resumed file chosen again completes the same media: keep one tile.
         update((items) => items.filter((other) => other.id === tile.id || other.media?.id !== media.id).map((other) => other.id === tile.id
-          ? { ...other, status: 'uploaded', progress: 100, error: null, reservation: null, reservedEvent: tile.reservation ? undefined : target?.kind === 'event' ? target.ulid : undefined, media, processing: other.type === 'video' }
+          ? { ...other, status: 'uploaded', progress: 100, error: null, reservation: null,
+            // A video may have resumed parts reserved before switching events.
+            reservedEvent: tile.type === 'photo' && !tile.reservation && target?.kind === 'event' ? target.ulid : undefined, media, processing: other.type === 'video' }
           : other));
       } catch (error) {
         if (generation.current !== generationAtStart) return;

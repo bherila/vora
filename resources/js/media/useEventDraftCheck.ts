@@ -7,7 +7,7 @@ import type { GridTile } from '@/media/useUploadGrid';
 /** Drafts checked at reserve in another event, or brought back from an
  * earlier session, may now overlap this event. Never discard their bytes. */
 function draftToCheck(tile: GridTile, event: string): string | undefined {
-  if (tile.status === 'uploaded' && tile.reservedEvent !== event) return tile.media?.ulid;
+  if (tile.status === 'uploaded' && tile.reservedEvent !== event) return tile.media?.ulid ?? undefined;
   if (tile.skip?.kind === 'duplicate' && tile.skip.match?.where === 'not_submitted' && tile.skip.match.reusable) {
     return tile.skip.match.ulid;
   }
