@@ -24,13 +24,20 @@ class NotificationController extends Controller
         MuteGraph::excludeMutedNotifications($query, $viewer->id);
         $paginator = $query->paginate((int) config('media.page_size', 24));
 
+        $meta = PaginationMeta::from($paginator);
+        // The bell opens page one. Keep this live reminder out of the
+        // notification rows, unread badge and site-wide count request.
+        if ($paginator->currentPage() === 1) {
+            $meta['unsubmitted_uploads'] = $viewer->unsubmittedUploadCount();
+        }
+
         return response()->json([
             'success' => true,
             'data' => collect($paginator->items())
                 ->map(fn (DatabaseNotification $notification): array => $this->present($notification))
                 ->values(),
-            'meta' => PaginationMeta::from($paginator),
-        ]);
+            'meta' => $meta,
+        ])->header('Cache-Control', 'private, no-store');
     }
 
     public function unreadCount(Request $request): JsonResponse

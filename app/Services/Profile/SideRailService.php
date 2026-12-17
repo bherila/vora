@@ -72,7 +72,7 @@ class SideRailService
         }
         // Uploads still private until submitted: counted apart from review,
         // and listed on Your media, which every instance has.
-        $notSubmitted = Media::query()->where('user_id', $viewer->id)->whereNull('submitted_at')->count();
+        $notSubmitted = $viewer->unsubmittedUploadCount();
         if ($notSubmitted > 0) {
             $pending[] = [
                 'label' => 'Uploads not submitted',

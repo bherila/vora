@@ -271,13 +271,19 @@ describe('EventsPage', () => {
       expect(FakeImage.sources).toEqual(['/later-small']);
       expect(window.location.search).toBe('');
       Object.defineProperty(window, 'scrollY', { configurable: true, value: 1200 });
+      fireEvent.scroll(window);
+      expect(screen.getByRole('button', { name: 'Back to top' })).toBeVisible();
       fireEvent.click(tile);
       await screen.findByRole('dialog');
+      expect(screen.queryByTitle('Back to top')).toBeNull();
       act(() => { window.history.back(); });
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       await waitFor(() => expect(window.scrollTo).toHaveBeenCalledWith(0, 1200));
       expect(screen.getByRole('link', { name: 'Open Later' })).toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Open Welcome video' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Back to top' })).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+      expect(screen.queryByRole('button', { name: 'Back to top' })).toBeNull();
     } finally {
       window.IntersectionObserver = OriginalObserver;
       window.Image = OriginalImage;

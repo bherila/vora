@@ -11,6 +11,7 @@ use App\Models\Media;
 use App\Models\User;
 use App\Services\Media\GalleryPrivacy;
 use App\Services\Media\MediaDuplicateService;
+use App\Services\Media\PhotoVersionGroups;
 use App\Services\Privacy\PrivacyAuditor;
 use App\Services\Uploads\UploadDestination;
 use App\Support\InstanceFeatures;
@@ -129,6 +130,7 @@ final class ProfileDestination implements UploadDestinationStrategy
         ]);
         $this->privacy->replaceMembers($drafts, $audience === Audience::SpecificPeople ? $members : []);
         $this->duplicates->flagSubmittedDuplicates($drafts);
+        app(PhotoVersionGroups::class)->queue($drafts);
     }
 
     /** The opted-in privacy edit of media already on the profile; never announced. */

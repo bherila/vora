@@ -359,6 +359,12 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->hasMany(Media::class);
     }
 
+    /** Private reservations and finished drafts across all of this account's identities. */
+    public function unsubmittedUploadCount(): int
+    {
+        return $this->media()->notSubmitted()->count();
+    }
+
     /** @return HasMany<LibraryItem, $this> */
     public function libraryItems(): HasMany
     {

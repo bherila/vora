@@ -1,12 +1,8 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
+import { prefersReducedMotion } from '@/lib/utils';
 import { HlsVideoPlayer } from '@/media/HlsVideoPlayer';
 import type { LiveStatus } from '@/media/types';
-
-/** Whether the viewer asked the system for less motion. */
-export function prefersReducedMotion(): boolean {
-  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
 
 /** A press on the still itself, not on a control the still's surface carries. */
 function pressesThePhoto(target: EventTarget, frame: HTMLElement): boolean {

@@ -3,8 +3,10 @@
 namespace Tests\Feature\Notifications;
 
 use App\Models\Block;
+use App\Models\Media;
 use App\Models\Mute;
 use App\Models\User;
+use App\Services\FileStorageService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Str;
@@ -22,6 +24,38 @@ class NotificationHistoryTest extends TestCase
         config(['instance.profile' => 'event', 'instance.modules.community' => false, 'instance.modules.profiles' => false]);
         $this->actingAs(User::factory()->approved()->create())->get('/notifications')
             ->assertOk()->assertViewIs('notifications.index')->assertSee('notifications-page');
+    }
+
+    public function test_unsubmitted_uploads_are_a_live_owner_only_reminder_on_event_only_instances(): void
+    {
+        config(['instance.profile' => 'event', 'instance.modules.community' => false, 'instance.modules.profiles' => false]);
+        $this->mock(FileStorageService::class)->shouldReceive('getSignedViewUrl')->andReturn('https://storage.example/view');
+        $admin = User::factory()->admin()->create();
+        $viewer = User::factory()->approved()->create();
+        $draft = Media::factory()->for($viewer)->unsubmitted()->create(['title' => 'Private party']);
+        $pending = Media::factory()->for($viewer)->unsubmitted()->pendingUpload()->create();
+        Media::factory()->for($viewer)->unsubmitted()->create()->delete();
+        Media::factory()->for($viewer)->create();
+        Media::factory()->for($admin)->unsubmitted()->create();
+
+        $url = '/api/notifications?page=1';
+        $this->actingAs($admin)->getJson($url)->assertJsonPath('meta.unsubmitted_uploads', 1);
+        $this->actingAs($viewer)->getJson($url.'&user_id='.$admin->id)->assertOk()
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertJsonPath('meta.unsubmitted_uploads', 2)->assertJsonPath('meta.total', 0)
+            ->assertJsonCount(0, 'data')->assertDontSee($draft->ulid)->assertDontSee('Private party');
+        $this->getJson('/api/notifications?page=2')->assertJsonMissingPath('meta.unsubmitted_uploads');
+        $this->getJson('/api/notifications/unread-count')->assertExactJson(['success' => true, 'data' => ['count' => 0]]);
+        $this->postJson('/api/notifications/read-all')->assertOk();
+        $this->getJson($url)->assertJsonPath('meta.unsubmitted_uploads', 2);
+        $this->get('/me/media?submitted=not_submitted')->assertOk();
+        $this->getJson('/api/media?submitted=not_submitted')->assertOk()->assertJsonCount(2, 'data');
+
+        $draft->forceFill(['submitted_at' => now()])->save();
+        $this->getJson($url)->assertJsonPath('meta.unsubmitted_uploads', 1);
+        $pending->delete();
+        $this->getJson($url)->assertJsonPath('meta.unsubmitted_uploads', 0);
+        $this->assertDatabaseCount('notifications', 0);
     }
 
     public function test_earlier_pages_and_read_all_keep_the_existing_recipient_block_and_mute_scope(): void

@@ -162,6 +162,22 @@ class MediaDuplicateService
     }
 
     /**
+     * When the event changes, recheck finished and resumed drafts using
+     * their stored hashes. Only return the owner's matching draft identifiers.
+     *
+     * @param  list<string>  $ulids
+     * @return list<string>
+     */
+    public function draftsAlreadyInEvent(User $user, Event $event, array $ulids): array
+    {
+        $drafts = $this->unsubmittedScope($user)->whereIn('ulid', $ulids)->whereNotNull('file_hash')
+            ->pluck('file_hash', 'ulid');
+        $matches = $this->exactDuplicateHashes($user, $drafts->values()->all(), MediaPurpose::Event, $event);
+
+        return array_keys(array_intersect($drafts->all(), $matches));
+    }
+
+    /**
      * The owner's own ready, untrashed uploads with these hashes, newest
      * first, at most $perHash each: what a selection check may say about a
      * match. Never another account's media.
