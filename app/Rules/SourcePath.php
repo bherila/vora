@@ -24,8 +24,15 @@ final class SourcePath implements ValidationRule
 
     public const MAX_SEGMENTS = 32;
 
+    // Laravel otherwise skips validation of strings made up of whitespace,
+    // including tabs and newlines.
+    public bool $implicit = true;
+
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
+        if ($value === null) {
+            return;
+        }
         if (! is_string($value) || $value === '' || ! mb_check_encoding($value, 'UTF-8')) {
             $fail('The :attribute must be a folder-relative path.');
 

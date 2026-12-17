@@ -71,6 +71,9 @@ class UploadSourcePathTest extends TestCase
             'empty segment' => ['Trip//IMG_0001.jpg'],
             'trailing slash' => ['Trip/'],
             'backslash' => ['Trip\\IMG_0001.jpg'],
+            'leading control' => ["\tTrip/IMG.jpg"],
+            'trailing control' => ["Trip/IMG.jpg\n"],
+            'control only' => ["\n"],
             'control character' => ["Trip/IMG\x07.jpg"],
             'C1 control character' => ["Trip/IMG\u{0085}.jpg"],
             'not NFC' => ["Cafe\u{0301}/IMG_0001.jpg"],
@@ -98,6 +101,7 @@ class UploadSourcePathTest extends TestCase
     {
         $paths = [
             self::PATH,
+            ' Trip/IMG.jpg ',
             "Caf\u{00E9}/IMG_0001.jpg",
             implode('/', array_fill(0, 32, 'a')),
             str_repeat('a', 1018).'/b.jpg',
