@@ -17,17 +17,41 @@ function readDuplicateMatch(value: unknown): DuplicateMatch | null {
   } : null;
 }
 
+// Both the upload API and storage may return seconds or an HTTP date.
+export function retryAfterMs(value?: string | null): number {
+  if (!value) return 0;
+  const ms = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+  return Number.isFinite(ms) && ms > 0 ? ms : 0;
+}
+
 /** Upload failures retain their status so permanent errors are never retried. */
 export class UploadHttpError extends Error {
   /** A 409 duplicate's details, when the server named the copy already there. */
-  constructor(readonly status: number, message: string, readonly duplicate = false, readonly duplicateMatch: DuplicateMatch | null = null) {
+  constructor(readonly status: number, message: string, readonly duplicate = false, readonly duplicateMatch: DuplicateMatch | null = null, readonly retryAfter = 0) {
     super(message);
     this.name = 'UploadHttpError';
   }
 }
 
 /** JSON POST for upload endpoints, with cancellation and status-aware errors. */
-export async function postUpload<T>(url: string, body: unknown, signal?: AbortSignal): Promise<T> {
+export async function postUpload<T>(url: string, body: unknown, signal?: AbortSignal, timeoutMs = 60_000): Promise<T> {
+  signal?.throwIfAborted();
+  const controller = new AbortController();
+  const cancel = (): void => controller.abort();
+  signal?.addEventListener('abort', cancel, { once: true });
+  const timer = setTimeout(cancel, timeoutMs);
+  try {
+    return await sendUpload<T>(url, body, controller.signal);
+  } catch (error) {
+    if (controller.signal.aborted && !signal?.aborted) throw new UploadHttpError(408, 'Upload request timed out.');
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', cancel);
+  }
+}
+
+async function sendUpload<T>(url: string, body: unknown, signal: AbortSignal): Promise<T> {
   const response = await fetch(url, {
     method: 'POST',
     credentials: 'same-origin',
@@ -38,7 +62,7 @@ export async function postUpload<T>(url: string, body: unknown, signal?: AbortSi
       'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '',
     },
     body: JSON.stringify(body),
-    ...(signal ? { signal } : {}),
+    signal,
   });
   const text = await response.text();
   let data: unknown = null;
@@ -51,25 +75,18 @@ export async function postUpload<T>(url: string, body: unknown, signal?: AbortSi
     const message = typeof data === 'object' && data !== null && 'message' in data && typeof data.message === 'string'
       ? data.message : response.statusText || 'Upload request failed.';
     const duplicate = response.status === 409 && typeof data === 'object' && data !== null && 'duplicate' in data && !!data.duplicate;
-    throw new UploadHttpError(response.status, message, duplicate, duplicate ? readDuplicateMatch((data as { duplicate: unknown }).duplicate) : null);
+    throw new UploadHttpError(response.status, message, duplicate, duplicate ? readDuplicateMatch((data as { duplicate: unknown }).duplicate) : null, retryAfterMs(response.headers?.get('Retry-After')));
   }
   return data as T;
 }
 
 /** A failed lookup leaves the selection intact. Reservations still check the hash. */
 export async function findUploadDuplicates(url: string, hashes: string[], signal: AbortSignal): Promise<Set<string> | null> {
-  const controller = new AbortController();
-  const abort = () => controller.abort();
-  signal.addEventListener('abort', abort);
-  const timeout = setTimeout(abort, 15_000);
   try {
-    const response = await postUpload<{ duplicates: string[] }>(url, { hashes }, controller.signal);
+    const response = await postUpload<{ duplicates: string[] }>(url, { hashes }, signal, 15_000);
     return Array.isArray(response?.duplicates) ? new Set(response.duplicates) : null;
   } catch {
     return null;
-  } finally {
-    clearTimeout(timeout);
-    signal.removeEventListener('abort', abort);
   }
 }
 
@@ -88,12 +105,8 @@ export async function findPrivateUploadDuplicates(
   body: { hashes: string[]; destination: unknown; character_id?: number | null },
   signal: AbortSignal,
 ): Promise<PrivateDuplicateCheck | null> {
-  const controller = new AbortController();
-  const abort = () => controller.abort();
-  signal.addEventListener('abort', abort);
-  const timeout = setTimeout(abort, 15_000);
   try {
-    const response = await postUpload<{ duplicates?: unknown; matches?: unknown }>('/api/uploads/duplicates', body, controller.signal);
+    const response = await postUpload<{ duplicates?: unknown; matches?: unknown }>('/api/uploads/duplicates', body, signal, 15_000);
     if (!Array.isArray(response?.duplicates)) return null;
     const matches = new Map<string, DuplicateMatch[]>();
     if (typeof response.matches === 'object' && response.matches !== null) {
@@ -104,8 +117,5 @@ export async function findPrivateUploadDuplicates(
     return { duplicates: new Set(response.duplicates.filter((hash): hash is string => typeof hash === 'string')), matches };
   } catch {
     return null;
-  } finally {
-    clearTimeout(timeout);
-    signal.removeEventListener('abort', abort);
   }
 }

@@ -5,6 +5,8 @@ import type { MediaTypeFilter } from '@/media/types';
 
 import { ExplorePage } from './explore';
 
+let mockPage = 1;
+const mockLoadMore = jest.fn();
 const mediaReload = jest.fn();
 const listing = (items: unknown[] = [], reload: () => void = jest.fn()) => ({
   items, loading: false, loadingMore: false, hasMore: false, error: null, loadMore: jest.fn(), reload, removeLocal: jest.fn(),
@@ -24,7 +26,7 @@ jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.
 jest.mock('@/media/useMediaListing', () => ({
   useMediaListing: (_endpoint: string, filters: { type: MediaTypeFilter; interestIds: number[] }) => {
     mediaFilters.push(filters);
-    return listing(mediaItems, mediaReload);
+    return { ...listing(mediaItems, mediaReload), page: mockPage, hasMore: mockPage < 3, loadMore: mockLoadMore };
   },
 }));
 jest.mock('@/explore/useStoryListing', () => ({
@@ -48,6 +50,8 @@ beforeEach(() => {
   storyInterestIds.length = 0;
   mockInitial = { default_interest_ids: [1, 2] };
   window.history.replaceState(null, '', '/explore');
+  mockPage = 1;
+  mockLoadMore.mockReset();
   mediaReload.mockReset();
   jest.mocked(fetchWrapper.patch).mockReset();
   mockProfilesEnabled = true;
@@ -232,4 +236,21 @@ it('records clearing every interest as an explicit empty selection', async () =>
   fireEvent.click(screen.getByRole('button', { name: /^Interests/ }));
   fireEvent.click(await screen.findByRole('button', { name: 'Clear all' }));
   expect(currentUrl()).toBe('/explore?interests=');
+});
+
+it('rebuilds Explore from the API on Back, saving only the query, page and position', async () => {
+  mockPage = 2;
+  window.scrollTo = jest.fn();
+  Object.defineProperty(window, 'scrollY', { configurable: true, value: 1800 });
+  const first = render(<ExplorePage />);
+  window.dispatchEvent(new Event('pagehide'));
+  const saved = window.history.state.explorePosition;
+  expect(Object.keys(saved).sort()).toEqual(['key', 'page', 'y']);
+  first.unmount();
+  mockPage = 1;
+  const restored = render(<ExplorePage />);
+  await waitFor(() => expect(mockLoadMore).toHaveBeenCalledTimes(1));
+  mockPage = 2;
+  restored.rerender(<ExplorePage />);
+  await waitFor(() => expect(window.scrollTo).toHaveBeenCalledWith(0, 1800));
 });

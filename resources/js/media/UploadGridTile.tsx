@@ -1,9 +1,10 @@
 import { Check, Hourglass, Info, LoaderCircle, X } from 'lucide-react';
-import { type ReactNode, useEffect, useState } from 'react';
+import { memo, type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { cn } from '@/lib/utils';
 import { heifMimeType } from '@/media/heifPhoto';
 import { TileTypeBadges } from '@/media/TileBadges';
+import { requestPreview } from '@/media/uploadPreview';
 import type { GridTile } from '@/media/useUploadGrid';
 import { safeLocalBlobUrl } from '@/security/dom-url';
 
@@ -14,21 +15,33 @@ interface TilePreviewProps {
   tile: GridTile;
 }
 
-/** A local photo previews from its own bytes; a resumed file uses its server thumbnail. */
+/** Reuse the upload's small derivative. While it waits, preview only nearby files. */
 function TilePreview({ tile }: TilePreviewProps) {
   const [url, setUrl] = useState<string | null>(null);
-  const file = tile.file;
+  const placeholder = useRef<HTMLSpanElement>(null);
+  const { file, preview, type } = tile;
   useEffect(() => {
-    if (!file || tile.type !== 'photo' || heifMimeType(file) !== null || typeof URL.createObjectURL !== 'function') return;
-    const preview = URL.createObjectURL(file);
-    setUrl(safeLocalBlobUrl(preview));
-    return () => URL.revokeObjectURL(preview);
-  }, [file, tile.type]);
+    if (!file || typeof URL.createObjectURL !== 'function') return;
+    let local: string | null = null;
+    const show = (blob: Blob): void => {
+      local = URL.createObjectURL(blob);
+      setUrl(safeLocalBlobUrl(local));
+    };
+    let cancel: (() => void) | undefined;
+    if (preview) show(preview);
+    else if (type === 'photo' && heifMimeType(file) === null && placeholder.current) {
+      cancel = requestPreview(file, placeholder.current, show);
+    }
+    return () => {
+      cancel?.();
+      if (local) URL.revokeObjectURL(local);
+    };
+  }, [file, preview, type]);
 
   const src = url ?? tile.thumbnailUrl;
   if (src) return <img src={src} alt="" loading="lazy" decoding="async" className="absolute inset-0 size-full object-cover" />;
   const extension = tile.name.includes('.') ? `.${tile.name.split('.').pop()?.toUpperCase()}` : '';
-  return <span aria-hidden="true" className="absolute inset-0 flex items-center justify-center text-[13px] font-semibold text-muted-foreground">
+  return <span ref={placeholder} aria-hidden="true" className="absolute inset-0 flex items-center justify-center text-[13px] font-semibold text-muted-foreground">
     {tile.type === null || (file && heifMimeType(file) !== null) ? extension : ''}
   </span>;
 }
@@ -84,8 +97,8 @@ interface UploadGridTileProps {
   /** Whether this skipped tile's reason is showing (desktop popover). */
   expanded: boolean;
   reasonId: string;
-  onActivate: () => void;
-  onRemove: () => void;
+  onActivate: (tile: GridTile) => void;
+  onRemove: (ids: number[]) => void;
   /** The desktop reason popover, rendered under the tile when expanded. */
   reason?: ReactNode;
 }
@@ -95,17 +108,17 @@ interface UploadGridTileProps {
  * and an overlay for where it is (checking, waiting, uploading, uploaded,
  * processing, failed or skipped).
  */
-export function UploadGridTile({ tile, compact, submitted, selecting, selected, expanded, reasonId, onActivate, onRemove, reason }: UploadGridTileProps) {
+export const UploadGridTile = memo(function UploadGridTile({ tile, compact, submitted, selecting, selected, expanded, reasonId, onActivate, onRemove, reason }: UploadGridTileProps) {
   const active = tile.status === 'preparing' || tile.status === 'uploading';
   const skipped = tile.status === 'skipped';
   const failed = tile.status === 'failed';
   const removable = !compact && !submitted && tile.status !== 'checking';
   const label = selecting ? `Select ${tile.name}` : tileLabel(tile);
 
-  return <li className={cn('relative list-none', expanded && 'z-10')}>
+  return <>
     <button
       type="button"
-      onClick={onActivate}
+      onClick={() => onActivate(tile)}
       aria-label={label}
       {...(selecting ? { 'aria-pressed': selected } : {})}
       {...(skipped && !compact && !selecting ? { 'aria-expanded': expanded, 'aria-controls': reasonId } : {})}
@@ -147,11 +160,11 @@ export function UploadGridTile({ tile, compact, submitted, selecting, selected, 
     {removable && <button
       type="button"
       aria-label={`Remove ${tile.name} from this upload`}
-      onClick={onRemove}
+      onClick={() => onRemove([tile.id])}
       className="absolute right-0.5 top-0.5 flex size-9 items-center justify-center focus-visible:outline-2 focus-visible:outline-ring"
     >
       <span className="flex size-[22px] items-center justify-center rounded-full bg-zinc-900/65"><X aria-hidden="true" className="size-3 text-white" strokeWidth={3} /></span>
     </button>}
     {expanded && reason}
-  </li>;
-}
+  </>;
+});

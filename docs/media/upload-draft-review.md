@@ -193,3 +193,19 @@ limiter, and are then removed.
 ## Organizing uploaded files
 
 The [upload organizer](upload-agent.md) exposes owner metadata and a preview of Submit over MCP. The signed-in owner confirms the exact list in Vora.
+
+### Upload before choosing a destination
+
+A null or omitted destination on the private reserve and duplicate check
+means the uploader has not chosen yet. The server checks the owner's
+unsubmitted files only, charges the normal quota, and creates an Only me
+draft. A batch with a null destination kind resumes as unassigned. This
+also works when profiles are disabled. It never silently targets a profile,
+an Event or an unfiled Library collection.
+
+Once the owner picks a destination, the grid saves it for resume with
+`PATCH /api/uploads/batches/{batch}/destination` under the account lock
+and the destination's normal access checks. A late private reserve cannot
+erase the choice. This operation publishes nothing. Submit still requires
+a real destination, rechecks permissions and exact duplicates there, and
+applies the final audience. A destination conflict leaves the draft private.

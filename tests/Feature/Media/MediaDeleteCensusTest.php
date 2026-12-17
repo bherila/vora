@@ -1,0 +1,30 @@
+<?php
+
+namespace Tests\Feature\Media;
+
+use Illuminate\Support\Facades\File;
+use Tests\TestCase;
+
+final class MediaDeleteCensusTest extends TestCase
+{
+    public function test_only_the_object_service_can_delete_media_keys(): void
+    {
+        $violations = [];
+        foreach (File::allFiles(app_path()) as $file) {
+            $path = $file->getRelativePathname();
+            // The disk adapter implements the primitive. AppIcon only clears
+            // the local generated branding directory.
+            if (in_array($path, ['Services/FileStorageService.php', 'Services/Media/MediaObjectService.php'], true)) {
+                continue;
+            }
+            $source = $file->getContents();
+            if ($path === 'Services/Branding/AppIcon.php') {
+                $source = str_replace("Storage::disk('local')->deleteDirectory(self::DIRECTORY)", '', $source);
+            }
+            if (preg_match('/(?:->|(?<!File)::)\s*(?:deleteFile|deleteObjects?|deleteDirectory)\s*\(|Storage::[^;]+?->delete\s*\(|Storage::delete\s*\(|\$(?:disk|storage|filesystem)->delete\s*\(/s', $source)) {
+                $violations[] = $path;
+            }
+        }
+        $this->assertSame([], $violations, 'Route media object deletions through MediaObjectService.');
+    }
+}

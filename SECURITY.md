@@ -165,3 +165,15 @@ An agent can propose a list but cannot consent. An authenticated browser shows a
 - **Embedded auth shares vora's origin.** When the auth manager is served from vora's origin, a
   script injection flaw in either exposes the other; treat them as one trust domain
   ([docs/auth-modes.md](docs/auth-modes.md)).
+
+## Encrypted HLS outputs
+
+- Assume an unauthorized reader could obtain the contents of the destination
+  bucket. For encrypted outputs the transcoder wraps each output's data key
+  under a key-encryption key (KEK). Only the transcoder host and the web host
+  are trusted with KEKs. Never put a KEK in object storage. Configure the web
+  host's unwrap set privately and protect its cached Laravel configuration.
+- A data key belongs to one output. Authorization is checked on every key
+  request. Revocation cannot invalidate a key already delivered to a player.
+  Authorized viewers can save what they play. See
+  [the bucket inventory](docs/media/storage-and-buckets.md) for uncovered data.
