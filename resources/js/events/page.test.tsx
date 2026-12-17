@@ -272,6 +272,7 @@ describe('EventsPage', () => {
     let requests = 0;
     const implementation = jest.mocked(fetchWrapper.get).getMockImplementation()!;
     jest.mocked(fetchWrapper.get).mockImplementation(async (url) => {
+      if (url === '/api/events/media?page=1&sort=recent') return { data: [{ ...media, title: 'Recent video' }], meta };
       if (url !== '/api/events/media?page=2') return implementation(url);
       if (++requests === 1) throw new Error('Try later');
       return new Promise((resolve) => {
@@ -283,7 +284,8 @@ describe('EventsPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
     expect(screen.getByRole('link', { name: 'Open Welcome video' })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Sort media'), { target: { value: 'recent' } });
-    await waitFor(() => expect(fetchWrapper.get).toHaveBeenCalledWith('/api/events/media?page=1&sort=recent'));
+    // Finish the stale retry only once the new ordering has rendered.
+    await screen.findByRole('link', { name: 'Open Recent video' });
     await act(async () => { finish(); });
     expect(screen.queryByRole('link', { name: 'Open Stale' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Load more' })).toBeEnabled();

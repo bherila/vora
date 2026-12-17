@@ -22,10 +22,10 @@ import { fetchBatchMedia, fetchUnsubmittedBatches, pageDestination, serverDestin
 import { UploadGridTile } from '@/media/UploadGridTile';
 import { UploadIdentityChips } from '@/media/UploadIdentityChips';
 import { uploadsSkipReview } from '@/media/uploadReview';
-import { UploadTileList } from '@/media/UploadTileList';
 import { useCompactLayout } from '@/media/useCompactLayout';
 import { useScreenWakeLock } from '@/media/useScreenWakeLock';
 import { type GridTile, isBusy, submittableUlids, useUploadGrid } from '@/media/useUploadGrid';
+import { WindowedTileList } from '@/media/WindowedTileList';
 import { activeRestriction } from '@/restrictions';
 
 const ACCEPT = 'image/*,video/*,.heic,.heif';
@@ -520,15 +520,15 @@ export function UploadGrid({
 
   const caption = `${plural(tiles.length, 'file')}${skippedCount ? compact ? ` · ${skippedCount} skipped` : ' · tap a skipped file to see why' : ''}`;
   const tileCount = tiles.length + (!selecting && !submitted ? 1 : 0);
-  const tileGrid = <UploadTileList compact={compact} count={tileCount} expanded={tiles.findIndex((tile) => tile.id === reasonFor)}>
-    {(index, columns) => {
+  const tileGrid = <WindowedTileList layout={compact ? 'compact-upload' : 'upload'} count={tileCount} itemKey={(index) => tiles[index]?.id ?? 'add'} expanded={tiles.findIndex((tile) => tile.id === reasonFor)}>
+    {(index) => {
       const tile = tiles[index];
-      if (!tile) return <li key="add" style={columns ? { gridColumn: index % columns + 1, gridRow: Math.floor(index / columns) + 1 } : undefined} aria-posinset={index + 1} aria-setsize={tileCount} className="list-none">
+      if (!tile) return (
         <button type="button" onClick={chooseFiles} aria-label={compact ? 'Add more photos and videos' : 'Add more files'}
           className={cn('flex aspect-square w-full flex-col items-center justify-center gap-1 text-[13px] text-muted-foreground', compact ? 'bg-muted' : 'rounded-md border-[1.5px] border-dashed bg-muted/40')}>
           <Plus aria-hidden="true" className="size-6" strokeWidth={1.8} />Add more
         </button>
-      </li>;
+      );
       const tileReason = !compact && reasonFor === tile.id && reason
         ? <div id={reasonId} data-upload-reason className="absolute left-0 top-[calc(100%+8px)] z-20 w-62 rounded-lg border bg-popover p-3.5 text-[13.5px] leading-snug text-popover-foreground shadow-xl">
           <div className="mb-0.5 font-semibold">{reason.title}</div>
@@ -536,11 +536,11 @@ export function UploadGrid({
           {reason.href && <a href={reason.href} className="mt-1.5 inline-block font-medium underline underline-offset-4">View the one already there</a>}
         </div>
         : undefined;
-      return <UploadGridTile key={tile.id} tile={tile} columns={columns} position={index + 1} total={tileCount} compact={compact} submitted={submitting || submitted !== null} selecting={selecting}
+      return <UploadGridTile tile={tile} compact={compact} submitted={submitting || submitted !== null} selecting={selecting}
         selected={selected.includes(tile.id)} expanded={!compact && reasonFor === tile.id} reasonId={reasonId}
         onActivate={activate} onRemove={removeTiles} reason={tileReason} />;
     }}
-  </UploadTileList>;
+  </WindowedTileList>;
   const notices = <>
     {grid.pairing && <p role="status" className="px-4 text-sm">Checking for Live Photos…</p>}
     {scanning && <p role="status" className="px-4 text-sm">Reading folders…</p>}
@@ -690,8 +690,8 @@ export function UploadGrid({
       </div>
     </div>
     {resumeOffer}
-    <div className="flex flex-wrap items-start gap-6">
-      <div className="flex min-w-0 flex-[999_1_600px] flex-col gap-3">
+    <div className="grid grid-cols-[minmax(0,1fr)_320px] items-start gap-6">
+      <div className="flex min-w-0 flex-col gap-3">
         <section aria-label="Files"
           onDragEnter={(event) => { event.preventDefault(); if (!submitted) setDragOver(true); }}
           onDragOver={(event) => event.preventDefault()}
@@ -717,7 +717,7 @@ export function UploadGrid({
           </div>}
         </section>
       </div>
-      <aside aria-label="Upload controls" className="flex min-w-0 flex-[1_1_320px] flex-col gap-4 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:p-1">
+      <aside aria-label="Upload controls" className="sticky top-4 flex max-h-[calc(100dvh-2rem)] min-w-0 flex-col gap-4 overflow-y-auto p-1">
       {isProfile && <UploadIdentityChips disabled={working || submitting || submitted !== null} />}
       <div className="min-w-0">
         <UploadDestinationPicker destination={destination} profile={profile !== null} events={events} collections={collections} libraryName={libraryName}

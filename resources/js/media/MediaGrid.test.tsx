@@ -1,7 +1,8 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 
 import { MediaGrid } from '@/media/MediaGrid';
+import { MediaThumbnailGrid } from '@/media/MediaThumbnailGrid';
 import type { MediaItem } from '@/media/types';
 
 jest.mock('@/components/protected-image', () => ({
@@ -190,4 +191,47 @@ describe('MediaGrid photo versions', () => {
 
     expect(document.querySelector('[data-test="media-version-uploaders"]')).toHaveTextContent('Versions shared by Moth, Ada (you)');
   });
+});
+
+it('windows thumbnails and avatars across cards and short day sections without resetting controls', () => {
+  const original = window.IntersectionObserver;
+  const unobserve = jest.fn();
+  const disconnect = jest.fn();
+  let notify: (entries: Partial<IntersectionObserverEntry>[]) => void;
+  window.IntersectionObserver = jest.fn((callback) => {
+    notify = callback;
+    return { observe: jest.fn(), unobserve, disconnect };
+  }) as unknown as typeof IntersectionObserver;
+  try {
+    const items = Array.from({ length: 70 }, (_, index) => ({
+      ...visitorItem(), id: index + 1, title: `Photo ${index + 1}`, thumbnail_url: `/thumb/${index + 1}`,
+      byline: { display_name: 'Guest', avatar_url: '/avatar.jpg', is_self: false, href: '/guest' },
+    }));
+    const { container, unmount } = render(<>
+      <MediaGrid items={items} renderActions={() => <input aria-label="Keep" type="checkbox" />} />
+      <MediaThumbnailGrid items={[items[0]!]} gallerySize={items.length} priorityCount={0} getHref={() => '/events'} />
+    </>);
+    expect(window.IntersectionObserver).toHaveBeenCalledTimes(1);
+    const card = container.querySelectorAll('[data-slot="card"]')[20]!;
+    const day = container.querySelector('[data-layout="media-thumbnails"] a > span')!;
+    const control = card.querySelector('input')!;
+    control.click();
+    const intersect = (isIntersecting: boolean): void => {
+      act(() => notify([{ target: card, isIntersecting }, { target: day, isIntersecting }]));
+    };
+    expect(card.querySelectorAll('img')).toHaveLength(0);
+    intersect(true);
+    expect(card.querySelectorAll('img')).toHaveLength(2);
+    expect(day.querySelector('img')).toHaveAttribute('src', '/thumb/1');
+    intersect(false);
+    expect(card.querySelectorAll('img')).toHaveLength(0);
+    expect(day.querySelector('img')).toBeNull();
+    intersect(true);
+    expect(card.querySelector('input')).toBeChecked();
+    unmount();
+    expect(unobserve).toHaveBeenCalledWith(day);
+    expect(disconnect).toHaveBeenCalledTimes(1);
+  } finally {
+    window.IntersectionObserver = original;
+  }
 });
