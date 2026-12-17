@@ -133,6 +133,8 @@
         'items' => array_values(array_filter([
           empty($__identities) ? null : ['type' => 'link', 'label' => 'Profile', 'href' => route('me', [], false)],
           $__enabled('community') ? ['type' => 'link', 'label' => 'Your activity', 'href' => route('activity.index', [], false)] : null,
+          // Every instance: the owner's uploads, unsubmitted ones included.
+          ['type' => 'link', 'label' => 'Your media', 'href' => route('your-media', [], false)],
           $__enabled('library') ? ['type' => 'link', 'label' => $__enabled('events') ? 'My collection' : 'Library', 'href' => route('library', [], false)] : null,
           ['type' => 'link', 'label' => 'Settings', 'href' => route('user.settings', [], false)],
           // Invitations are emailed by the identity provider.

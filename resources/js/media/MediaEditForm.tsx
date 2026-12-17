@@ -126,6 +126,7 @@ export function MediaEditForm({ mediaId, editable, onSaved, onDirtyChange, onSav
             onSelectedUserIdsChange={setAudienceUserIds}
             disabled={saving}
             specificRelationship="mutuals"
+            offerOnlyMe
           />
           <label className="flex items-start gap-2 text-sm">
             <input

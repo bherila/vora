@@ -1,0 +1,748 @@
+import { ChevronLeft, CircleHelp, Eye, Grid2x2Plus, Plus, Upload } from 'lucide-react';
+import { type DragEvent, type MouseEvent, useEffect, useId, useRef, useState } from 'react';
+import { toast } from 'sonner';
+
+import { AudienceField } from '@/community/AudienceField';
+import { InterestPicker } from '@/components/interest-picker';
+import { RestrictionNotice } from '@/components/restriction-notice';
+import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from '@/components/ui/alert-dialog';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { openPage } from '@/events/links';
+import { useActiveIdentityId } from '@/identity';
+import { cn } from '@/lib/utils';
+import { DiscardUnsubmittedButton } from '@/media/DiscardUnsubmittedButton';
+import { droppedFolders, type FolderSelection, pickedFolder } from '@/media/folderSelection';
+import type { ProfileUploadContext } from '@/media/MediaUploader';
+import type { Audience } from '@/media/types';
+import { type MediaUploadDestination, type UploadCollectionOption, type UploadEventOption } from '@/media/uploadDestination';
+import { unfiledLabel, UploadDestinationPicker } from '@/media/UploadDestinationPicker';
+import { fetchBatchMedia, fetchUnsubmittedBatches, pageDestination, serverDestination, submitUploads, type UnsubmittedBatch } from '@/media/uploadGridApi';
+import { UploadGridTile } from '@/media/UploadGridTile';
+import { UploadIdentityChips } from '@/media/UploadIdentityChips';
+import { uploadsSkipReview } from '@/media/uploadReview';
+import { useCompactLayout } from '@/media/useCompactLayout';
+import { useScreenWakeLock } from '@/media/useScreenWakeLock';
+import { type GridTile, isBusy, submittableUlids, useUploadGrid } from '@/media/useUploadGrid';
+import { activeRestriction } from '@/restrictions';
+
+const ACCEPT = 'image/*,video/*,.heic,.heif';
+
+const AUDIENCE_LABELS: Record<Exclude<Audience, 'specific'>, string> = { everyone: 'Everyone', followers: 'Followers', mutuals: 'Mutuals' };
+const AUDIENCE_READERS: Record<Exclude<Audience, 'specific'>, (owner: string) => string> = {
+  everyone: () => 'anyone signed in',
+  followers: (owner) => `people who follow ${owner}`,
+  mutuals: (owner) => `${owner === 'you' ? 'your' : `${owner}'s`} mutuals`,
+};
+
+function plural(count: number, word: string): string {
+  return `${count} ${word}${count === 1 ? '' : 's'}`;
+}
+
+function sentenceStart(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function audienceLabel(audience: Audience, picked: number): string {
+  return audience === 'specific' ? (picked === 0 ? 'Only me' : 'Specific people') : AUDIENCE_LABELS[audience];
+}
+
+function audienceReaders(audience: Audience, picked: number, owner: string): string {
+  if (audience === 'specific') return picked === 1 ? 'the person you picked' : `the ${picked} people you picked`;
+  return AUDIENCE_READERS[audience](owner);
+}
+
+/** Where a skipped file's copy already is, and why it was skipped. */
+function skipReason(tile: GridTile, place: string, libraryName: string): { title: string; text: string; href: string | null } {
+  const noun = tile.type === 'video' ? 'video' : 'photo';
+  if (tile.skip?.kind === 'unsupported') {
+    return {
+      title: 'Not a photo or video',
+      text: /\.aae$/i.test(tile.name) ? 'This is an edit file from Photos. Only photos and videos are uploaded.' : 'Only photos and videos are uploaded.',
+      href: null,
+    };
+  }
+  if (tile.skip?.kind === 'repeat') return { title: 'Already in this upload', text: `You added this ${noun} twice, so it is uploaded once.`, href: null };
+  const match = tile.skip?.kind === 'duplicate' ? tile.skip.match : null;
+  const where = match?.where;
+  const title = where === 'not_submitted' ? 'Already uploaded, not submitted'
+    : where === 'event' ? 'Already in an event'
+      : where === 'library' ? `Already in your ${libraryName}`
+        : where === 'persona' ? 'Already on one of your personas'
+          : where === 'profile' ? 'Already on your profile' : `Already in ${place}`;
+  const text = where === 'not_submitted'
+    ? `You uploaded this ${noun} before and haven’t submitted it. ${match?.reusable ? 'It is included when you submit, instead of uploading it twice.' : 'Submit or delete it from Your media first.'}`
+    : `You added this ${noun} before, so it is skipped instead of added twice.${match?.reusable ? ' It is still included when you submit.' : ''}`;
+  const href = !match ? null
+    : where === 'event' ? `/events?item=${encodeURIComponent(match.ulid)}`
+      : where === 'library' ? (match.library_item_ulid ? `/library/items/${encodeURIComponent(match.library_item_ulid)}` : '/library')
+        : `/m/${encodeURIComponent(match.ulid)}`;
+  return { title, text, href };
+}
+
+interface ConfirmState {
+  kind: 'leave' | 'stop' | 'clear';
+  href?: string;
+}
+
+interface UploadGridProps {
+  destination: MediaUploadDestination;
+  onDestinationChange: (destination: MediaUploadDestination) => void;
+  /** Null where the profile is not a destination. */
+  profile: ProfileUploadContext | null;
+  events: UploadEventOption[] | null;
+  eventUploadsRequireReview: boolean;
+  collections: UploadCollectionOption[] | null;
+  libraryName: string;
+  heading: string;
+  back: { href: string; label: string };
+  /** Files shared to the app from another app; added once. */
+  sharedFiles?: File[] | undefined;
+}
+
+/**
+ * The /upload page: one square grid of files that check for duplicates and
+ * upload as soon as they are added, privately, into one batch. The right
+ * column (a bottom bar on a phone) shows progress, who will see the files,
+ * and Submit, which shares the batch. Until then only the owner sees them.
+ */
+export function UploadGrid({
+  destination, onDestinationChange, profile, events, eventUploadsRequireReview, collections, libraryName, heading, back, sharedFiles,
+}: UploadGridProps) {
+  const compact = useCompactLayout();
+  const restriction = activeRestriction('media.upload');
+  const activeIdentityId = useActiveIdentityId();
+  const characters = profile?.characters ?? [];
+  const isProfile = destination.kind === 'profile';
+  const characterId = isProfile ? activeIdentityId : null;
+  const selectedEvent = destination.kind === 'event' ? events?.find((option) => option.ulid === destination.ulid) : undefined;
+  const selectedCollection = destination.kind === 'collection' ? collections?.find((option) => option.ulid === destination.ulid) : undefined;
+  const chosen = destination.kind === 'event' ? selectedEvent !== undefined : destination.kind === 'collection' ? selectedCollection !== undefined : true;
+  const target = chosen ? serverDestination(destination) : null;
+  const grid = useUploadGrid({ destination: target, characterId });
+  const { tiles } = grid;
+
+  const [audience, setAudience] = useState<Audience>('everyone');
+  const [audienceUserIds, setAudienceUserIds] = useState<number[]>([]);
+  const [discoverable, setDiscoverable] = useState(true);
+  const [announce, setAnnounce] = useState(true);
+  const [interestIds, setInterestIds] = useState<number[]>(profile?.last_interest_ids ?? []);
+  const [tipsOpen, setTipsOpen] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [reasonFor, setReasonFor] = useState<number | null>(null);
+  const [confirm, setConfirm] = useState<ConfirmState | null>(null);
+  const [working, setWorking] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitWarning, setSubmitWarning] = useState('');
+  const requestIds = useRef(new Map<string, string>());
+  const leaving = useRef(false);
+  const scanGeneration = useRef(0);
+  const [submitted, setSubmitted] = useState<{ count: number; skipped: number } | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<number[]>([]);
+  const [dragOver, setDragOver] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [folderNotice, setFolderNotice] = useState('');
+  const [offer, setOffer] = useState<UnsubmittedBatch | null>(null);
+  const filesRef = useRef<HTMLInputElement>(null);
+  const folderRef = useRef<HTMLInputElement>(null);
+  const acceptedShare = useRef<File[] | undefined>(undefined);
+  const reasonId = useId();
+  const skipReview = uploadsSkipReview();
+
+  const counted = tiles.filter((tile) => tile.status !== 'skipped');
+  const uploadedCount = tiles.filter((tile) => tile.status === 'uploaded').length;
+  const activeCount = tiles.filter((tile) => tile.status === 'preparing' || tile.status === 'uploading').length;
+  const waitingCount = tiles.filter((tile) => tile.status === 'waiting' || tile.status === 'checking').length;
+  const failedCount = tiles.filter((tile) => tile.status === 'failed').length;
+  const retryable = tiles.filter((tile) => tile.status === 'failed' && tile.file !== null).length;
+  const skippedCount = tiles.length - counted.length;
+  const busy = tiles.some(isBusy) || grid.pairing || scanning;
+  const ulids = submittableUlids(tiles);
+  const unknown = tiles.filter((tile) => tile.status === 'uploaded' && tile.media && !tile.media.ulid).map((tile) => tile.media!.id);
+  const expected = ulids.length + unknown.length + activeCount + waitingCount;
+  const hasVideo = tiles.some((tile) => tile.type === 'video' && tile.status !== 'skipped');
+  const unsaved = submitted === null && (busy || uploadedCount > 0 || activeCount > 0);
+  const percent = counted.length === 0 ? 0 : (uploadedCount + failedCount + tiles.reduce((sum, tile) => sum + (tile.status === 'preparing' || tile.status === 'uploading' ? tile.progress / 100 : 0), 0)) / counted.length * 100;
+  useScreenWakeLock(busy);
+
+  // Who and where, in words.
+  const persona = characterId === null ? undefined : characters.find((character) => character.id === characterId);
+  const ownerName = characterId === null ? null : persona?.display_name ?? 'a persona';
+  const owner = ownerName ?? 'you';
+  const ownerPossessive = ownerName === null ? 'your' : `${ownerName}'s`;
+  const effectiveAudience = persona?.audience ?? audience;
+  const effectiveMembers = persona?.audience_user_ids ?? audienceUserIds;
+  const privacyKnown = characterId === null || persona !== undefined;
+  const onlyMe = privacyKnown && effectiveAudience === 'specific' && effectiveMembers.length === 0;
+  const place = destination.kind === 'event' ? selectedEvent?.name ?? 'an event'
+    : destination.kind === 'collection' ? selectedCollection?.name ?? libraryName
+      : destination.kind === 'library' ? (libraryName === 'Library' ? 'your Library' : libraryName)
+        : ownerName === null ? 'your profile' : `${ownerName}'s profile`;
+  const doneHref = isProfile ? '/me'
+    : destination.kind === 'collection' && destination.ulid ? `/library?collection=${encodeURIComponent(destination.ulid)}` : back.href;
+  const eventReaders = selectedEvent?.visibility === 'specific' ? 'Selected attendees' : 'Everyone at the event';
+  const several = expected !== 1;
+  const these = several ? 'these' : 'this';
+
+  const privacyText = destination.kind === 'event'
+    ? selectedEvent
+      ? `${selectedEvent.visibility === 'specific' ? 'Selected attendees of' : 'Everyone at'} ${selectedEvent.name}${eventUploadsRequireReview ? ', after review' : ''}. Event access decides this.`
+      : events?.length === 0 ? 'No events are available for uploads. Ask an administrator to add an event or grant access.' : 'Choose where these photos and videos belong.'
+    : destination.kind === 'collection' && !selectedCollection
+      ? `Choose one of your collections, or ${unfiledLabel(libraryName)} to keep these out of any collection.`
+      : selectedCollection?.shared
+        ? `This collection is shared. Its members can view and save these${skipReview ? '' : ' after review'}.`
+        : 'Only you. Share the collection to let others view them.';
+  const summary = isProfile
+    ? onlyMe
+      ? `Only you can see ${several ? 'these uploads' : 'this upload'}. Nothing is posted to the feed.`
+      : [
+        sentenceStart(`${skipReview ? '' : 'After review, '}${privacyKnown ? audienceReaders(effectiveAudience, effectiveMembers.length, owner) : 'people allowed by its privacy setting'} can see ${several ? 'these uploads' : 'this upload'} on ${ownerPossessive} profile.`),
+        announce ? `${several ? 'They are' : 'It is'} also posted to the feed.` : `${several ? 'They are' : 'It is'} not posted to the feed.`,
+        ...(characterId === null ? [discoverable ? `${several ? 'They are' : 'It is'} listed in Explore.` : `${several ? 'They are' : 'It is'} not listed in Explore.`] : []),
+      ].join(' ')
+    : destination.kind === 'event'
+      ? `Submitting adds ${these} to ${place}. ${eventReaders} can see ${several ? 'them' : 'it'}${eventUploadsRequireReview ? ' after review' : ''}.`
+      : selectedCollection?.shared
+        ? `Submitting adds ${these} to ${place}. Its members can see ${several ? 'them' : 'it'}${skipReview ? '' : ' after review'}.`
+        : `Submitting adds ${these} to ${place}. Only you can see ${several ? 'them' : 'it'}.`;
+  const privacyTitle = destination.kind === 'event' ? (selectedEvent ? `${selectedEvent.visibility === 'specific' ? 'Selected attendees of' : 'Everyone at'} ${selectedEvent.name}` : 'Choose an event')
+    : destination.kind === 'library' || destination.kind === 'collection' ? (selectedCollection?.shared ? `Members of ${selectedCollection.name}` : 'Only you')
+      : persona ? `${persona.display_name}’s privacy: ${audienceLabel(persona.audience, persona.audience_user_ids.length)}`
+        : `${audienceLabel(audience, audienceUserIds.length)}${announce && !onlyMe ? ' · posted to the feed' : ''}`;
+  const privacySub = destination.kind === 'event' ? `${eventUploadsRequireReview ? 'After review · ' : ''}event access decides this`
+    : destination.kind === 'library' || destination.kind === 'collection' ? (selectedCollection?.shared ? 'The collection is shared' : 'Share the collection to let others see')
+      : 'Tap to change who can see these';
+
+  // Offer to continue a batch uploaded earlier and never submitted: the newest first.
+  const loadOffer = (alive: () => boolean = () => true): void => {
+    void fetchUnsubmittedBatches().then((batches) => {
+      if (alive()) setOffer(batches.find((entry) => entry.not_submitted_count > 0 && entry.upload_batch !== grid.batch) ?? null);
+    }).catch(() => {});
+  };
+  useEffect(() => {
+    let alive = true;
+    loadOffer(() => alive);
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- asked once, when the page opens
+  }, []);
+
+  // A share from another app arrives once.
+  useEffect(() => {
+    if (!sharedFiles?.length || acceptedShare.current === sharedFiles) return;
+    acceptedShare.current = sharedFiles;
+    void grid.addFiles(sharedFiles);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new share adds files
+  }, [sharedFiles]);
+
+  // The browser's own prompt for a tab close or swipe back.
+  useEffect(() => {
+    if (!unsaved) return;
+    const warn = (event: BeforeUnloadEvent): void => { if (leaving.current) return; event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [unsaved]);
+
+  // A reason popover closes on Escape or a click elsewhere.
+  useEffect(() => {
+    if (reasonFor === null || compact) return;
+    const close = (event: KeyboardEvent | globalThis.MouseEvent): void => {
+      if (event instanceof KeyboardEvent ? event.key === 'Escape' : !(event.target instanceof Element && event.target.closest('[data-upload-reason]'))) setReasonFor(null);
+    };
+    document.addEventListener('keydown', close);
+    document.addEventListener('mousedown', close);
+    return () => { document.removeEventListener('keydown', close); document.removeEventListener('mousedown', close); };
+  }, [reasonFor, compact]);
+
+  const addFiles = (files: File[], paths?: Map<File, string>): void => {
+    if (files.length === 0 || submitted || submitting || working) return;
+    setFolderNotice('');
+    setOffer(null);
+    void grid.addFiles(files, paths).catch(() => toast.error('Could not read these files. Try choosing them again.'));
+  };
+
+  const addFolders = async (selection: Promise<FolderSelection>): Promise<void> => {
+    const scan = ++scanGeneration.current;
+    setScanning(true);
+    setFolderNotice('');
+    try {
+      const { files, paths, skipped, unreadable } = await selection;
+      if (scanGeneration.current !== scan) return;
+      addFiles(files, paths);
+      setFolderNotice([
+        files.length === 0 ? 'No supported photos or videos found.' : '',
+        skipped ? `Skipped ${skipped} hidden, empty or unsupported file${skipped === 1 ? '' : 's'}.` : '',
+        unreadable ? `Could not read ${unreadable} file${unreadable === 1 ? '' : 's'} or folder${unreadable === 1 ? '' : 's'}.` : '',
+      ].join(' ').trim());
+    } catch {
+      setFolderNotice('Could not read this folder. Try choosing the files directly.');
+    } finally {
+      if (scanGeneration.current === scan) setScanning(false);
+    }
+  };
+
+  const drop = (event: DragEvent<HTMLElement>): void => {
+    event.preventDefault();
+    setDragOver(false);
+    if (compact || submitted || restriction || working || submitting || scanning) return;
+    const folders = droppedFolders(event.dataTransfer);
+    if (folders) void addFolders(folders);
+    else addFiles(Array.from(event.dataTransfer.files ?? []));
+  };
+
+  const removeTiles = (ids: number[]): void => {
+    if (submitting || working) return;
+    if (reasonFor !== null && ids.includes(reasonFor)) setReasonFor(null);
+    void grid.remove(ids).catch((error: unknown) => toast.error(typeof error === 'string' ? error : 'Could not delete an uploaded file. It stays private in Your media.'));
+  };
+
+  const activate = (tile: GridTile): void => {
+    if (selecting) {
+      setSelected((ids) => ids.includes(tile.id) ? ids.filter((id) => id !== tile.id) : [...ids, tile.id]);
+      return;
+    }
+    if (tile.status === 'skipped') setReasonFor((open) => open === tile.id ? null : tile.id);
+    else if (tile.status === 'failed' && tile.file && !submitted && !submitting) grid.retry([tile.id]);
+  };
+
+  /** Back, Start over and Stop ask first while files are uploaded but not submitted. */
+  const requestLeave = (event: MouseEvent<HTMLAnchorElement>): void => {
+    if (submitting || working) { event.preventDefault(); return; }
+    if (!unsaved) return;
+    event.preventDefault();
+    setConfirm({ kind: 'leave', href: back.href });
+  };
+
+  const startOver = (): void => {
+    if (working || submitting) return;
+    if (!unsaved) {
+      grid.reset();
+      requestIds.current.clear();
+      setSubmitWarning('');
+      setSubmitted(null);
+      setFolderNotice('');
+      return;
+    }
+    setConfirm({ kind: 'clear' });
+  };
+
+  const discard = async (then?: () => void): Promise<void> => {
+    setWorking(true);
+    try {
+      scanGeneration.current++;
+      setScanning(false);
+      await grid.discard();
+      requestIds.current.clear();
+      setSubmitWarning('');
+      setConfirm(null);
+      setFolderNotice('');
+      then?.();
+    } catch (error) {
+      grid.resume();
+      toast.error(typeof error === 'string' ? error : 'Could not discard the uploads. They stay private in Your media.');
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  const leaveKeepingPrivate = async (href: string): Promise<void> => {
+    setWorking(true);
+    leaving.current = true;
+    scanGeneration.current++;
+    await grid.halt();
+    openPage(href);
+  };
+
+  const continueBatch = async (batch: UnsubmittedBatch): Promise<void> => {
+    const next = pageDestination(batch.destination);
+    if (next === null) {
+      toast.error('That upload’s destination is no longer available. Discard it, or submit its files from Your media.');
+      return;
+    }
+    setWorking(true);
+    try {
+      const items = await fetchBatchMedia(batch.upload_batch);
+      onDestinationChange(next);
+      grid.adopt(batch.upload_batch, items);
+      setOffer(null);
+    } catch (error) {
+      toast.error(typeof error === 'string' ? error : 'Could not load those uploads. Try again.');
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  const submit = async (): Promise<void> => {
+    if (submitDisabled || target === null) return;
+    setSubmitting(true);
+    let confirmed = 0;
+    try {
+      let send = ulids;
+      // A file finished by an earlier attempt may not have reported its ulid.
+      if (unknown.length > 0) {
+        const rows = await fetchBatchMedia(grid.batch);
+        const recovered = rows.filter((row) => unknown.includes(row.id) && row.upload_status === 'ready');
+        if (recovered.length !== unknown.length) throw new Error('Could not confirm every upload. Reload to resume this batch.');
+        send = [...new Set([...send, ...recovered.map((row) => row.ulid)])];
+      }
+      const count = await submitUploads({
+        uploadBatch: grid.batch,
+        requestIds: requestIds.current,
+        destination: target,
+        confirmShared: selectedCollection?.shared === true,
+        profile: isProfile ? { characterId, audience, audienceUserIds, discoverable: discoverable && !(characterId === null && onlyMe), announce: announce && !onlyMe, interestIds } : null,
+        ulids: send,
+      }, (done) => { confirmed = done; });
+      setSubmitWarning('');
+      setSubmitted({ count, skipped: skippedCount });
+      setSelecting(false);
+    } catch (error) {
+      if (requestIds.current.size > 0) {
+        const progress = confirmed ? `${plural(confirmed, 'file')} confirmed. ` : '';
+        setSubmitWarning(`${progress}Some files may already be shared. Retry with the same settings to finish. Discard only removes files still awaiting submission.`);
+      }
+      toast.error(typeof error === 'string' ? error : error instanceof Error ? error.message : 'Could not submit. Try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (restriction) return <RestrictionNotice restriction={restriction} />;
+
+  const reasonTile = reasonFor === null ? undefined : tiles.find((tile) => tile.id === reasonFor);
+  const reason = reasonTile ? skipReason(reasonTile, place, libraryName) : null;
+  const locked = grid.started || submitting || submitted !== null;
+  const verb = isProfile ? `Post ${plural(expected, 'file')}` : compact ? `Add ${plural(expected, 'file')}` : `Add ${plural(expected, 'file')} to ${place}`;
+  const submitLabel = submitting ? 'Submitting…' : busy && compact ? 'Waiting for uploads…' : verb;
+  const submitDisabled = busy || working || submitting || target === null || ulids.length + unknown.length === 0;
+  const left = activeCount + waitingCount;
+  const submitNote = busy
+    ? compact ? `You can submit when uploading finishes (${left} left).` : `Available when uploading finishes (${left} left).${hasVideo ? ' Videos can keep processing after you submit.' : ''}`
+    : hasVideo && ulids.length > 0 ? 'Videos keep processing after you submit.' : '';
+
+  const progressTitle = submitted ? `Added ${plural(submitted.count, 'file')} to ${place}`
+    : busy ? (compact ? `Uploading ${uploadedCount} of ${counted.length}` : `Uploading ${plural(counted.length, 'file')}`)
+      : counted.length === 0 ? 'Nothing new to upload'
+        : `${uploadedCount} of ${counted.length} uploaded${compact && failedCount ? ` · ${failedCount} failed` : ''}`;
+  const progressSub = submitted
+    ? (destination.kind === 'library' || (destination.kind === 'collection' && !selectedCollection?.shared) ? 'Only you can see them.'
+      : `${(isProfile ? !skipReview : destination.kind === 'event' ? eventUploadsRequireReview : !skipReview) ? 'Visible after review' : 'Shared'}${hasVideo ? ' · videos finish processing in the background' : ''}`)
+    : busy ? (target === null ? 'Choose where these go to start uploading' : 'Keep this page open')
+      : counted.length === 0 ? (ulids.length > 0 ? 'Files you added before can still be submitted' : '')
+        : `Ready to submit${failedCount ? ` · ${failedCount} failed` : ''}`;
+  const counts: { label: string; value: string }[] = submitted
+    ? [{ label: 'Added', value: String(submitted.count) }, { label: 'Skipped', value: String(submitted.skipped) }]
+    : busy
+      ? [{ label: 'Uploaded', value: String(uploadedCount) }, { label: 'In progress', value: String(activeCount) }, { label: 'Waiting', value: String(waitingCount) }, { label: 'Skipped', value: `${skippedCount} so far` }]
+      : [{ label: 'Uploaded', value: String(uploadedCount) }, ...(failedCount ? [{ label: 'Failed', value: String(failedCount) }] : []), { label: 'Skipped', value: String(skippedCount) }];
+  const done = submitted !== null || (!busy && counted.length > 0);
+  const progressBar = <svg aria-hidden="true" viewBox="0 0 100 6" preserveAspectRatio="none" className={cn('w-full overflow-hidden rounded-full', compact ? 'h-1' : 'h-1.5')}>
+    <rect width="100" height="6" className="fill-muted" />
+    <rect width={submitted ? 100 : Math.round(percent)} height="6" className={done ? 'fill-green-700' : 'fill-foreground'} />
+  </svg>;
+  const doneMark = <span className="flex size-7 flex-none items-center justify-center rounded-full bg-green-100 text-green-700"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg></span>;
+
+  const profileControls = isProfile ? <div className="grid gap-4">
+    {persona && <p className="rounded-md bg-muted px-3 py-2 text-sm">{persona.display_name}&apos;s privacy setting applies: {audienceLabel(persona.audience, persona.audience_user_ids.length)}. Change it on {persona.display_name}&apos;s profile.</p>}
+    {characterId === null && <AudienceField audience={audience} onAudienceChange={setAudience} selectedUserIds={audienceUserIds} onSelectedUserIdsChange={setAudienceUserIds}
+      disabled={submitting} specificRelationship="mutuals" offerOnlyMe />}
+    {!onlyMe && <fieldset className="grid gap-3">
+      <legend className="mb-1 text-sm font-medium">Where it shows up</legend>
+      <div className="grid gap-0.5 text-sm">
+        <label className="flex min-h-6 items-center gap-2"><input type="checkbox" checked={announce} onChange={(event) => setAnnounce(event.target.checked)} disabled={submitting} aria-describedby="upload-feed-help" />Post to the feed</label>
+        <p id="upload-feed-help" className="pl-6 text-muted-foreground">Adds a feed post and notifies {ownerPossessive} followers who can see it. This doesn&apos;t change who can see it.</p>
+      </div>
+      {characterId === null && <div className="grid gap-0.5 text-sm">
+        <label className="flex min-h-6 items-center gap-2"><input type="checkbox" checked={discoverable} onChange={(event) => setDiscoverable(event.target.checked)} disabled={submitting} aria-describedby="upload-explore-help" />Show in Explore</label>
+        <p id="upload-explore-help" className="pl-6 text-muted-foreground">Otherwise people find it on your profile or by direct link.</p>
+      </div>}
+    </fieldset>}
+    <div className="grid gap-1">
+      <span className="text-sm">Interests</span>
+      <InterestPicker value={interestIds} onChange={setInterestIds} disabled={submitting} />
+    </div>
+  </div> : <div>
+    <div className="mb-1 font-semibold">Who can see these?</div>
+    <p className="text-sm text-muted-foreground">{privacyText}</p>
+  </div>;
+
+  const fileInputs = <>
+    <input ref={filesRef} type="file" accept={ACCEPT} multiple className="sr-only" tabIndex={-1} aria-hidden="true"
+      onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ''; addFiles(files); }} />
+    {!compact && 'webkitdirectory' in HTMLInputElement.prototype && <input type="file" hidden multiple
+      ref={(input) => { folderRef.current = input; if (input) input.webkitdirectory = true; }}
+      onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ''; if (files.length) void addFolders(Promise.resolve(pickedFolder(files))); }} />}
+  </>;
+  const chooseFiles = (): void => filesRef.current?.click();
+  const chooseFolder = (): void => folderRef.current?.click();
+  const folderPicker = !compact && 'webkitdirectory' in HTMLInputElement.prototype;
+  const tipsLink = <><button type="button" onClick={() => setTipsOpen(true)} aria-haspopup="dialog" className="inline-flex items-center gap-1 align-baseline text-blue-600 hover:text-blue-800 dark:text-blue-400">
+    <CircleHelp aria-hidden="true" className="size-3.5 self-center" strokeWidth={2.2} /><span className="underline underline-offset-[3px]">Tips</span>
+  </button> <a className="underline" href="/uploads/agent" target="_blank" rel="noopener noreferrer">Connect an agent</a></>;
+
+  const resumeOffer = offer && tiles.length === 0 && !submitted && <section aria-label="Not submitted" className={cn('flex flex-wrap items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100', compact ? 'mx-4 mb-3' : 'mb-4')}>
+    <div className="min-w-0 flex-[1_1_16rem]">
+      <p className="font-semibold">You have {plural(offer.not_submitted_count, 'uploaded file')} you haven&rsquo;t submitted</p>
+      <p>{offer.destination.name ? `Meant for ${offer.destination.name}. ` : ''}Only you can see them until you submit.</p>
+    </div>
+    <div className="flex flex-wrap gap-2">
+      <Button type="button" size="sm" disabled={working} onClick={() => void continueBatch(offer)}>Continue</Button>
+      <DiscardUnsubmittedButton count={offer.not_submitted_count} uploadBatch={offer.upload_batch} label="Discard" onDiscarded={() => { setOffer(null); loadOffer(); }} />
+    </div>
+  </section>;
+
+  const emptyState = compact
+    ? <div className="flex flex-col items-center gap-2 px-7 py-16 text-center">
+      <Grid2x2Plus aria-hidden="true" className="size-11 text-zinc-500" strokeWidth={1.5} />
+      <div className="mt-1 text-lg font-semibold">Add photos &amp; videos</div>
+      <p className="text-sm text-muted-foreground">They upload as soon as you pick them. Nothing is shared until you tap {isProfile ? 'Post' : 'Add'}. {tipsLink}</p>
+      <Button type="button" className="mt-3.5 h-12 w-full rounded-xl text-base" onClick={chooseFiles}>Choose photos &amp; videos</Button>
+      <p className="text-xs text-muted-foreground">Opens your photo library, camera or Files</p>
+    </div>
+    : <div className="flex flex-1 flex-col items-center justify-center gap-1.5 px-6 py-12 text-center">
+      <Grid2x2Plus aria-hidden="true" className="size-10 text-zinc-500" strokeWidth={1.5} />
+      <div className="mt-1.5 text-lg font-semibold">Drop photos, videos or folders here</div>
+      <div className="text-sm text-muted-foreground">HEIC, JPEG, PNG, MP4, MOV · originals are kept · subfolders included</div>
+      <div className="mt-3 flex flex-wrap justify-center gap-2">
+        <Button type="button" className="min-h-11" onClick={chooseFiles}>Choose files</Button>
+        {folderPicker && <Button type="button" variant="outline" className="min-h-11" onClick={chooseFolder}>Choose a folder</Button>}
+      </div>
+    </div>;
+
+  const caption = `${plural(tiles.length, 'file')}${skippedCount ? compact ? ` · ${skippedCount} skipped` : ' · tap a skipped file to see why' : ''}`;
+  const tileGrid = <>
+    <ul role="list" aria-label="Files in this upload" className={cn('grid', compact ? 'grid-cols-3 gap-0.5' : 'grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-1 px-3.5 pb-4.5 pt-3.5')}>
+      {tiles.map((tile) => {
+        const tileReason = !compact && reasonFor === tile.id && reason
+          ? <div id={reasonId} data-upload-reason className="absolute left-0 top-[calc(100%+8px)] z-20 w-62 rounded-lg border bg-popover p-3.5 text-[13.5px] leading-snug text-popover-foreground shadow-xl">
+            <div className="mb-0.5 font-semibold">{reason.title}</div>
+            <div className="text-muted-foreground">{reason.text}</div>
+            {reason.href && <a href={reason.href} className="mt-1.5 inline-block font-medium underline underline-offset-4">View the one already there</a>}
+          </div>
+          : undefined;
+        return <UploadGridTile key={tile.id} tile={tile} compact={compact} submitted={submitting || submitted !== null} selecting={selecting}
+          selected={selected.includes(tile.id)} expanded={!compact && reasonFor === tile.id} reasonId={reasonId}
+          onActivate={() => activate(tile)} onRemove={() => removeTiles([tile.id])} reason={tileReason} />;
+      })}
+      {!selecting && !submitted && <li className="list-none">
+        <button type="button" onClick={chooseFiles} aria-label={compact ? 'Add more photos and videos' : 'Add more files'}
+          className={cn('flex aspect-square w-full flex-col items-center justify-center gap-1 text-[13px] text-muted-foreground', compact ? 'bg-muted' : 'rounded-md border-[1.5px] border-dashed bg-muted/40')}>
+          <Plus aria-hidden="true" className="size-6" strokeWidth={1.8} />Add more
+        </button>
+      </li>}
+    </ul>
+  </>;
+  const notices = <>
+    {grid.pairing && <p role="status" className="px-4 text-sm">Checking for Live Photos…</p>}
+    {scanning && <p role="status" className="px-4 text-sm">Reading folders…</p>}
+    {folderNotice && <p role="status" className="px-4 text-sm text-muted-foreground">{folderNotice}</p>}
+  </>;
+
+  const reusing = tiles.some((tile) => tile.skip?.kind === 'duplicate' && tile.skip.match?.reusable && tile.skip.match.where !== 'not_submitted');
+  const submitButton = submitted
+    ? <Button asChild className={cn('w-full font-semibold', compact ? 'h-12 rounded-xl text-base' : 'h-12 rounded-[10px] text-base')}><a href={doneHref}>View {place}</a></Button>
+    : <>
+      {reusing && <p className="text-sm">Previously submitted files keep their existing privacy settings.</p>}
+      {submitWarning && <p role="alert" className="text-sm">{submitWarning}</p>}
+      <Button type="button" disabled={submitDisabled} aria-describedby={submitNote ? 'upload-submit-note' : undefined} onClick={() => void submit()}
+      className={cn('w-full font-semibold', compact ? 'h-12 rounded-xl text-base' : 'h-12 rounded-[10px] text-base')}>{submitLabel}</Button>
+    </>;
+
+  const dialogs = <>
+    <Dialog open={tipsOpen} onOpenChange={setTipsOpen}>
+      <DialogContent className="sm:max-w-[520px]">
+        <DialogTitle className="pr-9 text-xl leading-tight">Tips for large batches and iCloud photos</DialogTitle>
+        <DialogDescription className="sr-only">How to upload many photos and videos.</DialogDescription>
+        <ul className="grid list-disc gap-2 pl-5 text-zinc-700 dark:text-zinc-300">
+          <li><b className="text-foreground">iCloud is slow?</b> Pick a few photos at a time and add more while the first ones upload.</li>
+          <li><b className="text-foreground">Keep this page open.</b> Your screen stays awake while files upload.</li>
+          <li><b className="text-foreground">Retrying is safe.</b> Files that already uploaded are kept and skipped.</li>
+          <li><b className="text-foreground">Reloaded the page?</b> Choose the same files again. Videos pick up where they left off.</li>
+          <li><b className="text-foreground">Whole folders work.</b> Drop a folder and its subfolders come too; files that aren’t photos or videos are skipped.</li>
+        </ul>
+        <div className="flex justify-end"><Button type="button" className="min-h-11" onClick={() => setTipsOpen(false)}>Got it</Button></div>
+      </DialogContent>
+    </Dialog>
+    {compact && <Dialog open={reasonTile !== undefined} onOpenChange={(open) => { if (!open) setReasonFor(null); }}>
+      <DialogContent showCloseButton={false} className="bottom-0 left-0 top-auto max-w-full translate-x-0 translate-y-0 gap-3 rounded-b-none rounded-t-2xl px-5 pb-9 pt-2 sm:max-w-full">
+        <span aria-hidden="true" className="h-1.5 w-9 justify-self-center rounded-full bg-zinc-300" />
+        {reason && reasonTile && <>
+          <div className="flex items-center gap-3">
+            <span className="relative size-14 flex-none overflow-hidden rounded-lg bg-muted opacity-60">{reasonTile.thumbnailUrl && <img src={reasonTile.thumbnailUrl} alt="" className="size-full object-cover" />}</span>
+            <div className="min-w-0"><DialogTitle className="text-lg leading-snug">{reason.title}</DialogTitle><div className="truncate text-sm text-muted-foreground">{reasonTile.name}</div></div>
+          </div>
+          <DialogDescription className="text-base text-zinc-700 dark:text-zinc-300">{reason.text}</DialogDescription>
+          {reason.href && <Button asChild variant="outline" className="h-12 rounded-[10px] font-semibold"><a href={reason.href}>View the one already there</a></Button>}
+          <Button type="button" className="h-12 rounded-[10px] font-semibold" onClick={() => setReasonFor(null)}>OK</Button>
+        </>}
+      </DialogContent>
+    </Dialog>}
+    {compact && <Dialog open={privacyOpen} onOpenChange={setPrivacyOpen}>
+      <DialogContent showCloseButton={false} className="bottom-0 left-0 top-auto max-h-[85dvh] max-w-full translate-x-0 translate-y-0 gap-3 rounded-b-none rounded-t-2xl px-5 pb-9 pt-2 sm:max-w-full">
+        <span aria-hidden="true" className="h-1.5 w-9 justify-self-center rounded-full bg-zinc-300" />
+        <DialogTitle className="text-lg">Who can see these?</DialogTitle>
+        <DialogDescription className="sr-only">Privacy for this upload, applied when you submit.</DialogDescription>
+        {profileControls}
+        <Button type="button" className="h-12 rounded-[10px] font-semibold" onClick={() => setPrivacyOpen(false)}>Done</Button>
+      </DialogContent>
+    </Dialog>}
+    <AlertDialog open={confirm !== null} onOpenChange={(open) => { if (!open && !working) setConfirm(null); }}>
+      <AlertDialogContent className="sm:max-w-[440px]">
+        <AlertDialogTitle className="text-xl">{confirm?.kind === 'stop' ? 'Stop uploading?' : confirm?.kind === 'clear' ? 'Start over?' : 'Leave this page?'}</AlertDialogTitle>
+        <AlertDialogDescription className="text-zinc-700 dark:text-zinc-300">
+          {busy ? `${plural(left, 'file')} ${left === 1 ? 'is' : 'are'} still uploading and won’t finish. ` : ''}
+          {submitWarning || (uploadedCount === 0 ? (confirm?.kind === 'leave' ? 'Nothing has been submitted.' : 'Nothing is kept.')
+            : confirm?.kind === 'leave'
+              ? `The ${plural(uploadedCount, 'file')} already uploaded ${uploadedCount === 1 ? 'hasn’t' : 'haven’t'} been submitted. Keep ${uploadedCount === 1 ? 'it' : 'them'} private in Your media to submit later, or discard ${uploadedCount === 1 ? 'it' : 'them'}.`
+              : `The ${plural(uploadedCount, 'file')} already uploaded ${uploadedCount === 1 ? 'hasn’t' : 'haven’t'} been submitted, so ${uploadedCount === 1 ? 'it’ll' : 'they’ll'} be discarded.`)}
+        </AlertDialogDescription>
+        <div className={cn('flex gap-2', compact ? 'flex-col' : 'flex-wrap justify-end')}>
+          <Button type="button" disabled={working} className={cn('min-h-11', compact && 'order-first')} onClick={() => setConfirm(null)}>{busy ? 'Keep uploading' : 'Stay here'}</Button>
+          {confirm?.kind === 'leave' && confirm.href && <Button type="button" variant="outline" disabled={working} className="min-h-11" onClick={() => void leaveKeepingPrivate(confirm.href!)}>{submitWarning ? 'Leave and keep remaining files private' : 'Leave and keep private'}</Button>}
+          <Button type="button" variant="outline" disabled={working} className="min-h-11 border-red-300 text-red-700 hover:text-red-800"
+            onClick={() => {
+              const href = confirm?.kind === 'leave' ? confirm.href : undefined;
+              void discard(() => {
+                setSubmitted(null);
+                if (href) { leaving.current = true; openPage(href); }
+              });
+            }}>
+            {working ? 'Discarding…' : confirm?.kind === 'stop' ? 'Stop and discard' : confirm?.kind === 'clear' ? 'Discard and start over' : 'Discard and leave'}
+          </Button>
+        </div>
+      </AlertDialogContent>
+    </AlertDialog>
+  </>;
+
+  if (compact) {
+    return <div className="-mx-4 -my-6 flex min-h-dvh flex-col" onDragOver={(event) => event.preventDefault()} onDrop={(event) => event.preventDefault()}>
+      {fileInputs}
+      <div className="flex h-13 flex-none items-center gap-1 border-b px-2">
+        <a href={back.href} onClick={requestLeave} aria-label={`Back to ${back.label}`} className="flex size-11 items-center justify-center"><ChevronLeft aria-hidden="true" className="size-5.5" strokeWidth={2.2} /></a>
+        <h1 className="min-w-0 flex-1 truncate text-center text-[17px] font-semibold">{heading}</h1>
+        {tiles.length > 0 && !submitted
+          ? <button type="button" onClick={() => { setSelecting((on) => !on); setSelected([]); }} className="h-11 min-w-16 font-semibold text-blue-600">{selecting ? 'Done' : 'Select'}</button>
+          : <span className="w-16" />}
+      </div>
+      <div className="flex-1 pb-72">
+        <div className={cn('border-b px-4 py-2', locked && 'opacity-80')}>
+          {isProfile && <UploadIdentityChips disabled={working || submitting || submitted !== null} />}
+          <UploadDestinationPicker destination={destination} profile={profile !== null} events={events} collections={collections} libraryName={libraryName}
+            disabled={locked || working} onChange={onDestinationChange} />
+        </div>
+        {resumeOffer}
+        {tiles.length === 0 && !submitted ? emptyState : <>
+          <div className="flex items-center justify-between px-4 pb-2 pt-2.5 text-[13px] text-muted-foreground">
+            <span>{caption}</span>
+            {!selecting && <button type="button" onClick={startOver} className="min-h-9 underline underline-offset-[3px]">Start over</button>}
+          </div>
+          {tileGrid}
+          {notices}
+          {busy && <p className="mx-4 my-3 rounded-[10px] border border-amber-200 bg-amber-50 px-3 py-2.5 text-[13px] text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">Keep Vora open until uploading finishes. Switching apps or locking your phone pauses uploads; they pick up again when you come back.</p>}
+        </>}
+      </div>
+      {(tiles.length > 0 || submitted) && <div className="fixed inset-x-0 bottom-0 z-30 flex flex-col gap-2.5 border-t bg-background/95 px-4 pb-[max(1.875rem,env(safe-area-inset-bottom))] pt-2.5 shadow-[0_-6px_20px_rgba(0,0,0,0.06)]">
+        {selecting ? <div className="flex items-center gap-3">
+          <span className="flex-1 font-semibold">{selected.length ? `${plural(selected.length, 'file')} selected` : 'Tap files to remove'}</span>
+          <Button type="button" variant="outline" disabled={selected.length === 0} className="min-h-11 border-red-300 px-4.5 font-semibold text-red-700"
+            onClick={() => { removeTiles(selected); setSelected([]); setSelecting(false); }}>Remove</Button>
+        </div> : <>
+          <div role="status" aria-live="polite" className="flex items-center gap-2.5">
+            {done && doneMark}
+            <div className="min-w-0 flex-1">
+              <div className="flex justify-between gap-2 text-sm"><b className="truncate">{progressTitle}</b><span className="flex-none text-muted-foreground">{!submitted && skippedCount ? `${skippedCount} skipped` : ''}</span></div>
+              <div className="mt-1">{progressBar}</div>
+            </div>
+            {busy && !submitted && <Button type="button" variant="outline" className="min-h-10 flex-none px-3" onClick={() => setConfirm({ kind: 'stop' })}>Stop</Button>}
+            {!busy && retryable > 0 && !submitted && <Button type="button" variant="outline" className="min-h-10 flex-none px-3" disabled={submitting || working} onClick={() => grid.retry()}>Retry {retryable}</Button>}
+          </div>
+          {!submitted && <button type="button" onClick={() => { if (isProfile) setPrivacyOpen(true); }} aria-disabled={!isProfile}
+            className="flex min-h-12 items-center gap-2.5 rounded-[10px] border bg-background px-3 py-2 text-left">
+            <Eye aria-hidden="true" className="size-4.5 flex-none text-muted-foreground" strokeWidth={2} />
+            <span className="min-w-0 flex-1 text-sm"><span className="block font-semibold">{privacyTitle}</span><span className="block truncate text-muted-foreground">{privacySub}</span></span>
+            {isProfile && <ChevronLeft aria-hidden="true" className="size-4 rotate-180 text-muted-foreground" />}
+          </button>}
+          {submitButton}
+          {submitNote && !submitted && <p id="upload-submit-note" className="-mt-1 text-center text-[12.5px] text-muted-foreground">{submitNote}</p>}
+        </>}
+      </div>}
+      {dialogs}
+    </div>;
+  }
+
+  return <div>
+    {fileInputs}
+    <div className="mb-5 flex flex-wrap items-end gap-x-6 gap-y-4">
+      <div className="min-w-0 flex-[1_1_420px]">
+        <a href={back.href} onClick={requestLeave} className="text-sm text-muted-foreground hover:text-foreground">&larr; Back to {back.label}</a>
+        <h1 className="mb-1 mt-2 break-words text-3xl font-bold leading-tight">{heading}</h1>
+        <p className="text-muted-foreground">Drop photos, videos or folders anywhere in the grid. They upload right away; nothing is shared until you submit. {tipsLink}</p>
+      </div>
+      {isProfile && <UploadIdentityChips disabled={working || submitting || submitted !== null} />}
+      <div className="min-w-60 flex-[0_1_300px]">
+        <UploadDestinationPicker destination={destination} profile={profile !== null} events={events} collections={collections} libraryName={libraryName}
+          disabled={locked || working} onChange={onDestinationChange} />
+        {locked && !submitted && <p className="mt-1 text-xs text-muted-foreground">To change where these go, start over.</p>}
+      </div>
+    </div>
+    {resumeOffer}
+    <div className="flex flex-wrap items-start gap-6">
+      <div className="flex min-w-0 flex-[999_1_600px] flex-col gap-3">
+        <section aria-label="Files"
+          onDragEnter={(event) => { event.preventDefault(); if (!submitted) setDragOver(true); }}
+          onDragOver={(event) => event.preventDefault()}
+          onDragLeave={(event) => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDragOver(false); }}
+          onDrop={drop}
+          className={cn('relative flex min-h-[460px] flex-col rounded-[14px] bg-card', tiles.length === 0 && !submitted ? 'border-[1.5px] border-dashed' : 'border')}>
+          {tiles.length === 0 && !submitted ? emptyState : <>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-3.5 py-3">
+              <div className="min-w-0 flex-[1_1_240px] text-sm text-muted-foreground">{caption}</div>
+              <div className="flex flex-wrap gap-2">
+                {!submitted && <Button type="button" variant="outline" onClick={chooseFiles}><Plus aria-hidden="true" />Add files</Button>}
+                {!submitted && folderPicker && <Button type="button" variant="outline" onClick={chooseFolder}>Add folder</Button>}
+                <Button type="button" variant="ghost" className="text-muted-foreground underline underline-offset-[3px]" onClick={startOver}>Start over</Button>
+              </div>
+            </div>
+            {tileGrid}
+            {notices}
+          </>}
+          {dragOver && <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 rounded-[14px] border-2 border-dashed border-blue-600 bg-blue-50/90 text-blue-900 dark:bg-blue-950/90 dark:text-blue-100">
+            <Upload aria-hidden="true" className="size-9 text-blue-700" strokeWidth={1.6} />
+            <div className="text-lg font-semibold">Drop to add files</div>
+            <div className="text-sm">They start uploading as soon as you drop them.</div>
+          </div>}
+        </section>
+      </div>
+      <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-4">
+        {(tiles.length > 0 || submitted) && <div role="status" aria-live="polite" className="flex flex-col gap-2.5 rounded-[14px] border bg-card px-4 py-3.5 shadow-[0_10px_30px_rgba(0,0,0,0.10)]">
+          <div className="flex items-center gap-2.5">
+            {done && doneMark}
+            <div className="min-w-0 flex-1">
+              <div className="font-semibold">{progressTitle}</div>
+              {progressSub && <div className="text-[13px] text-muted-foreground">{progressSub}</div>}
+            </div>
+          </div>
+          {progressBar}
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-[13.5px]">
+            {counts.map((count) => <div key={count.label} className="flex justify-between gap-2"><dt className="text-muted-foreground">{count.label}</dt><dd className="font-bold">{count.value}</dd></div>)}
+          </dl>
+          {!submitted && !busy && retryable > 0 && <Button type="button" variant="outline" className="min-h-10" disabled={submitting || working} onClick={() => grid.retry()}>Retry {retryable} failed</Button>}
+          {!submitted && busy && <Button type="button" variant="outline" className="min-h-10" onClick={() => setConfirm({ kind: 'stop' })}>Stop uploading</Button>}
+        </div>}
+        <section aria-label="Sharing" className="flex flex-col gap-4 rounded-[14px] border bg-card p-4.5">
+          {!submitted && profileControls}
+          {!submitted && <p className="rounded-[10px] border border-blue-200 bg-blue-50 px-3.5 py-3 text-sm text-blue-950 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-100">{summary}</p>}
+          <div className="relative flex flex-col">
+            {busy && !submitted && !confirm && !tipsOpen && <div role="tooltip" id="upload-submit-tip" className="absolute bottom-[calc(100%+10px)] left-1/2 w-max max-w-65 -translate-x-1/2 rounded-lg bg-zinc-900 px-2.5 py-1.5 text-center text-[13px] leading-snug text-white">
+              Wait for uploads to finish<span aria-hidden="true" className="absolute -bottom-1.25 left-1/2 -ml-1.25 size-2.5 rotate-45 bg-zinc-900" />
+            </div>}
+            {submitButton}
+          </div>
+          {submitNote && !submitted && <p id="upload-submit-note" className="-mt-2 text-[13px] text-muted-foreground">{submitNote}</p>}
+        </section>
+      </div>
+    </div>
+    {dialogs}
+  </div>;
+}

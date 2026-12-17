@@ -101,9 +101,24 @@ class MediaUploadService
         ?array $liveClip = null,
         bool $wantsDisplay = false,
         ?int $displaySizeBytes = null,
+        bool $submitted = true,
+        ?string $sourcePath = null,
     ): array {
-        return DB::transaction(function () use ($user, $type, $filename, $mimeType, $title, $audience, $interestIds, $wantsThumbnail, $perceptualHash, $purpose, $discoverable, $characterId, $fileHash, $expectedSizeBytes, $announceOnApproval, $thumbnailSizeBytes, $eventId, $photoMetadata, $capturedAt, $uploadBatch, $liveClip, $wantsDisplay, $displaySizeBytes): array {
+        return DB::transaction(function () use ($user, $type, $filename, $mimeType, $title, $audience, $interestIds, $wantsThumbnail, $perceptualHash, $purpose, $discoverable, $characterId, $fileHash, $expectedSizeBytes, $announceOnApproval, $thumbnailSizeBytes, $eventId, $photoMetadata, $capturedAt, $uploadBatch, $liveClip, $wantsDisplay, $displaySizeBytes, $submitted, $sourcePath): array {
             $user = $this->quota->lock($user);
+            if (! $submitted) {
+                // Private until Submit (docs/media/upload-draft-review.md):
+                // only the owner sees it, and nothing announces it, lists it
+                // or attaches it to a persona whatever the caller passed.
+                if ($purpose !== MediaPurpose::Gallery) {
+                    throw new \InvalidArgumentException('Only gallery media can wait for Submit.');
+                }
+                $audience = Audience::SpecificPeople;
+                $discoverable = false;
+                $announceOnApproval = false;
+                $characterId = null;
+                $interestIds = [];
+            }
             if ($purpose === MediaPurpose::Event) {
                 // Bind the immutable event ACL before an object key or URL can
                 // escape. Admin membership edits lock users before this row too.
@@ -173,6 +188,16 @@ class MediaUploadService
             if ($purpose === MediaPurpose::Gallery) {
                 $media->upload_batch = $uploadBatch;
             }
+            if (! $submitted) {
+                // Kept as sent, whatever the destination: an EXIF time often
+                // has no offset, so it is read in an event's time zone only
+                // if Submit sends it there. The folder path is kept for the
+                // uploader alone (MediaPresenter::uploaderOnly()).
+                $media->forceFill(['submitted_at' => null, 'reported_captured_at' => $capturedAt, 'source_path' => $sourcePath]);
+                if ($type === MediaType::Photo && EventPhotoVersions::supportsMime($mimeType)) {
+                    $media->forceFill(EventPhotoVersions::metadataAttributes($photoMetadata));
+                }
+            }
             if ($purpose === MediaPurpose::Event && $type === MediaType::Photo && EventPhotoVersions::supportsMime($mimeType)) {
                 $media->forceFill(EventPhotoVersions::metadataAttributes($photoMetadata));
             }
@@ -185,8 +210,9 @@ class MediaUploadService
                 $media->interests()->sync($interestIds);
             }
 
-            if ($purpose === MediaPurpose::Gallery) {
+            if ($purpose === MediaPurpose::Gallery && $submitted) {
                 // Remember the selection so the next upload can pre-fill it.
+                // A private upload has none yet: Submit remembers it.
                 $user->last_media_interest_ids = array_values($interestIds);
                 $user->save();
             }
@@ -482,6 +508,48 @@ class MediaUploadService
         }
 
         return $owner->uploads_auto_approved ? 'upload' : null;
+    }
+
+    /**
+     * Approve a ready, pending upload whose owner is exempt from review for
+     * its current purpose, as completion would have. Submit calls it after
+     * its transaction commits for an upload that became Event media, so the
+     * reviewed-copy storage work never runs inside that transaction. A
+     * failure leaves the upload awaiting review.
+     */
+    public function approveIfReviewExempt(int $mediaId): void
+    {
+        try {
+            DB::transaction(function () use ($mediaId): void {
+                // Account first, then the row, as every upload mutation locks.
+                $ownerId = Media::query()->whereKey($mediaId)->value('user_id');
+                if ($ownerId !== null) {
+                    $this->quota->lockId((int) $ownerId);
+                }
+                $media = Media::query()->whereKey($mediaId)->lockForUpdate()->first();
+                if (! $media instanceof Media || ! $media->isReady() || ! $media->isPendingReview()) {
+                    return;
+                }
+                $owner = $media->user_id === null ? null : User::query()->find($media->user_id);
+                $exemption = $this->reviewExemption($media, $owner);
+                if ($exemption !== null) {
+                    app(MediaModerationService::class)->approve(
+                        $media, null, 'Automatically approved: administrator enabled '.$exemption.' approval exemption.',
+                    );
+                }
+            });
+        } catch (\Throwable $exception) {
+            report($exception);
+        }
+    }
+
+    /**
+     * Whether the owner's administrator exemption for this upload's purpose
+     * covers it: Submit keeps an automatic approval only when it does.
+     */
+    public function hasReviewExemption(Media $media, User $owner): bool
+    {
+        return $this->reviewExemption($media, $owner) !== null;
     }
 
     /**

@@ -256,7 +256,7 @@ describe('LibraryPage', () => {
     expect(screen.getByRole('link', { name: 'Profile media' })).toHaveAttribute('aria-current', 'page');
     expect(await screen.findByRole('heading', { name: 'Profile media' })).toBeInTheDocument();
     expect(screen.getByLabelText('Posted as')).toBeInTheDocument();
-    await waitFor(() => expect(get).toHaveBeenCalledWith('/api/media?page=1'));
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/api/media?page=1&sharing_counts=1'));
     expect(get.mock.calls.some(([url]) => String(url).startsWith('/api/library/items'))).toBe(false);
   });
   it('keeps storage details in the footer and only a warning above the content', async () => {

@@ -52,7 +52,10 @@ class ProfileContentController extends Controller
         $character = $this->resolveCharacter($request, $user);
         $viewer = $this->authorizeProfile($request, $user);
 
-        $paginator = $this->queries->media($user, $viewer, $character)
+        $paginator = $this->queries->media($user, $viewer, $character, $request->string('submitted')->toString())
+            ->when($viewer->is($user), fn ($query) => $query->withCount([
+                'audienceMembers', 'shareLinks as active_share_links_count' => fn ($links) => $links->active(),
+            ]))
             ->with(['character:id,display_name', 'interests'])
             ->latest()
             ->latest('id')
@@ -74,7 +77,7 @@ class ProfileContentController extends Controller
         $viewer = $this->authorizeProfile($request, $user);
 
         $paginator = $this->queries->posts($user, $viewer, $character)
-            ->with(['user.profilePicture', 'character.profilePicture', 'contextInterest', 'attachments.attachable'])
+            ->with(Post::listingRelations())->withCount('attachments')
             ->withEngagementCounts($viewer)
             ->latest()
             ->paginate((int) config('media.page_size', 24));

@@ -63,9 +63,12 @@ use App\Http\Controllers\StaticPageController;
 use App\Http\Controllers\Story\AuthorshipInviteController;
 use App\Http\Controllers\Story\StoryAuthorController;
 use App\Http\Controllers\StoryController;
+use App\Http\Controllers\UploadAgentController;
+use App\Http\Controllers\UploadController;
 use App\Http\Controllers\UploadDuplicateController;
 use App\Http\Controllers\VideoChapterController;
 use App\Http\Controllers\VideoMomentController;
+use App\Http\Controllers\YourMediaController;
 use App\Services\Auth\SignIn;
 use App\Services\Branding\AppIcon;
 use App\Services\Media\AccountStorageUsage;
@@ -216,6 +219,8 @@ Route::middleware(['auth', 'approved'])->group(function () {
     Route::get('/feed', [FeedController::class, 'page'])->name('feed');
     Route::get('/me/activity', [ActivityController::class, 'page'])->name('activity.index');
     Route::get('/me/privacy', PrivacyCheckController::class)->name('privacy-check');
+    // Every instance: unsubmitted uploads must never be stranded (profiles off included).
+    Route::get('/me/media', YourMediaController::class)->name('your-media');
     Route::get('/api/me/activity', [ActivityController::class, 'index'])->name('activity.api.index');
     Route::delete('/api/me/activity/comments/{ulid}', [ActivityController::class, 'destroyComment'])
         ->name('activity.comments.destroy');
@@ -271,7 +276,8 @@ Route::middleware(['auth', 'approved'])->group(function () {
         Route::get('/items', [LibraryController::class, 'index']);
         Route::post('/notes', [LibraryController::class, 'storeNote']);
         Route::post('/upload-duplicates', UploadDuplicateController::class)->middleware('throttle:60,1,library-upload-duplicates')->name('library.upload-duplicates');
-        Route::post('/uploads', [LibraryController::class, 'upload']);
+        // Superseded by POST /api/uploads; kept for one release for cached clients and the service worker.
+        Route::post('/uploads', [LibraryController::class, 'upload'])->middleware('throttle:library-upload-reserve');
         Route::post('/save', [LibraryController::class, 'save']);
         Route::post('/items/bulk', LibraryBulkController::class);
         Route::post('/items/bulk-save', [BulkTransferController::class, 'save'])->middleware('throttle:10,1,bulk-save')->name('bulk-transfer.library.save');
@@ -394,10 +400,33 @@ Route::middleware(['auth', 'approved'])->group(function () {
         Route::post('/{storyAuthor}/decline', [AuthorshipInviteController::class, 'decline']);
     });
 
+    Route::prefix('uploads/agent')->name('upload-agent.')->controller(UploadAgentController::class)->group(function (): void {
+        Route::get('/', 'show')->name('show');
+        Route::post('/connect', 'connect')->middleware('throttle:upload-agent-connect')->name('connect');
+        Route::post('/revoke', 'revoke')->middleware('throttle:upload-agent-revoke')->name('revoke');
+        Route::get('/review/{id}', 'review')->whereUuid('id')->middleware('throttle:upload-agent-review')->name('review');
+        Route::post('/review/{id}', 'confirm')->whereUuid('id')->middleware('throttle:upload-submit')->name('confirm');
+    });
+
+    // Upload now, share on Submit (docs/media/upload-draft-review.md). The
+    // reserved files complete through the /api/media routes below. These work
+    // on every instance that can upload, event-only ones included.
+    Route::prefix('api/uploads')->group(function () {
+        // Per account and destination kind (RateLimits), never per destination ulid.
+        Route::post('/', [UploadController::class, 'reserve'])->middleware('throttle:upload-reserve');
+        Route::post('/duplicates', [UploadController::class, 'duplicates'])->middleware('throttle:upload-duplicates');
+        // Submit can announce a batch to followers: its own, tighter limiter.
+        Route::post('/commit', [UploadController::class, 'commit'])->middleware('throttle:upload-submit');
+        Route::get('/batches', [UploadController::class, 'batches']);
+        Route::get('/batches/{batch}', [UploadController::class, 'batch']);
+        Route::delete('/unsubmitted', [UploadController::class, 'discard'])->middleware('throttle:upload-discard');
+    });
+
     Route::prefix('api/media')->group(function () {
         Route::get('/', [MediaController::class, 'index']);
         Route::post('/upload-duplicates', UploadDuplicateController::class)->middleware(['module:profiles', 'throttle:60,1,media-upload-duplicates'])->name('media.upload-duplicates');
-        // Each upload compares its hash with the owner's recent photos.
+        // Each upload compares its hash with the owner's recent photos. Superseded
+        // by POST /api/uploads; kept for one release for cached clients.
         Route::post('/', [MediaController::class, 'store'])->middleware('throttle:120,1,media-upload');
         Route::patch('/bulk', [MediaController::class, 'bulkUpdate']);
         Route::delete('/bulk', [MediaController::class, 'bulkDestroy']);
@@ -462,6 +491,9 @@ Route::middleware(['auth', 'approved'])->group(function () {
         // Each post fans out to every follower.
         Route::post('/', [PostController::class, 'store'])->middleware('throttle:10,1,post-create');
         Route::get('/by-ulid/{ulid}', [PostController::class, 'showByUlid']);
+        Route::get('/by-ulid/{ulid}/attachments', [PostController::class, 'attachments'])
+            ->middleware('throttle:120,1,post-attachments-read')
+            ->name('posts.attachments.index');
         Route::delete('/{post}', [PostController::class, 'destroy']);
         Route::post('/{post}/reactions', [PostReactionController::class, 'store'])->middleware('throttle:60,1,reactions');
         Route::delete('/{post}/reactions', [PostReactionController::class, 'destroy'])->middleware('throttle:60,1,reactions');

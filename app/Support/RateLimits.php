@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Enums\UploadDestinationKind;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -42,8 +43,59 @@ final class RateLimits
         'admin-derivative-complete' => 120,
     ];
 
+    /**
+     * Private reserves (POST /api/uploads) and selection checks (POST
+     * /api/uploads/duplicates) per account and destination kind, each kind in
+     * its own bucket so a large event upload does not hold up a Library one.
+     * Keyed by the kind only, never the destination's ulid, so naming many
+     * events cannot multiply the budget.
+     */
+    public const UPLOAD_RESERVE_PER_MINUTE = 120;
+
+    public const UPLOAD_DUPLICATES_PER_MINUTE = 60;
+
+    /**
+     * The pre-Submit event and Library upload routes (POST
+     * /api/events/{event}/uploads, POST /api/library/uploads), kept for one
+     * release for cached clients and the service worker, per account. Each has
+     * its own bucket rather than relying on the web-writes backstop.
+     */
+    public const LEGACY_UPLOAD_RESERVE_PER_MINUTE = 120;
+
+    /**
+     * Submit (POST /api/uploads/commit), per account: each call sends up to
+     * 100 files and may announce them to followers, so a batch of a few
+     * thousand fits while a script cannot fan out notifications.
+     */
+    public const UPLOAD_SUBMIT_PER_MINUTE = 30;
+
+    public const UPLOAD_SUBMIT_PER_HOUR = 300;
+
+    /** "Delete all not submitted" and discarding a batch, per account; each call deletes up to 500. */
+    public const UPLOAD_DISCARD_PER_MINUTE = 10;
+
     public static function register(): void
     {
+        RateLimiter::for('upload-agent-ip', fn (Request $request): Limit => Limit::perMinute(120)->by('upload-agent-ip:'.$request->ip()));
+        foreach (['upload-agent' => 60, 'upload-agent-connect' => 5, 'upload-agent-revoke' => 10, 'upload-agent-review' => 30] as $name => $limit) {
+            RateLimiter::for($name, fn (Request $request): Limit => Limit::perMinute($limit)->by($name.':'.self::subject($request)));
+        }
+
+        RateLimiter::for('upload-submit', fn (Request $request): array => [
+            Limit::perMinute(self::UPLOAD_SUBMIT_PER_MINUTE)->by('upload-submit:minute:'.self::subject($request)),
+            Limit::perHour(self::UPLOAD_SUBMIT_PER_HOUR)->by('upload-submit:hour:'.self::subject($request)),
+        ]);
+        RateLimiter::for('upload-discard', fn (Request $request): Limit => Limit::perMinute(self::UPLOAD_DISCARD_PER_MINUTE)
+            ->by('upload-discard:'.self::subject($request)));
+        RateLimiter::for('upload-reserve', fn (Request $request): Limit => Limit::perMinute(self::UPLOAD_RESERVE_PER_MINUTE)
+            ->by('upload-reserve:'.self::subject($request).':'.self::uploadDestinationKind($request)));
+        RateLimiter::for('upload-duplicates', fn (Request $request): Limit => Limit::perMinute(self::UPLOAD_DUPLICATES_PER_MINUTE)
+            ->by('upload-duplicates:'.self::subject($request).':'.self::uploadDestinationKind($request)));
+        foreach (['event-upload-reserve', 'library-upload-reserve'] as $name) {
+            RateLimiter::for($name, fn (Request $request): Limit => Limit::perMinute(self::LEGACY_UPLOAD_RESERVE_PER_MINUTE)
+                ->by($name.':'.self::subject($request)));
+        }
+
         foreach (self::ADMIN_DERIVATIVE_PER_MINUTE as $name => $perMinute) {
             RateLimiter::for($name, fn (Request $request): Limit => Limit::perMinute($perMinute)->by($name.':'.($request->user() !== null
                 ? 'user:'.$request->user()->getAuthIdentifier()
@@ -91,5 +143,24 @@ final class RateLimits
                     return response()->json(['message' => 'Too Many Attempts.'], 429, $headers);
                 });
         });
+    }
+
+    /**
+     * The request's `destination.kind` when it is one of the destination
+     * kinds; anything else (missing, misspelled, not a string) shares one
+     * fixed bucket, so made-up kinds cannot open new ones.
+     */
+    public static function uploadDestinationKind(Request $request): string
+    {
+        $kind = $request->input('destination.kind');
+
+        return is_string($kind) && UploadDestinationKind::tryFrom($kind) !== null ? $kind : 'other';
+    }
+
+    private static function subject(Request $request): string
+    {
+        return $request->user() !== null
+            ? 'user:'.$request->user()->getAuthIdentifier()
+            : 'ip:'.$request->ip();
     }
 }

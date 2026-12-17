@@ -7,6 +7,7 @@ use App\Models\Event;
 use App\Models\InviteGrant;
 use App\Models\Media;
 use App\Models\User;
+use App\Services\FileStorageService;
 use App\Support\InstanceFeatures;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Gate;
@@ -76,12 +77,15 @@ class InstanceProfileTest extends TestCase
             config(['instance.modules.'.$module => false]);
         }
 
-        foreach (['/feed', '/api/feed', '/messages', '/api/chat/conversations', '/personas/new', '/c/missing/followers', '/api/characters', '/api/c/missing/counts', '/stories', '/api/stories', '/me', '/me/edit', '/me/privacy', '/api/users', '/api/media', '/interests/1', '/api/interests', '/api/favorites', '/api/library/items', '/events', '/events/new', '/api/events', '/api/admin/events'] as $path) {
+        foreach (['/feed', '/api/feed', '/messages', '/api/chat/conversations', '/personas/new', '/c/missing/followers', '/api/characters', '/api/c/missing/counts', '/stories', '/api/stories', '/me', '/me/edit', '/me/privacy', '/api/users', '/interests/1', '/api/interests', '/api/favorites', '/api/library/items', '/events', '/events/new', '/api/events', '/api/admin/events'] as $path) {
             $method = in_array($path, ['/api/favorites', '/api/admin/events'], true) ? 'postJson' : 'getJson';
             $this->$method($path)->assertNotFound();
         }
 
         $this->postJson('/api/media', [])->assertNotFound();
+        // The caller's own media list ("Your media") is on every instance
+        // that can upload; publishing to a profile is not.
+        $this->getJson('/api/media')->assertOk();
         // An admin may edit any media, so only the module gate refuses this.
         $this->get('/m/'.Media::factory()->approved()->create()->ulid.'/edit')->assertNotFound();
         $this->get('/user/settings')->assertOk();
@@ -100,7 +104,7 @@ class InstanceProfileTest extends TestCase
         $this->assertSame('event', $payload['instance']['profile']);
         $this->assertSame(['Events', 'Attendees'], array_column($payload['navbar']['navItems'], 'label'));
         $this->assertSame('/attendees/'.$user->id, $payload['navbar']['accountMenu']['profileHref']);
-        $this->assertSame(['My collection', 'Settings', 'Invites', 'Log out'], array_column($payload['navbar']['accountMenu']['items'], 'label'));
+        $this->assertSame(['Your media', 'My collection', 'Settings', 'Invites', 'Log out'], array_column($payload['navbar']['accountMenu']['items'], 'label'));
         $this->assertSame([], $payload['navbar']['identities']);
     }
 
@@ -117,12 +121,13 @@ class InstanceProfileTest extends TestCase
         $this->artisan('ops:instance-profile', ['--expect' => 'vora'])->assertSuccessful();
     }
 
-    public function test_disabled_profiles_hide_legacy_gallery_paths_but_preserve_private_saves_and_admin_review(): void
+    public function test_disabled_profiles_hide_gallery_from_others_but_keep_it_for_its_owner_private_saves_and_admin_review(): void
     {
         config(['instance.modules.profiles' => true]);
         Storage::fake('photos');
         Storage::fake('s3');
         Storage::fake('hls');
+        $this->partialMock(FileStorageService::class, fn ($mock) => $mock->shouldReceive('getSignedViewUrl')->andReturn('https://storage.example.test/view'));
         $admin = User::factory()->approved()->admin()->create();
         $owner = User::factory()->approved()->create();
         $viewer = User::factory()->approved()->create(['library_enabled' => true]);
@@ -133,16 +138,21 @@ class InstanceProfileTest extends TestCase
         $saved = $this->actingAs($viewer)->postJson('/api/library/save', ['media_ulid' => $photo->ulid])->assertCreated()->json('data.ulid');
         config(['instance.modules.profiles' => false]);
 
-        foreach ([$owner, $viewer] as $user) {
-            $this->actingAs($user)->get('/m/'.$photo->ulid)->assertNotFound();
-            $this->getJson('/api/media/by-ulid/'.$photo->ulid)->assertNotFound();
-            $this->getJson('/api/media/'.$photo->id)->assertNotFound();
-            $this->get('/api/media/by-ulid/'.$photo->ulid.'/asset/original')->assertNotFound();
-            $this->get('/api/media/'.$video->id.'/hls/master.m3u8')->assertNotFound();
-            $this->assertFalse($photo->audienceAllows($user));
-            $this->assertFalse($photo->isViewableBy($user));
-            $this->assertFalse(Media::query()->viewableBy($user)->whereKey($photo->id)->exists());
-        }
+        $this->actingAs($viewer)->get('/m/'.$photo->ulid)->assertNotFound();
+        $this->getJson('/api/media/by-ulid/'.$photo->ulid)->assertNotFound();
+        $this->getJson('/api/media/'.$photo->id)->assertNotFound();
+        $this->get('/api/media/by-ulid/'.$photo->ulid.'/asset/original')->assertNotFound();
+        $this->get('/api/media/'.$video->id.'/hls/master.m3u8')->assertNotFound();
+        $this->assertFalse($photo->audienceAllows($viewer));
+        $this->assertFalse($photo->isViewableBy($viewer));
+        $this->assertFalse(Media::query()->viewableBy($viewer)->whereKey($photo->id)->exists());
+        // Its owner still sees their own uploads ("Your media").
+        $this->actingAs($owner)->getJson('/api/media/by-ulid/'.$photo->ulid)->assertOk();
+        $this->getJson('/api/media/'.$photo->id)->assertOk();
+        $this->get('/api/media/by-ulid/'.$photo->ulid.'/asset/original')->assertOk();
+        $this->assertSame([$video->id, $photo->id], array_column($this->getJson('/api/media')->assertOk()->json('data'), 'id'));
+        $this->assertTrue($photo->isViewableBy($owner));
+        $this->assertTrue(Media::query()->viewableBy($owner)->whereKey($photo->id)->exists());
         $this->actingAs($owner)->patchJson('/api/media/'.$photo->id, ['title' => 'Hidden gallery edit'])->assertNotFound();
         $this->patchJson('/api/media/bulk', ['media_ids' => [$photo->id], 'title' => 'Hidden bulk edit'])->assertNotFound();
         $this->deleteJson('/api/media/bulk', ['media_ids' => [$photo->id]])->assertNotFound();

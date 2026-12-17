@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { takeSharedFiles } from '@/events/sharedFiles';
+import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
 import { uploadMediaFile } from '@/media/uploadMediaFile';
 
@@ -8,7 +9,13 @@ import { MediaUploadPage } from './upload-page';
 
 jest.mock('@/initialData', () => ({ readInitialData: jest.fn() }));
 jest.mock('@/events/sharedFiles', () => ({ takeSharedFiles: jest.fn() }));
-jest.mock('@/media/uploadMediaFile', () => ({ uploadMediaFile: jest.fn() }));
+jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.fn(), delete: jest.fn() } }));
+jest.mock('@/media/imageProcessing', () => ({
+  // The same name and size stand in for the same bytes.
+  computeFileHash: jest.fn(async (file: File) => Array.from(`${file.name}:${file.size}`, (c) => c.charCodeAt(0).toString(16)).join('').padEnd(64, '0').slice(0, 64)),
+}));
+jest.mock('@/media/uploadRequest', () => ({ ...jest.requireActual('@/media/uploadRequest'), findPrivateUploadDuplicates: jest.fn(async () => null) }));
+jest.mock('@/media/uploadMediaFile', () => ({ ...jest.requireActual('@/media/uploadMediaFile'), uploadMediaFile: jest.fn() }));
 jest.mock('@/components/interest-picker', () => ({ InterestPicker: () => null }));
 
 const library = { upload: {
@@ -32,16 +39,25 @@ function entry(name: string, type = 'image/jpeg') {
 
 function drop(...roots: unknown[]) {
   const items = roots.map((root) => ({ kind: 'file', webkitGetAsEntry: () => root }));
-  fireEvent.drop(screen.getByRole('button', { name: /Browse files|Add more files/ }), { dataTransfer: { items, files: [] } });
+  fireEvent.drop(screen.getByRole('region', { name: 'Files' }), { dataTransfer: { items, files: [] } });
 }
+
+let nextMedia = 1;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  nextMedia = 1;
   jest.mocked(readInitialData).mockReturnValue(library);
+  jest.mocked(fetchWrapper.get).mockResolvedValue({ data: [] });
+  jest.mocked(fetchWrapper.delete).mockResolvedValue({ success: true });
+  jest.mocked(uploadMediaFile).mockImplementation(async () => {
+    const id = nextMedia++;
+    return { id, ulid: `01HZ${String(id).padStart(22, '0')}` };
+  });
   window.history.replaceState({}, '', '/upload?collection=abc&from=%2Flibrary%3Fcollection%3Dabc');
 });
 
-it('queues mixed roots and all directory batches with local paths and sends only basenames to the chosen collection', async () => {
+it('uploads dropped folders at once into the chosen collection, sending basenames with folder paths apart, and skips the same file twice', async () => {
   render(<MediaUploadPage />);
   expect(screen.getByRole('heading', { name: 'Upload to Family' })).toBeVisible();
   expect(screen.getByRole('link', { name: /Back to Library/ })).toHaveAttribute('href', '/library?collection=abc');
@@ -52,60 +68,79 @@ it('queues mixed roots and all directory batches with local paths and sends only
     directory('Day 2', [directory('Photos', [entry('one.jpg')])]),
     { name: 'broken', isFile: true, file: (_accept: unknown, fail: () => void) => fail() },
   ]), entry('loose.jpg'), directory('More', [entry('clip.MOV', '')]));
-  expect(await screen.findByText('0 of 4 uploaded')).toBeVisible();
+
+  const list = await screen.findByRole('list', { name: 'Files in this upload' });
   expect(screen.getByText(/Skipped 1 .*Could not read 1/)).toBeVisible();
-  expect(screen.getByLabelText('Title for Trip/Day 2/Photos/one.jpg')).toHaveValue('one');
-  fireEvent.click(screen.getByRole('button', { name: 'Remove Trip/one.jpg' }));
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled());
-  fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
-  await screen.findByText('3 of 3 uploaded');
+  await within(list).findByRole('button', { name: 'Trip/Day 2/Photos/one.jpg, skipped. Show why' });
+  await waitFor(() => expect(within(list).getAllByRole('button', { name: /, uploaded$|, uploaded, processing$/ })).toHaveLength(3));
+
   const calls = jest.mocked(uploadMediaFile).mock.calls.map(([item]) => item);
   expect(calls.map(({ file }) => file.name)).toEqual(['one.jpg', 'loose.jpg', 'clip.MOV']);
   expect(calls[2]?.file.type).toBe('video/quicktime');
-  for (const item of calls) expect(item.destination).toEqual({ kind: 'library', collectionUlid: 'abc' });
+  // The folder path goes only to source_path, for files that came from a folder.
+  expect(calls.map(({ sourcePath }) => sourcePath)).toEqual(['Trip/one.jpg', null, 'More/clip.MOV']);
+  expect(calls.map(({ title }) => title)).toEqual(['one', 'loose', 'clip']);
+  const first = calls[0]!.destination;
+  const batch = first.kind === 'private' ? first.uploadBatch : '';
+  expect(batch).toMatch(/^[0-9a-f-]{36}$/);
+  for (const item of calls) expect(item.destination).toEqual({ kind: 'private', uploadBatch: batch, destination: { kind: 'collection', ulid: 'abc' } });
+
+  // Why the repeat was skipped.
+  fireEvent.click(within(list).getByRole('button', { name: 'Trip/Day 2/Photos/one.jpg, skipped. Show why' }));
+  expect(screen.getByText('Already in this upload')).toBeVisible();
+  expect(screen.getByText('You added this photo twice, so it is uploaded once.')).toBeVisible();
+
+  // Removing an uploaded file deletes it from this batch, only while it is not submitted.
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Trip/one.jpg from this upload' }));
+  await waitFor(() => expect(fetchWrapper.delete).toHaveBeenCalledWith('/api/uploads/unsubmitted', { upload_batch: batch, media_id: 1 }));
+  expect(within(list).queryByRole('button', { name: /^Trip\/one\.jpg/ })).toBeNull();
   expect(takeSharedFiles).not.toHaveBeenCalled();
 });
 
-it('leaves the queue alone on an empty folder and accepts ordinary drops without directory APIs', async () => {
+it('shows an empty folder notice and accepts ordinary drops without directory APIs', async () => {
   render(<MediaUploadPage />);
-  fireEvent.drop(screen.getByRole('button', { name: /Browse files/ }), {
+  fireEvent.drop(screen.getByRole('region', { name: 'Files' }), {
     dataTransfer: { files: [new File(['photo'], 'a.png', { type: 'image/png' })] },
   });
+  await screen.findByRole('button', { name: 'a.png, uploaded' });
   drop(directory('empty', [entry('._a.jpg')]));
   expect(await screen.findByText(/No supported photos or videos/)).toBeVisible();
-  expect(screen.getByText('0 of 1 uploaded')).toBeVisible();
+  expect(screen.getByText('1 file')).toBeVisible();
 });
 
-it('queues shared files once on the event page, keeps the selected event and excludes profile controls', async () => {
+it('uploads shared files once on the event page, keeping the selected event and leaving out profile controls', async () => {
   jest.mocked(readInitialData).mockReturnValue(events);
   jest.mocked(takeSharedFiles).mockResolvedValue([new File(['photo'], 'shared.jpg', { type: 'image/jpeg' })]);
   window.history.replaceState({}, '', '/upload?shared=1&event=party');
   render(<MediaUploadPage />);
-  expect(await screen.findByText('0 of 1 uploaded')).toBeVisible();
+  expect(await screen.findByRole('button', { name: 'shared.jpg, uploaded' })).toBeVisible();
   expect(window.location.search).toBe('?event=party');
   expect(screen.queryByRole('dialog')).toBeNull();
   // The only destination there is needs no picker; the event is still named.
   expect(screen.queryByLabelText('Upload to')).toBeNull();
-  expect(screen.getByText('Party: Only selected attendees can view uploads.')).toBeVisible();
+  expect(screen.getByText('Selected attendees of Party, after review. Event access decides this.')).toBeVisible();
   expect(screen.queryByLabelText('Who can see this?')).toBeNull();
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled());
-  fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
-  await waitFor(() => expect(uploadMediaFile).toHaveBeenCalledWith(expect.objectContaining({ destination: { kind: 'event', ulid: 'party' } })));
+  expect(uploadMediaFile).toHaveBeenCalledWith(expect.objectContaining({ destination: expect.objectContaining({ destination: { kind: 'event', ulid: 'party' } }) }));
+  expect(screen.getByRole('button', { name: 'Add 1 file to Party' })).toBeEnabled();
   expect(takeSharedFiles).toHaveBeenCalledTimes(1);
 });
 
-it('queues files shared to the app on Events and waits for an event before uploading', async () => {
+it('holds files shared to the app on Events until an event is chosen, then uploads them', async () => {
   jest.mocked(readInitialData).mockReturnValue({ upload: { ...events.upload, destination: { kind: 'event', ulid: null } } });
   jest.mocked(takeSharedFiles).mockResolvedValue([new File(['photo'], 'shared.jpg', { type: 'image/jpeg' })]);
   // Where public/sw.js opens the page after a share.
   window.history.replaceState({}, '', '/upload?to=event&shared=1');
   render(<MediaUploadPage />);
-  expect(await screen.findByText('0 of 1 uploaded')).toBeVisible();
+  expect(await screen.findByRole('button', { name: 'shared.jpg, checking for duplicates' })).toBeVisible();
   expect(window.location.search).toBe('?to=event');
   expect(screen.getByLabelText('Upload to')).toHaveValue('');
-  expect(screen.getByRole('button', { name: 'Upload' })).toBeDisabled();
+  expect(screen.getByText('Choose where these go to start uploading')).toBeVisible();
+  expect(uploadMediaFile).not.toHaveBeenCalled();
+
   fireEvent.change(screen.getByLabelText('Upload to'), { target: { value: 'event:party' } });
   expect(window.location.search).toBe('?event=party');
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled());
+  expect(await screen.findByRole('button', { name: 'shared.jpg, uploaded' })).toBeVisible();
+  // Once a file is reserved, the destination is fixed for this upload.
+  expect(screen.getByText('To change where these go, start over.')).toBeVisible();
   expect(takeSharedFiles).toHaveBeenCalledTimes(1);
 });

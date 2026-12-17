@@ -4,7 +4,7 @@ import { computeFileHash, generatePhotoDerivatives, generatePhotoThumbnail, gene
 import { readPhotoMetadata } from '@/media/photoMetadata';
 import { type Audience, type MediaItem, mediaTypeForFile } from '@/media/types';
 import { type CompletedMultipartPart, type MultipartPartToSign, type MultipartUploadSession, putToSignedUrl, readMultipartSession, removeMultipartSession, saveMultipartSession, uploadMultipartFile, withRetries } from '@/media/upload';
-import { postUpload, UploadHttpError } from '@/media/uploadRequest';
+import { type DuplicateMatch, postUpload, UploadHttpError } from '@/media/uploadRequest';
 import { readVideoCaptureTime } from '@/media/videoMetadata';
 
 const LIVE_CLIP_MIME = 'video/quicktime';
@@ -53,7 +53,7 @@ const NO_DERIVATIVES: Derivatives = { thumbnail: null, display: null, perceptual
  * requires its JPEG preview, which is its display copy, and gets a thumbnail
  * built from that preview.
  */
-async function buildDerivatives(file: File, type: 'photo' | 'video', signal: AbortSignal): Promise<Derivatives> {
+async function buildDerivatives(file: File, type: 'photo' | 'video', signal: AbortSignal, onDuration?: (ms: number) => void): Promise<Derivatives> {
   if (heifMimeType(file) !== null) {
     const { preview: display, width, height } = await prepareHeifPhoto(file, signal);
     let thumbnail: Blob | null = null;
@@ -82,7 +82,7 @@ async function buildDerivatives(file: File, type: 'photo' | 'video', signal: Abo
       const smaller = display !== null && display.size < file.size ? display : null;
       return { thumbnail, display: smaller, perceptualHash, width: width ?? null, height: height ?? null };
     }
-    const thumbnail = await generateVideoPoster(file, signal);
+    const thumbnail = await generateVideoPoster(file, signal, onDuration);
     signal.throwIfAborted();
     return { ...NO_DERIVATIVES, thumbnail };
   } catch {
@@ -108,6 +108,7 @@ async function beginMultipartSession(
   const init = await postUpload<InitMultipartResponse>(`/api/media/${created.data.id}/multipart/init`, {}, signal);
   const session = {
     mediaId: created.data.id,
+    ...(typeof created.data.ulid === 'string' ? { mediaUlid: created.data.ulid } : {}),
     uploadId: init.data.upload_id,
     partSizeBytes: init.data.part_size_bytes,
     completedParts: [],
@@ -166,7 +167,15 @@ async function uploadDerivatives(created: StoreResponse, derivatives: Pick<Deriv
   await uploadDerivativeBestEffort(created.thumbnail_upload_url, created.thumbnail_upload_headers, derivatives.thumbnail, signal);
 }
 
+/** Where an upload-now, share-on-Submit file is meant to go (POST /api/uploads). */
+export type ServerUploadDestination =
+  | { kind: 'profile' }
+  | { kind: 'event'; ulid: string }
+  | { kind: 'collection'; ulid: string | null };
+
 export type UploadTarget =
+  /** Private until Submit: no audience, persona or interests until then. */
+  | { kind: 'private'; uploadBatch: string; destination: ServerUploadDestination }
   | { kind: 'event'; ulid: string }
   | { kind: 'library'; collectionUlid: string | null }
   | { kind: 'gallery'; characterId: number | null; audience: Audience; audienceUserIds: number[]; discoverable: boolean; announce: boolean; interestIds: number[]; uploadBatch?: string | null };
@@ -174,10 +183,18 @@ export type UploadTarget =
 export interface UploadReservation {
   mediaId: number;
   sessionKey: string | null;
+  mediaUlid?: string | null;
+}
+
+/** The media an upload completed, or found already complete. */
+export interface UploadedMedia {
+  id: number;
+  /** Unknown only when an earlier attempt completed and its ulid was never seen. */
+  ulid: string | null;
 }
 
 export class UploadAttemptError extends Error {
-  constructor(message: string, readonly canceled: boolean, readonly reservation: UploadReservation | null, readonly duplicate = false) {
+  constructor(message: string, readonly canceled: boolean, readonly reservation: UploadReservation | null, readonly duplicate = false, readonly duplicateMatch: DuplicateMatch | null = null) {
     super(message);
   }
 }
@@ -202,6 +219,13 @@ interface UploadMediaFileOptions {
   checkedHash?: string | null | undefined;
   /** A Live Photo's clip, paired with this still (see livePhoto.ts). */
   liveClip?: LiveClipUpload | null;
+  /**
+   * Where the file sat in the folder its owner chose (folderSourcePath()).
+   * Sent only with a private reservation; the server keeps it for the
+   * uploader alone.
+   */
+  sourcePath?: string | null;
+  onDuration?: (ms: number) => void;
   onProgress: (phase: 'preparing' | 'uploading', percent: number) => void;
 }
 
@@ -211,8 +235,14 @@ export interface LiveClipUpload {
 }
 
 /** One immutable destination and file; batch state belongs to the uploader. */
-export async function uploadMediaFile({ file, title, destination, signal, reservation, checkedHash, liveClip, onProgress }: UploadMediaFileOptions): Promise<void> {
+export async function uploadMediaFile({ file, title, destination, signal, reservation, checkedHash, liveClip, sourcePath, onDuration, onProgress }: UploadMediaFileOptions): Promise<UploadedMedia> {
+  const isPrivate = destination.kind === 'private';
   const isEvent = destination.kind === 'event';
+  // Capture facts order an Event gallery. A private upload sends them for
+  // every destination: the server keeps the time as read until Submit, reads
+  // it in the Event's time zone only for an Event, and otherwise shows it to
+  // the uploader alone.
+  const capturesMoment = isEvent || isPrivate;
   const isLibrary = destination.kind === 'library';
   const eventUlid = destination.kind === 'event' ? destination.ulid : undefined;
   const libraryCollectionUlid = destination.kind === 'library' ? destination.collectionUlid : undefined;
@@ -227,13 +257,16 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
   let disposableUploadId: number | null = null;
   let pendingMediaId: number | null = reservation?.mediaId ?? null;
   let sessionKey: string | null = reservation?.sessionKey ?? null;
+  let mediaUlid: string | null = reservation?.mediaUlid ?? null;
+  const uploaded = (id: number): UploadedMedia => ({ id, ulid: mediaUlid });
+  let completedId: number | null = null;
   try {
     // A failed direct-upload cleanup must succeed before another reservation.
     if (reservation !== undefined && reservation !== null && reservation.sessionKey === null) {
       try {
         await postUpload(`/api/media/${reservation.mediaId}/cancel-upload`, {});
       } catch (error) {
-        if (error instanceof UploadHttpError && error.status === 409) return;
+        if (error instanceof UploadHttpError && error.status === 409) return uploaded(reservation.mediaId);
         if (!(error instanceof UploadHttpError) || error.status !== 404) throw error;
       }
       pendingMediaId = null;
@@ -243,14 +276,14 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
     if (type === null) {
       throw new Error('Only image and video files can be uploaded.');
     }
-    const inspectMetadata = isEvent && type === 'photo' && ['image/jpeg', 'image/png', 'image/heic', 'image/heif'].includes(selectedFile.type);
+    const inspectMetadata = capturesMoment && type === 'photo' && ['image/jpeg', 'image/png', 'image/heic', 'image/heif'].includes(selectedFile.type);
     phase = 'preparing';
     setProgress(0);
     const [{ thumbnail, display, perceptualHash, width, height }, fileHash, metadata, videoCapturedAt] = await Promise.all([
-      buildDerivatives(selectedFile, type, signal),
+      buildDerivatives(selectedFile, type, signal, onDuration),
       checkedHash ?? computeFileHash(selectedFile, (fraction) => setProgress(fraction * 100), signal),
       inspectMetadata ? readPhotoMetadata(selectedFile, signal) : Promise.resolve(null),
-      isEvent && type === 'video' ? readVideoCaptureTime(selectedFile, signal) : Promise.resolve(null),
+      capturesMoment && type === 'video' ? readVideoCaptureTime(selectedFile, signal) : Promise.resolve(null),
     ]);
     // Orders the Event gallery by when the moment happened rather than when it was shared.
     const capturedAt = metadata?.captured_at ?? videoCapturedAt;
@@ -262,7 +295,9 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
     const liveFile = type === 'photo' && liveClip
       ? (liveClip.file.type === LIVE_CLIP_MIME ? liveClip.file : new File([liveClip.file], liveClip.file.name, { type: LIVE_CLIP_MIME, lastModified: liveClip.file.lastModified }))
       : null;
-    const scope = isEvent ? `event:${eventUlid}` : isLibrary ? `library:${libraryCollectionUlid ?? 'all'}` : `gallery:${selectedCharacterId ?? 'account'}`;
+    const scope = destination.kind === 'private'
+      ? `private:${destination.uploadBatch}:${destination.destination.kind}:${destination.destination.kind === 'profile' ? 'account' : destination.destination.ulid ?? 'none'}`
+      : isEvent ? `event:${eventUlid}` : isLibrary ? `library:${libraryCollectionUlid ?? 'all'}` : `gallery:${selectedCharacterId ?? 'account'}`;
     const currentSessionKey = multipartSessionKey(fileHash, scope);
     sessionKey = currentSessionKey;
     const uploadPayload = {
@@ -280,12 +315,15 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
       ...(inspectMetadata ? { photo_metadata: { width, height, ...(metadata === null ? {} : {
         has_gps: metadata.has_gps, has_capture_time: metadata.has_capture_time, has_camera: metadata.has_camera,
       }) } } : {}),
-      ...(isEvent && capturedAt ? { captured_at: capturedAt } : {}),
-      ...(!isEvent ? { interest_ids: uploadInterestIds, announce } : {}),
+      ...(capturesMoment && capturedAt ? { captured_at: capturedAt } : {}),
+      ...(!isEvent && !isPrivate ? { interest_ids: uploadInterestIds, announce } : {}),
       // Groups the batch into one feed update; not part of the resume context.
       ...(destination.kind === 'gallery' && destination.uploadBatch ? { upload_batch: destination.uploadBatch } : {}),
+      // The server keeps it private (only you) until Submit; it decides the rest.
+      ...(destination.kind === 'private' ? { upload_batch: destination.uploadBatch, destination: destination.destination } : {}),
+      ...(destination.kind === 'private' && sourcePath ? { source_path: sourcePath } : {}),
       ...(liveFile ? { live_clip: { filename: liveFile.name, content_type: LIVE_CLIP_MIME, size: liveFile.size, content_id: liveClip?.contentId ?? null } } : {}),
-      ...(isEvent ? {} : isLibrary ? {
+      ...(isEvent || isPrivate ? {} : isLibrary ? {
         audience: 'specific', audience_user_ids: [], discoverable: false, announce: false,
         collection_ulid: libraryCollectionUlid,
       } : selectedCharacterId === null ? {
@@ -296,7 +334,7 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
         character_id: selectedCharacterId,
       }),
     };
-    const context = JSON.stringify({
+    const context = destination.kind === 'private' ? JSON.stringify({ private: destination.destination, title: uploadPayload.title }) : JSON.stringify({
       audience: 'audience' in uploadPayload ? uploadPayload.audience : null,
       audience_user_ids: [...new Set('audience_user_ids' in uploadPayload ? uploadPayload.audience_user_ids : [])].sort((a, b) => a - b),
       discoverable: 'discoverable' in uploadPayload ? uploadPayload.discoverable : null,
@@ -310,7 +348,7 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
     // Metadata-only keys cannot establish matching bytes, but their old
     // reservations must be released before a replacement can consume quota.
     const legacyKey = `${isEvent ? `event:${eventUlid}:` : isLibrary ? `library:${libraryCollectionUlid ?? 'all'}:` : ''}vora:media:multipart:${selectedFile.name}:${selectedFile.size}:${selectedFile.lastModified}:${selectedFile.type}`;
-    const legacySession = readMultipartSession(legacyKey);
+    const legacySession = isPrivate ? null : readMultipartSession(legacyKey);
     if (legacySession !== null) {
       pendingMediaId = legacySession.mediaId;
       sessionKey = legacyKey;
@@ -331,18 +369,22 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
     }
     const createUpload = async (): Promise<StoreResponse> => {
       const result = await postUpload<StoreResponse>(
-        isEvent ? `/api/events/${encodeURIComponent(destination.kind === 'event' ? destination.ulid : '')}/uploads` : isLibrary ? '/api/library/uploads' : '/api/media', uploadPayload, signal,
+        isPrivate ? '/api/uploads' : isEvent ? `/api/events/${encodeURIComponent(destination.kind === 'event' ? destination.ulid : '')}/uploads` : isLibrary ? '/api/library/uploads' : '/api/media', uploadPayload, signal,
       );
       disposableUploadId = result.data.id;
       pendingMediaId = result.data.id;
+      mediaUlid = typeof result.data.ulid === 'string' ? result.data.ulid : null;
       return result;
     };
     if (existingSession === null && pendingMediaId !== null && reservation?.sessionKey) {
       const ready = await releaseStoredSession(reservation, reservation.sessionKey);
       pendingMediaId = null;
-      if (ready) return;
+      if (ready) return uploaded(reservation.mediaId);
     }
-    if (existingSession !== null) pendingMediaId = existingSession.mediaId;
+    if (existingSession !== null) {
+      pendingMediaId = existingSession.mediaId;
+      mediaUlid = existingSession.mediaUlid ?? null;
+    }
     const created = existingSession === null ? await createUpload() : null;
 
     const shouldMultipart = existingSession !== null
@@ -386,18 +428,21 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
         // Retain failed sessions only when their content hash makes them resumable.
         if (fileHash !== null) disposableUploadId = null;
         await runMultipart(session, created);
+        completedId = session.mediaId;
       } catch (err) {
         if (existingSession === null || !(err instanceof UploadHttpError) || ![404, 422].includes(err.status)) throw err;
         // Matching bytes and settings plus an owner-only ready conflict
         // recover a lost completion response without allocating new media.
         const alreadyComplete = await releaseStoredSession(existingSession, currentSessionKey);
         pendingMediaId = null;
+        if (alreadyComplete) completedId = existingSession.mediaId;
         if (!alreadyComplete) {
           signal.throwIfAborted();
           const replacement = await createUpload();
           const session = await beginMultipartSession(replacement, currentSessionKey, context, signal);
           disposableUploadId = null;
           await runMultipart(session, replacement);
+          completedId = session.mediaId;
         }
       } finally {
         if (fileHash === null) removeMultipartSession(currentSessionKey);
@@ -416,9 +461,11 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
 
       await uploadDerivatives(created, { thumbnail, display }, signal, heifMimeType(selectedFile) !== null);
       await withRetries(() => postUpload(`/api/media/${created.data.id}/complete`, {}, signal), signal);
+      completedId = created.data.id;
     }
 
     pendingMediaId = null;
+    return uploaded(completedId ?? created?.data.id ?? existingSession?.mediaId ?? 0);
   } catch (error) {
     const canceled = error instanceof DOMException && error.name === 'AbortError';
     const cleanupId = disposableUploadId ?? (canceled ? pendingMediaId : null);
@@ -427,7 +474,7 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
         await postUpload(`/api/media/${cleanupId}/cancel-upload`, {});
         pendingMediaId = null;
       } catch (cleanupError) {
-        if (cleanupError instanceof UploadHttpError && cleanupError.status === 409) return;
+        if (cleanupError instanceof UploadHttpError && cleanupError.status === 409) return uploaded(cleanupId);
         if (cleanupError instanceof UploadHttpError && cleanupError.status === 404) pendingMediaId = null;
       }
       if (pendingMediaId === null && sessionKey !== null) removeMultipartSession(sessionKey);
@@ -435,8 +482,9 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
       if (disposableUploadId !== null || pendingMediaId === null) sessionKey = null;
     }
     const message = typeof error === 'string' ? error : error instanceof Error ? error.message : 'Request failed.';
+    const duplicate = pendingMediaId === null && error instanceof UploadHttpError && error.duplicate;
     throw new UploadAttemptError(message, canceled,
-      pendingMediaId === null ? null : { mediaId: pendingMediaId, sessionKey },
-      pendingMediaId === null && error instanceof UploadHttpError && error.duplicate);
+      pendingMediaId === null ? null : { mediaId: pendingMediaId, sessionKey, mediaUlid },
+      duplicate, duplicate && error instanceof UploadHttpError ? error.duplicateMatch : null);
   }
 }

@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Enums\Audience;
+use App\Enums\MediaPurpose;
 use App\Enums\ModerationStatus;
 use App\Models\Character;
 use App\Models\Interest;
@@ -37,6 +38,10 @@ class MediaPresenter
             'original_filename' => $media->original_filename,
             // Derived "not yet visible to others" flag (no decision/notes leaked).
             'under_review' => $media->moderation_status !== ModerationStatus::Approved,
+            // An upload reserved in private mode and not submitted yet reads
+            // "Not submitted". Owner-only and informational: never a gate.
+            'submitted' => $media->isSubmitted(),
+            'submitted_at' => $media->submitted_at?->toIso8601String(),
         ];
         // Owner listings count the allowlist so an empty one can read "Only me".
         $memberCount = $media->getAttribute('audience_members_count');
@@ -51,6 +56,24 @@ class MediaPresenter
         $editable = self::editable($media);
 
         return $editable === null ? $payload : $payload + ['editable' => $editable];
+    }
+
+    /**
+     * What only the uploader sees: where the file sat in the folder they chose
+     * and, outside Events, the capture time the browser read from it, kept as
+     * sent (often without an offset). Event media shows its interpreted time
+     * as `taken_at` instead. Deliberately not part of ownerView(), which
+     * adminView() inherits: callers add it only when the viewer is the
+     * uploader (MediaResponseService::forUploader()).
+     *
+     * @return array{source_path: ?string, captured_at: ?string}
+     */
+    public static function uploaderOnly(Media $media): array
+    {
+        return [
+            'source_path' => $media->source_path,
+            'captured_at' => $media->purpose === MediaPurpose::Event ? null : $media->reported_captured_at,
+        ];
     }
 
     /**
@@ -131,6 +154,9 @@ class MediaPresenter
             'live' => $extras['live'] ?? null,
             // The original's 4K / high-frame-rate badges; null until read.
             'video_quality' => VideoQuality::payload($media),
+            // A video's length for its grid tile; null for photos and until
+            // the transcoder's metadata has been read.
+            'video_duration_ms' => $media->type->isVideo() ? $media->video_duration_ms : null,
             // The picture inside a solid border, shown instead of the whole
             // image when MEDIA_PHOTO_BORDERS is "on"; null otherwise.
             'display_crop' => PdqImageService::displayCrop($media),

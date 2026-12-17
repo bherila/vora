@@ -7,7 +7,6 @@ use App\Models\Character;
 use App\Models\Media;
 use App\Models\User;
 use App\Services\Events\EventAccess;
-use App\Support\InstanceFeatures;
 
 class MediaPolicy
 {
@@ -27,7 +26,8 @@ class MediaPolicy
      */
     public function view(User $user, Media $media): bool
     {
-        if ($media->trashed() || ($media->isGalleryMedia() && ! $user->isAdmin() && ! InstanceFeatures::enabled('profiles'))) {
+        // Without profiles, gallery media is its owner's alone ("Your media").
+        if ($media->trashed() || $media->hiddenByInstanceFrom($user)) {
             return false;
         }
 
@@ -76,7 +76,7 @@ class MediaPolicy
      */
     public function viewById(User $user, Media $media): bool
     {
-        if ($media->trashed() || ($media->isGalleryMedia() && ! $user->isAdmin() && ! InstanceFeatures::enabled('profiles'))) {
+        if ($media->trashed() || $media->hiddenByInstanceFrom($user)) {
             return false;
         }
 

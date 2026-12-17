@@ -265,9 +265,14 @@ async function upload(page: Page, type: 'photo' | 'video', title: string, collec
   await page.goto(eventUlid ? `/events?event_ulid=${eventUlid}` : `/library?collection=${collection}`);
   await page.getByRole('link', { name: eventUlid ? 'Add photos & videos' : 'Upload media', exact: true }).click();
   const form = page.locator('#media-upload');
-  await form.locator('input[type="file"]:not([webkitdirectory])').setInputFiles(new URL(`./.fixtures/${filename}`, import.meta.url).pathname);
-  await form.getByPlaceholder('Title (optional)', { exact: true }).fill(title);
-  const pendingResponse = page.waitForResponse((response) => response.url().endsWith(eventUlid ? `/api/events/${eventUlid}/uploads` : '/api/library/uploads') && response.request().method() === 'POST');
+  // The grid titles a file after its name; give the reservation the journey's title instead.
+  const isReserve = (url: URL): boolean => url.pathname === '/api/uploads';
+  const retitle = async (route: Route): Promise<void> => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    await route.continue({ postData: JSON.stringify({ ...route.request().postDataJSON() as Record<string, unknown>, title }) });
+  };
+  await page.route(isReserve, retitle);
+  const pendingResponse = page.waitForResponse((response) => isReserve(new URL(response.url())) && response.request().method() === 'POST');
   const completeResponse = page.waitForResponse((response) => /\/api\/media\/[0-9]+\/(?:multipart\/)?complete$/.test(response.url()) && response.request().method() === 'POST');
   const objectPuts: Response[] = [];
   const capturePut = (response: Response): void => {
@@ -275,11 +280,12 @@ async function upload(page: Page, type: 'photo' | 'video', title: string, collec
   };
   page.on('response', capturePut);
   try {
-    await form.getByRole('button', { name: 'Upload', exact: true }).click();
+    // A file uploads privately as soon as it is chosen; it is shared on Submit.
+    await form.locator('input[type="file"]:not([hidden])').first().setInputFiles(new URL(`./.fixtures/${filename}`, import.meta.url).pathname);
     const pending = await pendingResponse;
     expect(pending.ok()).toBeTruthy();
     const result = await pending.json() as Upload;
-    // FileDropzone clears its native input after retaining the File in React.
+    // The grid clears its native input after retaining the File in React.
     // Read the selected size from the actual form request instead of that input.
     const fixtureBytes = (pending.request().postDataJSON() as { size: number }).size;
     expect(fixtureBytes, 'The real upload fixture must contain bytes').toBeGreaterThan(0);
@@ -313,12 +319,16 @@ async function upload(page: Page, type: 'photo' | 'video', title: string, collec
       expect(payload.parts[0].part_number).toBe(1);
       expect(payload.parts[0].etag === etag, 'The browser can read the CORS-exposed part ETag and submit it for completion').toBe(true);
     }
-    await expect(form.getByRole('button', { name: 'Done', exact: true })).toBeEnabled({ timeout: 30_000 });
-    await form.getByRole('button', { name: 'Done', exact: true }).click();
-    await expect(form).toHaveCount(0);
+    const submit = form.getByRole('button', { name: /^Add 1 file to / });
+    await expect(submit).toBeEnabled({ timeout: 30_000 });
+    const committed = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/uploads/commit' && response.request().method() === 'POST');
+    await submit.click();
+    expect((await committed).ok()).toBeTruthy();
+    await expect(form.getByRole('status').filter({ hasText: 'Added 1 file to' })).toBeVisible();
     return result;
   } finally {
     page.off('response', capturePut);
+    await page.unroute(isReserve, retitle);
   }
 }
 
@@ -579,13 +589,18 @@ test('Event profile real media inherits restricted access, visible favorites and
     const shared = (await success<{ data: { ulid: string } }>(admin, 'POST', '/api/admin/events', {
       name: `All attendees ${suffix}`, visibility: 'everyone', timezone: 'UTC', member_ids: [],
     })).data;
-    // Exercise the real batch UI: one bad file must not lose/reupload good files.
+    // Exercise the real grid: files upload as soon as they are added, an unsupported
+    // file is skipped without holding up the rest, and nothing uploads twice.
     await uploader.goto(`/events?event_ulid=${shared.ulid}`);
     await uploader.getByRole('link', { name: 'Add photos & videos', exact: true }).click();
     const batch = uploader.locator('#media-upload');
+    const tiles = batch.getByRole('list', { name: 'Files in this upload' });
+    const chooseFiles = (names: string[]): Promise<void> => batch.locator('input[type="file"]:not([hidden])').first()
+      .setInputFiles(names.map((name) => new URL(`./.fixtures/${name}`, import.meta.url).pathname));
+    const submitBatch = batch.getByRole('button', { name: /^Add \d+ files? to / });
     let batchReservations = 0;
     const countReservation = (sent: Request): void => {
-      if (sent.method() === 'POST' && new URL(sent.url()).pathname === `/api/events/${shared.ulid}/uploads`) batchReservations += 1;
+      if (sent.method() === 'POST' && new URL(sent.url()).pathname === '/api/uploads') batchReservations += 1;
     };
     uploader.on('request', countReservation);
     let releaseFirstCompletion: (() => void) | undefined;
@@ -603,33 +618,30 @@ test('Event profile real media inherits restricted access, visible favorites and
     };
     await uploader.route('**/api/media/*/complete', holdCompletion);
     try {
-      await batch.locator('input[type="file"]:not([webkitdirectory])').setInputFiles(new URL('./.fixtures/batch-first.png', import.meta.url).pathname);
-      await expect(batch.getByRole('img', { name: 'Preview of batch-first.png', exact: true })).toBeVisible();
-      await batch.getByRole('button', { name: 'Upload', exact: true }).click();
+      await chooseFiles(['batch-first.png']);
       await firstCompletionReached;
-      await expect(batch.getByRole('button', { name: /Add more photos or videos/ })).toBeEnabled();
-      // The destination is fixed once a batch starts (the picker, when shown, is disabled).
-      await expect(batch.getByText('To change where these go, choose different files.')).toBeVisible();
-      await batch.locator('input[type="file"]:not([webkitdirectory])').setInputFiles(['unsupported.txt', 'batch-last.png']
-        .map((name) => new URL(`./.fixtures/${name}`, import.meta.url).pathname));
-      await expect(batch.getByRole('status').filter({ hasText: '0 of 3 uploaded' })).toBeVisible();
+      // The destination is fixed once a file has started uploading.
+      await expect(batch.getByText('To change where these go, start over.')).toBeVisible();
+      await chooseFiles(['unsupported.txt', 'batch-last.png']);
+      await expect(tiles.getByRole('button', { name: 'unsupported.txt, skipped. Show why', exact: true })).toBeVisible();
+      await expect(submitBatch).toBeDisabled();
       releaseFirstCompletion?.();
-      await expect(batch.getByRole('status').filter({ hasText: '2 of 3 uploaded' })).toBeVisible();
-      await expect(batch.getByRole('alert')).toContainText('Only image and video files');
-      await batch.getByRole('button', { name: 'Retry failed', exact: true }).click();
-      await expect(batch.getByRole('button', { name: 'Retry failed', exact: true })).toBeEnabled();
-      await batch.getByRole('button', { name: 'Remove unsupported.txt', exact: true }).click();
-      await batch.getByRole('button', { name: 'Done', exact: true }).click();
-      await expect(batch).toHaveCount(0);
-      expect(batchReservations, 'Successful batch files are not uploaded again on retry').toBe(2);
+      await expect(tiles.getByRole('button', { name: 'batch-first.png, uploaded', exact: true })).toBeVisible();
+      await expect(tiles.getByRole('button', { name: 'batch-last.png, uploaded', exact: true })).toBeVisible();
+      await expect(batch.getByRole('status').filter({ hasText: '2 of 2 uploaded' })).toBeVisible();
+      await expect(submitBatch).toHaveAccessibleName(/^Add 2 files to /);
+      const committed = uploader.waitForResponse((response) => new URL(response.url()).pathname === '/api/uploads/commit' && response.request().method() === 'POST');
+      await submitBatch.click();
+      expect((await committed).ok()).toBeTruthy();
+      await expect(batch.getByRole('status').filter({ hasText: 'Added 2 files to' })).toBeVisible();
+      expect(batchReservations, 'The unsupported file is never reserved and finished files are not uploaded again').toBe(2);
 
-      // Reselect both files on a fresh page. Neither should reach a reservation.
+      // Choose both files again on a fresh page: they are already in this Event, so neither is reserved.
       await uploader.goto(`/upload?event=${shared.ulid}`);
-      await batch.locator('input[type="file"]:not([webkitdirectory])').setInputFiles(['batch-first.png', 'batch-last.png']
-        .map((name) => new URL(`./.fixtures/${name}`, import.meta.url).pathname));
-      await expect(batch.getByText('2 files are already shared here and were skipped.')).toBeVisible();
-      await expect(batch.getByRole('list', { name: 'Selected uploads' })).toHaveCount(0);
-      await expect(batch.getByRole('button', { name: 'Upload', exact: true })).toBeDisabled();
+      await chooseFiles(['batch-first.png', 'batch-last.png']);
+      await expect(tiles.getByRole('button', { name: 'batch-first.png, skipped. Show why', exact: true })).toBeVisible();
+      await expect(tiles.getByRole('button', { name: 'batch-last.png, skipped. Show why', exact: true })).toBeVisible();
+      await expect(batch.getByRole('status').filter({ hasText: 'Nothing new to upload' })).toBeVisible();
       expect(batchReservations).toBe(2);
     } finally {
       releaseFirstCompletion?.();

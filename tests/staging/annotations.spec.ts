@@ -1,4 +1,4 @@
-import { type APIRequestContext, type BrowserContext, expect, type Page, test } from '@playwright/test';
+import { type APIRequestContext, type BrowserContext, expect, type Page, type Route, test } from '@playwright/test';
 
 // Chapters, scene suggestions, frame stepping and moments on a real gallery
 // video: real uploads to MinIO, real FFmpeg HLS playback, and the local
@@ -100,16 +100,27 @@ async function uploadGalleryVideo(page: Page, title: string): Promise<{ id: numb
     await setup.getByRole('button', { name: 'Continue to upload', exact: true }).click();
     await expect(form.getByRole('region', { name: 'Sharing' })).toBeVisible();
   }
-  await form.locator('input[type="file"]:not([webkitdirectory])').setInputFiles(new URL('./.fixtures/scenes.mp4', import.meta.url).pathname);
-  await form.getByPlaceholder('Title (optional)', { exact: true }).fill(title);
-  const created = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/media' && response.request().method() === 'POST');
+  // The grid titles a file after its name; give the reservation the journey's title instead.
+  const isReserve = (url: URL): boolean => url.pathname === '/api/uploads';
+  const retitle = async (route: Route): Promise<void> => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    await route.continue({ postData: JSON.stringify({ ...route.request().postDataJSON() as Record<string, unknown>, title }) });
+  };
+  await page.route(isReserve, retitle);
+  const created = page.waitForResponse((response) => isReserve(new URL(response.url())) && response.request().method() === 'POST');
   const completed = page.waitForResponse((response) => /\/api\/media\/[0-9]+\/(?:multipart\/)?complete$/.test(response.url()) && response.request().method() === 'POST');
-  await form.getByRole('button', { name: 'Upload', exact: true }).click();
+  // A file uploads privately as soon as it is chosen; it is shared on Submit.
+  await form.locator('input[type="file"]:not([hidden])').first().setInputFiles(new URL('./.fixtures/scenes.mp4', import.meta.url).pathname);
   const reservation = await created;
+  await page.unroute(isReserve, retitle);
   expect(reservation.ok(), 'Gallery upload reservation').toBeTruthy();
   expect((await completed).ok(), 'Gallery upload completion').toBeTruthy();
-  await expect(form.getByRole('button', { name: 'Done', exact: true })).toBeEnabled({ timeout: 30_000 });
-  await form.getByRole('button', { name: 'Done', exact: true }).click();
+  const submit = form.getByRole('button', { name: 'Post 1 file', exact: true });
+  await expect(submit).toBeEnabled({ timeout: 30_000 });
+  const committed = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/uploads/commit' && response.request().method() === 'POST');
+  await submit.click();
+  expect((await committed).ok(), 'Gallery upload Submit').toBeTruthy();
+  await expect(form.getByRole('status').filter({ hasText: 'Added 1 file to' })).toBeVisible();
   return ((await reservation.json()) as { data: { id: number; ulid: string } }).data;
 }
 
