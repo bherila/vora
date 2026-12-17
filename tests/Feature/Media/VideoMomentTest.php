@@ -13,12 +13,13 @@ use App\Models\VideoMoment;
 use App\Services\FileStorageService;
 use App\Services\Media\MediaModerationService;
 use App\Services\Media\MediaObjectKeys;
-use App\Services\Media\MediaObjectService;
 use App\Services\Media\MediaService;
+use App\Services\Media\VerifiedOriginals;
 use App\Services\Privacy\BlockService;
 use App\Services\UserAccountService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Mockery\MockInterface;
 use Tests\TestCase;
@@ -86,14 +87,53 @@ class VideoMomentTest extends TestCase
         Storage::disk('hls')->put('by-id/'.self::CONTENT."/frames/{$ms}.jpg", 'full-frame-bytes');
     }
 
+    private function reviewedVideo(User $owner, array $attributes = []): Media
+    {
+        config(['media.reviewed_key_prefix' => 'videos']);
+        $video = $this->video($owner, [
+            'reviewed_object_key' => 'videos/'.Str::ulid().'.mp4',
+            'hls_content_id' => self::CONTENT, 'size_bytes' => 5, ...$attributes,
+        ]);
+        Storage::disk($video->disk)->put($video->object_key, 'bytes');
+        Storage::disk($video->disk)->put($video->reviewed_object_key, 'bytes');
+
+        return $video;
+    }
+
     private function copy(User $owner, array $attributes = []): Media
     {
-        $key = MediaObject::VERIFIED_PREFIX.'clip.mp4';
-        $object = app(MediaObjectService::class)->register('s3', $key, 'original', 5);
-        $object->forceFill(['sha256' => hash('sha256', 'bytes')])->save();
-        Storage::disk('s3')->put($key, 'bytes');
+        $video = $this->reviewedVideo($owner, $attributes);
+        $this->assertTrue(app(VerifiedOriginals::class)->verify($video));
 
-        return $this->video($owner, ['object_key' => $key, 'hls_content_id' => self::CONTENT, 'size_bytes' => 5, ...$attributes]);
+        return $video->refresh();
+    }
+
+    public function test_verifying_two_existing_videos_shares_their_moments_until_access_changes_or_a_takedown(): void
+    {
+        $viewer = User::factory()->approved()->create();
+        $owner = User::factory()->approved()->create();
+        $target = $this->reviewedVideo($viewer);
+        $source = $this->reviewedVideo($owner);
+        $this->publishFrame(12_345);
+        $this->save($owner, $source, ['caption' => 'Birthday'])->assertCreated();
+        $list = "/api/media/by-ulid/{$target->ulid}/moments";
+        $this->actingAs($viewer)->getJson($list)->assertOk()->assertJsonCount(0, 'data');
+
+        foreach ([$target, $source] as $video) {
+            $this->assertTrue(app(VerifiedOriginals::class)->verify($video));
+        }
+        $this->assertSame($target->refresh()->original_object_id, $source->refresh()->original_object_id);
+        $frame = $this->getJson($list)->assertOk()->assertJsonPath('data.0.caption', 'Birthday')->json('data.0.image.full_url');
+        $this->get($frame)->assertOk()->assertContent('full-frame-bytes');
+        $source->update(['audience' => Audience::SpecificPeople]);
+        $this->getJson($list)->assertOk()->assertJsonCount(0, 'data');
+        $this->get($frame)->assertNotFound();
+        $source->update(['audience' => Audience::Everyone]);
+        $this->get($frame)->assertOk();
+
+        app(MediaModerationService::class)->reject($source, $this->admin, 'Takedown');
+        $this->getJson($list)->assertNotFound();
+        $this->actingAs($owner)->get($frame)->assertNotFound();
     }
 
     public function test_a_shared_moment_requires_current_access_to_both_copies_and_never_grants_curation(): void
