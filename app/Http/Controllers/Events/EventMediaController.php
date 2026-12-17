@@ -30,6 +30,7 @@ use App\Support\BlockGraph;
 use App\Support\InstanceFeatures;
 use App\Support\PaginationMeta;
 use App\Support\VideoQuality;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -70,6 +71,34 @@ class EventMediaController extends Controller
         return $query->with(['event.members:id', 'user', 'interests']);
     }
 
+    /** @param Builder<Media> $query */
+    private function searchGallery(Builder $query, EventMediaRequest $request): void
+    {
+        if ($request->filled('title')) {
+            // Literal substring, even for titles containing % or _.
+            $lower = $query->getConnection()->getDriverName() === 'sqlite' ? 'vora_unicode_lower' : 'LOWER';
+            $query->whereRaw("INSTR({$lower}(media.title), ?) > 0", [mb_strtolower($request->validated('title'), 'UTF-8')]);
+        }
+        $from = $request->validated('from');
+        $to = $request->validated('to');
+        if ($from === null && $to === null) {
+            return;
+        }
+
+        $timezone = Event::where('ulid', $request->validated('event_ulid'))->value('timezone');
+        if ($timezone === null) {
+            return; // The existing Event predicate already excludes missing Events.
+        }
+        if ($from !== null) {
+            $query->where('media.gallery_sort_at', '>=', CarbonImmutable::parse($from, $timezone)->utc());
+        }
+        if ($to !== null) {
+            // The next local midnight, even for a 23- or 25-hour calendar day.
+            $nextDate = CarbonImmutable::parse($to, 'UTC')->addDay()->toDateString();
+            $query->where('media.gallery_sort_at', '<', CarbonImmutable::parse($nextDate, $timezone)->utc());
+        }
+    }
+
     public function index(EventMediaRequest $request): JsonResponse
     {
         $viewer = $request->user();
@@ -104,6 +133,9 @@ class EventMediaController extends Controller
                 ->whereIn('favorites.user_id', $curators));
         }
         $query = $this->photoVersions->collapse($query);
+        // Search the cards the viewer would see: a matching superseded
+        // version must never promote itself into the gallery.
+        $this->searchGallery($query, $request);
         // Default to the order things happened; "recent" keeps upload order for catching up.
         $page = ($request->validated('sort') === 'recent'
             ? $query->latest('media.created_at')->orderByDesc('media.id')

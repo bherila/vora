@@ -175,6 +175,15 @@ class AdminMediaController extends Controller
                 ], 422);
             }
 
+            // The batch reviews stills from the Event queue. A byte version alone
+            // cannot tell us another moderator rejected an unchanged original.
+            if ($request->boolean('pending_event_photo') && ! $media->canBatchApproveEventPhoto()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'This photo is no longer eligible for bulk approval.',
+                ], 409);
+            }
+
             $admin = $request->user();
             $notes = $request->validated()['notes'] ?? null;
 

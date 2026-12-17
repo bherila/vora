@@ -119,7 +119,7 @@ final class VerifiedOriginals
             && ($object->put_until === null || Carbon::parse($object->put_until)->isPast());
     }
 
-    private function digest(Media $media, string $key): string
+    public function digest(Media $media, string $key): string
     {
         $stream = $this->storage->readStream($media->disk, $key);
         if (! is_resource($stream)) {

@@ -411,4 +411,29 @@ class EventPhotoVersionsTest extends TestCase
         config(['instance.modules.events' => false]);
         $this->getJson('/api/events/media/'.$mine->ulid.'/variants')->assertNotFound();
     }
+
+    public function test_search_matches_only_visible_gallery_cards_after_version_collapse(): void
+    {
+        $root = $this->photo(['title' => 'Été 100%_fun', 'captured_at' => '2026-06-10 12:00:00']);
+        $this->photo(['title' => 'Shadow copy', 'photo_group_ulid' => $root->ulid, 'captured_at' => '2026-06-01 12:00:00'],
+            ['width' => 500, 'height' => 500]);
+        $this->photo(['title' => 'Été 1001fun', 'captured_at' => '2026-06-12 00:00:00']);
+        $this->photo(['title' => 'Shadow pending', 'moderation_status' => 'pending']);
+        $this->photo(['title' => 'Shadow private', 'audience' => 'specific']);
+        $blocked = User::factory()->approved()->create();
+        Block::create(['blocker_id' => $blocked->id, 'blocked_user_id' => $this->viewer->id]);
+        $this->photo(['title' => 'Shadow blocked', 'user_id' => $blocked->id]);
+        $other = Event::create(['name' => 'Private', 'visibility' => 'specific', 'timezone' => 'UTC']);
+        $this->photo(['title' => 'Shadow hidden', 'event_id' => $other->id]);
+
+        $url = '/api/events/media?event_ulid='.$this->event->ulid;
+        $this->actingAs($this->viewer)->getJson($url.'&title='.urlencode('été 100%_').'&from=2026-06-10&to=2026-06-10')
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.ulid', $root->ulid)
+            ->assertJsonPath('data.0.photo_versions.visible_count', 2);
+        $this->getJson($url.'&title='.urlencode('été 100%_'))->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson($url.'&title=shadow')->assertOk()->assertJsonPath('meta.total', 0);
+        $this->getJson($url.'&from=2026-06-01&to=2026-06-01')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/events/media?event_ulid='.$other->ulid.'&title=shadow')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson($url.'&title=shadow&review=1')->assertForbidden();
+    }
 }

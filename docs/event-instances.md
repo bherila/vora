@@ -51,6 +51,18 @@ If reviewed-copy storage fails, the completed upload remains awaiting review.
 Videos are copied for review and transcoded as soon as their upload completes,
 so they are ready to play when approved; until then they stay hidden from other
 attendees.
+
+In **Events → Awaiting review**, administrators can choose **Review photos in
+bulk**. The picker uses the current page only. Compare each original with its
+thumbnail and display copy where present. Tap photos to leave pending,
+confirm you checked the selection and approve the displayed count. A failed preview stays out of
+the batch. Review videos, Live Photos and photos requiring an original check
+individually. The queue refreshes after approval. If another organizer acted
+or a copy changed, check the refreshed queue before trying again. This action
+does not change access, download rights or future upload review settings.
+Both approval methods support optional scheduled cleanup of duplicate originals. See
+[Photo storage after approval](media/storage-and-buckets.md#photo-storage-after-approval).
+
 Event membership does not bypass
 moderation or account restrictions. Set the instance’s default storage quota in
 Admin → Users; unset account quotas inherit it, and explicit account overrides
