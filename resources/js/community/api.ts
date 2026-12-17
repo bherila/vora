@@ -9,6 +9,13 @@ export class CommentApiError extends Error {
   }
 }
 
+/** Numeric post ID or the selected event media ULID. */
+export type DiscussionTarget = number | string;
+
+function commentsUrl(target: DiscussionTarget): string {
+  return typeof target === 'number' ? `/api/posts/${target}/comments` : `/api/events/media/${encodeURIComponent(target)}/comments`;
+}
+
 export interface CommentThreadResponse {
   changed: boolean;
   etag: string | null;
@@ -46,8 +53,8 @@ export const communityApi = {
     fetchWrapper.post(`/api/posts/${postId}/reactions`, { type: 'like' }).then((r) => (r as Envelope<{ reaction_count: number; viewer_reacted: boolean }>).data),
   unreact: (postId: number): Promise<{ reaction_count: number; viewer_reacted: boolean }> =>
     fetchWrapper.delete(`/api/posts/${postId}/reactions`, { type: 'like' }).then((r) => (r as Envelope<{ reaction_count: number; viewer_reacted: boolean }>).data),
-  comments: async (postId: number, etag: string | null = null): Promise<CommentThreadResponse> => {
-    const response = await fetch(`/api/posts/${postId}/comments`, {
+  comments: async (postId: DiscussionTarget, etag: string | null = null): Promise<CommentThreadResponse> => {
+    const response = await fetch(commentsUrl(postId), {
       credentials: 'include',
       headers: {
         Accept: 'application/json',
@@ -66,8 +73,8 @@ export const communityApi = {
     const payload = await response.json() as Envelope<PostComment[]>;
     return { changed: true, etag: response.headers.get('ETag'), data: payload.data };
   },
-  comment: (postId: number, body: string, parentId: number | null = null): Promise<PostComment> =>
-    fetchWrapper.post(`/api/posts/${postId}/comments`, { body, parent_id: parentId }).then((r) => (r as Envelope<PostComment>).data),
-  deleteComment: (postId: number, commentId: number): Promise<void> =>
-    fetchWrapper.delete(`/api/posts/${postId}/comments/${commentId}`).then(() => undefined),
+  comment: (postId: DiscussionTarget, body: string, parentId: number | null = null): Promise<PostComment> =>
+    fetchWrapper.post(commentsUrl(postId), { body, parent_id: parentId }).then((r) => (r as Envelope<PostComment>).data),
+  deleteComment: (postId: DiscussionTarget, commentId: number): Promise<void> =>
+    fetchWrapper.delete(`${commentsUrl(postId)}/${commentId}`).then(() => undefined),
 };

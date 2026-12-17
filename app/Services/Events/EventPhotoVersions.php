@@ -283,8 +283,13 @@ class EventPhotoVersions
     /** @return Builder<Media> */
     public function visiblePhotos(User $viewer): Builder
     {
-        $query = Media::query()->where('purpose', MediaPurpose::Event)->where('type', MediaType::Photo)
-            ->whereIn('mime_type', self::MIME_TYPES)
+        return $this->publishedMedia($viewer)->where('type', MediaType::Photo)->whereIn('mime_type', self::MIME_TYPES);
+    }
+
+    /** @return Builder<Media> */
+    public function publishedMedia(User $viewer): Builder
+    {
+        $query = Media::query()->where('purpose', MediaPurpose::Event)
             ->where('upload_status', 'ready')->where('moderation_status', 'approved')->viewableBy($viewer)
             ->whereHas('user', fn (Builder $owner) => $owner->active()->whereNotNull('approved_at'));
         if (app(RestrictionGate::class)->denies($viewer, RestrictionCapability::MediaView)) {

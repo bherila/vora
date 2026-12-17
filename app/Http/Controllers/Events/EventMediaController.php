@@ -16,6 +16,7 @@ use App\Models\Event;
 use App\Models\Media;
 use App\Models\User;
 use App\Services\Events\EventAccess;
+use App\Services\Events\EventDiscussions;
 use App\Services\Events\EventPhotoVersions;
 use App\Services\Events\EventPresenter;
 use App\Services\Events\EventSettings;
@@ -44,6 +45,7 @@ class EventMediaController extends Controller
         private readonly RestrictionGate $restrictions,
         private readonly EventPhotoVersions $photoVersions,
         private readonly EventAccess $access,
+        private readonly EventDiscussions $discussions,
     ) {}
 
     /** @return Builder<Media> */
@@ -106,6 +108,7 @@ class EventMediaController extends Controller
         $page = ($request->validated('sort') === 'recent'
             ? $query->latest('media.created_at')->orderByDesc('media.id')
             : $query->orderBy('media.gallery_sort_at')->orderBy('media.id'))->paginate(24);
+        $counts = $this->discussions->counts($viewer, $page->getCollection());
         $versions = $this->photoVersions->summaries($viewer, $page->getCollection());
         $saved = $viewer->libraryItems()->whereIn('media_id', $page->getCollection()->modelKeys())->pluck('ulid', 'media_id');
         $favorited = InstanceFeatures::enabled('favorites')
@@ -113,7 +116,7 @@ class EventMediaController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => $page->getCollection()->map(fn (Media $media): array => $this->presenter->media($media, $viewer, isset($favorited[$media->id]), libraryItemUlid: $saved[$media->id] ?? null, photoVersions: $versions[$media->id] ?? null)),
+            'data' => $page->getCollection()->map(fn (Media $media): array => $this->presenter->media($media, $viewer, isset($favorited[$media->id]), libraryItemUlid: $saved[$media->id] ?? null, photoVersions: $versions[$media->id] ?? null, discussionCount: $counts[$media->id] ?? null)),
             'meta' => PaginationMeta::from($page),
         ]);
     }
@@ -126,9 +129,10 @@ class EventMediaController extends Controller
             && $this->favorites->favoritedIdsFor($request->user(), 'media', [$media->id]) !== [];
         $libraryItemUlid = $request->user()->libraryItems()->where('media_id', $media->id)->value('ulid');
 
+        $counts = $this->discussions->counts($request->user(), collect([$media]));
         $versions = $this->photoVersions->summaries($request->user(), collect([$media]));
 
-        return response()->json(['success' => true, 'data' => $this->presenter->media($media, $request->user(), $favorited, resolveHls: true, libraryItemUlid: $libraryItemUlid, photoVersions: $versions[$media->id] ?? null)]);
+        return response()->json(['success' => true, 'data' => $this->presenter->media($media, $request->user(), $favorited, resolveHls: true, libraryItemUlid: $libraryItemUlid, photoVersions: $versions[$media->id] ?? null, discussionCount: $counts[$media->id] ?? null)]);
     }
 
     /**
@@ -152,6 +156,7 @@ class EventMediaController extends Controller
         $query = $this->photoVersions->inGroup($this->photoVersions->visiblePhotos($viewer), $anchor);
         $preferred = $this->photoVersions->preferredOrder(clone $query)->value('media.ulid');
         $page = $this->photoVersions->preferredOrder($query)->with(['event.members:id', 'user', 'interests'])->paginate(24);
+        $counts = $this->discussions->counts($viewer, $page->getCollection());
         $versions = $this->photoVersions->summaries($viewer, $page->getCollection());
         $saved = $viewer->libraryItems()->whereIn('media_id', $page->getCollection()->modelKeys())->pluck('ulid', 'media_id');
         $favorited = InstanceFeatures::enabled('favorites')
@@ -159,7 +164,7 @@ class EventMediaController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => $page->getCollection()->map(fn (Media $media): array => $this->presenter->media($media, $viewer, isset($favorited[$media->id]), libraryItemUlid: $saved[$media->id] ?? null, photoVersions: $versions[$media->id] ?? null)),
+            'data' => $page->getCollection()->map(fn (Media $media): array => $this->presenter->media($media, $viewer, isset($favorited[$media->id]), libraryItemUlid: $saved[$media->id] ?? null, photoVersions: $versions[$media->id] ?? null, discussionCount: $counts[$media->id] ?? null)),
             'meta' => PaginationMeta::from($page), 'preferred_ulid' => $preferred,
         ]);
     }

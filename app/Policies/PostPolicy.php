@@ -10,8 +10,14 @@ class PostPolicy
     /**
      * Admins may do anything with any post.
      */
-    public function before(User $user, string $ability): ?bool
+    public function before(User $user, string $ability, ?Post $post = null): ?bool
     {
+        // Event discussion posts are internal. Only the media routes resolve
+        // them, after checking current membership and version visibility.
+        if ($post?->event_media_id !== null) {
+            return false;
+        }
+
         return $user->isAdmin() ? true : null;
     }
 

@@ -266,7 +266,7 @@ export function PostCard({ post: initialPost, expanded = false, readOnly = false
               <Heart className={post.viewer_reacted ? 'fill-current' : ''} aria-hidden="true" />
               {post.reaction_count}
             </Button>
-            <Button
+            {moduleEnabled('discussions') && <Button
               type="button"
               size="sm"
               variant="ghost"
@@ -277,14 +277,14 @@ export function PostCard({ post: initialPost, expanded = false, readOnly = false
             >
               <MessageCircle aria-hidden="true" />
               {post.comment_count}
-            </Button>
+            </Button>}
             <span className="flex-1" />
             {moduleEnabled('favorites') && post.favorited !== undefined && (
               <FavoriteButton type="post" id={post.id} initialFavorited={post.favorited} />
             )}
           </div>
           <div className="px-2">
-            <CommentThread postId={post.id} initialCount={post.comment_count} enabled={showComments} />
+            <CommentThread postId={post.id} initialCount={post.comment_count} enabled={showComments && moduleEnabled('discussions')} />
           </div>
         </footer>
       )}

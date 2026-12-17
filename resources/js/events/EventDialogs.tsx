@@ -13,6 +13,7 @@ import { type EventAttendee, eventError, type EventMediaItem, type EventSettings
 import { fetchWrapper } from '@/fetchWrapper';
 import { moduleEnabled } from '@/instance';
 import { SaveToLibraryButton } from '@/library/SaveToLibraryButton';
+import { MediaDiscussion } from '@/media/MediaDiscussion';
 import { MediaPlayer } from '@/media/MediaPlayer';
 import { preloadImage } from '@/media/prefetch';
 import { originalDownloadLabel, VideoQualityBadges } from '@/media/VideoQuality';
@@ -147,6 +148,7 @@ export function EventMediaDialog({ item, onClose, onDeleted, onNavigate, onChoos
       {item.owned && item.original_download && <OriginalDownloadControl key={item.ulid} item={item} disabled={busy || navigationBusy} onChanged={onRefresh} />}
       <p className="text-xs text-muted-foreground">Favorites are visible to attendees who can access the media. Items saved to your collection stay private and retain access; downloads are stored on your device.</p>
       {item.type === 'photo' && onChooseVersion && <PhotoVersionsChooser item={item} onChoose={onChooseVersion} disabled={busy || navigationBusy || confirmDelete} />}
+      {item.discussion_count != null && <MediaDiscussion key={item.ulid} media={item} eventCount={item.discussion_count} />}
       {confirmDelete && <div className="grid gap-3 rounded border border-destructive p-3">
         <p className="text-sm">Delete this upload from the event? Items already saved to another account’s collection retain access.</p>
         <div className="flex gap-2"><Button variant="outline" disabled={busy} onClick={() => setConfirmDelete(false)}>Keep upload</Button><Button variant="destructive" disabled={busy} onClick={() => void remove()}>{busy ? 'Deleting…' : 'Confirm delete'}</Button></div>

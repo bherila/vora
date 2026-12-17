@@ -22,6 +22,7 @@ return [
         'personas' => $module('personas', ! $event),
         'stories' => $module('stories', ! $event),
         'chat' => $module('chat', ! $event),
+        'discussions' => $module('discussions', true),
         'community' => $module('community', ! $event),
         'profiles' => $module('profiles', ! $event),
         'interests' => $module('interests', ! $event),

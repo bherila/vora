@@ -6,6 +6,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { type EventAttendee, eventError, type EventProfile, type OriginalDownloads } from '@/events/types';
 import { fetchWrapper } from '@/fetchWrapper';
+import { moduleEnabled } from '@/instance';
 
 interface AttendeePickerProps {
   attendees: EventAttendee[];
@@ -58,14 +59,15 @@ export function EventForm({ event, attendees, onSaved, onDirtyChange, onBusyChan
   const [startsAt, setStartsAt] = useState(localDateTime(event?.starts_at));
   const [endsAt, setEndsAt] = useState(localDateTime(event?.ends_at));
   const [visibility, setVisibility] = useState(event?.visibility ?? 'everyone');
+  const [discussions, setDiscussions] = useState(event?.discussions_enabled ?? true);
   const [originalDownloads, setOriginalDownloads] = useState<OriginalDownloads>(event?.original_downloads ?? 'everyone');
   const availableIds = new Set(attendees.map((attendee) => attendee.id));
   const unavailableMembers = event?.member_ids?.some((id) => !availableIds.has(id)) ?? false;
   const [members, setMembers] = useState(() => (event?.member_ids ?? []).filter((id) => availableIds.has(id)));
-  const [initial] = useState(() => JSON.stringify({ name, description, timezone, startsAt, endsAt, visibility, originalDownloads, members: [...members].sort((a, b) => a - b) }));
+  const [initial] = useState(() => JSON.stringify({ name, description, timezone, startsAt, endsAt, visibility, originalDownloads, discussions, members: [...members].sort((a, b) => a - b) }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const dirty = JSON.stringify({ name, description, timezone, startsAt, endsAt, visibility, originalDownloads, members: [...members].sort((a, b) => a - b) }) !== initial;
+  const dirty = JSON.stringify({ name, description, timezone, startsAt, endsAt, visibility, originalDownloads, discussions, members: [...members].sort((a, b) => a - b) }) !== initial;
 
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
   useEffect(() => { onBusyChange?.(busy); }, [busy, onBusyChange]);
@@ -75,7 +77,7 @@ export function EventForm({ event, attendees, onSaved, onDirtyChange, onBusyChan
     setBusy(true);
     setError('');
     try {
-      const body = { name: name.trim(), description: description.trim() || null, timezone: timezone.trim(), starts_at: startsAt ? new Date(startsAt).toISOString() : null, ends_at: endsAt ? new Date(endsAt).toISOString() : null, visibility, original_downloads: originalDownloads, member_ids: visibility === 'specific' ? members : [] };
+      const body = { name: name.trim(), description: description.trim() || null, timezone: timezone.trim(), starts_at: startsAt ? new Date(startsAt).toISOString() : null, ends_at: endsAt ? new Date(endsAt).toISOString() : null, visibility, original_downloads: originalDownloads, discussions_enabled: discussions, member_ids: visibility === 'specific' ? members : [] };
       const response = (event
         ? await fetchWrapper.patch(`/api/admin/events/${encodeURIComponent(event.ulid)}`, body)
         : await fetchWrapper.post('/api/admin/events', body)) as { data: EventProfile };
@@ -95,6 +97,7 @@ export function EventForm({ event, attendees, onSaved, onDirtyChange, onBusyChan
     <div className="grid gap-1"><Label htmlFor="event-start">Starts at (optional)</Label><Input id="event-start" type="datetime-local" step="1" value={startsAt} onChange={(event) => setStartsAt(event.target.value)} disabled={busy} /></div>
     <div className="grid gap-1"><Label htmlFor="event-end">Ends at (optional)</Label><Input id="event-end" type="datetime-local" step="1" value={endsAt} onChange={(event) => setEndsAt(event.target.value)} disabled={busy} /><p className="text-xs text-muted-foreground">Enter times in your device timezone ({Intl.DateTimeFormat().resolvedOptions().timeZone}). The timezone above controls how the event is displayed.</p></div>
     <div className="grid gap-1"><Label htmlFor="event-visibility">Who can access this event?</Label><select id="event-visibility" className="rounded border bg-background p-2" value={visibility} disabled={busy} onChange={(event) => setVisibility(event.target.value as EventProfile['visibility'])}><option value="everyone">All attendees</option><option value="specific">Selected attendees</option></select></div>
+    {moduleEnabled('discussions') && <Label><input type="checkbox" checked={discussions} disabled={busy} onChange={(e) => setDiscussions(e.target.checked)} /> Allow comments on photos and videos</Label>}
     <div className="grid gap-1"><Label htmlFor="event-original-downloads">Who can download original files?</Label><select id="event-original-downloads" className="rounded border bg-background p-2" value={originalDownloads} disabled={busy} onChange={(event) => setOriginalDownloads(event.target.value as OriginalDownloads)}><option value="everyone">Everyone who can see an item</option><option value="owners_and_organizers">Only the uploader and organizers</option></select><p className="text-xs text-muted-foreground">Uploaders can allow or block downloads of their own items either way. Viewing and streaming are not affected, and nobody can download without signing in.</p></div>
     {unavailableMembers && <p className="text-sm text-muted-foreground">Unavailable attendees will be removed when you save.</p>}
     {visibility === 'specific' && <AttendeePicker attendees={attendees} selected={members} onChange={setMembers} disabled={busy} label="Selected attendees" />}

@@ -538,6 +538,7 @@ export function EventsPage() {
     if (!item) return null;
     const status = eventMediaStatus(item);
     return <>
+      {!!item.discussion_count && <span className="pointer-events-none absolute bottom-1 left-1 rounded bg-black/75 px-1.5 py-0.5 text-xs text-white">{item.discussion_count} {item.discussion_count === 1 ? 'comment' : 'comments'}</span>}
       {(item.photo_versions || item.live) && <span className="pointer-events-none absolute left-1 top-1 flex gap-0.5">
         {item.live && <LiveBadge overlay />}
         {item.photo_versions && <VersionsBadge count={item.photo_versions.visible_count} preferred={item.photo_versions.is_preferred} />}
