@@ -71,3 +71,10 @@ it('keeps bulk management while removing single-item Edit and Delete from grid t
   expect(screen.getByRole('dialog', { name: 'Edit 1 selected' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Delete selected' })).toBeInTheDocument();
 });
+
+it('keeps the submission filter for both the owner listing and gallery navigation', () => {
+  render(<OwnerMediaManager userId={3} identity={null} characters={[]} />);
+  fireEvent.change(screen.getByRole('combobox', { name: 'Submitted' }), { target: { value: 'not_submitted' } });
+  expect(useMediaListing).toHaveBeenLastCalledWith('/api/users/3/media', expect.objectContaining({ extraParams: { submitted: 'not_submitted' } }));
+  expect(screen.getByRole('link', { name: 'Open Gallery item' })).toHaveAttribute('href', '/m/01HZX5MEDIA?submitted=not_submitted');
+});

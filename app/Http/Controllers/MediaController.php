@@ -46,6 +46,7 @@ use Illuminate\Http\Response;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Routing\Controllers\Middleware;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class MediaController extends Controller implements HasMiddleware
@@ -111,6 +112,8 @@ class MediaController extends Controller implements HasMiddleware
         // the editable block (see MediaPresenter::editable()).
         $media->load(['interests', 'character:id,display_name', 'audienceMembers', 'user.characters:id,user_id,display_name']);
 
+        $media->loadCount(['shareLinks as active_share_links_count' => fn ($links) => $links->active()]);
+
         return view('media.edit', ['initialData' => [
             'mediaEdit' => $this->responder->item($media, resolveHls: false),
         ]]);
@@ -151,7 +154,7 @@ class MediaController extends Controller implements HasMiddleware
         $payload = $this->responder->page($query->paginate((int) config('media.page_size', 24)), includeOriginalVideoUrls: true);
         $payload['meta']['audience_counts'] = $this->audienceCounts($scoped());
         if ($request->wantsSharingCounts()) {
-            $payload['meta']['sharing_counts'] = $this->sharingCounts($scoped());
+            $payload['meta']['sharing_counts'] = $this->sharingCounts($scoped(), $request->user());
         }
 
         return $payload;
@@ -161,13 +164,12 @@ class MediaController extends Controller implements HasMiddleware
      * The Privacy check's summary, under the same filters as the audience
      * counts: Everyone split by Explore listing, items with an active public
      * link (any audience), items others cannot see yet because they await
-     * review, and uploads not submitted yet (labelled apart from review: they
-     * are also counted in in_review until approved).
+     * review. The discard count is always account-wide, like Delete all.
      *
      * @param  Builder<Media>  $query
      * @return array{explore: int, unlisted: int, public_link: int, in_review: int, not_submitted: int}
      */
-    private function sharingCounts(Builder $query): array
+    private function sharingCounts(Builder $query, User $owner): array
     {
         $everyone = (clone $query)->toBase()
             ->where('audience', Audience::Everyone->value)
@@ -180,8 +182,8 @@ class MediaController extends Controller implements HasMiddleware
             'explore' => $everyone[1] ?? 0,
             'unlisted' => $everyone[0] ?? 0,
             'public_link' => (clone $query)->whereHas('shareLinks', fn (Builder $links) => $links->active())->count(),
-            'in_review' => (clone $query)->where('moderation_status', '!=', ModerationStatus::Approved->value)->count(),
-            'not_submitted' => (clone $query)->whereNull('submitted_at')->count(),
+            'in_review' => (clone $query)->whereNotNull('submitted_at')->where('moderation_status', '!=', ModerationStatus::Approved->value)->count(),
+            'not_submitted' => Media::query()->where('user_id', $owner->id)->notSubmitted()->count(),
         ];
     }
 
@@ -518,7 +520,7 @@ class MediaController extends Controller implements HasMiddleware
         ];
         if ($withNeighbours) {
             // Previous/Next within the owning identity's gallery, as this viewer may list it.
-            $payload['neighbours'] = $viewer instanceof User ? $this->neighbours->around($media, $viewer) : null;
+            $payload['neighbours'] = $viewer instanceof User ? $this->neighbours->around($media, $viewer, $request->string('submitted')->toString()) : null;
         }
 
         return $payload;
@@ -562,9 +564,11 @@ class MediaController extends Controller implements HasMiddleware
         }
 
         $user = $request->user();
-        $privacyBefore = $media->privacySnapshot();
 
-        return DB::transaction(function () use ($request, $media, $user, $privacyBefore): JsonResponse {
+        return DB::transaction(function () use ($request, $media, $user): JsonResponse {
+            $media = Media::query()->where('purpose', MediaPurpose::Gallery->value)->lockForUpdate()->findOrFail($media->id);
+            $this->authorizeOr404('update', $media);
+            $privacyBefore = $media->privacySnapshot();
             if ($request->has('title')) {
                 $title = $request->input('title');
                 $media->title = is_string($title) && trim($title) !== '' ? trim($title) : null;
@@ -611,25 +615,24 @@ class MediaController extends Controller implements HasMiddleware
             return response()->json(['success' => false, 'message' => 'Unauthenticated.'], 401);
         }
 
-        $media = Media::query()
-            ->whereIn('id', $request->mediaIds())
-            ->where('user_id', $user->id)
-            ->where('purpose', MediaPurpose::Gallery->value)
-            ->with(['audienceMembers', 'character:id,display_name', 'interests'])
-            ->get();
-
         $action = $request->action();
         $character = $request->character();
         $characterAudienceUserIds = $character instanceof Character ? $this->privacy->characterAudienceUserIds($character) : [];
 
         DB::transaction(function () use (
-            $media,
             $action,
             $character,
             $characterAudienceUserIds,
             $request,
             $user,
         ): void {
+            $media = Media::query()
+                ->whereIn('id', $request->mediaIds())
+                ->where('user_id', $user->id)
+                ->where('purpose', MediaPurpose::Gallery->value)
+                ->with(['audienceMembers', 'character:id,display_name', 'interests'])
+                ->orderBy('id')->lockForUpdate()->get();
+
             foreach ($media as $item) {
                 $privacyBefore = $item->privacySnapshot();
 
@@ -641,6 +644,9 @@ class MediaController extends Controller implements HasMiddleware
                     $item->character_id = null;
                     $item->save();
                 } elseif ($action === BulkUpdateMediaRequest::ACTION_SET_PRIVACY) {
+                    if ($item->character_id !== null) {
+                        throw ValidationException::withMessages(['media_ids' => 'Clear the character before editing privacy.']);
+                    }
                     $this->privacy->setPrivacy($item, $request->audience(), $request->discoverable(), $request->audienceUserIds());
                     $this->auditor->record($item, $user, $privacyBefore, $item->privacySnapshot(), $request);
                     $this->privacy->submitIfShared($item);

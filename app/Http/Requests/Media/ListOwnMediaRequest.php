@@ -82,7 +82,7 @@ class ListOwnMediaRequest extends ListMediaRequest
 
         $review = $this->validated('review');
         if ($review === 'in_review') {
-            $query->where('moderation_status', '!=', ModerationStatus::Approved->value);
+            $query->whereNotNull('submitted_at')->where('moderation_status', '!=', ModerationStatus::Approved->value);
         } elseif ($review === 'live') {
             $query->where('moderation_status', ModerationStatus::Approved->value);
         }

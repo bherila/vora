@@ -34,13 +34,21 @@ class ProfileContentQueries
     /**
      * @return Builder<Media>
      */
-    public function media(User $user, User $viewer, ?Character $character): Builder
+    public function media(User $user, User $viewer, ?Character $character, ?string $submitted = null): Builder
     {
         $query = Media::query()
             ->where('user_id', $user->id)
             ->where('purpose', MediaPurpose::Gallery->value)
             ->where('upload_status', 'ready')
             ->viewableBy($viewer);
+
+        if ($viewer->is($user)) {
+            if ($submitted === 'not_submitted') {
+                $query->notSubmitted();
+            } elseif ($submitted === 'submitted') {
+                $query->whereNotNull('media.submitted_at');
+            }
+        }
 
         if ($this->restrictions->denies($viewer, RestrictionCapability::MediaView)) {
             $query->where('media.user_id', $viewer->id);
