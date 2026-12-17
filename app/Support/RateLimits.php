@@ -76,6 +76,11 @@ final class RateLimits
 
     public static function register(): void
     {
+        RateLimiter::for('upload-agent-ip', fn (Request $request): Limit => Limit::perMinute(120)->by('upload-agent-ip:'.$request->ip()));
+        foreach (['upload-agent' => 60, 'upload-agent-connect' => 5, 'upload-agent-revoke' => 10, 'upload-agent-review' => 30] as $name => $limit) {
+            RateLimiter::for($name, fn (Request $request): Limit => Limit::perMinute($limit)->by($name.':'.self::subject($request)));
+        }
+
         RateLimiter::for('upload-submit', fn (Request $request): array => [
             Limit::perMinute(self::UPLOAD_SUBMIT_PER_MINUTE)->by('upload-submit:minute:'.self::subject($request)),
             Limit::perHour(self::UPLOAD_SUBMIT_PER_HOUR)->by('upload-submit:hour:'.self::subject($request)),

@@ -101,8 +101,9 @@ enforces are listed under "Security invariants" in [AGENTS.md](AGENTS.md).
   places and dates), and the capture time the browser read, verbatim and often without an
   offset (`reported_captured_at`). Both are in `Media::$hidden` and reach a response only
   through `MediaPresenter::uploaderOnly()`, which `MediaResponseService::forUploader()` adds
-  when the viewer uploaded the item. It is not part of `ownerView()`, because `adminView()`
-  inherits that, and ZIP entry names use only the base filename. Only Submit to an Event
+  when the viewer uploaded the item. The owner's authorized upload agent reads these same
+  facts through `UploadFacts`. The uploader block stays out of `ownerView()` because
+  `adminView()` inherits it. ZIP entry names use only the base filename. Only Submit to an Event
   interprets the capture time, in the Event's time zone, and attendees then see it as
   `taken_at`. Both are cleared when the row is anonymised (`MediaService::delete()`). vora
   trusts the client to send the path it read and does not check it against the file. Camera
@@ -116,6 +117,14 @@ enforces are listed under "Security invariants" in [AGENTS.md](AGENTS.md).
   `request_id`, a hash of its input and its result (`upload_submit_requests`); a retry with the
   same id and input replays that result without re-checking the files, so a file deleted or
   changed since gets the recorded answer. The records are kept, not pruned.
+
+## Upload organizer
+
+The [upload MCP server](docs/media/upload-agent.md) trusts the client chosen by the owner with metadata for their ready uploads, including private paths. It treats filenames, paths and destination names as data. The endpoint accepts one JSON-RPC object per request and authenticates only a dedicated bearer token. It never returns file contents, presigned URLs, share tokens or member rosters. Owner queries always constrain user_id, including for administrators.
+
+The signed-in owner grants access for 30 minutes. Keep the bearer out of logs and URLs, use HTTPS and configure APP_URL to the public origin. The server stores a digest in a trusted shared cache. The credential remains independent of the browser session until expiry, replacement or revocation. Requests recheck account eligibility and the identity binding. With provider enforcement enabled they also verify the provider generation and recovery epoch.
+
+An agent can propose a list but cannot consent. An authenticated browser shows a freshly verified list and receives the one-time confirmation value. The POST accepts only that value and the CSRF token. The owner lock serializes confirmations. The server checks the proposal against the connection, owner, files, active links, access settings and membership before it applies the normal Submit plan, under the same transaction. Proposals expire within ten minutes. A changed snapshot requires a fresh review.
 
 ## Requests
 

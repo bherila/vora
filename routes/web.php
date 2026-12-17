@@ -63,6 +63,7 @@ use App\Http\Controllers\StaticPageController;
 use App\Http\Controllers\Story\AuthorshipInviteController;
 use App\Http\Controllers\Story\StoryAuthorController;
 use App\Http\Controllers\StoryController;
+use App\Http\Controllers\UploadAgentController;
 use App\Http\Controllers\UploadController;
 use App\Http\Controllers\UploadDuplicateController;
 use App\Http\Controllers\VideoChapterController;
@@ -397,6 +398,14 @@ Route::middleware(['auth', 'approved'])->group(function () {
         Route::get('/count', [AuthorshipInviteController::class, 'count']);
         Route::post('/{storyAuthor}/accept', [AuthorshipInviteController::class, 'accept']);
         Route::post('/{storyAuthor}/decline', [AuthorshipInviteController::class, 'decline']);
+    });
+
+    Route::prefix('uploads/agent')->name('upload-agent.')->controller(UploadAgentController::class)->group(function (): void {
+        Route::get('/', 'show')->name('show');
+        Route::post('/connect', 'connect')->middleware('throttle:upload-agent-connect')->name('connect');
+        Route::post('/revoke', 'revoke')->middleware('throttle:upload-agent-revoke')->name('revoke');
+        Route::get('/review/{id}', 'review')->whereUuid('id')->middleware('throttle:upload-agent-review')->name('review');
+        Route::post('/review/{id}', 'confirm')->whereUuid('id')->middleware('throttle:upload-submit')->name('confirm');
     });
 
     // Upload now, share on Submit (docs/media/upload-draft-review.md). The
