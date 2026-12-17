@@ -533,7 +533,7 @@ export function EventsPage() {
   const tabClassName = 'shrink-0 whitespace-nowrap rounded-full bg-muted px-3 py-1.5 text-sm hover:bg-accent aria-[current=page]:bg-foreground aria-[current=page]:text-background';
   const showEventHeading = !!selectedEvent && mediaHeading === selectedEvent.name;
   const hasSelection = !loading && selectedItems.length > 0;
-  const renderThumbnails = (list: EventMediaItem[], startIndex = 0): ReactNode => <MediaThumbnailGrid items={list} priorityCount={Math.max(0, THUMBNAIL_GRID_FIRST_ROW - startIndex)} selecting={selecting} selectedIds={selectedIds} onSelectionChange={setSelectedIds} canSelect={canSelectItem} getHref={(item) => pageUrl(params, { item: item.ulid })} renderOverlay={(media) => {
+  const renderThumbnails = (list: EventMediaItem[], startIndex = 0): ReactNode => <MediaThumbnailGrid items={list} gallerySize={items.length} priorityCount={Math.max(0, THUMBNAIL_GRID_FIRST_ROW - startIndex)} selecting={selecting} selectedIds={selectedIds} onSelectionChange={setSelectedIds} canSelect={canSelectItem} getHref={(item) => pageUrl(params, { item: item.ulid })} renderOverlay={(media) => {
     const item = byId.get(media.id);
     if (!item) return null;
     const status = eventMediaStatus(item);

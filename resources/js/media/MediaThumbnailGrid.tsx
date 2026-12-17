@@ -3,11 +3,14 @@ import type { ReactNode } from 'react';
 
 import { MediaThumbnail } from '@/media/MediaGrid';
 import type { MediaItem } from '@/media/types';
-import { WindowedTileList } from '@/media/WindowedTileList';
+import { useNearbyPreview } from '@/media/useNearbyPreview';
+import { WINDOW_THRESHOLD, WindowedTileList } from '@/media/WindowedTileList';
 import { safeInternalUrl } from '@/security/dom-url';
 
 interface MediaThumbnailGridProps {
   items: MediaItem[];
+  /** The gallery may consist of many small days, each below the row threshold. */
+  gallerySize?: number;
   getHref: (item: MediaItem) => string | null;
   /** While selecting, tiles toggle selection instead of opening the item. */
   selecting?: boolean;
@@ -33,6 +36,7 @@ export const THUMBNAIL_GRID_FIRST_ROW = 6;
 export function MediaThumbnailGrid({
   items,
   getHref,
+  gallerySize = items.length,
   selecting = false,
   selectedIds = [],
   onSelectionChange,
@@ -41,6 +45,7 @@ export function MediaThumbnailGrid({
   priorityCount = THUMBNAIL_GRID_FIRST_ROW,
 }: MediaThumbnailGridProps) {
   const selected = new Set(selectedIds);
+  const smallDay = items.length <= WINDOW_THRESHOLD && gallerySize > WINDOW_THRESHOLD;
   const toggle = (item: MediaItem, checked: boolean): void => {
     onSelectionChange?.(checked ? [...selectedIds, item.id] : selectedIds.filter((id) => id !== item.id));
   };
@@ -53,7 +58,9 @@ export function MediaThumbnailGrid({
         const label = item.title || item.original_filename || 'Untitled media';
         const href = safeInternalUrl(getHref(item));
         const selectable = selecting && !!onSelectionChange && canSelect(item);
-        const tile = <MediaThumbnail item={item} priority={index < priorityCount} />;
+        const tile = smallDay
+          ? <DayThumbnail item={item} priority={index < priorityCount} />
+          : <MediaThumbnail item={item} priority={index < priorityCount} />;
 
         return (
           <>
@@ -89,4 +96,14 @@ export function MediaThumbnailGrid({
       }}
     </WindowedTileList>
   );
+}
+
+interface DayThumbnailProps {
+  item: MediaItem;
+  priority: boolean;
+}
+
+function DayThumbnail({ item, priority }: DayThumbnailProps) {
+  const { ref, visible } = useNearbyPreview(true, priority);
+  return <span ref={ref} className="block size-full">{visible && <MediaThumbnail item={item} priority={priority} />}</span>;
 }
