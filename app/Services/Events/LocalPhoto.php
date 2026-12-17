@@ -91,6 +91,41 @@ final class LocalPhoto
         ];
     }
 
+    /** @return array{rgb: string, jpeg: ?string} */
+    public static function comparison(string $path, ?MediaDerivativeKind $kind): array
+    {
+        $mime = self::mimeType($path);
+        if ($mime === null) {
+            throw new RuntimeException('Image format cannot be compared.');
+        }
+        $image = self::decode($path, $mime);
+        $orientation = $mime === 'image/jpeg' ? (int) ((@exif_read_data($path) ?: [])['Orientation'] ?? 1) : 1;
+        $sample = self::upright(self::fit($image, 64), $orientation);
+        $rgb = pack('nn', imagesx($sample), imagesy($sample));
+        for ($y = 0; $y < imagesy($sample); $y++) {
+            for ($x = 0; $x < imagesx($sample); $x++) {
+                $rgb .= substr(pack('N', imagecolorat($sample, $x, $y)), 1);
+            }
+        }
+        if ($kind === null) {
+            return ['rgb' => $rgb, 'jpeg' => null];
+        }
+
+        // Render from exactly the pixels compared, so a browser-supplied
+        // derivative cannot substitute a different image or transfer EXIF.
+        $thumb = $kind === MediaDerivativeKind::Thumbnail;
+        $output = self::upright(self::fit($image, $thumb ? self::THUMBNAIL_MAX_EDGE : MediaDerivativeKind::DISPLAY_MAX_EDGE), $orientation);
+        ob_start();
+        try {
+            $ok = imagejpeg($output, null, $thumb ? self::THUMBNAIL_QUALITY : self::DISPLAY_QUALITY);
+            $jpeg = ob_get_contents();
+        } finally {
+            ob_end_clean();
+        }
+
+        return ['rgb' => $rgb, 'jpeg' => $ok && is_string($jpeg) && $jpeg !== '' ? $jpeg : null];
+    }
+
     public static function read(string $path, string $mimeType, ?string $fileHash = null): self
     {
         $size = filesize($path);

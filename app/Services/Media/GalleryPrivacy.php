@@ -3,8 +3,11 @@
 namespace App\Services\Media;
 
 use App\Enums\Audience;
+use App\Events\ContentPrivacySynced;
+use App\Models\AudienceMember;
 use App\Models\Character;
 use App\Models\Media;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The privacy edits a gallery item takes: a persona, whose privacy it then
@@ -14,6 +17,82 @@ use App\Models\Media;
  */
 class GalleryPrivacy
 {
+    /**
+     * Apply the fields shared by a locked set of gallery drafts. No storage
+     * key changes here. Keep model observers for existing posts and verified
+     * version groups. Submit synchronizes announcements after membership.
+     *
+     * @param  list<Media>  $drafts
+     * @param  array<string,mixed>  $privacy
+     */
+    public function submitDrafts(array $drafts, string $batch, array $privacy = []): void
+    {
+        $attributes = ['upload_batch' => $batch, 'submitted_at' => now()] + $privacy;
+        $plain = [];
+        foreach ($drafts as $media) {
+            $media->forceFill($attributes);
+            if ($media->canonical_post_id !== null || $media->announcement_post_id !== null || $media->version_sha256 !== null
+                || ($privacy === [] && $media->announce_on_approval)) {
+                $media->save();
+            } else {
+                $plain[] = $media->id;
+                $media->syncOriginalAttributes(array_keys($attributes));
+            }
+        }
+        if ($plain !== []) {
+            Media::query()->whereKey($plain)->update($attributes);
+        }
+    }
+
+    /**
+     * All drafts in a Submit get the same allowlist. Flush changes before
+     * synchronizing the announcements and recording each policy.
+     *
+     * @param  list<Media>  $drafts
+     * @param  list<int>  $members
+     */
+    public function replaceMembers(array $drafts, array $members): void
+    {
+        $morph = (new Media)->getMorphClass();
+        AudienceMember::query()->where('privacyable_type', $morph)
+            ->whereIn('privacyable_id', array_column($drafts, 'id'))->delete();
+        $rows = [];
+        foreach ($drafts as $media) {
+            foreach ($members as $id) {
+                $rows[] = ['privacyable_type' => $morph, 'privacyable_id' => $media->id, 'user_id' => $id];
+                if (count($rows) === 150) {
+                    AudienceMember::query()->fillAndInsert($rows);
+                    $rows = [];
+                }
+            }
+        }
+        if ($rows !== []) {
+            AudienceMember::query()->fillAndInsert($rows);
+        }
+        foreach ($drafts as $media) {
+            ContentPrivacySynced::dispatch($media);
+        }
+    }
+
+    /**
+     * @param  list<Media>  $drafts
+     * @param  list<int>  $ids
+     */
+    public function replaceInterests(array $drafts, array $ids): void
+    {
+        DB::table('media_interests')->whereIn('media_id', array_column($drafts, 'id'))->delete();
+        $tags = [];
+        $now = now();
+        foreach ($drafts as $media) {
+            foreach (array_unique($ids) as $id) {
+                $tags[] = ['media_id' => $media->id, 'interest_id' => $id, 'created_at' => $now, 'updated_at' => $now];
+            }
+        }
+        foreach (array_chunk($tags, 200) as $chunk) {
+            DB::table('media_interests')->insert($chunk);
+        }
+    }
+
     /**
      * A persona's allowlist, when its audience is Specific people.
      *
