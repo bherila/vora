@@ -146,6 +146,22 @@ export class VideoPlayback {
     }
   }
 
+  /** Hide native controls only for the lifetime of a working preview bar. */
+  attachPreviewControls(): () => void {
+    this.video.controls = false;
+    return () => { this.video.controls = true; };
+  }
+
+  setVolume(volume: number): void {
+    this.video.muted = false;
+    this.video.volume = volume;
+  }
+
+  toggleMute(): void {
+    if (this.video.volume === 0) this.setVolume(1);
+    else this.video.muted = !this.video.muted;
+  }
+
   /** Seek to `seconds`, clamped to the video's duration. */
   seek(seconds: number): void {
     if (this.disposed || !Number.isFinite(seconds)) {

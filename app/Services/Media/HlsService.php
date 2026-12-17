@@ -8,6 +8,7 @@ use App\Services\FileStorageService;
 use App\Support\VideoQuality;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
+use League\Flysystem\FilesystemException;
 
 /**
  * Bridges the app to the out-of-band s3-hls transcoder's output bucket (the
@@ -27,6 +28,10 @@ class HlsService
 {
     /** The transcoder writes at most this many perceptual matches per output. */
     private const MAX_PERCEPTUAL_MATCHES = 20;
+
+    public const THUMBNAILS = 'trickplay/thumbnails.vtt';
+
+    public const TRICKPLAY_RECHECK_DAYS = 7;
 
     /** A scheme-prefixed content id, e.g. `sha256:<hex>`. */
     private const CONTENT_ID_PATTERN = '/^[a-z][a-z0-9]{0,15}:[A-Za-z0-9._-]{1,128}$/';
@@ -165,7 +170,10 @@ class HlsService
             return;
         }
         $checkedAt = $video->video_metadata_checked_at;
-        $complete = $video->video_frame_rate !== null && $video->video_width !== null;
+        // Revisit complete older outputs occasionally for the optional sprite backfill.
+        $complete = $video->video_frame_rate !== null && $video->video_width !== null
+            && ($video->video_has_trickplay === true || ($video->video_has_trickplay === false
+                && $checkedAt?->gt(now()->subDays(self::TRICKPLAY_RECHECK_DAYS))));
         if ($checkedAt !== null && ($complete || $checkedAt->gt(now()->subHours(self::METADATA_RECHECK_HOURS)))) {
             return;
         }
@@ -188,6 +196,7 @@ class HlsService
             $video->video_width = $width;
             $video->video_height = $height;
         }
+        $video->video_has_trickplay = ($decoded['trickplay']['vtt'] ?? null) === self::THUMBNAILS;
         $video->video_metadata_checked_at = now();
         $video->saveQuietly();
     }
@@ -201,22 +210,32 @@ class HlsService
      * not-yet-resolved video reads as "processing" until it is opened (the single
      * show/stream endpoints resolve it). This keeps listings at O(1) network I/O.
      *
-     * @return array{status: string, master_url: ?string}
+     * @return array{status: string, master_url: ?string, thumbnails_url: ?string}
      */
     public function status(Media $video, bool $resolve = true): array
     {
         if (! $video->type->isVideo()) {
-            return ['status' => 'not_applicable', 'master_url' => null];
+            return ['status' => 'not_applicable', 'master_url' => null, 'thumbnails_url' => null];
         }
 
         $ready = $resolve ? $this->ensureResolved($video) : $video->isHlsReady();
 
         if (! $ready) {
-            return ['status' => 'processing', 'master_url' => null];
+            return ['status' => 'processing', 'master_url' => null, 'thumbnails_url' => null];
+        }
+
+        if ($resolve) {
+            try {
+                $this->ensureVideoMetadata($video);
+            } catch (FilesystemException $e) {
+                // A failed optional metadata read must not prevent playback.
+                report($e);
+            }
         }
 
         return [
             'status' => 'ready',
+            'thumbnails_url' => $video->video_has_trickplay ? route('media.hls', ['media' => $video->id, 'path' => self::THUMBNAILS], false) : null,
             // Keep this app-relative so playback follows the browser's actual
             // origin instead of a potentially stale deploy-time APP_URL.
             'master_url' => route('media.hls', ['media' => $video->id, 'path' => 'master.m3u8'], false),
@@ -320,6 +339,24 @@ class HlsService
             return null;
         }
 
+        if ($relativePath === self::THUMBNAILS) {
+            // Only the fixed sprite names are valid. Never forward an arbitrary
+            // cue URL, even if an upstream metadata file is malformed.
+            if (strlen($body) > 256 * 1024) {
+                return null;
+            }
+            $lines = [];
+            foreach (preg_split('/\R/', $body) ?: [] as $line) {
+                if (preg_match('/^(sprite-[0-9]{1,4}\.jpg)(#xywh=\d{1,4},\d{1,4},\d{1,4},\d{1,4})$/D', $line, $matches)) {
+                    $lines[] = $urlFor('trickplay/'.$matches[1]).$matches[2];
+                } elseif (preg_match('/^(?:WEBVTT|\d+|\d{2,4}:\d\d:\d\d\.\d{3} --> \d{2,4}:\d\d:\d\d\.\d{3})?$/D', $line)) {
+                    $lines[] = $line;
+                }
+            }
+
+            return ['body' => implode("\n", $lines), 'contentType' => 'text/vtt'];
+        }
+
         return [
             'body' => $this->rewriteManifest($body, $relativePath, $urlFor),
             'contentType' => 'application/vnd.apple.mpegurl',
@@ -362,7 +399,7 @@ class HlsService
     private function segmentRedirectFor(?string $contentId, string $relativePath): ?array
     {
         if ($contentId === null || ! $this->isSafeRelativePath($relativePath)
-            || ! $this->isPlayerAssetPath($relativePath) || $this->keyId($relativePath) !== null) {
+            || $relativePath === self::THUMBNAILS || ! $this->isPlayerAssetPath($relativePath) || $this->keyId($relativePath) !== null) {
             return null;
         }
         $timing = self::segmentUrlTiming(now()->getTimestamp());
@@ -413,6 +450,7 @@ class HlsService
     {
         return match (strtolower(pathinfo($relativePath, PATHINFO_EXTENSION))) {
             'ts' => 'video/mp2t',
+            'jpg' => 'image/jpeg',
             'm4s', 'mp4' => 'video/mp4',
             default => 'application/octet-stream',
         };
@@ -420,7 +458,7 @@ class HlsService
 
     public function isManifestPath(string $relativePath): bool
     {
-        return Str::endsWith(strtolower($relativePath), '.m3u8');
+        return $relativePath === self::THUMBNAILS || Str::endsWith(strtolower($relativePath), '.m3u8');
     }
 
     /**
@@ -432,7 +470,9 @@ class HlsService
      */
     public function isPlayerAssetPath(string $relativePath): bool
     {
-        return $this->keyId($relativePath) !== null
+        return $relativePath === self::THUMBNAILS
+            || preg_match('/^trickplay\/sprite-[0-9]{1,4}\.jpg$/D', $relativePath) === 1
+            || $this->keyId($relativePath) !== null
             || (! in_array('keys', explode('/', $relativePath), true) && preg_match('/\.(m3u8|m4s|mp4|ts)$/iD', $relativePath) === 1);
     }
 

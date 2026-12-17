@@ -119,6 +119,7 @@ class Media extends Model
         'border_pdq_pending',
         'photo_border_kept',
         'video_metadata_checked_at',
+        'video_has_trickplay',
         // The browser's raw capture time for a private upload; owner-only.
         'reported_captured_at',
         // Where the file sat in the folder its owner chose; uploader-only
@@ -225,6 +226,7 @@ class Media extends Model
             'video_height' => 'integer',
             'video_fps' => 'float',
             'video_metadata_checked_at' => 'datetime',
+            'video_has_trickplay' => 'boolean',
             'submitted_at' => 'datetime',
         ];
     }

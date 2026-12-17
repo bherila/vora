@@ -125,6 +125,9 @@ class LibraryPresenter
         }
         $video = $media->type->isVideo() ? $this->hls->status($media, $resolveHls) : null;
         if (($video['status'] ?? null) === 'ready') {
+            if ($video['thumbnails_url'] !== null) {
+                $video['thumbnails_url'] = route('library.hls', ['ulid' => $item->ulid, 'path' => HlsService::THUMBNAILS], false);
+            }
             $video['master_url'] = route('library.hls', ['ulid' => $item->ulid, 'path' => 'master.m3u8'], false);
         }
 

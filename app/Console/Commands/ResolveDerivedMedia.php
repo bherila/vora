@@ -165,9 +165,10 @@ class ResolveDerivedMedia extends Command
             ->where('upload_status', 'ready')
             ->where('moderation_status', '!=', ModerationStatus::Rejected->value)
             ->where(fn (Builder $due) => $due->whereNull('video_metadata_checked_at')->orWhere(
-                fn (Builder $unknown) => $unknown->where(fn (Builder $missing) => $missing->whereNull('video_width')->orWhereNull('video_frame_rate'))
+                fn (Builder $unknown) => $unknown->where(fn (Builder $missing) => $missing->whereNull('video_width')->orWhereNull('video_frame_rate')->orWhereNull('video_has_trickplay'))
                     ->where('video_metadata_checked_at', '<', now()->subHours(HlsService::METADATA_RECHECK_HOURS)),
-            ))
+            )->orWhere(fn (Builder $backfill) => $backfill->where('video_has_trickplay', false)
+                ->where('video_metadata_checked_at', '<', now()->subDays(HlsService::TRICKPLAY_RECHECK_DAYS))))
             ->orderBy('video_metadata_checked_at')->orderBy('id')->limit($limit)->get();
 
         $read = 0;
