@@ -191,7 +191,7 @@ export function UploadGrid({
   const privacyText = destination.kind === 'event'
     ? selectedEvent
       ? `${selectedEvent.visibility === 'specific' ? 'Selected attendees of' : 'Everyone at'} ${selectedEvent.name}${eventUploadsRequireReview ? ', after review' : ''}. Event access decides this.`
-      : events?.length === 0 ? 'No events are available for uploads. Ask an administrator to add an event or grant access.' : 'Choose where these photos and videos belong.'
+      : 'Only you can see these files.'
     : destination.kind === 'collection' && !selectedCollection
       ? `Choose one of your collections, or ${unfiledLabel(libraryName)} to keep these out of any collection.`
       : selectedCollection?.shared
@@ -424,7 +424,12 @@ export function UploadGrid({
   const submitDisabled = busy || working || submitting || target === null || ulids.length + unknown.length === 0;
   const left = activeCount + waitingCount;
   const chooseBeforeSubmit = target === null && tiles.length > 0;
-  const submitNote = chooseBeforeSubmit ? 'Choose where to submit. Until then, only you can see these files.' : busy
+  const needsEvent = target === null && destination.kind === 'event';
+  const noEvents = needsEvent && !events?.length;
+  const eventIntro = noEvents
+    ? 'You can upload privately now. Ask an organizer for event access to share your files.'
+    : 'Upload now and choose an event later. Only you can see your files until you press Add.';
+  const submitNote = busy
     ? compact ? `You can submit when uploading finishes (${left} left).` : `Available when uploading finishes (${left} left).${hasVideo ? ' Videos can keep processing after you submit.' : ''}`
     : hasVideo && ulids.length > 0 ? 'Videos keep processing after you submit.' : '';
 
@@ -436,7 +441,7 @@ export function UploadGrid({
   const progressSub = submitted
     ? (destination.kind === 'library' || (destination.kind === 'collection' && !selectedCollection?.shared) ? 'Only you can see them.'
       : `${(isProfile ? !skipReview : destination.kind === 'event' ? eventUploadsRequireReview : !skipReview) ? 'Visible after review' : 'Shared'}${hasVideo ? ' · videos finish processing in the background' : ''}`)
-    : busy ? (target === null ? 'Uploading privately. Choose where to submit when ready.' : 'Keep this page open')
+    : busy ? (target === null ? 'Uploading privately. Keep this page open.' : 'Keep this page open')
       : counted.length === 0 ? (ulids.length > 0 ? 'Files you added before can still be submitted' : '')
         : chooseBeforeSubmit ? 'Only you can see these files.' : `Ready to submit${failedCount ? ` · ${failedCount} failed` : ''}`;
   const counts: { label: string; value: string }[] = submitted
@@ -500,11 +505,23 @@ export function UploadGrid({
     </div>
   </section>;
 
+  // Keep one picker within reach even when the first upload is many rows above.
+  const destinationPicker = <div className="min-w-0">
+    <UploadDestinationPicker destination={destination} profile={profile !== null} events={events} collections={collections} libraryName={libraryName}
+      disabled={locked || working} onChange={onDestinationChange} />
+    {chooseBeforeSubmit && <p className="mt-1.5 text-sm text-muted-foreground">
+      {noEvents ? 'No events are available. Ask an organizer for access. Your files are private.'
+        : needsEvent ? 'Choose an event. Your files stay private until you press Add.'
+          : 'Choose where to submit. Until then, only you can see these files.'}
+    </p>}
+    {!compact && locked && !submitted && <p className="mt-1 text-xs text-muted-foreground">To change where these go, start over.</p>}
+  </div>;
+
   const emptyState = compact
     ? <div className="flex flex-col items-center gap-2 px-7 py-16 text-center">
       <Grid2x2Plus aria-hidden="true" className="size-11 text-zinc-500" strokeWidth={1.5} />
       <div className="mt-1 text-lg font-semibold">Add photos &amp; videos</div>
-      <p className="text-sm text-muted-foreground">They upload as soon as you pick them. Nothing is shared until you tap {isProfile ? 'Post' : 'Add'}. {tipsLink}</p>
+      <p className="text-sm text-muted-foreground">{needsEvent ? eventIntro : `They upload as soon as you pick them. Nothing is shared until you tap ${isProfile ? 'Post' : 'Add'}.`} {tipsLink}</p>
       <Button type="button" className="mt-3.5 h-12 w-full rounded-xl text-base" onClick={chooseFiles}>Choose photos &amp; videos</Button>
       <p className="text-xs text-muted-foreground">Opens your photo library, camera or Files</p>
     </div>
@@ -635,11 +652,10 @@ export function UploadGrid({
           : <span className="w-16" />}
       </div>
       <div className="flex-1 pb-72">
-        <div className={cn('border-b px-4 py-2', locked && 'opacity-80')}>
+        {!chooseBeforeSubmit && <div className={cn('border-b px-4 py-2', locked && 'opacity-80')}>
           {isProfile && <UploadIdentityChips disabled={working || submitting || submitted !== null} />}
-          <UploadDestinationPicker destination={destination} profile={profile !== null} events={events} collections={collections} libraryName={libraryName}
-            disabled={locked || working} onChange={onDestinationChange} />
-        </div>
+          {destinationPicker}
+        </div>}
         {resumeOffer}
         {tiles.length === 0 && !submitted ? emptyState : <>
           <div className="flex items-center justify-between px-4 pb-2 pt-2.5 text-[13px] text-muted-foreground">
@@ -651,7 +667,7 @@ export function UploadGrid({
           {busy && <p className="mx-4 my-3 rounded-[10px] border border-amber-200 bg-amber-50 px-3 py-2.5 text-[13px] text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">Keep Vora open until uploading finishes. Switching apps or locking your phone pauses uploads; they pick up again when you come back.</p>}
         </>}
       </div>
-      {(tiles.length > 0 || submitted) && <div className="fixed inset-x-0 bottom-0 z-30 flex flex-col gap-2.5 border-t bg-background/95 px-4 pb-[max(1.875rem,env(safe-area-inset-bottom))] pt-2.5 shadow-[0_-6px_20px_rgba(0,0,0,0.06)]">
+      {(tiles.length > 0 || submitted) && <div role="region" aria-label="Upload controls" className="fixed inset-x-0 bottom-0 z-30 flex flex-col gap-2.5 border-t bg-background/95 px-4 pb-[max(1.875rem,env(safe-area-inset-bottom))] pt-2.5 shadow-[0_-6px_20px_rgba(0,0,0,0.06)]">
         {selecting ? <div className="flex items-center gap-3">
           <span className="flex-1 font-semibold">{selected.length ? `${plural(selected.length, 'file')} selected` : 'Tap files to remove'}</span>
           <Button type="button" variant="outline" disabled={selected.length === 0} className="min-h-11 border-red-300 px-4.5 font-semibold text-red-700"
@@ -666,14 +682,16 @@ export function UploadGrid({
             {busy && !submitted && <Button type="button" variant="outline" className="min-h-10 flex-none px-3" onClick={() => setConfirm({ kind: 'stop' })}>Stop</Button>}
             {!busy && retryable > 0 && !submitted && <Button type="button" variant="outline" className="min-h-10 flex-none px-3" disabled={submitting || working} onClick={() => grid.retry()}>Retry {retryable}</Button>}
           </div>
-          {!submitted && <button type="button" onClick={() => { if (isProfile) setPrivacyOpen(true); }} aria-disabled={!isProfile}
-            className="flex min-h-12 items-center gap-2.5 rounded-[10px] border bg-background px-3 py-2 text-left">
-            <Eye aria-hidden="true" className="size-4.5 flex-none text-muted-foreground" strokeWidth={2} />
-            <span className="min-w-0 flex-1 text-sm"><span className="block font-semibold">{privacyTitle}</span><span className="block truncate text-muted-foreground">{privacySub}</span></span>
-            {isProfile && <ChevronLeft aria-hidden="true" className="size-4 rotate-180 text-muted-foreground" />}
-          </button>}
-          {submitButton}
-          {submitNote && !submitted && <p id="upload-submit-note" className="-mt-1 text-center text-[12.5px] text-muted-foreground">{submitNote}</p>}
+          {chooseBeforeSubmit ? destinationPicker : <>
+            {!submitted && <button type="button" onClick={() => { if (isProfile) setPrivacyOpen(true); }} aria-disabled={!isProfile}
+              className="flex min-h-12 items-center gap-2.5 rounded-[10px] border bg-background px-3 py-2 text-left">
+              <Eye aria-hidden="true" className="size-4.5 flex-none text-muted-foreground" strokeWidth={2} />
+              <span className="min-w-0 flex-1 text-sm"><span className="block font-semibold">{privacyTitle}</span><span className="block truncate text-muted-foreground">{privacySub}</span></span>
+              {isProfile && <ChevronLeft aria-hidden="true" className="size-4 rotate-180 text-muted-foreground" />}
+            </button>}
+            {submitButton}
+            {submitNote && !submitted && <p id="upload-submit-note" className="-mt-1 text-center text-[12.5px] text-muted-foreground">{submitNote}</p>}
+          </>}
         </>}
       </div>}
       {dialogs}
@@ -686,7 +704,7 @@ export function UploadGrid({
       <div className="min-w-0 flex-[1_1_420px]">
         <a href={back.href} onClick={requestLeave} className="text-sm text-muted-foreground hover:text-foreground">&larr; Back to {back.label}</a>
         <h1 className="mb-1 mt-2 break-words text-3xl font-bold leading-tight">{heading}</h1>
-        <p className="text-muted-foreground">Drop photos, videos or folders anywhere in the grid. They upload right away; nothing is shared until you submit. {tipsLink}</p>
+        <p className="text-muted-foreground">{needsEvent && !chooseBeforeSubmit ? eventIntro : 'Drop photos, videos or folders anywhere in the grid. They upload right away. Nothing is shared until you submit.'} {tipsLink}</p>
       </div>
     </div>
     {resumeOffer}
@@ -718,12 +736,8 @@ export function UploadGrid({
         </section>
       </div>
       <aside aria-label="Upload controls" className="sticky top-4 flex max-h-[calc(100dvh-2rem)] min-w-0 flex-col gap-4 overflow-y-auto p-1">
-      {isProfile && <UploadIdentityChips disabled={working || submitting || submitted !== null} />}
-      <div className="min-w-0">
-        <UploadDestinationPicker destination={destination} profile={profile !== null} events={events} collections={collections} libraryName={libraryName}
-          disabled={locked || working} onChange={onDestinationChange} />
-        {locked && !submitted && <p className="mt-1 text-xs text-muted-foreground">To change where these go, start over.</p>}
-      </div>
+        {isProfile && <UploadIdentityChips disabled={working || submitting || submitted !== null} />}
+        {destinationPicker}
         {(tiles.length > 0 || submitted) && <div role="status" aria-live="polite" className="flex flex-col gap-2.5 rounded-[14px] border bg-card px-4 py-3.5 shadow-[0_10px_30px_rgba(0,0,0,0.10)]">
           <div className="flex items-center gap-2.5">
             {done && doneMark}
@@ -739,17 +753,17 @@ export function UploadGrid({
           {!submitted && !busy && retryable > 0 && <Button type="button" variant="outline" className="min-h-10" disabled={submitting || working} onClick={() => grid.retry()}>Retry {retryable} failed</Button>}
           {!submitted && busy && <Button type="button" variant="outline" className="min-h-10" onClick={() => setConfirm({ kind: 'stop' })}>Stop uploading</Button>}
         </div>}
-        <section aria-label="Sharing" className="flex flex-col gap-4 rounded-[14px] border bg-card p-4.5">
+        {!needsEvent && !chooseBeforeSubmit && <section aria-label="Sharing" className="flex flex-col gap-4 rounded-[14px] border bg-card p-4.5">
           {!submitted && profileControls}
           {!submitted && <p className="rounded-[10px] border border-blue-200 bg-blue-50 px-3.5 py-3 text-sm text-blue-950 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-100">{summary}</p>}
           <div className="relative flex flex-col">
-            {busy && !chooseBeforeSubmit && !submitted && !confirm && !tipsOpen && <div role="tooltip" id="upload-submit-tip" className="absolute bottom-[calc(100%+10px)] left-1/2 w-max max-w-65 -translate-x-1/2 rounded-lg bg-zinc-900 px-2.5 py-1.5 text-center text-[13px] leading-snug text-white">
+            {busy && !submitted && !confirm && !tipsOpen && <div role="tooltip" id="upload-submit-tip" className="absolute bottom-[calc(100%+10px)] left-1/2 w-max max-w-65 -translate-x-1/2 rounded-lg bg-zinc-900 px-2.5 py-1.5 text-center text-[13px] leading-snug text-white">
               Wait for uploads to finish<span aria-hidden="true" className="absolute -bottom-1.25 left-1/2 -ml-1.25 size-2.5 rotate-45 bg-zinc-900" />
             </div>}
             {submitButton}
           </div>
           {submitNote && !submitted && <p id="upload-submit-note" className="-mt-2 text-[13px] text-muted-foreground">{submitNote}</p>}
-        </section>
+        </section>}
       </aside>
     </div>
     {dialogs}
