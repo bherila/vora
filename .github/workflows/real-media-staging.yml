@@ -164,7 +164,9 @@ jobs:
 
       - name: Generate a disposable wrapping key for encrypted playback
         run: |
-          echo "LOCAL_STAGING_HLS_KEKS=fixture:$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+          kek=$(openssl rand -base64 32)
+          echo "::add-mask::$kek"
+          echo "LOCAL_STAGING_HLS_KEKS=fixture:$kek" >> "$GITHUB_ENV"
 
       - name: Start disposable loopback-only services
         run: docker compose -f docker/local/compose.yaml up -d --no-build

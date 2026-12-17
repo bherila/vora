@@ -22,7 +22,13 @@ final class GoHlsOutputTest extends TestCase
         ]);
         $video = Media::factory()->video()->approved()->create(['hls_content_id' => 'sha256:'.str_repeat('a', 64)]);
         $this->artisan('media:hls-keys:check')->expectsOutputToContain('Checked 1 encrypted')->assertSuccessful();
-        $this->artisan('media:hls-encryption:verify', ['ulid' => $video->ulid])
-            ->expectsOutputToContain('120p/index.m3u8 PASS')->expectsOutputToContain('240p/index.m3u8 PASS')->assertSuccessful();
+        $master = file($root.'/by-id/'.$video->hls_content_id.'/master.m3u8', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        $variants = array_filter($master, fn (string $line) => ! str_starts_with($line, '#'));
+        $this->assertCount(2, $variants);
+        $verify = $this->artisan('media:hls-encryption:verify', ['ulid' => $video->ulid]);
+        foreach ($variants as $variant) {
+            $verify->expectsOutputToContain($variant.' PASS');
+        }
+        $verify->assertSuccessful();
     }
 }
