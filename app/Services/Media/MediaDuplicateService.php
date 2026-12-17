@@ -182,7 +182,9 @@ class MediaDuplicateService
         $rows = Media::query()->where('user_id', $user->id)->where('upload_status', 'ready')
             ->whereIn('purpose', [MediaPurpose::Gallery->value, MediaPurpose::Event->value, MediaPurpose::Library->value])
             ->whereIn('file_hash', $hashes)
-            ->with(['character:id,is_linked', 'event:id,ulid'])
+            ->with(['character:id,is_linked', 'event:id,ulid',
+                'libraryItems' => fn ($items) => $items->where('user_id', $user->id)->select(['user_id', 'media_id', 'ulid']),
+            ])
             ->orderByDesc('id')->limit(count($hashes) * $perHash)
             ->get();
         foreach ($rows as $media) {

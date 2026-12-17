@@ -187,7 +187,7 @@ export const VIDEO_POSTER_STEP_TIMEOUT_MS = 8_000;
  * be decoded/drawn (e.g. an unsupported codec) or doesn't respond in time, so
  * the caller falls back to a posterless upload.
  */
-export async function generateVideoPoster(file: File, signal?: AbortSignal): Promise<Blob | null> {
+export async function generateVideoPoster(file: File, signal?: AbortSignal, onDuration?: (ms: number) => void): Promise<Blob | null> {
   const url = URL.createObjectURL(file);
   const video = document.createElement('video');
   video.muted = true;
@@ -197,6 +197,7 @@ export async function generateVideoPoster(file: File, signal?: AbortSignal): Pro
 
   try {
     await waitForEvent(video, 'loadedmetadata', signal);
+    if (Number.isFinite(video.duration) && video.duration > 0) onDuration?.(Math.round(video.duration * 1000));
     // A short offset avoids an all-black first frame; clamp to the duration.
     const target = Number.isFinite(video.duration) ? Math.min(0.5, video.duration / 2) : 0;
     video.currentTime = target;

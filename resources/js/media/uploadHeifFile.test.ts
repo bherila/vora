@@ -23,7 +23,7 @@ const put = jest.mocked(putToSignedUrl);
 const preview = jest.mocked(prepareHeifPhoto);
 const original = new File(['untouched-heic-original'], 'photo.HEIC', { type: 'image/heic' });
 
-function upload(file = original): Promise<void> {
+function upload(file = original): Promise<unknown> {
   return uploadMediaFile({ file, title: '', destination: { kind: 'event', ulid: 'event-one' }, signal: new AbortController().signal, onProgress: jest.fn() });
 }
 
