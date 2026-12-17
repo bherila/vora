@@ -1,4 +1,4 @@
-import { ChevronDown, ImagePlus, Layers, LayoutGrid, Link2, List, Pencil, RefreshCw, SlidersHorizontal, Star } from 'lucide-react';
+import { ChevronDown, ImagePlus, LayoutGrid, Link2, List, Pencil, RefreshCw, SlidersHorizontal, Star } from 'lucide-react';
 import { type MouseEvent, type PointerEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
@@ -24,7 +24,7 @@ import { BulkTransferActions } from '@/media/BulkTransferActions';
 import { MediaGrid } from '@/media/MediaGrid';
 import { MediaThumbnailGrid, THUMBNAIL_GRID_FIRST_ROW } from '@/media/MediaThumbnailGrid';
 import { prefetchAllowed, prefetchInto, preloadImage, TtlCache } from '@/media/prefetch';
-import { LiveBadge } from '@/media/TileBadges';
+import { LiveBadge, VersionsBadge } from '@/media/TileBadges';
 import type { PageMeta } from '@/media/types';
 import { VideoQualityBadges } from '@/media/VideoQuality';
 
@@ -467,7 +467,7 @@ export function EventsPage() {
     return <>
       {(item.photo_versions || item.live) && <span className="pointer-events-none absolute left-1 top-1 flex gap-0.5">
         {item.live && <LiveBadge overlay />}
-        {item.photo_versions && <span className="flex items-center gap-0.5 rounded bg-black/65 px-1 py-0.5 text-[11px] text-white"><Layers aria-hidden="true" className="size-3" /><span aria-hidden="true">{item.photo_versions.visible_count}</span><span className="sr-only">{item.photo_versions.visible_count} versions{item.photo_versions.is_preferred ? ' · Preferred' : ''}</span></span>}
+        {item.photo_versions && <VersionsBadge count={item.photo_versions.visible_count} preferred={item.photo_versions.is_preferred} />}
       </span>}
       {status !== 'Shared' && <span className="pointer-events-none absolute bottom-1 left-1 max-w-[calc(100%-2rem)] truncate rounded bg-black/65 px-1.5 py-0.5 text-[11px] text-white">{status}</span>}
       {item.type === 'video' && <VideoQualityBadges quality={item.video_quality} overlay />}
