@@ -129,6 +129,7 @@ export function UploadGrid({
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [working, setWorking] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [submitWarning, setSubmitWarning] = useState('');
   const requestIds = useRef(new Map<string, string>());
   const leaving = useRef(false);
   const scanGeneration = useRef(0);
@@ -314,6 +315,7 @@ export function UploadGrid({
     if (!unsaved) {
       grid.reset();
       requestIds.current.clear();
+      setSubmitWarning('');
       setSubmitted(null);
       setFolderNotice('');
       return;
@@ -328,6 +330,7 @@ export function UploadGrid({
       setScanning(false);
       await grid.discard();
       requestIds.current.clear();
+      setSubmitWarning('');
       setConfirm(null);
       setFolderNotice('');
       then?.();
@@ -369,6 +372,7 @@ export function UploadGrid({
   const submit = async (): Promise<void> => {
     if (submitDisabled || target === null) return;
     setSubmitting(true);
+    let confirmed = 0;
     try {
       let send = ulids;
       // A file finished by an earlier attempt may not have reported its ulid.
@@ -385,10 +389,15 @@ export function UploadGrid({
         confirmShared: selectedCollection?.shared === true,
         profile: isProfile ? { characterId, audience, audienceUserIds, discoverable: discoverable && !(characterId === null && onlyMe), announce: announce && !onlyMe, interestIds } : null,
         ulids: send,
-      });
+      }, (done) => { confirmed = done; });
+      setSubmitWarning('');
       setSubmitted({ count, skipped: skippedCount });
       setSelecting(false);
     } catch (error) {
+      if (requestIds.current.size > 0) {
+        const progress = confirmed ? `${plural(confirmed, 'file')} confirmed. ` : '';
+        setSubmitWarning(`${progress}Some files may already be shared. Retry with the same settings to finish. Discard only removes files still awaiting submission.`);
+      }
       toast.error(typeof error === 'string' ? error : error instanceof Error ? error.message : 'Could not submit. Try again.');
     } finally {
       setSubmitting(false);
@@ -526,10 +535,15 @@ export function UploadGrid({
     {folderNotice && <p role="status" className="px-4 text-sm text-muted-foreground">{folderNotice}</p>}
   </>;
 
+  const reusing = tiles.some((tile) => tile.skip?.kind === 'duplicate' && tile.skip.match?.reusable && tile.skip.match.where !== 'not_submitted');
   const submitButton = submitted
     ? <Button asChild className={cn('w-full font-semibold', compact ? 'h-12 rounded-xl text-base' : 'h-12 rounded-[10px] text-base')}><a href={doneHref}>View {place}</a></Button>
-    : <Button type="button" disabled={submitDisabled} aria-describedby={submitNote ? 'upload-submit-note' : undefined} onClick={() => void submit()}
-      className={cn('w-full font-semibold', compact ? 'h-12 rounded-xl text-base' : 'h-12 rounded-[10px] text-base')}>{submitLabel}</Button>;
+    : <>
+      {reusing && <p className="text-sm">Previously submitted files keep their existing privacy settings.</p>}
+      {submitWarning && <p role="alert" className="text-sm">{submitWarning}</p>}
+      <Button type="button" disabled={submitDisabled} aria-describedby={submitNote ? 'upload-submit-note' : undefined} onClick={() => void submit()}
+      className={cn('w-full font-semibold', compact ? 'h-12 rounded-xl text-base' : 'h-12 rounded-[10px] text-base')}>{submitLabel}</Button>
+    </>;
 
   const dialogs = <>
     <Dialog open={tipsOpen} onOpenChange={setTipsOpen}>
@@ -574,14 +588,14 @@ export function UploadGrid({
         <AlertDialogTitle className="text-xl">{confirm?.kind === 'stop' ? 'Stop uploading?' : confirm?.kind === 'clear' ? 'Start over?' : 'Leave this page?'}</AlertDialogTitle>
         <AlertDialogDescription className="text-zinc-700 dark:text-zinc-300">
           {busy ? `${plural(left, 'file')} ${left === 1 ? 'is' : 'are'} still uploading and won’t finish. ` : ''}
-          {uploadedCount === 0 ? (confirm?.kind === 'leave' ? 'Nothing has been submitted.' : 'Nothing is kept.')
+          {submitWarning || (uploadedCount === 0 ? (confirm?.kind === 'leave' ? 'Nothing has been submitted.' : 'Nothing is kept.')
             : confirm?.kind === 'leave'
               ? `The ${plural(uploadedCount, 'file')} already uploaded ${uploadedCount === 1 ? 'hasn’t' : 'haven’t'} been submitted. Keep ${uploadedCount === 1 ? 'it' : 'them'} private in Your media to submit later, or discard ${uploadedCount === 1 ? 'it' : 'them'}.`
-              : `The ${plural(uploadedCount, 'file')} already uploaded ${uploadedCount === 1 ? 'hasn’t' : 'haven’t'} been submitted, so ${uploadedCount === 1 ? 'it’ll' : 'they’ll'} be discarded.`}
+              : `The ${plural(uploadedCount, 'file')} already uploaded ${uploadedCount === 1 ? 'hasn’t' : 'haven’t'} been submitted, so ${uploadedCount === 1 ? 'it’ll' : 'they’ll'} be discarded.`)}
         </AlertDialogDescription>
         <div className={cn('flex gap-2', compact ? 'flex-col' : 'flex-wrap justify-end')}>
           <Button type="button" disabled={working} className={cn('min-h-11', compact && 'order-first')} onClick={() => setConfirm(null)}>{busy ? 'Keep uploading' : 'Stay here'}</Button>
-          {confirm?.kind === 'leave' && confirm.href && <Button type="button" variant="outline" disabled={working} className="min-h-11" onClick={() => void leaveKeepingPrivate(confirm.href!)}>Leave and keep private</Button>}
+          {confirm?.kind === 'leave' && confirm.href && <Button type="button" variant="outline" disabled={working} className="min-h-11" onClick={() => void leaveKeepingPrivate(confirm.href!)}>{submitWarning ? 'Leave and keep remaining files private' : 'Leave and keep private'}</Button>}
           <Button type="button" variant="outline" disabled={working} className="min-h-11 border-red-300 text-red-700 hover:text-red-800"
             onClick={() => {
               const href = confirm?.kind === 'leave' ? confirm.href : undefined;

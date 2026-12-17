@@ -114,6 +114,21 @@ it('submits a shared collection in calls of at most 100, each with its own reque
   expect(screen.getByRole('link', { name: 'View Family' })).toHaveAttribute('href', '/library?collection=fam');
 });
 
+it('warns about a lost Submit response and retries with the same request id', async () => {
+  jest.mocked(fetchWrapper.post).mockRejectedValueOnce(new Error('Lost response'));
+  render(<Harness />);
+  choose(photos('lost.jpg'));
+  const submit = await screen.findByRole('button', { name: 'Add 1 file to Family' });
+  await waitFor(() => expect(submit).toBeEnabled());
+  fireEvent.click(submit);
+  expect(await screen.findByText(/Some files may already be shared/)).toBeVisible();
+  fireEvent.click(submit);
+  await screen.findByText('Added 1 file to Family');
+  const calls = jest.mocked(fetchWrapper.post).mock.calls;
+  expect(calls).toHaveLength(2);
+  expect(calls[1]![1].request_id).toBe(calls[0]![1].request_id);
+});
+
 it('skips a file already uploaded, explains why, and still counts a reusable copy toward Submit', async () => {
   jest.mocked(findPrivateUploadDuplicates).mockResolvedValue({
     duplicates: new Set([hashOf('old.jpg')]),
