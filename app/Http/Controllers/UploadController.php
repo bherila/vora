@@ -99,6 +99,7 @@ class UploadController extends Controller
                 wantsDisplay: $request->displaySize() !== null,
                 displaySizeBytes: $request->displaySize(),
                 submitted: false,
+                sourcePath: $request->validated('source_path'),
             );
         });
 
@@ -108,7 +109,7 @@ class UploadController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => $this->responder->item($media, includeOriginalVideoUrl: true),
+            'data' => $this->responder->forUploader($this->responder->item($media, includeOriginalVideoUrl: true), $media, $user),
             'upload_batch' => $batch,
             'destination' => $destination->toArray(),
             'upload_url' => $result['upload_url'],
@@ -216,7 +217,7 @@ class UploadController extends Controller
         return response()->json([
             'success' => true,
             'batch' => $this->batchPayload($record, $user),
-            ...$this->responder->page($page, includeOriginalVideoUrls: true),
+            ...$this->responder->page($page, includeOriginalVideoUrls: true, uploader: $user),
         ]);
     }
 

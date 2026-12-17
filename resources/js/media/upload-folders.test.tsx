@@ -57,7 +57,7 @@ beforeEach(() => {
   window.history.replaceState({}, '', '/upload?collection=abc&from=%2Flibrary%3Fcollection%3Dabc');
 });
 
-it('uploads dropped folders at once into the chosen collection, sending only basenames, and skips the same file twice', async () => {
+it('uploads dropped folders at once into the chosen collection, sending basenames with folder paths apart, and skips the same file twice', async () => {
   render(<MediaUploadPage />);
   expect(screen.getByRole('heading', { name: 'Upload to Family' })).toBeVisible();
   expect(screen.getByRole('link', { name: /Back to Library/ })).toHaveAttribute('href', '/library?collection=abc');
@@ -77,6 +77,9 @@ it('uploads dropped folders at once into the chosen collection, sending only bas
   const calls = jest.mocked(uploadMediaFile).mock.calls.map(([item]) => item);
   expect(calls.map(({ file }) => file.name)).toEqual(['one.jpg', 'loose.jpg', 'clip.MOV']);
   expect(calls[2]?.file.type).toBe('video/quicktime');
+  // The folder path goes only to source_path, for files that came from a folder.
+  expect(calls.map(({ sourcePath }) => sourcePath)).toEqual(['Trip/one.jpg', null, 'More/clip.MOV']);
+  expect(calls.map(({ title }) => title)).toEqual(['one', 'loose', 'clip']);
   const first = calls[0]!.destination;
   const batch = first.kind === 'private' ? first.uploadBatch : '';
   expect(batch).toMatch(/^[0-9a-f-]{36}$/);

@@ -96,6 +96,18 @@ enforces are listed under "Security invariants" in [AGENTS.md](AGENTS.md).
   is never a visibility gate; it only keeps the item out of the feed and labels it. Widening
   its privacy by an edit, or creating a public share link for it, counts as submitting it to
   the profile (no feed update is made).
+- **Folder paths and non-Event capture times are the uploader's alone.** A private upload
+  keeps `source_path`, the file's path inside the folder its owner chose (it can name people,
+  places and dates), and the capture time the browser read, verbatim and often without an
+  offset (`reported_captured_at`). Both are in `Media::$hidden` and reach a response only
+  through `MediaPresenter::uploaderOnly()`, which `MediaResponseService::forUploader()` adds
+  when the viewer uploaded the item. It is not part of `ownerView()`, because `adminView()`
+  inherits that, and ZIP entry names use only the base filename. Only Submit to an Event
+  interprets the capture time, in the Event's time zone, and attendees then see it as
+  `taken_at`. Both are cleared when the row is anonymised (`MediaService::delete()`). vora
+  trusts the client to send the path it read and does not check it against the file. Camera
+  make and model are not stored: they are a device fingerprint that could link a Separate
+  persona to its owner.
 - **A shared Library collection overrides an item's own privacy.** Its members see every item
   in it. Submit to a shared collection therefore requires the client to send
   `destination.confirm_shared`, and committed gallery media cannot be added to one from

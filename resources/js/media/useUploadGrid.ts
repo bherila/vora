@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { fetchWrapper } from '@/fetchWrapper';
+import { folderSourcePath } from '@/media/folderSelection';
 import { computeFileHash } from '@/media/imageProcessing';
 import { isClipCandidate, isStillCandidate, pairLivePhotos } from '@/media/livePhoto';
 import { type MediaItem, mediaTypeForFile } from '@/media/types';
@@ -208,6 +209,8 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
       try {
         const media = await uploadMediaFile({
           file, title: titleFor(file), liveClip: tile.liveClip, checkedHash: tile.hash, reservation: tile.reservation,
+          // A tile's name is its folder path when it came from a folder.
+          sourcePath: folderSourcePath(tile.name),
           destination: { kind: 'private', uploadBatch: batchRef.current, destination: target },
           signal: controller.signal,
           onDuration: (durationMs) => { if (generation.current === generationAtStart) patch(tile.id, { durationMs }); },
@@ -363,7 +366,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     update(() => items.map((media): GridTile => {
       const ready = media.upload_status === 'ready';
       return {
-        id: nextId.current++, name: media.original_filename ?? media.title ?? 'Upload', file: null, liveClip: null, type: media.type,
+        id: nextId.current++, name: media.uploader_only?.source_path ?? media.original_filename ?? media.title ?? 'Upload', file: null, liveClip: null, type: media.type,
         status: ready ? 'uploaded' : 'failed', progress: ready ? 100 : 0,
         error: ready ? null : 'This file did not finish uploading. Add it again to finish, or remove it.',
         hash: null, reservation: null, media: { id: media.id, ulid: media.ulid }, skip: null,

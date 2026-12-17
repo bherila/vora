@@ -1,3 +1,4 @@
+import { readPhotoMetadata } from '@/media/photoMetadata';
 import { putToSignedUrl, readMultipartSession, saveMultipartSession, uploadMultipartFile } from '@/media/upload';
 import { postUpload, UploadHttpError } from '@/media/uploadRequest';
 import { readVideoCaptureTime } from '@/media/videoMetadata';
@@ -90,4 +91,38 @@ test('a refused duplicate names the copy already there', async () => {
     expect(error.duplicate).toBe(true);
     expect(error.duplicateMatch).toEqual({ ulid: '01HZOLD0000000000000000000', where: 'not_submitted', reusable: true });
   });
+});
+
+test('sends a folder path as source_path only with a private reservation', async () => {
+  post.mockImplementation(async (url) => url === '/api/uploads' || url === '/api/library/uploads' ? reserved(61, '01HZPRIVATE000000000000061') : { success: true });
+  const photo = new File(['photo'], 'IMG_1.jpg', { type: 'image/jpeg' });
+  const destination = { kind: 'private' as const, uploadBatch: batch, destination: { kind: 'profile' as const } };
+
+  await uploadMediaFile({ file: photo, title: 'IMG_1', destination, sourcePath: 'Trip/Day 1/IMG_1.jpg', signal: new AbortController().signal, onProgress: jest.fn() });
+  const body = post.mock.calls.find(([url]) => url === '/api/uploads')?.[1] as Record<string, unknown>;
+  expect(body).toMatchObject({ filename: 'IMG_1.jpg', title: 'IMG_1', source_path: 'Trip/Day 1/IMG_1.jpg' });
+
+  // A loosely chosen file has none.
+  post.mockClear();
+  await uploadMediaFile({ file: photo, title: 'IMG_1', destination, sourcePath: null, signal: new AbortController().signal, onProgress: jest.fn() });
+  expect(post.mock.calls.find(([url]) => url === '/api/uploads')?.[1]).not.toHaveProperty('source_path');
+
+  // The older per-destination routes never send it.
+  post.mockClear();
+  await uploadMediaFile({ file: photo, title: 'IMG_1', destination: { kind: 'library', collectionUlid: null }, sourcePath: 'Trip/IMG_1.jpg', signal: new AbortController().signal, onProgress: jest.fn() });
+  expect(post.mock.calls.find(([url]) => url === '/api/library/uploads')?.[1]).not.toHaveProperty('source_path');
+});
+
+test.each([
+  ['profile', { kind: 'profile' as const }],
+  ['collection', { kind: 'collection' as const, ulid: '01HZCOLLECTION000000000001' }],
+])('sends the capture time as read for a private upload to a %s', async (_name, target) => {
+  jest.mocked(readPhotoMetadata).mockResolvedValueOnce({ has_gps: false, has_capture_time: true, has_camera: true, captured_at: '2026-06-01T14:30:00' });
+  post.mockImplementation(async (url) => url === '/api/uploads' ? reserved(71, '01HZPRIVATE000000000000071') : { success: true });
+  await uploadMediaFile({
+    file: new File(['photo'], 'IMG_1.jpg', { type: 'image/jpeg' }), title: 'IMG_1',
+    destination: { kind: 'private', uploadBatch: batch, destination: target }, signal: new AbortController().signal, onProgress: jest.fn(),
+  });
+  // No offset in EXIF: sent as read, for the server to keep until a destination is known.
+  expect(post.mock.calls.find(([url]) => url === '/api/uploads')?.[1]).toMatchObject({ captured_at: '2026-06-01T14:30:00' });
 });

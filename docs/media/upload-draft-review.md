@@ -62,7 +62,11 @@ review of that plan. Where the two documents disagree, this one wins.
   Submit.
 - **Client metadata:** the client sends `photo_metadata` and the raw
   `captured_at` for every upload, not only for events, so Submit can turn the
-  row into event media.
+  row into event media. A file picked or dropped with its folder also sends
+  `source_path`, its NFC path inside that folder (at most 1024 characters and
+  32 segments; no control characters, backslashes, empty, `.` or `..`
+  segments; refused, not rewritten, when it is not NFC). Both are kept as sent
+  and shown only to the uploader, in `uploader_only` (see SECURITY.md).
 - **Audit:** `recordCreation` stores the private snapshot at reserve.
 
 ### Submit: `POST /api/uploads/commit`
