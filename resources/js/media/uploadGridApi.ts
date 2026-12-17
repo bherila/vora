@@ -1,0 +1,118 @@
+import { fetchWrapper } from '@/fetchWrapper';
+import type { Audience, MediaItem } from '@/media/types';
+import type { MediaUploadDestination } from '@/media/uploadDestination';
+import type { ServerUploadDestination } from '@/media/uploadMediaFile';
+
+/** The server's most ulids per Submit call (SubmitUploadsRequest::MAX_MEDIA). */
+export const SUBMIT_CHUNK = 100;
+
+/** Null while an Event or collection still has to be chosen. */
+export function serverDestination(destination: MediaUploadDestination): ServerUploadDestination | null {
+  switch (destination.kind) {
+    case 'profile': return { kind: 'profile' };
+    case 'library': return { kind: 'collection', ulid: null };
+    case 'event': return destination.ulid ? { kind: 'event', ulid: destination.ulid } : null;
+    case 'collection': return destination.ulid ? { kind: 'collection', ulid: destination.ulid } : null;
+  }
+}
+
+/** The page's destination for a batch the server stored (resume). */
+export function pageDestination(destination: { kind: string; ulid: string | null }): MediaUploadDestination | null {
+  switch (destination.kind) {
+    case 'profile': return { kind: 'profile' };
+    case 'event': return destination.ulid ? { kind: 'event', ulid: destination.ulid } : null;
+    case 'collection': return destination.ulid ? { kind: 'collection', ulid: destination.ulid } : { kind: 'library' };
+    default: return null;
+  }
+}
+
+export function newUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  // RFC 4122 v4 from getRandomValues, for browsers without randomUUID.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/** A session that still has files not submitted (GET /api/uploads/batches). */
+export interface UnsubmittedBatch {
+  upload_batch: string;
+  destination: { kind: string; ulid: string | null; name: string | null };
+  updated_at: string | null;
+  not_submitted_count: number;
+}
+
+export async function fetchUnsubmittedBatches(): Promise<UnsubmittedBatch[]> {
+  const response = await fetchWrapper.get('/api/uploads/batches') as { data?: UnsubmittedBatch[] };
+  return Array.isArray(response?.data) ? response.data : [];
+}
+
+/** Every file of one session not submitted yet, oldest first (100 a page). */
+export async function fetchBatchMedia(batch: string, maxPages = 20): Promise<MediaItem[]> {
+  const items: MediaItem[] = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const response = await fetchWrapper.get(`/api/uploads/batches/${encodeURIComponent(batch)}?page=${page}`) as {
+      data?: MediaItem[]; meta?: { current_page?: number; last_page?: number };
+    };
+    items.push(...(Array.isArray(response?.data) ? response.data : []));
+    const last = response?.meta?.last_page ?? 1;
+    if (page >= last) break;
+  }
+  return items;
+}
+
+/** Profile Submit settings; other destinations take their access from the destination. */
+export interface ProfileSubmitSettings {
+  characterId: number | null;
+  audience: Audience;
+  audienceUserIds: number[];
+  discoverable: boolean;
+  announce: boolean;
+  interestIds: number[];
+}
+
+export interface SubmitOptions {
+  uploadBatch: string;
+  destination: ServerUploadDestination;
+  /** Only for a shared collection: the owner was told its members will see these. */
+  confirmShared?: boolean;
+  profile?: ProfileSubmitSettings | null;
+  ulids: string[];
+}
+
+interface CommitResponse {
+  data?: { results?: { ulid: string; status: string }[] };
+}
+
+/**
+ * Submit in calls of at most 100, each with its own request id (a retry of
+ * one call would resend the same id) and the same batch.
+ */
+export async function submitUploads({ uploadBatch, destination, confirmShared, profile, ulids }: SubmitOptions, onChunk?: (done: number) => void): Promise<number> {
+  const profileFields = destination.kind === 'profile' && profile ? (profile.characterId !== null
+    ? { character_id: profile.characterId, interest_ids: profile.interestIds, announce: profile.announce }
+    : {
+      character_id: null,
+      audience: profile.audience,
+      audience_user_ids: profile.audience === 'specific' ? profile.audienceUserIds : [],
+      discoverable: profile.discoverable,
+      interest_ids: profile.interestIds,
+      announce: profile.announce,
+    }) : {};
+  let done = 0;
+  for (let start = 0; start < ulids.length; start += SUBMIT_CHUNK) {
+    const chunk = ulids.slice(start, start + SUBMIT_CHUNK);
+    const response = await fetchWrapper.post('/api/uploads/commit', {
+      request_id: newUuid(),
+      upload_batch: uploadBatch,
+      destination: { ...destination, ...(confirmShared ? { confirm_shared: true } : {}) },
+      media_ulids: chunk,
+      ...profileFields,
+    }) as CommitResponse;
+    done += response?.data?.results?.length ?? chunk.length;
+    onChunk?.(done);
+  }
+  return done;
+}
