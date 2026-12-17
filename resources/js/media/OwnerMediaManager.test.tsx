@@ -33,6 +33,7 @@ const item: MediaItem = {
 
 beforeEach(() => {
   jest.mocked(useMediaListing).mockReturnValue({
+    page: 1,
     items: [item],
     loading: false,
     loadingMore: false,

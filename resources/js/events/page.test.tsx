@@ -162,7 +162,7 @@ describe('EventsPage', () => {
     expect(await screen.findByRole('link', { name: 'Open First pending' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Select' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Details view' }));
-    expect(screen.queryByRole('checkbox', { name: 'Select all on this page' })).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: 'Select all loaded items' })).toBeNull();
     expect(screen.queryByRole('checkbox', { name: 'Select First pending' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Gallery view' }));
     fireEvent.click(await screen.findByRole('link', { name: 'Open First pending' }));
@@ -212,10 +212,10 @@ describe('EventsPage', () => {
     jest.mocked(fetchWrapper.post).mockRejectedValueOnce('Storage limit reached.');
     render(<EventsPage />);
     expect(await screen.findByRole('link', { name: 'Open Welcome video' })).toBeInTheDocument();
-    expect(screen.queryByRole('checkbox', { name: 'Select all on this page' })).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: 'Select all loaded items' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Select' }));
     expect(screen.queryByRole('link', { name: 'Open Welcome video' })).toBeNull();
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select all on this page' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select all loaded items' }));
     expect(screen.getByText('1 selected')).toBeInTheDocument();
     expect(screen.queryByRole('checkbox', { name: 'Select Pending upload' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Save selected to Library' }));
@@ -226,15 +226,78 @@ describe('EventsPage', () => {
     expect(await screen.findByRole('checkbox', { name: 'Select Welcome video' })).not.toBeChecked();
   });
 
+  it('appends once per intersection, warms thumbnails only, and keeps later rows and scroll on Back', async () => {
+    const OriginalObserver = window.IntersectionObserver;
+    const OriginalImage = window.Image;
+    let intersect = (): void => {};
+    window.IntersectionObserver = jest.fn((callback) => {
+      intersect = () => callback([{ isIntersecting: true }]);
+      return { observe: jest.fn(), disconnect: jest.fn() };
+    }) as unknown as typeof IntersectionObserver;
+    FakeImage.sources = [];
+    window.Image = FakeImage as unknown as typeof Image;
+    const second = { ...media, id: 12, ulid: 'later', type: 'photo', title: 'Later', thumbnail_url: '/later-small', url: '/later-full' };
+    const implementation = jest.mocked(fetchWrapper.get).getMockImplementation()!;
+    jest.mocked(fetchWrapper.get).mockImplementation(async (url) => {
+      if (url === '/api/events/media?page=2') return { data: [media, second], meta: { ...meta, current_page: 2, has_more: false } };
+      if (url === '/api/events/media/later') return { data: second };
+      return implementation(url);
+    });
+    try {
+      render(<EventsPage />);
+      await screen.findByRole('button', { name: 'Load more' });
+      act(() => { intersect(); intersect(); });
+      const tile = await screen.findByRole('link', { name: 'Open Later' });
+      expect(screen.getAllByRole('link', { name: 'Open Welcome video' })).toHaveLength(1);
+      expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+      expect(jest.mocked(fetchWrapper.get).mock.calls.filter(([url]) => url === '/api/events/media?page=2')).toHaveLength(1);
+      expect(FakeImage.sources).toEqual(['/later-small']);
+      expect(window.location.search).toBe('');
+      Object.defineProperty(window, 'scrollY', { configurable: true, value: 1200 });
+      fireEvent.click(tile);
+      await screen.findByRole('dialog');
+      act(() => { window.history.back(); });
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(window.scrollTo).toHaveBeenCalledWith(0, 1200));
+      expect(screen.getByRole('link', { name: 'Open Later' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Open Welcome video' })).toBeInTheDocument();
+    } finally {
+      window.IntersectionObserver = OriginalObserver;
+      window.Image = OriginalImage;
+    }
+  });
+
+  it('keeps existing tiles on a failed append and drops a late retry after a sort change', async () => {
+    let finish = (): void => {};
+    let requests = 0;
+    const implementation = jest.mocked(fetchWrapper.get).getMockImplementation()!;
+    jest.mocked(fetchWrapper.get).mockImplementation(async (url) => {
+      if (url !== '/api/events/media?page=2') return implementation(url);
+      if (++requests === 1) throw new Error('Try later');
+      return new Promise((resolve) => {
+        finish = () => resolve({ data: [{ ...media, id: 99, ulid: 'stale', title: 'Stale' }], meta: { ...meta, current_page: 2, has_more: false } });
+      });
+    });
+    render(<EventsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    expect(screen.getByRole('link', { name: 'Open Welcome video' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Sort media'), { target: { value: 'recent' } });
+    await waitFor(() => expect(fetchWrapper.get).toHaveBeenCalledWith('/api/events/media?page=1&sort=recent'));
+    await act(async () => { finish(); });
+    expect(screen.queryByRole('link', { name: 'Open Stale' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Load more' })).toBeEnabled();
+  });
+
   it('retains event and favorite filters through pagination and browser history', async () => {
     window.history.replaceState({}, '', '/events?event_ulid=event-one&favorites_of=7');
     render(<EventsPage />);
     await screen.findByRole('link', { name: 'Open Welcome video' });
     expect(screen.getByLabelText('Favorites by')).toHaveValue('7');
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     await waitFor(() => expect(fetchWrapper.get).toHaveBeenCalledWith('/api/events/media?page=2&event_ulid=event-one&favorites_of=7'));
     act(() => { window.history.replaceState({}, '', '/events?event_ulid=event-one&favorites_of=7'); window.dispatchEvent(new PopStateEvent('popstate')); });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled());
+    expect(window.location.search).toBe('?event_ulid=event-one&favorites_of=7');
   });
 
   it('offers attendee uploads and their visible favorites without exposing account email', async () => {
