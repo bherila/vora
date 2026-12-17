@@ -8,8 +8,8 @@ import { moduleEnabled } from '@/instance';
 import { DiscardUnsubmittedButton } from '@/media/DiscardUnsubmittedButton';
 import { MediaBulkEditDialog } from '@/media/MediaBulkEditDialog';
 import { MediaGrid } from '@/media/MediaGrid';
-import type { CharacterOption } from '@/media/MediaUploader';
 import type { MediaItem, MediaTypeFilter, PageMeta } from '@/media/types';
+import type { CharacterOption } from '@/media/uploadDestination';
 import { useMediaListing } from '@/media/useMediaListing';
 
 type AudienceFilter = NonNullable<keyof NonNullable<PageMeta['audience_counts']>>;

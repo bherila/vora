@@ -11,7 +11,7 @@ import { useActiveIdentityId } from '@/identity';
 import type { FolderSelection } from '@/media/folderSelection';
 import { isClipCandidate, isStillCandidate, type LivePhotoPair, pairLivePhotos } from '@/media/livePhoto';
 import { type Audience } from '@/media/types';
-import { type MediaUploadDestination, type UploadCollectionOption, type UploadEventOption } from '@/media/uploadDestination';
+import { type MediaUploadDestination, type ProfileUploadContext, type UploadCollectionOption, type UploadEventOption } from '@/media/uploadDestination';
 import { unfiledLabel, UploadDestinationPicker } from '@/media/UploadDestinationPicker';
 import { UploadIdentityChips } from '@/media/UploadIdentityChips';
 import { discardUploadReservation, UploadAttemptError, uploadMediaFile, type UploadTarget } from '@/media/uploadMediaFile';
@@ -20,20 +20,6 @@ import { uploadsSkipReview } from '@/media/uploadReview';
 import { useScreenWakeLock } from '@/media/useScreenWakeLock';
 import { useUploadQueue } from '@/media/useUploadQueue';
 import { activeRestriction } from '@/restrictions';
-
-/** A character the upload can be associated with (privacy is inherited from it). */
-export interface CharacterOption {
-  id: number;
-  display_name: string;
-  audience: Audience;
-  audience_user_ids: number[];
-}
-
-/** What a profile upload can choose from: the owner's personas and their last interests. */
-export interface ProfileUploadContext {
-  characters: CharacterOption[];
-  last_interest_ids: number[];
-}
 
 const AUDIENCE_READERS: Record<Exclude<Audience, 'specific'>, (owner: string) => string> = {
   everyone: () => 'anyone signed in',
@@ -111,7 +97,8 @@ interface MediaUploaderProps {
 }
 
 /**
- * The /upload page's uploader, for every destination. Profile uploads are
+ * Legacy direct uploader used by the upload regression tests. UploadGrid
+ * handles /upload with private drafts and Submit. Profile uploads here are
  * made *on* a profile (the account or one of its personas) and choose their
  * audience; Event and Library uploads take their access from the destination.
  * Duplicate checks follow the destination, so changing it before the batch
