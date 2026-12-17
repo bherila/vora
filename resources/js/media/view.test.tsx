@@ -263,3 +263,11 @@ it('does not offer to start a chapter from a moment while the chapter editor is 
   fireEvent.click(screen.getByRole('button', { name: 'Open the moment at 1:01' }));
   expect(within(screen.getByRole('dialog')).queryByRole('button', { name: 'Start a chapter here' })).toBeNull();
 });
+
+it('keeps deletion and a way back to Your media when profiles are disabled', () => {
+  mockReadInitialData.mockReturnValue({ mediaView: mediaItem(true), instance: { modules: { profiles: false } } });
+  render(<MediaViewPage />);
+  expect(screen.getByRole('link', { name: 'Back to Your media' })).toHaveAttribute('href', '/me/media');
+  expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Edit' })).toBeNull();
+});

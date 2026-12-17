@@ -112,6 +112,8 @@ class MediaController extends Controller implements HasMiddleware
         // the editable block (see MediaPresenter::editable()).
         $media->load(['interests', 'character:id,display_name', 'audienceMembers', 'user.characters:id,user_id,display_name']);
 
+        $media->loadCount(['shareLinks as active_share_links_count' => fn ($links) => $links->active()]);
+
         return view('media.edit', ['initialData' => [
             'mediaEdit' => $this->responder->item($media, resolveHls: false),
         ]]);
@@ -518,7 +520,7 @@ class MediaController extends Controller implements HasMiddleware
         ];
         if ($withNeighbours) {
             // Previous/Next within the owning identity's gallery, as this viewer may list it.
-            $payload['neighbours'] = $viewer instanceof User ? $this->neighbours->around($media, $viewer) : null;
+            $payload['neighbours'] = $viewer instanceof User ? $this->neighbours->around($media, $viewer, $request->string('submitted')->toString()) : null;
         }
 
         return $payload;
