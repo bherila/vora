@@ -2,13 +2,18 @@
 
 namespace Tests\Feature\Media;
 
+use App\Enums\Audience;
+use App\Enums\RestrictionCapability;
 use App\Models\Character;
 use App\Models\Media;
+use App\Models\MediaObject;
 use App\Models\User;
+use App\Models\UserRestriction;
 use App\Models\VideoMoment;
 use App\Services\FileStorageService;
 use App\Services\Media\MediaModerationService;
 use App\Services\Media\MediaObjectKeys;
+use App\Services\Media\MediaObjectService;
 use App\Services\Media\MediaService;
 use App\Services\Privacy\BlockService;
 use App\Services\UserAccountService;
@@ -81,6 +86,123 @@ class VideoMomentTest extends TestCase
         Storage::disk('hls')->put('by-id/'.self::CONTENT."/frames/{$ms}.jpg", 'full-frame-bytes');
     }
 
+    private function copy(User $owner, array $attributes = []): Media
+    {
+        $key = MediaObject::VERIFIED_PREFIX.'clip.mp4';
+        $object = app(MediaObjectService::class)->register('s3', $key, 'original', 5);
+        $object->forceFill(['sha256' => hash('sha256', 'bytes')])->save();
+        Storage::disk('s3')->put($key, 'bytes');
+
+        return $this->video($owner, ['object_key' => $key, 'hls_content_id' => self::CONTENT, 'size_bytes' => 5, ...$attributes]);
+    }
+
+    public function test_a_shared_moment_requires_current_access_to_both_copies_and_never_grants_curation(): void
+    {
+        $viewer = User::factory()->approved()->create();
+        $owner = User::factory()->approved()->create();
+        $target = $this->copy($viewer);
+        $source = $this->copy($owner, ['audience' => Audience::SpecificPeople]);
+        $list = "/api/media/by-ulid/{$target->ulid}/moments";
+        $this->publishFrame(12_345);
+        $this->save($owner, $source, ['caption' => 'Birthday'])->assertCreated();
+        $moment = VideoMoment::query()->sole();
+        $this->save($owner, $source, ['visibility' => 'private', 'caption' => 'Author only'])->assertCreated();
+        $this->save($viewer, $target, ['time_ms' => 25_000, 'caption' => 'Local'])->assertCreated();
+
+        $this->actingAs($viewer)->getJson($list)->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.caption', 'Local')->assertJsonPath('next_cursor', null);
+        $source->syncAudienceMembers([$viewer->id]);
+        $page = $this->actingAs($viewer)->getJson($list)->assertOk()->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.caption', 'Birthday')->assertJsonPath('data.1.caption', 'Local')
+            ->assertJsonPath('data.0.from_copy', true)->assertJsonPath('data.1.from_copy', false)
+            ->assertJsonPath('data.0.can_delete', false)->assertJsonPath('data.0.can_use_as_cover', false)
+            ->assertJsonPath('data.0.can_edit', false)->assertDontSee('Author only')->assertDontSee($source->ulid)
+            ->assertHeader('Cache-Control', 'no-store, private');
+        $thumb = $page->json('data.0.image.thumb_url');
+        $full = $page->json('data.0.image.full_url');
+        $this->get($thumb)->assertOk()->assertContent('thumb')->assertHeader('Cache-Control', 'no-store, private');
+        $this->get($full)->assertOk()->assertContent('full-frame-bytes')->assertHeaderMissing('Location');
+        $this->postJson("/api/media/by-ulid/{$target->ulid}/cover", ['moment' => $moment->ulid])->assertNotFound();
+        $this->deleteJson("/api/moments/{$moment->ulid}")->assertForbidden();
+
+        $source->syncAudienceMembers([]);
+        $this->getJson($list)->assertJsonCount(1, 'data')->assertDontSee('Birthday')->assertDontSee($moment->ulid);
+        $this->get($thumb)->assertNotFound();
+        $this->get($full)->assertNotFound();
+        $this->postJson('/api/reports', ['type' => 'video_moment', 'id' => $moment->ulid, 'reason' => 'harassment'])->assertNotFound();
+        $target->update(['audience' => Audience::SpecificPeople]);
+        $this->actingAs($owner)->getJson($list)->assertNotFound();
+    }
+
+    public function test_blocks_persona_hiding_and_deletion_apply_to_exact_copies(): void
+    {
+        $owner = User::factory()->approved()->create(['display_name' => 'Real Name']);
+        $persona = Character::factory()->for($owner)->create(['display_name' => 'Tape Archive', 'is_linked' => false]);
+        $author = User::factory()->approved()->create();
+        $viewer = User::factory()->approved()->create();
+        $target = $this->copy($viewer);
+        $source = $this->copy($owner, ['character_id' => $persona->id]);
+        $list = "/api/media/by-ulid/{$target->ulid}/moments";
+        $this->publishFrame(12_345);
+        $this->save($owner, $source)->assertCreated();
+        $this->save($author, $source)->assertCreated();
+        $page = $this->actingAs($viewer)->getJson($list)->assertOk()->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.author.display_name', 'Tape Archive')->assertJsonPath('data.0.author.id', null)
+            ->assertDontSee('Real Name');
+        app(BlockService::class)->block($viewer, $author);
+        $this->getJson($list)->assertJsonCount(1, 'data');
+        $this->get($page->json('data.1.image.full_url'))->assertNotFound();
+        app(BlockService::class)->unblock($viewer, $author);
+        app(BlockService::class)->block($owner, $viewer);
+        $this->getJson($list)->assertJsonCount(0, 'data');
+        app(BlockService::class)->unblock($owner, $viewer);
+        $this->getJson($list)->assertJsonCount(2, 'data');
+        $persona->delete();
+        $this->getJson($list)->assertJsonCount(0, 'data');
+        $persona->restore();
+        $source->delete();
+        $this->getJson($list)->assertJsonCount(0, 'data');
+        $this->get($page->json('data.0.image.thumb_url'))->assertNotFound();
+    }
+
+    public function test_the_same_hls_mapping_alone_or_a_different_output_cannot_share_moments(): void
+    {
+        $owner = User::factory()->approved()->create();
+        $viewer = User::factory()->approved()->create();
+        $target = $this->copy($viewer);
+        $source = $this->copy($owner);
+        $other = $this->video($owner, ['hls_content_id' => self::CONTENT]);
+        $this->save($owner, $other, ['caption' => 'Different bytes'])->assertCreated();
+        $this->save($owner, $source, ['caption' => 'Matching bytes'])->assertCreated();
+        $list = "/api/media/by-ulid/{$target->ulid}/moments";
+        $this->actingAs($viewer)->getJson($list)->assertJsonCount(1, 'data')->assertJsonPath('data.0.caption', 'Matching bytes');
+        $source->forceFill(['hls_content_id' => 'sha256:different'])->save();
+        $this->getJson($list)->assertJsonCount(0, 'data');
+        $source->forceFill(['hls_content_id' => self::CONTENT])->save();
+        MediaObject::whereKey($target->original_object_id)->update(['sha256' => null]);
+        $this->getJson($list)->assertJsonCount(0, 'data');
+    }
+
+    public function test_restricted_viewer_sees_only_their_own_copy_and_hidden_rows_do_not_create_a_cursor(): void
+    {
+        $owner = User::factory()->approved()->create();
+        $viewer = User::factory()->approved()->create();
+        $target = $this->copy($viewer);
+        $source = $this->copy($owner);
+        $list = "/api/media/by-ulid/{$target->ulid}/moments";
+        $this->save($viewer, $target, ['caption' => 'Local'])->assertCreated();
+        for ($i = 0; $i < 101; $i++) {
+            VideoMoment::create(['media_id' => $source->id, 'user_id' => $owner->id, 'content_id' => self::CONTENT,
+                'time_ms' => $i, 'visibility' => 'shared', 'frame_status' => 'ready']);
+        }
+        UserRestriction::factory()->for($viewer)->capability(RestrictionCapability::MediaView)->create();
+        $this->actingAs($viewer)->getJson($list)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.caption', 'Local')
+            ->assertJsonPath('next_cursor', null);
+        $cursor = $this->actingAs($owner)->getJson($list)->assertJsonCount(100, 'data')->json('next_cursor');
+        $this->assertNotNull($cursor);
+        $this->getJson($list.'?cursor='.urlencode($cursor))->assertJsonCount(2, 'data')->assertJsonPath('next_cursor', null);
+    }
+
     public function test_saving_requests_a_frame_and_offers_a_provisional_upload(): void
     {
         $owner = User::factory()->approved()->create();
@@ -123,7 +245,7 @@ class VideoMomentTest extends TestCase
             ->assertJsonPath('data.image.thumb_url', "/api/moments/{$moment->ulid}/image/thumb?v=capture");
 
         $this->actingAs($author)->get("/api/moments/{$moment->ulid}/image/full")
-            ->assertRedirect("https://signed.example/photos/{$moment->provisional_key}");
+            ->assertOk()->assertContent($this->jpeg())->assertHeader('Content-Type', 'image/jpeg');
         foreach ([$other, $owner] as $viewer) {
             $this->actingAs($viewer)->getJson("/api/media/by-ulid/{$video->ulid}/moments")
                 ->assertOk()->assertJsonPath('data.0.ulid', $moment->ulid)->assertJsonPath('data.0.image', null);
@@ -143,7 +265,7 @@ class VideoMomentTest extends TestCase
         Storage::disk('photos')->assertMissing("moments/provisional/{$author->id}/{$moment->ulid}.jpg");
         Storage::disk('s3')->assertMissing('frame-requests/'.self::CONTENT.'/12345.json');
         $this->actingAs($other)->get("/api/moments/{$moment->ulid}/image/thumb")
-            ->assertRedirect('https://signed.example/hls/by-id/'.self::CONTENT.'/frames/12345_thumb.jpg');
+            ->assertOk()->assertContent('thumb')->assertHeaderMissing('Location');
         $this->actingAs($other)->getJson("/api/media/by-ulid/{$video->ulid}/moments")
             ->assertJsonPath('data.0.image.provisional', false)
             ->assertJsonPath('data.0.image.full_url', "/api/moments/{$moment->ulid}/image/full?v=frame");
