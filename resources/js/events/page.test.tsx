@@ -179,7 +179,7 @@ describe('EventsPage', () => {
     const photo = (id: number) => ({
       ...media, id, ulid: `photo-${id}`, title: `Still ${id}`, purpose: 'event', type: 'photo', mime_type: 'image/jpeg',
       thumbnail_url: `/thumb/${id}`, under_review: true,
-      review: { pending: true, batch_eligible: true, review_version: `v${id}`, requires_original_check: false },
+      review: { pending: true, batch_original_url: `/original/${id}`, display_url: `/display/${id}`, review_version: `v${id}`, requires_original_check: false },
     });
     const queue = [photo(1), photo(2), photo(3), photo(4), { ...photo(5), type: 'video' },
       { ...photo(6), review: { ...photo(6).review, requires_original_check: true } },
@@ -201,14 +201,24 @@ describe('EventsPage', () => {
     expect(fetchWrapper.post).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByRole('button', { name: 'Review photos in bulk' }));
     expect(await screen.findByRole('button', { name: 'Approve 0 photos' })).toBeDisabled();
-    for (const id of [1, 2, 3]) fireEvent.load(screen.getByAltText(`Preview Still ${id}`));
-    fireEvent.error(screen.getByAltText('Preview Still 4'));
-    expect(screen.queryByAltText('Preview Still 5')).toBeNull();
-    expect(screen.queryByAltText('Preview Still 6')).toBeNull();
-    expect(screen.queryByAltText('Preview Still 7')).toBeNull();
-    expect(screen.queryByAltText('Preview Still 8')).toBeNull();
+    for (const id of [1, 2, 3, 4]) fireEvent.load(screen.getByAltText(`Thumbnail Still ${id}`));
+    expect(screen.getByRole('button', { name: 'Approve 0 photos' })).toBeDisabled();
+    for (const id of [1, 2, 3, 4]) {
+      const originalImage = screen.getByAltText(`Original Still ${id}`);
+      expect(originalImage).toHaveAttribute('src', `/original/${id}`);
+      fireEvent.load(originalImage);
+    }
+    expect(screen.getByRole('button', { name: 'Approve 0 photos' })).toBeDisabled();
+    for (const id of [1, 2, 3]) fireEvent.load(screen.getByAltText(`Display Still ${id}`));
+    fireEvent.error(screen.getByAltText('Display Still 4'));
+    expect(screen.queryByAltText('Original Still 5')).toBeNull();
+    expect(screen.queryByAltText('Original Still 6')).toBeNull();
+    expect(screen.queryByAltText('Original Still 7')).toBeNull();
+    expect(screen.queryByAltText('Original Still 8')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Still 2' }));
     expect(fetchWrapper.post).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Approve 2 photos' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /I checked/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Approve 2 photos' }));
     await waitFor(() => expect(reads).toBe(2));
     expect(fetchWrapper.post).toHaveBeenCalledTimes(2);
