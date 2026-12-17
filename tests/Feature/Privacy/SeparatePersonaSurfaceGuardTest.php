@@ -80,6 +80,9 @@ class SeparatePersonaSurfaceGuardTest extends TestCase
             'title' => null,
             'original_filename' => 'owner-filename-correlation-sentinel.jpg',
             'object_key' => "uploads/{$owner->id}/owner-storage-correlation-sentinel.jpg",
+            // The uploader's folder path and capture time are theirs alone.
+            'source_path' => 'owner-source-path-correlation-sentinel/IMG_0001.jpg',
+            'reported_captured_at' => '2011-11-11T11:11:11',
         ]);
         $accountMedia = Media::factory()->for($owner)->approved()->create([
             'title' => 'Account Attachment Correlation Sentinel',
@@ -299,6 +302,7 @@ class SeparatePersonaSurfaceGuardTest extends TestCase
             'title' => null,
             'original_filename' => 'owner-filename-correlation-sentinel.jpg',
             'object_key' => "uploads/{$owner->id}/owner-storage-correlation-sentinel-2.jpg",
+            'source_path' => 'owner-source-path-correlation-sentinel/IMG_0002.jpg',
         ]);
         $olderPersonaMedia->forceFill(['created_at' => $media->created_at->copy()->subDay()])->save();
         $mediaPage = $this->get("/m/{$media->ulid}")
@@ -337,6 +341,9 @@ class SeparatePersonaSurfaceGuardTest extends TestCase
             $this->assertStringNotContainsString('owner-correlation-sentinel@example.test', $visitorPayload);
             $this->assertStringNotContainsString('owner-filename-correlation-sentinel.jpg', $visitorPayload);
             $this->assertStringNotContainsString('owner-storage-correlation-sentinel', $visitorPayload);
+            $this->assertStringNotContainsString('owner-source-path-correlation-sentinel', $visitorPayload);
+            $this->assertStringNotContainsString('2011-11-11T11:11:11', $visitorPayload);
+            $this->assertStringNotContainsString('uploader_only', $visitorPayload);
             $this->assertStringNotContainsString('Account Attachment Correlation Sentinel', $visitorPayload);
             $this->assertStringNotContainsString("/users/{$owner->id}", $visitorPayload);
         }
@@ -366,12 +373,17 @@ class SeparatePersonaSurfaceGuardTest extends TestCase
             ->assertJsonPath('data.owner.id', $owner->id)
             ->assertJsonPath('data.owner.display_name', 'Owner Correlation Sentinel')
             ->assertJsonPath('data.owner.href', "/users/{$owner->id}")
-            ->assertJsonMissingPath('data.original_filename');
+            ->assertJsonMissingPath('data.original_filename')
+            ->assertJsonMissingPath('data.uploader_only');
 
         $this->actingAs($owner)
             ->getJson("/api/media/by-ulid/{$media->ulid}")
             ->assertOk()
             ->assertJsonPath('data.original_filename', 'owner-filename-correlation-sentinel.jpg')
+            ->assertJsonPath('data.uploader_only', [
+                'source_path' => 'owner-source-path-correlation-sentinel/IMG_0001.jpg',
+                'captured_at' => '2011-11-11T11:11:11',
+            ])
             ->assertJsonPath('data.owner.id', $owner->id)
             ->assertJsonPath('data.owner.href', '/me');
 

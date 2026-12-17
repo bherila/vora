@@ -21,6 +21,10 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Validate the actual folder path, including significant spaces and
+        // any control characters that trimming would silently remove.
+        $middleware->trimStrings(except: ['source_path']);
+
         $middleware->redirectUsersTo(fn (): string => InstanceFeatures::homePath());
 
         $middleware->alias([
