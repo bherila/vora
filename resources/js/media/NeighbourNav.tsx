@@ -11,6 +11,7 @@ export interface Neighbour {
   ulid: string;
   href: string;
   type: string;
+  submitted?: boolean;
   /** The photo its page shows, for warming; null for videos, notes and anything not worth fetching early. */
   image_url: string | null;
 }
@@ -86,14 +87,14 @@ export function NeighbourNav({ neighbours, settled, label, onNavigate = follow }
       {previousHref !== null && neighbours?.previous ? (
         <Button asChild variant="outline" size="sm">
           <a href={previousHref} rel="prev" aria-label={`Previous ${noun(neighbours.previous.type)}`} aria-keyshortcuts="ArrowLeft">
-            <ChevronLeft aria-hidden="true" /> Previous
+            <ChevronLeft aria-hidden="true" /> Previous{neighbours.previous.submitted === false && <span className="text-xs">Not submitted</span>}
           </a>
         </Button>
       ) : <span />}
       {nextHref !== null && neighbours?.next && (
         <Button asChild variant="outline" size="sm">
           <a href={nextHref} rel="next" aria-label={`Next ${noun(neighbours.next.type)}`} aria-keyshortcuts="ArrowRight">
-            Next <ChevronRight aria-hidden="true" />
+            Next{neighbours.next.submitted === false && <span className="text-xs">Not submitted</span>} <ChevronRight aria-hidden="true" />
           </a>
         </Button>
       )}

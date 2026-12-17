@@ -67,6 +67,7 @@ use App\Http\Controllers\UploadController;
 use App\Http\Controllers\UploadDuplicateController;
 use App\Http\Controllers\VideoChapterController;
 use App\Http\Controllers\VideoMomentController;
+use App\Http\Controllers\YourMediaController;
 use App\Services\Auth\SignIn;
 use App\Services\Branding\AppIcon;
 use App\Services\Media\AccountStorageUsage;
@@ -217,6 +218,8 @@ Route::middleware(['auth', 'approved'])->group(function () {
     Route::get('/feed', [FeedController::class, 'page'])->name('feed');
     Route::get('/me/activity', [ActivityController::class, 'page'])->name('activity.index');
     Route::get('/me/privacy', PrivacyCheckController::class)->name('privacy-check');
+    // Every instance: unsubmitted uploads must never be stranded (profiles off included).
+    Route::get('/me/media', YourMediaController::class)->name('your-media');
     Route::get('/api/me/activity', [ActivityController::class, 'index'])->name('activity.api.index');
     Route::delete('/api/me/activity/comments/{ulid}', [ActivityController::class, 'destroyComment'])
         ->name('activity.comments.destroy');

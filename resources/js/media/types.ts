@@ -92,9 +92,10 @@ export interface PageMeta {
   audience_counts?: Record<'only_me' | 'specific' | 'mutuals' | 'followers' | 'everyone', number>;
   /**
    * Owner listing with `sharing_counts=1` (the Privacy check): Everyone split by
-   * Explore listing, items with an active public link, and items awaiting review.
+   * Explore listing, items with an active public link, items awaiting review,
+   * and uploads not submitted yet (also counted in review until approved).
    */
-  sharing_counts?: Record<'explore' | 'unlisted' | 'public_link' | 'in_review', number>;
+  sharing_counts?: Record<'explore' | 'unlisted' | 'public_link' | 'in_review', number> & { not_submitted?: number };
 }
 
 export interface PagedResponse<T> {
@@ -118,6 +119,9 @@ export interface MediaItem {
   upload_status: string;
   /** Owner-only signal that the item isn't visible to others yet (awaiting review). */
   under_review?: boolean;
+  /** Owner only: false for an upload that is still private until its owner submits it. */
+  submitted?: boolean;
+  submitted_at?: string | null;
   /** Owner listing only: how many people a Specific-people item is shared with (0 = only you). */
   audience_member_count?: number;
   /** Owner listing only: unrevoked, unexpired public share links to this item. */
