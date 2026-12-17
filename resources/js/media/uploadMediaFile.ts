@@ -105,7 +105,7 @@ async function beginMultipartSession(
     throw new Error('Upload session is missing.');
   }
 
-  const init = await postUpload<InitMultipartResponse>(`/api/media/${created.data.id}/multipart/init`, {}, signal);
+  const init = await withRetries(() => postUpload<InitMultipartResponse>(`/api/media/${created.data.id}/multipart/init`, {}, signal), signal);
   const session = {
     mediaId: created.data.id,
     ...(typeof created.data.ulid === 'string' ? { mediaUlid: created.data.ulid } : {}),
@@ -322,7 +322,7 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
       // Groups the batch into one feed update; not part of the resume context.
       ...(destination.kind === 'gallery' && destination.uploadBatch ? { upload_batch: destination.uploadBatch } : {}),
       // The server keeps it private (only you) until Submit; it decides the rest.
-      ...(destination.kind === 'private' ? { upload_batch: destination.uploadBatch, destination: destination.destination } : {}),
+      ...(destination.kind === 'private' ? { upload_batch: destination.uploadBatch, upload_request_id: crypto.randomUUID(), destination: destination.destination } : {}),
       ...(destination.kind === 'private' && sourcePath ? { source_path: sourcePath } : {}),
       ...(liveFile ? { live_clip: { filename: liveFile.name, content_type: LIVE_CLIP_MIME, size: liveFile.size, content_id: liveClip?.contentId ?? null } } : {}),
       ...(isEvent || isPrivate ? {} : isLibrary ? {
@@ -370,9 +370,11 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
       }
     }
     const createUpload = async (): Promise<StoreResponse> => {
-      const result = await postUpload<StoreResponse>(
+      const reserve = () => postUpload<StoreResponse>(
         isPrivate ? '/api/uploads' : isEvent ? `/api/events/${encodeURIComponent(destination.kind === 'event' ? destination.ulid : '')}/uploads` : isLibrary ? '/api/library/uploads' : '/api/media', uploadPayload, signal,
       );
+      // Only the private endpoint binds retries to the original reservation.
+      const result = await (isPrivate ? withRetries(reserve, signal) : reserve());
       disposableUploadId = result.data.id;
       pendingMediaId = result.data.id;
       mediaUlid = typeof result.data.ulid === 'string' ? result.data.ulid : null;
@@ -412,10 +414,10 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
             await uploadDerivatives(target, { thumbnail, display }, signal, heifMimeType(selectedFile) !== null);
           }
 
-          await postUpload(`/api/media/${session.mediaId}/multipart/complete`, {
+          await withRetries(() => postUpload(`/api/media/${session.mediaId}/multipart/complete`, {
             upload_id: session.uploadId,
             parts,
-          }, signal);
+          }, signal), signal);
         },
         abort: async () => {
           // Explicit cancellation also removes the incomplete Library item

@@ -68,6 +68,42 @@ describe('upload retries', () => {
     expect(operation).toHaveBeenCalledTimes(2);
   });
 
+  it.each([429, 503])('honors Retry-After on HTTP %i before retrying', async (status) => {
+    const retryAfter = status === 429 ? '12' : new Date(Date.now() + 12_000).toUTCString();
+    const original = globalThis.fetch;
+    globalThis.fetch = jest.fn().mockResolvedValueOnce({
+      ok: false, status, headers: { get: () => retryAfter }, text: async () => '',
+    }).mockResolvedValueOnce({ ok: true, text: async () => '{"ok":true}' });
+    try {
+      const result = withRetries(() => postUpload('/api/uploads', {}));
+      await jest.advanceTimersByTimeAsync(11_000);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(2000);
+      await expect(result).resolves.toEqual({ ok: true });
+      expect(fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('aborts a stalled JSON request but preserves explicit cancellation', async () => {
+    const original = globalThis.fetch;
+    globalThis.fetch = jest.fn((_url, init) => new Promise<Response>((_, reject) => {
+      init.signal.addEventListener('abort', () => reject(new DOMException('Stopped', 'AbortError')));
+    }));
+    try {
+      const expired = expect(postUpload('/api/uploads', {})).rejects.toMatchObject({ status: 408 });
+      await jest.advanceTimersByTimeAsync(60_000);
+      await expired;
+      const stop = new AbortController();
+      const canceled = expect(postUpload('/api/uploads', {}, stop.signal)).rejects.toMatchObject({ name: 'AbortError' });
+      stop.abort();
+      await canceled;
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it('cancels backoff without another request', async () => {
     const controller = new AbortController();
     const operation = jest.fn<Promise<void>, []>().mockRejectedValue(new TypeError('network error'));
@@ -91,7 +127,7 @@ describe('upload API errors', () => {
     await expect(postUpload('/api/media/7/multipart/parts', {}, controller.signal))
       .rejects.toMatchObject({ status: 422, message: 'Session expired' });
     expect(fetch).toHaveBeenCalledWith('/api/media/7/multipart/parts', expect.objectContaining({
-      signal: controller.signal,
+      signal: expect.any(AbortSignal),
       credentials: 'same-origin',
       headers: expect.objectContaining({ 'X-CSRF-TOKEN': 'token', Accept: 'application/json' }),
     }));
