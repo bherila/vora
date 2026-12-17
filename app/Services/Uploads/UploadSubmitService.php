@@ -8,7 +8,8 @@ use App\Models\Media;
 use App\Models\UploadSubmitRequest;
 use App\Models\User;
 use App\Services\Media\AccountStorageQuota;
-use App\Services\Media\MediaDuplicateService;
+use App\Services\Post\AnnouncementPostService;
+use App\Services\Privacy\PrivacyAuditor;
 use App\Services\Uploads\Destinations\LockedDestination;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Exceptions\HttpResponseException;
@@ -33,7 +34,8 @@ class UploadSubmitService
 {
     public function __construct(
         private readonly AccountStorageQuota $quota,
-        private readonly MediaDuplicateService $duplicates,
+        private readonly PrivacyAuditor $auditor,
+        private readonly AnnouncementPostService $announcements,
         private readonly UploadBatches $batches,
         private readonly UploadReuse $reuse,
     ) {}
@@ -113,6 +115,9 @@ class UploadSubmitService
         $plan = [];
         $edits = $request->privacyEdits();
         $conflicts = [];
+        $batch = $request->batch();
+        $drafts = $rows->filter(fn (Media $item) => $item->purpose === MediaPurpose::Gallery && ! $item->isSubmitted())->values()->all();
+        $refusals = $drafts === [] ? [] : $this->adoptionRefusals($user, $drafts, $destination);
         $hashes = [];
         foreach ($ulids as $index => $ulid) {
             $media = $rows->get($ulid);
@@ -122,7 +127,7 @@ class UploadSubmitService
 
                 continue;
             }
-            if ($media->isReady() && ! $media->isRejected() && $this->alreadyInBatch($user, $media, $request->batch(), $destination)) {
+            if ($media->isReady() && ! $media->isRejected() && $this->alreadyInBatch($user, $media, $batch, $destination)) {
                 $plan[] = ['media' => $media, 'action' => 'unchanged'];
 
                 continue;
@@ -135,7 +140,7 @@ class UploadSubmitService
             }
 
             if ($media->purpose === MediaPurpose::Gallery && ! $media->isSubmitted()) {
-                $refusal = $this->adoptionRefusal($user, $media, $destination);
+                $refusal = $refusals[$media->id] ?? null;
                 $hash = $media->file_hash;
                 if ($refusal === null && $hash !== null && isset($hashes[$hash])) {
                     $refusal = 'The same file is in this Submit twice.';
@@ -182,18 +187,25 @@ class UploadSubmitService
     }
 
     /**
-     * Why an unsubmitted upload cannot go to the destination: its bytes are
-     * already there, or the destination's own reason (for an event, a
-     * discussion, a feed update or someone else's Library reference that
-     * Event privacy would change).
+     * Exclude the drafts themselves. The plan also checks for a repeated hash
+     * within the request, in the owner's order, before applying any changes.
+     *
+     * @param  list<Media>  $drafts
+     * @return array<int,string>
      */
-    private function adoptionRefusal(User $user, Media $media, UploadDestination $destination): ?string
+    private function adoptionRefusals(User $user, array $drafts, UploadDestination $destination): array
     {
-        if ($this->duplicates->findExactDuplicateInDestination($user, $media->file_hash, $destination, $media->id) !== null) {
-            return $destination->strategy->duplicateRefusal();
+        $strategy = $destination->strategy;
+        $errors = $strategy->adoptionRefusals($user, $drafts);
+        $hashes = array_values(array_unique(array_filter(array_column($drafts, 'file_hash'))));
+        $existing = array_flip($strategy->exactDuplicateHashes($user, $hashes, $destination, array_column($drafts, 'id')));
+        foreach ($drafts as $media) {
+            if (isset($existing[$media->file_hash])) {
+                $errors[$media->id] = $strategy->duplicateRefusal();
+            }
         }
 
-        return $destination->strategy->adoptionRefusal($user, $media);
+        return $errors;
     }
 
     private function alreadyInBatch(User $user, Media $media, string $batch, UploadDestination $destination): bool
@@ -213,18 +225,28 @@ class UploadSubmitService
     {
         $strategy = $target->destination->strategy;
         $results = [];
-        $adopted = 0;
+        $drafts = [];
+        foreach ($plan as ['media' => $media, 'action' => $action]) {
+            if ($action === 'adopt') {
+                $drafts[] = $media;
+            }
+        }
+        if ($drafts !== []) {
+            $before = $this->auditor->mediaSnapshots($drafts);
+            $this->announcements->duringSubmit($drafts, fn () => $strategy->adopt($user, $request, $target, $drafts));
+            $this->auditor->recordSubmissions($user, $request, $drafts, $before);
+        }
+
         foreach ($plan as ['media' => $media, 'action' => $action]) {
             $status = match ($action) {
                 'unchanged' => 'unchanged',
                 'update' => $strategy->update($user, $request, $target, $media),
-                'adopt' => $strategy->adopt($user, $request, $target, $media),
+                'adopt' => 'submitted',
                 default => throw new \LogicException('Unknown Submit action '.$action.'.'),
             };
-            $adopted += $action === 'adopt' ? 1 : 0;
             $results[] = ['ulid' => $media->ulid, 'status' => $status];
         }
-        $strategy->afterSubmit($user, $request, $adopted);
+        $strategy->afterSubmit($user, $request, count($drafts));
 
         return $results;
     }

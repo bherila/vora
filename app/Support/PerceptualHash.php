@@ -16,24 +16,44 @@ class PerceptualHash
      */
     public static function hammingDistance(?string $a, ?string $b): ?int
     {
-        if ($a === null || $b === null) {
+        return self::distance(self::decode($a), self::decode($b));
+    }
+
+    public static function decode(?string $hash): ?string
+    {
+        $bytes = $hash === null ? false : base64_decode($hash, true);
+
+        return $bytes === false || $bytes === '' ? null : $bytes;
+    }
+
+    /**
+     * Compare decoded hashes once per pair. Count even malformed candidates
+     * towards the recent window, just as the SQL LIMIT did. Ties prefer the
+     * oldest id within that window.
+     *
+     * @param  array<int, ?string>  $recent  Decoded bytes by descending media id
+     */
+    public static function nearest(?string $bytes, array $recent, int $threshold, int $limit, ?int $exclude = null): ?int
+    {
+        if ($bytes === null) {
             return null;
         }
-
-        $bytesA = base64_decode($a, true);
-        $bytesB = base64_decode($b, true);
-
-        if ($bytesA === false || $bytesB === false || $bytesA === '' || strlen($bytesA) !== strlen($bytesB)) {
-            return null;
+        $best = null;
+        foreach ($recent as $id => $candidate) {
+            if ($id === $exclude) {
+                continue;
+            }
+            if ($limit-- <= 0) {
+                break;
+            }
+            $distance = self::distance($bytes, $candidate, $threshold);
+            if ($distance !== null && ($distance < $threshold || $best === null || $id < $best)) {
+                $best = $id;
+                $threshold = $distance;
+            }
         }
 
-        $distance = 0;
-        $length = strlen($bytesA);
-        for ($i = 0; $i < $length; $i++) {
-            $distance += self::popcount(ord($bytesA[$i]) ^ ord($bytesB[$i]));
-        }
-
-        return $distance;
+        return $best;
     }
 
     /**
@@ -48,17 +68,25 @@ class PerceptualHash
             return null;
         }
 
-        $bytesA = self::hexToBytes($a);
-        $bytesB = self::hexToBytes($b);
+        return self::distance(self::hexToBytes($a), self::hexToBytes($b));
+    }
 
-        if ($bytesA === null || $bytesB === null || $bytesA === '' || strlen($bytesA) !== strlen($bytesB)) {
+    /** Stop comparing as soon as this pair cannot beat or tie the best one. */
+    private static function distance(?string $a, ?string $b, int $maximum = PHP_INT_MAX): ?int
+    {
+        if ($a === null || $b === null || strlen($a) !== strlen($b)) {
             return null;
         }
 
+        static $counts = array_map(self::popcount(...), range(0, 255));
+        $different = $a ^ $b;
         $distance = 0;
-        $length = strlen($bytesA);
+        $length = strlen($different);
         for ($i = 0; $i < $length; $i++) {
-            $distance += self::popcount(ord($bytesA[$i]) ^ ord($bytesB[$i]));
+            $distance += $counts[ord($different[$i])];
+            if ($distance > $maximum) {
+                return null;
+            }
         }
 
         return $distance;

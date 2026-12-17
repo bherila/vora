@@ -8,11 +8,10 @@ use App\Http\Requests\Uploads\SubmitUploadsRequest;
 use App\Models\Character;
 use App\Models\LibraryItem;
 use App\Models\Media;
-use App\Models\PrivacyAuditLog;
 use App\Models\User;
 use App\Services\Library\LibraryService;
+use App\Services\Media\GalleryPrivacy;
 use App\Services\Media\MediaDuplicateService;
-use App\Services\Privacy\PrivacyAuditor;
 use App\Services\Uploads\UploadDestination;
 use Illuminate\Validation\ValidationException;
 
@@ -26,8 +25,8 @@ final class CollectionDestination implements UploadDestinationStrategy
 {
     public function __construct(
         private readonly MediaDuplicateService $duplicates,
+        private readonly GalleryPrivacy $privacy,
         private readonly LibraryService $library,
-        private readonly PrivacyAuditor $auditor,
     ) {}
 
     public function kind(): UploadDestinationKind
@@ -61,9 +60,9 @@ final class CollectionDestination implements UploadDestinationStrategy
         return $this->duplicates->findExactDuplicateInLibrary($user, $fileHash, $excludeId);
     }
 
-    public function exactDuplicateHashes(User $user, array $hashes, UploadDestination $destination): array
+    public function exactDuplicateHashes(User $user, array $hashes, UploadDestination $destination, array $excludeIds = []): array
     {
-        return $this->duplicates->exactDuplicateHashes($user, $hashes, MediaPurpose::Library);
+        return $this->duplicates->exactDuplicateHashes($user, $hashes, MediaPurpose::Library, excludeIds: $excludeIds);
     }
 
     public function duplicateRefusal(): string
@@ -120,9 +119,9 @@ final class CollectionDestination implements UploadDestinationStrategy
             ))->exists();
     }
 
-    public function adoptionRefusal(User $user, Media $media): ?string
+    public function adoptionRefusals(User $user, array $drafts): array
     {
-        return null;
+        return [];
     }
 
     /** Committed media is referenced in the collection. */
@@ -132,15 +131,10 @@ final class CollectionDestination implements UploadDestinationStrategy
     }
 
     /** A reference in the collection; the upload stays "Only me". */
-    public function adopt(User $user, SubmitUploadsRequest $request, LockedDestination $target, Media $media): string
+    public function adopt(User $user, SubmitUploadsRequest $request, LockedDestination $target, array $drafts): void
     {
-        $item = $this->library->referenceMedia($user, $media);
-        $this->library->addToCollection($user, $item, $target->destination->collection?->ulid);
-        $policy = $media->privacySnapshot();
-        $media->forceFill(['upload_batch' => $request->batch(), 'submitted_at' => $media->freshTimestamp()])->save();
-        $this->auditor->record($media, $user, $policy, $policy, $request, PrivacyAuditLog::ACTION_SUBMITTED);
-
-        return 'submitted';
+        $this->library->referenceUploads($user, $drafts, $target->destination->collection);
+        $this->privacy->submitDrafts($drafts, $request->batch());
     }
 
     /** Committed media into the Library. */

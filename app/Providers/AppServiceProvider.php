@@ -69,6 +69,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(ApplicationAccessAdapter::class, DelegatedApplicationAccess::class);
         $this->app->scoped(ViewAsContext::class);
         $this->app->scoped(RestrictionGate::class);
+        // Submit and both announcement observers share only this request's drafts.
+        $this->app->scoped(AnnouncementPostService::class);
         // SNS signing certificates for SES delivery reports. The validator checks
         // the certificate URL is an amazonaws.com .pem before this fetch runs.
         $this->app->bind(MessageValidator::class, fn (): MessageValidator => self::snsMessageValidator());
