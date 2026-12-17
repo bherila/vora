@@ -58,12 +58,13 @@ class MediaDuplicateService
 
     /**
      * @param  list<string>  $hashes
+     * @param  list<int>  $excludeIds
      * @return list<string>
      */
-    public function exactDuplicateHashes(User $user, array $hashes, MediaPurpose $purpose, ?Event $event = null): array
+    public function exactDuplicateHashes(User $user, array $hashes, MediaPurpose $purpose, ?Event $event = null, array $excludeIds = []): array
     {
         return $this->exactScope($user, $purpose, $event)
-            ->whereIn('file_hash', $hashes)->distinct()->pluck('file_hash')->all();
+            ->whereNotIn('id', $excludeIds)->whereIn('file_hash', $hashes)->distinct()->pluck('file_hash')->all();
     }
 
     /**
@@ -208,6 +209,12 @@ class MediaDuplicateService
      */
     public function similarityScope(Media $media): ?Builder
     {
+        return $this->similarityPool($media)?->whereKeyNot($media->id);
+    }
+
+    /** @return Builder<Media>|null */
+    private function similarityPool(Media $media): ?Builder
+    {
         if ($media->user_id === null) {
             return null;
         }
@@ -215,8 +222,7 @@ class MediaDuplicateService
         $query = Media::query()
             ->where('user_id', $media->user_id)
             ->where('type', $media->type->value)
-            ->where('upload_status', 'ready')
-            ->whereKeyNot($media->id);
+            ->where('upload_status', 'ready');
 
         return match ($media->purpose) {
             MediaPurpose::Gallery => $query->where('purpose', MediaPurpose::Gallery->value),
@@ -233,37 +239,43 @@ class MediaDuplicateService
      */
     public function flagPerceptualDuplicate(Media $media): void
     {
-        if ($media->type !== MediaType::Photo || $media->perceptual_hash === null || $media->duplicate_of_media_id !== null) {
+        $this->flagSubmittedDuplicates([$media]);
+    }
+
+    /**
+     * Private drafts were already in their owner's gallery before Submit,
+     * including later files in this batch. Fetch one extra candidate to
+     * preserve the per-file limit after excluding the file itself.
+     *
+     * @param  list<Media>  $media  Locked rows for one owner and destination
+     */
+    public function flagSubmittedDuplicates(array $media): void
+    {
+        $photos = array_filter($media, static fn (Media $item): bool => $item->type === MediaType::Photo
+            && $item->perceptual_hash !== null && $item->duplicate_of_media_id === null);
+        if ($photos === []) {
             return;
         }
-        $scope = $this->similarityScope($media);
+        $first = reset($photos);
+        $scope = $this->similarityPool($first);
         if ($scope === null) {
             return;
         }
 
-        $candidates = $scope
-            ->whereNotNull('perceptual_hash')
-            ->orderByDesc('id')
-            ->limit(self::candidateLimit())
-            ->get(['id', 'perceptual_hash'])
-            // Oldest first, so an equally close match resolves as it did unbounded.
-            ->sortBy('id');
+        $limit = self::candidateLimit();
+        $candidates = $scope->whereNotNull('perceptual_hash')->orderByDesc('id')->limit($limit + 1)
+            ->toBase()->pluck('perceptual_hash', 'id')->all();
+        $recent = array_map(PerceptualHash::decode(...), $candidates);
 
-        $bestId = null;
-        $bestDistance = null;
-        foreach ($candidates as $candidate) {
-            $distance = PerceptualHash::hammingDistance($media->perceptual_hash, $candidate->perceptual_hash);
-            if ($distance === null || $distance > self::PERCEPTUAL_THRESHOLD) {
-                continue;
+        foreach ($photos as $photo) {
+            if ($photo->user_id !== $first->user_id || $photo->purpose !== $first->purpose) {
+                throw new \LogicException('A duplicate scan must stay within one owner and destination.');
             }
-            if ($bestDistance === null || $distance < $bestDistance) {
-                $bestDistance = $distance;
-                $bestId = $candidate->id;
+            $bytes = PerceptualHash::decode($photo->perceptual_hash);
+            $match = PerceptualHash::nearest($bytes, $recent, self::PERCEPTUAL_THRESHOLD, $limit, $photo->id);
+            if ($match !== null) {
+                $photo->forceFill(['duplicate_of_media_id' => $match])->save();
             }
-        }
-
-        if ($bestId !== null) {
-            $media->forceFill(['duplicate_of_media_id' => $bestId])->save();
         }
     }
 

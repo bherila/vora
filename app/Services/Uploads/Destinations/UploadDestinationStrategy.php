@@ -50,9 +50,10 @@ interface UploadDestinationStrategy
      * findExactDuplicate().
      *
      * @param  list<string>  $hashes
+     * @param  list<int>  $excludeIds
      * @return list<string>
      */
-    public function exactDuplicateHashes(User $user, array $hashes, UploadDestination $destination): array;
+    public function exactDuplicateHashes(User $user, array $hashes, UploadDestination $destination, array $excludeIds = []): array;
 
     /** Why Submit refuses a file whose bytes are already in this destination. */
     public function duplicateRefusal(): string;
@@ -83,8 +84,11 @@ interface UploadDestinationStrategy
     /**
      * Why an unsubmitted upload cannot become this destination's media, beyond
      * an exact duplicate (which Submit checks for every destination).
+     *
+     * @param  list<Media>  $drafts
+     * @return array<int,string> keyed by media id
      */
-    public function adoptionRefusal(User $user, Media $media): ?string;
+    public function adoptionRefusals(User $user, array $drafts): array;
 
     /**
      * What Submit does with committed media: `unchanged`, `update` (then
@@ -94,8 +98,8 @@ interface UploadDestinationStrategy
      */
     public function planCommitted(Media $media, ?array $edit, SubmitUploadsRequest $request): string;
 
-    /** Send the owner's unsubmitted upload here; returns the file's status. */
-    public function adopt(User $user, SubmitUploadsRequest $request, LockedDestination $target, Media $media): string;
+    /** @param list<Media> $drafts Checked uploads in Submit order. */
+    public function adopt(User $user, SubmitUploadsRequest $request, LockedDestination $target, array $drafts): void;
 
     /** Apply an `update` planned for committed media; returns the file's status. */
     public function update(User $user, SubmitUploadsRequest $request, LockedDestination $target, Media $media): string;
