@@ -89,7 +89,9 @@ export function OwnerMediaManager({ userId, identity, characters }: OwnerMediaMa
           renderActions={(item) => (
             <div className="flex flex-wrap items-center gap-2">
               <PrivacyBadge audience={item.audience} discoverable={item.discoverable} />
-              {item.under_review && <Badge variant="outline" className="text-amber-600">In review</Badge>}
+              {item.submitted === false
+                ? <Badge variant="outline" className="border-sky-600 text-sky-800 dark:text-sky-200">Not submitted</Badge>
+                : item.under_review && <Badge variant="outline" className="text-amber-600">In review</Badge>}
               {item.video?.status === 'processing' && <Badge variant="outline">Processing…</Badge>}
             </div>
           )}

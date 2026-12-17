@@ -222,7 +222,12 @@ export function MediaViewPage() {
         </div>
       )}
 
-      {owner?.is_self && item.under_review && (
+      {owner?.is_self && item.submitted === false && (
+        <p className="rounded-md border border-sky-300/60 bg-sky-50 px-3 py-2 text-sm text-sky-900 dark:border-sky-700/50 dark:bg-sky-950/40 dark:text-sky-100" data-test="not-submitted-notice">
+          Not submitted yet. Only you can see this until you submit it.
+        </p>
+      )}
+      {owner?.is_self && item.submitted !== false && item.under_review && (
         <p className="rounded-md border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-700/50 dark:bg-amber-950/40 dark:text-amber-200">
           Only you can see this — it’s awaiting review before others can.
         </p>

@@ -117,6 +117,15 @@ it('does not render an untrusted owner profile URL as a link', () => {
   expect(screen.queryByRole('link', { name: /Uploader|View profile/ })).not.toBeInTheDocument();
 });
 
+it('tells the owner an upload is not submitted, instead of the review notice', () => {
+  mockReadInitialData.mockReturnValue({ mediaView: { ...mediaItem(true), submitted: false, under_review: true } });
+
+  render(<MediaViewPage />);
+
+  expect(screen.getByText('Not submitted yet. Only you can see this until you submit it.')).toBeInTheDocument();
+  expect(screen.queryByText(/awaiting review/)).toBeNull();
+});
+
 it('links the owner to the edit page instead of opening a dialog', () => {
   mockReadInitialData.mockReturnValue({ mediaView: mediaItem(true) });
 

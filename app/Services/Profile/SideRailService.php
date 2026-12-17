@@ -70,6 +70,16 @@ class SideRailService
                 'href' => route('me', [], false),
             ];
         }
+        // Uploads still private until submitted: counted apart from review,
+        // and listed on Your media, which every instance has.
+        $notSubmitted = Media::query()->where('user_id', $viewer->id)->whereNull('submitted_at')->count();
+        if ($notSubmitted > 0) {
+            $pending[] = [
+                'label' => 'Uploads not submitted',
+                'count' => $notSubmitted,
+                'href' => route('your-media', [], false),
+            ];
+        }
 
         return [
             'pending_actions' => $pending,
@@ -80,7 +90,8 @@ class SideRailService
 
     private function underReviewCount(User $viewer): int
     {
-        return Media::query()->where('user_id', $viewer->id)->where('moderation_status', ModerationStatus::Pending)->count()
+        // Unsubmitted uploads have their own row: only their owner can see them anyway.
+        return Media::query()->where('user_id', $viewer->id)->whereNotNull('submitted_at')->where('moderation_status', ModerationStatus::Pending)->count()
             + Story::query()->where('user_id', $viewer->id)->where('moderation_status', ModerationStatus::Pending)->count()
             + Post::query()->where('user_id', $viewer->id)->where('moderation_status', ModerationStatus::Pending)->count();
     }

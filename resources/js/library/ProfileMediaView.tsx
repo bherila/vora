@@ -4,6 +4,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { moduleEnabled } from '@/instance';
+import { DiscardUnsubmittedButton } from '@/media/DiscardUnsubmittedButton';
 import { MediaBulkEditDialog } from '@/media/MediaBulkEditDialog';
 import { MediaGrid } from '@/media/MediaGrid';
 import type { CharacterOption } from '@/media/MediaUploader';
@@ -13,7 +15,7 @@ import { useMediaListing } from '@/media/useMediaListing';
 type AudienceFilter = NonNullable<keyof NonNullable<PageMeta['audience_counts']>>;
 type SharingFilter = NonNullable<keyof NonNullable<PageMeta['sharing_counts']>>;
 /** One "who can see it" choice: an audience, or a Privacy check refinement of one. */
-type VisibilityFilter = AudienceFilter | Exclude<SharingFilter, 'in_review'>;
+type VisibilityFilter = AudienceFilter | Exclude<SharingFilter, 'in_review' | 'not_submitted'>;
 
 interface VisibilityOption<T extends VisibilityFilter | ''> {
   value: T;
@@ -63,8 +65,10 @@ interface ProfileMediaViewProps {
    * the Privacy check page: the page supplies the heading, "who can see it"
    * becomes summary cards widest-first with public links and Explore listing
    * split out, and each item says whether Explore lists it or a link is live.
+   * `uploads` is the Your media page, on every instance: the page supplies the
+   * heading, and bulk privacy edits need the profiles module.
    */
-  variant?: 'library' | 'privacy';
+  variant?: 'library' | 'privacy' | 'uploads';
 }
 
 /**
@@ -75,10 +79,13 @@ interface ProfileMediaViewProps {
  */
 export function ProfileMediaView({ characters, variant = 'library' }: ProfileMediaViewProps) {
   const privacy = variant === 'privacy';
+  // Privacy edits publish to a profile; without one, owners can still filter and delete.
+  const canEdit = moduleEnabled('profiles');
   const [audience, setAudience] = useState<VisibilityFilter | ''>('');
   const [postedAs, setPostedAs] = useState('');
   const [type, setType] = useState<MediaTypeFilter>('all');
   const [review, setReview] = useState('');
+  const [submitted, setSubmitted] = useState('');
   const [sort, setSort] = useState('newest');
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
@@ -95,9 +102,11 @@ export function ProfileMediaView({ characters, variant = 'library' }: ProfileMed
   if (audience) extraParams.audience = audience;
   if (postedAs) extraParams.posted_as = postedAs;
   if (review) extraParams.review = review;
+  if (submitted) extraParams.submitted = submitted;
   if (sort !== 'newest') extraParams.sort = sort;
   if (search) extraParams.q = search;
-  if (privacy) extraParams.sharing_counts = '1';
+  // Every variant needs the count of uploads not submitted yet.
+  extraParams.sharing_counts = '1';
   const listing = useMediaListing('/api/media', { type, interestIds: [], extraParams });
 
   const audienceCounts = listing.meta?.audience_counts;
@@ -112,7 +121,8 @@ export function ProfileMediaView({ characters, variant = 'library' }: ProfileMed
     { value: '', label: 'All', detail: 'Every photo and video on your profile and personas.' },
     ...(privacy ? PRIVACY_CHOICES : AUDIENCES),
   ];
-  const filtered = audience !== '' || postedAs !== '' || type !== 'all' || review !== '' || search !== '';
+  const notSubmitted = sharingCounts?.not_submitted ?? 0;
+  const filtered = audience !== '' || postedAs !== '' || type !== 'all' || review !== '' || submitted !== '' || search !== '';
   const allVisibleSelected = listing.items.length > 0 && listing.items.every((item) => selectedIds.includes(item.id));
   const characterNames = new Map(characters.map((character) => [character.id, character.display_name]));
 
@@ -127,13 +137,14 @@ export function ProfileMediaView({ characters, variant = 'library' }: ProfileMed
     setPostedAs('');
     setType('all');
     setReview('');
+    setSubmitted('');
     setQuery('');
     setSearch('');
   };
 
   return (
-    <section className="min-w-0 space-y-4" aria-labelledby={privacy ? undefined : 'profile-media-heading'} aria-label={privacy ? 'Your photos and videos' : undefined}>
-      {!privacy && (
+    <section className="min-w-0 space-y-4" aria-labelledby={variant === 'library' ? 'profile-media-heading' : undefined} aria-label={variant === 'library' ? undefined : 'Your photos and videos'}>
+      {variant === 'library' && (
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 id="profile-media-heading" className="text-lg font-semibold">Profile media</h2>
@@ -143,6 +154,18 @@ export function ProfileMediaView({ characters, variant = 'library' }: ProfileMed
             </p>
           </div>
           <Button asChild><a href="/upload">Upload media</a></Button>
+        </div>
+      )}
+
+      {notSubmitted > 0 && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-sky-300 bg-sky-50 px-3 py-2 text-sm text-sky-950 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-100" data-test="not-submitted-notice">
+          <p className="min-w-0 flex-1">
+            {plural(notSubmitted, 'upload hasn\u2019t', 'uploads haven\u2019t')} been submitted. Only you can see {notSubmitted === 1 ? 'it' : 'them'} until you submit {notSubmitted === 1 ? 'it' : 'them'} from Upload{canEdit ? ' or change who can see ' + (notSubmitted === 1 ? 'it' : 'them') : ''}.
+          </p>
+          <span className="flex flex-wrap gap-2">
+            {submitted !== 'not_submitted' && <Button type="button" size="sm" variant="outline" onClick={() => setSubmitted('not_submitted')}>Show {notSubmitted === 1 ? 'it' : 'them'}</Button>}
+            <DiscardUnsubmittedButton count={notSubmitted} onDiscarded={() => { setSelectedIds([]); listing.reload(); }} />
+          </span>
         </div>
       )}
 
@@ -230,6 +253,14 @@ export function ProfileMediaView({ characters, variant = 'library' }: ProfileMed
           </select>
         </div>
         <div className="grid gap-1">
+          <Label htmlFor="profile-media-submitted">Submitted</Label>
+          <select id="profile-media-submitted" value={submitted} onChange={(event) => setSubmitted(event.target.value)} className={SELECT_CLASS}>
+            <option value="">Any</option>
+            <option value="not_submitted">Not submitted</option>
+            <option value="submitted">Submitted</option>
+          </select>
+        </div>
+        <div className="grid gap-1">
           <Label htmlFor="profile-media-sort">Sort</Label>
           <select id="profile-media-sort" value={sort} onChange={(event) => setSort(event.target.value)} className={SELECT_CLASS}>
             <option value="newest">Newest first</option>
@@ -239,7 +270,7 @@ export function ProfileMediaView({ characters, variant = 'library' }: ProfileMed
         </div>
       </div>
 
-      {listing.items.length > 0 && (
+      {listing.items.length > 0 && canEdit && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm text-muted-foreground">{selectedIds.length} selected</span>
           <Button
@@ -267,7 +298,7 @@ export function ProfileMediaView({ characters, variant = 'library' }: ProfileMed
             </>
           ) : (
             <>
-              <p className="font-medium">You haven&rsquo;t posted any photos or videos to your profile yet.</p>
+              <p className="font-medium">{variant === 'uploads' ? 'You haven\u2019t uploaded any photos or videos yet.' : 'You haven\u2019t posted any photos or videos to your profile yet.'}</p>
               <p className="mt-2 text-muted-foreground"><a className="underline underline-offset-4" href="/upload">Upload media</a> to get started.</p>
             </>
           )}
@@ -277,7 +308,7 @@ export function ProfileMediaView({ characters, variant = 'library' }: ProfileMed
           items={listing.items}
           thumbnailSize="compact"
           selectedIds={selectedIds}
-          onSelectionChange={setSelectedIds}
+          {...(canEdit ? { onSelectionChange: setSelectedIds } : {})}
           renderActions={(item) => (
             <div className="flex flex-wrap items-center gap-1">
               <Badge variant="secondary">{audienceLabel(item)}</Badge>
@@ -288,7 +319,9 @@ export function ProfileMediaView({ characters, variant = 'library' }: ProfileMed
                 </Badge>
               )}
               {item.character_id !== null && <Badge variant="outline">{item.character?.display_name ?? characterNames.get(item.character_id) ?? 'Persona'}</Badge>}
-              {item.under_review && <Badge variant="outline" className="text-amber-700">In review</Badge>}
+              {item.submitted === false
+                ? <Badge variant="outline" className="border-sky-600 text-sky-800 dark:text-sky-200">Not submitted</Badge>
+                : item.under_review && <Badge variant="outline" className="text-amber-700">In review</Badge>}
               {item.video?.status === 'processing' && <Badge variant="outline">Processing…</Badge>}
             </div>
           )}

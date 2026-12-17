@@ -123,6 +123,20 @@ describe('Edit media page', () => {
     expect(unloadPrevented()).toBe(false);
   });
 
+  it('shows and saves "Only me" for specific people with nobody picked', () => {
+    mockReadInitialData.mockReturnValue({ mediaEdit: mediaItem({ audience: 'specific', audience_user_ids: [] }) });
+    mocked.patch.mockImplementationOnce(() => new Promise(() => undefined));
+    render(<MediaEditPage navigate={jest.fn()} />);
+
+    const audience = screen.getByLabelText('Who can see this?');
+    expect(audience).toHaveDisplayValue('Only me');
+    fireEvent.change(audience, { target: { value: 'followers' } });
+    fireEvent.change(audience, { target: { value: 'only-me' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(mocked.patch).toHaveBeenCalledWith('/api/media/7', expect.objectContaining({ audience: 'specific', audience_user_ids: [] }));
+  });
+
   it('saves through the media endpoint and returns to the item', async () => {
     mockReadInitialData.mockReturnValue({ mediaEdit: mediaItem() });
     const navigate = jest.fn();

@@ -104,7 +104,7 @@ class InstanceProfileTest extends TestCase
         $this->assertSame('event', $payload['instance']['profile']);
         $this->assertSame(['Events', 'Attendees'], array_column($payload['navbar']['navItems'], 'label'));
         $this->assertSame('/attendees/'.$user->id, $payload['navbar']['accountMenu']['profileHref']);
-        $this->assertSame(['My collection', 'Settings', 'Invites', 'Log out'], array_column($payload['navbar']['accountMenu']['items'], 'label'));
+        $this->assertSame(['Your media', 'My collection', 'Settings', 'Invites', 'Log out'], array_column($payload['navbar']['accountMenu']['items'], 'label'));
         $this->assertSame([], $payload['navbar']['identities']);
     }
 
