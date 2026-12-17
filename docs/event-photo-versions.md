@@ -13,8 +13,7 @@ uploaders"). Videos, GIF and AVIF images remain separate. An exact normalized vi
 match any of that uploader’s photos in the Event. Near matches compare at most the latest
 512 eligible originals and allow a distance of four bits in a 256-bit perceptual
 hash. Near matching is best effort and can miss older variants or group similar
-images; originals are never merged or deleted. Existing photos are not scanned
-or rewritten in a background backfill.
+images; originals are never merged or deleted. These same-owner rules run at upload time.
 
 Recoloured copies, such as a photographer's black-and-white conversion or a
 different colour grade, usually hash too far from their original. A conversion
@@ -50,11 +49,13 @@ version and its uploader. In Explore, when an administrator has turned bylines
 on, the card also names who shared the best ten versions, each named as the
 byline names an item: a persona's copy names the persona, never its account.
 
-Two photos are versions when they have the same file hash, or perceptual hashes
-at most four bits apart and the same aspect ratio (`photo_width` and
-`photo_height`; a photo without recorded dimensions matches only by file hash).
-The newest 512 candidates are compared for a near match; exact hashes use an
-index.
+Vora reads the reviewed original and computes its SHA-256. For JPEG and PNG
+within the importer’s decoder limits, it also computes an upright size and
+256-bit blockhash. Exact file matches qualify. Visual matches must be within
+four bits and have the same aspect ratio. The newest 512 candidates are
+compared for a near match. Indexed exact lookups cover the full pool.
+The card prefers the largest measured area, breaking ties by upload order.
+HEIC, HEIF and unsupported sizes qualify only for byte-identical matches.
 
 - **Only shared photos are compared.** A photo joins a group once, when it is
   first shared with everyone who can see its place: an approved photo in an
@@ -70,13 +71,13 @@ index.
   the uploaders it names come only from those rows, so a version the viewer
   cannot see never changes the card. A copy made private later still names the
   group it joined, but drops out of every card it is hidden from.
-- **An uploader's own versions stay together.** An Event photo takes the group
-  that one of its uploader's own versions already joined. When the upload is
-  grouped with those versions after approval, it follows them.
-- The first group a photo joins is kept: groups are never merged later.
-  Photos shared before this existed have no group until
-  `php artisan media:group-photo-versions` (1,000 photos per run, oldest first;
-  run it until it groups none) gives them one.
+- A verified Event variant can follow its uploader’s verified original. It
+  cannot seed a cross-account match or outrank a directly matched version.
+  Before verification, Event groups stay scoped to their uploader.
+- The scheduler runs `php artisan media:group-photo-versions --limit=20` each
+  minute. Manual runs handle up to 1,000 photos. Failed reads wait an hour
+  before retrying. Verification runs outside web requests. Changing the
+  reviewed key invalidates the fingerprint and group.
 
 The gallery chooses its card after applying attendee and Favorites filters.
 Version counts and preferences use only photos the current viewer can access

@@ -45,7 +45,7 @@ class PhotoVersionGroups
 
     public function rankOrder(): string
     {
-        return 'media.photo_pixel_area DESC, media.photo_metadata_score DESC, media.id ASC';
+        return 'media.version_inherited ASC, CASE WHEN media.version_sha256 IS NULL THEN media.photo_pixel_area ELSE COALESCE(media.version_width * media.version_height, 0) END DESC, CASE WHEN media.version_sha256 IS NULL THEN media.photo_metadata_score ELSE 0 END DESC, media.id ASC';
     }
 
     /**
@@ -60,13 +60,14 @@ class PhotoVersionGroups
                 return;
             }
         }
-        if (($attributes['version_group_ulid'] ?? null) !== null || ! $this->shared($media)) {
+        if (empty($attributes['version_sha256']) || ($attributes['version_group_ulid'] ?? null) !== null || ! $this->shared($media)) {
             return;
         }
+        $media->version_inherited = false;
         $key = $media->purpose === MediaPurpose::Event ? $this->eventKey($media) : $this->exploreKey($media);
-        Media::query()->whereKey($media->id)->whereNull('version_group_ulid')->update(['version_group_ulid' => $key]);
+        Media::query()->whereKey($media->id)->whereNull('version_group_ulid')->where('version_sha256', $media->version_sha256)->update(['version_group_ulid' => $key, 'version_inherited' => $media->version_inherited]);
         $media->version_group_ulid = $key;
-        $media->syncOriginalAttribute('version_group_ulid');
+        $media->syncOriginalAttributes(['version_group_ulid', 'version_inherited']);
     }
 
     /** Leave the group, then join again: an Event photo that became another of its uploader's versions. */
@@ -74,7 +75,7 @@ class PhotoVersionGroups
     {
         Media::query()->whereKey($media->id)->update(['version_group_ulid' => null]);
         $media->version_group_ulid = null;
-        $media->syncOriginalAttribute('version_group_ulid');
+        $media->syncOriginalAttributes(['version_group_ulid', 'version_inherited']);
         $this->assign($media);
     }
 
@@ -102,6 +103,7 @@ class PhotoVersionGroups
     {
         $query = Media::query()->where('type', MediaType::Photo->value)->whereIn('mime_type', self::MIME_TYPES)
             ->where('upload_status', 'ready')->where('moderation_status', ModerationStatus::Approved->value)
+            ->whereNotNull('version_sha256')->whereNotNull('version_group_ulid')->where('version_inherited', false)
             ->whereNotNull('user_id')->where('user_id', '!=', $media->user_id)->whereKeyNot($media->id);
 
         return $media->purpose === MediaPurpose::Event
@@ -119,36 +121,36 @@ class PhotoVersionGroups
     private function candidate(Builder $pool, Media $media): ?Media
     {
         $columns = ['id', 'ulid', 'user_id', 'photo_group_ulid', 'version_group_ulid'];
-        if (is_string($media->file_hash) && $media->file_hash !== '') {
-            $same = (clone $pool)->where('file_hash', $media->file_hash)->orderBy('id')->first($columns);
+        if (is_string($media->version_sha256) && $media->version_sha256 !== '') {
+            $same = (clone $pool)->where('version_sha256', $media->version_sha256)->orderBy('id')->first($columns);
             if ($same !== null) {
                 return $same;
             }
         }
-        $hash = EventPhotoVersions::normalizeHash($media->perceptual_hash);
-        $width = (int) $media->photo_width;
-        $height = (int) $media->photo_height;
+        $hash = EventPhotoVersions::normalizeHash($media->version_hash);
+        $width = (int) $media->version_width;
+        $height = (int) $media->version_height;
         if ($hash === null || $width < 1 || $height < 1) {
             return null;
         }
         // Base64 is case-sensitive; MariaDB's default collation is not. The
         // indexed exact lookup reaches photos older than the near-match window.
-        $exact = (clone $pool)->where('perceptual_hash', $hash)->whereRaw('HEX(perceptual_hash) = ?', [strtoupper(bin2hex($hash))])
-            ->where('photo_width', '>', 0)->where('photo_height', '>', 0)->whereRaw('photo_width * ? = photo_height * ?', [$height, $width])
+        $exact = (clone $pool)->where('version_hash', $hash)->whereRaw('HEX(version_hash) = ?', [strtoupper(bin2hex($hash))])
+            ->where('version_width', '>', 0)->where('version_height', '>', 0)->whereRaw('version_width * ? = version_height * ?', [$height, $width])
             ->orderBy('id')->first($columns);
         if ($exact !== null) {
             return $exact;
         }
         $best = null;
         $distance = self::MAX_DISTANCE + 1;
-        $recent = $pool->whereNotNull('perceptual_hash')->orderByDesc('id')->limit(self::NEAR_CANDIDATE_LIMIT)
-            ->get([...$columns, 'perceptual_hash', 'photo_width', 'photo_height']);
+        $recent = $pool->whereNotNull('version_hash')->orderByDesc('id')->limit(self::NEAR_CANDIDATE_LIMIT)
+            ->get([...$columns, 'version_hash', 'version_width', 'version_height']);
         foreach ($recent as $possible) {
-            $shape = [(int) $possible->photo_width, (int) $possible->photo_height];
+            $shape = [(int) $possible->version_width, (int) $possible->version_height];
             if ($shape[0] < 1 || $shape[1] < 1 || $shape[0] * $height !== $shape[1] * $width) {
                 continue;
             }
-            $normalized = EventPhotoVersions::normalizeHash($possible->perceptual_hash);
+            $normalized = EventPhotoVersions::normalizeHash($possible->version_hash);
             $bits = $normalized === null ? null : PerceptualHash::hammingDistance($hash, $normalized);
             if ($bits !== null && $bits <= self::MAX_DISTANCE
                 && ($best === null || $bits < $distance || ($bits === $distance && $possible->id < $best->id))) {
@@ -168,24 +170,24 @@ class PhotoVersionGroups
      */
     private function eventKey(Media $media): string
     {
-        $root = $media->photo_group_ulid ?? $media->ulid;
-        $sibling = Media::query()->where('event_id', $media->event_id)->where('user_id', $media->user_id)
-            ->whereKeyNot($media->id)->whereNotNull('version_group_ulid')
-            ->where(fn (Builder $group) => $group->where('photo_group_ulid', $root)
-                ->orWhere(fn (Builder $original) => $original->whereNull('photo_group_ulid')->where('ulid', $root)))
-            ->orderBy('id')->value('version_group_ulid');
-        if (is_string($sibling)) {
-            return $sibling;
-        }
         $match = $this->candidate($this->pool($media), $media);
         if ($match !== null) {
-            return $match->version_group_ulid ?? $match->photo_group_ulid ?? $match->ulid;
+            return $match->version_group_ulid;
         }
-        // A root marker naming another uploader's photo is never trusted.
-        $ownRoot = $media->photo_group_ulid === null || Media::query()->where('ulid', $root)
-            ->where('user_id', $media->user_id)->where('event_id', $media->event_id)->exists();
+        // Recolours and imports can follow their own verified original, but
+        // may neither seed a cross-account match nor outrank a direct match.
+        if ($media->photo_group_ulid !== null) {
+            $root = Media::query()->where('event_id', $media->event_id)->where('user_id', $media->user_id)
+                ->where('ulid', $media->photo_group_ulid)->where('moderation_status', ModerationStatus::Approved)
+                ->whereNotNull('version_sha256')->value('version_group_ulid');
+            if (is_string($root)) {
+                $media->version_inherited = true;
 
-        return $ownRoot ? $root : $media->ulid;
+                return $root;
+            }
+        }
+
+        return $media->ulid;
     }
 
     private function exploreKey(Media $media): string
@@ -212,7 +214,7 @@ class PhotoVersionGroups
     public function collapseExplore(Builder $query): Builder
     {
         $ranked = (clone $query)->reorder()->setEagerLoads([])->select('media.id')
-            ->selectRaw('ROW_NUMBER() OVER (PARTITION BY '.$this->exploreGroupSql().' ORDER BY '.$this->rankOrder().') AS version_rank');
+            ->selectRaw('ROW_NUMBER() OVER (PARTITION BY (media.version_group_ulid IS NULL), '.$this->exploreGroupSql().' ORDER BY '.$this->rankOrder().') AS version_rank');
         $ids = DB::query()->fromSub($ranked->toBase(), 'ranked_versions')->select('id')->where('version_rank', 1);
 
         return Media::query()->whereIn('media.id', $ids)->setEagerLoads($query->getEagerLoads());
@@ -231,7 +233,7 @@ class PhotoVersionGroups
     {
         $keys = [];
         foreach ($cards as $card) {
-            if ($card->type === MediaType::Photo && in_array($card->mime_type, self::MIME_TYPES, true)) {
+            if ($card->version_group_ulid !== null && $card->type === MediaType::Photo && in_array($card->mime_type, self::MIME_TYPES, true)) {
                 $keys[$card->id] = $card->version_group_ulid ?? $card->ulid;
             }
         }
@@ -242,8 +244,7 @@ class PhotoVersionGroups
         $values = array_values(array_unique($keys));
         $ranked = (clone $visible)->reorder()->setEagerLoads([])
             ->where('media.type', MediaType::Photo->value)->whereIn('media.mime_type', self::MIME_TYPES)
-            ->where(fn (Builder $members) => $members->whereIn('media.version_group_ulid', $values)
-                ->orWhere(fn (Builder $roots) => $roots->whereNull('media.version_group_ulid')->whereIn('media.ulid', $values)))
+            ->whereIn('media.version_group_ulid', $values)
             ->select('media.id')->selectRaw($group.' AS version_key')
             ->selectRaw('COUNT(*) OVER (PARTITION BY '.$group.') AS version_count')
             ->selectRaw('ROW_NUMBER() OVER (PARTITION BY '.$group.' ORDER BY '.$this->rankOrder().') AS version_rank');

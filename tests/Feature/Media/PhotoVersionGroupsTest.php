@@ -47,6 +47,7 @@ class PhotoVersionGroupsTest extends TestCase
         $this->event = Event::create(['name' => 'Wedding', 'visibility' => 'everyone', 'timezone' => 'UTC']);
         $this->mock(FileStorageService::class, function (MockInterface $mock): void {
             $mock->shouldReceive('getSignedViewUrl')->andReturn('https://storage.example.test/photo');
+            $mock->shouldReceive('providesDirectUrls')->andReturn(false);
         });
     }
 
@@ -68,6 +69,7 @@ class PhotoVersionGroupsTest extends TestCase
         return Media::factory()->for($owner)->approved()->create([
             'purpose' => MediaPurpose::Event, 'event_id' => $this->event->id,
             'discoverable' => false, 'announce_on_approval' => false, 'size_bytes' => 8,
+            ...$this->verified($attributes + ['perceptual_hash' => $this->hash()], $size),
             'perceptual_hash' => $this->hash(), ...EventPhotoVersions::metadataAttributes($size), ...$attributes,
         ]);
     }
@@ -76,8 +78,58 @@ class PhotoVersionGroupsTest extends TestCase
     private function galleryPhoto(User $owner, array $attributes = [], ?array $size = ['width' => 1000, 'height' => 1000]): Media
     {
         return Media::factory()->for($owner)->approved()->create([
+            ...$this->verified($attributes, $size),
             ...($size === null ? [] : EventPhotoVersions::metadataAttributes($size)), ...$attributes,
         ]);
+    }
+
+    /** Simulate the trusted reader independently of the uploaded metadata. */
+    private function verified(array $attributes, ?array $size): array
+    {
+        return [
+            'version_sha256' => hash('sha256', $attributes['file_hash'] ?? fake()->uuid()),
+            'version_hash' => $attributes['perceptual_hash'] ?? null,
+            'version_width' => $size['width'] ?? null, 'version_height' => $size['height'] ?? null,
+        ];
+    }
+
+    public function test_browser_claims_do_not_group_or_rank_and_changed_review_keys_invalidate_the_measurement(): void
+    {
+        $image = imagecreatetruecolor(60, 40);
+        ob_start();
+        imagepng($image);
+        $bytes = (string) ob_get_clean();
+        $storage = app(FileStorageService::class);
+        $storage->shouldReceive('readStream')->twice()->andReturnUsing(function () use ($bytes) {
+            $stream = fopen('php://temp', 'w+b');
+            fwrite($stream, $bytes);
+            rewind($stream);
+
+            return $stream;
+        });
+        $hints = ['file_hash' => 'same', 'perceptual_hash' => $this->hash(), 'size_bytes' => strlen($bytes)];
+        $first = Media::factory()->for($this->alice)->approved()->create($hints + ['reviewed_object_key' => 'reviewed/a']);
+        $copy = Media::factory()->for($this->bob)->approved()->create($hints + ['reviewed_object_key' => 'reviewed/b', 'photo_pixel_area' => 999999999]);
+        $other = Media::factory()->approved()->create($hints);
+        $this->assertNull($copy->fresh()->version_group_ulid);
+        $this->artisan('media:group-photo-versions')->expectsOutput('Grouped 2 photo(s).')->assertSuccessful();
+        $this->assertNull($other->fresh()->version_group_ulid);
+        $this->assertSame(hash('sha256', $bytes), $copy->refresh()->version_sha256);
+        $this->assertSame(60, $copy->version_width);
+        $this->assertSame($first->ulid, $copy->version_group_ulid);
+        $this->actingAs($this->viewer)->getJson('/api/explore')->assertOk()->assertJsonPath('meta.total', 2)->assertJsonMissing(['id' => $copy->id]);
+        $copy->forceFill(['reviewed_object_key' => 'reviewed/replacement'])->save();
+        $this->assertNull($copy->refresh()->version_sha256);
+        $this->assertNull($copy->version_group_ulid);
+        $this->actingAs($this->viewer)->getJson('/api/explore')->assertOk()->assertJsonPath('meta.total', 3);
+    }
+
+    public function test_conflicting_server_hashes_override_identical_browser_claims(): void
+    {
+        $claims = ['file_hash' => 'claimed', 'perceptual_hash' => $this->hash()];
+        $this->eventPhoto($this->alice, $claims);
+        $other = $this->eventPhoto($this->bob, $claims + ['version_sha256' => hash('sha256', 'different'), 'version_hash' => $this->farHash(7)]);
+        $this->assertSame($other->ulid, $other->fresh()->version_group_ulid);
     }
 
     public function test_event_photos_from_different_attendees_share_one_card_showing_the_best_copy(): void

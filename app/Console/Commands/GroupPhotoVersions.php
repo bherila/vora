@@ -8,6 +8,7 @@ use App\Enums\MediaType;
 use App\Enums\ModerationStatus;
 use App\Models\Media;
 use App\Services\Media\PhotoVersionGroups;
+use App\Services\Media\ReviewedPhotoFingerprint;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -24,9 +25,9 @@ class GroupPhotoVersions extends Command
 
     protected $description = 'Group shared photos from different uploaders that are versions of one another.';
 
-    public function handle(PhotoVersionGroups $groups): int
+    public function handle(PhotoVersionGroups $groups, ReviewedPhotoFingerprint $reader): int
     {
-        $limit = max(1, (int) $this->option('limit'));
+        $limit = min(1000, max(1, (int) $this->option('limit')));
         $grouped = 0;
         // Only photos assign() groups, so a run never stalls on the rest.
         Media::query()->whereNull('version_group_ulid')->where('type', MediaType::Photo->value)
@@ -35,9 +36,19 @@ class GroupPhotoVersions extends Command
             ->where(fn (Builder $shared) => $shared->where(fn (Builder $event) => $event->where('purpose', MediaPurpose::Event->value)->whereNotNull('event_id'))
                 ->orWhere(fn (Builder $explore) => $explore->where('purpose', MediaPurpose::Gallery->value)
                     ->where('audience', Audience::Everyone->value)->where('discoverable', true)))
-            ->orderBy('id')->limit($limit)->get()
-            ->each(function (Media $media) use ($groups, &$grouped): void {
-                $groups->assign($media);
+            ->where(fn (Builder $ready) => $ready->whereNotNull('version_sha256')->orWhereNotNull('reviewed_object_key'))
+            ->where(fn (Builder $retry) => $retry->whereNotNull('version_sha256')->orWhereNull('version_attempted_at')->orWhere('version_attempted_at', '<', now()->subHour()))
+            ->orderBy('version_attempted_at')->orderBy('id')->limit($limit)->get()
+            ->each(function (Media $media) use ($groups, $reader, &$grouped): void {
+                if ($media->version_sha256 === null) {
+                    $reader->verify($media);
+                    $media = $media->fresh();
+                    if ($media === null) {
+                        return;
+                    }
+                } else {
+                    $groups->assign($media);
+                }
                 $grouped += $media->version_group_ulid === null ? 0 : 1;
             });
         $this->info("Grouped {$grouped} photo(s).");

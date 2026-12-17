@@ -38,6 +38,8 @@ class EventPhotoVersions
     private const MIME_TYPES = ['image/jpeg', 'image/png', 'image/heic', 'image/heif'];
 
     /** {@see self::groupKey()} in SQL. */
+    private const OWNER_SQL = 'CASE WHEN media.version_group_ulid IS NULL THEN media.user_id ELSE 0 END';
+
     private const GROUP_SQL = 'COALESCE(media.version_group_ulid, media.photo_group_ulid, media.ulid)';
 
     public static function supportsMime(string $mime): bool
@@ -270,7 +272,7 @@ class EventPhotoVersions
         // window ranks only rows the viewer can already see.
         $key = 'CASE WHEN '.$published.' THEN '.self::GROUP_SQL.' ELSE media.ulid END';
         $ranked = (clone $query)->reorder()->setEagerLoads([])->select('media.id')
-            ->selectRaw('ROW_NUMBER() OVER (PARTITION BY media.event_id, '.$kind.', '.$key.' ORDER BY '.$this->rankOrder().') AS version_rank');
+            ->selectRaw('ROW_NUMBER() OVER (PARTITION BY media.event_id, '.$kind.', '.self::OWNER_SQL.', '.$key.' ORDER BY '.$this->rankOrder().') AS version_rank');
         $ids = DB::query()->fromSub($ranked->toBase(), 'ranked_photos')->select('id')->where('version_rank', 1);
 
         // Select only actual Media columns, never dirty synthetic attributes
@@ -306,22 +308,25 @@ class EventPhotoVersions
     {
         $key = self::groupKey($anchor);
 
-        return $query->where('event_id', $anchor->event_id)
-            ->where(fn (Builder $group) => $group->where('version_group_ulid', $key)
-                ->orWhere(fn (Builder $legacy) => $legacy->whereNull('version_group_ulid')
-                    ->where(fn (Builder $own) => $own->where('photo_group_ulid', $key)
-                        ->orWhere(fn (Builder $original) => $original->whereNull('photo_group_ulid')->where('ulid', $key)))));
+        $query->where('event_id', $anchor->event_id);
+        if ($anchor->version_group_ulid !== null) {
+            return $query->where('version_group_ulid', $key);
+        }
+
+        return $query->whereNull('version_group_ulid')->where('user_id', $anchor->user_id)
+            ->where(fn (Builder $own) => $own->where('photo_group_ulid', $key)
+                ->orWhere(fn (Builder $original) => $original->whereNull('photo_group_ulid')->where('ulid', $key)));
     }
 
     /** @param Builder<Media> $query @return Builder<Media> */
     public function preferredOrder(Builder $query): Builder
     {
-        return $query->orderByDesc('photo_pixel_area')->orderByDesc('photo_metadata_score')->orderBy('media.id');
+        return $query->orderByRaw($this->rankOrder());
     }
 
     private function rankOrder(): string
     {
-        return 'media.photo_pixel_area DESC, media.photo_metadata_score DESC, media.id ASC';
+        return app(PhotoVersionGroups::class)->rankOrder();
     }
 
     /** @param Collection<int, Media> $media @return array<int, array<string, mixed>> */
@@ -336,14 +341,14 @@ class EventPhotoVersions
                 $groups->orWhere(fn (Builder $group) => $this->inGroup($group, $photo));
             }
         });
-        $partition = 'media.event_id, '.self::GROUP_SQL;
-        $ranked = $query->select(['media.event_id', 'media.ulid'])->selectRaw(self::GROUP_SQL.' AS photo_root')
+        $partition = 'media.event_id, '.self::OWNER_SQL.', '.self::GROUP_SQL;
+        $ranked = $query->select(['media.event_id', 'media.ulid'])->selectRaw(self::OWNER_SQL.' AS version_owner, '.self::GROUP_SQL.' AS photo_root')
             ->selectRaw('COUNT(*) OVER (PARTITION BY '.$partition.') AS visible_count')
             ->selectRaw('ROW_NUMBER() OVER (PARTITION BY '.$partition.' ORDER BY '.$this->rankOrder().') AS version_rank');
-        $groups = DB::query()->fromSub($ranked->toBase(), 'visible_versions')->where('version_rank', 1)->get()->keyBy(fn (object $row): string => $row->event_id.':'.$row->photo_root);
+        $groups = DB::query()->fromSub($ranked->toBase(), 'visible_versions')->where('version_rank', 1)->get()->keyBy(fn (object $row): string => $row->event_id.':'.$row->version_owner.':'.$row->photo_root);
         $result = [];
         foreach ($photos as $photo) {
-            $group = $groups->get($photo->event_id.':'.self::groupKey($photo));
+            $group = $groups->get($photo->event_id.':'.($photo->version_group_ulid === null ? $photo->user_id : 0).':'.self::groupKey($photo));
             if ($group !== null && (int) $group->visible_count > 1) {
                 $result[$photo->id] = ['visible_count' => (int) $group->visible_count, 'preferred_ulid' => $group->ulid, 'is_preferred' => $group->ulid === $photo->ulid];
             }

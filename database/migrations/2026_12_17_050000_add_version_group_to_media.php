@@ -16,7 +16,12 @@ return new class extends Migration
         Schema::table('media', function (Blueprint $table): void {
             $table->char('version_group_ulid', 26)->nullable();
             $table->index('version_group_ulid', 'media_version_group_index');
-            $table->index('file_hash', 'media_file_hash_index');
+            $table->char('version_sha256', 64)->nullable()->index();
+            $table->char('version_hash', 44)->nullable()->index();
+            $table->unsignedInteger('version_width')->nullable();
+            $table->unsignedInteger('version_height')->nullable();
+            $table->timestamp('version_attempted_at')->nullable();
+            $table->boolean('version_inherited')->default(false);
         });
     }
 
@@ -24,7 +29,9 @@ return new class extends Migration
     {
         Schema::table('media', function (Blueprint $table): void {
             $table->dropIndex('media_version_group_index');
-            $table->dropIndex('media_file_hash_index');
+            $table->dropIndex(['version_sha256']);
+            $table->dropIndex(['version_hash']);
+            $table->dropColumn(['version_sha256', 'version_hash', 'version_width', 'version_height', 'version_attempted_at', 'version_inherited']);
             $table->dropColumn('version_group_ulid');
         });
     }
