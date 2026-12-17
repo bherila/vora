@@ -205,7 +205,7 @@ describe('CommentThread', () => {
     const comments = jest.spyOn(communityApi, 'comments').mockImplementation(async (postId) => ({
       changed: true,
       etag: `"post-${postId}"`,
-      data: [comment(postId, { can_delete: true })],
+      data: [comment(Number(postId), { can_delete: true })],
     }));
     jest.spyOn(communityApi, 'comment').mockResolvedValue(comment(104, { body: 'New fourth comment' }));
     const deleteComment = jest.spyOn(communityApi, 'deleteComment').mockResolvedValue(undefined);

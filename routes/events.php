@@ -7,6 +7,7 @@ use App\Http\Controllers\Events\EventJoinController;
 use App\Http\Controllers\Events\EventMediaController;
 use App\Http\Controllers\Events\EventOrganizerController;
 use App\Http\Controllers\MediaUploadPageController;
+use App\Http\Controllers\PostCommentController;
 use App\Http\Controllers\UploadDuplicateController;
 use App\Models\Event;
 use App\Services\Events\EventAccess;
@@ -40,6 +41,11 @@ Route::middleware(['auth', 'approved', 'module:events'])->group(function (): voi
     Route::post('/api/events/media/bulk-save', [BulkTransferController::class, 'save'])->middleware(['module:library', 'throttle:10,1,bulk-save'])->name('bulk-transfer.events.save');
     Route::post('/api/events/media/bulk-downloads', [BulkTransferController::class, 'prepare'])->middleware('throttle:5,1,bulk-prepare')->name('bulk-transfer.events.prepare');
     Route::get('/api/events/media/{ulid}/download', [EventMediaController::class, 'download'])->middleware('throttle:120,1,event-media-download')->name('events.media.download');
+    Route::prefix('api/events/media/{ulid}/comments')->middleware('module:discussions')->group(function (): void {
+        Route::get('/', [PostCommentController::class, 'eventIndex'])->middleware('throttle:120,1,event-comments-read');
+        Route::post('/', [PostCommentController::class, 'eventStore'])->middleware('throttle:20,1,comment-create')->name('events.comments.store');
+        Route::delete('/{comment}', [PostCommentController::class, 'eventDestroy'])->middleware('throttle:30,1,event-comment-delete');
+    });
     Route::get('/api/events/media/{ulid}/variants', [EventMediaController::class, 'variants']);
     Route::put('/api/events/media/{ulid}/original-download', [EventMediaController::class, 'originalDownload'])->middleware('throttle:60,1,event-original-download')->name('events.media.original-download');
     Route::get('/api/events/media/{ulid}', [EventMediaController::class, 'show']);

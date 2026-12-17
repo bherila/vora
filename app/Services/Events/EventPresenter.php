@@ -25,6 +25,7 @@ class EventPresenter
             'ulid' => $event->ulid, 'name' => $event->name, 'description' => $event->description,
             'visibility' => $event->visibility->value, 'timezone' => $event->timezone,
             'starts_at' => $event->starts_at?->toIso8601String(), 'ends_at' => $event->ends_at?->toIso8601String(),
+            'discussions_enabled' => $event->discussions_enabled ?? true,
             'can_manage' => $viewer->isAdmin(),
             'original_downloads' => app(EventAccess::class)->eventDefault($event)->value,
         ];
@@ -37,7 +38,7 @@ class EventPresenter
     }
 
     /** @return array<string, mixed> */
-    public function media(Media $media, User $viewer, bool $favorited = false, bool $resolveHls = false, ?string $libraryItemUlid = null, ?array $photoVersions = null): array
+    public function media(Media $media, User $viewer, bool $favorited = false, bool $resolveHls = false, ?string $libraryItemUlid = null, ?array $photoVersions = null, ?int $discussionCount = null): array
     {
         $owned = $media->user_id === $viewer->id;
         $data = $owned ? $this->media->item($media, resolveHls: $resolveHls) : $this->media->visitorItem($media, resolveHls: $resolveHls);
@@ -68,6 +69,7 @@ class EventPresenter
             // The uploader's own setting for this item; others never see it.
             'original_download' => $owned ? ($media->original_download ?? OriginalDownloadOverride::Inherit)->value : null,
             'photo_versions' => $photoVersions,
+            'discussion_count' => $discussionCount,
             'review' => $review,
             'photo_details' => $media->photo_width === null && $media->photo_metadata === null ? null : [
                 'width' => $media->photo_width, 'height' => $media->photo_height,

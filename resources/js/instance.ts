@@ -1,6 +1,6 @@
 import { readInitialData } from '@/initialData';
 
-export type InstanceModule = 'events' | 'personas' | 'stories' | 'chat' | 'community' | 'profiles' | 'interests' | 'library' | 'favorites';
+export type InstanceModule = 'events' | 'personas' | 'stories' | 'chat' | 'discussions' | 'community' | 'profiles' | 'interests' | 'library' | 'favorites';
 
 export interface InstanceBootstrap {
   instance?: {

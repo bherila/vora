@@ -22,6 +22,7 @@ export interface EventProfile {
   can_manage: boolean;
   /** Who may download originals unless an uploader overrides it per item. */
   original_downloads: OriginalDownloads;
+  discussions_enabled?: boolean;
   member_ids?: number[];
   member_count?: number;
 }
@@ -43,6 +44,7 @@ export interface EventMediaItem extends MediaItem {
   gallery_at?: string | null;
   uploader: { id: number; display_name: string };
   owned: boolean;
+  discussion_count?: number | null;
   /** Null when this viewer may not download the original. */
   download_url: string | null;
   /** The uploader's per-item download setting; present on their own items only. */

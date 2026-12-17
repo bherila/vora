@@ -18,6 +18,7 @@ class PostCommentPolicy
 
     public function removeFromPost(User $user, PostComment $comment): bool
     {
-        return $comment->post->user_id === $user->id && $comment->user_id !== $user->id;
+        return $comment->user_id !== $user->id && ($comment->post->user_id === $user->id
+            || ($comment->post->event_media_id !== null && $user->isAdmin()));
     }
 }

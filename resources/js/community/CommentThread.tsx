@@ -11,11 +11,11 @@ import { COMMENT_THREAD_POLL_MS, useAdaptivePolling } from '@/lib/useAdaptivePol
 import { activeRestriction } from '@/restrictions';
 import { useProfileSetupGate } from '@/user/profile-setup-gate';
 
-import { CommentApiError, communityApi } from './api';
+import { CommentApiError, communityApi, type DiscussionTarget } from './api';
 import type { PostComment } from './types';
 
 interface CommentThreadProps {
-  postId: number;
+  postId: DiscussionTarget;
   initialCount: number;
   enabled?: boolean;
 }
@@ -89,7 +89,8 @@ export function CommentThread({ postId, initialCount, enabled = true }: CommentT
   const submit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
     if (!body.trim()) return;
-    gate(() => send(body, replyTo));
+    if (typeof postId === 'string') void send(body, replyTo);
+    else gate(() => send(body, replyTo));
   };
 
   const send = async (submittedBody: string, replyingTo: typeof replyTo): Promise<void> => {

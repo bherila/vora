@@ -23,7 +23,7 @@ describe('Event form', () => {
     fireEvent.change(screen.getByLabelText('Who can access this event?'), { target: { value: 'specific' } });
     fireEvent.click(screen.getByRole('checkbox', { name: 'Sam' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save event' }));
-    await waitFor(() => expect(fetchWrapper.post).toHaveBeenCalledWith('/api/admin/events', { name: 'Shower', description: null, timezone: 'Europe/London', starts_at: new Date('2026-12-01T14:00:00').toISOString(), ends_at: null, visibility: 'specific', original_downloads: 'everyone', member_ids: [7] }));
+    await waitFor(() => expect(fetchWrapper.post).toHaveBeenCalledWith('/api/admin/events', { name: 'Shower', description: null, timezone: 'Europe/London', starts_at: new Date('2026-12-01T14:00:00').toISOString(), ends_at: null, visibility: 'specific', original_downloads: 'everyone', discussions_enabled: true, member_ids: [7] }));
     await waitFor(() => expect(saved).toHaveBeenCalledWith(created));
     // The page moves on; the form does not invite a second submission.
     expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled();
