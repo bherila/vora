@@ -267,6 +267,39 @@ describe('timeline previews', () => {
     expect(slider).not.toBeInTheDocument();
   });
 
+  it('fades only during playback, waking on movement or tap and holding during a drag', async () => {
+    const paused = jest.spyOn(HTMLMediaElement.prototype, 'paused', 'get').mockReturnValue(true);
+    const { container, findByRole } = render(<HlsVideoPlayer src={src} thumbnailsUrl={thumbnailsUrl} />);
+    const slider = await findByRole('slider', { name: 'Seek' });
+    const controls = slider.parentElement;
+    const video = container.querySelector('video')!;
+    const wait = () => act(() => { jest.advanceTimersByTime(3000); });
+    jest.useFakeTimers();
+    try {
+      paused.mockReturnValue(false);
+      fireEvent.play(video);
+      wait();
+      expect(controls).toHaveClass('opacity-0');
+      fireEvent.pointerMove(video);
+      expect(controls).not.toHaveClass('opacity-0');
+      wait();
+      expect(controls).toHaveClass('opacity-0');
+      fireEvent.pointerUp(video);
+      expect(controls).not.toHaveClass('opacity-0');
+      slider.setPointerCapture = jest.fn();
+      fireEvent(slider, Object.assign(new MouseEvent('pointerdown', { bubbles: true }), { pointerId: 1 }));
+      wait();
+      expect(controls).not.toHaveClass('opacity-0');
+      fireEvent.pointerCancel(slider);
+      paused.mockReturnValue(true);
+      fireEvent.pause(video);
+      wait();
+      expect(controls).not.toHaveClass('opacity-0');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it.each([{ saveData: true }, { effectiveType: '2g' }])('keeps native controls without requests on %j', async connection => {
     Object.defineProperty(navigator, 'connection', { value: connection, configurable: true });
     const { container } = render(<HlsVideoPlayer src={src} thumbnailsUrl={thumbnailsUrl} />);

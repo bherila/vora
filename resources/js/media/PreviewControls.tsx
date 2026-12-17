@@ -24,6 +24,8 @@ export function PreviewControls({ playback, track, chapters }: PreviewControlsPr
   const slider = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState({ width: 0, height: 0 });
   const [idle, setIdle] = useState(false);
+  const [hovering, setHovering] = useState(false);
+  const revealOnly = useRef(false);
   const [volume, setVolume] = useState(video.muted ? 0 : video.volume);
   const ready = cues.length > 0 && Number.isFinite(duration) && duration > 0;
 
@@ -81,15 +83,16 @@ export function PreviewControls({ playback, track, chapters }: PreviewControlsPr
     }
     wake();
     player.addEventListener('pointermove', wake);
-    player.addEventListener('pointerdown', wake);
+    player.addEventListener('pointerup', wake);
     return () => {
       window.clearTimeout(timer);
       player.removeEventListener('pointermove', wake);
-      player.removeEventListener('pointerdown', wake);
+      player.removeEventListener('pointerup', wake);
     };
   }, [ready, video, paused]);
 
   if (!ready) return null;
+  const hidden = idle && !paused && !hovering && preview === null;
   const position = Math.min(duration, Math.max(0, time));
   const shown = pointer !== null && preview !== null ? preview : position;
   const cue = preview === null ? undefined : cueAt(cues, preview);
@@ -129,10 +132,18 @@ export function PreviewControls({ playback, track, chapters }: PreviewControlsPr
   return (
     <div data-video-controls="" className="absolute inset-0 flex flex-col justify-end text-white">
       <button type="button" aria-label={paused ? 'Play video' : 'Pause video'} tabIndex={-1}
-        className="flex min-h-0 grow items-center justify-center" onClick={toggle}>
+        className="flex min-h-0 grow items-center justify-center"
+        onPointerDown={event => { revealOnly.current = hidden && event.pointerType === 'touch'; }}
+        onClick={event => {
+          if (!revealOnly.current || event.detail === 0) toggle();
+          revealOnly.current = false;
+        }}>
         {paused && <Play className="size-14 rounded-full bg-black/60 p-3" />}
       </button>
-      <div className={`relative bg-gradient-to-t from-black via-black/80 to-transparent pt-2 transition-opacity has-[:focus-visible]:opacity-100 ${idle && !paused && preview === null ? 'pointer-events-none opacity-0' : ''}`}>
+      <div
+        onPointerEnter={event => { if (event.pointerType === 'mouse') setHovering(true); }}
+        onPointerLeave={() => setHovering(false)}
+        className={`relative bg-gradient-to-t from-black via-black/80 to-transparent pt-2 transition-opacity has-[:focus-visible]:opacity-100 ${hidden ? 'pointer-events-none opacity-0' : ''}`}>
         <div ref={slider} role="slider" tabIndex={0} aria-label="Seek" aria-valuemin={0} aria-valuemax={duration}
           aria-valuenow={shown} aria-valuetext={formatClock(shown) + ' of ' + formatClock(duration)}
           className="relative flex h-9 touch-none cursor-pointer items-center select-none focus-visible:outline-2 focus-visible:-outline-offset-2"
