@@ -353,6 +353,12 @@ class LibraryTest extends TestCase
         Storage::disk('hls')->put('by-id/content-123/master.m3u8', "#EXTM3U\nstream/index.m3u8");
         $ulid = $this->save($viewer, $media);
         app(UserAccountService::class)->purge($owner);
+        Storage::disk('hls')->put('by-id/content-123/metadata.json', '{"trickplay":{"vtt":"trickplay/thumbnails.vtt"}}');
+        Storage::disk('hls')->put('by-id/content-123/trickplay/thumbnails.vtt', "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nsprite-0.jpg#xywh=0,0,160,90\n");
+        $track = "/api/library/items/{$ulid}/hls/trickplay/thumbnails.vtt";
+        $this->actingAs($viewer)->getJson("/api/library/items/{$ulid}")->assertOk()->assertJsonPath('data.media.video.thumbnails_url', $track);
+        $this->get($track)->assertOk()->assertSee("/api/library/items/{$ulid}/hls/trickplay/sprite-0.jpg#xywh=0,0,160,90", false)->assertDontSee('/api/media/');
+        $this->actingAs($outsider)->getJson($track)->assertNotFound();
         $this->actingAs($viewer)->get("/api/library/items/{$ulid}/hls/master.m3u8")->assertOk()
             ->assertSee("/api/library/items/{$ulid}/hls/stream/index.m3u8", false)->assertDontSee('/api/media/');
         $this->assertDatabaseHas('media_playback_audit_logs', [

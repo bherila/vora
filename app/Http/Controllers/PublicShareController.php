@@ -77,6 +77,8 @@ class PublicShareController extends Controller
             'display_crop' => PdqImageService::displayCrop($media),
             'poster_url' => $media->playbackThumbnailKey() !== null ? route('share.image', ['token' => $token, 'variant' => 'poster'], false) : null,
             'live' => $live,
+            'thumbnails_url' => $isVideo && $this->hls->status($media)['thumbnails_url'] !== null
+                ? route('share.hls', ['token' => $token, 'path' => HlsService::THUMBNAILS], false) : null,
             'hls_url' => $isVideo ? route('share.hls', ['token' => $token, 'path' => 'master.m3u8'], false) : null,
             'expires_at' => $link->expires_at->toIso8601String(),
         ]]], 200, self::PRIVATE_HEADERS);

@@ -506,7 +506,6 @@ class MediaController extends Controller implements HasMiddleware
         }
 
         if ($media->type->isVideo()) {
-            $this->hls->ensureVideoMetadata($media);
             $payload['video_duration_ms'] = $media->video_duration_ms;
             $payload['video_frame_rate'] = $media->video_frame_rate;
             $payload['chapters'] = $this->chapters->present($media->chapters()->get());

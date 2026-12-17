@@ -8,6 +8,7 @@ use App\Models\MediaPlaybackAuditLog;
 use App\Models\User;
 use App\Services\FileStorageService;
 use App\Services\Media\HlsService;
+use App\Services\Media\ShareLinkService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
@@ -51,6 +52,53 @@ class MediaHlsProxyTest extends TestCase
             'path' => 'master.m3u8',
             'user_agent' => 'Vora test player',
         ]);
+    }
+
+    public function test_trickplay_is_advertised_only_from_known_metadata_and_rewritten_for_the_viewer(): void
+    {
+        $owner = User::factory()->approved()->create();
+        $media = Media::factory()->for($owner)->video()->preparedForReview()->create(['disk' => 's3']);
+        $this->seedHls($media);
+        $base = "/api/media/{$media->id}/hls/";
+        $disk = Storage::disk('hls');
+        $disk->put('by-id/sha256:abc/metadata.json', '{"trickplay":{"vtt":"https://bad.example/track.vtt"}}');
+        $hls = app(HlsService::class);
+        $this->assertNull($hls->status($media)['thumbnails_url']);
+        $disk->put('by-id/sha256:abc/metadata.json', '{"trickplay":{"vtt":"trickplay/thumbnails.vtt"}}');
+        $this->travel(8)->days();
+        $this->assertNull($hls->status($media, resolve: false)['thumbnails_url']);
+        $this->assertSame($base.HlsService::THUMBNAILS, $hls->status($media)['thumbnails_url']);
+        $this->assertSame($base.HlsService::THUMBNAILS, $hls->status($media->fresh(), resolve: false)['thumbnails_url']);
+        $disk->put('by-id/sha256:abc/'.HlsService::THUMBNAILS, "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nsprite-0.jpg#xywh=160,0,160,90\n\nhttps://bad.example/image.jpg#xywh=0,0,160,90\n");
+        $this->actingAs($owner)->get($base.HlsService::THUMBNAILS)->assertOk()
+            ->assertSee($base.'trickplay/sprite-0.jpg#xywh=160,0,160,90', false)
+            ->assertDontSee('bad.example')->assertHeader('Content-Type', 'text/vtt; charset=utf-8');
+        $this->get($base.'trickplay/sprite-0.jpg')->assertRedirect('https://r2.example/seg_0.m4s');
+        $this->assertDatabaseHas('media_playback_audit_logs', [
+            'media_id' => $media->id, 'action' => 'hls_segment_redirect', 'path' => 'trickplay/sprite-0.jpg',
+        ]);
+        foreach (['scenes/0.jpg', 'trickplay/other.vtt', 'trickplay/sprite-a.jpg', 'sprite-0.jpg'] as $invalid) {
+            $this->get($base.$invalid)->assertNotFound();
+        }
+        $this->actingAs(User::factory()->approved()->create())->get($base.HlsService::THUMBNAILS)->assertNotFound();
+        $this->get($base.'trickplay/sprite-0.jpg')->assertNotFound();
+    }
+
+    public function test_trickplay_on_a_public_link_uses_only_that_links_proxy(): void
+    {
+        $owner = User::factory()->approved()->create(['share_links_enabled' => true]);
+        $video = Media::factory()->for($owner)->video()->approved()->create(['hls_content_id' => 'sha256:abc']);
+        $this->seedHls($video);
+        Storage::disk('hls')->put('by-id/sha256:abc/metadata.json', '{"trickplay":{"vtt":"trickplay/thumbnails.vtt"}}');
+        Storage::disk('hls')->put('by-id/sha256:abc/'.HlsService::THUMBNAILS, "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nsprite-0.jpg#xywh=0,0,160,90\n");
+        $link = app(ShareLinkService::class)->create($owner, $video, 1);
+        $path = '/s/'.$link['token'];
+        $this->assertSame($path.'/hls/'.HlsService::THUMBNAILS, $this->get($path)->assertOk()->viewData('initialData')['share']['thumbnails_url']);
+        $this->get($path.'/hls/'.HlsService::THUMBNAILS)->assertOk()
+            ->assertSee($path.'/hls/trickplay/sprite-0.jpg#xywh=0,0,160,90', false)->assertDontSee('/api/media/');
+        $this->travel(2)->days();
+        $this->get($path.'/hls/'.HlsService::THUMBNAILS)->assertNotFound();
+        $this->get($path.'/hls/trickplay/sprite-0.jpg')->assertNotFound();
     }
 
     public function test_segment_is_redirected_to_presigned_url(): void
