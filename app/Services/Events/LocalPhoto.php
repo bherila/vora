@@ -59,7 +59,7 @@ final class LocalPhoto
         return $hash;
     }
 
-    public static function read(string $path, string $mimeType, ?string $fileHash = null): self
+    private static function decode(string $path, string $mimeType): GdImage
     {
         // GD allocates the decoded raster before fit() can scale it.
         $dimensions = @getimagesize($path);
@@ -68,11 +68,36 @@ final class LocalPhoto
             || $dimensions[0] > intdiv(32_000_000, $dimensions[1])) {
             throw new RuntimeException('Unsupported image dimensions. Resize to at most 32 megapixels and 16384 pixels per edge.');
         }
-        $size = filesize($path);
         $image = $mimeType === 'image/png' ? @imagecreatefrompng($path) : @imagecreatefromjpeg($path);
-        if ($size === false || ! $image instanceof GdImage) {
+        if (! $image instanceof GdImage) {
             throw new RuntimeException('The image could not be decoded.');
         }
+
+        return $image;
+    }
+
+    /** @return array{version_hash:string, version_width:int, version_height:int} */
+    public static function fingerprint(string $path, string $mimeType): array
+    {
+        $image = self::decode($path, $mimeType);
+        $orientation = $mimeType === 'image/jpeg' ? (int) ((@exif_read_data($path) ?: [])['Orientation'] ?? 1) : 1;
+        $swap = $orientation >= 5 && $orientation <= 8;
+        $sample = self::upright(self::fit($image, self::HASH_MAX_EDGE), $orientation);
+
+        return [
+            'version_hash' => Blockhash::canonical(self::sums($sample), imagesx($sample), imagesy($sample)),
+            'version_width' => $swap ? imagesy($image) : imagesx($image),
+            'version_height' => $swap ? imagesx($image) : imagesy($image),
+        ];
+    }
+
+    public static function read(string $path, string $mimeType, ?string $fileHash = null): self
+    {
+        $size = filesize($path);
+        if ($size === false) {
+            throw new RuntimeException('The file size could not be read.');
+        }
+        $image = self::decode($path, $mimeType);
         $exif = $mimeType === 'image/jpeg' ? (@exif_read_data($path) ?: []) : [];
         $orientation = (int) ($exif['Orientation'] ?? 1);
 

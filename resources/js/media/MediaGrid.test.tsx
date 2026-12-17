@@ -167,3 +167,27 @@ describe('MediaGrid tile type badges', () => {
     expect(document.querySelector('[data-test="tile-video-badge"]')).toHaveClass('left-11');
   });
 });
+
+describe('MediaGrid photo versions', () => {
+  const byline = (display_name: string, is_self = false) => ({ display_name, avatar_url: null, href: `/users/${display_name}`, is_self });
+
+  it('marks a card that stands for several versions with their count', () => {
+    render(<MediaGrid items={[
+      { ...visitorItem(), id: 1, title: 'Grouped', versions: { count: 3 } },
+      { ...visitorItem(), id: 2, title: 'Single' },
+      { ...visitorItem(), id: 3, title: 'Alone', versions: { count: 1 } },
+    ]} />);
+
+    const grouped = screen.getByRole('link', { name: 'Open Grouped' });
+    expect(grouped.querySelector('[data-test="tile-versions-badge"]')).toHaveTextContent('3 versions');
+    expect(screen.getByRole('link', { name: 'Open Single' }).querySelector('[data-test="tile-versions-badge"]')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Open Alone' }).querySelector('[data-test="tile-versions-badge"]')).toBeNull();
+    expect(document.querySelector('[data-test="media-version-uploaders"]')).toBeNull();
+  });
+
+  it('names who shared the versions when bylines are on', () => {
+    render(<MediaGrid items={[{ ...visitorItem(), title: 'Grouped', byline: byline('Moth'), versions: { count: 2, uploaders: [byline('Moth'), byline('Ada', true)] } }]} />);
+
+    expect(document.querySelector('[data-test="media-version-uploaders"]')).toHaveTextContent('Versions shared by Moth, Ada (you)');
+  });
+});
