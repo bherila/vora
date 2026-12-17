@@ -9,6 +9,7 @@ use App\Enums\ModerationStatus;
 use App\Enums\OriginalDownloadOverride;
 use App\Services\Events\EventAccess;
 use App\Services\Media\MediaObjectService;
+use App\Services\Media\PhotoVersionGroups;
 use App\Support\HeifPhoto;
 use App\Support\InstanceFeatures;
 use App\Traits\HasPrivacyPolicy;
@@ -103,6 +104,9 @@ class Media extends Model
         // Dedup plumbing is internal; only the admin presenter exposes it.
         'file_hash',
         'duplicate_of_media_id',
+        // Names a row that may belong to another uploader or be hidden now.
+        'version_group_ulid',
+        'version_sha256', 'version_hash', 'version_width', 'version_height', 'version_attempted_at', 'version_inherited',
         'pdq_hash',
         'pdq_checked_at',
         'photo_border',
@@ -236,6 +240,18 @@ class Media extends Model
                 $media->submitted_at = $media->freshTimestamp();
             }
         });
+        // A version group belongs to one place: a photo moved into an Event
+        // compares again with that Event's photos, never with its old group.
+        static::updating(function (Media $media): void {
+            if ($media->isDirty(['disk', 'reviewed_object_key'])) {
+                $media->forceFill(['version_sha256' => null, 'version_hash' => null, 'version_width' => null, 'version_height' => null, 'version_attempted_at' => null]);
+            }
+            if ($media->isDirty(['purpose', 'event_id', 'disk', 'reviewed_object_key'])) {
+                $media->version_inherited = false;
+                $media->version_group_ulid = null;
+            }
+        });
+        static::saved(fn (Media $media) => app(PhotoVersionGroups::class)->assign($media));
     }
 
     /**

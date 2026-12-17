@@ -50,7 +50,12 @@ them.
    consider the uploader's own media. The transcoder's perceptual matches cover
    the whole bucket, so a match naming another account's video is dropped
    (`MediaSimilarityScopeTest`, `DestinationDedupTest`, `MediaDedupTest`). A
-   duplicate response names only the uploader's own item.
+   duplicate response names only the uploader's own item. The one exception is
+   display-only: photo versions from different uploaders
+   ([docs/event-photo-versions.md](../event-photo-versions.md)) compare only
+   photos already shared with the same audience (approved in one Event, or
+   approved Everyone + discoverable gallery photos) and are counted per viewer
+   among the versions that viewer can see (`PhotoVersionGroupsTest`).
 5. **Flags never block.** Near-duplicates are advisory: they set
    `duplicate_of_media_id` for admin review and the upload proceeds.
 6. **A stored object matches its hash when checksums are on.** With
