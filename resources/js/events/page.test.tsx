@@ -327,6 +327,9 @@ describe('EventsPage', () => {
     expect(through).toHaveAttribute('min', '2026-11-01');
     fireEvent.change(through, { target: { value: '2026-11-02' } });
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    const toggle = screen.getByRole('button', { name: 'Filter media' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveFocus();
     const filters = 'event_ulid=event-one&favorites_of=7&sort=recent&title=dinner+%26+dancing&from=2026-11-01&to=2026-11-02';
     expect(window.location.search).toBe('?' + filters);
     await waitFor(() => expect(fetchWrapper.get).toHaveBeenCalledWith('/api/events/media?page=1&' + filters));
@@ -337,6 +340,7 @@ describe('EventsPage', () => {
     expect(window.location.search).toBe('?event_ulid=event-one&sort=recent');
     await waitFor(() => expect(fetchWrapper.get).toHaveBeenCalledWith('/api/events/media?page=1&event_ulid=event-one&sort=recent'));
     act(() => { window.history.replaceState({}, '', '/events?' + filters); window.dispatchEvent(new PopStateEvent('popstate')); });
+    fireEvent.click(toggle);
     expect(await screen.findByLabelText('Title contains')).toHaveValue('dinner & dancing');
     expect(screen.getByLabelText('From')).toHaveValue('2026-11-01');
     expect(screen.getByLabelText('Through')).toHaveValue('2026-11-02');

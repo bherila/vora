@@ -199,6 +199,7 @@ export function EventsPage() {
   const [activeItem, setActiveItem] = useState<EventMediaItem | null>(null);
   const [revision, setRevision] = useState(0);
   const [curatorsOpen, setCuratorsOpen] = useState(false);
+  const filterButton = useRef<HTMLButtonElement>(null);
   const [filtersOpen, setFiltersOpen] = useState<boolean | null>(null);
   const [joiningLinkFallback, setJoiningLinkFallback] = useState('');
   const [listRevision, setListRevision] = useState(0);
@@ -589,6 +590,13 @@ export function EventsPage() {
   const featuredLabel = curatorNames ? `${curatorNames}’s favorites` : 'Featured favorites';
   const filtersActive = !!title || !!from || !!to || !!attendeeId || !!favoritesOf || featured || !!videoFilter || section === 'mine';
   const filtersVisible = filtersOpen ?? filtersActive;
+  const searchGallery = (values: GallerySearch): void => {
+    // On a phone the expanded filters can fill the screen. Reveal the
+    // results and leave keyboard focus on the button to edit the search.
+    setFiltersOpen(false);
+    filterButton.current?.focus({ preventScroll: true });
+    navigate(pageUrl(params, { ...values, page: null, item: null }));
+  };
   const reviewUrl = pageUrl(params, { ...clearSearch, review: '1', section: null, attendee_id: null, favorites_of: null, featured: null, video: null, page: null, item: null }, '/events');
   const pendingReviewCount = settings?.pending_review_count ?? 0;
   const clearFiltersUrl = pageUrl(params, { ...clearSearch, review: null, attendee_id: null, favorites_of: null, featured: null, video: null, section: null, page: null, item: null }, '/events');
@@ -654,7 +662,7 @@ export function EventsPage() {
           </div>
           {selectedEvent && <Button variant="ghost" size="icon" aria-label="Copy joining link" title="Copy joining link" onClick={() => void copyJoiningLink()}><Link2 aria-hidden="true" /></Button>}
           {selectedEvent?.can_manage && <Button asChild variant="ghost" size="icon"><a href={eventFormHref(selectedEvent.ulid, returnPath)} aria-label="Edit event" title="Edit event"><Pencil aria-hidden="true" /></a></Button>}
-          <Button variant="ghost" size="icon" className="relative" aria-label="Filter media" title="Filter media" aria-expanded={filtersVisible} aria-controls="event-media-filters" onClick={() => setFiltersOpen((value) => !(value ?? filtersActive))}><SlidersHorizontal aria-hidden="true" />{filtersActive && <span aria-hidden="true" className="absolute right-1.5 top-1.5 size-2 rounded-full bg-primary" />}</Button>
+          <Button ref={filterButton} variant="ghost" size="icon" className="relative" aria-label="Filter media" title="Filter media" aria-expanded={filtersVisible} aria-controls="event-media-filters" onClick={() => setFiltersOpen((value) => !(value ?? filtersActive))}><SlidersHorizontal aria-hidden="true" />{filtersActive && <span aria-hidden="true" className="absolute right-1.5 top-1.5 size-2 rounded-full bg-primary" />}</Button>
           <Button variant="ghost" size="icon" aria-label="Check for updates" title="Check for updates" onClick={refresh}><RefreshCw aria-hidden="true" /></Button>
         </div>
         {filtersActive && <a href={clearFiltersUrl} className="basis-full whitespace-nowrap text-sm underline underline-offset-4 lg:basis-auto">Clear filters</a>}
@@ -676,7 +684,7 @@ export function EventsPage() {
         <a href={mineUrl} className="text-sm underline underline-offset-4">My uploads</a><a href={attendeesUrl} className="text-sm underline underline-offset-4">Browse attendees</a>
         {showMedia && (selectedEvent
           ? <GallerySearchForm key={JSON.stringify([eventUlid, title, from, to])} title={title} from={from} to={to} timezone={selectedEvent.timezone}
-              onSearch={(values) => navigate(pageUrl(params, { ...values, page: null, item: null }))} />
+              onSearch={searchGallery} />
           : <p className="w-full text-sm text-muted-foreground">Select an event to search by title or date.</p>)}
       </section>}
       {/* The picker above shows the name; this keeps it in the heading outline and adds only what is informative. */}
