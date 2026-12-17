@@ -349,7 +349,7 @@ class UploadSubmitTest extends TestCase
             ['kind' => 'event', 'ulid' => $event->ulid],
             ['kind' => 'collection', 'ulid' => $collection->ulid],
         ] as $destination) {
-            $items = collect(range(1, 40))->map(fn () => $this->draft());
+            $items = collect(range(1, 40))->map(fn (int $minute) => $this->draft(['reported_captured_at' => sprintf('2025-08-01T12:%02d:00', $minute)]));
             $profile = $destination['kind'] === 'profile';
             DB::flushQueryLog();
             DB::enableQueryLog();
@@ -365,9 +365,12 @@ class UploadSubmitTest extends TestCase
             } finally {
                 DB::disableQueryLog();
             }
-            // Event capture times and moderation changes may need one save
-            // per file. Duplicate, reference and privacy work stays bounded.
-            $this->assertLessThan(50 + ($destination['kind'] === 'event' ? 40 : 0), count($queries), $destination['kind']);
+            // The limit includes HTTP middleware and the idempotency receipt.
+            $this->assertLessThan(50, count($queries), $destination['kind']);
+            if ($destination['kind'] === 'event') {
+                $this->assertSame(40, Media::where('event_id', $event->id)->distinct()->count('captured_at'));
+                $this->assertFalse(Media::where('event_id', $event->id)->whereColumn('captured_at', '!=', 'gallery_sort_at')->exists());
+            }
             $this->assertSame(40, PrivacyAuditLog::query()->where('action', PrivacyAuditLog::ACTION_SUBMITTED)
                 ->whereIn('privacyable_id', $items->pluck('id'))->count());
         }

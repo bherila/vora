@@ -138,6 +138,9 @@ final class EventDestination implements UploadDestinationStrategy
         $batch = $request->batch();
         $this->privacy->replaceInterests($drafts, []);
         $exempt = null;
+        $submitted = now();
+        $groups = [];
+        $times = [];
         foreach ($drafts as $media) {
             $media->forceFill([
                 'purpose' => MediaPurpose::Event,
@@ -149,7 +152,7 @@ final class EventDestination implements UploadDestinationStrategy
                 // Gallery near-duplicate flags do not apply: event photos group as versions.
                 'duplicate_of_media_id' => null,
                 'upload_batch' => $batch,
-                'submitted_at' => $media->freshTimestamp(),
+                'submitted_at' => $submitted,
             ]);
             $media->setRelation('event', $event);
             $media->setRelation('character', null);
@@ -167,11 +170,41 @@ final class EventDestination implements UploadDestinationStrategy
                 $media->moderated_at = null;
                 $media->moderation_notes = null;
             }
-            $media->save();
+            // Existing version groups must leave their old scope through
+            // the model hooks. Other locked drafts share the same changes
+            // except for capture time and any review exemption transition.
+            if ($media->version_sha256 !== null || $media->version_group_ulid !== null || $media->version_inherited) {
+                $media->save();
+            } else {
+                $changes = $media->getDirty();
+                if (isset($changes['gallery_sort_at']) || array_key_exists('captured_at', $changes)) {
+                    $times[$media->id] = $media->getAttributes()['captured_at'];
+                    unset($changes['captured_at'], $changes['gallery_sort_at']);
+                }
+                $key = serialize($changes);
+                $groups[$key]['changes'] = $changes;
+                $groups[$key]['ids'][] = $media->id;
+                $media->syncOriginal();
+            }
             if ($exempt && $media->isPendingReview()) {
                 $id = $media->id;
                 DB::afterCommit(fn () => $this->uploads->approveIfReviewExempt($id));
             }
+        }
+        foreach ($groups as $group) {
+            Media::query()->whereKey($group['ids'])->update($group['changes']);
+        }
+        if ($times !== []) {
+            // Use bound parameters for each parsed timestamp. A missing
+            // capture time sorts by the original upload date, as above.
+            $bindings = [];
+            foreach ($times as $id => $time) {
+                $bindings[] = $id;
+                $bindings[] = $time;
+            }
+            $case = 'CASE id '.str_repeat('WHEN ? THEN ? ', count($times)).'END';
+            DB::update('UPDATE media SET captured_at = '.$case.', gallery_sort_at = COALESCE('.$case.', created_at)
+                WHERE id IN ('.implode(',', array_fill(0, count($times), '?')).')', [...$bindings, ...$bindings, ...array_keys($times)]);
         }
         $this->privacy->replaceMembers($drafts, []);
         app(EventPhotoVersions::class)->groupSubmittedPhotos($drafts);
