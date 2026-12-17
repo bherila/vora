@@ -3,8 +3,6 @@
 namespace App\Services\Uploads;
 
 use App\Enums\MediaPurpose;
-use App\Enums\UploadDestinationKind;
-use App\Models\Character;
 use App\Models\Media;
 use App\Models\User;
 
@@ -22,6 +20,9 @@ use App\Models\User;
  * - The same event's own media is a no-op there.
  * - Everything else is refused: another identity, into or out of an event,
  *   Separate-persona media into the Library, rejected or deleted uploads.
+ *
+ * The rules for committed media are each destination strategy's
+ * committedRefusal().
  */
 class UploadReuse
 {
@@ -54,29 +55,13 @@ class UploadReuse
         }
         if ($media->purpose === MediaPurpose::Gallery && ! $media->isSubmitted()) {
             // An owner may already have assigned an Only me persona by PATCH.
-            if ($media->character_id !== null && ($destination->kind !== UploadDestinationKind::Profile || $media->character_id !== $characterId)) {
+            if ($media->character_id !== null && (! $destination->strategy->postsAsIdentity() || $media->character_id !== $characterId)) {
                 return 'Detach the persona before submitting this file elsewhere.';
             }
 
             return null;
         }
 
-        return match ($destination->kind) {
-            UploadDestinationKind::Event => $media->purpose === MediaPurpose::Event && $media->event_id === $destination->event?->id
-                ? null : 'Media shared elsewhere cannot be moved into an event.',
-            UploadDestinationKind::Profile => match (true) {
-                $media->purpose !== MediaPurpose::Gallery => 'Only media already on your profile can be included here.',
-                $media->character_id !== $characterId => 'This file is posted as another identity.',
-                default => null,
-            },
-            UploadDestinationKind::Collection => match (true) {
-                ! in_array($media->purpose, [MediaPurpose::Gallery, MediaPurpose::Library], true) => 'Only gallery or Library media can be added to a collection here.',
-                $media->purpose === MediaPurpose::Library => null,
-                $media->character instanceof Character && ! $media->character->is_linked => 'Media posted as a Separate persona cannot be added to your Library.',
-                $media->character_id !== null && ! $media->character instanceof Character => 'This upload cannot be shared.',
-                $sharedCollection => 'Media already shared cannot be added to a shared collection here.',
-                default => null,
-            },
-        };
+        return $destination->strategy->committedRefusal($media, $destination, $characterId, $sharedCollection);
     }
 }

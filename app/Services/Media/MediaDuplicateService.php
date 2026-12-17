@@ -4,7 +4,6 @@ namespace App\Services\Media;
 
 use App\Enums\MediaPurpose;
 use App\Enums\MediaType;
-use App\Enums\UploadDestinationKind;
 use App\Models\Event;
 use App\Models\Media;
 use App\Models\User;
@@ -118,18 +117,15 @@ class MediaDuplicateService
     }
 
     /**
-     * The owner's byte-identical upload already in a Submit destination: the
-     * gallery check for the profile, the event's own check for an event, and
-     * the Library check for a collection. Submit runs it for the final
-     * destination, excluding the row being submitted.
+     * The owner's byte-identical upload already in a Submit destination, in
+     * the scope its strategy owns: the gallery check for the profile, the
+     * event's own check for an event, and the Library check for a collection.
+     * Submit runs it for the final destination, excluding the row being
+     * submitted.
      */
     public function findExactDuplicateInDestination(User $user, ?string $fileHash, UploadDestination $destination, ?int $excludeId = null): ?Media
     {
-        return match ($destination->kind) {
-            UploadDestinationKind::Profile => $this->findExactDuplicate($user, $fileHash, $excludeId),
-            UploadDestinationKind::Event => $this->findExactDuplicateInEvent($user, $fileHash, $destination->event ?? throw new \InvalidArgumentException('Missing event.'), $excludeId),
-            UploadDestinationKind::Collection => $this->findExactDuplicateInLibrary($user, $fileHash, $excludeId),
-        };
+        return $destination->strategy->findExactDuplicate($user, $fileHash, $destination, $excludeId);
     }
 
     /**
@@ -158,11 +154,7 @@ class MediaDuplicateService
      */
     public function exactDuplicateHashesForPrivateUpload(User $user, array $hashes, UploadDestination $destination): array
     {
-        $inDestination = match ($destination->kind) {
-            UploadDestinationKind::Profile => $this->exactDuplicateHashes($user, $hashes, MediaPurpose::Gallery),
-            UploadDestinationKind::Event => $this->exactDuplicateHashes($user, $hashes, MediaPurpose::Event, $destination->event),
-            UploadDestinationKind::Collection => $this->exactDuplicateHashes($user, $hashes, MediaPurpose::Library),
-        };
+        $inDestination = $destination->strategy->exactDuplicateHashes($user, $hashes, $destination);
         $unsubmitted = $this->unsubmittedScope($user)->whereIn('file_hash', $hashes)->distinct()->pluck('file_hash')->all();
 
         return array_values(array_unique([...$inDestination, ...$unsubmitted]));

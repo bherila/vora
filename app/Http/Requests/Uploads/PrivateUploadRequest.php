@@ -5,6 +5,7 @@ namespace App\Http\Requests\Uploads;
 use App\Enums\UploadDestinationKind;
 use App\Http\Requests\Media\StoreMediaRequest;
 use App\Models\User;
+use App\Services\Uploads\Destinations\UploadDestinations;
 use App\Services\Uploads\UploadDestination;
 use Illuminate\Validation\Rule;
 
@@ -36,7 +37,7 @@ class PrivateUploadRequest extends StoreMediaRequest
             'upload_batch' => ['required', 'uuid'],
             'destination' => ['required', 'array:kind,ulid'],
             'destination.kind' => ['required', 'string', Rule::in(UploadDestinationKind::values())],
-            'destination.ulid' => ['nullable', 'required_if:destination.kind,event', 'prohibited_if:destination.kind,profile', 'ulid'],
+            'destination.ulid' => UploadDestinations::ulidRules(),
             ...self::captureRules(),
         ];
     }
