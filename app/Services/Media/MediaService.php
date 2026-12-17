@@ -3,7 +3,6 @@
 namespace App\Services\Media;
 
 use App\Enums\Audience;
-use App\Enums\MediaDerivativeKind;
 use App\Models\Character;
 use App\Models\Media;
 use App\Models\User;
@@ -101,30 +100,8 @@ class MediaService
             $this->storage->abortMultipartUpload($media->disk, $media->object_key, $media->multipart_upload_id);
         }
 
-        $this->storage->deleteFile($media->disk, $media->object_key);
-        if ($media->reviewed_object_key !== null) {
-            $this->storage->deleteFile($media->disk, $media->reviewed_object_key);
-        }
-
-        // The thumbnail/poster is private to this row (not content-shared like
-        // HLS output), so it is safe to remove alongside the source.
-        if ($media->thumbnail_key !== null) {
-            $this->storage->deleteFile((string) config('media.thumbnail_disk'), $media->thumbnail_key);
-        }
-        if ($media->reviewed_thumbnail_key !== null) {
-            $this->storage->deleteFile((string) config('media.thumbnail_disk'), $media->reviewed_thumbnail_key);
-        }
-        // So is the display copy and its reviewed snapshot.
-        foreach (array_filter([$media->display_key, $media->reviewed_display_key]) as $key) {
-            $this->storage->deleteFile(MediaDerivativeKind::Display->disk(), $key);
-        }
-
-        // A Live clip is part of the item; its HLS output is left to the
-        // transcoder's cleanup like a video's.
+        // forceDelete releases all eight foreign keys in this transaction.
         if ($media->live_disk !== null) {
-            foreach (array_filter([$media->live_object_key, $media->live_reviewed_object_key]) as $key) {
-                $this->storage->deleteFile($media->live_disk, $key);
-            }
             $this->exclusions->forgetLiveOriginal($media);
         }
 

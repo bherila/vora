@@ -73,7 +73,7 @@ class TranscodeExclusionService
     public function forgetLiveOriginal(Media $media): void
     {
         if ($this->enabled() && $media->live_disk !== null && $media->live_object_key !== null) {
-            $this->storage->deleteFile($media->live_disk, $this->liveMarkerKey($media));
+            app(MediaObjectService::class)->discard($media->live_disk, $this->liveMarkerKey($media));
         }
     }
 
@@ -86,7 +86,7 @@ class TranscodeExclusionService
     {
         $key = $this->markerKey($media);
         if ($key !== null) {
-            $this->storage->deleteFile($media->disk, $key);
+            app(MediaObjectService::class)->discard($media->disk, $key);
         }
     }
 

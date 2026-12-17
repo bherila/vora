@@ -230,7 +230,7 @@ class PdqImageService
         ])));
 
         foreach ($keys as $sourceKey) {
-            $this->storage->deleteFile($disk, 'image-mappings/'.$sourceKey.'.json');
+            app(MediaObjectService::class)->discard($disk, 'image-mappings/'.$sourceKey.'.json');
         }
     }
 

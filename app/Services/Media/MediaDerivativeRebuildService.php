@@ -47,21 +47,27 @@ final class MediaDerivativeRebuildService
         $issues = $this->scanner->issues($kind, $media);
         $ulid = (string) Str::ulid();
 
-        return MediaDerivativeRebuild::query()->create([
-            'ulid' => $ulid,
-            'media_id' => $media->id,
-            'user_id' => $admin->id,
-            'kind' => $kind,
-            'disk' => $kind->disk(),
-            'object_key' => $kind->workingKey($media, Str::lower($ulid)),
-            // Approved media is rebuilt from its reviewed original: what was approved.
-            'source_key' => $media->playbackObjectKey(),
-            'expected_working_key' => $media->getAttribute($kind->workingColumn()),
-            'expected_reviewed_key' => $media->getAttribute($kind->reviewedColumn()),
-            'expected_moderation_status' => $media->moderation_status->value,
-            'issues' => $issues === null ? null : array_map(static fn (MediaDerivativeIssue $issue): string => $issue->value, $issues),
-            'status' => MediaDerivativeRebuild::STATUS_STARTED,
-        ]);
+        return DB::transaction(function () use ($media, $admin, $kind, $ulid, $issues): MediaDerivativeRebuild {
+            $media = Media::query()->lockForUpdate()->findOrFail($media->id);
+            $rebuild = MediaDerivativeRebuild::query()->create([
+                'ulid' => $ulid,
+                'media_id' => $media->id,
+                'user_id' => $admin->id,
+                'kind' => $kind,
+                'disk' => $kind->disk(),
+                'object_key' => $kind->workingKey($media, Str::lower($ulid)),
+                // Approved media is rebuilt from its reviewed original: what was approved.
+                'source_key' => $media->playbackObjectKey(),
+                'expected_working_key' => $media->getAttribute($kind->workingColumn()),
+                'expected_reviewed_key' => $media->getAttribute($kind->reviewedColumn()),
+                'expected_moderation_status' => $media->moderation_status->value,
+                'issues' => $issues === null ? null : array_map(static fn (MediaDerivativeIssue $issue): string => $issue->value, $issues),
+                'status' => MediaDerivativeRebuild::STATUS_STARTED,
+            ]);
+            app(MediaObjectService::class)->pinRebuild($rebuild);
+
+            return $rebuild;
+        });
     }
 
     /**
@@ -98,16 +104,24 @@ final class MediaDerivativeRebuildService
             $this->refuse($rebuild, 'too_large');
         }
 
-        $signed = $this->storage->getSignedUploadUrl(
-            $rebuild->disk,
-            $rebuild->object_key,
-            MediaDerivativeKind::CONTENT_TYPE,
-            $sizeBytes,
-            (int) config('media.upload_url_ttl', 30),
-        );
-        $rebuild->forceFill(['status' => MediaDerivativeRebuild::STATUS_UPLOADING, 'size_bytes' => $sizeBytes])->save();
+        return DB::transaction(function () use ($rebuild, $sizeBytes): array {
+            $rebuild = MediaDerivativeRebuild::lockForUpdate()->findOrFail($rebuild->id);
+            if (! $rebuild->isOpen()) {
+                throw new MediaDerivativeRebuildRefused('closed');
+            }
+            $signed = $this->storage->getSignedUploadUrl(
+                $rebuild->disk,
+                $rebuild->object_key,
+                MediaDerivativeKind::CONTENT_TYPE,
+                $sizeBytes,
+                (int) config('media.upload_url_ttl', 30),
+            );
+            $rebuild->forceFill(['status' => MediaDerivativeRebuild::STATUS_UPLOADING, 'size_bytes' => $sizeBytes])->save();
 
-        return $signed;
+            app(MediaObjectService::class)->pinRebuild($rebuild);
+
+            return $signed;
+        });
     }
 
     /**
@@ -140,7 +154,14 @@ final class MediaDerivativeRebuildService
         $reviewedKey = null;
         if ($media->isApprovedContent()) {
             $reviewedKey = $kind->reviewedKey($media, Str::lower($rebuild->ulid));
-            $rebuild->forceFill(['reviewed_key' => $reviewedKey])->save();
+            DB::transaction(function () use ($rebuild, $reviewedKey): void {
+                $locked = MediaDerivativeRebuild::lockForUpdate()->findOrFail($rebuild->id);
+                if (! $locked->isOpen()) {
+                    throw new MediaDerivativeRebuildRefused('closed');
+                }
+                $locked->forceFill(['reviewed_key' => $reviewedKey])->save();
+                app(MediaObjectService::class)->pinRebuild($locked);
+            });
             $copied = $this->storage->copyFile($rebuild->disk, $rebuild->object_key, $rebuild->disk, $reviewedKey, MediaDerivativeKind::CONTENT_TYPE);
             $copy = $copied ? $this->readBounded($rebuild->disk, $reviewedKey, $kind->maxBytes()) : null;
             // The copy must be the bytes just checked, not a later overwrite.
@@ -153,7 +174,7 @@ final class MediaDerivativeRebuildService
         $outcome = DB::transaction(function () use ($request, $admin, $rebuild, $kind, $reviewedKey, $dimensions): array {
             $locked = MediaDerivativeRebuild::query()->whereKey($rebuild->id)->lockForUpdate()->firstOrFail();
             if ($locked->status === MediaDerivativeRebuild::STATUS_COMPLETED) {
-                return ['completed' => true, 'replaced' => []];
+                return ['completed' => true];
             }
             if ($locked->status !== MediaDerivativeRebuild::STATUS_UPLOADING) {
                 return ['error' => 'closed'];
@@ -163,10 +184,6 @@ final class MediaDerivativeRebuildService
                 return ['error' => 'stale'];
             }
 
-            $replaced = array_values(array_filter([
-                $media->getAttribute($kind->workingColumn()),
-                $media->getAttribute($kind->reviewedColumn()),
-            ], is_string(...)));
             $media->forceFill([
                 $kind->workingColumn() => $locked->object_key,
                 $kind->reviewedColumn() => $reviewedKey,
@@ -180,16 +197,14 @@ final class MediaDerivativeRebuildService
                 'status' => MediaDerivativeRebuild::STATUS_COMPLETED,
                 'completed_at' => now(),
             ])->save();
+            app(MediaObjectService::class)->releaseRebuild($locked->id);
             $this->audit($request, $admin, $media, $locked, $reviewedKey !== null);
 
-            return ['completed' => true, 'replaced' => $replaced];
+            return ['completed' => true];
         });
 
         if (isset($outcome['error'])) {
             $this->refuse($rebuild, $outcome['error']);
-        }
-        foreach ($outcome['replaced'] as $old) {
-            $this->deleteIfUnreferenced($rebuild->disk, $old);
         }
 
         return $media->refresh();
@@ -289,40 +304,15 @@ final class MediaDerivativeRebuildService
      */
     private function close(MediaDerivativeRebuild $rebuild, string $error): void
     {
-        $closed = MediaDerivativeRebuild::query()
-            ->whereKey($rebuild->id)
-            ->whereIn('status', MediaDerivativeRebuild::OPEN_STATUSES)
-            ->update(['status' => MediaDerivativeRebuild::STATUS_FAILED, 'error' => $error, 'updated_at' => now()]);
-        if ($closed > 0) {
-            $rebuild->refresh();
-            foreach (array_filter([$rebuild->object_key, $rebuild->reviewed_key]) as $key) {
-                $this->deleteIfUnreferenced($rebuild->disk, $key);
+        DB::transaction(function () use ($rebuild, $error): void {
+            $closed = MediaDerivativeRebuild::query()
+                ->whereKey($rebuild->id)
+                ->whereIn('status', MediaDerivativeRebuild::OPEN_STATUSES)
+                ->update(['status' => MediaDerivativeRebuild::STATUS_FAILED, 'error' => $error, 'updated_at' => now()]);
+            if ($closed > 0) {
+                app(MediaObjectService::class)->releaseRebuild($rebuild->id);
             }
-        }
-    }
-
-    /**
-     * Delete an object no media row refers to. Chosen posters are never
-     * deleted here, whatever refers to them.
-     */
-    private function deleteIfUnreferenced(string $disk, string $key): void
-    {
-        if (MediaObjectKeys::isChosenPoster($key)) {
-            return;
-        }
-        $referenced = Media::withTrashed()->where(function ($query) use ($key): void {
-            $query->where('thumbnail_key', $key)->orWhere('reviewed_thumbnail_key', $key)
-                ->orWhere('display_key', $key)->orWhere('reviewed_display_key', $key);
-        })->exists();
-        if ($referenced) {
-            return;
-        }
-        try {
-            $this->storage->deleteFile($disk, $key);
-        } catch (\Throwable $exception) {
-            // The swap is committed; an object left behind is only storage.
-            report($exception);
-        }
+        });
     }
 
     private function audit(Request $request, User $admin, Media $media, MediaDerivativeRebuild $rebuild, bool $reviewedCopy): void

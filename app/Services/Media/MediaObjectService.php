@@ -223,6 +223,33 @@ final class MediaObjectService
         }
     }
 
+    /**
+     * Detach an abandoned reservation and leave the soft-deleted quota row
+     * until the post-commit jobs succeed. A subsequent prune can finish a
+     * partially failed pass without charging less than is actually stored.
+     *
+     * @return list<DeleteMediaObject>
+     */
+    public function abandon(Media $media): array
+    {
+        if (! $media->trashed()) {
+            $media->delete();
+        }
+        $objects = [];
+        foreach (MediaObject::slots($media) as [$disk, $key, $kind]) {
+            $objects[] = $this->register($disk, $key, $kind);
+        }
+        DB::table('media')->where('id', $media->id)->update(array_fill_keys(array_column(MediaObject::SLOTS, 0), null));
+        $jobs = [];
+        foreach ($objects as $object) {
+            if ($object->retired_at === null && ! $this->pinned($object)) {
+                $jobs[] = $this->schedule($object, true);
+            }
+        }
+
+        return $jobs;
+    }
+
     /** Also used for failed copies and auxiliary objects without a media FK. */
     public function discard(string $disk, string $key): bool
     {
@@ -238,11 +265,11 @@ final class MediaObjectService
         return $job !== null && $job->succeeded;
     }
 
-    private function schedule(MediaObject $object): DeleteMediaObject
+    private function schedule(MediaObject $object, bool $probe = false): DeleteMediaObject
     {
         $when = max(now(), Carbon::parse($object->put_until ?? 'now'));
         $object->forceFill(['delete_after' => $when])->save();
-        $job = new DeleteMediaObject($object->id);
+        $job = new DeleteMediaObject($object->id, $probe);
         DB::afterCommit(fn () => $job->handle($this));
 
         return $job;
@@ -253,9 +280,9 @@ final class MediaObjectService
      * the final storage call. A crash before acknowledgement repeats an
      * idempotent DELETE. Retired keys cannot be reattached by a stale writer.
      */
-    public function runDelete(int $id): bool
+    public function runDelete(int $id, bool $probe = false): bool
     {
-        return DB::transaction(function () use ($id): bool {
+        return DB::transaction(function () use ($id, $probe): bool {
             $object = MediaObject::lockForUpdate()->find($id);
             if ($object === null || $object->delete_after === null) {
                 return true;
@@ -269,7 +296,9 @@ final class MediaObjectService
                 return false;
             }
             try {
-                if (! app(FileStorageService::class)->deleteFile($object->disk, $object->key)) {
+                $storage = app(FileStorageService::class);
+                if ((! $probe || $storage->fileExists($object->disk, $object->key))
+                    && ! $storage->deleteFile($object->disk, $object->key)) {
                     throw new \RuntimeException('Storage refused delete.');
                 }
             } catch (\Throwable $error) {

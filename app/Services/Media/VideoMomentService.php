@@ -305,16 +305,12 @@ class VideoMomentService
             throw ValidationException::withMessages(['moment' => 'The cover could not be saved. Try again.']);
         }
         if (! $this->storage->putString($disk, $reviewedKey, $bytes, 'image/jpeg')) {
-            $this->storage->deleteFile($disk, $key);
+            app(MediaObjectService::class)->discard($disk, $key);
 
             throw ValidationException::withMessages(['moment' => 'The cover could not be saved. Try again.']);
         }
 
-        $old = array_unique(array_filter([$video->thumbnail_key, $video->reviewed_thumbnail_key]));
         $video->forceFill(['thumbnail_key' => $key, 'reviewed_thumbnail_key' => $reviewedKey])->save();
-        foreach ($old as $previous) {
-            $this->storage->deleteFile($disk, $previous);
-        }
     }
 
     public function delete(VideoMoment $moment): void
@@ -392,7 +388,7 @@ class VideoMomentService
         if ($moment->provisional_key === null) {
             return;
         }
-        $this->storage->deleteFile($this->provisionalDisk(), $moment->provisional_key);
+        app(MediaObjectService::class)->discard($this->provisionalDisk(), $moment->provisional_key);
         $moment->forceFill(['provisional_key' => null, 'provisional_status' => null, 'provisional_size_bytes' => null]);
         if ($moment->exists) {
             $moment->save();

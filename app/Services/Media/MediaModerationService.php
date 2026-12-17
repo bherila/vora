@@ -4,6 +4,7 @@ namespace App\Services\Media;
 
 use App\Enums\MediaDerivativeKind;
 use App\Models\Media;
+use App\Models\MediaObject;
 use App\Models\User;
 use App\Services\FileStorageService;
 use Illuminate\Support\Facades\DB;
@@ -112,7 +113,7 @@ class MediaModerationService
 
     public function reject(Media $media, User $admin, ?string $notes = null): void
     {
-        $this->deleteReviewedCopies($media);
+        // Clearing the reviewed slots releases their bytes at commit.
         // Browser captures of the video live outside its HLS output; delete
         // them now rather than leave copies of rejected content behind.
         app(VideoMomentService::class)->deleteProvisionalsForMedia($media);
@@ -132,25 +133,6 @@ class MediaModerationService
         $media->reject($admin, $notes);
     }
 
-    public function deleteReviewedCopies(Media $media): void
-    {
-        if ($media->reviewed_object_key !== null) {
-            $this->storage->deleteFile($media->disk, $media->reviewed_object_key);
-        }
-
-        if ($media->reviewed_thumbnail_key !== null) {
-            $this->storage->deleteFile((string) config('media.thumbnail_disk'), $media->reviewed_thumbnail_key);
-        }
-
-        if ($media->reviewed_display_key !== null) {
-            $this->storage->deleteFile(MediaDerivativeKind::Display->disk(), $media->reviewed_display_key);
-        }
-
-        if ($media->live_reviewed_object_key !== null && $media->live_disk !== null) {
-            $this->storage->deleteFile($media->live_disk, $media->live_reviewed_object_key);
-        }
-    }
-
     private function hasReviewedLiveCopy(Media $media): bool
     {
         return $media->live_reviewed_object_key !== null
@@ -168,12 +150,9 @@ class MediaModerationService
             return false;
         }
         $extension = pathinfo((string) $media->live_object_key, PATHINFO_EXTENSION) ?: 'mov';
-        $key = MediaObjectKeys::reviewedLiveClip((int) $media->user_id, $media->ulid, $extension);
+        $key = $this->unusedKey($disk, MediaObjectKeys::reviewedLiveClip((int) $media->user_id, $media->ulid, $extension));
         if (! $this->storage->copyFile($disk, (string) $media->live_object_key, $disk, $key, $media->live_mime_type)) {
             return false;
-        }
-        if ($media->live_reviewed_object_key !== null && $media->live_reviewed_object_key !== $key) {
-            $this->storage->deleteFile($disk, $media->live_reviewed_object_key);
         }
         $media->live_reviewed_object_key = $key;
         $media->live_hls_content_id = null;
@@ -201,7 +180,6 @@ class MediaModerationService
         }
 
         $reviewedObjectKey = $this->reviewedObjectKey($media);
-        $oldReviewedObjectKey = $media->reviewed_object_key;
         if (! $this->storage->copyFile($media->disk, $media->object_key, $media->disk, $reviewedObjectKey, $media->mime_type)) {
             return false;
         }
@@ -222,24 +200,14 @@ class MediaModerationService
                 continue;
             }
             if (! $this->storage->copyFile($thumbnailDisk, $working, $thumbnailDisk, $reviewed, 'image/jpeg')) {
-                $this->storage->deleteFile($media->disk, $reviewedObjectKey);
+                app(MediaObjectService::class)->discard($media->disk, $reviewedObjectKey);
                 foreach (array_filter($made) as $copy) {
-                    $this->storage->deleteFile($thumbnailDisk, $copy);
+                    app(MediaObjectService::class)->discard($thumbnailDisk, $copy);
                 }
 
                 return false;
             }
             $made[$column] = $reviewed;
-        }
-
-        if ($oldReviewedObjectKey !== null && $oldReviewedObjectKey !== $reviewedObjectKey) {
-            $this->storage->deleteFile($media->disk, $oldReviewedObjectKey);
-        }
-        foreach ($made as $column => $reviewed) {
-            $old = $media->getAttribute($column);
-            if (is_string($old) && ! in_array($old, [...array_values($made), $media->thumbnail_key, $media->display_key], true)) {
-                $this->storage->deleteFile($thumbnailDisk, $old);
-            }
         }
 
         $media->reviewed_object_key = $reviewedObjectKey;
@@ -261,13 +229,23 @@ class MediaModerationService
         $other = $kind === MediaDerivativeKind::Thumbnail ? $media->reviewed_display_key : $media->reviewed_thumbnail_key;
         $inUse[] = $other;
 
-        return in_array($key, $inUse, true) ? $kind->reviewedKey($media, Str::lower((string) Str::ulid())) : $key;
+        return in_array($key, $inUse, true) || $key !== $this->unusedKey($kind->disk(), $key) ? $kind->reviewedKey($media, Str::lower((string) Str::ulid())) : $key;
     }
 
     private function reviewedObjectKey(Media $media): string
     {
         $extension = pathinfo($media->object_key, PATHINFO_EXTENSION) ?: 'bin';
 
-        return MediaObjectKeys::reviewedOriginal($media->type, (int) $media->user_id, $media->ulid, $extension);
+        return $this->unusedKey($media->disk, MediaObjectKeys::reviewedOriginal($media->type, (int) $media->user_id, $media->ulid, $extension));
+    }
+
+    // Re-approval must never reuse a key an earlier deletion job targets.
+    private function unusedKey(string $disk, string $key): string
+    {
+        if (MediaObject::where('locator', MediaObject::locator($disk, $key))->exists()) {
+            return substr($key, 0, strrpos($key, '.')).'-'.Str::lower((string) Str::ulid()).'.'.pathinfo($key, PATHINFO_EXTENSION);
+        }
+
+        return $key;
     }
 }
