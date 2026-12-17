@@ -87,9 +87,9 @@ it('uploads dropped folders at once into the chosen collection, sending only bas
   expect(screen.getByText('Already in this upload')).toBeVisible();
   expect(screen.getByText('You added this photo twice, so it is uploaded once.')).toBeVisible();
 
-  // Removing an uploaded file deletes it: it was never submitted.
+  // Removing an uploaded file deletes it from this batch, only while it is not submitted.
   fireEvent.click(screen.getByRole('button', { name: 'Remove Trip/one.jpg from this upload' }));
-  await waitFor(() => expect(fetchWrapper.delete).toHaveBeenCalledWith('/api/media/1'));
+  await waitFor(() => expect(fetchWrapper.delete).toHaveBeenCalledWith('/api/uploads/unsubmitted', { upload_batch: batch, media_id: 1 }));
   expect(within(list).queryByRole('button', { name: /^Trip\/one\.jpg/ })).toBeNull();
   expect(takeSharedFiles).not.toHaveBeenCalled();
 });
