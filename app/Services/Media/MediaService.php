@@ -78,6 +78,9 @@ class MediaService
                     'user_id' => null, 'character_id' => null, 'canonical_post_id' => null,
                     'audience' => Audience::SpecificPeople, 'discoverable' => false,
                     'announce_on_approval' => false,
+                    // Uploader-only facts go with the uploader: the folder
+                    // path and the capture time as the browser sent it.
+                    'source_path' => null, 'reported_captured_at' => null,
                 ])->save();
                 $media->audienceMembers()->delete();
                 // Chapters stay useful to the people who saved the video, but

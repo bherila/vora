@@ -4,6 +4,7 @@ namespace App\Services\Media;
 
 use App\Enums\MediaDerivativeKind;
 use App\Models\Media;
+use App\Models\User;
 use App\Services\FileStorageService;
 use App\Support\MediaPresenter;
 use App\Support\PaginationMeta;
@@ -95,6 +96,23 @@ class MediaResponseService
     }
 
     /**
+     * Add the uploader-only block (MediaPresenter::uploaderOnly()) when, and
+     * only when, the viewer uploaded this item. Admins, collaborators and
+     * visitors never get it, whatever shape the rest of the payload has.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    public function forUploader(array $payload, Media $media, ?User $viewer): array
+    {
+        if ($viewer instanceof User && $media->user_id !== null && $media->user_id === $viewer->id) {
+            $payload['uploader_only'] = MediaPresenter::uploaderOnly($media);
+        }
+
+        return $payload;
+    }
+
+    /**
      * Present media already authorized for a cross-user surface. Approved
      * opaque images use storage directly, with the authorized app route as
      * their expiry fallback. Legacy keys never reach the visitor.
@@ -108,15 +126,17 @@ class MediaResponseService
 
     /**
      * Present a paginated listing as the standard `{ data, meta }` envelope.
-     * Listings never resolve HLS per item (no per-row R2 read).
+     * Listings never resolve HLS per item (no per-row R2 read). Pass the
+     * viewer as $uploader on the owner's own listings: their own items then
+     * carry the uploader-only block.
      *
      * @param  LengthAwarePaginator<int, Media>  $paginator
      * @return array{data: list<array<string, mixed>>, meta: array<string, mixed>}
      */
-    public function page(LengthAwarePaginator $paginator, bool $includeOriginalVideoUrls = false): array
+    public function page(LengthAwarePaginator $paginator, bool $includeOriginalVideoUrls = false, ?User $uploader = null): array
     {
         $data = collect($paginator->items())
-            ->map(fn (Media $m): array => $this->item($m, resolveHls: false, includeOriginalVideoUrl: $includeOriginalVideoUrls))
+            ->map(fn (Media $m): array => $this->forUploader($this->item($m, resolveHls: false, includeOriginalVideoUrl: $includeOriginalVideoUrls), $m, $uploader))
             ->values()
             ->all();
 

@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\Enums\Audience;
+use App\Enums\ModerationStatus;
 use App\Models\Character;
+use App\Models\Media;
 use App\Models\RecentProfileVisit;
 use App\Models\User;
 use App\Services\Profile\RecentProfileTrail;
@@ -173,6 +175,19 @@ class SideRailTest extends TestCase
             '/users/follow-requests',
             collect($response->json('data.pending_actions'))->firstWhere('label', 'Co-author invites')['href'],
         );
+    }
+
+    #[Test]
+    public function unsubmitted_uploads_are_counted_apart_from_review_and_link_to_your_media(): void
+    {
+        Media::factory()->for($this->viewer)->create(['moderation_status' => ModerationStatus::Pending, 'submitted_at' => null]);
+        Media::factory()->for($this->viewer)->create(['moderation_status' => ModerationStatus::Pending, 'submitted_at' => null]);
+        Media::factory()->for($this->viewer)->create(['moderation_status' => ModerationStatus::Pending]);
+
+        $rows = collect($this->actingAs($this->viewer)->getJson('/api/side-rail')->assertOk()->json('data.pending_actions'))->keyBy('label');
+
+        $this->assertSame(1, $rows['Items under review']['count']);
+        $this->assertSame(['label' => 'Uploads not submitted', 'count' => 2, 'href' => '/me/media'], $rows['Uploads not submitted']);
     }
 
     #[Test]

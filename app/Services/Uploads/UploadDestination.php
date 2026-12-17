@@ -7,34 +7,32 @@ use App\Models\Event;
 use App\Models\LibraryCollection;
 use App\Models\UploadBatch;
 use App\Models\User;
-use App\Services\Events\EventAccess;
-use App\Support\InstanceFeatures;
+use App\Services\Uploads\Destinations\UploadDestinations;
+use App\Services\Uploads\Destinations\UploadDestinationStrategy;
 
 /**
  * Where an upload goes on Submit: the owner's profile, an event they can see,
  * or their Library, either one of their own collections or no collection. Resolved per request for the
- * caller, so a destination they cannot use answers 404 like a missing one.
+ * caller by its kind's strategy, so a destination they cannot use answers 404
+ * like a missing one. The strategy decides everything kind-specific.
  */
 final readonly class UploadDestination
 {
-    private function __construct(
-        public UploadDestinationKind $kind,
+    public UploadDestinationKind $kind;
+
+    /** Built by the strategy's resolve(), for a caller it has authorized. */
+    public function __construct(
+        public UploadDestinationStrategy $strategy,
         public ?Event $event = null,
         public ?LibraryCollection $collection = null,
-    ) {}
+    ) {
+        $this->kind = $strategy->kind();
+    }
 
     /** The caller's destination, or 404 when it is missing or not theirs to use. */
     public static function resolve(User $user, UploadDestinationKind $kind, ?string $ulid): self
     {
-        return match ($kind) {
-            UploadDestinationKind::Profile => InstanceFeatures::enabled('profiles') ? new self($kind) : abort(404, 'Not found.'),
-            UploadDestinationKind::Event => new self($kind, event: ($ulid === null ? null
-                : app(EventAccess::class)->visibleTo(Event::query(), $user)->where('ulid', $ulid)->first()) ?? abort(404, 'Not found.')),
-            // No collection: the owner's Library itself ("My Library").
-            UploadDestinationKind::Collection => ! $user->canUseLibrary() ? abort(404, 'Not found.')
-                : new self($kind, collection: $ulid === null ? null
-                    : ($user->libraryCollections()->where('ulid', $ulid)->first() ?? abort(404, 'Not found.'))),
-        };
+        return UploadDestinations::for($kind)->resolve($user, $ulid);
     }
 
     public function ulid(): ?string

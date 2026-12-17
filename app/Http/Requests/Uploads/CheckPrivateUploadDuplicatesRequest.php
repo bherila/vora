@@ -6,6 +6,7 @@ use App\Enums\RestrictionCapability;
 use App\Enums\UploadDestinationKind;
 use App\Models\User;
 use App\Services\Moderation\RestrictionGate;
+use App\Services\Uploads\Destinations\UploadDestinations;
 use App\Services\Uploads\UploadDestination;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -35,9 +36,9 @@ class CheckPrivateUploadDuplicatesRequest extends FormRequest
             'hashes.*' => ['required', 'string', 'regex:/\A[0-9a-f]{64}\z/'],
             'destination' => ['required', 'array:kind,ulid'],
             'destination.kind' => ['required', 'string', Rule::in(UploadDestinationKind::values())],
-            'destination.ulid' => ['nullable', 'required_if:destination.kind,event', 'prohibited_if:destination.kind,profile', 'ulid'],
+            'destination.ulid' => UploadDestinations::ulidRules(),
             // The identity a profile Submit would post as (null: the account).
-            'character_id' => ['nullable', 'integer', 'prohibited_unless:destination.kind,profile',
+            'character_id' => ['nullable', 'integer', UploadDestinations::fieldRule('character_id'),
                 Rule::exists('characters', 'id')->where('user_id', $this->user()?->id)],
         ];
     }

@@ -1,4 +1,8 @@
-// Keep local paths out of File.name, upload titles and server requests.
+// A file's path inside the folder its owner chose stays out of File.name and
+// upload titles. It is sent once, as `source_path` on the private upload
+// reservation, so the owner (and later their own agent) can sort a big folder
+// dump into Events and collections. The server keeps it for the uploader alone
+// (see SECURITY.md): never on visitor, admin, persona or ZIP surfaces.
 export interface FolderSelection {
   files: File[];
   paths: Map<File, string>;
@@ -71,4 +75,25 @@ async function readRoots(roots: (FileSystemEntry | File | null)[]): Promise<Fold
     else addFile(selection, root, root.name);
   }
   return selection;
+}
+
+/** The server's bounds (App\Rules\SourcePath). */
+const SOURCE_PATH_MAX_CHARACTERS = 1024;
+const SOURCE_PATH_MAX_SEGMENTS = 32;
+
+/**
+ * The `source_path` to send for a file, from its tile path: NFC, and only for
+ * a file that came from a folder (a loose file's path is just its name). A
+ * path the server would refuse is left out rather than failing the upload.
+ */
+export function folderSourcePath(path: string): string | null {
+  const normalized = path.normalize('NFC');
+  const segments = normalized.split('/');
+  if (segments.length < 2 || segments.length > SOURCE_PATH_MAX_SEGMENTS) return null;
+  // Code points, as the server counts them (mb_strlen).
+  if (Array.from(normalized).length > SOURCE_PATH_MAX_CHARACTERS) return null;
+  // eslint-disable-next-line no-control-regex -- control characters are exactly what is refused
+  if (/[\u0000-\u001f\u007f-\u009f\\]/.test(normalized)) return null;
+  if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) return null;
+  return normalized;
 }

@@ -179,4 +179,37 @@ class OwnMediaListingTest extends TestCase
     {
         $this->get('/me/privacy')->assertRedirect();
     }
+
+    public function test_your_media_page_is_in_the_account_menu_and_offers_the_owners_personas(): void
+    {
+        $response = $this->actingAs($this->owner)->get('/me/media')->assertOk()->assertSee('id="your-media"', false);
+        preg_match('/<script id="initial-data"[^>]*>\s*(.*?)\s*<\/script>/s', (string) $response->getContent(), $matches);
+        $data = json_decode($matches[1], true, 512, JSON_THROW_ON_ERROR);
+
+        $this->assertSame([$this->persona->id], array_column($data['yourMedia']['characters'], 'id'));
+        $this->assertContains(
+            ['type' => 'link', 'label' => 'Your media', 'href' => '/me/media'],
+            $data['navbar']['accountMenu']['items'],
+        );
+    }
+
+    public function test_your_media_lists_and_discards_unsubmitted_uploads_with_profiles_off(): void
+    {
+        config(['instance.profile' => 'event', 'instance.modules.profiles' => false, 'instance.modules.community' => false]);
+        $draft = Media::factory()->for($this->owner)->create(['audience' => Audience::SpecificPeople, 'submitted_at' => null]);
+
+        $this->actingAs($this->owner)->get('/me/media')->assertOk()->assertSee('id="your-media"', false);
+        $this->getJson('/api/media?submitted=not_submitted&sharing_counts=1')
+            ->assertOk()
+            ->assertJsonPath('data.0.ulid', $draft->ulid)
+            ->assertJsonPath('data.0.submitted', false)
+            ->assertJsonPath('meta.sharing_counts.not_submitted', 1);
+        $this->deleteJson('/api/uploads/unsubmitted')->assertOk()->assertJsonPath('deleted_count', 1);
+        $this->assertSoftDeleted($draft);
+    }
+
+    public function test_your_media_page_requires_sign_in(): void
+    {
+        $this->get('/me/media')->assertRedirect();
+    }
 }

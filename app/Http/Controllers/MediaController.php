@@ -112,6 +112,8 @@ class MediaController extends Controller implements HasMiddleware
         // the editable block (see MediaPresenter::editable()).
         $media->load(['interests', 'character:id,display_name', 'audienceMembers', 'user.characters:id,user_id,display_name']);
 
+        $media->loadCount(['shareLinks as active_share_links_count' => fn ($links) => $links->active()]);
+
         return view('media.edit', ['initialData' => [
             'mediaEdit' => $this->responder->item($media, resolveHls: false),
         ]]);
@@ -149,7 +151,7 @@ class MediaController extends Controller implements HasMiddleware
             ->with(['character:id,display_name', 'interests'])
             ->withCount(['audienceMembers', 'shareLinks as active_share_links_count' => fn (Builder $links) => $links->active()]);
 
-        $payload = $this->responder->page($query->paginate((int) config('media.page_size', 24)), includeOriginalVideoUrls: true);
+        $payload = $this->responder->page($query->paginate((int) config('media.page_size', 24)), includeOriginalVideoUrls: true, uploader: $request->user());
         $payload['meta']['audience_counts'] = $this->audienceCounts($scoped());
         if ($request->wantsSharingCounts()) {
             $payload['meta']['sharing_counts'] = $this->sharingCounts($scoped(), $request->user());
@@ -426,7 +428,7 @@ class MediaController extends Controller implements HasMiddleware
 
         return response()->json([
             'success' => true,
-            'data' => $this->responder->item($media, includeOriginalVideoUrl: $includeOriginalVideoUrl),
+            'data' => $this->responder->forUploader($this->responder->item($media, includeOriginalVideoUrl: $includeOriginalVideoUrl), $media, $viewer),
         ]);
     }
 
@@ -457,7 +459,8 @@ class MediaController extends Controller implements HasMiddleware
         $media->load($relations);
 
         $payload = $isOwnerOrAdmin
-            ? $this->responder->item($media, includeOriginalVideoUrl: true)
+            // Only the uploader, never an admin, gets the uploader-only block.
+            ? $this->responder->forUploader($this->responder->item($media, includeOriginalVideoUrl: true), $media, $viewer)
             : $this->responder->visitorItem($media);
         $payload['favorited'] = $viewer instanceof User && Favorite::query()
             ->where('user_id', $viewer->id)
@@ -518,7 +521,7 @@ class MediaController extends Controller implements HasMiddleware
         ];
         if ($withNeighbours) {
             // Previous/Next within the owning identity's gallery, as this viewer may list it.
-            $payload['neighbours'] = $viewer instanceof User ? $this->neighbours->around($media, $viewer) : null;
+            $payload['neighbours'] = $viewer instanceof User ? $this->neighbours->around($media, $viewer, $request->string('submitted')->toString()) : null;
         }
 
         return $payload;

@@ -8,9 +8,10 @@ import { takeSharedFiles } from '@/events/sharedFiles';
 import { readInitialData } from '@/initialData';
 import { instanceProfile } from '@/instance';
 import { libraryReturnPath } from '@/library/links';
-import { MediaUploader, type ProfileUploadContext } from '@/media/MediaUploader';
+import type { ProfileUploadContext } from '@/media/MediaUploader';
 import { type ProfileSetupData, ProfileSetupStep } from '@/media/ProfileSetupStep';
 import { destinationUrl, type MediaUploadDestination, type UploadCollectionOption, type UploadEventOption } from '@/media/uploadDestination';
+import { UploadGrid } from '@/media/UploadGrid';
 
 interface UploadBootstrap {
   upload?: {
@@ -70,17 +71,18 @@ export function MediaUploadPage() {
     window.history.replaceState(window.history.state, '', destinationUrl(next, window.location.href));
   };
 
+  const title = heading(destination, upload.collections, libraryName);
+
   return (
     <div className={`${BROWSING_PAGE_WIDTH} px-4 py-6`}>
-      <a href={back.href} className="text-sm text-muted-foreground hover:text-foreground">&larr; Back to {back.label}</a>
-      <h1 className="mt-2 break-words text-2xl font-bold">{heading(destination, upload.collections, libraryName)}</h1>
-      <p className="mb-6 text-muted-foreground">Add files or folders to one queue. You can keep adding files while uploads run.</p>
       {/* Asked before a first profile upload, when the page opens on the profile. It
-          replaces the uploader, so it is never shown once files may be queued. */}
-      {setup && upload.destination.kind === 'profile' ? (
+          replaces the uploader, so it is never shown once files may be added. */}
+      {setup && upload.destination.kind === 'profile' ? <>
+        <a href={back.href} className="text-sm text-muted-foreground hover:text-foreground">&larr; Back to {back.label}</a>
+        <h1 className="mb-6 mt-2 break-words text-2xl font-bold">{title}</h1>
         <ProfileSetupStep setup={setup} onDone={() => setSetup(null)} />
-      ) : (
-        <MediaUploader
+      </> : (
+        <UploadGrid
           destination={destination}
           onDestinationChange={changeDestination}
           profile={upload.profile}
@@ -88,8 +90,9 @@ export function MediaUploadPage() {
           eventUploadsRequireReview={upload.event_uploads_require_review}
           collections={upload.collections}
           libraryName={libraryName}
+          heading={title}
+          back={back}
           sharedFiles={sharedFiles}
-          doneHref={destination.kind === 'profile' ? undefined : back.href}
         />
       )}
       <Toaster position="top-right" richColors closeButton />

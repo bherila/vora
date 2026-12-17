@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Enums\Audience;
+use App\Enums\MediaPurpose;
 use App\Enums\ModerationStatus;
 use App\Models\Character;
 use App\Models\Interest;
@@ -55,6 +56,24 @@ class MediaPresenter
         $editable = self::editable($media);
 
         return $editable === null ? $payload : $payload + ['editable' => $editable];
+    }
+
+    /**
+     * What only the uploader sees: where the file sat in the folder they chose
+     * and, outside Events, the capture time the browser read from it, kept as
+     * sent (often without an offset). Event media shows its interpreted time
+     * as `taken_at` instead. Deliberately not part of ownerView(), which
+     * adminView() inherits: callers add it only when the viewer is the
+     * uploader (MediaResponseService::forUploader()).
+     *
+     * @return array{source_path: ?string, captured_at: ?string}
+     */
+    public static function uploaderOnly(Media $media): array
+    {
+        return [
+            'source_path' => $media->source_path,
+            'captured_at' => $media->purpose === MediaPurpose::Event ? null : $media->reported_captured_at,
+        ];
     }
 
     /**

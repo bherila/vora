@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\MediaPurpose;
 use App\Enums\MediaType;
 use App\Http\Requests\Uploads\CheckPrivateUploadDuplicatesRequest;
 use App\Http\Requests\Uploads\DiscardUploadsRequest;
@@ -49,8 +50,9 @@ class UploadController extends Controller
 
     /**
      * Reserve a private upload and return its presigned URLs, as POST
-     * /api/media does. The exact-duplicate check uses the intended
-     * destination's scope plus the owner's unsubmitted uploads.
+     * /api/media does. The destination's strategy authorized it (resolving
+     * it), owns the exact-duplicate scope, which the owner's unsubmitted
+     * uploads join, and re-checks its ACL under its lock.
      */
     public function reserve(PrivateUploadRequest $request): JsonResponse
     {
@@ -65,6 +67,7 @@ class UploadController extends Controller
                 'message' => 'You have already uploaded this file.',
                 'duplicate' => [
                     'ulid' => $existing->ulid, 'title' => $existing->title, 'where' => $this->reuse->where($existing),
+                    ...$this->libraryLink($user, $existing),
                     'reusable' => $this->reuse->refusal($user, $existing, $destination, null, $destination->isSharedCollection()) === null,
                 ],
             ], 409);
@@ -72,11 +75,7 @@ class UploadController extends Controller
 
         $result = DB::transaction(function () use ($request, $user, $destination, $batch): array {
             $locked = $this->quota->lock($user);
-            if ($destination->event instanceof Event) {
-                // The destination's ACL under its lock, as an event upload binds it.
-                $event = Event::query()->whereKey($destination->event->id)->lockForUpdate()->first();
-                abort_unless(app(EventAccess::class)->canView($locked, $event), 404, 'Not found.');
-            }
+            $destination->strategy->lockForReserve($locked, $destination);
             $this->batches->reserve($locked, $batch, $destination);
 
             return $this->uploads->createPendingUpload(
@@ -100,6 +99,7 @@ class UploadController extends Controller
                 wantsDisplay: $request->displaySize() !== null,
                 displaySizeBytes: $request->displaySize(),
                 submitted: false,
+                sourcePath: $request->validated('source_path'),
             );
         });
 
@@ -109,7 +109,7 @@ class UploadController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => $this->responder->item($media, includeOriginalVideoUrl: true),
+            'data' => $this->responder->forUploader($this->responder->item($media, includeOriginalVideoUrl: true), $media, $user),
             'upload_batch' => $batch,
             'destination' => $destination->toArray(),
             'upload_url' => $result['upload_url'],
@@ -146,6 +146,7 @@ class UploadController extends Controller
             $matches[$hash] = array_map(fn (Media $media): array => [
                 'ulid' => $media->ulid,
                 'where' => $this->reuse->where($media),
+                ...$this->libraryLink($user, $media),
                 'reusable' => $this->reuse->refusal($user, $media, $destination, $request->characterId(), $shared) === null,
             ], $rows);
         }
@@ -154,6 +155,21 @@ class UploadController extends Controller
             'duplicates' => $this->duplicates->exactDuplicateHashesForPrivateUpload($user, $hashes, $destination),
             'matches' => (object) $matches,
         ]);
+    }
+
+    /** @return array{library_item_ulid?: string} */
+    private function libraryLink(User $user, Media $media): array
+    {
+        if ($media->purpose !== MediaPurpose::Library) {
+            return [];
+        }
+
+        // Library URLs take the owner's item ULID, not the underlying media ULID.
+        $item = $media->relationLoaded('libraryItems')
+            ? $media->libraryItems->firstWhere('user_id', $user->id)
+            : $user->libraryItems()->where('media_id', $media->id)->first();
+
+        return $item === null ? [] : ['library_item_ulid' => $item->ulid];
     }
 
     public function commit(SubmitUploadsRequest $request, UploadSubmitService $submit): JsonResponse
@@ -201,7 +217,7 @@ class UploadController extends Controller
         return response()->json([
             'success' => true,
             'batch' => $this->batchPayload($record, $user),
-            ...$this->responder->page($page, includeOriginalVideoUrls: true),
+            ...$this->responder->page($page, includeOriginalVideoUrls: true, uploader: $user),
         ]);
     }
 
@@ -216,7 +232,8 @@ class UploadController extends Controller
         assert($user instanceof User);
         $scope = fn () => Media::query()->where('user_id', $user->id)->whereNull('submitted_at')
             ->when($request->batch() !== null, fn ($rows) => $rows->where('upload_batch', $request->batch()))
-            ->when($request->has('media_id'), fn ($rows) => $rows->whereKey($request->integer('media_id')));
+            ->when($request->has('media_id'), fn ($rows) => $rows->whereKey($request->integer('media_id')))
+            ->when($request->has('media_ids'), fn ($rows) => $rows->whereKey($request->validated('media_ids')));
 
         // A stale tab may be discarding a batch or removing a tile another
         // tab has just submitted. Select and delete under Submit's locks.

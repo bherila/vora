@@ -1,0 +1,354 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
+
+import { openPage } from '@/events/links';
+import { fetchWrapper } from '@/fetchWrapper';
+import type { MediaItem } from '@/media/types';
+import type { MediaUploadDestination } from '@/media/uploadDestination';
+import { UploadGrid } from '@/media/UploadGrid';
+import { UploadAttemptError, type UploadedMedia, uploadMediaFile } from '@/media/uploadMediaFile';
+import { findPrivateUploadDuplicates } from '@/media/uploadRequest';
+
+jest.mock('@/initialData', () => ({ readInitialData: () => ({ navbar: { activeIdentityId: null, identities: [] } }) }));
+jest.mock('@/restrictions', () => ({ activeRestriction: () => null }));
+jest.mock('@/events/links', () => ({ ...jest.requireActual('@/events/links'), openPage: jest.fn() }));
+jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.fn(), delete: jest.fn() } }));
+jest.mock('@/components/interest-picker', () => ({ InterestPicker: () => null }));
+jest.mock('@/media/imageProcessing', () => ({
+  computeFileHash: jest.fn(async (file: File) => Array.from(file.name, (c) => c.charCodeAt(0).toString(16)).join('').padEnd(64, '0').slice(0, 64)),
+}));
+jest.mock('@/media/uploadRequest', () => ({ ...jest.requireActual('@/media/uploadRequest'), findPrivateUploadDuplicates: jest.fn() }));
+jest.mock('@/media/uploadMediaFile', () => ({ ...jest.requireActual('@/media/uploadMediaFile'), uploadMediaFile: jest.fn() }));
+
+const hashOf = (name: string): string => Array.from(name, (c) => c.charCodeAt(0).toString(16)).join('').padEnd(64, '0').slice(0, 64);
+const ulidOf = (id: number): string => `01HZ${String(id).padStart(22, '0')}`;
+const family = { ulid: 'fam', name: 'Family', shared: false };
+
+interface HarnessProps {
+  initial?: MediaUploadDestination;
+  shared?: boolean;
+  onDestination?: (destination: MediaUploadDestination) => void;
+}
+
+function Harness({ initial = { kind: 'collection', ulid: 'fam' }, shared = false, onDestination }: HarnessProps) {
+  const [destination, setDestination] = useState<MediaUploadDestination>(initial);
+  return <UploadGrid
+    destination={destination}
+    onDestinationChange={(next) => { setDestination(next); onDestination?.(next); }}
+    profile={{ characters: [], last_interest_ids: [] }}
+    events={null}
+    eventUploadsRequireReview
+    collections={[{ ...family, shared }]}
+    libraryName="Library"
+    heading="Upload"
+    back={{ href: '/library', label: 'Library' }}
+  />;
+}
+
+function photos(...names: string[]): File[] {
+  return names.map((name) => new File(['x'], name, { type: name.endsWith('.mov') ? 'video/quicktime' : 'image/jpeg' }));
+}
+
+function choose(files: File[]): void {
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]:not([hidden])');
+  fireEvent.change(input!, { target: { files } });
+}
+
+/** An upload that waits for the test, and fails as canceled when its signal aborts. */
+function holdUploads() {
+  const pending: { resolve: (media: UploadedMedia) => void }[] = [];
+  jest.mocked(uploadMediaFile).mockImplementation(({ signal }) => new Promise((resolve, reject) => {
+    pending.push({ resolve });
+    signal.addEventListener('abort', () => reject(new UploadAttemptError('Canceled.', true, null)));
+  }));
+  return pending;
+}
+
+/** The batch the first upload was reserved in. */
+function firstBatch(): string {
+  const destination = jest.mocked(uploadMediaFile).mock.calls[0]![0].destination;
+  return destination.kind === 'private' ? destination.uploadBatch : '';
+}
+
+let nextMedia = 1;
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  nextMedia = 1;
+  jest.mocked(fetchWrapper.get).mockResolvedValue({ data: [] });
+  jest.mocked(fetchWrapper.post).mockImplementation(async (_url: string, body: { media_ulids: string[] }) => ({
+    success: true, data: { results: body.media_ulids.map((ulid) => ({ ulid, status: 'submitted' })) },
+  }));
+  jest.mocked(fetchWrapper.delete).mockResolvedValue({ success: true, deleted_count: 1, remaining: 0 });
+  jest.mocked(findPrivateUploadDuplicates).mockResolvedValue({ duplicates: new Set(), matches: new Map() });
+  jest.mocked(uploadMediaFile).mockImplementation(async () => {
+    const id = nextMedia++;
+    return { id, ulid: ulidOf(id) };
+  });
+});
+
+afterEach(() => {
+  Reflect.deleteProperty(window, 'matchMedia');
+});
+
+it('submits a shared collection in calls of at most 100, each with its own request id and the same batch', async () => {
+  render(<Harness shared />);
+  choose(photos(...Array.from({ length: 101 }, (_, index) => `p${index}.jpg`)));
+
+  const submit = await screen.findByRole('button', { name: 'Add 101 files to Family' });
+  await waitFor(() => expect(submit).toBeEnabled(), { timeout: 10_000 });
+  expect(screen.getByText('Submitting adds these to Family. Its members can see them after review.')).toBeVisible();
+  fireEvent.click(submit);
+
+  expect(await screen.findByText('Added 101 files to Family')).toBeVisible();
+  const calls = jest.mocked(fetchWrapper.post).mock.calls.filter(([url]) => url === '/api/uploads/commit').map(([, body]) => body);
+  expect(calls).toHaveLength(2);
+  expect(calls.map((body) => body.media_ulids.length)).toEqual([100, 1]);
+  expect(calls[0].request_id).not.toBe(calls[1].request_id);
+  expect(calls[0].upload_batch).toBe(calls[1].upload_batch);
+  expect(calls[0].destination).toEqual({ kind: 'collection', ulid: 'fam', confirm_shared: true });
+  // Profile settings never go to another destination.
+  expect(calls[0]).not.toHaveProperty('audience');
+  const batch = firstBatch();
+  expect(calls[0].upload_batch).toBe(batch);
+  expect(screen.getByRole('link', { name: 'View Family' })).toHaveAttribute('href', '/library?collection=fam');
+});
+
+it('warns about a lost Submit response and retries with the same request id', async () => {
+  jest.mocked(fetchWrapper.post).mockRejectedValueOnce(new Error('Lost response'));
+  render(<Harness />);
+  choose(photos('lost.jpg'));
+  const submit = await screen.findByRole('button', { name: 'Add 1 file to Family' });
+  await waitFor(() => expect(submit).toBeEnabled());
+  fireEvent.click(submit);
+  expect(await screen.findByText(/Some files may already be shared/)).toBeVisible();
+  fireEvent.click(submit);
+  await screen.findByText('Added 1 file to Family');
+  const calls = jest.mocked(fetchWrapper.post).mock.calls;
+  expect(calls).toHaveLength(2);
+  expect(calls[1]![1].request_id).toBe(calls[0]![1].request_id);
+});
+
+it('skips a file already uploaded, explains why, and still counts a reusable copy toward Submit', async () => {
+  jest.mocked(findPrivateUploadDuplicates).mockResolvedValue({
+    duplicates: new Set([hashOf('old.jpg')]),
+    matches: new Map([[hashOf('old.jpg'), [{ ulid: '01HZOLD0000000000000000000', where: 'library', library_item_ulid: 'owner-item', reusable: true }]]]),
+  });
+  render(<Harness />);
+  choose(photos('old.jpg', 'new.jpg'));
+
+  const skipped = await screen.findByRole('button', { name: 'old.jpg, skipped. Show why' });
+  await screen.findByRole('button', { name: 'new.jpg, uploaded' });
+  expect(jest.mocked(uploadMediaFile).mock.calls.map(([item]) => item.file.name)).toEqual(['new.jpg']);
+  expect(findPrivateUploadDuplicates).toHaveBeenCalledWith(expect.objectContaining({ destination: { kind: 'collection', ulid: 'fam' } }), expect.anything());
+
+  fireEvent.click(skipped);
+  expect(skipped).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByText('Already in your Library')).toBeVisible();
+  expect(screen.getByText(/It is still included when you submit/)).toBeVisible();
+  expect(screen.getByRole('link', { name: 'View the one already there' })).toHaveAttribute('href', '/library/items/owner-item');
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(skipped).toHaveAttribute('aria-expanded', 'false');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Add 2 files to Family' }));
+  await screen.findByText('Added 2 files to Family');
+  const body = jest.mocked(fetchWrapper.post).mock.calls.find(([url]) => url === '/api/uploads/commit')?.[1];
+  expect(body.media_ulids).toEqual(['01HZOLD0000000000000000000', ulidOf(1)]);
+  expect(body.destination).toEqual({ kind: 'collection', ulid: 'fam' });
+});
+
+it('keeps Submit disabled while files upload and says why, then posts with the profile’s privacy', async () => {
+  const pending = holdUploads();
+  render(<Harness initial={{ kind: 'profile' }} />);
+  choose(photos('a.jpg'));
+
+  await screen.findByRole('button', { name: /a\.jpg, (preparing|uploading)/ });
+  const submit = screen.getByRole('button', { name: 'Post 1 file' });
+  expect(submit).toBeDisabled();
+  expect(screen.getByRole('tooltip')).toHaveTextContent('Wait for uploads to finish');
+  expect(screen.getByText('Available when uploading finishes (1 left).')).toBeVisible();
+  expect(screen.getByRole('status')).toHaveTextContent('Uploading 1 file');
+
+  pending[0]!.resolve({ id: 7, ulid: ulidOf(7) });
+  await waitFor(() => expect(submit).toBeEnabled());
+  expect(screen.queryByRole('tooltip')).toBeNull();
+  expect(screen.getByRole('status')).toHaveTextContent('1 of 1 uploaded');
+
+  fireEvent.click(submit);
+  await screen.findByText('Added 1 file to your profile');
+  const body = jest.mocked(fetchWrapper.post).mock.calls.find(([url]) => url === '/api/uploads/commit')?.[1];
+  expect(body).toMatchObject({
+    destination: { kind: 'profile' }, media_ulids: [ulidOf(7)],
+    character_id: null, audience: 'everyone', audience_user_ids: [], discoverable: true, interest_ids: [], announce: true,
+  });
+  expect(screen.getByRole('link', { name: 'View your profile' })).toHaveAttribute('href', '/me');
+});
+
+it('stops and discards only this batch after confirming', async () => {
+  holdUploads();
+  render(<Harness />);
+  choose(photos('a.jpg'));
+  await screen.findByRole('button', { name: /a\.jpg, (preparing|uploading)/ });
+  const batch = firstBatch();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Stop uploading' }));
+  const dialog = await screen.findByRole('alertdialog', { name: 'Stop uploading?' });
+  expect(within(dialog).getByText(/1 file is still uploading and won’t finish/)).toBeVisible();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Keep uploading' }));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  expect(jest.mocked(uploadMediaFile).mock.calls[0]?.[0].signal.aborted).toBe(false);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Stop uploading' }));
+  fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Stop and discard' }));
+  await screen.findByText('Drop photos, videos or folders here');
+  expect(jest.mocked(uploadMediaFile).mock.calls[0]?.[0].signal.aborted).toBe(true);
+  expect(fetchWrapper.delete).toHaveBeenCalledWith('/api/uploads/unsubmitted', { upload_batch: batch });
+  expect(fetchWrapper.delete).toHaveBeenCalledTimes(1);
+});
+
+it('allows retry of stopped files if the discard request fails', async () => {
+  const pending = holdUploads();
+  jest.mocked(fetchWrapper.delete).mockRejectedValueOnce(new Error('Offline'));
+  render(<Harness />);
+  choose(photos('a.jpg'));
+  await screen.findByRole('button', { name: /a\.jpg, (preparing|uploading)/ });
+  fireEvent.click(screen.getByRole('button', { name: 'Stop uploading' }));
+  const dialog = await screen.findByRole('alertdialog');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Stop and discard' }));
+  fireEvent.click(await within(dialog).findByRole('button', { name: 'Stay here' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry 1 failed' }));
+  await waitFor(() => expect(pending).toHaveLength(2));
+  pending[1]!.resolve({ id: 1, ulid: ulidOf(1) });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Add 1 file to Family' })).toBeEnabled());
+});
+
+it('shows the duration from a newly selected video before Submit', async () => {
+  jest.mocked(uploadMediaFile).mockImplementationOnce(async ({ onDuration }) => {
+    onDuration?.(75000);
+    return { id: 1, ulid: ulidOf(1) };
+  });
+  render(<Harness />);
+  choose(photos('clip.mov'));
+  expect(await screen.findByText('1:15')).toBeVisible();
+});
+
+it('asks before leaving: keep uploading, leave and keep private, or discard', async () => {
+  render(<Harness />);
+  choose(photos('a.jpg'));
+  await screen.findByRole('button', { name: 'a.jpg, uploaded' });
+
+  fireEvent.click(screen.getByRole('link', { name: /Back to Library/ }));
+  const dialog = await screen.findByRole('alertdialog', { name: 'Leave this page?' });
+  expect(within(dialog).getByText(/Keep it private in Your media to submit later, or discard it/)).toBeVisible();
+  expect(within(dialog).getByRole('button', { name: 'Stay here' })).toBeVisible();
+  expect(within(dialog).getByRole('button', { name: 'Discard and leave' })).toBeVisible();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Leave and keep private' }));
+
+  await waitFor(() => expect(openPage).toHaveBeenCalledWith('/library'));
+  expect(fetchWrapper.delete).not.toHaveBeenCalled();
+});
+
+it('offers an earlier batch not submitted yet, and continues it at its stored destination', async () => {
+  const onDestination = jest.fn();
+  jest.mocked(fetchWrapper.get).mockImplementation(async (url: string) => url === '/api/uploads/batches'
+    ? { data: [{ upload_batch: 'b1', destination: { kind: 'collection', ulid: 'fam', name: 'Family' }, updated_at: null, not_submitted_count: 2 }] }
+    : {
+      data: [
+        { id: 3, ulid: ulidOf(3), type: 'photo', title: 'a', original_filename: 'a.jpg', upload_status: 'ready', thumbnail_url: null, video: null } as MediaItem,
+        { id: 4, ulid: ulidOf(4), type: 'video', title: 'b', original_filename: 'b.mov', upload_status: 'ready', thumbnail_url: null, video: { status: 'processing', master_url: null }, video_duration_ms: 8000 } as MediaItem,
+      ],
+      meta: { current_page: 1, last_page: 1 },
+    });
+  render(<Harness initial={{ kind: 'library' }} onDestination={onDestination} />);
+
+  const offer = await screen.findByRole('region', { name: 'Not submitted' });
+  expect(within(offer).getByText('You have 2 uploaded files you haven’t submitted')).toBeVisible();
+  expect(within(offer).getByText(/Meant for Family/)).toBeVisible();
+  fireEvent.click(within(offer).getByRole('button', { name: 'Continue' }));
+
+  await screen.findByRole('button', { name: 'a.jpg, uploaded' });
+  expect(screen.getByRole('button', { name: 'b.mov, uploaded, processing' })).toBeVisible();
+  expect(screen.getByText('0:08')).toBeVisible();
+  expect(onDestination).toHaveBeenCalledWith({ kind: 'collection', ulid: 'fam' });
+  expect(fetchWrapper.get).toHaveBeenCalledWith('/api/uploads/batches/b1?page=1');
+  expect(screen.queryByRole('region', { name: 'Not submitted' })).toBeNull();
+
+  // New files join the same batch, which Submit then shares.
+  choose(photos('c.jpg'));
+  await screen.findByRole('button', { name: 'c.jpg, uploaded' });
+  expect(jest.mocked(uploadMediaFile).mock.calls[0]?.[0].destination).toEqual({ kind: 'private', uploadBatch: 'b1', destination: { kind: 'collection', ulid: 'fam' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add 3 files to Family' }));
+  await screen.findByText('Added 3 files to Family');
+  const body = jest.mocked(fetchWrapper.post).mock.calls.find(([url]) => url === '/api/uploads/commit')?.[1];
+  expect(body).toMatchObject({ upload_batch: 'b1', media_ulids: [ulidOf(3), ulidOf(4), ulidOf(1)] });
+});
+
+it('discards an earlier batch from the offer, and only that batch', async () => {
+  jest.mocked(fetchWrapper.get).mockResolvedValue({ data: [{ upload_batch: 'b1', destination: { kind: 'profile', ulid: null, name: null }, updated_at: null, not_submitted_count: 2 }] });
+  render(<Harness />);
+  const offer = await screen.findByRole('region', { name: 'Not submitted' });
+  fireEvent.click(within(offer).getByRole('button', { name: 'Discard' }));
+  fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete 2 uploads' }));
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Not submitted' })).toBeNull());
+  expect(fetchWrapper.delete).toHaveBeenCalledWith('/api/uploads/unsubmitted', { upload_batch: 'b1' });
+});
+
+describe('on a phone', () => {
+  beforeEach(() => {
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: (query: string) => ({ matches: query.includes('max-width'), media: query, addEventListener: jest.fn(), removeEventListener: jest.fn() }),
+    });
+  });
+
+  it('says it is waiting on the Submit button, and removes files in Select mode', async () => {
+    const pending = holdUploads();
+    render(<Harness />);
+    expect(screen.getByRole('button', { name: 'Choose photos & videos' })).toBeVisible();
+    choose(photos('a.jpg', 'b.jpg'));
+
+    expect(await screen.findByRole('button', { name: 'Waiting for uploads…' })).toBeDisabled();
+    expect(screen.getByText(/You can submit when uploading finishes \(2 left\)\./)).toBeVisible();
+    expect(screen.getByText(/Keep Vora open until uploading finishes/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Remove / })).toBeNull();
+
+    await waitFor(() => expect(pending).toHaveLength(2));
+    pending[0]!.resolve({ id: 1, ulid: ulidOf(1) });
+    pending[1]!.resolve({ id: 2, ulid: ulidOf(2) });
+    await screen.findByRole('button', { name: 'Add 2 files' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+    expect(screen.getByText('Tap files to remove')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Select a.jpg' }));
+    expect(screen.getByRole('button', { name: 'Select a.jpg' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('1 file selected')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+
+    await waitFor(() => expect(fetchWrapper.delete).toHaveBeenCalledWith('/api/uploads/unsubmitted', { upload_batch: firstBatch(), media_id: 1 }));
+    expect(screen.queryByRole('button', { name: /^a\.jpg/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add 1 file' })).toBeEnabled();
+  });
+
+  it('removes selected uploads in one request scoped to their batch', async () => {
+    render(<Harness />);
+    choose(photos('a.jpg', 'b.jpg', 'c.jpg'));
+    await screen.findByRole('button', { name: 'Add 3 files' });
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+    for (const name of ['Select a.jpg', 'Select c.jpg']) fireEvent.click(screen.getByRole('button', { name }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(fetchWrapper.delete).toHaveBeenCalledWith('/api/uploads/unsubmitted', { upload_batch: firstBatch(), media_ids: [1, 3] }));
+    expect(fetchWrapper.delete).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Add 1 file' })).toBeEnabled();
+  });
+
+  it('opens a skipped file’s reason in a bottom sheet', async () => {
+    render(<Harness />);
+    choose([new File(['x'], 'IMG_2047.AAE', { type: 'application/octet-stream' })]);
+    fireEvent.click(await screen.findByRole('button', { name: 'IMG_2047.AAE, skipped. Show why' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Not a photo or video' });
+    expect(within(sheet).getByText('This is an edit file from Photos. Only photos and videos are uploaded.')).toBeVisible();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'OK' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(uploadMediaFile).not.toHaveBeenCalled();
+  });
+});

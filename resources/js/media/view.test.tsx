@@ -117,6 +117,15 @@ it('does not render an untrusted owner profile URL as a link', () => {
   expect(screen.queryByRole('link', { name: /Uploader|View profile/ })).not.toBeInTheDocument();
 });
 
+it('tells the owner an upload is not submitted, instead of the review notice', () => {
+  mockReadInitialData.mockReturnValue({ mediaView: { ...mediaItem(true), submitted: false, under_review: true } });
+
+  render(<MediaViewPage />);
+
+  expect(screen.getByText('Not submitted yet. Only you can see this until you submit it.')).toBeInTheDocument();
+  expect(screen.queryByText(/awaiting review/)).toBeNull();
+});
+
 it('links the owner to the edit page instead of opening a dialog', () => {
   mockReadInitialData.mockReturnValue({ mediaView: mediaItem(true) });
 
@@ -253,4 +262,12 @@ it('does not offer to start a chapter from a moment while the chapter editor is 
   fireEvent.click(screen.getByRole('button', { name: /Add chapters/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Open the moment at 1:01' }));
   expect(within(screen.getByRole('dialog')).queryByRole('button', { name: 'Start a chapter here' })).toBeNull();
+});
+
+it('keeps deletion and a way back to Your media when profiles are disabled', () => {
+  mockReadInitialData.mockReturnValue({ mediaView: mediaItem(true), instance: { modules: { profiles: false } } });
+  render(<MediaViewPage />);
+  expect(screen.getByRole('link', { name: 'Back to Your media' })).toHaveAttribute('href', '/me/media');
+  expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Edit' })).toBeNull();
 });

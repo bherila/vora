@@ -32,7 +32,12 @@ them.
    owner's other uploads still waiting for Submit, wherever they were meant to
    go. Bytes already on the owner's profile can therefore still be sent to an
    event. The `409` body names the owner's item by ulid with `where` and
-   `reusable`, never by numeric id.
+   `reusable`, never by numeric id. The scope belongs to the destination's
+   strategy (`app/Services/Uploads/Destinations`), which the textual census
+   cannot follow, so `UploadDestinationDuplicateTest` proves it by behaviour
+   for every destination kind: an in-scope duplicate gets `409` with nothing
+   presigned, and the same bytes outside the scope are presigned. The census
+   fails when a kind is missing from that test.
 3. **Near-duplicate flags stay in their destination.** Every `MediaPurpose`
    declares what its flags compare against, and
    `MediaDuplicateService::similarityScope()` must agree: gallery with the
@@ -78,7 +83,7 @@ them.
    state and copy it was read for.
 9. **A purpose change re-checks its new destination.** Submit can turn an
    owner's unsubmitted gallery upload into Event media
-   (`UploadSubmitService::adoptToEvent`). Before it does, the same Submit runs
+   (`EventDestination::adopt`). Before it does, the same Submit runs
    `findExactDuplicateInDestination` for the event and refuses the file if the
    owner already shared those bytes there. The census lists every code path
    that assigns `purpose` outside `MediaUploadService` in `PURPOSE_TRANSITIONS`
@@ -142,6 +147,10 @@ content ID, stays under transcoder cleanup.
 - Before that call, refuse an exact duplicate scoped to the owner and the
   destination. If the destination is new, add a `findExactDuplicateIn…` method
   to `MediaDuplicateService`.
+- A new kind of private-upload destination is a new `UploadDestinationKind`
+  with its strategy in `app/Services/Uploads/Destinations`, and a case in
+  `UploadDestinationDuplicateTest::destinations()` with media in and out of its
+  duplicate scope.
 - For a new `MediaPurpose`, add a `similarityScope()` arm, or decide it is never
   flagged.
 - Classify the method in the census with the reason.

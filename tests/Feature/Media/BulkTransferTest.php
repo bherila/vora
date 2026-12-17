@@ -196,6 +196,20 @@ class BulkTransferTest extends TestCase
         $this->getJson($url)->assertNotFound();
     }
 
+    public function test_zip_entry_names_never_use_the_uploaders_folder_path(): void
+    {
+        $owner = $this->account();
+        $event = $this->event();
+        $own = $this->media($owner, $event);
+        $own->forceFill(['original_filename' => 'IMG_0001.jpg', 'source_path' => 'Source Path Sentinel/Day 1/IMG_0001.jpg'])->save();
+        $shared = $this->media($this->account(), $event);
+        $shared->forceFill(['source_path' => 'Source Path Sentinel/Other/IMG_0002.jpg'])->save();
+
+        $zip = $this->get($this->prepare($owner, [$own->ulid, $shared->ulid]))->assertOk()->streamedContent();
+        $this->assertSame([$own->ulid.'/IMG_0001.jpg', 'media-'.$shared->ulid.'.jpg'], array_keys($this->entries($zip)));
+        $this->assertStringNotContainsString('Source Path Sentinel', $zip);
+    }
+
     public function test_download_ticket_is_bound_to_the_account(): void
     {
         $owner = $this->account();

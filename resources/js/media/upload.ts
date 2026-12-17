@@ -32,6 +32,8 @@ export interface CompletedMultipartPart {
 
 export interface MultipartUploadSession {
   mediaId: number;
+  /** The reserved media's public id, kept so a resumed upload can still be submitted. */
+  mediaUlid?: string;
   uploadId: string;
   partSizeBytes: number;
   completedParts: CompletedMultipartPart[];
@@ -88,6 +90,7 @@ export function readMultipartSession(key: string): MultipartUploadSession | null
         completedParts: parsed.completedParts.filter(isCompletedPart),
         createdAt: typeof parsed.createdAt === 'string' ? parsed.createdAt : new Date().toISOString(),
         ...(typeof parsed.context === 'string' ? { context: parsed.context } : {}),
+        ...(typeof parsed.mediaUlid === 'string' ? { mediaUlid: parsed.mediaUlid } : {}),
       };
     }
   } catch {
