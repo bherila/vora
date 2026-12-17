@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Notifications\PostCommentedOn;
 use App\Services\Events\EventDiscussions;
 use App\Services\Media\MediaResponseService;
+use App\Services\Post\CanonicalDiscussionService;
 use App\Support\NotificationDedupe;
 use App\Support\PostCommentPresenter;
 use DateInterval;
@@ -142,14 +143,14 @@ class PostCommentController extends Controller
         return $this->write($request, $post);
     }
 
-    public function eventStore(CommentRequest $request, string $ulid, EventDiscussions $events): JsonResponse
+    public function eventStore(CommentRequest $request, string $ulid, EventDiscussions $events, CanonicalDiscussionService $discussions): JsonResponse
     {
-        return DB::transaction(function () use ($request, $ulid, $events): JsonResponse {
+        return DB::transaction(function () use ($request, $ulid, $events, $discussions): JsonResponse {
             $viewer = $request->user();
             $anchor = $events->anchor($viewer, $ulid, true);
             $parentId = $request->validated('parent_id');
             if ($parentId === null) {
-                $post = $events->rootPost($anchor);
+                $post = $discussions->eventPost($anchor);
             } else {
                 $posts = $events->posts($viewer, $anchor);
                 $parent = PostComment::query()->whereIn('post_id', $posts->keys())->find($parentId);

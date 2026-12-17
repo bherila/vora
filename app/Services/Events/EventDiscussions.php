@@ -2,7 +2,6 @@
 
 namespace App\Services\Events;
 
-use App\Enums\Audience;
 use App\Enums\MediaType;
 use App\Enums\ModerationStatus;
 use App\Models\Media;
@@ -11,7 +10,6 @@ use App\Models\User;
 use App\Support\InstanceFeatures;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Str;
 
 /**
  * Each original owns its roots and replies. A group is a viewer-specific
@@ -52,32 +50,10 @@ final class EventDiscussions
             ->orderBy('id')->get()->keyBy('id');
     }
 
-    /** Caller holds the media row lock. Never copy event privacy onto a feed post. */
-    public function rootPost(Media $anchor): Post
-    {
-        $post = Post::withTrashed()->where('event_media_id', $anchor->id)->first();
-        if ($post !== null) {
-            abort_unless(! $post->trashed() && $post->isApprovedContent(), 404);
-
-            return $post;
-        }
-
-        $post = new Post([
-            'user_id' => $anchor->user_id, 'ulid' => (string) Str::ulid(),
-            'body' => 'Discuss this media.', 'audience' => Audience::SpecificPeople,
-            'discoverable' => false, 'is_feed_hidden' => true, 'is_announcement' => false,
-        ]);
-        $post->event_media_id = $anchor->id;
-        $post->moderation_status = ModerationStatus::Approved;
-        $post->save();
-
-        return $post;
-    }
-
     private function key(Media $item): string
     {
         return $this->grouped($item)
-            ? $item->event_id.':'.($item->version_group_ulid === null ? $item->user_id : 0).':'.EventPhotoVersions::groupKey($item)
+            ? EventPhotoVersions::partitionKey($item)
             : 'item:'.$item->id;
     }
 

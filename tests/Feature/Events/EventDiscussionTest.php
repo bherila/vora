@@ -3,6 +3,7 @@
 namespace Tests\Feature\Events;
 
 use App\Enums\MediaPurpose;
+use App\Models\Block;
 use App\Models\Event;
 use App\Models\Media;
 use App\Models\Post;
@@ -66,6 +67,27 @@ class EventDiscussionTest extends TestCase
         $this->getJson($second)->assertJsonCount(1, 'data')->assertJsonPath('data.0.body', 'Two');
         $this->deleteJson("$second/$id")->assertNotFound();
         $this->deleteJson("$first/$id")->assertOk();
+    }
+
+    public function test_identical_group_keys_cannot_expose_another_event_or_a_hidden_version(): void
+    {
+        $other = Event::create(['name' => 'Dinner', 'visibility' => 'everyone', 'timezone' => 'UTC']);
+        $differentOwner = User::factory()->approved()->create();
+        $this->event->members()->attach($differentOwner);
+        $a = $this->photo();
+        $b = $this->photo();
+        $c = $this->photo();
+        $b->forceFill(['user_id' => $differentOwner->id])->save();
+        $c->forceFill(['event_id' => $other->id])->save();
+        Media::query()->whereKey([$a->id, $b->id, $c->id])->update(['version_group_ulid' => (string) Str::ulid()]);
+        $url = "/api/events/media/{$a->ulid}";
+        $this->postJson("/api/events/media/{$b->ulid}/comments", ['body' => 'Other version'])->assertCreated();
+        $this->postJson("/api/events/media/{$c->ulid}/comments", ['body' => 'Other event'])->assertCreated();
+        $this->getJson("$url/comments")->assertJsonCount(1, 'data')->assertJsonPath('data.0.body', 'Other version');
+        $this->getJson($url)->assertJsonPath('data.discussion_count', 1);
+        Block::create(['blocker_id' => $differentOwner->id, 'blocked_user_id' => $this->viewer->id]);
+        $this->getJson("$url/comments")->assertJsonCount(0, 'data');
+        $this->getJson($url)->assertJsonPath('data.discussion_count', 0);
     }
 
     public function test_event_video_comments_are_private_to_the_event_and_link_to_the_viewer(): void
