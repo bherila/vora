@@ -23,6 +23,7 @@ import { type ListingResponse, useGalleryPages } from '@/events/useGalleryPages'
 import { fetchWrapper } from '@/fetchWrapper';
 import { moduleEnabled } from '@/instance';
 import { BulkTransferActions } from '@/media/BulkTransferActions';
+import { GalleryBackToTop } from '@/media/GalleryBackToTop';
 import { useGallerySentinel, warmThumbnails } from '@/media/galleryLoading';
 import { MediaGrid } from '@/media/MediaGrid';
 import { MediaThumbnailGrid, THUMBNAIL_GRID_FIRST_ROW } from '@/media/MediaThumbnailGrid';
@@ -130,6 +131,7 @@ function EventManagement({ returnPath, onCurators }: { returnPath: string; onCur
 }
 
 export function EventsPage() {
+  const heading = useRef<HTMLHeadingElement>(null);
   const [location, setLocation] = useState(() => window.location.pathname + window.location.search);
   const [events, setEvents] = useState<EventProfile[]>([]);
   const [attendees, setAttendees] = useState<EventAttendee[]>([]);
@@ -568,7 +570,7 @@ export function EventsPage() {
   return <div className={`mx-auto w-full ${BROWSING_PAGE_WIDTH} space-y-3 sm:px-4 sm:py-4`} onPointerDownCapture={captureGalleryPointer} onClick={followInternalLink}>
     <Toaster />
     <header className="flex flex-wrap items-center justify-between gap-x-5 gap-y-1 border-b">
-      <h1 className="sr-only">Event photos & videos</h1>
+      <h1 ref={heading} tabIndex={-1} className="sr-only">Event photos & videos</h1>
       {!initialLoading && !error && <div className="flex w-full items-center gap-2 sm:w-auto lg:order-last lg:pb-1">
         {settings?.is_admin && <EventManagement returnPath={returnPath} onCurators={favoritesEnabled ? () => setCuratorsOpen(true) : undefined} />}
         <Button asChild className="h-10 flex-1 sm:flex-none">
@@ -658,6 +660,7 @@ export function EventsPage() {
         {reviewMode && meta && meta.last_page > 1 && <nav className="flex items-center justify-between gap-3" aria-label="Media pages"><Button variant="outline" disabled={page <= 1 || loading} onClick={() => navigate(pageUrl(params, { page: String(page - 1), item: null }))}>Previous</Button><span className="text-sm">Page {meta.current_page} of {meta.last_page}</span><Button variant="outline" disabled={!meta.has_more || loading} onClick={() => navigate(pageUrl(params, { page: String(page + 1), item: null }))}>Next</Button></nav>}
       </section>}
     </>}
+    {showMedia && !reviewMode && !loading && items.length > 0 && !selecting && !hasSelection && !itemUlid && !curatorsOpen && <GalleryBackToTop heading={heading} />}
     {detailLoading && <p role="status">Loading media details…</p>}
     {detailError && <div role="alert" className="flex items-center gap-3 text-sm text-destructive"><p>{detailError}</p><Button variant="outline" onClick={reloadDetail}>Try again</Button><Button variant="outline" onClick={closeItem}>Dismiss</Button></div>}
     {activeItem && <EventMediaDialog key={activeItem.ulid} item={activeItem} onClose={closeItem} onDeleted={refresh} onNavigate={browse} onChooseVersion={(ulid) => replaceLocation(pageUrl(params, { item: ulid }))} hasPrevious={activeIndex >= 0 && (activeIndex > 0 || page > 1)} hasNext={activeIndex >= 0 && (activeIndex < items.length - 1 || !!meta?.has_more)} navigationBusy={loading || detailLoading || appending} position={activeIndex >= 0 ? `Item ${(page - 1) * (meta?.per_page ?? items.length) + activeIndex + 1}${meta ? ` of ${meta.total}` : ''}` : 'Shared media'} refreshPaused={detailRefreshPaused} onRefresh={reloadDetail} onModerated={moderated} onSettled={setSettledUlid} />}
