@@ -11,6 +11,7 @@ export interface VideoStatus {
   status: 'processing' | 'ready' | 'not_applicable';
   /** App-relative URL of the HLS playback proxy master playlist when ready. */
   master_url: string | null;
+  thumbnails_url?: string | null;
 }
 
 /** A Live Photo's motion clip (docs/media/live-photos.md); null on every other item. */

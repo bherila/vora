@@ -380,3 +380,22 @@ export HLS_FIXTURE_DIR="$(mktemp -d)/output"
 (cd ../s3-hls-transcoder && go test ./core -run '^TestEncryptedFixture$' -count=1)
 vendor/bin/phpunit tests/Interop/GoHlsOutputTest.php
 ~~~
+
+### Optional seek previews
+
+The companion transcoder's `TRICKPLAY` feature writes a relative
+`trickplay/thumbnails.vtt` pointer in `metadata.json`. Deploy the nullable
+`media.video_has_trickplay` migration with Vora. The normal metadata reader
+records whether the pointer is present. Listing a gallery needs no additional
+object reads. The scheduled `media:resolve-derived` checks legacy rows after
+24 hours and revisits complete outputs without previews weekly to discover
+backfills. A checked positive needs no further polling for previews.
+
+Vora rewrites the VTT's sprite names through the same media, Library or guest
+link route that authorized the playlist. Only numbered JPEG sheets and the
+fixed VTT path are playable. Sheets follow segment redirect and audit rules,
+including the same private cache and revocation window. The track remains
+optional. Missing tracks, load failures, Live Photos and browsers reporting
+Save-Data or 2G keep the existing player. Sprites load on first interaction
+with the timeline. Arrow keys move five seconds, Page Up and Page Down move
+ten percent, and Home and End jump to the beginning and end.

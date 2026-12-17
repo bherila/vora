@@ -4,7 +4,7 @@ import { ProtectedImage } from '@/components/protected-image';
 import { CroppedImage } from '@/media/CroppedImage';
 import { HlsVideoPlayer } from '@/media/HlsVideoPlayer';
 import { withLivePlayback } from '@/media/LivePhotoView';
-import type { MediaItem } from '@/media/types';
+import type { MediaItem, VideoChapter } from '@/media/types';
 import type { VideoPlayback } from '@/media/videoPlayback';
 import { parseFrameRate } from '@/media/videoTime';
 
@@ -15,6 +15,7 @@ interface MediaPlayerProps {
   onPlayback?: ((playback: VideoPlayback | null) => void) | undefined;
   /** WebVTT chapters track for the video, when it has chapters. */
   chaptersTrackSrc?: string | null | undefined;
+  chapters?: readonly VideoChapter[] | undefined;
   /** Called once a photo's image has loaded or failed, e.g. to warm what comes next. */
   onImageSettled?: (() => void) | undefined;
 }
@@ -24,7 +25,7 @@ interface MediaPlayerProps {
  * the authenticated proxy (hls.js / native HLS). Original video files are never
  * used as a playback fallback.
  */
-export function MediaPlayer({ item, className, onPlayback, chaptersTrackSrc = null, onImageSettled }: MediaPlayerProps) {
+export function MediaPlayer({ item, className, onPlayback, chaptersTrackSrc = null, chapters, onImageSettled }: MediaPlayerProps) {
   const [hlsFailed, setHlsFailed] = useState(false);
 
   // Reset the HLS failure state when the item (or its readiness) changes.
@@ -60,6 +61,8 @@ export function MediaPlayer({ item, className, onPlayback, chaptersTrackSrc = nu
         onPlayback={onPlayback}
         frameRate={parseFrameRate(item.video_frame_rate)}
         chaptersTrackSrc={chaptersTrackSrc}
+        chapters={chapters ?? item.chapters}
+        thumbnailsUrl={item.video?.thumbnails_url}
       />
     );
   }

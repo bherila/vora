@@ -16,6 +16,7 @@ export interface SharedItem {
   image_url: string | null;
   poster_url: string | null;
   hls_url: string | null;
+  thumbnails_url?: string | null;
   live?: LiveStatus | null;
   /** The picture inside the photo's solid border, when photo borders are on. */
   display_crop?: BorderCrop | null;
@@ -48,7 +49,7 @@ export function SharedMediaPage({ share }: SharedMediaPageProps) {
           videoFailed ? (
             <p role="alert" className="p-6 text-sm text-muted-foreground">This video cannot be played right now.</p>
           ) : (
-            <HlsVideoPlayer src={share.hls_url} className="max-h-[78svh] w-full" onError={() => setVideoFailed(true)} />
+            <HlsVideoPlayer src={share.hls_url} thumbnailsUrl={share.thumbnails_url} className="max-h-[78svh] w-full" onError={() => setVideoFailed(true)} />
           )
         ) : imageUrl !== null ? (
           withLivePlayback(share.display_crop

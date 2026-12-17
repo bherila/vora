@@ -81,10 +81,10 @@ describe('HlsVideoPlayer', () => {
     expect(event).toBe(Hls.Events.ERROR);
     report(event, { fatal: false });
     expect(onError).not.toHaveBeenCalled();
-    report(event, { fatal: true });
+    act(() => report(event, { fatal: true }));
     expect(onError).toHaveBeenCalledTimes(1);
     expect(instance.destroy).toHaveBeenCalledTimes(1);
-    report(event, { fatal: true });
+    act(() => report(event, { fatal: true }));
     expect(onError).toHaveBeenCalledTimes(1);
     unmount();
     expect(instance.destroy).toHaveBeenCalledTimes(1);
@@ -141,7 +141,7 @@ describe('HlsVideoPlayer', () => {
 
     expect(first.destroy).toHaveBeenCalledTimes(1);
     expect(hlsInstance(1).loadSource).toHaveBeenCalledWith('http://localhost/api/media/8/hls/master.m3u8');
-    report(event, { fatal: true });
+    act(() => report(event, { fatal: true }));
     expect(onError).not.toHaveBeenCalled();
     unmount();
     expect(hlsInstance(1).destroy).toHaveBeenCalledTimes(1);
@@ -200,5 +200,61 @@ describe('HlsVideoPlayer', () => {
     expect(container.querySelector('video')).not.toHaveAttribute('src');
     expect(Hls).not.toHaveBeenCalled();
     await waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('timeline previews', () => {
+  const src = '/api/media/7/hls/master.m3u8';
+  const thumbnailsUrl = '/api/media/7/hls/trickplay/thumbnails.vtt';
+  const track = 'WEBVTT\n\n00:00:00.000 --> 00:01:00.000\n/api/media/7/hls/trickplay/sprite-0.jpg#xywh=0,0,160,90';
+  const fetch = jest.fn();
+  const original = window.fetch;
+
+  beforeEach(() => {
+    jest.mocked(Hls.isSupported).mockReturnValue(false);
+    jest.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('probably');
+    jest.spyOn(HTMLMediaElement.prototype, 'duration', 'get').mockReturnValue(60);
+    window.fetch = fetch.mockReset().mockResolvedValue({ ok: true, text: async () => track });
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    window.fetch = original;
+    Reflect.deleteProperty(navigator, 'connection');
+  });
+
+  it('replaces native controls once, seeks with the keyboard and waits for hover to load sprites', async () => {
+    const { container, findByRole } = render(<HlsVideoPlayer src={src} thumbnailsUrl={thumbnailsUrl} />);
+    const slider = await findByRole('slider', { name: 'Seek' });
+    const video = container.querySelector('video')!;
+    expect(video.controls).toBe(false);
+    expect(container.querySelector('img')).toBeNull();
+    for (const [key, position] of [['ArrowRight', 5], ['PageUp', 11], ['PageDown', 5], ['ArrowLeft', 0], ['End', 60], ['Home', 0]] as const) {
+      fireEvent.keyDown(slider, { key });
+      expect(video.currentTime).toBe(position);
+      expect(slider).toHaveAttribute('aria-valuenow', String(position));
+    }
+    expect(slider).toHaveAttribute('aria-valuetext', '0:00 of 1:00');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([{ saveData: true }, { effectiveType: '2g' }])('keeps native controls without requests on %j', async connection => {
+    Object.defineProperty(navigator, 'connection', { value: connection, configurable: true });
+    const { container } = render(<HlsVideoPlayer src={src} thumbnailsUrl={thumbnailsUrl} />);
+    const video = container.querySelector('video')!;
+    await act(async () => { await Promise.resolve(); });
+    expect(video).toHaveAttribute('src');
+    expect(video.controls).toBe(true);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('keeps browser controls when the track fails and never loads previews for Live Photos', async () => {
+    fetch.mockRejectedValueOnce(new Error('missing'));
+    const { container, rerender } = render(<HlsVideoPlayer src={src} thumbnailsUrl={thumbnailsUrl} />);
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    expect(container.querySelector('video')!.controls).toBe(true);
+    rerender(<HlsVideoPlayer src="/live/master.m3u8" thumbnailsUrl="/live/trickplay/thumbnails.vtt" controls={false} />);
+    await waitFor(() => expect(container.querySelector('video')).toHaveAttribute('src', 'http://localhost/live/master.m3u8'));
+    expect(container.querySelector('video')!.controls).toBe(false);
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });

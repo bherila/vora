@@ -271,14 +271,18 @@ export function MediaViewPage() {
       {/* With chapters, a rail beside the stage on wide screens (below it on
           phones) lists them; the stage keeps its viewport-sized height. */}
       <div className={showChapterRail ? 'grid gap-3 lg:grid-cols-[minmax(0,1fr)_18rem]' : undefined}>
-        <div className="flex h-[78svh] items-center justify-center overflow-hidden rounded-md bg-muted">
-          <MediaPlayer
-            item={item}
-            className="mx-auto h-full w-full object-contain"
-            onPlayback={isVideo ? setPlayback : undefined}
-            chaptersTrackSrc={chaptersTrackSrc}
-            onImageSettled={imageSettles ? () => setImageSettled(true) : undefined}
-          />
+        <div className="min-w-0">
+          <div className="flex h-[78svh] items-center justify-center overflow-hidden rounded-md bg-muted">
+            <MediaPlayer
+              item={item}
+              className="mx-auto h-full w-full object-contain"
+              onPlayback={isVideo ? setPlayback : undefined}
+              chaptersTrackSrc={chaptersTrackSrc}
+              chapters={chapters}
+              onImageSettled={imageSettles ? () => setImageSettled(true) : undefined}
+            />
+          </div>
+          {isVideo && playback !== null && <ChapterBar chapters={chapters} playback={playback} durationMs={item.video_duration_ms ?? null} />}
         </div>
         {showChapterRail && playback !== null && (
           <aside className="lg:h-[78svh] lg:overflow-y-auto">
@@ -289,7 +293,6 @@ export function MediaViewPage() {
       </div>
       {isVideo && playback !== null && (
         <>
-          <ChapterBar chapters={chapters} playback={playback} durationMs={item.video_duration_ms ?? null} />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <VideoToolbar playback={playback} mediaUlid={item.ulid} chapters={chapters} onSaveMoment={() => setCapturing(true)} />
             {item.can_edit_chapters && !editingChapters && (

@@ -1,5 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
+import { PreviewControls } from '@/media/PreviewControls';
+import type { VideoChapter } from '@/media/types';
 import { VideoPlayback } from '@/media/videoPlayback';
 import { safeSameOriginUrl } from '@/security/dom-url';
 
@@ -22,6 +24,8 @@ interface HlsVideoPlayerProps {
   frameRate?: number | null | undefined;
   /** Same-origin WebVTT chapters track, for players that show chapter tracks. */
   chaptersTrackSrc?: string | null | undefined;
+  thumbnailsUrl?: string | null | undefined;
+  chapters?: readonly VideoChapter[] | undefined;
   /** Show the browser's controls (default). A Live Photo's clip plays without them. */
   controls?: boolean | undefined;
   /** Muted autoplay, for a clip that plays on hover or press. */
@@ -34,7 +38,8 @@ interface HlsVideoPlayerProps {
  * using native HLS when MSE is unavailable. `src` points at the authenticated
  * playback proxy, which serves manifests and redirects segments to signed URLs.
  */
-export function HlsVideoPlayer({ src, className, onError, onPlayback, frameRate = null, chaptersTrackSrc = null, controls = true, autoPlayMuted = false, onEnded }: HlsVideoPlayerProps) {
+export function HlsVideoPlayer({ src, className, onError, onPlayback, frameRate = null, chaptersTrackSrc = null, chapters = [], thumbnailsUrl, controls = true, autoPlayMuted = false, onEnded }: HlsVideoPlayerProps) {
+  const [attached, setAttached] = useState<VideoPlayback | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   // Hold the latest callbacks so a fresh identity each render doesn't tear down
   // and re-attach the player.
@@ -64,6 +69,7 @@ export function HlsVideoPlayer({ src, className, onError, onPlayback, frameRate 
     let playback: VideoPlayback | null = null;
     const publish = (next: VideoPlayback): void => {
       playback = next;
+      setAttached(next);
       onPlaybackRef.current?.(next);
     };
     const stop = (): void => {
@@ -73,6 +79,7 @@ export function HlsVideoPlayer({ src, className, onError, onPlayback, frameRate 
       if (playback !== null) {
         playback.dispose();
         playback = null;
+        setAttached(null);
         onPlaybackRef.current?.(null);
       }
     };
@@ -130,10 +137,15 @@ export function HlsVideoPlayer({ src, className, onError, onPlayback, frameRate 
 
   const trackSrc = chaptersTrackSrc === null ? null : safeSameOriginUrl(chaptersTrackSrc);
 
+  const preview = controls && thumbnailsUrl ? safeSameOriginUrl(thumbnailsUrl) : null;
+
   return (
-    <video ref={videoRef} controls={controls} playsInline className={className}
-      {...(autoPlayMuted ? { autoPlay: true, muted: true } : {})} onEnded={onEnded}>
-      {trackSrc !== null && <track kind="chapters" src={trackSrc} srcLang="en" label="Chapters" default />}
-    </video>
+    <div className={preview ? 'relative h-full w-full min-w-0 max-h-full bg-black fullscreen:flex fullscreen:items-center fullscreen:[&_video]:max-h-full' : 'contents'}>
+      <video ref={videoRef} controls={controls} playsInline className={className}
+        {...(autoPlayMuted ? { autoPlay: true, muted: true } : {})} onEnded={onEnded}>
+        {trackSrc !== null && <track kind="chapters" src={trackSrc} srcLang="en" label="Chapters" default />}
+      </video>
+      {preview && attached && <PreviewControls key={preview} playback={attached} track={preview} chapters={chapters} />}
+    </div>
   );
 }
