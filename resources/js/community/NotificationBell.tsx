@@ -24,13 +24,13 @@ export function NotificationBell() {
   }, []);
 
   return (
-    <div className="relative" ref={ref}>
+    <div className="sm:relative" ref={ref}>
       <button type="button" className="relative rounded-md p-2 hover:bg-muted" onClick={() => setOpen(!open)} aria-label="Notifications" aria-expanded={open}>
         <Bell className="h-4 w-4" />
         {inbox.count > 0 && <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-red-600 px-1 text-center text-[11px] font-medium text-white">{inbox.count > 99 ? '99+' : inbox.count}</span>}
       </button>
       {open && (
-        <div className="absolute right-0 top-full z-50 mt-2 w-80 rounded-md border border-border bg-background shadow-lg">
+        <div className="absolute inset-x-3 top-full z-50 rounded-md border border-border bg-background shadow-lg sm:left-auto sm:right-0 sm:mt-2 sm:w-80">
           <div className="flex items-center justify-between border-b border-border px-3 py-2">
             <span className="text-sm font-medium">Notifications</span>
             <Button type="button" size="sm" variant="ghost" disabled={inbox.loading || inbox.pending !== null || !hasUnread} onClick={() => void inbox.markRead(null)}>Mark all read</Button>
