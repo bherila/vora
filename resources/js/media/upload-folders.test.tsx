@@ -14,7 +14,7 @@ jest.mock('@/media/imageProcessing', () => ({
   // The same name and size stand in for the same bytes.
   computeFileHash: jest.fn(async (file: File) => Array.from(`${file.name}:${file.size}`, (c) => c.charCodeAt(0).toString(16)).join('').padEnd(64, '0').slice(0, 64)),
 }));
-jest.mock('@/media/uploadRequest', () => ({ ...jest.requireActual('@/media/uploadRequest'), findPrivateUploadDuplicates: jest.fn(async () => null) }));
+jest.mock('@/media/uploadRequest', () => ({ ...jest.requireActual('@/media/uploadRequest'), findPrivateUploadDuplicates: jest.fn(async () => null), postUpload: jest.fn(async () => ({ already_in_event: [] })) }));
 jest.mock('@/media/uploadMediaFile', () => ({ ...jest.requireActual('@/media/uploadMediaFile'), uploadMediaFile: jest.fn() }));
 jest.mock('@/components/interest-picker', () => ({ InterestPicker: () => null }));
 
@@ -144,8 +144,7 @@ it('uploads privately before an Event is chosen and saves the late choice withou
   expect(await screen.findByRole('button', { name: 'shared.jpg, uploaded' })).toBeVisible();
   expect(uploadMediaFile).toHaveBeenCalledTimes(1);
   await waitFor(() => expect(fetchWrapper.patch).toHaveBeenCalledWith(expect.stringMatching(/\/destination$/), { destination: { kind: 'event', ulid: 'party' } }));
-  // Once a destination is chosen the batch keeps it.
-  expect(screen.getByText('To change where these go, start over.')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Add 1 file to Party' })).toBeEnabled();
   expect(takeSharedFiles).toHaveBeenCalledTimes(1);
 });
 
@@ -168,7 +167,7 @@ it('keeps the event picker beside phone upload progress until the owner chooses,
     expect(screen.queryByRole('button', { name: 'Add 1 file' })).toBeNull();
     fireEvent.change(picker, { target: { value: 'event:party' } });
     expect(screen.getByText('Selected attendees of Party')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Add 1 file' })).toBeEnabled();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add 1 file' })).toBeEnabled());
     expect(fetchWrapper.post).not.toHaveBeenCalled();
     expect(uploadMediaFile).toHaveBeenCalledTimes(1);
   } finally {

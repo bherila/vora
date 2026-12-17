@@ -209,3 +209,16 @@ and the destination's normal access checks. A late private reserve cannot
 erase the choice. This operation publishes nothing. Submit still requires
 a real destination, rechecks permissions and exact duplicates there, and
 applies the final audience. A destination conflict leaves the draft private.
+
+Before Submit, the owner can choose another accessible event without
+starting over. Choosing changes the batch's resume hint only. A reservation
+already on the wire may still refer to the previous event. It cannot undo
+the change. The picker locks during Submit and on an uncertain partial
+response so a retry keeps the original destination.
+
+For a new event, the grid rechecks skipped files and sends up to 100
+`draft_ulids` at a time to the existing `POST /api/uploads/duplicates`
+route. It compares the owner's ready private drafts with that owner's
+ready uploads in the chosen event. The response lists only matching draft
+ULIDs. These drafts stay private and are excluded from Add. Changing back
+can include them again. Submit remains the authoritative duplicate check.

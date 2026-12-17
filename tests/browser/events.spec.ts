@@ -60,7 +60,7 @@ test('attendees discover uploads, browse photos and Save privately without an or
   await expect(tiles.getByRole('button', { name: new RegExp(`^${longFilename.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}, `) })).toBeVisible();
   await expect(upload.getByText(`Everyone at ${fixture.event.name}`, { exact: false }).first()).toBeVisible();
   await expect.poll(() => tiles.locator('img').first().evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
-  if (testInfo.project.name === 'desktop') await expect(upload.getByText('To change where these go, start over.')).toBeVisible();
+  await expect(upload.getByText('To change where these go, start over.')).toHaveCount(0);
   await expectFitsViewport(page);
   await upload.locator('input[type="file"]:not([hidden])').first().setInputFiles(new URL('./fixtures/attendee-photo.png', import.meta.url).pathname);
   await expect(tiles.getByRole('button', { name: /^attendee-photo\.png, / })).toBeVisible();

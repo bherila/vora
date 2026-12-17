@@ -22,6 +22,7 @@ import { UploadGridTile } from '@/media/UploadGridTile';
 import { UploadIdentityChips } from '@/media/UploadIdentityChips';
 import { uploadsSkipReview } from '@/media/uploadReview';
 import { useCompactLayout } from '@/media/useCompactLayout';
+import { useEventDraftCheck } from '@/media/useEventDraftCheck';
 import { useScreenWakeLock } from '@/media/useScreenWakeLock';
 import { type GridTile, isBusy, submittableUlids, useUploadGrid } from '@/media/useUploadGrid';
 import { WindowedTileList } from '@/media/WindowedTileList';
@@ -56,6 +57,11 @@ function audienceReaders(audience: Audience, picked: number, owner: string): str
 /** Where a skipped file's copy already is, and why it was skipped. */
 function skipReason(tile: GridTile, place: string, libraryName: string): { title: string; text: string; href: string | null } {
   const noun = tile.type === 'video' ? 'video' : 'photo';
+  if (tile.skip?.kind === 'in_event') return {
+    title: `Already in ${place}`,
+    text: `You already added this ${noun} to this event. It won’t be added again.${tile.media ? ' This upload stays private in Your media.' : ''}`,
+    href: null,
+  };
   if (tile.skip?.kind === 'unsupported') {
     return {
       title: 'Not a photo or video',
@@ -122,7 +128,7 @@ export function UploadGrid({
   const chosen = destination.kind === 'event' ? selectedEvent !== undefined : destination.kind === 'collection' ? selectedCollection !== undefined : true;
   const target = chosen ? serverDestination(destination) : null;
   const grid = useUploadGrid({ destination: target, characterId });
-  const { tiles, remove, retry } = grid;
+  const { remove, retry } = grid;
 
   const [audience, setAudience] = useState<Audience>('everyone');
   const [audienceUserIds, setAudienceUserIds] = useState<number[]>([]);
@@ -153,6 +159,10 @@ export function UploadGrid({
   const reasonId = useId();
   const skipReview = uploadsSkipReview();
 
+  const busy = grid.tiles.some(isBusy) || grid.pairing || scanning;
+  const eventCheck = useEventDraftCheck(grid.tiles, selectedEvent?.ulid, busy);
+  const tiles = eventCheck.display;
+  const inEvent = tiles.filter((tile) => tile.skip?.kind === 'in_event');
   const counted = tiles.filter((tile) => tile.status !== 'skipped');
   const uploadedCount = tiles.filter((tile) => tile.status === 'uploaded').length;
   const activeCount = tiles.filter((tile) => tile.status === 'preparing' || tile.status === 'uploading').length;
@@ -160,12 +170,12 @@ export function UploadGrid({
   const failedCount = tiles.filter((tile) => tile.status === 'failed').length;
   const retryable = tiles.filter((tile) => tile.status === 'failed' && tile.file !== null).length;
   const skippedCount = tiles.length - counted.length;
-  const busy = tiles.some(isBusy) || grid.pairing || scanning;
   const ulids = submittableUlids(tiles);
   const unknown = tiles.filter((tile) => tile.status === 'uploaded' && tile.media && !tile.media.ulid).map((tile) => tile.media!.id);
   const expected = ulids.length + unknown.length + activeCount + waitingCount;
   const hasVideo = tiles.some((tile) => tile.type === 'video' && tile.status !== 'skipped');
-  const unsaved = submitted === null && (busy || uploadedCount > 0 || activeCount > 0);
+  const privateCount = uploadedCount + inEvent.filter((tile) => tile.media).length;
+  const unsaved = submitted === null && (busy || privateCount > 0);
   const percent = counted.length === 0 ? 0 : (uploadedCount + failedCount + tiles.reduce((sum, tile) => sum + (tile.status === 'preparing' || tile.status === 'uploading' ? tile.progress / 100 : 0), 0)) / counted.length * 100;
   useScreenWakeLock(busy);
 
@@ -418,10 +428,12 @@ export function UploadGrid({
 
   const reasonTile = reasonFor === null ? undefined : tiles.find((tile) => tile.id === reasonFor);
   const reason = reasonTile ? skipReason(reasonTile, place, libraryName) : null;
-  const locked = (grid.started && chosen) || submitting || submitted !== null;
+  const eventsOnly = grid.started && !!selectedEvent;
+  const canSwitchEvent = eventsOnly && (events?.length ?? 0) > 1;
+  const locked = (grid.started && chosen && !canSwitchEvent) || submitting || submitted !== null || !!submitWarning;
   const verb = isProfile ? `Post ${plural(expected, 'file')}` : compact ? `Add ${plural(expected, 'file')}` : `Add ${plural(expected, 'file')} to ${place}`;
-  const submitLabel = submitting ? `Submitting ${submitCount} of ${expected}…` : busy && compact ? 'Waiting for uploads…' : verb;
-  const submitDisabled = busy || working || submitting || target === null || ulids.length + unknown.length === 0;
+  const submitLabel = eventCheck.checking ? 'Checking event…' : submitting ? `Submitting ${submitCount} of ${expected}…` : busy && compact ? 'Waiting for uploads…' : verb;
+  const submitDisabled = busy || eventCheck.checking || eventCheck.failed || working || submitting || target === null || ulids.length + unknown.length === 0;
   const left = activeCount + waitingCount;
   const chooseBeforeSubmit = target === null && tiles.length > 0;
   const needsEvent = target === null && destination.kind === 'event';
@@ -429,19 +441,19 @@ export function UploadGrid({
   const eventIntro = noEvents
     ? 'You can upload privately now. Ask an organizer for event access to share your files.'
     : 'Upload now and choose an event later. Only you can see your files until you press Add.';
-  const submitNote = busy
+  const submitNote = eventCheck.checking ? 'Checking for files already in this event…' : busy
     ? compact ? `You can submit when uploading finishes (${left} left).` : `Available when uploading finishes (${left} left).${hasVideo ? ' Videos can keep processing after you submit.' : ''}`
     : hasVideo && ulids.length > 0 ? 'Videos keep processing after you submit.' : '';
 
   const progressTitle = submitting ? submitLabel : submitted ? `Added ${plural(submitted.count, 'file')} to ${place}`
     : busy && !online ? 'Offline · waiting to reconnect'
     : busy ? (compact ? `Uploading ${uploadedCount} of ${counted.length}` : `Uploading ${plural(counted.length, 'file')}`)
-      : counted.length === 0 ? 'Nothing new to upload'
+      : eventCheck.checking ? 'Checking event…' : counted.length === 0 ? 'Nothing new to upload'
         : `${uploadedCount} of ${counted.length} uploaded${compact && failedCount ? ` · ${failedCount} failed` : ''}`;
   const progressSub = submitted
     ? (destination.kind === 'library' || (destination.kind === 'collection' && !selectedCollection?.shared) ? 'Only you can see them.'
       : `${(isProfile ? !skipReview : destination.kind === 'event' ? eventUploadsRequireReview : !skipReview) ? 'Visible after review' : 'Shared'}${hasVideo ? ' · videos finish processing in the background' : ''}`)
-    : busy ? (target === null ? 'Uploading privately. Keep this page open.' : 'Keep this page open')
+    : eventCheck.failed || eventCheck.checking ? '' : busy ? (target === null ? 'Uploading privately. Keep this page open.' : 'Keep this page open')
       : counted.length === 0 ? (ulids.length > 0 ? 'Files you added before can still be submitted' : '')
         : chooseBeforeSubmit ? 'Only you can see these files.' : `Ready to submit${failedCount ? ` · ${failedCount} failed` : ''}`;
   const counts: { label: string; value: string }[] = submitted
@@ -507,14 +519,15 @@ export function UploadGrid({
 
   // Keep one picker within reach even when the first upload is many rows above.
   const destinationPicker = <div className="min-w-0">
-    <UploadDestinationPicker destination={destination} profile={profile !== null} events={events} collections={collections} libraryName={libraryName}
+    <UploadDestinationPicker destination={destination} profile={!eventsOnly && profile !== null} events={events}
+      collections={eventsOnly ? null : collections} libraryName={libraryName}
       disabled={locked || working} onChange={onDestinationChange} />
     {chooseBeforeSubmit && <p className="mt-1.5 text-sm text-muted-foreground">
       {noEvents ? 'No events are available. Ask an organizer for access. Your files are private.'
         : needsEvent ? 'Choose an event. Your files stay private until you press Add.'
           : 'Choose where to submit. Until then, only you can see these files.'}
     </p>}
-    {!compact && locked && !submitted && <p className="mt-1 text-xs text-muted-foreground">To change where these go, start over.</p>}
+    {!compact && !eventsOnly && locked && !submitted && <p className="mt-1 text-xs text-muted-foreground">To change where these go, start over.</p>}
   </div>;
 
   const emptyState = compact
@@ -568,6 +581,11 @@ export function UploadGrid({
   const submitButton = submitted
     ? <Button asChild className={cn('w-full font-semibold', compact ? 'h-12 rounded-xl text-base' : 'h-12 rounded-[10px] text-base')}><a href={doneHref}>View {place}</a></Button>
     : <>
+      {eventCheck.failed && <div role="alert" className="text-sm">Could not check this event for duplicates. <button type="button" className="underline" onClick={eventCheck.retry}>Try again</button></div>}
+      {inEvent.length > 0 && <p className="text-sm">
+        {inEvent.length} already in {place} · {expected} to add.
+        {inEvent.some((tile) => tile.media) && ' Skipped drafts stay private in Your media.'}
+      </p>}
       {reusing && <p className="text-sm">Previously submitted files keep their existing privacy settings.</p>}
       {grid.choiceError && <p role="alert" className="text-sm">Could not save the destination for resume. You can still submit here.</p>}
       {submitWarning && <p role="alert" className="text-sm">{submitWarning}</p>}
@@ -618,10 +636,10 @@ export function UploadGrid({
         <AlertDialogTitle className="text-xl">{confirm?.kind === 'stop' ? 'Stop uploading?' : confirm?.kind === 'clear' ? 'Start over?' : 'Leave this page?'}</AlertDialogTitle>
         <AlertDialogDescription className="text-zinc-700 dark:text-zinc-300">
           {busy ? `${plural(left, 'file')} ${left === 1 ? 'is' : 'are'} still uploading and won’t finish. ` : ''}
-          {submitWarning || (uploadedCount === 0 ? (confirm?.kind === 'leave' ? 'Nothing has been submitted.' : 'Nothing is kept.')
+          {submitWarning || (privateCount === 0 ? (confirm?.kind === 'leave' ? 'Nothing has been submitted.' : 'Nothing is kept.')
             : confirm?.kind === 'leave'
-              ? `The ${plural(uploadedCount, 'file')} already uploaded ${uploadedCount === 1 ? 'hasn’t' : 'haven’t'} been submitted. Keep ${uploadedCount === 1 ? 'it' : 'them'} private in Your media to submit later, or discard ${uploadedCount === 1 ? 'it' : 'them'}.`
-              : `The ${plural(uploadedCount, 'file')} already uploaded ${uploadedCount === 1 ? 'hasn’t' : 'haven’t'} been submitted, so ${uploadedCount === 1 ? 'it’ll' : 'they’ll'} be discarded.`)}
+              ? `The ${plural(privateCount, 'file')} already uploaded ${privateCount === 1 ? 'hasn’t' : 'haven’t'} been submitted. Keep ${privateCount === 1 ? 'it' : 'them'} private in Your media to submit later, or discard ${privateCount === 1 ? 'it' : 'them'}.`
+              : `The ${plural(privateCount, 'file')} already uploaded ${privateCount === 1 ? 'hasn’t' : 'haven’t'} been submitted, so ${privateCount === 1 ? 'it’ll' : 'they’ll'} be discarded.`)}
         </AlertDialogDescription>
         <div className={cn('flex gap-2', compact ? 'flex-col' : 'flex-wrap justify-end')}>
           <Button type="button" disabled={working} className={cn('min-h-11', compact && 'order-first')} onClick={() => setConfirm(null)}>{busy ? 'Keep uploading' : 'Stay here'}</Button>
@@ -652,7 +670,7 @@ export function UploadGrid({
           : <span className="w-16" />}
       </div>
       <div className="flex-1 pb-72">
-        {!chooseBeforeSubmit && <div className={cn('border-b px-4 py-2', locked && 'opacity-80')}>
+        {!chooseBeforeSubmit && !canSwitchEvent && <div className={cn('border-b px-4 py-2', locked && 'opacity-80')}>
           {isProfile && <UploadIdentityChips disabled={working || submitting || submitted !== null} />}
           {destinationPicker}
         </div>}
@@ -683,6 +701,7 @@ export function UploadGrid({
             {!busy && retryable > 0 && !submitted && <Button type="button" variant="outline" className="min-h-10 flex-none px-3" disabled={submitting || working} onClick={() => grid.retry()}>Retry {retryable}</Button>}
           </div>
           {chooseBeforeSubmit ? destinationPicker : <>
+            {canSwitchEvent && !submitted && destinationPicker}
             {!submitted && <button type="button" onClick={() => { if (isProfile) setPrivacyOpen(true); }} aria-disabled={!isProfile}
               className="flex min-h-12 items-center gap-2.5 rounded-[10px] border bg-background px-3 py-2 text-left">
               <Eye aria-hidden="true" className="size-4.5 flex-none text-muted-foreground" strokeWidth={2} />
@@ -755,7 +774,7 @@ export function UploadGrid({
         </div>}
         {!needsEvent && !chooseBeforeSubmit && <section aria-label="Sharing" className="flex flex-col gap-4 rounded-[14px] border bg-card p-4.5">
           {!submitted && profileControls}
-          {!submitted && <p className="rounded-[10px] border border-blue-200 bg-blue-50 px-3.5 py-3 text-sm text-blue-950 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-100">{summary}</p>}
+          {!submitted && (inEvent.length === 0 || expected > 0) && <p className="rounded-[10px] border border-blue-200 bg-blue-50 px-3.5 py-3 text-sm text-blue-950 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-100">{summary}</p>}
           <div className="relative flex flex-col">
             {busy && !submitted && !confirm && !tipsOpen && <div role="tooltip" id="upload-submit-tip" className="absolute bottom-[calc(100%+10px)] left-1/2 w-max max-w-65 -translate-x-1/2 rounded-lg bg-zinc-900 px-2.5 py-1.5 text-center text-[13px] leading-snug text-white">
               Wait for uploads to finish<span aria-hidden="true" className="absolute -bottom-1.25 left-1/2 -ml-1.25 size-2.5 rotate-45 bg-zinc-900" />
