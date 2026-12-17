@@ -477,9 +477,9 @@ export function UploadGrid({
   const chooseFiles = (): void => filesRef.current?.click();
   const chooseFolder = (): void => folderRef.current?.click();
   const folderPicker = !compact && 'webkitdirectory' in HTMLInputElement.prototype;
-  const tipsLink = <button type="button" onClick={() => setTipsOpen(true)} aria-haspopup="dialog" className="inline-flex items-center gap-1 align-baseline text-blue-600 hover:text-blue-800 dark:text-blue-400">
+  const tipsLink = <><button type="button" onClick={() => setTipsOpen(true)} aria-haspopup="dialog" className="inline-flex items-center gap-1 align-baseline text-blue-600 hover:text-blue-800 dark:text-blue-400">
     <CircleHelp aria-hidden="true" className="size-3.5 self-center" strokeWidth={2.2} /><span className="underline underline-offset-[3px]">Tips</span>
-  </button>;
+  </button> <a className="underline" href="/uploads/agent" target="_blank" rel="noopener noreferrer">Connect an agent</a></>;
 
   const resumeOffer = offer && tiles.length === 0 && !submitted && <section aria-label="Not submitted" className={cn('flex flex-wrap items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100', compact ? 'mx-4 mb-3' : 'mb-4')}>
     <div className="min-w-0 flex-[1_1_16rem]">

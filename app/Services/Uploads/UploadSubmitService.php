@@ -57,14 +57,7 @@ class UploadSubmitService
                 return $prior->response;
             }
 
-            $target = $destination->strategy->lockForSubmit($user, $destination, $request);
-            $ulids = $request->mediaUlids();
-            /** @var Collection<string, Media> $rows */
-            $rows = Media::withTrashed()->where('user_id', $user->id)->whereIn('ulid', $ulids)
-                ->with('character')->orderBy('id')->lockForUpdate()->get()
-                ->keyBy('ulid');
-
-            $plan = $this->plan($user, $request, $target, $rows, $ulids);
+            [$target, $plan] = $this->prepare($user, $request);
             $results = $this->apply($user, $request, $target, $plan);
             $this->batches->settle($user, $request->batch(), $destination);
 
@@ -82,6 +75,27 @@ class UploadSubmitService
 
             return $response;
         });
+    }
+
+    /**
+     * Read-only part of Submit, also used for owner confirmation. The caller
+     * already holds the account lock. No batch or idempotency row is created.
+     *
+     * @return array{LockedDestination, list<array{media: Media, action: string}>}
+     */
+    public function prepare(User $user, SubmitUploadsRequest $request): array
+    {
+        $destination = $request->destination();
+        $target = $destination->strategy->lockForSubmit($user, $destination, $request);
+        $ulids = $request->mediaUlids();
+        /** @var Collection<string, Media> $rows */
+        $rows = Media::withTrashed()->where('user_id', $user->id)->whereIn('ulid', $ulids)
+            ->with('character')->orderBy('id')->lockForUpdate()->get()
+            ->keyBy('ulid');
+
+        $plan = $this->plan($user, $request, $target, $rows, $ulids);
+
+        return [$target, $plan];
     }
 
     /**
