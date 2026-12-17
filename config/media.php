@@ -19,6 +19,10 @@ return [
         'video' => 's3',
     ],
 
+    // Sharing is also gated on a clean media:reconcile-objects inventory.
+    'deduplicate_originals' => env('MEDIA_DEDUPLICATE_ORIGINALS', false) === true,
+    'deduplicate_videos' => env('MEDIA_DEDUPLICATE_VIDEOS', false) === true,
+
     // Transcoder output: playback reads; permanent cleanup deletes unreferenced artifacts.
     'hls_disk' => 'hls',
 
