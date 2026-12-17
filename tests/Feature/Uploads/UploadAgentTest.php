@@ -138,10 +138,14 @@ class UploadAgentTest extends TestCase
         $this->actingAs($this->owner)->post($url, ['confirmation' => $otherConfirmation])->assertForbidden();
         $this->post($url, ['files' => [$second->ulid], 'confirmation' => $confirmation])->assertUnprocessable();
         $this->assertFalse($file->fresh()->isSubmitted());
-        $this->post($url, compact('confirmation'))->assertOk();
+        $this->post($url, compact('confirmation'))->assertStatus(303)->assertRedirect('/uploads/agent');
         $this->assertSame(Audience::Followers, $file->fresh()->audience);
         $this->assertFalse($second->fresh()->isSubmitted());
-        $this->post($url, compact('confirmation'))->assertConflict();
+        $this->get('/uploads/agent')->assertOk()->assertSee('Your confirmed changes have been applied');
+        $this->post($url, compact('confirmation'))->assertConflict()->assertSee('already applied');
+        $this->get($url)->assertConflict()->assertSee('already applied');
+        $this->actingAs($this->other)->get($url)->assertConflict()->assertDontSee('already applied');
+        $this->actingAs($this->owner);
         $this->post($otherUrl, compact('confirmation'))->assertForbidden();
     }
 
@@ -157,7 +161,7 @@ class UploadAgentTest extends TestCase
         $this->post($url, compact('confirmation'))->assertConflict();
         $this->assertFalse($file->fresh()->isSubmitted());
         [$url, $confirmation] = $this->preview([$file], ['kind' => 'collection', 'target' => $group->ulid]);
-        $this->post($url, compact('confirmation'))->assertOk();
+        $this->post($url, compact('confirmation'))->assertStatus(303)->assertRedirect('/uploads/agent');
         $this->assertTrue($group->items()->where('media_id', $file->id)->exists());
     }
 
@@ -173,7 +177,7 @@ class UploadAgentTest extends TestCase
         $this->assertFalse($file->fresh()->isSubmitted());
         $event->members()->attach($this->owner);
         [$url, $confirmation] = $this->preview([$file], $options);
-        $this->post($url, compact('confirmation'))->assertOk();
+        $this->post($url, compact('confirmation'))->assertStatus(303)->assertRedirect('/uploads/agent');
         $this->assertSame(MediaPurpose::Event, $file->fresh()->purpose);
         $this->assertSame('2019-03-04 13:06:07', $file->fresh()->captured_at->utc()->format('Y-m-d H:i:s'));
     }
@@ -213,7 +217,7 @@ class UploadAgentTest extends TestCase
         $this->post($url, compact('confirmation'))->assertConflict();
         $this->assertSame(Audience::Everyone, $file->fresh()->audience);
         [$url, $confirmation] = $this->preview([$file]);
-        $this->post($url, compact('confirmation'))->assertOk();
+        $this->post($url, compact('confirmation'))->assertStatus(303)->assertRedirect('/uploads/agent');
         $this->assertSame(Audience::Followers, $file->fresh()->audience);
         $this->assertDatabaseHas('privacy_audit_logs', ['privacyable_id' => $file->id, 'action' => PrivacyAuditLog::ACTION_UPDATED, 'user_id' => $this->owner->id]);
     }
@@ -251,7 +255,7 @@ class UploadAgentTest extends TestCase
         $group = $this->owner->libraryCollections()->create(['name' => 'Album']);
         $group->members()->attach($this->other);
         [$url, $confirmation] = $this->preview([$file], ['kind' => 'collection', 'target' => $group->ulid]);
-        $this->post($url, compact('confirmation'))->assertOk();
+        $this->post($url, compact('confirmation'))->assertStatus(303)->assertRedirect('/uploads/agent');
         $rows = collect($this->tool('list_uploads')['files'])->keyBy('ulid');
         $this->assertSame($group->ulid, $rows[$file->ulid]['collections'][0]['ulid']);
         $this->assertTrue($rows[$file->ulid]['collections'][0]['shared']);
