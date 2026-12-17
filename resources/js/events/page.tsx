@@ -439,9 +439,10 @@ export function EventsPage() {
   const eventsUrl = pageUrl(params, { review: null, event_ulid: null, section: 'events', attendee_id: null, favorites_of: null, featured: null, video: null, page: null, item: null }, '/events');
   // The event form returns here, without an open item.
   const returnPath = pageUrl(params, { item: null }, parsed.pathname);
+  // The upload page opens on this event, or on Events with none chosen yet.
   const uploadUrl = pageUrl(new URLSearchParams(), {
-    event_ulid: selectedEvent?.ulid ?? null, from: returnPath === '/events' ? null : returnPath,
-  }, '/events/upload');
+    to: selectedEvent ? null : 'event', event: selectedEvent?.ulid ?? null, from: returnPath === '/events' ? null : returnPath,
+  }, '/upload');
   const attendeesUrl = pageUrl(params, { review: null, section: null, attendee_id: null, favorites_of: null, featured: null, video: null, page: null, item: null }, '/attendees');
   const featuredUrl = pageUrl(params, { review: null, section: null, attendee_id: null, favorites_of: null, featured: '1', page: null, item: null }, '/events');
   const mineUrl = pageUrl(params, { review: null, section: 'mine', attendee_id: null, favorites_of: null, featured: null, video: null, page: null, item: null }, '/events');
