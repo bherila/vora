@@ -135,6 +135,7 @@ class UploadController extends Controller
             'upload_batch' => $batch,
             'destination' => $destination?->toArray(),
             'upload_url' => $result['upload_url'],
+            'upload_url_ttl_seconds' => (int) config('media.upload_url_ttl', 30) * 60,
             'upload_headers' => $result['upload_headers'],
             'thumbnail_upload_url' => $result['thumbnail_upload_url'],
             'thumbnail_upload_headers' => $result['thumbnail_upload_headers'],

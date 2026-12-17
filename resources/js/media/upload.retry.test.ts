@@ -89,7 +89,7 @@ describe('upload retries', () => {
   it('aborts a stalled JSON request but preserves explicit cancellation', async () => {
     const original = globalThis.fetch;
     globalThis.fetch = jest.fn((_url, init) => new Promise<Response>((_, reject) => {
-      init.signal.addEventListener('abort', () => reject(new DOMException('Stopped', 'AbortError')));
+      init?.signal?.addEventListener('abort', () => reject(new DOMException('Stopped', 'AbortError')));
     }));
     try {
       const expired = expect(postUpload('/api/uploads', {})).rejects.toMatchObject({ status: 408 });

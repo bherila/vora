@@ -12,6 +12,7 @@ const LIVE_CLIP_MIME = 'video/quicktime';
 interface StoreResponse {
   data: MediaItem;
   upload_url: string;
+  upload_url_ttl_seconds?: number;
   upload_headers: Record<string, string>;
   thumbnail_upload_url: string | null;
   thumbnail_upload_headers: Record<string, string> | null;
@@ -369,10 +370,16 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
         throw new Error('This upload already completed with different or unverified settings. Update the existing item’s settings before trying again.');
       }
     }
-    const createUpload = async (): Promise<StoreResponse> => {
-      const reserve = () => postUpload<StoreResponse>(
+    let expiresAt = Infinity;
+    const reserve = async (): Promise<StoreResponse> => {
+      const requestedAt = Date.now();
+      const response = await postUpload<StoreResponse>(
         isPrivate ? '/api/uploads' : isEvent ? `/api/events/${encodeURIComponent(destination.kind === 'event' ? destination.ulid : '')}/uploads` : isLibrary ? '/api/library/uploads' : '/api/media', uploadPayload, signal,
       );
+      if (isPrivate && response.upload_url_ttl_seconds) expiresAt = requestedAt + response.upload_url_ttl_seconds * 1000;
+      return response;
+    };
+    const createUpload = async (): Promise<StoreResponse> => {
       // Only the private endpoint binds retries to the original reservation.
       const result = await (isPrivate ? withRetries(reserve, signal) : reserve());
       disposableUploadId = result.data.id;
@@ -453,17 +460,26 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
       }
     } else if (created !== null) {
       const totalBytes = selectedFile.size + (liveFile?.size ?? 0);
-      await withRetries(() => putToSignedUrl(created.upload_url, selectedFile, created.upload_headers, (fraction) => {
-        setProgress(fraction * selectedFile.size / totalBytes * 100);
-      }, { signal }), signal);
-      const liveUrl = created.live_upload_url;
-      if (liveFile !== null && liveUrl) {
-        await withRetries(() => putToSignedUrl(liveUrl, liveFile, created.live_upload_headers ?? {}, (fraction) => {
-          setProgress((selectedFile.size + fraction * liveFile.size) / totalBytes * 100);
-        }, { signal }), signal);
-      }
+      // A long offline wait may outlive a PUT URL. Refresh under the same
+      // request id before sending more bytes. Never retry a permission error.
+      let target = created;
+      const transfer = (blob: Blob, offset: number): Promise<void> => withRetries(async () => {
+        if (Date.now() >= expiresAt) {
+          const renewed = await reserve();
+          if (renewed.data.id !== created.data.id) throw new UploadHttpError(409, 'The original upload expired.');
+          target = renewed;
+        }
+        const url = offset === 0 ? target.upload_url : target.live_upload_url;
+        const headers = offset === 0 ? target.upload_headers : target.live_upload_headers;
+        if (!url) throw new UploadHttpError(422, 'Missing upload URL.');
+        await putToSignedUrl(url, blob, headers ?? {}, (fraction) => {
+          setProgress((offset + fraction * blob.size) / totalBytes * 100);
+        }, { signal });
+      }, signal);
+      await transfer(selectedFile, 0);
+      if (liveFile && created.live_upload_url) await transfer(liveFile, selectedFile.size);
 
-      await uploadDerivatives(created, { thumbnail, display }, signal, heifMimeType(selectedFile) !== null);
+      await uploadDerivatives(target, { thumbnail, display }, signal, heifMimeType(selectedFile) !== null);
       await withRetries(() => postUpload(`/api/media/${created.data.id}/complete`, {}, signal), signal);
       completedId = created.data.id;
     }
