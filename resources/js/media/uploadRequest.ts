@@ -3,14 +3,18 @@ export interface DuplicateMatch {
   ulid: string;
   /** event, library, not_submitted, persona or profile. */
   where: string;
+  library_item_ulid?: string;
   /** Whether Submit to this destination can include it in place of a new copy. */
   reusable: boolean;
 }
 
 function readDuplicateMatch(value: unknown): DuplicateMatch | null {
   if (typeof value !== 'object' || value === null) return null;
-  const { ulid, where, reusable } = value as Record<string, unknown>;
-  return typeof ulid === 'string' ? { ulid, where: typeof where === 'string' ? where : 'profile', reusable: reusable === true } : null;
+  const { ulid, where, reusable, library_item_ulid } = value as Record<string, unknown>;
+  return typeof ulid === 'string' ? {
+    ulid, where: typeof where === 'string' ? where : 'profile', reusable: reusable === true,
+    ...(typeof library_item_ulid === 'string' ? { library_item_ulid } : {}),
+  } : null;
 }
 
 /** Upload failures retain their status so permanent errors are never retried. */

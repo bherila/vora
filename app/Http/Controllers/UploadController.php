@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\MediaPurpose;
 use App\Enums\MediaType;
 use App\Http\Requests\Uploads\CheckPrivateUploadDuplicatesRequest;
 use App\Http\Requests\Uploads\DiscardUploadsRequest;
@@ -65,6 +66,7 @@ class UploadController extends Controller
                 'message' => 'You have already uploaded this file.',
                 'duplicate' => [
                     'ulid' => $existing->ulid, 'title' => $existing->title, 'where' => $this->reuse->where($existing),
+                    ...$this->libraryLink($user, $existing),
                     'reusable' => $this->reuse->refusal($user, $existing, $destination, null, $destination->isSharedCollection()) === null,
                 ],
             ], 409);
@@ -146,6 +148,7 @@ class UploadController extends Controller
             $matches[$hash] = array_map(fn (Media $media): array => [
                 'ulid' => $media->ulid,
                 'where' => $this->reuse->where($media),
+                ...$this->libraryLink($user, $media),
                 'reusable' => $this->reuse->refusal($user, $media, $destination, $request->characterId(), $shared) === null,
             ], $rows);
         }
@@ -154,6 +157,21 @@ class UploadController extends Controller
             'duplicates' => $this->duplicates->exactDuplicateHashesForPrivateUpload($user, $hashes, $destination),
             'matches' => (object) $matches,
         ]);
+    }
+
+    /** @return array{library_item_ulid?: string} */
+    private function libraryLink(User $user, Media $media): array
+    {
+        if ($media->purpose !== MediaPurpose::Library) {
+            return [];
+        }
+
+        // Library URLs take the owner's item ULID, not the underlying media ULID.
+        $item = $media->relationLoaded('libraryItems')
+            ? $media->libraryItems->firstWhere('user_id', $user->id)
+            : $user->libraryItems()->where('media_id', $media->id)->first();
+
+        return $item === null ? [] : ['library_item_ulid' => $item->ulid];
     }
 
     public function commit(SubmitUploadsRequest $request, UploadSubmitService $submit): JsonResponse

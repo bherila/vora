@@ -66,14 +66,18 @@ function skipReason(tile: GridTile, place: string, libraryName: string): { title
   const match = tile.skip?.kind === 'duplicate' ? tile.skip.match : null;
   const where = match?.where;
   const title = where === 'not_submitted' ? 'Already uploaded, not submitted'
-    : where === 'event' ? (place.startsWith('your') ? 'Already in an event' : `Already in ${place}`)
+    : where === 'event' ? 'Already in an event'
       : where === 'library' ? `Already in your ${libraryName}`
         : where === 'persona' ? 'Already on one of your personas'
           : where === 'profile' ? 'Already on your profile' : `Already in ${place}`;
   const text = where === 'not_submitted'
     ? `You uploaded this ${noun} before and haven’t submitted it. ${match?.reusable ? 'It is included when you submit, instead of uploading it twice.' : 'Submit or delete it from Your media first.'}`
     : `You added this ${noun} before, so it is skipped instead of added twice.${match?.reusable ? ' It is still included when you submit.' : ''}`;
-  return { title, text, href: match ? `/m/${encodeURIComponent(match.ulid)}` : null };
+  const href = !match ? null
+    : where === 'event' ? `/events?item=${encodeURIComponent(match.ulid)}`
+      : where === 'library' ? (match.library_item_ulid ? `/library/items/${encodeURIComponent(match.library_item_ulid)}` : '/library')
+        : `/m/${encodeURIComponent(match.ulid)}`;
+  return { title, text, href };
 }
 
 interface ConfirmState {
@@ -742,4 +746,3 @@ export function UploadGrid({
     {dialogs}
   </div>;
 }
-

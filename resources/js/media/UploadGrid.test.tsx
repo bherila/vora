@@ -132,7 +132,7 @@ it('warns about a lost Submit response and retries with the same request id', as
 it('skips a file already uploaded, explains why, and still counts a reusable copy toward Submit', async () => {
   jest.mocked(findPrivateUploadDuplicates).mockResolvedValue({
     duplicates: new Set([hashOf('old.jpg')]),
-    matches: new Map([[hashOf('old.jpg'), [{ ulid: '01HZOLD0000000000000000000', where: 'library', reusable: true }]]]),
+    matches: new Map([[hashOf('old.jpg'), [{ ulid: '01HZOLD0000000000000000000', where: 'library', library_item_ulid: 'owner-item', reusable: true }]]]),
   });
   render(<Harness />);
   choose(photos('old.jpg', 'new.jpg'));
@@ -146,7 +146,7 @@ it('skips a file already uploaded, explains why, and still counts a reusable cop
   expect(skipped).toHaveAttribute('aria-expanded', 'true');
   expect(screen.getByText('Already in your Library')).toBeVisible();
   expect(screen.getByText(/It is still included when you submit/)).toBeVisible();
-  expect(screen.getByRole('link', { name: 'View the one already there' })).toHaveAttribute('href', '/m/01HZOLD0000000000000000000');
+  expect(screen.getByRole('link', { name: 'View the one already there' })).toHaveAttribute('href', '/library/items/owner-item');
   fireEvent.keyDown(document, { key: 'Escape' });
   expect(skipped).toHaveAttribute('aria-expanded', 'false');
 
