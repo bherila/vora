@@ -74,6 +74,19 @@ final class VerifiedOriginalsTest extends TestCase
         $this->artisan('media:reconcile-objects')->assertSuccessful();
     }
 
+    public function test_changed_bucket_needs_a_fresh_check_and_older_oversize_rows_do_not_block_the_sweep(): void
+    {
+        $old = $this->upload('older file');
+        $small = $this->upload('photo');
+        $this->enable();
+        config(['filesystems.disks.photos.bucket' => 'another-test-bucket', 'media.photo.max_bytes' => 5]);
+        $this->artisan('media:deduplicate-originals')->assertFailed();
+        $this->enable();
+        $this->artisan('media:deduplicate-originals --limit=1')->expectsOutputToContain('Verified 1')->assertSuccessful();
+        $this->assertSame($old->original_object_id, $old->fresh()->original_object_id);
+        $this->assertNotSame($small->original_object_id, $small->fresh()->original_object_id);
+    }
+
     public function test_client_hash_is_irrelevant_and_quota_privacy_and_reviewed_copies_remain_independent(): void
     {
         $claim = str_repeat('a', 64);

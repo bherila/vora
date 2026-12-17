@@ -7,6 +7,7 @@ use App\Enums\ModerationStatus;
 use App\Models\Media;
 use App\Services\Media\VerifiedOriginals;
 use Illuminate\Console\Command;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
@@ -31,9 +32,13 @@ final class DeduplicateOriginals extends Command
             return self::FAILURE;
         }
 
+        // Disk aliases can stay the same while an instance changes buckets.
+        $stores = [];
+        foreach ([...config('media.disks'), config('media.thumbnail_disk')] as $disk) {
+            $stores[$disk] = Arr::only(config("filesystems.disks.{$disk}", []), ['driver', 'root', 'bucket', 'endpoint']);
+        }
         $gate = 'verified-originals:'.hash('sha256', json_encode([
-            config('media.disks'), config('media.thumbnail_disk'), config('media.key_prefix'),
-            config('media.reviewed_key_prefix'), $videos,
+            $stores, config('media.key_prefix'), config('media.reviewed_key_prefix'), $videos,
         ], JSON_THROW_ON_ERROR));
         if ($this->option('enable')) {
             Cache::forget($gate);
@@ -59,8 +64,12 @@ final class DeduplicateOriginals extends Command
             ->where('media.upload_status', 'ready')
             ->where('media.moderation_status', '!=', ModerationStatus::Rejected->value)
             ->whereNotNull('media.reviewed_object_id')->whereNull('media.multipart_upload_id')
-            ->whereBetween('media.size_bytes', [1, max(MediaType::Photo->maxBytes(), MediaType::Video->maxBytes())])
-            ->when(! $videos, fn ($q) => $q->where('media.type', MediaType::Photo->value))
+            ->where(function ($query) use ($videos): void {
+                foreach ($videos ? [MediaType::Photo, MediaType::Video] : [MediaType::Photo] as $type) {
+                    $query->orWhere(fn ($q) => $q->where('media.type', $type->value)
+                        ->whereBetween('media.size_bytes', [1, $type->maxBytes()]));
+                }
+            })
             ->where('source.kind', 'original')->whereNull('source.sha256')
             ->whereNull('source.retired_at')->whereNull('source.delete_after')
             ->where(fn ($q) => $q->whereNull('source.put_until')->orWhere('source.put_until', '<', now()))
