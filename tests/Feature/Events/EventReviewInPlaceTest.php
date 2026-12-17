@@ -51,6 +51,38 @@ class EventReviewInPlaceTest extends TestCase
         ]);
     }
 
+    public function test_event_batch_requires_the_reviewed_version_and_never_reverses_another_decision(): void
+    {
+        $photo = $this->media();
+        Storage::disk($photo->disk)->put($photo->object_key, 'photo bytes');
+        $path = "/api/admin/media/{$photo->id}/moderate";
+        $request = ['action' => 'approve', 'pending_event_photo' => true];
+        $this->actingAs($this->uploader)->postJson($path, $request + ['review_version' => $photo->reviewVersion()])->assertForbidden();
+        $this->actingAs($this->admin)->postJson($path, $request)->assertUnprocessable();
+        $this->postJson($path, $request + ['review_version' => 'stale'])->assertConflict();
+        $request['review_version'] = $photo->reviewVersion();
+        $this->postJson($path, $request)->assertOk();
+        $this->assertTrue($photo->refresh()->isApprovedContent());
+        $this->assertSame($this->admin->id, $photo->moderated_by_user_id);
+        $this->assertNotNull($photo->reviewed_object_key);
+        $this->postJson($path, $request)->assertConflict();
+
+        foreach ([
+            ['moderation_status' => 'rejected'],
+            ['purpose' => 'gallery'],
+            ['submitted_at' => null],
+            ['mime_type' => 'image/heic'],
+            ['type' => 'video'],
+            ['live_object_key' => 'motion.mov', 'live_disk' => 's3'],
+            ['deleted_at' => now()],
+        ] as $attributes) {
+            $other = $this->media($attributes);
+            $request['review_version'] = $other->reviewVersion();
+            $this->postJson("/api/admin/media/{$other->id}/moderate", $request)->assertConflict();
+            $this->assertFalse($other->refresh()->isApprovedContent());
+        }
+    }
+
     public function test_only_admins_get_the_queue_and_it_stays_out_of_the_ordinary_gallery(): void
     {
         $pending = $this->media(['title' => 'Pending toast']);
@@ -63,7 +95,7 @@ class EventReviewInPlaceTest extends TestCase
 
         $this->actingAs($this->admin)->getJson('/api/events/settings')->assertOk()->assertJsonPath('data.pending_review_count', 1);
         $queue = $this->getJson('/api/events/media?review=1')->assertOk()->assertJsonCount(1, 'data');
-        $queue->assertJsonPath('data.0.title', 'Pending toast')->assertJsonPath('data.0.review.pending', true)
+        $queue->assertJsonPath('data.0.title', 'Pending toast')->assertJsonPath('data.0.review.pending', true)->assertJsonPath('data.0.review.batch_eligible', true)
             ->assertJsonPath('data.0.thumbnail_url', fn ($url) => $url === null || str_starts_with($url, 'https://storage.example.test/'));
         $gallery = array_column($this->getJson('/api/events/media')->assertOk()->json('data'), 'title');
         $this->assertSame(['Shared dance'], $gallery);
@@ -81,7 +113,7 @@ class EventReviewInPlaceTest extends TestCase
             // Marked for refresh so the signed preview and original URLs are renewed.
             ->assertJsonPath('data.under_review', true);
         $this->getJson('/api/events/media/'.$heic->ulid)->assertOk()
-            ->assertJsonPath('data.review.requires_original_check', true)->assertJsonPath('data.review.original_url', 'https://storage.example.test/original')
+            ->assertJsonPath('data.review.batch_eligible', false)->assertJsonPath('data.review.requires_original_check', true)->assertJsonPath('data.review.original_url', 'https://storage.example.test/original')
             ->assertJsonPath('data.review.original_size_bytes', 8)->assertJsonPath('data.review.original_filename', 'IMG_0001.HEIC');
         $this->getJson('/api/events/media/'.$shared->ulid)->assertOk()->assertJsonPath('data.review', null);
 

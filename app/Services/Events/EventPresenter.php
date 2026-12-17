@@ -85,7 +85,7 @@ class EventPresenter
      * original so the reviewer can decode it before approving.
      *
      * @param  array<string, mixed>  $data
-     * @return array{pending: true, review_version: string, preparing: bool, requires_original_check: bool, original_url: ?string, original_size_bytes: ?int, original_filename: string, display_url: ?string}|null
+     * @return array{pending: true, batch_eligible: bool, review_version: string, preparing: bool, requires_original_check: bool, original_url: ?string, original_size_bytes: ?int, original_filename: string, display_url: ?string}|null
      */
     private function review(Media $media, User $viewer, bool $owned, bool $resolveHls, array &$data): ?array
     {
@@ -105,6 +105,7 @@ class EventPresenter
 
         return [
             'pending' => true,
+            'batch_eligible' => $media->canBatchApproveEventPhoto(),
             'review_version' => $media->reviewVersion(),
             // A video is approved only from its review copy, made moments
             // after the upload completes.

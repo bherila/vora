@@ -15,6 +15,7 @@ import { gallerySections } from '@/events/capture-time';
 import { CuratorEditor, EventMediaDialog } from '@/events/EventDialogs';
 import { eventFormHref } from '@/events/links';
 import { EVENT_REFRESH_LIMIT, eventMediaStatus, eventRefreshDelay, mediaNeedsRefresh } from '@/events/media-status';
+import { PhotoReviewBatch } from '@/events/PhotoReviewBatch';
 import type { ReviewAction } from '@/events/ReviewPanel';
 import { registerShareTarget } from '@/events/sharedFiles';
 import { type EventAttendee, eventError, type EventMediaItem, type EventProfile, type EventSettings } from '@/events/types';
@@ -174,7 +175,7 @@ export function EventsPage() {
   const selectedEvent = events.find((event) => event.ulid === eventUlid);
   const selectedAttendee = attendees.find((attendee) => String(attendee.id) === attendeeId);
   // The review queue holds other people's unapproved uploads, which bulk Save and ZIP
-  // downloads cannot include; review there is one item at a time.
+  // downloads cannot include. Approval has its own selection inside the review dialog.
   const canSelectItem = (item: { upload_status: string }): boolean => !reviewMode && item.upload_status === 'ready';
   const selectableItems = items.filter(canSelectItem);
   const selectedItems = selectableItems.filter((item) => selectedIds.includes(item.id));
@@ -613,6 +614,9 @@ export function EventsPage() {
           </div>
         </div>
         {!loading && selectableItems.length > 0 && (view === 'details' || selecting) && <Label className="flex w-fit items-center gap-2 text-sm text-muted-foreground"><Checkbox checked={selectedItems.length === selectableItems.length} indeterminate={selectedItems.length > 0 && selectedItems.length < selectableItems.length} onCheckedChange={(checked) => setSelectedIds(checked ? selectableItems.map((item) => item.id) : [])} />Select all loaded items</Label>}
+        {reviewMode && settings?.is_admin && !itemUlid && !loading && !mediaError && (
+          <PhotoReviewBatch items={items} onFinished={refresh} />
+        )}
         {view === 'details' && hasSelection && renderBulkActions(false)}
         {mediaError ? <div role="alert" className="space-y-2 text-sm text-destructive"><p>{mediaError}</p><Button variant="outline" onClick={refresh}>Try again</Button></div> : loading ? <p role="status">Loading media…</p> : items.length === 0 && reviewMode ? <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">Nothing is waiting for review.</p> : items.length === 0 ? <div className="space-y-3 rounded-lg border border-dashed p-6 text-center"><p className="font-medium">{filtersActive ? 'No moments match these filters.' : events.length === 0 ? 'No events are available yet.' : 'Be the first to share a moment.'}</p><p className="text-sm text-muted-foreground">{filtersActive ? 'Try another attendee or remove the filters to see more.' : events.length === 0 ? 'An organizer will make events available here.' : 'Choose Add photos & videos to contribute.'}</p>{events.length === 0 && settings?.is_admin && <Button asChild><a href={eventFormHref(null, returnPath)}>Create event</a></Button>}{filtersActive && <a href={clearFiltersUrl} className="inline-block text-sm underline underline-offset-4">Show all media</a>}</div> : view === 'gallery' ? (recent ? renderThumbnails(items) : <div className="space-y-4">{gallerySections(items, selectedEvent?.timezone).map((section) => <section key={section.key} aria-label={section.label} className="space-y-1">
           <h3 className="sticky top-0 z-10 -mx-4 flex items-baseline justify-between gap-2 bg-background/95 px-4 py-1.5 text-sm font-semibold backdrop-blur sm:mx-0 sm:px-0"><span>{section.label}</span>{section.span && <span className="text-xs font-normal text-muted-foreground">{section.span}</span>}</h3>

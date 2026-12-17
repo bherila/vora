@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { toast } from 'sonner';
 
 import { EVENT_REFRESH_LIMIT, eventRefreshDelay } from '@/events/media-status';
 import { EventsPage } from '@/events/page';
@@ -172,6 +173,50 @@ describe('EventsPage', () => {
     expect(window.location.search).toContain('item=p2');
   });
 
+
+  it('approves only chosen, loaded stills from the review page and refreshes after a partial failure', async () => {
+    window.history.replaceState({}, '', '/events?review=1');
+    const photo = (id: number) => ({
+      ...media, id, ulid: `photo-${id}`, title: `Still ${id}`, purpose: 'event', type: 'photo', mime_type: 'image/jpeg',
+      thumbnail_url: `/thumb/${id}`, under_review: true,
+      review: { pending: true, batch_eligible: true, review_version: `v${id}`, requires_original_check: false },
+    });
+    const queue = [photo(1), photo(2), photo(3), photo(4), { ...photo(5), type: 'video' },
+      { ...photo(6), review: { ...photo(6).review, requires_original_check: true } },
+      { ...photo(7), live: { status: 'ready' } }, { ...photo(8), review: null }];
+    const original = jest.mocked(fetchWrapper.get).getMockImplementation()!;
+    let reads = 0;
+    jest.mocked(fetchWrapper.get).mockImplementation(async (url) => {
+      if (url === '/api/events/media?page=1&review=1') {
+        reads += 1;
+        return { data: reads === 1 ? queue : [photo(3)], meta: { ...meta, last_page: 1, has_more: false } };
+      }
+      return original(url);
+    });
+    jest.mocked(fetchWrapper.post).mockResolvedValueOnce({ success: true }).mockRejectedValueOnce(new Error('Changed'));
+    render(<EventsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Review photos in bulk' }));
+    expect(await screen.findByRole('dialog', { name: 'Approve photos' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(fetchWrapper.post).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Review photos in bulk' }));
+    expect(await screen.findByRole('button', { name: 'Approve 0 photos' })).toBeDisabled();
+    for (const id of [1, 2, 3]) fireEvent.load(screen.getByAltText(`Preview Still ${id}`));
+    fireEvent.error(screen.getByAltText('Preview Still 4'));
+    expect(screen.queryByAltText('Preview Still 5')).toBeNull();
+    expect(screen.queryByAltText('Preview Still 6')).toBeNull();
+    expect(screen.queryByAltText('Preview Still 7')).toBeNull();
+    expect(screen.queryByAltText('Preview Still 8')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Still 2' }));
+    expect(fetchWrapper.post).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve 2 photos' }));
+    await waitFor(() => expect(reads).toBe(2));
+    expect(fetchWrapper.post).toHaveBeenCalledTimes(2);
+    for (const id of [1, 3]) expect(fetchWrapper.post).toHaveBeenCalledWith(`/api/admin/media/${id}/moderate`, {
+      action: 'approve', pending_event_photo: true, review_version: `v${id}`,
+    });
+    expect(toast.error).toHaveBeenCalledWith('Approved 1 of 2 photos. Review the remaining items again.');
+  });
 
   it('filters by video quality, and the navigation tabs drop the video filter', async () => {
     window.history.replaceState({}, '', '/events?video=4k');
