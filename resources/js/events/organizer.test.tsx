@@ -34,6 +34,7 @@ describe('Event organizer', () => {
   it('searches and filters attendee accounts without loading the general admin user list', async () => {
     render(<EventOrganizerPage />);
     await screen.findByText('ready@example.test');
+    expect(screen.getByRole('link', { name: 'Manage account for Ready guest' })).toHaveAttribute('href', '/admin/users#user-7');
     fireEvent.change(screen.getByLabelText('Search attendees'), { target: { value: 'guest@example.test' } });
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
     await waitFor(() => expect(fetchWrapper.get).toHaveBeenLastCalledWith('/api/admin/events/attendees?page=1&status=all&search=guest%40example.test'));
@@ -54,6 +55,7 @@ describe('Event organizer', () => {
     render(<EventOrganizerPage />);
     expect(await screen.findByRole('button', { name: 'Approve Waiting guest' })).toBeDisabled();
     expect(screen.getByText(/Waiting for email verification/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Manage account for Waiting guest' })).toHaveAttribute('href', '/admin/users#user-8');
   });
 
   it('updates selected Event access only, without affecting all-attendee Events or other account flags', async () => {
