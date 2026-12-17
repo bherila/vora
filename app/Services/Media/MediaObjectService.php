@@ -72,7 +72,7 @@ final class MediaObjectService
             }
             $object = MediaObject::lockForUpdate()->findOrFail($media->$fk);
             MediaObject::assertWritable($object->key);
-            if ($object->retired_at !== null || $object->delete_after !== null || ($originalOnly && $this->mediaReference($object->id, $media->id))) {
+            if ($object->kind === 'reviewed' || $object->retired_at !== null || $object->delete_after !== null || ($originalOnly && $this->mediaReference($object->id, $media->id))) {
                 throw new \LogicException('Cannot issue a PUT for a shared or retired key.');
             }
             $this->extendPut($object, now()->addMinutes($minutes + 1));
@@ -221,11 +221,27 @@ final class MediaObjectService
             })->lockForUpdate()->first(['id']) !== null;
     }
 
-    private function pinned(MediaObject $object): bool
+    private function pinned(MediaObject $object, ?int $except = null): bool
     {
-        return $this->mediaReference($object->id)
+        return $this->mediaReference($object->id, $except)
             || DB::table('video_moments')->where('provisional_object_id', $object->id)->lockForUpdate()->first() !== null
             || DB::table('media_rebuild_objects')->where('object_id', $object->id)->lockForUpdate()->first() !== null;
+    }
+
+    /** Caller holds the object lock. Legacy rekey holds survive rebuilds. */
+    public function canRelease(MediaObject $object, ?Media $detachingOriginal = null): bool
+    {
+        if ($detachingOriginal) {
+            foreach (MediaObject::SLOTS as [$fk]) {
+                if ($fk !== 'original_object_id' && $object->id === $detachingOriginal->$fk) {
+                    return false;
+                }
+            }
+        }
+
+        return ! $this->pinned($object, $detachingOriginal?->id) && ! DB::table('media_key_moves')
+            ->whereNull('old_deleted_at')->where('disk', $object->disk)
+            ->where('old_key', $object->key)->lockForUpdate()->first(['id']);
     }
 
     /** @param list<int> $ids */
@@ -233,11 +249,7 @@ final class MediaObjectService
     {
         foreach (array_unique($ids) as $id) {
             $object = MediaObject::lockForUpdate()->findOrFail($id);
-            // An open rebuild can outlive a rekey. Only rekey --delete-old
-            // may release its legacy bytes after the rollback window.
-            if (! $this->pinned($object) && ! DB::table('media_key_moves')
-                ->whereNull('old_deleted_at')->where('disk', $object->disk)
-                ->where('old_key', $object->key)->lockForUpdate()->first(['id'])) {
+            if ($this->canRelease($object)) {
                 $this->schedule($object);
             }
         }

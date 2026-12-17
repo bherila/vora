@@ -15,6 +15,8 @@ Artisan::command('inspire', function () {
 
 // Sweep abandoned (never-completed) uploads hourly.
 Schedule::command('media:retry-object-deletes')->everyMinute()->withoutOverlapping();
+Schedule::command('media:consolidate-approved --apply --limit=30')->hourly()
+    ->when(fn (): bool => (bool) config('media.consolidate_approved'))->withoutOverlapping();
 Schedule::command('media:prune-orphans')->hourly();
 // Read back worker-derived hashes (PDQ, HLS content id and perceptual matches)
 // for finished uploads, so near-duplicates are flagged even if nobody opens them.
