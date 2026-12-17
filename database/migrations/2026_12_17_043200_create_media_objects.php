@@ -51,7 +51,9 @@ return new class extends Migration
             });
         });
         foreach (DB::table('media_derivative_rebuilds')->whereIn('status', ['started', 'uploading'])->lazyById() as $row) {
-            DB::transaction(fn () => $objects->pinRebuild($row));
+            // Older versions did not record same-size PUT renewals. Allow a
+            // full URL lifetime from cutover for already uploading rebuilds.
+            DB::transaction(fn () => $objects->pinRebuild($row, signed: $row->status === 'uploading'));
         }
         foreach (DB::table('video_moments')->whereNotNull('provisional_key')->lazyById() as $moment) {
             DB::transaction(function () use ($objects, $moment): void {

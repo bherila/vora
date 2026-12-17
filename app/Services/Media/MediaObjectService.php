@@ -180,7 +180,7 @@ final class MediaObjectService
     }
 
     /** Hold the source, both expected derivatives and the new files until close. */
-    public function pinRebuild(object $rebuild): void
+    public function pinRebuild(object $rebuild, bool $signed = false): void
     {
         $kind = $rebuild->kind instanceof \BackedEnum ? $rebuild->kind->value : $rebuild->kind;
         $sourceDisk = DB::table('media')->where('id', $rebuild->media_id)->value('disk');
@@ -194,8 +194,9 @@ final class MediaObjectService
             if ($object->retired_at !== null) {
                 throw new \LogicException('Cannot rebuild a retired object.');
             }
-            if ($column === 'object_key' && $rebuild->status === 'uploading') {
-                $this->extendPut($object, Carbon::parse($rebuild->updated_at)->addMinutes((int) config('media.upload_url_ttl') + 1));
+            if ($column === 'object_key' && $signed) {
+                // Re-signing the same size leaves updated_at unchanged.
+                $this->extendPut($object, now()->addMinutes((int) config('media.upload_url_ttl', 30) + 1));
             }
             DB::table('media_rebuild_objects')->insertOrIgnore(['rebuild_id' => $rebuild->id, 'object_id' => $object->id]);
         }

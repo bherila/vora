@@ -427,6 +427,23 @@ class ThumbnailRebuildTest extends TestCase
         $this->start($this->photo())->assertCreated();
     }
 
+    public function test_renewing_a_same_size_put_extends_the_rebuild_tombstone(): void
+    {
+        $bytes = $this->jpeg();
+        $rebuild = $this->upload($this->photo(), $bytes);
+        $this->travel(25)->minutes();
+        $this->postJson("/api/admin/media/derivative-rebuilds/{$rebuild->ulid}/upload", ['size' => strlen($bytes)])->assertOk();
+        Storage::disk('photos')->put($rebuild->object_key, 'invalid');
+        $this->complete($rebuild)->assertUnprocessable();
+
+        $this->travel(10)->minutes();
+        $this->artisan('media:retry-object-deletes')->assertSuccessful();
+        Storage::disk('photos')->assertExists($rebuild->object_key);
+        $this->travel(22)->minutes();
+        $this->artisan('media:retry-object-deletes')->assertSuccessful();
+        Storage::disk('photos')->assertMissing($rebuild->object_key);
+    }
+
     public function test_abandoned_rebuilds_are_closed_and_their_objects_deleted_by_prune(): void
     {
         $media = $this->photo();

@@ -122,7 +122,7 @@ final class MediaDerivativeRebuildService
             );
             $rebuild->forceFill(['status' => MediaDerivativeRebuild::STATUS_UPLOADING, 'size_bytes' => $sizeBytes])->save();
 
-            app(MediaObjectService::class)->pinRebuild($rebuild);
+            app(MediaObjectService::class)->pinRebuild($rebuild, signed: true);
 
             return $signed;
         });
