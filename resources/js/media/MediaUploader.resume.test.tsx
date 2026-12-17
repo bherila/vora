@@ -244,10 +244,16 @@ describe('MediaUploader content-verified resume', () => {
       if (url === '/api/media/41/multipart/init') throw new UploadHttpError(503, 'Initialization failed.');
       return implementation(url, body, signal);
     });
-    await startUpload();
-    await waitFor(() => expect(finishedRuns()).toBe(1));
+    jest.useFakeTimers();
+    try {
+      await startUpload();
+      await act(async () => { await jest.advanceTimersByTimeAsync(60_000); });
+      expect(finishedRuns()).toBe(1);
+    } finally {
+      jest.useRealTimers();
+    }
     expect(post.mock.calls.map(([url]) => url)).toEqual([
-      '/api/media/17/cancel-upload', '/api/media', '/api/media/41/multipart/init', '/api/media/41/cancel-upload',
+      '/api/media/17/cancel-upload', '/api/media', ...Array<string>(6).fill('/api/media/41/multipart/init'), '/api/media/41/cancel-upload',
     ]);
     expect(toast.error).toHaveBeenCalledWith('Initialization failed.');
   });

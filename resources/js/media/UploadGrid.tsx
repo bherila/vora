@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { openPage } from '@/events/links';
 import { useActiveIdentityId } from '@/identity';
+import { useOnline } from '@/lib/useOnline';
 import { cn } from '@/lib/utils';
 import { DiscardUnsubmittedButton } from '@/media/DiscardUnsubmittedButton';
 import { droppedFolders, type FolderSelection, pickedFolder } from '@/media/folderSelection';
@@ -111,6 +112,7 @@ export function UploadGrid({
   destination, onDestinationChange, profile, events, eventUploadsRequireReview, collections, libraryName, heading, back, sharedFiles,
 }: UploadGridProps) {
   const compact = useCompactLayout();
+  const online = useOnline();
   const restriction = activeRestriction('media.upload');
   const activeIdentityId = useActiveIdentityId();
   const characters = profile?.characters ?? [];
@@ -427,6 +429,7 @@ export function UploadGrid({
     : hasVideo && ulids.length > 0 ? 'Videos keep processing after you submit.' : '';
 
   const progressTitle = submitted ? `Added ${plural(submitted.count, 'file')} to ${place}`
+    : busy && !online ? 'Offline · waiting to reconnect'
     : busy ? (compact ? `Uploading ${uploadedCount} of ${counted.length}` : `Uploading ${plural(counted.length, 'file')}`)
       : counted.length === 0 ? 'Nothing new to upload'
         : `${uploadedCount} of ${counted.length} uploaded${compact && failedCount ? ` · ${failedCount} failed` : ''}`;
