@@ -114,6 +114,33 @@ review of that plan. Where the two documents disagree, this one wins.
     is referenced by someone else's library.
   - Event media never transitions back to gallery.
 
+### Destination strategies
+
+`POST /api/uploads`, `POST /api/uploads/duplicates` and Submit take
+`destination: {kind, ulid?}` and hand everything kind-specific to one strategy
+per kind (`app/Services/Uploads/Destinations`: `ProfileDestination`,
+`EventDestination`, `CollectionDestination`, chosen by `UploadDestinations`):
+
+- **Authorization and module gates:** `resolve()` answers 404 for a destination
+  the caller cannot use: `profiles` off, an event `EventAccess` does not show
+  them (it carries the `events` gate), or no Library access (`library`).
+- **Fields:** whether `destination.ulid` is required, prohibited or optional,
+  and which destination-specific fields (`character_id`, audience, interests,
+  `announce`, `privacy_edits`) the kind takes; the others are refused.
+- **Duplicate scope:** the exact check for reserve, the selection check and
+  Submit's re-check.
+- **Submit:** the locks, the reuse rules for committed media, and what
+  adopting or updating a file does.
+
+Reserve and the selection check are throttled per account and destination
+kind (`throttle:upload-reserve`, `throttle:upload-duplicates`), never per
+destination ulid; a value that is not a kind shares one fixed bucket.
+
+The superseded per-destination upload routes (`POST /api/media`,
+`POST /api/events/{event}/uploads`, `POST /api/library/uploads`) stay for one
+release for cached clients and the service worker, each with its own named
+limiter, and are then removed.
+
 ### Reuse of skipped files
 
 - **Allowed:**

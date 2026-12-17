@@ -50,8 +50,9 @@ class UploadController extends Controller
 
     /**
      * Reserve a private upload and return its presigned URLs, as POST
-     * /api/media does. The exact-duplicate check uses the intended
-     * destination's scope plus the owner's unsubmitted uploads.
+     * /api/media does. The destination's strategy authorized it (resolving
+     * it), owns the exact-duplicate scope, which the owner's unsubmitted
+     * uploads join, and re-checks its ACL under its lock.
      */
     public function reserve(PrivateUploadRequest $request): JsonResponse
     {
@@ -74,11 +75,7 @@ class UploadController extends Controller
 
         $result = DB::transaction(function () use ($request, $user, $destination, $batch): array {
             $locked = $this->quota->lock($user);
-            if ($destination->event instanceof Event) {
-                // The destination's ACL under its lock, as an event upload binds it.
-                $event = Event::query()->whereKey($destination->event->id)->lockForUpdate()->first();
-                abort_unless(app(EventAccess::class)->canView($locked, $event), 404, 'Not found.');
-            }
+            $destination->strategy->lockForReserve($locked, $destination);
             $this->batches->reserve($locked, $batch, $destination);
 
             return $this->uploads->createPendingUpload(
