@@ -103,6 +103,14 @@ export interface PagedResponse<T> {
   meta?: PageMeta;
 }
 
+/** What only the uploader sees about their own upload. */
+export interface UploaderOnlyFacts {
+  /** Where the file sat in the folder they chose, when it came from one. */
+  source_path: string | null;
+  /** The capture time as the browser read it (often without an offset); null for Event media, which shows `taken_at`. */
+  captured_at: string | null;
+}
+
 export interface MediaItem {
   id: number;
   ulid: string;
@@ -122,6 +130,8 @@ export interface MediaItem {
   /** Owner only: false for an upload that is still private until its owner submits it. */
   submitted?: boolean;
   submitted_at?: string | null;
+  /** Only when the viewer uploaded it; never for an admin, visitor or persona surface. */
+  uploader_only?: UploaderOnlyFacts;
   /** Owner listing only: how many people a Specific-people item is shared with (0 = only you). */
   audience_member_count?: number;
   /** Owner listing only: unrevoked, unexpired public share links to this item. */

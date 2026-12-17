@@ -219,6 +219,12 @@ interface UploadMediaFileOptions {
   checkedHash?: string | null | undefined;
   /** A Live Photo's clip, paired with this still (see livePhoto.ts). */
   liveClip?: LiveClipUpload | null;
+  /**
+   * Where the file sat in the folder its owner chose (folderSourcePath()).
+   * Sent only with a private reservation; the server keeps it for the
+   * uploader alone.
+   */
+  sourcePath?: string | null;
   onDuration?: (ms: number) => void;
   onProgress: (phase: 'preparing' | 'uploading', percent: number) => void;
 }
@@ -229,10 +235,13 @@ export interface LiveClipUpload {
 }
 
 /** One immutable destination and file; batch state belongs to the uploader. */
-export async function uploadMediaFile({ file, title, destination, signal, reservation, checkedHash, liveClip, onDuration, onProgress }: UploadMediaFileOptions): Promise<UploadedMedia> {
+export async function uploadMediaFile({ file, title, destination, signal, reservation, checkedHash, liveClip, sourcePath, onDuration, onProgress }: UploadMediaFileOptions): Promise<UploadedMedia> {
   const isPrivate = destination.kind === 'private';
   const isEvent = destination.kind === 'event';
-  // Capture facts order an Event gallery; a private upload may be submitted to one.
+  // Capture facts order an Event gallery. A private upload sends them for
+  // every destination: the server keeps the time as read until Submit, reads
+  // it in the Event's time zone only for an Event, and otherwise shows it to
+  // the uploader alone.
   const capturesMoment = isEvent || isPrivate;
   const isLibrary = destination.kind === 'library';
   const eventUlid = destination.kind === 'event' ? destination.ulid : undefined;
@@ -312,6 +321,7 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
       ...(destination.kind === 'gallery' && destination.uploadBatch ? { upload_batch: destination.uploadBatch } : {}),
       // The server keeps it private (only you) until Submit; it decides the rest.
       ...(destination.kind === 'private' ? { upload_batch: destination.uploadBatch, destination: destination.destination } : {}),
+      ...(destination.kind === 'private' && sourcePath ? { source_path: sourcePath } : {}),
       ...(liveFile ? { live_clip: { filename: liveFile.name, content_type: LIVE_CLIP_MIME, size: liveFile.size, content_id: liveClip?.contentId ?? null } } : {}),
       ...(isEvent || isPrivate ? {} : isLibrary ? {
         audience: 'specific', audience_user_ids: [], discoverable: false, announce: false,

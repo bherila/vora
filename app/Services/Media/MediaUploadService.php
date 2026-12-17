@@ -102,8 +102,9 @@ class MediaUploadService
         bool $wantsDisplay = false,
         ?int $displaySizeBytes = null,
         bool $submitted = true,
+        ?string $sourcePath = null,
     ): array {
-        return DB::transaction(function () use ($user, $type, $filename, $mimeType, $title, $audience, $interestIds, $wantsThumbnail, $perceptualHash, $purpose, $discoverable, $characterId, $fileHash, $expectedSizeBytes, $announceOnApproval, $thumbnailSizeBytes, $eventId, $photoMetadata, $capturedAt, $uploadBatch, $liveClip, $wantsDisplay, $displaySizeBytes, $submitted): array {
+        return DB::transaction(function () use ($user, $type, $filename, $mimeType, $title, $audience, $interestIds, $wantsThumbnail, $perceptualHash, $purpose, $discoverable, $characterId, $fileHash, $expectedSizeBytes, $announceOnApproval, $thumbnailSizeBytes, $eventId, $photoMetadata, $capturedAt, $uploadBatch, $liveClip, $wantsDisplay, $displaySizeBytes, $submitted, $sourcePath): array {
             $user = $this->quota->lock($user);
             if (! $submitted) {
                 // Private until Submit (docs/media/upload-draft-review.md):
@@ -188,9 +189,11 @@ class MediaUploadService
                 $media->upload_batch = $uploadBatch;
             }
             if (! $submitted) {
-                // Kept as sent: an EXIF time often has no offset, so it is
-                // read in an event's time zone only if Submit sends it there.
-                $media->forceFill(['submitted_at' => null, 'reported_captured_at' => $capturedAt]);
+                // Kept as sent, whatever the destination: an EXIF time often
+                // has no offset, so it is read in an event's time zone only
+                // if Submit sends it there. The folder path is kept for the
+                // uploader alone (MediaPresenter::uploaderOnly()).
+                $media->forceFill(['submitted_at' => null, 'reported_captured_at' => $capturedAt, 'source_path' => $sourcePath]);
                 if ($type === MediaType::Photo && EventPhotoVersions::supportsMime($mimeType)) {
                     $media->forceFill(EventPhotoVersions::metadataAttributes($photoMetadata));
                 }

@@ -5,6 +5,7 @@ namespace App\Http\Requests\Uploads;
 use App\Enums\UploadDestinationKind;
 use App\Http\Requests\Media\StoreMediaRequest;
 use App\Models\User;
+use App\Rules\SourcePath;
 use App\Services\Uploads\UploadDestination;
 use Illuminate\Validation\Rule;
 
@@ -14,6 +15,8 @@ use Illuminate\Validation\Rule;
  * read from them are accepted; privacy is forced to "Only me" and nothing
  * that would publish, list, announce or attach it is. The intended
  * destination sets the duplicate scope and is recorded on the upload batch.
+ * The capture time is kept as sent, whatever the destination; only Submit to
+ * an Event interprets it, in that Event's time zone.
  */
 class PrivateUploadRequest extends StoreMediaRequest
 {
@@ -38,6 +41,10 @@ class PrivateUploadRequest extends StoreMediaRequest
             'destination.kind' => ['required', 'string', Rule::in(UploadDestinationKind::values())],
             'destination.ulid' => ['nullable', 'required_if:destination.kind,event', 'prohibited_if:destination.kind,profile', 'ulid'],
             ...self::captureRules(),
+            // Where the file sat in the folder its owner chose; only for a
+            // file picked or dropped with its folder. Uploader-only
+            // (MediaPresenter::uploaderOnly()); the bounds are SourcePath's.
+            'source_path' => ['sometimes', 'nullable', 'string', 'max:'.SourcePath::MAX_CHARACTERS, new SourcePath],
         ];
     }
 

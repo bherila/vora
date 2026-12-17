@@ -94,6 +94,9 @@ class Media extends Model
         'video_metadata_checked_at',
         // The browser's raw capture time for a private upload; owner-only.
         'reported_captured_at',
+        // Where the file sat in the folder its owner chose; uploader-only
+        // (MediaPresenter::uploaderOnly()).
+        'source_path',
     ];
 
     /**
