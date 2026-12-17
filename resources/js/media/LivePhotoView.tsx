@@ -8,15 +8,6 @@ export function prefersReducedMotion(): boolean {
   return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-/** The "LIVE" tile badge for a Live Photo. */
-export function LiveBadge({ overlay = false }: { overlay?: boolean }) {
-  return <span className={overlay
-    ? 'rounded bg-black/65 px-1 py-0.5 text-[11px] font-semibold tracking-wide text-white'
-    : 'rounded border px-1.5 py-0.5 text-xs font-semibold tracking-wide'}>
-    <span aria-hidden="true">LIVE</span><span className="sr-only">Live Photo</span>
-  </span>;
-}
-
 /** A press on the still itself, not on a control the still's surface carries. */
 function pressesThePhoto(target: EventTarget, frame: HTMLElement): boolean {
   return target instanceof Element && frame.firstElementChild?.contains(target) === true
