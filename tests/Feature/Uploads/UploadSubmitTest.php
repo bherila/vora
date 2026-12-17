@@ -339,4 +339,38 @@ class UploadSubmitTest extends TestCase
 
         $this->assertDatabaseHas('upload_batches', ['user_id' => $this->owner->id, 'batch' => $this->batch, 'destination_kind' => 'profile', 'event_id' => null]);
     }
+
+    public function test_large_submit_batches_duplicate_and_privacy_queries_for_each_destination(): void
+    {
+        $collection = $this->owner->libraryCollections()->create(['name' => 'Trip']);
+        $event = $this->event();
+        foreach ([
+            ['kind' => 'profile'],
+            ['kind' => 'event', 'ulid' => $event->ulid],
+            ['kind' => 'collection', 'ulid' => $collection->ulid],
+        ] as $destination) {
+            $items = collect(range(1, 40))->map(fn () => $this->draft());
+            $profile = $destination['kind'] === 'profile';
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            try {
+                $this->actingAs($this->owner)->postJson('/api/uploads/commit', [
+                    'request_id' => (string) Str::uuid(),
+                    'upload_batch' => $this->batch,
+                    'destination' => $destination,
+                    'media_ulids' => $items->pluck('ulid')->all(),
+                    ...($profile ? ['audience' => 'everyone', 'discoverable' => true, 'announce' => true] : []),
+                ])->assertOk()->assertJsonCount(40, 'data.results');
+                $queries = DB::getQueryLog();
+            } finally {
+                DB::disableQueryLog();
+            }
+            // Event capture times and moderation changes may need one save
+            // per file. Duplicate, reference and privacy work stays bounded.
+            $this->assertLessThan(50 + ($destination['kind'] === 'event' ? 40 : 0), count($queries), $destination['kind']);
+            $this->assertSame(40, PrivacyAuditLog::query()->where('action', PrivacyAuditLog::ACTION_SUBMITTED)
+                ->whereIn('privacyable_id', $items->pluck('id'))->count());
+        }
+        $this->assertSame(40, $collection->items()->count());
+    }
 }

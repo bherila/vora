@@ -12,13 +12,12 @@ use App\Models\Event;
 use App\Models\LibraryItem;
 use App\Models\Media;
 use App\Models\PostAttachment;
-use App\Models\PrivacyAuditLog;
 use App\Models\User;
 use App\Services\Events\EventAccess;
 use App\Services\Events\EventPhotoVersions;
+use App\Services\Media\GalleryPrivacy;
 use App\Services\Media\MediaDuplicateService;
 use App\Services\Media\MediaUploadService;
-use App\Services\Privacy\PrivacyAuditor;
 use App\Services\Uploads\UploadDestination;
 use App\Support\CaptureTime;
 use Illuminate\Support\Facades\DB;
@@ -33,8 +32,8 @@ final class EventDestination implements UploadDestinationStrategy
 {
     public function __construct(
         private readonly MediaDuplicateService $duplicates,
+        private readonly GalleryPrivacy $privacy,
         private readonly MediaUploadService $uploads,
-        private readonly PrivacyAuditor $auditor,
         private readonly EventAccess $events,
     ) {}
 
@@ -72,9 +71,9 @@ final class EventDestination implements UploadDestinationStrategy
         return $this->duplicates->findExactDuplicateInEvent($user, $fileHash, $this->event($destination), $excludeId);
     }
 
-    public function exactDuplicateHashes(User $user, array $hashes, UploadDestination $destination): array
+    public function exactDuplicateHashes(User $user, array $hashes, UploadDestination $destination, array $excludeIds = []): array
     {
-        return $this->duplicates->exactDuplicateHashes($user, $hashes, MediaPurpose::Event, $this->event($destination));
+        return $this->duplicates->exactDuplicateHashes($user, $hashes, MediaPurpose::Event, $this->event($destination), excludeIds: $excludeIds);
     }
 
     public function duplicateRefusal(): string
@@ -105,18 +104,22 @@ final class EventDestination implements UploadDestinationStrategy
     }
 
     /** A discussion, a feed update or someone else's Library reference that Event privacy would change. */
-    public function adoptionRefusal(User $user, Media $media): ?string
+    public function adoptionRefusals(User $user, array $drafts): array
     {
-        $hasPost = $media->canonical_post_id !== null || $media->announcement_post_id !== null
-            || PostAttachment::query()->where('attachable_type', $media->getMorphClass())->where('attachable_id', $media->id)->exists();
-        if ($hasPost) {
-            return 'This file has a post or discussion, so it cannot become Event media.';
-        }
-        if (LibraryItem::query()->where('media_id', $media->id)->where('user_id', '!=', $user->id)->exists()) {
-            return 'Someone saved this file to their Library, so it cannot become Event media.';
+        $ids = array_column($drafts, 'id');
+        $attached = PostAttachment::query()->where('attachable_type', (new Media)->getMorphClass())
+            ->whereIn('attachable_id', $ids)->pluck('attachable_id')->flip();
+        $saved = LibraryItem::query()->whereIn('media_id', $ids)->where('user_id', '!=', $user->id)->pluck('media_id')->flip();
+        $errors = [];
+        foreach ($drafts as $media) {
+            if ($media->canonical_post_id !== null || $media->announcement_post_id !== null || $attached->has($media->id)) {
+                $errors[$media->id] = 'This file has a post or discussion, so it cannot become Event media.';
+            } elseif ($saved->has($media->id)) {
+                $errors[$media->id] = 'Someone saved this file to their Library, so it cannot become Event media.';
+            }
         }
 
-        return null;
+        return $errors;
     }
 
     /** The event's own media is a no-op there. */
@@ -129,48 +132,49 @@ final class EventDestination implements UploadDestinationStrategy
      * The upload becomes Event media, as if it had been uploaded there. Event
      * media never becomes gallery media again.
      */
-    public function adopt(User $user, SubmitUploadsRequest $request, LockedDestination $target, Media $media): string
+    public function adopt(User $user, SubmitUploadsRequest $request, LockedDestination $target, array $drafts): void
     {
         $event = $target->event ?? throw new \LogicException('Missing event.');
-        $before = $media->privacySnapshot();
-        $media->interests()->detach();
-        $media->forceFill([
-            'purpose' => MediaPurpose::Event,
-            'event_id' => $event->id,
-            'audience' => Audience::Everyone,
-            'discoverable' => false,
-            'announce_on_approval' => false,
-            'character_id' => null,
-            // Gallery near-duplicate flags do not apply: event photos group as versions.
-            'duplicate_of_media_id' => null,
-            'upload_batch' => $request->batch(),
-            'submitted_at' => $media->freshTimestamp(),
-        ]);
-        $media->setRelation('event', $event);
-        $media->setRelation('character', null);
-        if ($media->type === MediaType::Photo && EventPhotoVersions::supportsMime($media->mime_type)) {
-            $media->perceptual_hash = EventPhotoVersions::normalizeHash($media->perceptual_hash);
+        $batch = $request->batch();
+        $this->privacy->replaceInterests($drafts, []);
+        $exempt = null;
+        foreach ($drafts as $media) {
+            $media->forceFill([
+                'purpose' => MediaPurpose::Event,
+                'event_id' => $event->id,
+                'audience' => Audience::Everyone,
+                'discoverable' => false,
+                'announce_on_approval' => false,
+                'character_id' => null,
+                // Gallery near-duplicate flags do not apply: event photos group as versions.
+                'duplicate_of_media_id' => null,
+                'upload_batch' => $batch,
+                'submitted_at' => $media->freshTimestamp(),
+            ]);
+            $media->setRelation('event', $event);
+            $media->setRelation('character', null);
+            if ($media->type === MediaType::Photo && EventPhotoVersions::supportsMime($media->mime_type)) {
+                $media->perceptual_hash = EventPhotoVersions::normalizeHash($media->perceptual_hash);
+            }
+            $media->captured_at = CaptureTime::parse($media->reported_captured_at, $event->timezone);
+            $media->gallery_sort_at = $media->captured_at ?? $media->created_at;
+            // A gallery review exemption does not cover events: an upload it
+            // approved goes back to review unless the Event exemption covers it.
+            $exempt ??= $this->uploads->hasReviewExemption($media, $user);
+            if ($media->isApprovedContent() && $media->moderated_by_user_id === null
+                && ! $exempt) {
+                $media->moderation_status = ModerationStatus::Pending;
+                $media->moderated_at = null;
+                $media->moderation_notes = null;
+            }
+            $media->save();
+            if ($exempt && $media->isPendingReview()) {
+                $id = $media->id;
+                DB::afterCommit(fn () => $this->uploads->approveIfReviewExempt($id));
+            }
         }
-        $media->captured_at = CaptureTime::parse($media->reported_captured_at, $event->timezone);
-        $media->gallery_sort_at = $media->captured_at ?? $media->created_at;
-        // A gallery review exemption does not cover events: an upload it
-        // approved goes back to review unless the Event exemption covers it.
-        if ($media->isApprovedContent() && $media->moderated_by_user_id === null
-            && ! $this->uploads->hasReviewExemption($media, $user)) {
-            $media->moderation_status = ModerationStatus::Pending;
-            $media->moderated_at = null;
-            $media->moderation_notes = null;
-        }
-        $media->save();
-        $media->syncAudienceMembers([]);
-        app(EventPhotoVersions::class)->groupCompletedPhoto($media);
-        $this->auditor->record($media, $user, $before, $media->privacySnapshot(), $request, PrivacyAuditLog::ACTION_SUBMITTED);
-        if ($media->isPendingReview()) {
-            $id = $media->id;
-            DB::afterCommit(fn () => $this->uploads->approveIfReviewExempt($id));
-        }
-
-        return 'submitted';
+        $this->privacy->replaceMembers($drafts, []);
+        app(EventPhotoVersions::class)->groupSubmittedPhotos($drafts);
     }
 
     public function update(User $user, SubmitUploadsRequest $request, LockedDestination $target, Media $media): string
