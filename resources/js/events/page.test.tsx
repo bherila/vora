@@ -191,6 +191,43 @@ describe('EventsPage', () => {
   });
 
 
+  it.each([false, true])('keeps the frozen review through a failed poll (submitting %s)', async (submitting) => {
+    jest.useFakeTimers();
+    window.history.replaceState({}, '', '/events?review=1');
+    const item = {
+      ...media, purpose: 'event', type: 'photo', title: 'Frozen', thumbnail_url: null, under_review: true,
+      review: { pending: true, batch_original_url: '/original', review_version: 'v1', requires_original_check: false },
+    };
+    const get = jest.mocked(fetchWrapper.get).getMockImplementation()!;
+    let reads = 0;
+    jest.mocked(fetchWrapper.get).mockImplementation(async (url) => {
+      if (!url.startsWith('/api/events/media?')) return get(url);
+      if (++reads === 2) throw new Error('Offline');
+      return { data: reads === 1 ? [item] : [], meta };
+    });
+    let finish!: () => void;
+    jest.mocked(fetchWrapper.post).mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve({ success: true }); }));
+    const { unmount } = render(<EventsPage />);
+    try {
+      await act(async () => {});
+      fireEvent.click(screen.getByRole('button', { name: 'Review photos in bulk' }));
+      fireEvent.load(screen.getByAltText('Original Frozen'));
+      fireEvent.click(screen.getByRole('checkbox', { name: /I checked/ }));
+      const submit = () => fireEvent.click(screen.getByRole('button', { name: 'Approve 1 photo' }));
+      if (submitting) submit();
+      await act(async () => { jest.advanceTimersByTime(5_000); });
+      expect(reads).toBe(2);
+      expect(screen.getByRole('dialog', { name: 'Approve photos' })).toBeInTheDocument();
+      if (!submitting) submit();
+      expect(fetchWrapper.post).toHaveBeenCalledTimes(1);
+      await act(async () => { finish(); });
+      expect(reads).toBe(3);
+    } finally {
+      unmount();
+      jest.useRealTimers();
+    }
+  });
+
   it('approves only chosen, loaded stills from the review page and refreshes after a partial failure', async () => {
     window.history.replaceState({}, '', '/events?review=1');
     const photo = (id: number) => ({
