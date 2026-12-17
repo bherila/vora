@@ -99,7 +99,11 @@ export function WindowedTileList({ count, layout, expanded = -1, itemKey, canFoc
 
   return <ul role="list" ref={list} aria-label={gallery ? undefined : 'Files in this upload'} data-layout={gallery ? 'media-thumbnails' : undefined}
     onFocus={(event) => setFocused(Number(event.target.closest('li')?.getAttribute('aria-posinset')) - 1)}
-    onBlur={() => setFocused(-1)}
+    onBlur={(event) => {
+      // Tab dispatches blur before focus. Keep the neighbour mounted until
+      // it receives focus even if both tiles are outside the scroll window.
+      if (!event.currentTarget.contains(event.relatedTarget)) setFocused(-1);
+    }}
     className={cn('grid', gallery
       ? '-mx-4 [--columns:3] grid-cols-[repeat(var(--columns),minmax(0,1fr))] gap-0.5 sm:mx-0 sm:[--columns:4] sm:gap-1 lg:[--columns:6]'
       : layout === 'compact-upload' ? 'grid-cols-3 gap-0.5' : 'grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-1 px-3.5 pb-4.5 pt-3.5')}>

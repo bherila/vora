@@ -64,7 +64,11 @@ it('reads gallery columns after a resize and keeps the next selectable tile acro
   fireEvent.resize(window);
   expect(list.style.gridTemplateRows).toBe('repeat(50, 96px)');
   expect(focused).toHaveFocus();
-  expect(screen.getByText('6')).toBeInTheDocument();
+  const next = screen.getByText('6');
+  fireEvent.blur(focused, { relatedTarget: next });
+  expect(next).toBeInTheDocument();
+  act(() => next.focus());
+  expect(next).toHaveFocus();
   expect(screen.queryByText('10')).toBeNull();
   expect(screen.getByText('180').closest('li')).toHaveAttribute('aria-posinset', '181');
   expect(screen.getByText('298').closest('li')).toHaveAttribute('aria-setsize', '300');
