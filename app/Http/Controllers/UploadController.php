@@ -161,6 +161,14 @@ class UploadController extends Controller
     {
         $user = $request->user();
         $destination = $request->destination();
+        if ($request->has('draft_ulids')) {
+            $event = $destination?->event;
+            abort_unless($event instanceof Event, 422);
+
+            return response()->json(['already_in_event' => $this->duplicates->draftsAlreadyInEvent(
+                $user, $event, $request->validated('draft_ulids'),
+            )]);
+        }
         $shared = $destination?->isSharedCollection() ?? false;
         $hashes = $request->hashes();
 
@@ -201,9 +209,8 @@ class UploadController extends Controller
         $destination = $request->destination();
         DB::transaction(function () use ($request, $batch, $destination): void {
             $owner = $this->quota->lock($request->user());
-            abort_unless($this->batches->find($owner, $batch) !== null, 404);
             $destination->strategy->lockForReserve($owner, $destination);
-            $this->batches->reserve($owner, $batch, $destination);
+            $this->batches->choose($owner, $batch, $destination);
         });
 
         return response()->json(['success' => true]);

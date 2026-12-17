@@ -2,7 +2,9 @@
 
 namespace App\Services\Uploads;
 
+use App\Enums\UploadDestinationKind;
 use App\Models\UploadBatch;
+use App\Models\UploadSubmitRequest;
 use App\Models\User;
 use Illuminate\Validation\ValidationException;
 
@@ -13,8 +15,9 @@ use Illuminate\Validation\ValidationException;
 class UploadBatches
 {
     /**
-     * Record a private upload's batch with its intended destination. A batch
-     * has one destination: reserving into it for another one is refused.
+     * A reservation can start before an event change and arrive afterwards.
+     * Validate its own event at reserve time, but never let it overwrite a
+     * choice. Only the explicit picker action and Submit may change events.
      */
     public function reserve(User $lockedUser, string $batch, ?UploadDestination $destination): UploadBatch
     {
@@ -31,6 +34,9 @@ class UploadBatches
 
             return $existing;
         }
+        if ($existing->destination_kind === UploadDestinationKind::Event && $destination->kind === UploadDestinationKind::Event) {
+            return $existing;
+        }
         if (! $destination->isBatchDestination($existing)) {
             throw ValidationException::withMessages([
                 'destination' => 'This upload batch is for another destination. Start a new batch to upload somewhere else.',
@@ -38,6 +44,23 @@ class UploadBatches
         }
 
         return $existing;
+    }
+
+    /** Called after authorizing and locking the new destination under the account lock. */
+    public function choose(User $lockedUser, string $batch, UploadDestination $destination): void
+    {
+        $existing = $this->find($lockedUser, $batch);
+        abort_unless($existing instanceof UploadBatch, 404);
+        if ($destination->isBatchDestination($existing)) {
+            return;
+        }
+        if ($existing->destination_kind !== null && ($existing->destination_kind !== UploadDestinationKind::Event
+            || $destination->kind !== UploadDestinationKind::Event)) {
+            throw ValidationException::withMessages(['destination' => 'This batch cannot switch destination types.']);
+        }
+        // A slow picker request must not rewrite a completed or partial Submit.
+        abort_if(UploadSubmitRequest::query()->where('user_id', $lockedUser->id)->where('batch', $existing->batch)->exists(), 409);
+        $existing->forceFill($destination->batchAttributes())->save();
     }
 
     /** Submit records where the batch finally went, which may differ from where it was meant to go. */
