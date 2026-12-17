@@ -9,7 +9,7 @@ import { UploadGrid } from '@/media/UploadGrid';
 import { UploadAttemptError, type UploadedMedia, uploadMediaFile } from '@/media/uploadMediaFile';
 import { findPrivateUploadDuplicates, postUpload } from '@/media/uploadRequest';
 
-jest.mock('@/initialData', () => ({ readInitialData: () => ({ navbar: { activeIdentityId: null, identities: [] } }) }));
+jest.mock('@/initialData', () => ({ readInitialData: () => ({ upload: { ownerId: 7 }, navbar: { activeIdentityId: null, identities: [] } }) }));
 jest.mock('@/restrictions', () => ({ activeRestriction: () => null }));
 jest.mock('@/events/links', () => ({ ...jest.requireActual('@/events/links'), openPage: jest.fn() }));
 jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.fn(), patch: jest.fn(async () => ({})), delete: jest.fn() } }));
@@ -77,6 +77,7 @@ let nextMedia = 1;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  localStorage.clear();
   nextMedia = 1;
   jest.mocked(fetchWrapper.get).mockResolvedValue({ data: [] });
   jest.mocked(fetchWrapper.post).mockImplementation(async (_url: string, body: { media_ulids: string[] }) => ({
@@ -444,4 +445,105 @@ it('checks a 600 photo folder of duplicates in bounded rounds even when the netw
   expect(findPrivateUploadDuplicates).toHaveBeenCalledTimes(9);
   expect(uploadMediaFile).not.toHaveBeenCalled();
   expect(fetchWrapper.post).not.toHaveBeenCalled();
+});
+
+it('recovers only the private remainder after a lost chunk response, with an explicit Submit', async () => {
+  const batch = { upload_batch: crypto.randomUUID(), destination: { kind: 'collection', ulid: 'fam', name: 'Family' },
+    not_submitted_count: 2, pending_count: 1, submitted_count: 500 };
+  const rows = [
+    { id: 501, ulid: ulidOf(501), type: 'photo', original_filename: 'draft.jpg', upload_status: 'ready' },
+    { id: 502, ulid: ulidOf(502), type: 'video', original_filename: 'unfinished.mov', upload_status: 'pending' },
+  ];
+  jest.mocked(fetchWrapper.get).mockImplementation(async (url) => url === '/api/uploads/batches'
+    ? { data: [batch] } : { data: rows, batch, meta: { last_page: 1, total: 2 } });
+  render(<Harness />);
+  expect(await screen.findByText('500 already submitted · 1 uploaded privately · 1 unfinished')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  expect(await screen.findByText(/500 files already submitted/)).toBeVisible();
+  fireEvent.click(screen.getByText('1 unfinished transfer'));
+  expect(screen.getByText('unfinished.mov')).toBeVisible();
+  expect(fetchWrapper.post).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Add 1 file to Family' }));
+  await screen.findByText('Added 1 file to Family');
+  expect(fetchWrapper.post).toHaveBeenCalledTimes(1);
+  expect(fetchWrapper.post).toHaveBeenCalledWith('/api/uploads/commit', expect.objectContaining({
+    media_ulids: [ulidOf(501)], upload_batch: batch.upload_batch,
+  }));
+});
+
+it('checks the original batch after a lost final response instead of submitting twice', async () => {
+  jest.mocked(fetchWrapper.post).mockRejectedValueOnce(new Error('Lost response'));
+  const first = render(<Harness />);
+  choose(photos('private.jpg'));
+  const submit = await screen.findByRole('button', { name: 'Add 1 file to Family' });
+  await waitFor(() => expect(submit).toBeEnabled());
+  fireEvent.click(submit);
+  await screen.findByText(/Some files may already be shared/);
+  const batch = firstBatch();
+  first.unmount();
+  jest.mocked(fetchWrapper.get).mockImplementation(async (url) => url === '/api/uploads/batches'
+    ? { data: [] } : { data: [], batch: { submitted_count: 1, not_submitted_count: 0 }, meta: { last_page: 1, total: 0 } });
+  render(<Harness />);
+  expect(await screen.findByText(/1 file already submitted/)).toBeVisible();
+  expect(fetchWrapper.get).toHaveBeenCalledWith('/api/uploads/batches/' + batch + '?page=1');
+  expect(fetchWrapper.post).toHaveBeenCalledTimes(1);
+  expect(localStorage.getItem('vora:uploads:7')).toBeNull();
+});
+
+it('accounts for files that never reached reserve and never stores their names', async () => {
+  const pending = holdUploads();
+  const first = render(<Harness />);
+  choose(photos('private.jpg', 'travel.jpg', 'home.jpg'));
+  await waitFor(() => expect(pending).toHaveLength(2));
+  const saved = localStorage.getItem('vora:uploads:7')!;
+  expect(JSON.parse(saved)).toMatchObject({ selected: 3, batch: firstBatch() });
+  expect(saved).not.toContain('.jpg');
+  first.unmount();
+  render(<Harness />);
+  expect(await screen.findByRole('button', { name: 'Reselect files' })).toBeEnabled();
+  expect(screen.getByText(/up to 3/)).toBeVisible();
+  expect(uploadMediaFile).toHaveBeenCalledTimes(2);
+});
+
+it('refuses to restore a partial list when another tab submits between pages', async () => {
+  const batch = { upload_batch: crypto.randomUUID(), destination: { kind: 'collection', ulid: 'fam', name: 'Family' },
+    not_submitted_count: 101, pending_count: 0, submitted_count: 0 };
+  jest.mocked(fetchWrapper.get).mockResolvedValueOnce({ data: [batch] })
+    .mockResolvedValueOnce({ data: [{ id: 1 }], batch, meta: { last_page: 2, total: 101 } })
+    .mockResolvedValueOnce({ data: [], batch, meta: { last_page: 1, total: 1 } });
+  render(<Harness />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+  await waitFor(() => expect(fetchWrapper.get).toHaveBeenCalledTimes(3));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled());
+  expect(fetchWrapper.post).not.toHaveBeenCalled();
+});
+
+it('does not ask for files again after the owner discarded a completed transfer elsewhere', async () => {
+  const first = render(<Harness />);
+  choose(photos('removed.jpg'));
+  await screen.findByRole('button', { name: 'removed.jpg, uploaded' });
+  first.unmount();
+  jest.mocked(fetchWrapper.get).mockImplementation(async (url) => url === '/api/uploads/batches'
+    ? { data: [] } : { data: [], batch: { submitted_count: 0, not_submitted_count: 0 }, meta: { last_page: 1, total: 0 } });
+  render(<Harness />);
+  await waitFor(() => expect(localStorage.getItem('vora:uploads:7')).toBeNull());
+  expect(screen.queryByRole('button', { name: 'Reselect files' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Not submitted' })).toBeNull();
+});
+
+it('defaults a recovered profile batch to Only me until the owner chooses a new audience', async () => {
+  const batch = { upload_batch: crypto.randomUUID(), destination: { kind: 'profile', ulid: null, name: null },
+    not_submitted_count: 1, pending_count: 0, submitted_count: 100 };
+  jest.mocked(fetchWrapper.get).mockImplementation(async (url) => url === '/api/uploads/batches'
+    ? { data: [batch] } : { data: [{ id: 101, ulid: ulidOf(101), type: 'photo', original_filename: 'draft.jpg', upload_status: 'ready' }],
+      batch, meta: { last_page: 1, total: 1 } });
+  render(<Harness />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+  await screen.findByText(/Review your posting identity/);
+  expect(fetchWrapper.post).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Post 1 file' }));
+  await screen.findByText('Added 1 file to your profile');
+  expect(fetchWrapper.post).toHaveBeenCalledWith('/api/uploads/commit', expect.objectContaining({
+    audience: 'specific', audience_user_ids: [], announce: false, discoverable: false,
+  }));
 });

@@ -375,7 +375,9 @@ class PrivateUploadTest extends TestCase
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.upload_batch', $toEvent)
             ->assertJsonPath('data.0.destination', ['kind' => 'event', 'ulid' => $event->ulid, 'name' => 'Reception'])
-            ->assertJsonPath('data.0.not_submitted_count', 2);
+            ->assertJsonPath('data.0.not_submitted_count', 2)
+            ->assertJsonPath('data.0.pending_count', 2)
+            ->assertJsonPath('data.0.submitted_count', 0);
         $this->getJson('/api/uploads/batches/'.$toEvent)->assertOk()
             ->assertJsonPath('batch.upload_batch', $toEvent)
             ->assertJsonCount(2, 'data')
@@ -383,6 +385,20 @@ class PrivateUploadTest extends TestCase
         $this->getJson('/api/uploads/batches/'.$toProfile)->assertOk()->assertJsonCount(0, 'data');
         $this->getJson('/api/uploads/batches/not-a-uuid')->assertNotFound();
         $this->actingAs($this->account())->getJson('/api/uploads/batches/'.$toEvent)->assertNotFound();
+
+        // A chunk committed before the tab closed. Another owner's batch
+        // with the same identifier and a deleted draft count toward neither.
+        Media::factory()->for($owner)->create(['upload_batch' => $toEvent]);
+        Media::factory()->for($this->account())->create(['upload_batch' => $toEvent]);
+        Media::factory()->for($owner)->unsubmitted()->create(['upload_batch' => $toEvent, 'deleted_at' => now()]);
+        Media::factory()->for($owner)->unsubmitted()->create(['upload_batch' => $toEvent]);
+        $this->actingAs($owner)->getJson('/api/uploads/batches')->assertOk()
+            ->assertJsonPath('data.0.not_submitted_count', 3)
+            ->assertJsonPath('data.0.pending_count', 2)
+            ->assertJsonPath('data.0.submitted_count', 1);
+        $this->getJson('/api/uploads/batches/'.$toProfile)->assertOk()
+            ->assertJsonPath('batch.not_submitted_count', 0)
+            ->assertJsonPath('batch.submitted_count', 1);
 
         // An event the owner can no longer see is not named.
         $event->members()->detach($owner->id);
