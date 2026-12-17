@@ -116,6 +116,13 @@ final class MediaIntegrationCheck extends Command
             }
             $visited[$path] = true;
             $key = 'by-id/'.$contentId.'/'.$path;
+            if (($dkId = $hls->keyId($path)) !== null) {
+                if ($hls->dataKey($media, $dkId, readOnly: true) === null) {
+                    return false;
+                }
+
+                continue;
+            }
             if (! $hls->isManifestPath($path)) {
                 if ($this->read($storage, $disk, $key, 64) === null || $hls->segmentUrl($media, $path) === null) {
                     return false;

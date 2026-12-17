@@ -46,6 +46,14 @@ class LibraryContentController extends Controller
             : $media->type->isVideo() && $this->hls->ensureResolved($media);
         abort_unless($ready, 404, 'Not found.');
         $action = $live ? 'library_live' : 'library_hls';
+        if (($dkId = $this->hls->keyId($path)) !== null) {
+            $key = $this->hls->dataKey($media, $dkId, $live);
+            abort_if($key === null, 404, 'Not found.');
+            $this->audit($request, $media, $ulid, 'hls_key', $path);
+
+            return response($key, 200, ['Content-Type' => 'application/octet-stream', 'Cache-Control' => 'private, no-store']);
+        }
+
         if ($this->hls->isManifestPath($path)) {
             $childUrl = fn (string $child): string => route($live ? 'library.live' : 'library.hls', ['ulid' => $ulid, 'path' => $child], false);
             $manifest = $live ? $this->hls->liveManifest($media, $path, $childUrl) : $this->hls->manifest($media, $path, $childUrl);

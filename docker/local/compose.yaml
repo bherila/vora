@@ -37,6 +37,7 @@ x-app-environment: &app-environment
   AWS_USE_PATH_STYLE_ENDPOINT: "true"
   PHOTOS_BUCKET: vora-staging-photos
   HLS_BUCKET: vora-staging-hls
+  HLS_KEKS: ${LOCAL_STAGING_HLS_KEKS:-}
   MEDIA_MULTIPART_THRESHOLD_BYTES: ${LOCAL_STAGING_MULTIPART_THRESHOLD_BYTES:-104857600}
   WEBAUTHN_RP_NAME: Vora Local Staging
   WEBAUTHN_ALLOWED_ORIGINS: https://127.0.0.1:18080
@@ -122,6 +123,7 @@ services:
     network_mode: service:app
     environment:
       LOCAL_STAGING_ENABLED: "1"
+      HLS_KEKS: ${LOCAL_STAGING_HLS_KEKS:-}
     depends_on:
       - object-store
 

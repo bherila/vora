@@ -1,6 +1,7 @@
 """Disposable local S3/ffmpeg worker; never connects to configured production storage."""
 
 from datetime import datetime, timezone
+import base64
 import hashlib
 import json
 import os
@@ -10,6 +11,9 @@ import subprocess
 import tempfile
 import time
 
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.padding import PKCS7
 import boto3
 from botocore.client import Config
 from botocore.exceptions import ClientError
@@ -39,6 +43,54 @@ def exists(s3, bucket, key):
         raise
 
 
+def fixture_kek():
+    return AESGCM(base64.b64decode(os.environ["HLS_KEKS"].removeprefix("fixture:"), validate=True))
+
+
+def transform_segments(rendition, key, iv, encrypt):
+    for artifact in [rendition / "init.mp4", *rendition.glob("*.m4s")]:
+        data = artifact.read_bytes()
+        cipher = Cipher(algorithms.AES(key), modes.CBC(iv))
+        if encrypt:
+            pad = PKCS7(128).padder()
+            ctx = cipher.encryptor()
+            data = ctx.update(pad.update(data) + pad.finalize()) + ctx.finalize()
+        else:
+            ctx = cipher.decryptor()
+            pad = PKCS7(128).unpadder()
+            data = pad.update(ctx.update(data) + ctx.finalize()) + pad.finalize()
+        artifact.write_bytes(data)
+
+
+def encrypt_fixture(s3, content_id, rendition):
+    """Match the Go worker's envelope and playlist format for browser tests."""
+    if not os.environ.get("HLS_KEKS"):
+        return {"method": "NONE"}
+    dk_id, key, iv, nonce = os.urandom(8).hex(), os.urandom(16), os.urandom(16), os.urandom(12)
+    sealed = fixture_kek().encrypt(nonce, key, f"{content_id}|{dk_id}".encode())
+    put_json(s3, f"by-id/{content_id}/keys/{dk_id}.json", {
+        "v": 1, "alg": "A256GCM", "kek": "fixture",
+        "nonce": base64.b64encode(nonce).decode(), "ct": base64.b64encode(sealed).decode(),
+    })
+    transform_segments(rendition, key, iv, True)
+    path = rendition / "index.m3u8"
+    key_tag = f'#EXT-X-KEY:METHOD=AES-128,URI="keys/{dk_id}.key",IV=0x{iv.hex()}\n'
+    path.write_text(path.read_text().replace("#EXT-X-MAP:", key_tag + "#EXT-X-MAP:"))
+    return {"method": "AES-128", "dk": dk_id, "kek": "fixture"}
+
+
+def decrypt_fixture(s3, content_id, playlist):
+    body = playlist.read_text()
+    match = re.search(r'^#EXT-X-KEY:METHOD=AES-128,URI="keys/([0-9a-f]{16})\.key",IV=0x([0-9a-f]{32})\n', body, re.MULTILINE)
+    if not match:
+        return
+    dk_id, iv = match.groups()
+    envelope = json.loads(s3.get_object(Bucket=OUTPUT, Key=f"by-id/{content_id}/keys/{dk_id}.json")["Body"].read())
+    key = fixture_kek().decrypt(base64.b64decode(envelope["nonce"]), base64.b64decode(envelope["ct"]), f"{content_id}|{dk_id}".encode())
+    transform_segments(playlist.parent, key, bytes.fromhex(iv), False)
+    playlist.write_text(body.replace(match.group(), ""))
+
+
 def transcode(s3, key):
     mapping_key = "mappings/" + key + ".json"
     if exists(s3, OUTPUT, mapping_key):
@@ -62,12 +114,13 @@ def transcode(s3, key):
         (root / "master.m3u8").write_text(
             "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000000\n360p/index.m3u8\n"
         )
-        for artifact in [root / "master.m3u8", *rendition.iterdir()]:
+        encryption = encrypt_fixture(s3, content_id, rendition)
+        for artifact in [*rendition.glob("*.mp4"), *rendition.glob("*.m4s"), rendition / "index.m3u8", root / "master.m3u8"]:
             relative = artifact.relative_to(root).as_posix()
             mime = "application/vnd.apple.mpegurl" if artifact.suffix == ".m3u8" else "video/mp4"
             s3.upload_file(str(artifact), OUTPUT, "by-id/" + content_id + "/" + relative,
                            ExtraArgs={"ContentType": mime})
-        analyse(s3, source, root, content_id)
+        analyse(s3, source, root, content_id, encryption)
         s3.put_object(Bucket=OUTPUT, Key=mapping_key, ContentType="application/json", Body=json.dumps({
             "contentId": content_id, "hlsRoot": "by-id/" + content_id + "/master.m3u8",
         }).encode())
@@ -84,7 +137,7 @@ def probe(source):
     return float(info["format"]["duration"]), info["streams"][0]["avg_frame_rate"]
 
 
-def analyse(s3, source, root, content_id):
+def analyse(s3, source, root, content_id, encryption):
     """A small stand-in for the real transcoder's scene analysis (its SPEC
     §6a): hard cuts from FFmpeg's scene score, each with a thumbnail, written
     as scenes.json and pointed to from metadata.json. No black detection."""
@@ -108,7 +161,7 @@ def analyse(s3, source, root, content_id):
         "schema": 1, "durationMs": int(duration * 1000), "cuts": cuts, "blackSegments": [], "truncated": False,
     })
     put_json(s3, f"by-id/{content_id}/metadata.json", {
-        "contentId": content_id,
+        "contentId": content_id, "encryption": encryption,
         "source": {"durationSeconds": duration, "frameRate": frame_rate},
         "analysis": {"scenes": {"key": "scenes.json", "detectorVersion": 2}},
     })
@@ -145,6 +198,7 @@ def extract_frame(s3, content_id, ms, prefix):
         full, thumb = root / "frame.jpg", root / "thumb.jpg"
         playlist = root / "index.m3u8"
         if playlist.exists():
+            decrypt_fixture(s3, content_id, playlist)
             # A millisecond into the requested frame, as the app's seeks do.
             # Output-side seeking decodes from the start, which the HLS
             # demuxer needs; local fixtures are only seconds long.

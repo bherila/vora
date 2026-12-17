@@ -141,6 +141,14 @@ class PublicShareController extends Controller
         abort_unless($this->hls->isSafeRelativePath($path) && $this->hls->isPlayerAssetPath($path), 404, 'Not found.');
         abort_unless($live ? $this->hls->ensureLiveResolved($media) : $this->hls->ensureResolved($media), 404, 'Not found.');
 
+        if (($dkId = $this->hls->keyId($path)) !== null) {
+            $key = $this->hls->dataKey($media, $dkId, $live);
+            abort_if($key === null, 404, 'Not found.');
+            $this->audit($request, $media, $token, 'hls_key', $path);
+
+            return response($key, 200, self::PRIVATE_HEADERS + ['Content-Type' => 'application/octet-stream', 'Cache-Control' => 'private, no-store']);
+        }
+
         if ($this->hls->isManifestPath($path)) {
             $base = route('share.hls', ['token' => $token]);
             $childUrl = fn (string $child): string => $base.'/'.$child;
