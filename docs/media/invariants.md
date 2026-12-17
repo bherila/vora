@@ -84,3 +84,40 @@ them.
 - For a new `MediaPurpose`, add a `similarityScope()` arm, or decide it is never
   flagged.
 - Classify the method in the census with the reason.
+
+## Stored objects and deletion
+
+Each working or reviewed original, display copy, thumbnail and Live clip has a
+foreign key into `media_objects`. Identity is the exact disk and key. The
+locator hashes those two strings for indexing. The nullable `sha256` is a
+separate digest of verified bytes. Browser hashes never populate it. Size is
+nullable when the old row did not record it. There is no stored reference count.
+
+Use Media model saves (including quiet saves) to change keys. Bulk SQL bypasses
+the lock and FK synchronization. The legacy rekey command holds its old keys in
+the move ledger until its explicit delete pass. Library retention and soft
+deletion keep the media row and its FKs. Link grants reference that row and
+are revoked with it at permanent purge. Open rebuilds hold their own references
+until they close, even if the source disappears.
+
+The last detach commits a delete job on the object row. An after-commit attempt
+and the scheduled `media:retry-object-deletes` worker use the same lock and
+recheck references. Signed PUTs delay deletion through expiry plus a minute.
+A failed storage request leaves a logged retry with bounded exponential backoff.
+Retired keys prevent a late attach. HLS output, including keys under each
+content ID, stays under transcoder cleanup.
+
+### Rollout
+
+1. Quiesce old writers and workers during migration and restart them on the new
+   code. The migration backfills live and trashed rows, pending key moves and
+   open rebuilds without reading the bucket. Existing key columns remain the
+   read path. No sharing or content matching is enabled.
+2. Keep the scheduler running. Run `php artisan media:reconcile-objects` with
+   read/list access to the media disks. It scans managed prefixes, checks ready
+   objects, and reports missing or inconsistent references, unreferenced rows
+   and unregistered keys. It returns nonzero on drift and never changes data.
+   Run off peak and repeat on a quiet store to rule out concurrent changes.
+3. Investigate drift before any future sharing rollout. Require a clean report.
+   Verified copies must have fresh, write-once keys under `verified-media/`.
+   No current presigner, copy or upload path can write there.
