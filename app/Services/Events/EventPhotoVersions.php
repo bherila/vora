@@ -9,6 +9,7 @@ use App\Enums\RestrictionCapability;
 use App\Models\Media;
 use App\Models\User;
 use App\Services\FileStorageService;
+use App\Services\Media\PhotoVersionGroups;
 use App\Services\Moderation\RestrictionGate;
 use App\Support\PerceptualHash;
 use App\Support\RecolourMatch;
@@ -17,7 +18,11 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
-/** Likely visual versions only: no original, metadata or Saved reference is replaced. */
+/**
+ * Likely visual versions only: no original, metadata or Saved reference is
+ * replaced. An uploader's own versions group at completion; versions from
+ * different attendees group when approved ({@see PhotoVersionGroups}).
+ */
 class EventPhotoVersions
 {
     public const NEAR_CANDIDATE_LIMIT = 512;
@@ -31,6 +36,9 @@ class EventPhotoVersions
     private const RECOLOUR_THUMBNAIL_MAX_BYTES = 2 * 1024 * 1024;
 
     private const MIME_TYPES = ['image/jpeg', 'image/png', 'image/heic', 'image/heif'];
+
+    /** {@see self::groupKey()} in SQL. */
+    private const GROUP_SQL = 'COALESCE(media.version_group_ulid, media.photo_group_ulid, media.ulid)';
 
     public static function supportsMime(string $mime): bool
     {
@@ -106,6 +114,9 @@ class EventPhotoVersions
             // the new locked row changes; older media locks and Saves stay intact.
             $media->photo_group_ulid = $candidate->photo_group_ulid ?? $candidate->ulid;
             $media->saveQuietly();
+            // An approved photo joined a version group on approval; it now
+            // follows its own versions instead.
+            app(PhotoVersionGroups::class)->reassign($media);
         }
     }
 
@@ -255,9 +266,11 @@ class EventPhotoVersions
         $mimeTypes = "'".implode("','", self::MIME_TYPES)."'";
         $published = "media.type = 'photo' AND media.mime_type IN (".$mimeTypes.") AND media.upload_status = 'ready' AND media.moderation_status = 'approved'";
         $kind = 'CASE WHEN '.$published.' THEN 1 ELSE 0 END';
-        $key = 'CASE WHEN '.$published.' THEN COALESCE(media.photo_group_ulid, media.ulid) ELSE media.ulid END';
+        // Versions from every uploader the query allows, never others: the
+        // window ranks only rows the viewer can already see.
+        $key = 'CASE WHEN '.$published.' THEN '.self::GROUP_SQL.' ELSE media.ulid END';
         $ranked = (clone $query)->reorder()->setEagerLoads([])->select('media.id')
-            ->selectRaw('ROW_NUMBER() OVER (PARTITION BY media.event_id, media.user_id, '.$kind.', '.$key.' ORDER BY '.$this->rankOrder().') AS version_rank');
+            ->selectRaw('ROW_NUMBER() OVER (PARTITION BY media.event_id, '.$kind.', '.$key.' ORDER BY '.$this->rankOrder().') AS version_rank');
         $ids = DB::query()->fromSub($ranked->toBase(), 'ranked_photos')->select('id')->where('version_rank', 1);
 
         // Select only actual Media columns, never dirty synthetic attributes
@@ -279,14 +292,25 @@ class EventPhotoVersions
         return $query;
     }
 
+    /**
+     * The group a photo's card stands for: the versions group it joined across
+     * uploaders ({@see PhotoVersionGroups}), else its uploader's own versions.
+     */
+    public static function groupKey(Media $media): string
+    {
+        return $media->version_group_ulid ?? $media->photo_group_ulid ?? $media->ulid;
+    }
+
     /** @param Builder<Media> $query @return Builder<Media> */
     public function inGroup(Builder $query, Media $anchor): Builder
     {
-        $root = $anchor->photo_group_ulid ?? $anchor->ulid;
+        $key = self::groupKey($anchor);
 
-        return $query->where('event_id', $anchor->event_id)->where('user_id', $anchor->user_id)
-            ->where(fn (Builder $group) => $group->where('photo_group_ulid', $root)
-                ->orWhere(fn (Builder $original) => $original->whereNull('photo_group_ulid')->where('ulid', $root)));
+        return $query->where('event_id', $anchor->event_id)
+            ->where(fn (Builder $group) => $group->where('version_group_ulid', $key)
+                ->orWhere(fn (Builder $legacy) => $legacy->whereNull('version_group_ulid')
+                    ->where(fn (Builder $own) => $own->where('photo_group_ulid', $key)
+                        ->orWhere(fn (Builder $original) => $original->whereNull('photo_group_ulid')->where('ulid', $key)))));
     }
 
     /** @param Builder<Media> $query @return Builder<Media> */
@@ -312,14 +336,14 @@ class EventPhotoVersions
                 $groups->orWhere(fn (Builder $group) => $this->inGroup($group, $photo));
             }
         });
-        $partition = 'media.event_id, media.user_id, COALESCE(media.photo_group_ulid, media.ulid)';
-        $ranked = $query->select(['media.event_id', 'media.user_id', 'media.ulid'])->selectRaw('COALESCE(media.photo_group_ulid, media.ulid) AS photo_root')
+        $partition = 'media.event_id, '.self::GROUP_SQL;
+        $ranked = $query->select(['media.event_id', 'media.ulid'])->selectRaw(self::GROUP_SQL.' AS photo_root')
             ->selectRaw('COUNT(*) OVER (PARTITION BY '.$partition.') AS visible_count')
             ->selectRaw('ROW_NUMBER() OVER (PARTITION BY '.$partition.' ORDER BY '.$this->rankOrder().') AS version_rank');
-        $groups = DB::query()->fromSub($ranked->toBase(), 'visible_versions')->where('version_rank', 1)->get()->keyBy(fn (object $row): string => $row->event_id.':'.$row->user_id.':'.$row->photo_root);
+        $groups = DB::query()->fromSub($ranked->toBase(), 'visible_versions')->where('version_rank', 1)->get()->keyBy(fn (object $row): string => $row->event_id.':'.$row->photo_root);
         $result = [];
         foreach ($photos as $photo) {
-            $group = $groups->get($photo->event_id.':'.$photo->user_id.':'.($photo->photo_group_ulid ?? $photo->ulid));
+            $group = $groups->get($photo->event_id.':'.self::groupKey($photo));
             if ($group !== null && (int) $group->visible_count > 1) {
                 $result[$photo->id] = ['visible_count' => (int) $group->visible_count, 'preferred_ulid' => $group->ulid, 'is_preferred' => $group->ulid === $photo->ulid];
             }

@@ -8,6 +8,7 @@ use App\Enums\MediaType;
 use App\Enums\ModerationStatus;
 use App\Enums\OriginalDownloadOverride;
 use App\Services\Events\EventAccess;
+use App\Services\Media\PhotoVersionGroups;
 use App\Support\HeifPhoto;
 use App\Support\InstanceFeatures;
 use App\Traits\HasPrivacyPolicy;
@@ -82,6 +83,8 @@ class Media extends Model
         // Dedup plumbing is internal; only the admin presenter exposes it.
         'file_hash',
         'duplicate_of_media_id',
+        // Names a row that may belong to another uploader or be hidden now.
+        'version_group_ulid',
         'pdq_hash',
         'pdq_checked_at',
         'photo_border',
@@ -212,6 +215,14 @@ class Media extends Model
                 $media->submitted_at = $media->freshTimestamp();
             }
         });
+        // A version group belongs to one place: a photo moved into an Event
+        // compares again with that Event's photos, never with its old group.
+        static::updating(function (Media $media): void {
+            if ($media->isDirty(['purpose', 'event_id'])) {
+                $media->version_group_ulid = null;
+            }
+        });
+        static::saved(fn (Media $media) => app(PhotoVersionGroups::class)->assign($media));
     }
 
     /**

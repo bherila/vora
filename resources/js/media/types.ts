@@ -65,6 +65,14 @@ export interface MediaCharacter {
   display_name: string;
 }
 
+/** The versions an Explore card stands for, counted among those the viewer can see. */
+export interface MediaVersions {
+  /** Versions, this card's included. */
+  count: number;
+  /** When an admin turned bylines on: who shared the best of them, each named as a byline is. */
+  uploaders?: MediaByline[];
+}
+
 export interface MediaByline {
   display_name: string;
   avatar_url: string | null;
@@ -149,6 +157,11 @@ export interface MediaItem {
    * persona's media names the persona, never the account behind it.
    */
   byline?: MediaByline | null;
+  /**
+   * Explore only: present when the card stands for more than one version of a
+   * photo (copies from different uploaders) that this viewer can see.
+   */
+  versions?: MediaVersions | null;
   created_at: string | null;
   /** Present only on the single-media view: whether the current viewer saved it. */
   favorited?: boolean;

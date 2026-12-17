@@ -6,10 +6,10 @@ metadata summary: location, capture time, and camera information. Format and fil
 size do not establish quality. This is a useful preference, not a proof of image
 fidelity. Every version remains available for inspection, Save, and download.
 
-Grouping applies to JPEG, PNG, HEIC and HEIF photos from one uploader in the same Event.
-The gallery separates older groups by uploader when it reads them, so client
-metadata can only influence the ranking of that uploader’s own photos.
-Videos, GIF and AVIF images remain separate. An exact normalized visual hash can
+Grouping applies to JPEG, PNG, HEIC and HEIF photos in the same Event: an
+uploader's own versions (below), and copies from different attendees, such as
+one AirDropped photo that several of them upload (see "Versions from different
+uploaders"). Videos, GIF and AVIF images remain separate. An exact normalized visual hash can
 match any of that uploader’s photos in the Event. Near matches compare at most the latest
 512 eligible originals and allow a distance of four bits in a 256-bit perceptual
 hash. Near matching is best effort and can miss older variants or group similar
@@ -40,6 +40,44 @@ dimensions:
 For a delivery whose copies have lost their capture time, the
 `events:import-photos --version-suffix` option groups them by file name instead.
 
+## Versions from different uploaders
+
+Event galleries and Explore also put copies of one photo from different
+uploaders on one card (`App\Services\Media\PhotoVersionGroups`). The card
+shows the best copy the viewer can see, ranked as above, with the number of
+versions on the tile. In an Event the version inspector lists every visible
+version and its uploader. In Explore, when an administrator has turned bylines
+on, the card also names who shared the best ten versions, each named as the
+byline names an item: a persona's copy names the persona, never its account.
+
+Two photos are versions when they have the same file hash, or perceptual hashes
+at most four bits apart and the same aspect ratio (`photo_width` and
+`photo_height`; a photo without recorded dimensions matches only by file hash).
+The newest 512 candidates are compared for a near match; exact hashes use an
+index.
+
+- **Only shared photos are compared.** A photo joins a group once, when it is
+  first shared with everyone who can see its place: an approved photo in an
+  Event, compared with that Event's other approved photos, or an approved
+  Everyone + discoverable gallery photo, compared with other such photos.
+  Private, unlisted, unreviewed and Library copies are never compared with
+  anyone else's, and nothing is compared across Events. A photo listed later
+  is compared then. The group is stored on the row (`version_group_ulid`) and
+  never returned by the API. Moving a photo into an Event clears it.
+- **Visibility first.** Every listing collapses its rows only after applying
+  what the viewer may see: audience, Event access, blocks, mutes, restrictions,
+  "Show my media" and the listing's own filters. The card's image, its count and
+  the uploaders it names come only from those rows, so a version the viewer
+  cannot see never changes the card. A copy made private later still names the
+  group it joined, but drops out of every card it is hidden from.
+- **An uploader's own versions stay together.** An Event photo takes the group
+  that one of its uploader's own versions already joined. When the upload is
+  grouped with those versions after approval, it follows them.
+- The first group a photo joins is kept: groups are never merged later.
+  Photos shared before this existed have no group until
+  `php artisan media:group-photo-versions` (1,000 photos per run, oldest first;
+  run it until it groups none) gives them one.
+
 The gallery chooses its card after applying attendee and Favorites filters.
 Version counts and preferences use only photos the current viewer can access
 that have passed review. An uploader's private, unreviewed photos remain separate
@@ -55,4 +93,5 @@ and flags for location, capture time and camera metadata; it does not add raw
 coordinates, timestamps, camera names or a complete EXIF record. Authorized
 original downloads naturally retain whatever metadata the original contained.
 Client-supplied summaries and visual hashes are hints rather than independent
-server verification of image quality.
+server verification of image quality. Across uploaders they decide which copy a
+card shows; see [SECURITY.md](../SECURITY.md).

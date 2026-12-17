@@ -72,6 +72,16 @@ enforces are listed under "Security invariants" in [AGENTS.md](AGENTS.md).
   matches the original, as with every client-made thumbnail. It trusts administrators
   and the page's code.
 
+- **Photo versions from different uploaders are grouped on their browsers' word.** Event
+  galleries and Explore show one card for copies of a photo from different uploaders
+  (`PhotoVersionGroups`, docs/event-photo-versions.md). A match by perceptual hash and the
+  card's choice of copy rest on the hash and dimensions each uploader's browser reported;
+  only the file hash is checked by storage, and only with `media.upload_checksums` on. So an
+  uploader who reports another shared photo's hash and larger dimensions can have their own
+  approved picture shown on that photo's card. Admin review of each upload, the version
+  count on the card and, in an Event, the version inspector listing every copy and its
+  uploader are what limit this; nothing compares the pictures themselves.
+
 - **Public share links are bearer tokens.** Anyone holding a `/s/{token}` URL can view
   that one item without an account until the link expires (at most 30 days) or stops
   qualifying (see [docs/media/moderation-and-privacy.md](docs/media/moderation-and-privacy.md)).
