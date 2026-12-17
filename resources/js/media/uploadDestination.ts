@@ -2,7 +2,7 @@
  * Where the upload page sends files. `library` is the viewer's Library
  * outside any collection. A null ulid is an Event or a collection still to be
  * chosen: the page opened on Events or the Library with nothing selected, and
- * nothing uploads until the viewer picks one. The server picks the starting
+ * files upload privately until Submit. The server picks the starting
  * destination from the page's query (MediaUploadPageController).
  */
 export type MediaUploadDestination =

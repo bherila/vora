@@ -1,5 +1,5 @@
 import { ChevronLeft, CircleHelp, Eye, Grid2x2Plus, Plus, Upload } from 'lucide-react';
-import { type DragEvent, type MouseEvent, useEffect, useId, useRef, useState } from 'react';
+import { type DragEvent, type MouseEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { AudienceField } from '@/community/AudienceField';
@@ -21,6 +21,7 @@ import { fetchBatchMedia, fetchUnsubmittedBatches, pageDestination, serverDestin
 import { UploadGridTile } from '@/media/UploadGridTile';
 import { UploadIdentityChips } from '@/media/UploadIdentityChips';
 import { uploadsSkipReview } from '@/media/uploadReview';
+import { UploadTileList } from '@/media/UploadTileList';
 import { useCompactLayout } from '@/media/useCompactLayout';
 import { useScreenWakeLock } from '@/media/useScreenWakeLock';
 import { type GridTile, isBusy, submittableUlids, useUploadGrid } from '@/media/useUploadGrid';
@@ -120,7 +121,7 @@ export function UploadGrid({
   const chosen = destination.kind === 'event' ? selectedEvent !== undefined : destination.kind === 'collection' ? selectedCollection !== undefined : true;
   const target = chosen ? serverDestination(destination) : null;
   const grid = useUploadGrid({ destination: target, characterId });
-  const { tiles } = grid;
+  const { tiles, remove, retry } = grid;
 
   const [audience, setAudience] = useState<Audience>('everyone');
   const [audienceUserIds, setAudienceUserIds] = useState<number[]>([]);
@@ -194,7 +195,7 @@ export function UploadGrid({
       : selectedCollection?.shared
         ? `This collection is shared. Its members can view and save these${skipReview ? '' : ' after review'}.`
         : 'Only you. Share the collection to let others view them.';
-  const summary = isProfile
+  const summary = target === null ? 'Files upload privately. Choose a destination before submitting.' : isProfile
     ? onlyMe
       ? `Only you can see ${several ? 'these uploads' : 'this upload'}. Nothing is posted to the feed.`
       : [
@@ -207,11 +208,11 @@ export function UploadGrid({
       : selectedCollection?.shared
         ? `Submitting adds ${these} to ${place}. Its members can see ${several ? 'them' : 'it'}${skipReview ? '' : ' after review'}.`
         : `Submitting adds ${these} to ${place}. Only you can see ${several ? 'them' : 'it'}.`;
-  const privacyTitle = destination.kind === 'event' ? (selectedEvent ? `${selectedEvent.visibility === 'specific' ? 'Selected attendees of' : 'Everyone at'} ${selectedEvent.name}` : 'Choose an event')
+  const privacyTitle = target === null ? 'Only you' : destination.kind === 'event' ? (selectedEvent ? `${selectedEvent.visibility === 'specific' ? 'Selected attendees of' : 'Everyone at'} ${selectedEvent.name}` : 'Choose an event')
     : destination.kind === 'library' || destination.kind === 'collection' ? (selectedCollection?.shared ? `Members of ${selectedCollection.name}` : 'Only you')
       : persona ? `${persona.display_name}’s privacy: ${audienceLabel(persona.audience, persona.audience_user_ids.length)}`
         : `${audienceLabel(audience, audienceUserIds.length)}${announce && !onlyMe ? ' · posted to the feed' : ''}`;
-  const privacySub = destination.kind === 'event' ? `${eventUploadsRequireReview ? 'After review · ' : ''}event access decides this`
+  const privacySub = target === null ? 'Choose where to submit' : destination.kind === 'event' ? `${eventUploadsRequireReview ? 'After review · ' : ''}event access decides this`
     : destination.kind === 'library' || destination.kind === 'collection' ? (selectedCollection?.shared ? 'The collection is shared' : 'Share the collection to let others see')
       : 'Tap to change who can see these';
 
@@ -291,20 +292,20 @@ export function UploadGrid({
     else addFiles(Array.from(event.dataTransfer.files ?? []));
   };
 
-  const removeTiles = (ids: number[]): void => {
+  const removeTiles = useCallback((ids: number[]): void => {
     if (submitting || working) return;
     if (reasonFor !== null && ids.includes(reasonFor)) setReasonFor(null);
-    void grid.remove(ids).catch((error: unknown) => toast.error(typeof error === 'string' ? error : 'Could not delete an uploaded file. It stays private in Your media.'));
-  };
+    void remove(ids).catch((error: unknown) => toast.error(typeof error === 'string' ? error : 'Could not delete an uploaded file. It stays private in Your media.'));
+  }, [remove, submitting, working, reasonFor]);
 
-  const activate = (tile: GridTile): void => {
+  const activate = useCallback((tile: GridTile): void => {
     if (selecting) {
       setSelected((ids) => ids.includes(tile.id) ? ids.filter((id) => id !== tile.id) : [...ids, tile.id]);
       return;
     }
     if (tile.status === 'skipped') setReasonFor((open) => open === tile.id ? null : tile.id);
-    else if (tile.status === 'failed' && tile.file && !submitted && !submitting) grid.retry([tile.id]);
-  };
+    else if (tile.status === 'failed' && tile.file && !submitted && !submitting) retry([tile.id]);
+  }, [retry, selecting, submitted, submitting]);
 
   /** Back, Start over and Stop ask first while files are uploaded but not submitted. */
   const requestLeave = (event: MouseEvent<HTMLAnchorElement>): void => {
@@ -355,7 +356,10 @@ export function UploadGrid({
   };
 
   const continueBatch = async (batch: UnsubmittedBatch): Promise<void> => {
-    const next = pageDestination(batch.destination);
+    const unassigned = batch.destination.kind === 'unassigned';
+    const next: MediaUploadDestination | null = unassigned
+      ? (collections && !events?.length ? { kind: 'collection', ulid: null } : { kind: 'event', ulid: null })
+      : pageDestination(batch.destination);
     if (next === null) {
       toast.error('That upload’s destination is no longer available. Discard it, or submit its files from Your media.');
       return;
@@ -364,7 +368,7 @@ export function UploadGrid({
     try {
       const items = await fetchBatchMedia(batch.upload_batch);
       onDestinationChange(next);
-      grid.adopt(batch.upload_batch, items);
+      grid.adopt(batch.upload_batch, items, unassigned);
       setOffer(null);
     } catch (error) {
       toast.error(typeof error === 'string' ? error : 'Could not load those uploads. Try again.');
@@ -412,12 +416,13 @@ export function UploadGrid({
 
   const reasonTile = reasonFor === null ? undefined : tiles.find((tile) => tile.id === reasonFor);
   const reason = reasonTile ? skipReason(reasonTile, place, libraryName) : null;
-  const locked = grid.started || submitting || submitted !== null;
+  const locked = (grid.started && chosen) || submitting || submitted !== null;
   const verb = isProfile ? `Post ${plural(expected, 'file')}` : compact ? `Add ${plural(expected, 'file')}` : `Add ${plural(expected, 'file')} to ${place}`;
   const submitLabel = submitting ? 'Submitting…' : busy && compact ? 'Waiting for uploads…' : verb;
   const submitDisabled = busy || working || submitting || target === null || ulids.length + unknown.length === 0;
   const left = activeCount + waitingCount;
-  const submitNote = busy
+  const chooseBeforeSubmit = target === null && tiles.length > 0;
+  const submitNote = chooseBeforeSubmit ? 'Choose where to submit. Until then, only you can see these files.' : busy
     ? compact ? `You can submit when uploading finishes (${left} left).` : `Available when uploading finishes (${left} left).${hasVideo ? ' Videos can keep processing after you submit.' : ''}`
     : hasVideo && ulids.length > 0 ? 'Videos keep processing after you submit.' : '';
 
@@ -428,9 +433,9 @@ export function UploadGrid({
   const progressSub = submitted
     ? (destination.kind === 'library' || (destination.kind === 'collection' && !selectedCollection?.shared) ? 'Only you can see them.'
       : `${(isProfile ? !skipReview : destination.kind === 'event' ? eventUploadsRequireReview : !skipReview) ? 'Visible after review' : 'Shared'}${hasVideo ? ' · videos finish processing in the background' : ''}`)
-    : busy ? (target === null ? 'Choose where these go to start uploading' : 'Keep this page open')
+    : busy ? (target === null ? 'Uploading privately. Choose where to submit when ready.' : 'Keep this page open')
       : counted.length === 0 ? (ulids.length > 0 ? 'Files you added before can still be submitted' : '')
-        : `Ready to submit${failedCount ? ` · ${failedCount} failed` : ''}`;
+        : chooseBeforeSubmit ? 'Only you can see these files.' : `Ready to submit${failedCount ? ` · ${failedCount} failed` : ''}`;
   const counts: { label: string; value: string }[] = submitted
     ? [{ label: 'Added', value: String(submitted.count) }, { label: 'Skipped', value: String(submitted.skipped) }]
     : busy
@@ -511,28 +516,28 @@ export function UploadGrid({
     </div>;
 
   const caption = `${plural(tiles.length, 'file')}${skippedCount ? compact ? ` · ${skippedCount} skipped` : ' · tap a skipped file to see why' : ''}`;
-  const tileGrid = <>
-    <ul role="list" aria-label="Files in this upload" className={cn('grid', compact ? 'grid-cols-3 gap-0.5' : 'grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-1 px-3.5 pb-4.5 pt-3.5')}>
-      {tiles.map((tile) => {
-        const tileReason = !compact && reasonFor === tile.id && reason
-          ? <div id={reasonId} data-upload-reason className="absolute left-0 top-[calc(100%+8px)] z-20 w-62 rounded-lg border bg-popover p-3.5 text-[13.5px] leading-snug text-popover-foreground shadow-xl">
-            <div className="mb-0.5 font-semibold">{reason.title}</div>
-            <div className="text-muted-foreground">{reason.text}</div>
-            {reason.href && <a href={reason.href} className="mt-1.5 inline-block font-medium underline underline-offset-4">View the one already there</a>}
-          </div>
-          : undefined;
-        return <UploadGridTile key={tile.id} tile={tile} compact={compact} submitted={submitting || submitted !== null} selecting={selecting}
-          selected={selected.includes(tile.id)} expanded={!compact && reasonFor === tile.id} reasonId={reasonId}
-          onActivate={() => activate(tile)} onRemove={() => removeTiles([tile.id])} reason={tileReason} />;
-      })}
-      {!selecting && !submitted && <li className="list-none">
+  const tileCount = tiles.length + (!selecting && !submitted ? 1 : 0);
+  const tileGrid = <UploadTileList compact={compact} count={tileCount} expanded={tiles.findIndex((tile) => tile.id === reasonFor)}>
+    {(index, columns) => {
+      const tile = tiles[index];
+      if (!tile) return <li key="add" style={columns ? { gridColumn: index % columns + 1, gridRow: Math.floor(index / columns) + 1 } : undefined} aria-posinset={index + 1} aria-setsize={tileCount} className="list-none">
         <button type="button" onClick={chooseFiles} aria-label={compact ? 'Add more photos and videos' : 'Add more files'}
           className={cn('flex aspect-square w-full flex-col items-center justify-center gap-1 text-[13px] text-muted-foreground', compact ? 'bg-muted' : 'rounded-md border-[1.5px] border-dashed bg-muted/40')}>
           <Plus aria-hidden="true" className="size-6" strokeWidth={1.8} />Add more
         </button>
-      </li>}
-    </ul>
-  </>;
+      </li>;
+      const tileReason = !compact && reasonFor === tile.id && reason
+        ? <div id={reasonId} data-upload-reason className="absolute left-0 top-[calc(100%+8px)] z-20 w-62 rounded-lg border bg-popover p-3.5 text-[13.5px] leading-snug text-popover-foreground shadow-xl">
+          <div className="mb-0.5 font-semibold">{reason.title}</div>
+          <div className="text-muted-foreground">{reason.text}</div>
+          {reason.href && <a href={reason.href} className="mt-1.5 inline-block font-medium underline underline-offset-4">View the one already there</a>}
+        </div>
+        : undefined;
+      return <UploadGridTile key={tile.id} tile={tile} columns={columns} position={index + 1} total={tileCount} compact={compact} submitted={submitting || submitted !== null} selecting={selecting}
+        selected={selected.includes(tile.id)} expanded={!compact && reasonFor === tile.id} reasonId={reasonId}
+        onActivate={activate} onRemove={removeTiles} reason={tileReason} />;
+    }}
+  </UploadTileList>;
   const notices = <>
     {grid.pairing && <p role="status" className="px-4 text-sm">Checking for Live Photos…</p>}
     {scanning && <p role="status" className="px-4 text-sm">Reading folders…</p>}
@@ -544,6 +549,7 @@ export function UploadGrid({
     ? <Button asChild className={cn('w-full font-semibold', compact ? 'h-12 rounded-xl text-base' : 'h-12 rounded-[10px] text-base')}><a href={doneHref}>View {place}</a></Button>
     : <>
       {reusing && <p className="text-sm">Previously submitted files keep their existing privacy settings.</p>}
+      {grid.choiceError && <p role="alert" className="text-sm">Could not save the destination for resume. You can still submit here.</p>}
       {submitWarning && <p role="alert" className="text-sm">{submitWarning}</p>}
       <Button type="button" disabled={submitDisabled} aria-describedby={submitNote ? 'upload-submit-note' : undefined} onClick={() => void submit()}
       className={cn('w-full font-semibold', compact ? 'h-12 rounded-xl text-base' : 'h-12 rounded-[10px] text-base')}>{submitLabel}</Button>
@@ -679,12 +685,6 @@ export function UploadGrid({
         <h1 className="mb-1 mt-2 break-words text-3xl font-bold leading-tight">{heading}</h1>
         <p className="text-muted-foreground">Drop photos, videos or folders anywhere in the grid. They upload right away; nothing is shared until you submit. {tipsLink}</p>
       </div>
-      {isProfile && <UploadIdentityChips disabled={working || submitting || submitted !== null} />}
-      <div className="min-w-60 flex-[0_1_300px]">
-        <UploadDestinationPicker destination={destination} profile={profile !== null} events={events} collections={collections} libraryName={libraryName}
-          disabled={locked || working} onChange={onDestinationChange} />
-        {locked && !submitted && <p className="mt-1 text-xs text-muted-foreground">To change where these go, start over.</p>}
-      </div>
     </div>
     {resumeOffer}
     <div className="flex flex-wrap items-start gap-6">
@@ -714,7 +714,13 @@ export function UploadGrid({
           </div>}
         </section>
       </div>
-      <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-4">
+      <aside aria-label="Upload controls" className="flex min-w-0 flex-[1_1_320px] flex-col gap-4 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:p-1">
+      {isProfile && <UploadIdentityChips disabled={working || submitting || submitted !== null} />}
+      <div className="min-w-0">
+        <UploadDestinationPicker destination={destination} profile={profile !== null} events={events} collections={collections} libraryName={libraryName}
+          disabled={locked || working} onChange={onDestinationChange} />
+        {locked && !submitted && <p className="mt-1 text-xs text-muted-foreground">To change where these go, start over.</p>}
+      </div>
         {(tiles.length > 0 || submitted) && <div role="status" aria-live="polite" className="flex flex-col gap-2.5 rounded-[14px] border bg-card px-4 py-3.5 shadow-[0_10px_30px_rgba(0,0,0,0.10)]">
           <div className="flex items-center gap-2.5">
             {done && doneMark}
@@ -734,14 +740,14 @@ export function UploadGrid({
           {!submitted && profileControls}
           {!submitted && <p className="rounded-[10px] border border-blue-200 bg-blue-50 px-3.5 py-3 text-sm text-blue-950 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-100">{summary}</p>}
           <div className="relative flex flex-col">
-            {busy && !submitted && !confirm && !tipsOpen && <div role="tooltip" id="upload-submit-tip" className="absolute bottom-[calc(100%+10px)] left-1/2 w-max max-w-65 -translate-x-1/2 rounded-lg bg-zinc-900 px-2.5 py-1.5 text-center text-[13px] leading-snug text-white">
+            {busy && !chooseBeforeSubmit && !submitted && !confirm && !tipsOpen && <div role="tooltip" id="upload-submit-tip" className="absolute bottom-[calc(100%+10px)] left-1/2 w-max max-w-65 -translate-x-1/2 rounded-lg bg-zinc-900 px-2.5 py-1.5 text-center text-[13px] leading-snug text-white">
               Wait for uploads to finish<span aria-hidden="true" className="absolute -bottom-1.25 left-1/2 -ml-1.25 size-2.5 rotate-45 bg-zinc-900" />
             </div>}
             {submitButton}
           </div>
           {submitNote && !submitted && <p id="upload-submit-note" className="-mt-2 text-[13px] text-muted-foreground">{submitNote}</p>}
         </section>
-      </div>
+      </aside>
     </div>
     {dialogs}
   </div>;

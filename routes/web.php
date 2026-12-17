@@ -418,6 +418,7 @@ Route::middleware(['auth', 'approved'])->group(function () {
         // Submit can announce a batch to followers: its own, tighter limiter.
         Route::post('/commit', [UploadController::class, 'commit'])->middleware('throttle:upload-submit');
         Route::get('/batches', [UploadController::class, 'batches']);
+        Route::patch('/batches/{batch}/destination', [UploadController::class, 'choose'])->whereUuid('batch')->middleware('throttle:upload-reserve');
         Route::get('/batches/{batch}', [UploadController::class, 'batch']);
         Route::delete('/unsubmitted', [UploadController::class, 'discard'])->middleware('throttle:upload-discard');
     });

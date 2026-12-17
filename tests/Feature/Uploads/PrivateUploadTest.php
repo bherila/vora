@@ -79,6 +79,57 @@ class PrivateUploadTest extends TestCase
         return Media::factory()->for($owner)->approved()->create(['file_hash' => self::HASH, ...$attributes]);
     }
 
+    public function test_files_can_land_before_a_destination_and_resume_stays_private_until_submit(): void
+    {
+        config(['instance.modules.profiles' => false]);
+        $owner = $this->account();
+        $other = $this->account();
+        $event = $this->event($owner, $other);
+        $batch = (string) Str::uuid();
+        $choice = ['kind' => 'event', 'ulid' => $event->ulid];
+        $request = ['upload_batch' => $batch, 'destination' => null];
+        $response = $this->reserve($owner, $request)->assertCreated()->assertJsonPath('destination', null);
+        $media = Media::query()->where('ulid', $response->json('data.ulid'))->sole();
+        $media->forceFill(['upload_status' => 'ready'])->save();
+        $this->assertNull($media->submitted_at);
+        $this->assertFalse($media->discoverable);
+        $this->getJson('/api/uploads/batches')->assertOk()->assertJsonPath('data.0.destination.kind', 'unassigned');
+        $this->actingAs($other)->getJson('/api/media/by-ulid/'.$media->ulid)->assertNotFound();
+        $path = "/api/uploads/batches/$batch/destination";
+        $this->patchJson($path, ['destination' => $choice])->assertNotFound();
+        $this->actingAs($owner)->patchJson($path, ['destination' => ['kind' => 'event', 'ulid' => $this->event($other)->ulid]])->assertNotFound();
+        $this->patchJson($path, ['destination' => $choice])->assertOk();
+        $this->reserve($owner, $request)->assertCreated();
+        $this->getJson('/api/uploads/batches')->assertOk()->assertJsonPath('data.0.destination.ulid', $event->ulid);
+        $this->assertNull($media->refresh()->event_id);
+        $this->assertNull($media->submitted_at);
+        $commit = ['upload_batch' => $batch, 'request_id' => (string) Str::uuid(), 'media_ulids' => [$media->ulid]];
+        $this->postJson('/api/uploads/commit', $commit + ['destination' => null])->assertUnprocessable();
+        $this->postJson('/api/uploads/commit', $commit + ['destination' => $choice])->assertOk();
+        $this->assertSame($event->id, $media->refresh()->event_id);
+        $this->assertNotNull($media->submitted_at);
+    }
+
+    public function test_unassigned_checks_only_block_own_drafts_and_submit_rechecks_final_scope(): void
+    {
+        $owner = $this->account();
+        $this->ready($owner);
+        $this->ready($this->account(), ['submitted_at' => null]);
+        $check = ['hashes' => [self::HASH], 'destination' => null];
+        $this->actingAs($owner)->postJson('/api/uploads/duplicates', $check)->assertOk()->assertJsonPath('duplicates', []);
+        $batch = (string) Str::uuid();
+        $payload = ['upload_batch' => $batch, 'destination' => null, 'file_hash' => self::HASH];
+        $ulid = $this->reserve($owner, $payload)->assertCreated()->json('data.ulid');
+        $media = Media::where('ulid', $ulid)->sole();
+        $media->forceFill(['upload_status' => 'ready'])->save();
+        $this->postJson('/api/uploads/duplicates', $check)->assertOk()->assertJsonPath('duplicates', [self::HASH]);
+        $this->reserve($owner, $payload)->assertConflict();
+        $this->postJson('/api/uploads/commit', ['upload_batch' => $batch, 'request_id' => (string) Str::uuid(),
+            'media_ulids' => [$ulid], 'destination' => ['kind' => 'profile'], 'audience' => 'followers',
+        ])->assertUnprocessable()->assertJsonValidationErrors('media_ulids.0');
+        $this->assertNull($media->refresh()->submitted_at);
+    }
+
     public function test_a_private_upload_is_only_me_unsubmitted_and_announces_nothing(): void
     {
         $owner = $this->account();

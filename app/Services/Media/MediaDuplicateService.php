@@ -135,13 +135,13 @@ class MediaDuplicateService
      * uploads count as well, wherever they were meant to go, because Submit
      * can adopt one instead of storing the bytes twice.
      */
-    public function findExactDuplicateForPrivateUpload(User $user, ?string $fileHash, UploadDestination $destination): ?Media
+    public function findExactDuplicateForPrivateUpload(User $user, ?string $fileHash, ?UploadDestination $destination): ?Media
     {
         if ($fileHash === null || $fileHash === '') {
             return null;
         }
 
-        return $this->findExactDuplicateInDestination($user, $fileHash, $destination)
+        return ($destination === null ? null : $this->findExactDuplicateInDestination($user, $fileHash, $destination))
             ?? $this->unsubmittedScope($user)->where('file_hash', $fileHash)->orderBy('id')->first();
     }
 
@@ -152,9 +152,9 @@ class MediaDuplicateService
      * @param  list<string>  $hashes
      * @return list<string>
      */
-    public function exactDuplicateHashesForPrivateUpload(User $user, array $hashes, UploadDestination $destination): array
+    public function exactDuplicateHashesForPrivateUpload(User $user, array $hashes, ?UploadDestination $destination): array
     {
-        $inDestination = $destination->strategy->exactDuplicateHashes($user, $hashes, $destination);
+        $inDestination = $destination === null ? [] : $destination->strategy->exactDuplicateHashes($user, $hashes, $destination);
         $unsubmitted = $this->unsubmittedScope($user)->whereIn('file_hash', $hashes)->distinct()->pluck('file_hash')->all();
 
         return array_values(array_unique([...$inDestination, ...$unsubmitted]));
