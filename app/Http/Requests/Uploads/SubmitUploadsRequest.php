@@ -10,6 +10,7 @@ use App\Models\Character;
 use App\Models\User;
 use App\Rules\AllExist;
 use App\Services\Moderation\RestrictionGate;
+use App\Services\Uploads\Destinations\UploadDestinations;
 use App\Services\Uploads\UploadDestination;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
@@ -19,16 +20,14 @@ use Illuminate\Validation\Rule;
  * Submit (POST /api/uploads/commit): send up to 100 of the owner's uploads to
  * one destination with the privacy chosen for it. A batch larger than that is
  * submitted in several calls sharing `upload_batch`, each with its own
- * `request_id`. Profile privacy fields are refused for other destinations.
+ * `request_id`. Fields a destination does not take (its strategy's
+ * allowedFields()) are refused: profile privacy fields for any other one.
  */
 class SubmitUploadsRequest extends FormRequest
 {
     use ValidatesAudience;
 
     public const MAX_MEDIA = 100;
-
-    /** Fields that only mean something for the profile destination. */
-    private const PROFILE_FIELDS = ['character_id', 'audience', 'audience_user_ids', 'discoverable', 'interest_ids', 'announce', 'privacy_edits'];
 
     private ?UploadDestination $destination = null;
 
@@ -50,7 +49,7 @@ class SubmitUploadsRequest extends FormRequest
             'upload_batch' => ['required', 'uuid'],
             'destination' => ['required', 'array:kind,ulid,confirm_shared'],
             'destination.kind' => ['required', 'string', Rule::in(UploadDestinationKind::values())],
-            'destination.ulid' => ['nullable', 'required_if:destination.kind,event', 'prohibited_if:destination.kind,profile', 'ulid'],
+            'destination.ulid' => UploadDestinations::ulidRules(),
             // A shared collection shows its items to its members whatever the
             // item's own privacy, so the client must have said so.
             'destination.confirm_shared' => ['sometimes', 'boolean'],
@@ -80,13 +79,14 @@ class SubmitUploadsRequest extends FormRequest
             if ($validator->errors()->isNotEmpty()) {
                 return;
             }
-            if (! $this->isProfile()) {
-                foreach (self::PROFILE_FIELDS as $field) {
-                    if ($this->has($field)) {
-                        $validator->errors()->add($field, 'Only a profile destination takes this field.');
-                    }
+            // Each destination's strategy names the destination-specific fields it takes.
+            $allowed = UploadDestinations::for(UploadDestinationKind::from((string) $this->input('destination.kind')))->allowedFields();
+            foreach (array_diff(UploadDestinations::KIND_FIELDS, $allowed) as $field) {
+                if ($this->has($field)) {
+                    $validator->errors()->add($field, 'Only a '.implode(' or ', UploadDestinations::kindsAllowing($field)).' destination takes this field.');
                 }
-
+            }
+            if (! $this->isProfile()) {
                 return;
             }
             if ($this->input('character_id') === null) {

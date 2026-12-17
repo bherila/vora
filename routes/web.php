@@ -275,7 +275,8 @@ Route::middleware(['auth', 'approved'])->group(function () {
         Route::get('/items', [LibraryController::class, 'index']);
         Route::post('/notes', [LibraryController::class, 'storeNote']);
         Route::post('/upload-duplicates', UploadDuplicateController::class)->middleware('throttle:60,1,library-upload-duplicates')->name('library.upload-duplicates');
-        Route::post('/uploads', [LibraryController::class, 'upload']);
+        // Superseded by POST /api/uploads; kept for one release for cached clients and the service worker.
+        Route::post('/uploads', [LibraryController::class, 'upload'])->middleware('throttle:library-upload-reserve');
         Route::post('/save', [LibraryController::class, 'save']);
         Route::post('/items/bulk', LibraryBulkController::class);
         Route::post('/items/bulk-save', [BulkTransferController::class, 'save'])->middleware('throttle:10,1,bulk-save')->name('bulk-transfer.library.save');
@@ -402,8 +403,9 @@ Route::middleware(['auth', 'approved'])->group(function () {
     // reserved files complete through the /api/media routes below. These work
     // on every instance that can upload, event-only ones included.
     Route::prefix('api/uploads')->group(function () {
-        Route::post('/', [UploadController::class, 'reserve'])->middleware('throttle:120,1,upload-reserve');
-        Route::post('/duplicates', [UploadController::class, 'duplicates'])->middleware('throttle:60,1,upload-duplicates');
+        // Per account and destination kind (RateLimits), never per destination ulid.
+        Route::post('/', [UploadController::class, 'reserve'])->middleware('throttle:upload-reserve');
+        Route::post('/duplicates', [UploadController::class, 'duplicates'])->middleware('throttle:upload-duplicates');
         // Submit can announce a batch to followers: its own, tighter limiter.
         Route::post('/commit', [UploadController::class, 'commit'])->middleware('throttle:upload-submit');
         Route::get('/batches', [UploadController::class, 'batches']);
@@ -414,7 +416,8 @@ Route::middleware(['auth', 'approved'])->group(function () {
     Route::prefix('api/media')->group(function () {
         Route::get('/', [MediaController::class, 'index']);
         Route::post('/upload-duplicates', UploadDuplicateController::class)->middleware(['module:profiles', 'throttle:60,1,media-upload-duplicates'])->name('media.upload-duplicates');
-        // Each upload compares its hash with the owner's recent photos.
+        // Each upload compares its hash with the owner's recent photos. Superseded
+        // by POST /api/uploads; kept for one release for cached clients.
         Route::post('/', [MediaController::class, 'store'])->middleware('throttle:120,1,media-upload');
         Route::patch('/bulk', [MediaController::class, 'bulkUpdate']);
         Route::delete('/bulk', [MediaController::class, 'bulkDestroy']);
