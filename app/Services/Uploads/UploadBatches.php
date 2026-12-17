@@ -16,11 +16,20 @@ class UploadBatches
      * Record a private upload's batch with its intended destination. A batch
      * has one destination: reserving into it for another one is refused.
      */
-    public function reserve(User $lockedUser, string $batch, UploadDestination $destination): UploadBatch
+    public function reserve(User $lockedUser, string $batch, ?UploadDestination $destination): UploadBatch
     {
         $existing = $this->find($lockedUser, $batch);
         if ($existing === null) {
             return $this->create($lockedUser, $batch, $destination);
+        }
+        // A reserve already in flight must not erase a choice made meanwhile.
+        if ($destination === null) {
+            return $existing;
+        }
+        if ($existing->destination_kind === null) {
+            $existing->forceFill($destination->batchAttributes())->save();
+
+            return $existing;
         }
         if (! $destination->isBatchDestination($existing)) {
             throw ValidationException::withMessages([
@@ -48,10 +57,10 @@ class UploadBatches
         return UploadBatch::query()->where('user_id', $user->id)->where('batch', strtolower($batch))->first();
     }
 
-    private function create(User $lockedUser, string $batch, UploadDestination $destination): UploadBatch
+    private function create(User $lockedUser, string $batch, ?UploadDestination $destination): UploadBatch
     {
         $record = new UploadBatch(['batch' => strtolower($batch)]);
-        $record->forceFill(['user_id' => $lockedUser->id, ...$destination->batchAttributes()])->save();
+        $record->forceFill(['user_id' => $lockedUser->id, ...($destination?->batchAttributes() ?? ['destination_kind' => null])])->save();
 
         return $record;
     }
