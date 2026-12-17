@@ -3,10 +3,14 @@ import type { ReactNode } from 'react';
 
 import { MediaThumbnail } from '@/media/MediaGrid';
 import type { MediaItem } from '@/media/types';
+import { useNearbyPreview } from '@/media/useNearbyPreview';
+import { WINDOW_THRESHOLD, WindowedTileList } from '@/media/WindowedTileList';
 import { safeInternalUrl } from '@/security/dom-url';
 
 interface MediaThumbnailGridProps {
   items: MediaItem[];
+  /** The gallery may consist of many small days, each below the row threshold. */
+  gallerySize?: number;
   getHref: (item: MediaItem) => string | null;
   /** While selecting, tiles toggle selection instead of opening the item. */
   selecting?: boolean;
@@ -22,7 +26,7 @@ interface MediaThumbnailGridProps {
   priorityCount?: number;
 }
 
-/** Columns at the widest breakpoint (lg:grid-cols-6). */
+/** Columns at the widest gallery breakpoint in WindowedTileList. */
 export const THUMBNAIL_GRID_FIRST_ROW = 6;
 
 /**
@@ -32,6 +36,7 @@ export const THUMBNAIL_GRID_FIRST_ROW = 6;
 export function MediaThumbnailGrid({
   items,
   getHref,
+  gallerySize = items.length,
   selecting = false,
   selectedIds = [],
   onSelectionChange,
@@ -40,20 +45,25 @@ export function MediaThumbnailGrid({
   priorityCount = THUMBNAIL_GRID_FIRST_ROW,
 }: MediaThumbnailGridProps) {
   const selected = new Set(selectedIds);
+  const smallDay = items.length <= WINDOW_THRESHOLD && gallerySize > WINDOW_THRESHOLD;
   const toggle = (item: MediaItem, checked: boolean): void => {
     onSelectionChange?.(checked ? [...selectedIds, item.id] : selectedIds.filter((id) => id !== item.id));
   };
 
   return (
-    <ul className="-mx-4 grid grid-cols-3 gap-0.5 sm:mx-0 sm:grid-cols-4 sm:gap-1 lg:grid-cols-6" data-layout="media-thumbnails">
-      {items.map((item, index) => {
+    <WindowedTileList layout="gallery" count={items.length} itemKey={(index) => items[index]!.id}
+      canFocus={(index) => selecting ? canSelect(items[index]!) : !!safeInternalUrl(getHref(items[index]!))}>
+      {(index) => {
+        const item = items[index]!;
         const label = item.title || item.original_filename || 'Untitled media';
         const href = safeInternalUrl(getHref(item));
         const selectable = selecting && !!onSelectionChange && canSelect(item);
-        const tile = <MediaThumbnail item={item} priority={index < priorityCount} />;
+        const tile = smallDay
+          ? <DayThumbnail item={item} priority={index < priorityCount} />
+          : <MediaThumbnail item={item} priority={index < priorityCount} />;
 
         return (
-          <li key={item.id} className="relative aspect-square overflow-hidden bg-muted">
+          <>
             {selectable ? (
               <label className="block h-full w-full">
                 {/* Covers the tile, so tapping anywhere on it is tapping the checkbox. */}
@@ -81,9 +91,19 @@ export function MediaThumbnailGrid({
               </span>
             )}
             {renderOverlay?.(item)}
-          </li>
+          </>
         );
-      })}
-    </ul>
+      }}
+    </WindowedTileList>
   );
+}
+
+interface DayThumbnailProps {
+  item: MediaItem;
+  priority: boolean;
+}
+
+function DayThumbnail({ item, priority }: DayThumbnailProps) {
+  const { ref, visible } = useNearbyPreview(true, priority);
+  return <span ref={ref} className="block size-full">{visible && <MediaThumbnail item={item} priority={priority} />}</span>;
 }

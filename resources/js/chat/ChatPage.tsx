@@ -15,6 +15,7 @@ import {
   INBOX_POLL_MS,
   useAdaptivePolling,
 } from '@/lib/useAdaptivePolling';
+import { useOnline } from '@/lib/useOnline';
 
 const CONVERSATION_PATH = /^\/messages\/([0-9A-HJKMNP-TV-Z]{26})$/i;
 
@@ -72,7 +73,7 @@ export function ChatPage() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState('');
-  const [online, setOnline] = useState(() => navigator.onLine !== false);
+  const online = useOnline();
   const syncEtagRef = useRef<string | null>(null);
   const messagesRef = useRef<ChatMessage[]>([]);
   const selectedIdRef = useRef<string | null>(selectedId);
@@ -104,16 +105,6 @@ export function ChatPage() {
     lastReadRef.current = null;
     window.history.replaceState({}, '', '/messages');
     setError(notice);
-  }, []);
-
-  useEffect(() => {
-    const update = (): void => setOnline(navigator.onLine !== false);
-    window.addEventListener('online', update);
-    window.addEventListener('offline', update);
-    return () => {
-      window.removeEventListener('online', update);
-      window.removeEventListener('offline', update);
-    };
   }, []);
 
   const loadInbox = useCallback(async (cursor: string | null = null): Promise<void> => {

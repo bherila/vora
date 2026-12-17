@@ -79,6 +79,21 @@ class PrivateUploadTest extends TestCase
         return Media::factory()->for($owner)->approved()->create(['file_hash' => self::HASH, ...$attributes]);
     }
 
+    public function test_private_reservation_retry_is_bound_to_one_owner_and_payload_and_only_while_pending(): void
+    {
+        $owner = $this->account();
+        $body = ['upload_request_id' => (string) Str::uuid(), 'upload_batch' => (string) Str::uuid(), 'destination' => null];
+        $first = $this->reserve($owner, $body)->assertCreated()->json('data.id');
+        $this->reserve($owner, $body)->assertCreated()->assertJsonPath('data.id', $first);
+        $this->reserve($owner, $body + ['size' => 9])->assertConflict();
+        $this->assertSame(1, Media::where('user_id', $owner->id)->count());
+        $this->assertNotSame($first, $this->reserve($this->account(), $body)->assertCreated()->json('data.id'));
+        $media = Media::findOrFail($first);
+        $this->assertArrayNotHasKey('upload_request_id', $media->toArray());
+        $media->update(['upload_status' => 'ready']);
+        $this->reserve($owner, $body)->assertConflict();
+    }
+
     public function test_files_can_land_before_a_destination_and_resume_stays_private_until_submit(): void
     {
         config(['instance.modules.profiles' => false]);

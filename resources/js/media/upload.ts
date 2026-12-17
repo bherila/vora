@@ -1,4 +1,4 @@
-import { UploadHttpError } from '@/media/uploadRequest';
+import { retryAfterMs, UploadHttpError } from '@/media/uploadRequest';
 
 /**
  * PUT a file to a presigned URL using XHR so we can report progress (the fetch
@@ -150,7 +150,7 @@ export async function uploadMultipartFile(file: File, options: UploadMultipartFi
     }
 
     options.signal?.throwIfAborted();
-    // This endpoint consumes its multipart ID, so do not blindly retry completion.
+    // The caller retries only the idempotent API step, never its derivative uploads.
     await options.complete(Array.from(completed.values()).sort((a, b) => a.part_number - b.part_number));
     removeMultipartSession(options.sessionKey);
     options.onProgress(1);
@@ -182,7 +182,18 @@ function putBlobToSignedUrl(
       xhr.setRequestHeader(name, value);
     }
 
+    // A mobile network can disappear without an error or an offline event.
+    // Limit inactivity, not the total transfer time of a large file.
+    let timer: number;
+    const watch = (): void => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        reject(new UploadHttpError(408, 'Upload stalled.'));
+        xhr.abort();
+      }, 60_000);
+    };
     xhr.upload.onprogress = (event) => {
+      watch();
       if (event.lengthComputable) {
         onProgress(event.loaded / event.total);
       }
@@ -192,7 +203,7 @@ function putBlobToSignedUrl(
       if (xhr.status >= 200 && xhr.status < 300) {
         resolve({ etag: xhr.getResponseHeader('ETag') });
       } else {
-        reject(new UploadHttpError(xhr.status, `Upload failed (HTTP ${xhr.status}).`));
+        reject(new UploadHttpError(xhr.status, `Upload failed (HTTP ${xhr.status}).`, false, null, retryAfterMs(xhr.getResponseHeader('Retry-After'))));
       }
     };
 
@@ -209,7 +220,11 @@ function putBlobToSignedUrl(
     options.signal?.addEventListener('abort', abort, { once: true });
     xhr.onerror = () => reject(new Error('Upload failed: network error.'));
     xhr.onabort = () => reject(new DOMException('Upload canceled.', 'AbortError'));
-    xhr.onloadend = () => options.signal?.removeEventListener('abort', abort);
+    xhr.onloadend = () => {
+      window.clearTimeout(timer);
+      options.signal?.removeEventListener('abort', abort);
+    };
+    watch();
     xhr.send(file);
   });
 }
@@ -253,7 +268,11 @@ export async function withRetries<T>(operation: () => Promise<T>, signal?: Abort
       }
       lastError = err;
       if (attempt < MAX_ATTEMPTS) {
-        await delay(Math.min(1000 * 2 ** (attempt - 1), MAX_BACKOFF_MS), signal);
+        const cap = Math.min(1000 * 2 ** (attempt - 1), MAX_BACKOFF_MS);
+        const wait = err instanceof UploadHttpError ? err.retryAfter : 0;
+        // A timeout larger than the browser accepts would fire immediately.
+        if (wait > 2_147_483_647 - cap) throw err;
+        await delay(wait + Math.round(cap * (0.5 + Math.random() / 2)), signal);
       }
     }
   }
