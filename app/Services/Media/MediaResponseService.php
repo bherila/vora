@@ -4,6 +4,7 @@ namespace App\Services\Media;
 
 use App\Enums\MediaDerivativeKind;
 use App\Models\Media;
+use App\Models\MediaObject;
 use App\Models\User;
 use App\Services\FileStorageService;
 use App\Support\MediaPresenter;
@@ -53,13 +54,12 @@ class MediaResponseService
                 stable: true,
             );
         } elseif ($shouldSignOriginal && ! $media->requiresPhotoPreview()) {
-            $extras['url'] = $this->storage->getSignedViewUrl(
-                $media->disk,
-                $media->playbackObjectKey(),
-                $ttl,
-                $media->mime_type,
-                stable: ! $media->type->isVideo(),
-            );
+            // A rejected item's working original can be a shared object.
+            // Never expose its common storage key to the uploader.
+            $key = $media->playbackObjectKey();
+            $extras['url'] = str_starts_with($key, MediaObject::VERIFIED_PREFIX)
+                ? route('media.asset', ['ulid' => $media->ulid, 'variant' => 'original'], false)
+                : $this->storage->getSignedViewUrl($media->disk, $key, $ttl, $media->mime_type, stable: ! $media->type->isVideo());
         }
 
         $thumbnailKey = $media->playbackThumbnailKey();

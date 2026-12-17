@@ -63,6 +63,7 @@ class Media extends Model
      * @var list<string>
      */
     protected $hidden = [
+        'object_key',
         'original_object_id',
         'reviewed_object_id',
         'thumbnail_object_id',
