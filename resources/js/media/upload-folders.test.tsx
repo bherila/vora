@@ -50,6 +50,7 @@ it('queues mixed roots and all directory batches with local paths and sends only
   expect(screen.getByText(/Skipped 1 .*Could not read 1/)).toBeVisible();
   expect(screen.getByLabelText('Title for Trip/Day 2/Photos/one.jpg')).toHaveValue('one');
   fireEvent.click(screen.getByRole('button', { name: 'Remove Trip/one.jpg' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
   await screen.findByText('3 of 3 uploaded');
   const calls = jest.mocked(uploadMediaFile).mock.calls.map(([item]) => item);
@@ -79,6 +80,7 @@ it('queues shared files once on the event page, keeps the selected event and exc
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.getByLabelText('Destination event')).toHaveValue('party');
   expect(screen.queryByLabelText('Who can see this?')).toBeNull();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
   await waitFor(() => expect(uploadMediaFile).toHaveBeenCalledWith(expect.objectContaining({ destination: { kind: 'event', ulid: 'party' } })));
   expect(takeSharedFiles).toHaveBeenCalledTimes(1);

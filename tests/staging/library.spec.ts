@@ -615,6 +615,15 @@ test('Event profile real media inherits restricted access, visible favorites and
       await batch.getByRole('button', { name: 'Done', exact: true }).click();
       await expect(batch).toHaveCount(0);
       expect(batchReservations, 'Successful batch files are not uploaded again on retry').toBe(2);
+
+      // Reselect both files on a fresh page. Neither should reach a reservation.
+      await uploader.goto(`/events/upload?event_ulid=${shared.ulid}`);
+      await batch.locator('input[type="file"]:not([webkitdirectory])').setInputFiles(['batch-first.png', 'batch-last.png']
+        .map((name) => new URL(`./.fixtures/${name}`, import.meta.url).pathname));
+      await expect(batch.getByText('2 files are already shared here and were skipped.')).toBeVisible();
+      await expect(batch.getByRole('list', { name: 'Selected uploads' })).toHaveCount(0);
+      await expect(batch.getByRole('button', { name: 'Upload', exact: true })).toBeDisabled();
+      expect(batchReservations).toBe(2);
     } finally {
       releaseFirstCompletion?.();
       await uploader.unroute('**/api/media/*/complete', holdCompletion);

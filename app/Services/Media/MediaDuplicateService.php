@@ -38,6 +38,34 @@ class MediaDuplicateService
     private const PDQ_THRESHOLD = 31;
 
     /**
+     * The selection check and the reservation must agree. Gallery reservations
+     * check all of the owner's ready uploads, including those on personas.
+     *
+     * @return Builder<Media>
+     */
+    private function exactScope(User $user, MediaPurpose $purpose, ?Event $event = null): Builder
+    {
+        $query = Media::query()->where('user_id', $user->id)->where('upload_status', 'ready');
+
+        return match ($purpose) {
+            MediaPurpose::Gallery => $query,
+            MediaPurpose::Library => $query->whereHas('libraryItems', fn ($q) => $q->where('user_id', $user->id)),
+            MediaPurpose::Event => $query->where('event_id', $event?->id ?? throw new \InvalidArgumentException('Missing event.')),
+            default => throw new \InvalidArgumentException('Unsupported upload destination.'),
+        };
+    }
+
+    /**
+     * @param  list<string>  $hashes
+     * @return list<string>
+     */
+    public function exactDuplicateHashes(User $user, array $hashes, MediaPurpose $purpose, ?Event $event = null): array
+    {
+        return $this->exactScope($user, $purpose, $event)
+            ->whereIn('file_hash', $hashes)->distinct()->pluck('file_hash')->all();
+    }
+
+    /**
      * The owner's existing, completed, byte-identical upload, if any. Used to
      * reject an exact re-upload before a new pending row is created.
      */
@@ -47,10 +75,8 @@ class MediaDuplicateService
             return null;
         }
 
-        return Media::query()
-            ->where('user_id', $user->id)
+        return $this->exactScope($user, MediaPurpose::Gallery)
             ->where('file_hash', $fileHash)
-            ->where('upload_status', 'ready')
             ->when($excludeId !== null, fn ($q) => $q->whereKeyNot($excludeId))
             ->first();
     }
@@ -66,11 +92,8 @@ class MediaDuplicateService
             return null;
         }
 
-        return Media::query()
-            ->where('user_id', $user->id)
-            ->where('event_id', $event->id)
+        return $this->exactScope($user, MediaPurpose::Event, $event)
             ->where('file_hash', $fileHash)
-            ->where('upload_status', 'ready')
             ->first();
     }
 
@@ -85,11 +108,8 @@ class MediaDuplicateService
             return null;
         }
 
-        return Media::query()
-            ->where('user_id', $user->id)
+        return $this->exactScope($user, MediaPurpose::Library)
             ->where('file_hash', $fileHash)
-            ->where('upload_status', 'ready')
-            ->whereHas('libraryItems', fn ($q) => $q->where('user_id', $user->id))
             ->first();
     }
 

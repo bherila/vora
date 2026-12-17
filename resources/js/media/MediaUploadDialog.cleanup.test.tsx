@@ -15,6 +15,7 @@ interface MockFileDropzoneProps {
 jest.mock('@/media/uploadRequest', () => ({
   ...jest.requireActual<typeof import('@/media/uploadRequest')>('@/media/uploadRequest'),
   postUpload: jest.fn(),
+  findUploadDuplicates: async () => new Set(),
 }));
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() } }));
 jest.mock('@/identity', () => ({ useActiveIdentityId: () => null }));
@@ -53,11 +54,12 @@ function createdUpload(id = 41, useMultipart = false) {
   };
 }
 
-function startUpload(files: File[] = [new File(['photo'], 'photo.jpg', { type: 'image/jpeg' })]) {
+async function startUpload(files: File[] = [new File(['photo'], 'photo.jpg', { type: 'image/jpeg' })]) {
   const refresh = jest.fn();
   render(<MediaUploadDialog characters={[]} lastInterestIds={[]} onUploaded={refresh} libraryCollectionUlid={null} />);
   fireEvent.click(screen.getByRole('button', { name: 'Upload media' }));
   fireEvent.change(screen.getByLabelText('Choose uploads'), { target: { files } });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
 
   return refresh;
@@ -74,7 +76,7 @@ describe('MediaUploadDialog reservation cleanup', () => {
 
   it('cancels a failed direct PUT reservation and refreshes storage before allowing retry', async () => {
     put.mockRejectedValueOnce(new Error('Storage connection lost.'));
-    const refresh = startUpload();
+    const refresh = await startUpload();
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Storage connection lost.'));
     expect(post).toHaveBeenCalledWith('/api/media/41/cancel-upload', {});
@@ -87,7 +89,7 @@ describe('MediaUploadDialog reservation cleanup', () => {
     put.mockImplementation((_url, _file, _headers, _onProgress, options) => new Promise<void>((_resolve, reject) => {
       options?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
     }));
-    const refresh = startUpload();
+    const refresh = await startUpload();
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel upload' }));
 
@@ -105,7 +107,7 @@ describe('MediaUploadDialog reservation cleanup', () => {
       if (url === '/api/media/41/cancel-upload') throw new Error('A completed upload cannot be canceled.');
       throw new Error(`Unexpected request: ${url}`);
     });
-    const refresh = startUpload();
+    const refresh = await startUpload();
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Completion response was lost.'));
     expect(post).toHaveBeenCalledWith('/api/media/41/cancel-upload', {});
@@ -120,7 +122,7 @@ describe('MediaUploadDialog reservation cleanup', () => {
       if (url === '/api/media/41/cancel-upload') return { success: true };
       throw new Error(`Unexpected request: ${url}`);
     });
-    const refresh = startUpload([new File(['video'], 'video.mp4', { type: 'video/mp4' })]);
+    const refresh = await startUpload([new File(['video'], 'video.mp4', { type: 'video/mp4' })]);
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Multipart initialization failed.'));
     expect(post).toHaveBeenCalledWith('/api/media/41/cancel-upload', {});
@@ -152,7 +154,7 @@ describe('MediaUploadDialog reservation cleanup', () => {
         }).catch(reject);
       });
     }));
-    const refresh = startUpload([
+    const refresh = await startUpload([
       new File(['first'], 'first.mp4', { type: 'video/mp4' }),
       new File(['second'], 'second.mp4', { type: 'video/mp4' }),
     ]);
@@ -181,7 +183,7 @@ describe('MediaUploadDialog reservation cleanup', () => {
       throw new Error(`Unexpected request: ${url}`);
     });
     multipart.mockRejectedValue(new Error('Temporary part upload failure.'));
-    const refresh = startUpload([new File(['video'], 'video.mp4', { type: 'video/mp4', lastModified: 1234 })]);
+    const refresh = await startUpload([new File(['video'], 'video.mp4', { type: 'video/mp4', lastModified: 1234 })]);
 
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
     expect(window.localStorage.length).toBe(1);
@@ -200,7 +202,7 @@ describe('MediaUploadDialog reservation cleanup', () => {
     let nextId = 41;
     post.mockImplementation(async (url) => url === '/api/library/uploads' ? createdUpload(nextId++) : { success: true });
     put.mockResolvedValueOnce().mockRejectedValueOnce(new Error('Second upload failed.'));
-    const refresh = startUpload([
+    const refresh = await startUpload([
       new File(['first'], 'first.jpg', { type: 'image/jpeg' }),
       new File(['second'], 'second.jpg', { type: 'image/jpeg' }),
     ]);

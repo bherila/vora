@@ -63,6 +63,7 @@ use App\Http\Controllers\StaticPageController;
 use App\Http\Controllers\Story\AuthorshipInviteController;
 use App\Http\Controllers\Story\StoryAuthorController;
 use App\Http\Controllers\StoryController;
+use App\Http\Controllers\UploadDuplicateController;
 use App\Http\Controllers\VideoChapterController;
 use App\Http\Controllers\VideoMomentController;
 use App\Services\Auth\SignIn;
@@ -268,6 +269,7 @@ Route::middleware(['auth', 'approved'])->group(function () {
     Route::prefix('api/library')->group(function () {
         Route::get('/items', [LibraryController::class, 'index']);
         Route::post('/notes', [LibraryController::class, 'storeNote']);
+        Route::post('/upload-duplicates', UploadDuplicateController::class)->middleware('throttle:60,1,library-upload-duplicates')->name('library.upload-duplicates');
         Route::post('/uploads', [LibraryController::class, 'upload']);
         Route::post('/save', [LibraryController::class, 'save']);
         Route::post('/items/bulk', LibraryBulkController::class);
@@ -393,6 +395,7 @@ Route::middleware(['auth', 'approved'])->group(function () {
 
     Route::prefix('api/media')->group(function () {
         Route::get('/', [MediaController::class, 'index']);
+        Route::post('/upload-duplicates', UploadDuplicateController::class)->middleware(['module:profiles', 'throttle:60,1,media-upload-duplicates'])->name('media.upload-duplicates');
         // Each upload compares its hash with the owner's recent photos.
         Route::post('/', [MediaController::class, 'store'])->middleware('throttle:120,1,media-upload');
         Route::patch('/bulk', [MediaController::class, 'bulkUpdate']);
