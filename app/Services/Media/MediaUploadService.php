@@ -262,6 +262,8 @@ class MediaUploadService
             ? $this->storage->getSignedUploadUrl((string) $media->live_disk, $media->live_object_key, (string) $media->live_mime_type, (int) $media->live_expected_size_bytes, $ttl)
             : null;
 
+        app(MediaObjectService::class)->signed($media, $ttl);
+
         return [
             'media' => $media,
             'upload_url' => $signed['url'],
@@ -317,18 +319,6 @@ class MediaUploadService
             $owner, $size === null ? null : $size + (int) $liveSize, (int) $media->multipart_expected_size_bytes,
         );
         if (! $withinQuota || ($size !== null && $size > $media->type->maxBytes())) {
-            $this->storage->deleteFile($media->disk, $media->object_key);
-
-            if ($media->thumbnail_key !== null) {
-                $this->storage->deleteFile((string) config('media.thumbnail_disk'), $media->thumbnail_key);
-            }
-            if ($media->display_key !== null) {
-                $this->storage->deleteFile(MediaDerivativeKind::Display->disk(), $media->display_key);
-            }
-            if ($media->hasLiveClip()) {
-                $this->storage->deleteFile((string) $media->live_disk, (string) $media->live_object_key);
-            }
-
             $this->abortActiveMultipartUpload($media);
 
             $media->forceDelete();
@@ -356,7 +346,6 @@ class MediaUploadService
             $maxThumbnailBytes = (int) config('media.thumbnail.max_bytes');
 
             if ($thumbnailSize === null || ($maxThumbnailBytes > 0 && $thumbnailSize > $maxThumbnailBytes)) {
-                $this->storage->deleteFile($thumbnailDisk, $media->thumbnail_key);
                 $media->thumbnail_key = null;
             }
         }
@@ -448,7 +437,6 @@ class MediaUploadService
 
         if (! $verified) {
             Log::info('Live clip refused at upload completion.', ['media_id' => $media->id, 'reason' => $info === null ? 'unreadable' : (count($ids) > 1 ? 'identifier' : 'duration')]);
-            $this->storage->deleteFile((string) $media->live_disk, (string) $media->live_object_key);
             $media->forceFill([
                 'live_disk' => null, 'live_object_key' => null, 'live_original_filename' => null, 'live_mime_type' => null,
                 'live_size_bytes' => null, 'live_expected_size_bytes' => null, 'live_duration_ms' => null, 'live_content_id' => null,
@@ -668,7 +656,7 @@ class MediaUploadService
 
         $ttl = (int) config('media.multipart.url_ttl', 30);
 
-        return $uniquePartNumbers
+        $urls = $uniquePartNumbers
             ->map(function (int $partNumber) use ($media, $uploadId, $partSizes, $ttl): array {
                 $signed = $this->storage->getSignedMultipartUploadPartUrl(
                     $media->disk,
@@ -687,6 +675,9 @@ class MediaUploadService
             })
             ->values()
             ->all();
+        DB::transaction(fn () => app(MediaObjectService::class)->signed($media, $ttl, originalOnly: true));
+
+        return $urls;
     }
 
     /**
@@ -859,7 +850,6 @@ class MediaUploadService
         }
         $dimensions = $media->type === MediaType::Photo ? $this->landedDisplayDimensions($media) : null;
         if ($dimensions === null) {
-            $this->storage->deleteFile(MediaDerivativeKind::Display->disk(), $media->display_key);
             $media->display_key = null;
             $media->display_width = null;
             $media->display_height = null;

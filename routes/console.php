@@ -14,6 +14,7 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 // Sweep abandoned (never-completed) uploads hourly.
+Schedule::command('media:retry-object-deletes')->everyMinute()->withoutOverlapping();
 Schedule::command('media:prune-orphans')->hourly();
 // Read back worker-derived hashes (PDQ, HLS content id and perceptual matches)
 // for finished uploads, so near-duplicates are flagged even if nobody opens them.

@@ -2,9 +2,11 @@
 
 namespace Tests\Feature\Media;
 
+use App\Enums\MediaDerivativeKind;
 use App\Models\Media;
 use App\Models\User;
 use App\Services\FileStorageService;
+use App\Services\Media\MediaDerivativeRebuildService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -58,6 +60,21 @@ class RekeyOpaqueMediaTest extends TestCase
         $code = Artisan::call('media:rekey-opaque', $parameters);
 
         return [$code, Artisan::output()];
+    }
+
+    public function test_closing_a_rebuild_does_not_bypass_the_legacy_rollback_window(): void
+    {
+        $media = $this->legacyPhoto();
+        $rebuilds = app(MediaDerivativeRebuildService::class);
+        $rebuilds->start(User::factory()->admin()->create(), $media, MediaDerivativeKind::Thumbnail);
+
+        $this->assertSame(0, $this->rekey('--apply')[0]);
+        $this->assertNotSame($media->reviewed_object_key, $media->fresh()->reviewed_object_key);
+        $rebuilds->pruneAbandoned(now()->addDay());
+        Storage::disk('photos')->assertExists([$media->reviewed_object_key, $media->thumbnail_key, $media->reviewed_thumbnail_key]);
+        $this->travel(25)->hours();
+        $this->assertSame(0, $this->rekey('--delete-old', '--apply')[0]);
+        Storage::disk('photos')->assertMissing([$media->reviewed_object_key, $media->thumbnail_key, $media->reviewed_thumbnail_key]);
     }
 
     public function test_dry_run_is_the_default_and_writes_nothing(): void

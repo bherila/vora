@@ -116,7 +116,8 @@ class ThumbnailRebuildTest extends TestCase
         $heif = $this->photo(['mime_type' => 'image/heic', 'thumbnail_key' => null]);
         $unsnapshotted = $this->photo(['moderation_status' => ModerationStatus::Approved, 'thumbnail_key' => 'uploads/thumbnails/ok.jpg']);
         $disk->put('uploads/thumbnails/ok.jpg', 'ok');
-        $healthy = $this->photo(['moderation_status' => ModerationStatus::Approved, 'thumbnail_key' => 'uploads/thumbnails/ok.jpg', 'reviewed_thumbnail_key' => 'uploads/reviewed-thumbnails/ok.jpg']);
+        $disk->put('uploads/thumbnails/healthy.jpg', 'ok');
+        $healthy = $this->photo(['moderation_status' => ModerationStatus::Approved, 'thumbnail_key' => 'uploads/thumbnails/healthy.jpg', 'reviewed_thumbnail_key' => 'uploads/reviewed-thumbnails/ok.jpg']);
         $disk->put('uploads/reviewed-thumbnails/ok.jpg', 'ok');
         $this->photo(['moderation_status' => ModerationStatus::Rejected]);
         Media::factory()->pendingUpload()->create(['disk' => 'photos']);
@@ -327,6 +328,9 @@ class ThumbnailRebuildTest extends TestCase
         // The first rebuild wins; the second was started against the old state.
         $this->complete($first)->assertOk();
         $this->complete($second)->assertConflict()->assertJsonPath('code', 'stale');
+        // The signed PUT could still land until its tombstone expires.
+        $this->travel(32)->minutes();
+        $this->artisan('media:retry-object-deletes')->assertSuccessful();
         Storage::disk('photos')->assertMissing($second->object_key);
         Storage::disk('photos')->assertExists($first->object_key);
         $this->assertSame($first->object_key, $media->fresh()->thumbnail_key);
@@ -338,6 +342,9 @@ class ThumbnailRebuildTest extends TestCase
         $rebuild = $this->upload($reviewed, $this->jpeg());
         $reviewed->forceFill(['moderation_status' => ModerationStatus::Approved])->save();
         $this->complete($rebuild)->assertConflict();
+        // The signed PUT could still land until its tombstone expires.
+        $this->travel(32)->minutes();
+        $this->artisan('media:retry-object-deletes')->assertSuccessful();
         Storage::disk('photos')->assertMissing($rebuild->object_key);
         $this->assertNull($reviewed->fresh()->thumbnail_key);
 
@@ -347,6 +354,9 @@ class ThumbnailRebuildTest extends TestCase
         $deleted->delete();
         $this->get("/api/admin/media/derivative-rebuilds/{$rebuild->ulid}/source")->assertConflict();
         $this->complete($rebuild)->assertConflict();
+        // The signed PUT could still land until its tombstone expires.
+        $this->travel(32)->minutes();
+        $this->artisan('media:retry-object-deletes')->assertSuccessful();
         Storage::disk('photos')->assertMissing($rebuild->object_key);
     }
 
@@ -356,6 +366,9 @@ class ThumbnailRebuildTest extends TestCase
 
         $notJpeg = $this->upload($media, 'not-an-image');
         $this->complete($notJpeg)->assertUnprocessable()->assertJsonPath('code', 'not_jpeg');
+        // The signed PUT could still land until its tombstone expires.
+        $this->travel(32)->minutes();
+        $this->artisan('media:retry-object-deletes')->assertSuccessful();
         Storage::disk('photos')->assertMissing($notJpeg->object_key);
 
         $png = $this->upload($media, UploadedFile::fake()->image('t.png', 10, 10)->getContent());
@@ -377,6 +390,9 @@ class ThumbnailRebuildTest extends TestCase
         $big = $this->upload($media, str_repeat('x', 50));
         Storage::disk('photos')->put($big->object_key, str_repeat('x', 51));
         $this->complete($big)->assertUnprocessable()->assertJsonPath('code', 'too_large');
+        // The signed PUT could still land until its tombstone expires.
+        $this->travel(32)->minutes();
+        $this->artisan('media:retry-object-deletes')->assertSuccessful();
         Storage::disk('photos')->assertMissing($big->object_key);
 
         $unsigned = MediaDerivativeRebuild::query()->where('ulid', $this->start($media)->json('data.rebuild'))->firstOrFail();
@@ -411,6 +427,23 @@ class ThumbnailRebuildTest extends TestCase
         $this->start($this->photo())->assertCreated();
     }
 
+    public function test_renewing_a_same_size_put_extends_the_rebuild_tombstone(): void
+    {
+        $bytes = $this->jpeg();
+        $rebuild = $this->upload($this->photo(), $bytes);
+        $this->travel(25)->minutes();
+        $this->postJson("/api/admin/media/derivative-rebuilds/{$rebuild->ulid}/upload", ['size' => strlen($bytes)])->assertOk();
+        Storage::disk('photos')->put($rebuild->object_key, 'invalid');
+        $this->complete($rebuild)->assertUnprocessable();
+
+        $this->travel(10)->minutes();
+        $this->artisan('media:retry-object-deletes')->assertSuccessful();
+        Storage::disk('photos')->assertExists($rebuild->object_key);
+        $this->travel(22)->minutes();
+        $this->artisan('media:retry-object-deletes')->assertSuccessful();
+        Storage::disk('photos')->assertMissing($rebuild->object_key);
+    }
+
     public function test_abandoned_rebuilds_are_closed_and_their_objects_deleted_by_prune(): void
     {
         $media = $this->photo();
@@ -422,6 +455,9 @@ class ThumbnailRebuildTest extends TestCase
         Storage::disk('photos')->assertExists($abandoned->object_key);
 
         $this->artisan('media:prune-orphans')->assertSuccessful();
+        // The signed PUT could still land until its tombstone expires.
+        $this->travel(32)->minutes();
+        $this->artisan('media:retry-object-deletes')->assertSuccessful();
         Storage::disk('photos')->assertMissing($abandoned->object_key);
         Storage::disk('photos')->assertExists($recent->object_key);
         $this->assertSame([MediaDerivativeRebuild::STATUS_FAILED, 'abandoned'], [$abandoned->fresh()->status, $abandoned->fresh()->error]);
