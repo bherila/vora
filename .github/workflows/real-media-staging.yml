@@ -162,6 +162,10 @@ jobs:
           cache-from: type=gha,scope=vora-local-staging-minio-amd64
           cache-to: type=gha,scope=vora-local-staging-minio-amd64,mode=max
 
+      - name: Generate a disposable wrapping key for encrypted playback
+        run: |
+          echo "LOCAL_STAGING_HLS_KEKS=fixture:$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+
       - name: Start disposable loopback-only services
         run: docker compose -f docker/local/compose.yaml up -d --no-build
 

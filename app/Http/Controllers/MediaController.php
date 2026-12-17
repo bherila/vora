@@ -711,7 +711,7 @@ class MediaController extends Controller implements HasMiddleware
     public function streamHls(Request $request, Media $media, string $path = 'master.m3u8'): Response|RedirectResponse|JsonResponse
     {
         $this->authorizeOr404('view', $media);
-        $this->denyRestrictedNonOwnerView($request, $media);
+        $this->denyRestrictedNonOwnerView($request, $media, $this->hls->keyId($path) !== null);
 
         if (! in_array($media->purpose, [MediaPurpose::Gallery, MediaPurpose::Event], true)) {
             return response()->json(['success' => false, 'message' => 'Not found.'], 404);
@@ -732,6 +732,14 @@ class MediaController extends Controller implements HasMiddleware
 
         if (! $this->hls->ensureResolved($media)) {
             return response()->json(['success' => false, 'message' => 'HLS not available for this video.'], 404);
+        }
+
+        if (($dkId = $this->hls->keyId($path)) !== null) {
+            $key = $this->hls->dataKey($media, $dkId, false);
+            abort_if($key === null, 404, 'Not found.');
+            $this->auditPlayback($request, $media, 'hls_key', $path);
+
+            return response($key, 200, ['Content-Type' => 'application/octet-stream', 'Cache-Control' => 'private, no-store']);
         }
 
         if ($this->hls->isManifestPath($path)) {
@@ -771,7 +779,7 @@ class MediaController extends Controller implements HasMiddleware
     public function streamLive(Request $request, Media $media, string $path = 'master.m3u8'): Response|RedirectResponse|JsonResponse
     {
         $this->authorizeOr404('view', $media);
-        $this->denyRestrictedNonOwnerView($request, $media);
+        $this->denyRestrictedNonOwnerView($request, $media, $this->hls->keyId($path) !== null);
 
         if (! in_array($media->purpose, [MediaPurpose::Gallery, MediaPurpose::Event], true) || ! $media->hasLiveClip()) {
             return response()->json(['success' => false, 'message' => 'Not found.'], 404);
@@ -781,6 +789,14 @@ class MediaController extends Controller implements HasMiddleware
         }
         if (! $this->hls->isPlayerAssetPath($path) || ! $this->hls->ensureLiveResolved($media)) {
             return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+        }
+
+        if (($dkId = $this->hls->keyId($path)) !== null) {
+            $key = $this->hls->dataKey($media, $dkId, true);
+            abort_if($key === null, 404, 'Not found.');
+            $this->auditPlayback($request, $media, 'hls_key', $path);
+
+            return response($key, 200, ['Content-Type' => 'application/octet-stream', 'Cache-Control' => 'private, no-store']);
         }
 
         if ($this->hls->isManifestPath($path)) {
@@ -806,12 +822,13 @@ class MediaController extends Controller implements HasMiddleware
         return redirect()->away($segment['url'], 302, ['Cache-Control' => $segment['cache_control']]);
     }
 
-    private function denyRestrictedNonOwnerView(Request $request, Media $media): void
+    private function denyRestrictedNonOwnerView(Request $request, Media $media, bool $hide = false): void
     {
         $viewer = $request->user();
         if ($viewer instanceof User
             && $media->user_id !== $viewer->id
             && $this->restrictions->denies($viewer, RestrictionCapability::MediaView)) {
+            abort_if($hide, 404, 'Not found.');
             abort(403, 'Your account is restricted from viewing media.');
         }
     }
