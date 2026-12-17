@@ -1,3 +1,19 @@
+import type { Audience } from '@/media/types';
+
+/** A character the upload can be associated with (privacy is inherited from it). */
+export interface CharacterOption {
+  id: number;
+  display_name: string;
+  audience: Audience;
+  audience_user_ids: number[];
+}
+
+/** What a profile upload can choose from: the owner's personas and their last interests. */
+export interface ProfileUploadContext {
+  characters: CharacterOption[];
+  last_interest_ids: number[];
+}
+
 /**
  * Where the upload page sends files. `library` is the viewer's Library
  * outside any collection. A null ulid is an Event or a collection still to be
