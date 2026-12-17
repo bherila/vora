@@ -80,6 +80,8 @@ export interface SubmitOptions {
   confirmShared?: boolean;
   profile?: ProfileSubmitSettings | null;
   ulids: string[];
+  /** Retry the same chunk with the same id until its contents or settings change. */
+  requestIds?: Map<string, string>;
 }
 
 interface CommitResponse {
@@ -90,7 +92,7 @@ interface CommitResponse {
  * Submit in calls of at most 100, each with its own request id (a retry of
  * one call would resend the same id) and the same batch.
  */
-export async function submitUploads({ uploadBatch, destination, confirmShared, profile, ulids }: SubmitOptions, onChunk?: (done: number) => void): Promise<number> {
+export async function submitUploads({ uploadBatch, destination, confirmShared, profile, ulids, requestIds }: SubmitOptions, onChunk?: (done: number) => void): Promise<number> {
   const profileFields = destination.kind === 'profile' && profile ? (profile.characterId !== null
     ? { character_id: profile.characterId, interest_ids: profile.interestIds, announce: profile.announce }
     : {
@@ -104,14 +106,18 @@ export async function submitUploads({ uploadBatch, destination, confirmShared, p
   let done = 0;
   for (let start = 0; start < ulids.length; start += SUBMIT_CHUNK) {
     const chunk = ulids.slice(start, start + SUBMIT_CHUNK);
-    const response = await fetchWrapper.post('/api/uploads/commit', {
-      request_id: newUuid(),
+    const payload = {
       upload_batch: uploadBatch,
       destination: { ...destination, ...(confirmShared ? { confirm_shared: true } : {}) },
       media_ulids: chunk,
       ...profileFields,
-    }) as CommitResponse;
-    done += response?.data?.results?.length ?? chunk.length;
+    };
+    const fingerprint = JSON.stringify(payload);
+    const requestId = requestIds?.get(fingerprint) ?? newUuid();
+    requestIds?.set(fingerprint, requestId);
+    const response = await fetchWrapper.post('/api/uploads/commit', { ...payload, request_id: requestId }) as CommitResponse;
+    if (response?.data?.results?.length !== chunk.length) throw new Error('Could not confirm every file. Retry Submit.');
+    done += chunk.length;
     onChunk?.(done);
   }
   return done;

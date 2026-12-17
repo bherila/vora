@@ -129,6 +129,9 @@ export function UploadGrid({
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [working, setWorking] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const requestIds = useRef(new Map<string, string>());
+  const leaving = useRef(false);
+  const scanGeneration = useRef(0);
   const [submitted, setSubmitted] = useState<{ count: number; skipped: number } | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<number[]>([]);
@@ -151,7 +154,8 @@ export function UploadGrid({
   const skippedCount = tiles.length - counted.length;
   const busy = tiles.some(isBusy) || grid.pairing || scanning;
   const ulids = submittableUlids(tiles);
-  const expected = ulids.length + activeCount + waitingCount;
+  const unknown = tiles.filter((tile) => tile.status === 'uploaded' && tile.media && !tile.media.ulid).map((tile) => tile.media!.id);
+  const expected = ulids.length + unknown.length + activeCount + waitingCount;
   const hasVideo = tiles.some((tile) => tile.type === 'video' && tile.status !== 'skipped');
   const unsaved = submitted === null && (busy || uploadedCount > 0 || activeCount > 0);
   const percent = counted.length === 0 ? 0 : (uploadedCount + failedCount + tiles.reduce((sum, tile) => sum + (tile.status === 'preparing' || tile.status === 'uploading' ? tile.progress / 100 : 0), 0)) / counted.length * 100;
@@ -230,7 +234,7 @@ export function UploadGrid({
   // The browser's own prompt for a tab close or swipe back.
   useEffect(() => {
     if (!unsaved) return;
-    const warn = (event: BeforeUnloadEvent): void => { event.preventDefault(); event.returnValue = ''; };
+    const warn = (event: BeforeUnloadEvent): void => { if (leaving.current) return; event.preventDefault(); event.returnValue = ''; };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [unsaved]);
@@ -247,17 +251,19 @@ export function UploadGrid({
   }, [reasonFor, compact]);
 
   const addFiles = (files: File[], paths?: Map<File, string>): void => {
-    if (files.length === 0 || submitted) return;
+    if (files.length === 0 || submitted || submitting || working) return;
     setFolderNotice('');
     setOffer(null);
     void grid.addFiles(files, paths).catch(() => toast.error('Could not read these files. Try choosing them again.'));
   };
 
   const addFolders = async (selection: Promise<FolderSelection>): Promise<void> => {
+    const scan = ++scanGeneration.current;
     setScanning(true);
     setFolderNotice('');
     try {
       const { files, paths, skipped, unreadable } = await selection;
+      if (scanGeneration.current !== scan) return;
       addFiles(files, paths);
       setFolderNotice([
         files.length === 0 ? 'No supported photos or videos found.' : '',
@@ -267,20 +273,21 @@ export function UploadGrid({
     } catch {
       setFolderNotice('Could not read this folder. Try choosing the files directly.');
     } finally {
-      setScanning(false);
+      if (scanGeneration.current === scan) setScanning(false);
     }
   };
 
   const drop = (event: DragEvent<HTMLElement>): void => {
     event.preventDefault();
     setDragOver(false);
-    if (submitted || restriction) return;
+    if (compact || submitted || restriction || working || submitting || scanning) return;
     const folders = droppedFolders(event.dataTransfer);
     if (folders) void addFolders(folders);
     else addFiles(Array.from(event.dataTransfer.files ?? []));
   };
 
   const removeTiles = (ids: number[]): void => {
+    if (submitting || working) return;
     if (reasonFor !== null && ids.includes(reasonFor)) setReasonFor(null);
     void grid.remove(ids).catch((error: unknown) => toast.error(typeof error === 'string' ? error : 'Could not delete an uploaded file. It stays private in Your media.'));
   };
@@ -291,19 +298,22 @@ export function UploadGrid({
       return;
     }
     if (tile.status === 'skipped') setReasonFor((open) => open === tile.id ? null : tile.id);
-    else if (tile.status === 'failed' && tile.file && !submitted) grid.retry([tile.id]);
+    else if (tile.status === 'failed' && tile.file && !submitted && !submitting) grid.retry([tile.id]);
   };
 
   /** Back, Start over and Stop ask first while files are uploaded but not submitted. */
   const requestLeave = (event: MouseEvent<HTMLAnchorElement>): void => {
+    if (submitting || working) { event.preventDefault(); return; }
     if (!unsaved) return;
     event.preventDefault();
     setConfirm({ kind: 'leave', href: back.href });
   };
 
   const startOver = (): void => {
+    if (working || submitting) return;
     if (!unsaved) {
       grid.reset();
+      requestIds.current.clear();
       setSubmitted(null);
       setFolderNotice('');
       return;
@@ -314,7 +324,10 @@ export function UploadGrid({
   const discard = async (then?: () => void): Promise<void> => {
     setWorking(true);
     try {
+      scanGeneration.current++;
+      setScanning(false);
       await grid.discard();
+      requestIds.current.clear();
       setConfirm(null);
       setFolderNotice('');
       then?.();
@@ -328,6 +341,8 @@ export function UploadGrid({
 
   const leaveKeepingPrivate = async (href: string): Promise<void> => {
     setWorking(true);
+    leaving.current = true;
+    scanGeneration.current++;
     await grid.halt();
     openPage(href);
   };
@@ -352,18 +367,20 @@ export function UploadGrid({
   };
 
   const submit = async (): Promise<void> => {
-    if (busy || submitting || target === null || ulids.length === 0) return;
+    if (submitDisabled || target === null) return;
     setSubmitting(true);
     try {
       let send = ulids;
       // A file finished by an earlier attempt may not have reported its ulid.
-      const unknown = tiles.filter((tile) => tile.status === 'uploaded' && tile.media && !tile.media.ulid).map((tile) => tile.media!.id);
       if (unknown.length > 0) {
         const rows = await fetchBatchMedia(grid.batch);
-        send = [...new Set([...send, ...rows.filter((row) => unknown.includes(row.id)).map((row) => row.ulid)])];
+        const recovered = rows.filter((row) => unknown.includes(row.id) && row.upload_status === 'ready');
+        if (recovered.length !== unknown.length) throw new Error('Could not confirm every upload. Reload to resume this batch.');
+        send = [...new Set([...send, ...recovered.map((row) => row.ulid)])];
       }
       const count = await submitUploads({
         uploadBatch: grid.batch,
+        requestIds: requestIds.current,
         destination: target,
         confirmShared: selectedCollection?.shared === true,
         profile: isProfile ? { characterId, audience, audienceUserIds, discoverable: discoverable && !(characterId === null && onlyMe), announce: announce && !onlyMe, interestIds } : null,
@@ -382,10 +399,10 @@ export function UploadGrid({
 
   const reasonTile = reasonFor === null ? undefined : tiles.find((tile) => tile.id === reasonFor);
   const reason = reasonTile ? skipReason(reasonTile, place, libraryName) : null;
-  const locked = grid.started;
+  const locked = grid.started || submitting || submitted !== null;
   const verb = isProfile ? `Post ${plural(expected, 'file')}` : compact ? `Add ${plural(expected, 'file')}` : `Add ${plural(expected, 'file')} to ${place}`;
   const submitLabel = submitting ? 'Submitting…' : busy && compact ? 'Waiting for uploads…' : verb;
-  const submitDisabled = busy || submitting || target === null || ulids.length === 0;
+  const submitDisabled = busy || working || submitting || target === null || ulids.length + unknown.length === 0;
   const left = activeCount + waitingCount;
   const submitNote = busy
     ? compact ? `You can submit when uploading finishes (${left} left).` : `Available when uploading finishes (${left} left).${hasVideo ? ' Videos can keep processing after you submit.' : ''}`
@@ -491,7 +508,7 @@ export function UploadGrid({
             {reason.href && <a href={reason.href} className="mt-1.5 inline-block font-medium underline underline-offset-4">View the one already there</a>}
           </div>
           : undefined;
-        return <UploadGridTile key={tile.id} tile={tile} compact={compact} submitted={submitted !== null} selecting={selecting}
+        return <UploadGridTile key={tile.id} tile={tile} compact={compact} submitted={submitting || submitted !== null} selecting={selecting}
           selected={selected.includes(tile.id)} expanded={!compact && reasonFor === tile.id} reasonId={reasonId}
           onActivate={() => activate(tile)} onRemove={() => removeTiles([tile.id])} reason={tileReason} />;
       })}
@@ -570,7 +587,7 @@ export function UploadGrid({
               const href = confirm?.kind === 'leave' ? confirm.href : undefined;
               void discard(() => {
                 setSubmitted(null);
-                if (href) openPage(href);
+                if (href) { leaving.current = true; openPage(href); }
               });
             }}>
             {working ? 'Discarding…' : confirm?.kind === 'stop' ? 'Stop and discard' : confirm?.kind === 'clear' ? 'Discard and start over' : 'Discard and leave'}
@@ -581,7 +598,7 @@ export function UploadGrid({
   </>;
 
   if (compact) {
-    return <div className="-mx-4 -my-6 flex min-h-dvh flex-col" onDragOver={(event) => event.preventDefault()} onDrop={drop}>
+    return <div className="-mx-4 -my-6 flex min-h-dvh flex-col" onDragOver={(event) => event.preventDefault()} onDrop={(event) => event.preventDefault()}>
       {fileInputs}
       <div className="flex h-13 flex-none items-center gap-1 border-b px-2">
         <a href={back.href} onClick={requestLeave} aria-label={`Back to ${back.label}`} className="flex size-11 items-center justify-center"><ChevronLeft aria-hidden="true" className="size-5.5" strokeWidth={2.2} /></a>
@@ -592,7 +609,7 @@ export function UploadGrid({
       </div>
       <div className="flex-1 pb-72">
         <div className={cn('border-b px-4 py-2', locked && 'opacity-80')}>
-          {isProfile && <UploadIdentityChips disabled={submitting || submitted !== null} />}
+          {isProfile && <UploadIdentityChips disabled={working || submitting || submitted !== null} />}
           <UploadDestinationPicker destination={destination} profile={profile !== null} events={events} collections={collections} libraryName={libraryName}
             disabled={locked || working} onChange={onDestinationChange} />
         </div>
@@ -620,7 +637,7 @@ export function UploadGrid({
               <div className="mt-1">{progressBar}</div>
             </div>
             {busy && !submitted && <Button type="button" variant="outline" className="min-h-10 flex-none px-3" onClick={() => setConfirm({ kind: 'stop' })}>Stop</Button>}
-            {!busy && retryable > 0 && !submitted && <Button type="button" variant="outline" className="min-h-10 flex-none px-3" onClick={() => grid.retry()}>Retry {retryable}</Button>}
+            {!busy && retryable > 0 && !submitted && <Button type="button" variant="outline" className="min-h-10 flex-none px-3" disabled={submitting || working} onClick={() => grid.retry()}>Retry {retryable}</Button>}
           </div>
           {!submitted && <button type="button" onClick={() => { if (isProfile) setPrivacyOpen(true); }} aria-disabled={!isProfile}
             className="flex min-h-12 items-center gap-2.5 rounded-[10px] border bg-background px-3 py-2 text-left">
@@ -644,7 +661,7 @@ export function UploadGrid({
         <h1 className="mb-1 mt-2 break-words text-3xl font-bold leading-tight">{heading}</h1>
         <p className="text-muted-foreground">Drop photos, videos or folders anywhere in the grid. They upload right away; nothing is shared until you submit. {tipsLink}</p>
       </div>
-      {isProfile && <UploadIdentityChips disabled={submitting || submitted !== null} />}
+      {isProfile && <UploadIdentityChips disabled={working || submitting || submitted !== null} />}
       <div className="min-w-60 flex-[0_1_300px]">
         <UploadDestinationPicker destination={destination} profile={profile !== null} events={events} collections={collections} libraryName={libraryName}
           disabled={locked || working} onChange={onDestinationChange} />
@@ -692,7 +709,7 @@ export function UploadGrid({
           <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-[13.5px]">
             {counts.map((count) => <div key={count.label} className="flex justify-between gap-2"><dt className="text-muted-foreground">{count.label}</dt><dd className="font-bold">{count.value}</dd></div>)}
           </dl>
-          {!submitted && !busy && retryable > 0 && <Button type="button" variant="outline" className="min-h-10" onClick={() => grid.retry()}>Retry {retryable} failed</Button>}
+          {!submitted && !busy && retryable > 0 && <Button type="button" variant="outline" className="min-h-10" disabled={submitting || working} onClick={() => grid.retry()}>Retry {retryable} failed</Button>}
           {!submitted && busy && <Button type="button" variant="outline" className="min-h-10" onClick={() => setConfirm({ kind: 'stop' })}>Stop uploading</Button>}
         </div>}
         <section aria-label="Sharing" className="flex flex-col gap-4 rounded-[14px] border bg-card p-4.5">

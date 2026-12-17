@@ -118,6 +118,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   const destinationKey = destination === null ? null : JSON.stringify(destination);
   const destinationRef = useRef(destination);
   const characterRef = useRef(characterId);
+  const checkedIdentity = useRef(characterId);
   // Declared first, so the effects below see the current destination.
   useEffect(() => {
     destinationRef.current = destination;
@@ -195,12 +196,13 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
           file, title: titleFor(file), liveClip: tile.liveClip, checkedHash: tile.hash, reservation: tile.reservation,
           destination: { kind: 'private', uploadBatch: batchRef.current, destination: target },
           signal: controller.signal,
+          onDuration: (durationMs) => { if (generation.current === generationAtStart) patch(tile.id, { durationMs }); },
           onProgress: (phase, percent) => { if (generation.current === generationAtStart) patch(tile.id, { status: phase, progress: percent }); },
         });
         if (generation.current !== generationAtStart) return;
         if (!tilesRef.current.some((other) => other.id === tile.id)) {
           // Removed while it finished: it was never submitted, so delete it.
-          await fetchWrapper.delete(`/api/media/${media.id}`).catch(() => {});
+          await fetchWrapper.delete('/api/uploads/unsubmitted', { upload_batch: batchRef.current, media_id: media.id }).catch(() => {});
           return;
         }
         // A resumed file chosen again completes the same media: keep one tile.
@@ -238,12 +240,13 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     }
   }, [tiles, wake, destinationKey, runCheck, startUpload]);
 
-  // Before the batch starts, a new destination (or identity) checks every file again.
+  // Switching personas can change whether a skipped upload is reusable.
   useEffect(() => {
-    if (started) return;
+    if (started && checkedIdentity.current === characterId) return;
+    checkedIdentity.current = characterId;
     checkJob.current?.abort();
     checkJob.current = null;
-    update((items) => items.map((tile) => tile.status === 'waiting' || (tile.status === 'skipped' && tile.skip?.kind !== 'unsupported')
+    update((items) => items.map((tile) => (!started && tile.status === 'waiting') || (tile.status === 'skipped' && tile.skip?.kind !== 'unsupported')
       ? { ...tile, status: 'checking', skip: null } : tile));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new destination or identity re-checks
   }, [destinationKey, characterId]);
@@ -275,9 +278,11 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
       queue(files, paths, new Map());
       return;
     }
+    const current = generation.current;
     setPairing((count) => count + 1);
     try {
       const { pairs, rest } = paths ? await pairLivePhotos(files, undefined, paths) : await pairLivePhotos(files);
+      if (generation.current !== current || halted.current) return;
       const kept = new Set([...rest, ...pairs.map((pair) => pair.still)]);
       queue(files.filter((file) => kept.has(file)), paths, new Map(pairs.map((pair) => [pair.still, { file: pair.clip, contentId: pair.contentId }])));
     } finally {
@@ -291,11 +296,11 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     update((items) => items.filter((tile) => !ids.includes(tile.id)));
     for (const tile of removed) {
       uploads.current.get(tile.id)?.controller.abort();
-      if (tile.status === 'uploaded' && tile.media) await fetchWrapper.delete(`/api/media/${tile.media.id}`);
-      else if (tile.status === 'failed' && tile.media && !tile.file) await fetchWrapper.delete(`/api/media/${tile.media.id}`);
-      else if (tile.reservation) await discardUploadReservation(tile.reservation);
+      if (tile.media) {
+        await fetchWrapper.delete('/api/uploads/unsubmitted', { upload_batch: batch, media_id: tile.media.id });
+      } else if (tile.reservation) await discardUploadReservation(tile.reservation);
     }
-  }, [update]);
+  }, [batch, update]);
 
   const retry = useCallback((ids?: number[]) => {
     update((items) => items.map((tile) => tile.status === 'failed' && tile.file && (!ids || ids.includes(tile.id))
@@ -316,6 +321,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
 
   const reset = useCallback((nextBatch = newUuid()) => {
     halted.current = false;
+    generation.current++;
     batchRef.current = nextBatch;
     setBatch(nextBatch);
     setStarted(false);
@@ -327,7 +333,8 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     await halt();
     for (let round = 0; round < DISCARD_ROUNDS; round++) {
       const response = await fetchWrapper.delete('/api/uploads/unsubmitted', { upload_batch: batchRef.current }) as { deleted_count?: number; remaining?: number };
-      if ((response?.remaining ?? 0) === 0 || (response?.deleted_count ?? 0) === 0) break;
+      if (response?.remaining === 0) break;
+      if (!response?.deleted_count || round === DISCARD_ROUNDS - 1) throw new Error('Some uploads remain private. Try discarding again.');
     }
     reset();
   }, [halt, reset]);

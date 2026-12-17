@@ -62,15 +62,20 @@ test('keeps the media ulid with a resumable video session, so a resumed upload c
   await expect(uploadMediaFile({ file: video, title: 'clip', destination, signal: new AbortController().signal, onProgress: jest.fn() }))
     .resolves.toEqual({ id: 52, ulid: '01HZVIDEO0000000000000052' });
   expect(saved).toMatchObject({ mediaId: 52, mediaUlid: '01HZVIDEO0000000000000052' });
-  expect(readVideoCaptureTime).not.toHaveBeenCalled();
+  expect(readVideoCaptureTime).toHaveBeenCalled();
+  expect(post.mock.calls[0]?.[1]).toMatchObject({ captured_at: '2026-10-19T10:00:00Z' });
 
   // After a reload the same bytes resume the stored session, with its ulid.
-  const key = `vora:media:multipart:v2:private:collection:none:${'a'.repeat(64)}`;
+  const key = `vora:media:multipart:v2:private:${batch}:collection:none:${'a'.repeat(64)}`;
   saveMultipartSession(key, { mediaId: 52, mediaUlid: '01HZVIDEO0000000000000052', uploadId: 'up', partSizeBytes: 4, completedParts: [], createdAt: '2026-12-17', context: JSON.stringify({ private: destination.destination, title: 'clip' }) });
   post.mockClear();
   await expect(uploadMediaFile({ file: video, title: 'clip', destination, signal: new AbortController().signal, onProgress: jest.fn() }))
     .resolves.toEqual({ id: 52, ulid: '01HZVIDEO0000000000000052' });
   expect(post).not.toHaveBeenCalledWith('/api/uploads', expect.anything(), expect.anything());
+
+  // A new batch must not claim the earlier batch's pending upload.
+  await uploadMediaFile({ file: video, title: 'clip', destination: { ...destination, uploadBatch: 'another-batch' }, signal: new AbortController().signal, onProgress: jest.fn() });
+  expect(post).toHaveBeenCalledWith('/api/uploads', expect.objectContaining({ upload_batch: 'another-batch' }), expect.anything());
 });
 
 test('a refused duplicate names the copy already there', async () => {

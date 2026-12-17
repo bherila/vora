@@ -53,7 +53,7 @@ const NO_DERIVATIVES: Derivatives = { thumbnail: null, display: null, perceptual
  * requires its JPEG preview, which is its display copy, and gets a thumbnail
  * built from that preview.
  */
-async function buildDerivatives(file: File, type: 'photo' | 'video', signal: AbortSignal): Promise<Derivatives> {
+async function buildDerivatives(file: File, type: 'photo' | 'video', signal: AbortSignal, onDuration?: (ms: number) => void): Promise<Derivatives> {
   if (heifMimeType(file) !== null) {
     const { preview: display, width, height } = await prepareHeifPhoto(file, signal);
     let thumbnail: Blob | null = null;
@@ -82,7 +82,7 @@ async function buildDerivatives(file: File, type: 'photo' | 'video', signal: Abo
       const smaller = display !== null && display.size < file.size ? display : null;
       return { thumbnail, display: smaller, perceptualHash, width: width ?? null, height: height ?? null };
     }
-    const thumbnail = await generateVideoPoster(file, signal);
+    const thumbnail = await generateVideoPoster(file, signal, onDuration);
     signal.throwIfAborted();
     return { ...NO_DERIVATIVES, thumbnail };
   } catch {
@@ -219,6 +219,7 @@ interface UploadMediaFileOptions {
   checkedHash?: string | null | undefined;
   /** A Live Photo's clip, paired with this still (see livePhoto.ts). */
   liveClip?: LiveClipUpload | null;
+  onDuration?: (ms: number) => void;
   onProgress: (phase: 'preparing' | 'uploading', percent: number) => void;
 }
 
@@ -228,11 +229,11 @@ export interface LiveClipUpload {
 }
 
 /** One immutable destination and file; batch state belongs to the uploader. */
-export async function uploadMediaFile({ file, title, destination, signal, reservation, checkedHash, liveClip, onProgress }: UploadMediaFileOptions): Promise<UploadedMedia> {
+export async function uploadMediaFile({ file, title, destination, signal, reservation, checkedHash, liveClip, onDuration, onProgress }: UploadMediaFileOptions): Promise<UploadedMedia> {
   const isPrivate = destination.kind === 'private';
   const isEvent = destination.kind === 'event';
   // Capture facts order an Event gallery; a private upload may be submitted to one.
-  const capturesMoment = isEvent || (destination.kind === 'private' && destination.destination.kind === 'event');
+  const capturesMoment = isEvent || isPrivate;
   const isLibrary = destination.kind === 'library';
   const eventUlid = destination.kind === 'event' ? destination.ulid : undefined;
   const libraryCollectionUlid = destination.kind === 'library' ? destination.collectionUlid : undefined;
@@ -270,7 +271,7 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
     phase = 'preparing';
     setProgress(0);
     const [{ thumbnail, display, perceptualHash, width, height }, fileHash, metadata, videoCapturedAt] = await Promise.all([
-      buildDerivatives(selectedFile, type, signal),
+      buildDerivatives(selectedFile, type, signal, onDuration),
       checkedHash ?? computeFileHash(selectedFile, (fraction) => setProgress(fraction * 100), signal),
       inspectMetadata ? readPhotoMetadata(selectedFile, signal) : Promise.resolve(null),
       capturesMoment && type === 'video' ? readVideoCaptureTime(selectedFile, signal) : Promise.resolve(null),
@@ -286,7 +287,7 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
       ? (liveClip.file.type === LIVE_CLIP_MIME ? liveClip.file : new File([liveClip.file], liveClip.file.name, { type: LIVE_CLIP_MIME, lastModified: liveClip.file.lastModified }))
       : null;
     const scope = destination.kind === 'private'
-      ? `private:${destination.destination.kind}:${destination.destination.kind === 'profile' ? 'account' : destination.destination.ulid ?? 'none'}`
+      ? `private:${destination.uploadBatch}:${destination.destination.kind}:${destination.destination.kind === 'profile' ? 'account' : destination.destination.ulid ?? 'none'}`
       : isEvent ? `event:${eventUlid}` : isLibrary ? `library:${libraryCollectionUlid ?? 'all'}` : `gallery:${selectedCharacterId ?? 'account'}`;
     const currentSessionKey = multipartSessionKey(fileHash, scope);
     sessionKey = currentSessionKey;
