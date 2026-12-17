@@ -21,6 +21,7 @@ import { fetchBatchMedia, fetchUnsubmittedBatches, pageDestination, serverDestin
 import { UploadGridTile } from '@/media/UploadGridTile';
 import { UploadIdentityChips } from '@/media/UploadIdentityChips';
 import { uploadsSkipReview } from '@/media/uploadReview';
+import { UploadTileList } from '@/media/UploadTileList';
 import { useCompactLayout } from '@/media/useCompactLayout';
 import { useScreenWakeLock } from '@/media/useScreenWakeLock';
 import { type GridTile, isBusy, submittableUlids, useUploadGrid } from '@/media/useUploadGrid';
@@ -515,28 +516,28 @@ export function UploadGrid({
     </div>;
 
   const caption = `${plural(tiles.length, 'file')}${skippedCount ? compact ? ` · ${skippedCount} skipped` : ' · tap a skipped file to see why' : ''}`;
-  const tileGrid = <>
-    <ul role="list" aria-label="Files in this upload" className={cn('grid', compact ? 'grid-cols-3 gap-0.5' : 'grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-1 px-3.5 pb-4.5 pt-3.5')}>
-      {tiles.map((tile) => {
-        const tileReason = !compact && reasonFor === tile.id && reason
-          ? <div id={reasonId} data-upload-reason className="absolute left-0 top-[calc(100%+8px)] z-20 w-62 rounded-lg border bg-popover p-3.5 text-[13.5px] leading-snug text-popover-foreground shadow-xl">
-            <div className="mb-0.5 font-semibold">{reason.title}</div>
-            <div className="text-muted-foreground">{reason.text}</div>
-            {reason.href && <a href={reason.href} className="mt-1.5 inline-block font-medium underline underline-offset-4">View the one already there</a>}
-          </div>
-          : undefined;
-        return <UploadGridTile key={tile.id} tile={tile} compact={compact} submitted={submitting || submitted !== null} selecting={selecting}
-          selected={selected.includes(tile.id)} expanded={!compact && reasonFor === tile.id} reasonId={reasonId}
-          onActivate={activate} onRemove={removeTiles} reason={tileReason} />;
-      })}
-      {!selecting && !submitted && <li className="list-none">
+  const tileCount = tiles.length + (!selecting && !submitted ? 1 : 0);
+  const tileGrid = <UploadTileList compact={compact} count={tileCount} expanded={tiles.findIndex((tile) => tile.id === reasonFor)}>
+    {(index, columns) => {
+      const tile = tiles[index];
+      if (!tile) return <li key="add" style={columns ? { gridColumn: index % columns + 1, gridRow: Math.floor(index / columns) + 1 } : undefined} aria-posinset={index + 1} aria-setsize={tileCount} className="list-none">
         <button type="button" onClick={chooseFiles} aria-label={compact ? 'Add more photos and videos' : 'Add more files'}
           className={cn('flex aspect-square w-full flex-col items-center justify-center gap-1 text-[13px] text-muted-foreground', compact ? 'bg-muted' : 'rounded-md border-[1.5px] border-dashed bg-muted/40')}>
           <Plus aria-hidden="true" className="size-6" strokeWidth={1.8} />Add more
         </button>
-      </li>}
-    </ul>
-  </>;
+      </li>;
+      const tileReason = !compact && reasonFor === tile.id && reason
+        ? <div id={reasonId} data-upload-reason className="absolute left-0 top-[calc(100%+8px)] z-20 w-62 rounded-lg border bg-popover p-3.5 text-[13.5px] leading-snug text-popover-foreground shadow-xl">
+          <div className="mb-0.5 font-semibold">{reason.title}</div>
+          <div className="text-muted-foreground">{reason.text}</div>
+          {reason.href && <a href={reason.href} className="mt-1.5 inline-block font-medium underline underline-offset-4">View the one already there</a>}
+        </div>
+        : undefined;
+      return <UploadGridTile key={tile.id} tile={tile} columns={columns} position={index + 1} total={tileCount} compact={compact} submitted={submitting || submitted !== null} selecting={selecting}
+        selected={selected.includes(tile.id)} expanded={!compact && reasonFor === tile.id} reasonId={reasonId}
+        onActivate={activate} onRemove={removeTiles} reason={tileReason} />;
+    }}
+  </UploadTileList>;
   const notices = <>
     {grid.pairing && <p role="status" className="px-4 text-sm">Checking for Live Photos…</p>}
     {scanning && <p role="status" className="px-4 text-sm">Reading folders…</p>}

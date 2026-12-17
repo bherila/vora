@@ -87,6 +87,9 @@ export function tileLabel(tile: GridTile): string {
 }
 
 interface UploadGridTileProps {
+  position: number;
+  total: number;
+  columns: number | undefined;
   tile: GridTile;
   compact: boolean;
   /** The upload was submitted: files can no longer be removed or retried. */
@@ -108,14 +111,14 @@ interface UploadGridTileProps {
  * and an overlay for where it is (checking, waiting, uploading, uploaded,
  * processing, failed or skipped).
  */
-export const UploadGridTile = memo(function UploadGridTile({ tile, compact, submitted, selecting, selected, expanded, reasonId, onActivate, onRemove, reason }: UploadGridTileProps) {
+export const UploadGridTile = memo(function UploadGridTile({ position, total, columns, tile, compact, submitted, selecting, selected, expanded, reasonId, onActivate, onRemove, reason }: UploadGridTileProps) {
   const active = tile.status === 'preparing' || tile.status === 'uploading';
   const skipped = tile.status === 'skipped';
   const failed = tile.status === 'failed';
   const removable = !compact && !submitted && tile.status !== 'checking';
   const label = selecting ? `Select ${tile.name}` : tileLabel(tile);
 
-  return <li className={cn('relative aspect-square list-none', expanded ? 'z-10' : '[content-visibility:auto]')}>
+  return <li style={columns ? { gridColumn: (position - 1) % columns + 1, gridRow: Math.ceil(position / columns) } : undefined} aria-posinset={position} aria-setsize={total} className={cn('relative aspect-square list-none', expanded ? 'z-10' : '[content-visibility:auto]')}>
     <button
       type="button"
       onClick={() => onActivate(tile)}
