@@ -591,7 +591,7 @@ test('Event profile real media inherits restricted access, visible favorites and
     })).data;
     // Exercise the real grid: files upload as soon as they are added, an unsupported
     // file is skipped without holding up the rest, and nothing uploads twice.
-    await uploader.goto(`/events?event_ulid=${shared.ulid}`);
+    await uploader.goto(`/events?event_ulid=${restricted.ulid}`);
     await uploader.getByRole('link', { name: 'Add photos & videos', exact: true }).click();
     const batch = uploader.locator('#media-upload');
     const tiles = batch.getByRole('list', { name: 'Files in this upload' });
@@ -620,8 +620,12 @@ test('Event profile real media inherits restricted access, visible favorites and
     try {
       await chooseFiles(['batch-first.png']);
       await firstCompletionReached;
-      // The destination is fixed once a file has started uploading.
-      await expect(batch.getByText('To change where these go, start over.')).toBeVisible();
+      // A transfer started in one event must survive choosing a different
+      // one before Add. The second file will start with the new choice.
+      const picker = batch.getByLabel('Upload to');
+      await expect(picker).toHaveValue(`event:${restricted.ulid}`);
+      await picker.selectOption(`event:${shared.ulid}`);
+      await expect(picker).toHaveValue(`event:${shared.ulid}`);
       await chooseFiles(['unsupported.txt', 'batch-last.png']);
       await expect(tiles.getByRole('button', { name: 'unsupported.txt, skipped. Show why', exact: true })).toBeVisible();
       await expect(submitBatch).toBeDisabled();
@@ -629,10 +633,12 @@ test('Event profile real media inherits restricted access, visible favorites and
       await expect(tiles.getByRole('button', { name: 'batch-first.png, uploaded', exact: true })).toBeVisible();
       await expect(tiles.getByRole('button', { name: 'batch-last.png, uploaded', exact: true })).toBeVisible();
       await expect(batch.getByRole('status').filter({ hasText: '2 of 2 uploaded' })).toBeVisible();
-      await expect(submitBatch).toHaveAccessibleName(/^Add 2 files to /);
+      await expect(submitBatch).toHaveAccessibleName(`Add 2 files to All attendees ${suffix}`);
       const committed = uploader.waitForResponse((response) => new URL(response.url()).pathname === '/api/uploads/commit' && response.request().method() === 'POST');
       await submitBatch.click();
-      expect((await committed).ok()).toBeTruthy();
+      const response = await committed;
+      expect(response.ok()).toBeTruthy();
+      expect(await response.json()).toMatchObject({ data: { destination: { kind: 'event', ulid: shared.ulid } } });
       await expect(batch.getByRole('status').filter({ hasText: 'Added 2 files to' })).toBeVisible();
       expect(batchReservations, 'The unsupported file is never reserved and finished files are not uploaded again').toBe(2);
 
@@ -642,6 +648,8 @@ test('Event profile real media inherits restricted access, visible favorites and
       await expect(tiles.getByRole('button', { name: 'batch-first.png, skipped. Show why', exact: true })).toBeVisible();
       await expect(tiles.getByRole('button', { name: 'batch-last.png, skipped. Show why', exact: true })).toBeVisible();
       await expect(batch.getByRole('status').filter({ hasText: 'Nothing new to upload' })).toBeVisible();
+      await expect(batch.getByText(`2 already in All attendees ${suffix} · 0 to add.`)).toBeVisible();
+      await expect(submitBatch).toBeDisabled();
       expect(batchReservations).toBe(2);
     } finally {
       releaseFirstCompletion?.();
