@@ -2,9 +2,11 @@ import { type APIRequestContext, type APIResponse, type BrowserContext, type Dow
 
 let mailUrl = 'http://127.0.0.1:18025';
 let expectMultipartVideo = false;
+let encryptedHls = false;
 let eventProfile = false;
 
 test.beforeAll(async ({ request }, testInfo) => {
+  encryptedHls = testInfo.config.metadata.encryptedHls === true;
   eventProfile = testInfo.config.metadata.profile === 'event';
   mailUrl = String(testInfo.config.metadata.mailUrl);
   expectMultipartVideo = testInfo.config.metadata.expectMultipartVideo === true;
@@ -359,7 +361,11 @@ async function retainedSegmentUrl(page: Page, ulid: string): Promise<string> {
   expect(playlist).toBeTruthy();
   const rendition = await page.request.get(new URL(playlist!, page.url()).href);
   expect(rendition.ok()).toBeTruthy();
-  const segment = (await rendition.text()).split(/\r?\n/).find((line) => line.trim() && !line.startsWith('#'));
+  const body = await rendition.text();
+  if (encryptedHls) {
+    expect(body).toMatch(/#EXT-X-KEY:METHOD=AES-128,URI="[^"]+\/keys\/[0-9a-f]{16}\.key",IV=0x[0-9a-f]{32}\n#EXT-X-MAP:/);
+  }
+  const segment = body.split(/\r?\n/).find((line) => line.trim() && !line.startsWith('#'));
   expect(segment).toBeTruthy();
   const redirect = await page.request.get(new URL(segment!, page.url()).href, { maxRedirects: 0 });
   expect(redirect.status()).toBe(302);

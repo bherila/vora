@@ -34,7 +34,7 @@ CMD ["sh", "docker/local/start.sh"]
 FROM python:3.13-slim-bookworm AS transcoder
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/* \
-    && pip install --no-cache-dir boto3==1.40.71
+    && pip install --no-cache-dir boto3==1.40.71 cryptography==46.0.7
 WORKDIR /worker
 COPY docker/local/transcode.py .
 CMD ["python", "-u", "transcode.py"]
