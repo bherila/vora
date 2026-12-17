@@ -189,3 +189,7 @@ limiter, and are then removed.
   media.
 - **Censuses:** route throttle, validation bounds, upload surface, and
   Separate-persona.
+
+## Organizing uploaded files
+
+The [upload organizer](upload-agent.md) exposes owner metadata and a preview of Submit over MCP. The signed-in owner confirms the exact list in Vora.
