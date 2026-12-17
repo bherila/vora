@@ -1,5 +1,5 @@
 import { ChevronDown, Laptop, Menu, Moon, Sun, X } from 'lucide-react';
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, useEffect, useState } from 'react';
 
 import { logoutDestination } from '@/auth/logout';
 import { NotificationBell } from '@/community/NotificationBell';
@@ -66,7 +66,7 @@ export type AccountMenuItem = NavMenuLinkItem | NavMenuActionItem;
 
 export interface NavMenu {
   label: string;
-  items: NavMenuLinkItem[];
+  items: (NavMenuLinkItem & { section?: string })[];
 }
 
 export interface AccountMenu {
@@ -89,9 +89,18 @@ function navLabel(item: NavLink): string {
   return typeof item.badge === 'number' && item.badge > 0 ? `${item.label} (${item.badge})` : item.label;
 }
 
-function dropdownLinkClassName(): string {
-  return 'block px-4 py-2 text-sm hover:bg-gray-50 dark:hover:bg-[#262625]';
+function adminSections(menu: NavMenu) {
+  const groups = new Map<string, NavMenuLinkItem[]>();
+  for (const item of menu.items) {
+    const section = item.section ?? '';
+    const links = groups.get(section) ?? [];
+    links.push(item);
+    groups.set(section, links);
+  }
+  return Array.from(groups);
 }
+
+const sectionClass = 'px-4 pb-1 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground';
 
 interface InternalNavLinkProps {
   href: string;
@@ -122,7 +131,7 @@ function InternalNavLink({
   return <a href={safeHref} className={className} onClick={onClick}>{children}</a>;
 }
 
-function AccountMenuLink({ item }: { item: NavMenuLinkItem }) {
+function MenuLink({ item }: { item: NavMenuLinkItem }) {
   const safeHref = safeInternalUrl(item.href);
   const className = 'min-h-6 rounded-none px-4 py-2';
 
@@ -190,23 +199,14 @@ export default function Navbar({
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [identitySaving, setIdentitySaving] = useState(false);
   const [identityError, setIdentityError] = useState('');
-  const [adminMenuOpen, setAdminMenuOpen] = useState(false);
+  const sections = adminMenu ? adminSections(adminMenu) : [];
   const [mobileOpen, setMobileOpen] = useState(false);
-  const adminMenuRef = useRef<HTMLLIElement | null>(null);
   const [theme, setTheme] = useState<ThemeMode>(() => (localStorage.getItem('theme') as ThemeMode) || 'system');
 
   useEffect(() => {
     applyTheme(theme);
     localStorage.setItem('theme', theme);
   }, [theme]);
-
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (adminMenuRef.current && !adminMenuRef.current.contains(e.target as Node)) setAdminMenuOpen(false);
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, []);
 
   useEffect(() => {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
@@ -283,30 +283,22 @@ export default function Navbar({
             </li>
           ))}
           {adminMenu && (
-            <li className='relative' ref={adminMenuRef}>
-              <button
-                type='button'
-                className='flex items-center gap-1 hover:underline underline-offset-4'
-                onClick={() => setAdminMenuOpen((v) => !v)}
-                aria-expanded={adminMenuOpen}
-              >
-                {adminMenu.label} <ChevronDown className='w-3 h-3' />
-              </button>
-              {adminMenuOpen && (
-                <div className='absolute left-0 top-full mt-1 w-40 rounded-md border border-gray-200 bg-white shadow-lg dark:border-[#3E3E3A] dark:bg-[#1a1a19] z-50'>
-                  {adminMenu.items.map((item) => (
-                    <InternalNavLink
-                      key={`${item.href}:${item.label}`}
-                      href={item.href}
-                      className={dropdownLinkClassName()}
-                      onClick={() => setAdminMenuOpen(false)}
-                      invalidClassName='block px-4 py-2 text-sm text-muted-foreground'
-                    >
-                      {item.label}
-                    </InternalNavLink>
+            <li>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button type="button" className="flex items-center gap-1 hover:underline underline-offset-4">
+                    {adminMenu.label} <ChevronDown aria-hidden="true" className="size-3" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" aria-label={adminMenu.label} className="w-56 p-0 py-1">
+                  {sections.map(([section, links]) => (
+                    <DropdownMenuGroup key={section} className="border-t first:border-t-0">
+                      {section && <DropdownMenuLabel className={sectionClass}>{section}</DropdownMenuLabel>}
+                      {links.map((item) => <MenuLink key={item.href} item={item} />)}
+                    </DropdownMenuGroup>
                   ))}
-                </div>
-              )}
+                </DropdownMenuContent>
+              </DropdownMenu>
             </li>
           )}
         </ul>
@@ -392,7 +384,7 @@ export default function Navbar({
               <DropdownMenuGroup className='py-1'>
                 {accountItems.map((item) => (
                   item.type === 'link' ? (
-                    <AccountMenuLink
+                    <MenuLink
                       key={`${item.href}:${item.label}`}
                       item={item}
                     />
@@ -459,7 +451,7 @@ export default function Navbar({
           this is the only way authenticated users reach the app sections on a
           phone. */}
       {authenticated && mobileOpen && (
-        <div className='absolute left-0 right-0 top-full z-50 border-b border-gray-200 bg-white shadow-lg md:hidden dark:border-[#3E3E3A] dark:bg-[#1a1a19]'>
+        <div className='absolute left-0 right-0 top-full z-50 max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain border-b border-gray-200 bg-white shadow-lg md:hidden dark:border-[#3E3E3A] dark:bg-[#1a1a19]'>
           <ul className='flex flex-col py-2'>
             {navItems.map((item) => (
               <li key={`m:${item.href}:${item.label}`}>
@@ -475,18 +467,27 @@ export default function Navbar({
             ))}
             {adminMenu && (
               <li className='mt-1 border-t border-gray-200 pt-1 dark:border-[#3E3E3A]'>
-                <p className='px-4 pb-1 pt-2 text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400'>{adminMenu.label}</p>
-                {adminMenu.items.map((item) => (
-                  <InternalNavLink
-                    key={`m:${item.href}:${item.label}`}
-                    className='block px-4 py-2.5 text-sm hover:bg-gray-50 dark:hover:bg-[#262625]'
-                    href={item.href}
-                    onClick={() => setMobileOpen(false)}
-                    invalidClassName='block px-4 py-2.5 text-sm text-muted-foreground'
-                  >
-                    {item.label}
-                  </InternalNavLink>
-                ))}
+                <details className="group">
+                  <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-2.5 text-sm font-medium">
+                    {adminMenu.label} <ChevronDown aria-hidden="true" className="size-4 group-open:rotate-180" />
+                  </summary>
+                  {sections.map(([section, links]) => (
+                    <div key={section} className="bg-muted/40">
+                      {section && <p className={sectionClass}>{section}</p>}
+                      {links.map((item) => (
+                        <InternalNavLink
+                          key={item.href}
+                          className="block px-4 py-2.5 text-sm hover:bg-accent"
+                          href={item.href}
+                          onClick={() => setMobileOpen(false)}
+                          invalidClassName="block px-4 py-2.5 text-sm text-muted-foreground"
+                        >
+                          {item.label}
+                        </InternalNavLink>
+                      ))}
+                    </div>
+                  ))}
+                </details>
               </li>
             )}
             {accountMenu && (
