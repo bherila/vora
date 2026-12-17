@@ -461,6 +461,9 @@ Route::middleware(['auth', 'approved'])->group(function () {
         // Each post fans out to every follower.
         Route::post('/', [PostController::class, 'store'])->middleware('throttle:10,1,post-create');
         Route::get('/by-ulid/{ulid}', [PostController::class, 'showByUlid']);
+        Route::get('/by-ulid/{ulid}/attachments', [PostController::class, 'attachments'])
+            ->middleware('throttle:120,1,post-attachments-read')
+            ->name('posts.attachments.index');
         Route::delete('/{post}', [PostController::class, 'destroy']);
         Route::post('/{post}/reactions', [PostReactionController::class, 'store'])->middleware('throttle:60,1,reactions');
         Route::delete('/{post}/reactions', [PostReactionController::class, 'destroy'])->middleware('throttle:60,1,reactions');

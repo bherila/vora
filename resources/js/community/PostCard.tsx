@@ -66,11 +66,14 @@ interface MediaGridProps {
   showAll: boolean;
   /** Where the "+N" tile leads: the post, which shows every item. */
   moreHref: string;
+  /** Items the post holds past the attachments loaded so far. */
+  unloaded: number;
 }
 
-function MediaGrid({ items, readOnly, showAll, moreHref }: MediaGridProps) {
+function MediaGrid({ items, readOnly, showAll, moreHref, unloaded }: MediaGridProps) {
   const shown = showAll ? items : items.slice(0, FEED_MEDIA_TILES);
-  const hidden = items.length - shown.length;
+  const hidden = items.length - shown.length + (showAll ? 0 : unloaded);
+  const total = items.length + unloaded;
 
   return (
     <div className={`grid gap-0.5 ${items.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
@@ -83,7 +86,7 @@ function MediaGrid({ items, readOnly, showAll, moreHref }: MediaGridProps) {
           <MaybeLink
             key={attachment.id}
             href={readOnly ? null : more ? moreHref : attachmentHref(attachment)}
-            label={more ? `Show all ${items.length} items` : `Open ${video ? 'video' : 'photo'}: ${label}`}
+            label={more ? `Show all ${total} items` : `Open ${video ? 'video' : 'photo'}: ${label}`}
             className={`relative block overflow-hidden bg-muted ${items.length > 1 ? 'aspect-square' : 'aspect-[4/3]'}`}
           >
             {attachment.display_crop && attachment.thumbnail_url
@@ -121,8 +124,43 @@ export function PostCard({ post: initialPost, expanded = false, readOnly = false
   const previews = post.attachments.filter((attachment) => attachment.type === 'media' && attachment.thumbnail_url);
   const stories = post.attachments.filter((attachment) => attachment.type === 'story');
   const chips = post.attachments.filter((attachment) => !previews.includes(attachment) && !stories.includes(attachment));
+  // A feed update for a large upload batch arrives with its first page of
+  // attachments; the post's own page reads the rest a page at a time.
+  const [attachmentPage, setAttachmentPage] = useState(1);
+  const [lastAttachmentPage, setLastAttachmentPage] = useState<number | null>(null);
+  const [loadingAttachments, setLoadingAttachments] = useState(false);
+  const unloaded = Math.max(0, (post.attachment_count ?? post.attachments.length) - post.attachments.length);
+  const canLoadMore = expanded && unloaded > 0 && (lastAttachmentPage === null || attachmentPage < lastAttachmentPage);
 
-  useEffect(() => setPost(initialPost), [initialPost]);
+  useEffect(() => {
+    setPost(initialPost);
+    setAttachmentPage(1);
+    setLastAttachmentPage(null);
+  }, [initialPost]);
+
+  const loadMoreAttachments = async (): Promise<void> => {
+    const next = attachmentPage + 1;
+    setLoadingAttachments(true);
+    try {
+      const page = await communityApi.postAttachments(post.ulid, next);
+      setPost((current) => {
+        const known = new Set(current.attachments.map((attachment) => `${attachment.type}-${attachment.id}`));
+        const added = page.data.filter((attachment) => !known.has(`${attachment.type}-${attachment.id}`));
+        // Items this viewer may not see are left out of a page, so once the
+        // last page is in, the count is what was shown.
+        const attachments = [...current.attachments, ...added];
+        return next >= page.meta.last_page
+          ? { ...current, attachments, attachment_count: attachments.length }
+          : { ...current, attachments };
+      });
+      setAttachmentPage(next);
+      setLastAttachmentPage(page.meta.last_page);
+    } catch (err) {
+      toast.error(typeof err === 'string' ? err : 'Could not load more items.');
+    } finally {
+      setLoadingAttachments(false);
+    }
+  };
 
   const toggleReaction = async (): Promise<void> => {
     try {
@@ -169,7 +207,15 @@ export function PostCard({ post: initialPost, expanded = false, readOnly = false
 
       <p className="whitespace-pre-wrap px-4 pb-3 pt-2 text-[15px] leading-6">{post.body}</p>
 
-      {previews.length > 0 && <MediaGrid items={previews} readOnly={readOnly} showAll={expanded} moreHref={postHref} />}
+      {previews.length > 0 && <MediaGrid items={previews} readOnly={readOnly} showAll={expanded} moreHref={postHref} unloaded={unloaded} />}
+
+      {canLoadMore && (
+        <div className="flex justify-center px-4 pt-3">
+          <Button type="button" size="sm" variant="outline" disabled={loadingAttachments} onClick={() => void loadMoreAttachments()} data-test="post-load-more-attachments">
+            {loadingAttachments ? 'Loading…' : `Show more (${unloaded} more)`}
+          </Button>
+        </div>
+      )}
 
       {stories.length > 0 && (
         <div className="space-y-2 px-4 pt-3">
