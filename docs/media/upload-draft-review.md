@@ -1,0 +1,160 @@
+# Upload redesign: decisions and review requirements
+
+This is the companion to `upload-draft-plan.md`. It records the product decisions
+made on 2026-12-17 and the requirements that came out of an independent design
+review of that plan. Where the two documents disagree, this one wins.
+
+## Product decisions
+
+1. **Upload now, share on Submit.** Files upload as soon as they are dropped.
+   Nothing is shared until the user presses Submit.
+2. **No hidden draft state.** An upload that has not been submitted is an
+   ordinary, complete media row:
+   - `purpose = Gallery`;
+   - private: `Audience::SpecificPeople` with no members, shown everywhere as
+     **"Only me"**;
+   - `discoverable = false`;
+   - `announce_on_approval = false`;
+   - no `character_id`;
+   - no interests;
+   - a nullable `submitted_at` set to null.
+
+   It appears in the owner's own media list with a **"Not submitted"** badge.
+   `submitted_at` is informational only: badge, filter, counts. It is **never** a
+   visibility gate. The owner can always see their own uploads.
+3. **No auto-delete** of unsubmitted uploads. The owner deletes leftovers, so the
+   page needs a "Delete all not submitted" action.
+4. **Private uploads are reviewed when the upload completes,** exactly as library
+   uploads are today. Review copies and transcodes start then, so an approved
+   item publishes the moment Submit widens it.
+5. **Submit is an edit.** It applies the destination and privacy in one
+   transaction, by destination kind:
+   - **profile:** an audience and persona edit through the existing update
+     rules;
+   - **collection:** adds a `LibraryItem` reference;
+   - **event:** a purpose transition to Event media (below).
+6. **"Your media" exists on every instance that can upload, including
+   event-only instances** (`profiles` module off). Today gallery media is
+   invisible even to its owner when profiles is off: see `Media.php:367-369`,
+   `MediaPolicy.php:31` and `Media.php:379-381`. The owner must always be able to
+   see, filter and delete their own uploads.
+7. **A skipped file still counts at Submit.** A file that matches the owner's
+   existing media is not uploaded again; the existing row can be included in
+   Submit. The reuse rules are below.
+8. **No cross-account storage deduplication in this track.** Deduplication,
+   quality upgrades, admin merge and Explore grouping are a separate, later
+   track.
+
+## Requirements from the review
+
+### Reserve (private mode)
+
+- **Force private settings on the server:** only-me audience, `discoverable`
+  false, `announce` false, no character, no interests, and `submitted_at` null.
+  The client must not be able to change them.
+  - Today `announce` defaults to true (`StoreMediaRequest.php:80`), and
+    `isPublishable` ignores the audience (`AnnouncementPostService.php:403-415`).
+    An approved private upload would therefore get a feed post and a follower
+    notification.
+  - `discoverable` defaults to true (`MediaUploadService.php:91`).
+- **Interests:** reserve must not overwrite `last_media_interest_ids`
+  (`MediaUploadService.php:188-192`). Move that write, and the interest sync, to
+  Submit.
+- **Client metadata:** the client sends `photo_metadata` and the raw
+  `captured_at` for every upload, not only for events, so Submit can turn the
+  row into event media.
+- **Audit:** `recordCreation` stores the private snapshot at reserve.
+
+### Submit: `POST /api/uploads/commit`
+
+- **Input:** destination `{kind: profile|event|collection, ulid?}`,
+  `media_ulids` (max 100), privacy fields valid for that kind, and
+  `upload_batch`.
+- **Atomicity:** one transaction, all-or-nothing on validation. Each row must be
+  the caller's own, `ready`, `purpose` Gallery, and not yet submitted, or be an
+  allowed reuse. Lock order is user → event → media rows, as in
+  `createPendingUpload` and `lockUpload` (`MediaUploadService.php:106-111`,
+  `702-717`).
+- **Idempotency:** a row already submitted in the same `upload_batch` counts as
+  success. Concurrent commits must be safe.
+- **Throttle:** a tight named limiter of its own, because Submit notifies
+  followers.
+- **Audit:** use `auditor->record` with the before and after snapshots.
+- **Feed:** set `upload_batch` and `announce` only on rows being submitted for
+  the first time. Do this after syncing audience members and before any status
+  change, because `ContentAnnouncementObserver` fires on save. Never set
+  `announce` or `upload_batch` on media that was already published.
+- **Object copies:** any storage copy, such as the review copy made on
+  auto-approval, runs after the transaction commits.
+- **Profile destination:** goes through the same rules as
+  `MediaController::update`. Character media inherits the character's audience.
+  Never move media that is already published between identities.
+- **Collection destination:** add the `LibraryItem` reference
+  (`LibraryService.php:74-99`); the row stays Gallery and only-me. A shared
+  collection widens visibility, because `LibraryAccess::canViewItem` ignores the
+  gallery audience (`LibraryAccess.php:44-62`), so the client must say so.
+  Refuse media linked to a Separate persona.
+- **Event destination: transition the purpose.**
+  - Check `EventAccess::canView` under the event lock.
+  - Run `findExactDuplicateInEvent`, excluding the row itself.
+  - Set `purpose = Event`, `event_id`, audience Everyone, `discoverable` false,
+    `announce` false, no character and no interests.
+  - Clear `duplicate_of_media_id`.
+  - Normalise the perceptual hash and fill `photo_metadata`.
+  - Parse `captured_at` in the event's timezone and recompute `gallery_sort_at`.
+  - Run `groupCompletedPhoto`.
+  - Reset review to Pending when the item was auto-approved
+    (`moderated_by_user_id` null) and the user does not have the event
+    auto-approval exemption.
+  - Refuse the transition if the row has a discussion or announcement post, or
+    is referenced by someone else's library.
+  - Event media never transitions back to gallery.
+
+### Reuse of skipped files
+
+- **Allowed:**
+  - The owner's unsubmitted row: adopt it.
+  - The owner's own media into their own unshared collection.
+  - Library media into another collection.
+- **Allowed only with an explicit per-file opt-in** (default "leave unchanged"):
+  committed gallery media on the same identity getting a privacy edit. Use a
+  compare-and-set: the client sends the privacy it showed, and the server
+  returns 409 if that has changed.
+- **Refused in v1:**
+  - Cross-persona reuse.
+  - Anything into or out of an event, except a same-event no-op.
+  - Rejected or trashed rows, which must never be reusable.
+- **Duplicate lookups:** the batch duplicate endpoint returns, for the owner
+  only, `{hash: [{ulid, where, reusable}]}` under the existing caps (100 hashes,
+  60 per minute). Never return the numeric `id`. Never match across accounts or
+  against trashed rows.
+
+### Owner surfaces
+
+- **Badges and filter:** the "Not submitted" badge and a filter appear in the
+  owner's media grid, profile grid and Previous/Next
+  (`ProfileContentQueries.php:38-43`, `MediaController.php:138-140`).
+- **In-review counts:** `SideRailService.php:83` and `sharingCounts` will count
+  unsubmitted items as in review. Label them separately.
+- **Share links:** an owner can already make a public share link for an only-me
+  item. Show the link's state beside the "Only me" label.
+- **Bulk delete:** "Delete all not submitted" is one batch call. It must not
+  issue a DELETE per file, which would hit `web-writes`.
+
+### Tests that must exist
+
+- **Empty audience list:** an empty specific-people list means only the owner,
+  across every surface. Include the three paths that ignore the media audience
+  by design: library sharing, event media and character media.
+- **Feed:** no feed post or notification before Submit; one feed post per
+  submitted batch.
+- **Interests:** `last_media_interest_ids` is untouched by reserve.
+- **Event transition:** ACL, in-event duplicate, grouping, review reset, and lock
+  order.
+- **Submit:** idempotent and safe under concurrency; event access revoked
+  between upload and Submit is refused.
+- **Event-only instances:** the owner can list, view and delete their own
+  unsubmitted uploads with `profiles` off. Others still cannot see gallery
+  media.
+- **Censuses:** route throttle, validation bounds, upload surface, and
+  Separate-persona.
