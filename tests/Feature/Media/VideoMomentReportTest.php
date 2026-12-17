@@ -153,6 +153,8 @@ class VideoMomentReportTest extends TestCase
             ->assertJsonPath('data.evidence.caption', 'Look at this');
 
         $this->assertNull(VideoMoment::query()->find($moment->id));
+        $this->travel(17)->minutes();
+        $this->artisan('media:retry-object-deletes')->assertSuccessful();
         Storage::disk('photos')->assertMissing($capture);
         Storage::disk('s3')->assertMissing('frame-requests/'.self::CONTENT.'/61068.json');
         $this->assertSame(0, Report::query()->open()->count(), 'the other report on the same moment is resolved too');

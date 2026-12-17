@@ -15,6 +15,11 @@ final class MediaObject extends Model
 
     protected $guarded = ['*'];
 
+    protected function casts(): array
+    {
+        return ['sidecars' => 'array'];
+    }
+
     // key column => [foreign key, disk column (null = thumbnail disk), kind]
     public const SLOTS = [
         'object_key' => ['original_object_id', 'disk', 'original'],

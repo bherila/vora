@@ -21,8 +21,9 @@ final class MediaObjectService
     public function register(string $disk, string $key, string $kind, ?int $size = null): MediaObject
     {
         $locator = MediaObject::locator($disk, $key);
-        DB::table('media_objects')->insertOrIgnore(compact('locator', 'disk', 'key', 'kind', 'size'));
+        $inserted = DB::table('media_objects')->insertOrIgnore(compact('locator', 'disk', 'key', 'kind', 'size'));
         $object = MediaObject::where('locator', $locator)->lockForUpdate()->firstOrFail();
+        $object->wasRecentlyCreated = $inserted === 1;
         if ($object->disk !== $disk || $object->key !== $key) {
             throw new \LogicException('Inconsistent media object locator.');
         }
@@ -52,6 +53,16 @@ final class MediaObjectService
         }
     }
 
+    public const CAPTURE_TTL = 15;
+
+    public function capture(string $key, Carbon $signedAt): MediaObject
+    {
+        $object = $this->register(config('media.thumbnail_disk'), $key, 'thumbnail');
+        $this->extendPut($object, $signedAt->copy()->addMinutes(self::CAPTURE_TTL + 1));
+
+        return $object;
+    }
+
     /** Called inside the reservation transaction, after signing the last PUT. */
     public function signed(Media $media, int $minutes, bool $originalOnly = false): void
     {
@@ -61,6 +72,9 @@ final class MediaObjectService
             }
             $object = MediaObject::lockForUpdate()->findOrFail($media->$fk);
             MediaObject::assertWritable($object->key);
+            if ($object->retired_at !== null || $object->delete_after !== null || ($originalOnly && $this->mediaReference($object->id, $media->id))) {
+                throw new \LogicException('Cannot issue a PUT for a shared or retired key.');
+            }
             $this->extendPut($object, now()->addMinutes($minutes + 1));
         }
     }
@@ -115,13 +129,13 @@ final class MediaObjectService
         });
     }
 
-    private function assertAttachable(MediaObject $object, ?int $owner): void
+    public function assertAttachable(MediaObject $object, ?int $owner): void
     {
         if ($object->retired_at !== null || $object->delete_after !== null) {
             throw new \LogicException('Cannot attach a retired media object.');
         }
         if (! $object->shareable() && (str_starts_with($object->key, MediaObject::VERIFIED_PREFIX)
-            || $this->mediaReference($object->id, $owner))) {
+            || (! $object->wasRecentlyCreated && $this->mediaReference($object->id, $owner)))) {
             throw new \LogicException('Only verified immutable bytes can be shared.');
         }
     }
@@ -209,6 +223,7 @@ final class MediaObjectService
     private function pinned(MediaObject $object): bool
     {
         return $this->mediaReference($object->id)
+            || DB::table('video_moments')->where('provisional_object_id', $object->id)->lockForUpdate()->first() !== null
             || DB::table('media_rebuild_objects')->where('object_id', $object->id)->lockForUpdate()->first() !== null;
     }
 
@@ -250,6 +265,21 @@ final class MediaObjectService
         return $jobs;
     }
 
+    /**
+     * A worker mapping or exclusion is keyed by its source. It must survive
+     * as long as that source, even across a delayed or failed source delete.
+     */
+    public function retireWithSource(?int $id, string $disk, string $key): void
+    {
+        if ($id === null) {
+            return;
+        }
+        $object = MediaObject::lockForUpdate()->findOrFail($id);
+        $sidecars = $object->sidecars ?? [];
+        $sidecars[MediaObject::locator($disk, $key)] = [$disk, $key];
+        $object->forceFill(['sidecars' => $sidecars])->save();
+    }
+
     /** Also used for failed copies and auxiliary objects without a media FK. */
     public function discard(string $disk, string $key): bool
     {
@@ -267,7 +297,7 @@ final class MediaObjectService
 
     private function schedule(MediaObject $object, bool $probe = false): DeleteMediaObject
     {
-        $when = max(now(), Carbon::parse($object->put_until ?? 'now'));
+        $when = $object->put_until ? max(now(), Carbon::parse($object->put_until)) : now();
         $object->forceFill(['delete_after' => $when])->save();
         $job = new DeleteMediaObject($object->id, $probe);
         DB::afterCommit(fn () => $job->handle($this));
@@ -301,6 +331,11 @@ final class MediaObjectService
                     && ! $storage->deleteFile($object->disk, $object->key)) {
                     throw new \RuntimeException('Storage refused delete.');
                 }
+                foreach ($object->sidecars ?? [] as [$disk, $key]) {
+                    if (! $storage->deleteFile($disk, $key)) {
+                        throw new \RuntimeException('Storage refused sidecar delete.');
+                    }
+                }
             } catch (\Throwable $error) {
                 $object->forceFill(['attempts' => $object->attempts + 1, 'delete_after' => now()->addMinutes(min(60, 2 ** min(6, $object->attempts)))])->save();
                 Log::warning('Media object deletion pending retry.', ['object_id' => $id, 'error' => $error::class]);
@@ -310,7 +345,7 @@ final class MediaObjectService
             if ($object->kind === 'auxiliary') {
                 $object->delete();
             } else {
-                $object->forceFill(['delete_after' => null, 'retired_at' => now()])->save();
+                $object->forceFill(['delete_after' => null, 'retired_at' => now(), 'sidecars' => null])->save();
             }
 
             return true;

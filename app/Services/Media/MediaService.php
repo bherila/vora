@@ -112,7 +112,7 @@ class MediaService
         // another video still uses it. Deleting a mapping here would also hide
         // the deleted source from that cleanup and leak its output.
 
-        // The PDQ mapping is row-private (just a hash), so it goes with the source.
+        // Retire PDQ mappings and skip markers only after the source is gone.
         $this->pdq->deleteMapping($media);
 
         // A rejected video's skip marker has nothing left to protect once the

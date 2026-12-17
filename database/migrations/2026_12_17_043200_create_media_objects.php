@@ -4,6 +4,7 @@ use App\Models\MediaObject;
 use App\Services\Media\MediaObjectService;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -20,6 +21,7 @@ return new class extends Migration
             $table->char('sha256', 64)->nullable();
             $table->unsignedBigInteger('size')->nullable();
             $table->dateTime('put_until')->nullable();
+            $table->json('sidecars')->nullable();
             // Transactional outbox. A pending delete survives process death,
             // queue failure and an unsuccessful storage request.
             $table->dateTime('delete_after')->nullable()->index();
@@ -30,6 +32,9 @@ return new class extends Migration
             foreach (MediaObject::SLOTS as [$fk]) {
                 $table->foreignId($fk)->nullable()->index()->constrained('media_objects')->restrictOnDelete();
             }
+        });
+        Schema::table('video_moments', function (Blueprint $table): void {
+            $table->foreignId('provisional_object_id')->nullable()->index()->constrained('media_objects')->restrictOnDelete();
         });
         Schema::create('media_rebuild_objects', function (Blueprint $table): void {
             $table->foreignId('rebuild_id')->constrained('media_derivative_rebuilds')->cascadeOnDelete();
@@ -48,6 +53,12 @@ return new class extends Migration
         foreach (DB::table('media_derivative_rebuilds')->whereIn('status', ['started', 'uploading'])->lazyById() as $row) {
             DB::transaction(fn () => $objects->pinRebuild($row));
         }
+        foreach (DB::table('video_moments')->whereNotNull('provisional_key')->lazyById() as $moment) {
+            DB::transaction(function () use ($objects, $moment): void {
+                $object = $objects->capture($moment->provisional_key, Carbon::parse($moment->created_at));
+                DB::table('video_moments')->where('id', $moment->id)->update(['provisional_object_id' => $object->id]);
+            });
+        }
         foreach (DB::table('media_key_moves')->whereNull('old_deleted_at')->lazyById() as $move) {
             $objects->register($move->disk, $move->old_key, 'legacy');
         }
@@ -56,6 +67,9 @@ return new class extends Migration
     public function down(): void
     {
         Schema::dropIfExists('media_rebuild_objects');
+        Schema::table('video_moments', function (Blueprint $table): void {
+            $table->dropConstrainedForeignId('provisional_object_id');
+        });
         Schema::table('media', function (Blueprint $table): void {
             foreach (MediaObject::SLOTS as [$fk]) {
                 $table->dropConstrainedForeignId($fk);

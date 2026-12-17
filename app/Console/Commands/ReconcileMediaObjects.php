@@ -50,8 +50,20 @@ final class ReconcileMediaObjects extends Command
             }
         });
 
+        $captures = DB::table('video_moments')->whereNotNull('provisional_key')
+            ->leftJoin('media_objects', 'media_objects.id', '=', 'provisional_object_id')
+            ->select(['video_moments.id as moment_id', 'provisional_key', 'provisional_status', 'media_objects.key', 'media_objects.disk', 'retired_at']);
+        foreach ($captures->lazyById(250, 'video_moments.id', 'moment_id') as $moment) {
+            if ($moment->key !== $moment->provisional_key || $moment->disk !== config('media.thumbnail_disk') || $moment->retired_at !== null) {
+                $this->drift('missing or mismatched capture', $moment->moment_id);
+            } elseif ($moment->provisional_status === 'uploaded' && ! Storage::disk($moment->disk)->exists($moment->key)) {
+                $this->drift('missing stored capture', $moment->moment_id);
+            }
+        }
+
         $unreferenced = MediaObject::whereNull('retired_at')->whereNull('delete_after')
             ->where(fn ($q) => $q->whereNull('put_until')->orWhere('put_until', '<=', now()))
+            ->whereNotExists(fn ($q) => $q->from('video_moments')->whereColumn('provisional_object_id', 'media_objects.id'))
             ->whereNotExists(fn ($q) => $q->from('media_rebuild_objects')->whereColumn('object_id', 'media_objects.id'))
             ->whereNotExists(fn ($q) => $q->from('media_key_moves')->whereNull('old_deleted_at')
                 ->whereColumn('media_key_moves.disk', 'media_objects.disk')->whereColumn('old_key', 'media_objects.key'));
@@ -64,7 +76,7 @@ final class ReconcileMediaObjects extends Command
 
         // Stream listings in pages. Only inventory namespaces managed here:
         // HLS, mappings, transcode signals and worker-owned keys are external.
-        $prefixes = array_filter([MediaObjectKeys::prefix(), config('media.reviewed_key_prefix'), 'posters', MediaObject::VERIFIED_PREFIX]);
+        $prefixes = array_filter([MediaObjectKeys::prefix(), config('media.reviewed_key_prefix'), 'posters', 'moments/provisional', MediaObject::VERIFIED_PREFIX]);
         foreach ($disks as $disk) {
             $seen = [];
             foreach ($prefixes as $prefix) {

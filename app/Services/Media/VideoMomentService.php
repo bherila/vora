@@ -112,8 +112,12 @@ class VideoMomentService
         $upload = null;
         if ($captureBytes !== null) {
             $key = 'moments/provisional/'.$author->id.'/'.$moment->ulid.'.jpg';
-            $upload = $this->storage->getSignedUploadUrl($this->provisionalDisk(), $key, 'image/jpeg', $captureBytes, 15);
-            $moment->forceFill(['provisional_key' => $key, 'provisional_status' => VideoMoment::PROVISIONAL_AWAITING])->save();
+            $upload = $this->storage->getSignedUploadUrl($this->provisionalDisk(), $key, 'image/jpeg', $captureBytes, MediaObjectService::CAPTURE_TTL);
+            DB::transaction(function () use ($moment, $key): void {
+                VideoMoment::lockForUpdate()->findOrFail($moment->id);
+                $object = app(MediaObjectService::class)->capture($key, now());
+                $moment->forceFill(['provisional_key' => $key, 'provisional_object_id' => $object->id, 'provisional_status' => VideoMoment::PROVISIONAL_AWAITING])->save();
+            });
         }
 
         return ['moment' => $moment, 'provisional_upload' => $upload];
@@ -388,10 +392,15 @@ class VideoMomentService
         if ($moment->provisional_key === null) {
             return;
         }
-        app(MediaObjectService::class)->discard($this->provisionalDisk(), $moment->provisional_key);
-        $moment->forceFill(['provisional_key' => null, 'provisional_status' => null, 'provisional_size_bytes' => null]);
-        if ($moment->exists) {
-            $moment->save();
-        }
+        DB::transaction(function () use ($moment): void {
+            $key = $moment->provisional_key;
+            $objects = app(MediaObjectService::class);
+            $objects->register($this->provisionalDisk(), $key, 'thumbnail');
+            $moment->forceFill(['provisional_key' => null, 'provisional_object_id' => null, 'provisional_status' => null, 'provisional_size_bytes' => null]);
+            if ($moment->exists) {
+                $moment->save();
+            }
+            $objects->discard($this->provisionalDisk(), $key);
+        });
     }
 }

@@ -154,8 +154,10 @@ class RekeyOpaqueMedia extends Command
             foreach ($moves as $column => $move) {
                 [$fk, , $kind] = MediaObject::SLOTS[$column];
                 $object = app(MediaObjectService::class)->register($move['disk'], $move['new'], $kind);
-                if ($object->retired_at !== null || $object->delete_after !== null) {
-                    throw new \LogicException('Cannot rekey onto retired storage.');
+                app(MediaObjectService::class)->assertAttachable($object, $media->id);
+                $oldId = DB::table('media')->where('id', $media->id)->value($fk);
+                if ($oldId !== null) {
+                    MediaObject::lockForUpdate()->findOrFail($oldId);
                 }
                 $updates[$column] = $move['new'];
                 $updates[$fk] = $object->id;

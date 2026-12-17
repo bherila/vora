@@ -4,6 +4,7 @@ namespace App\Services\Media;
 
 use App\Enums\MediaType;
 use App\Models\Media;
+use App\Models\MediaObject;
 use App\Services\FileStorageService;
 
 /**
@@ -213,24 +214,18 @@ class PdqImageService
     }
 
     /**
-     * Permanent-delete cleanup: the worker's mapping is row-private and can
-     * always go. There is no content-addressed output tree to GC (the worker
-     * only stores a hash), so unlike HLS there is nothing shared to reference.
+     * Keep the worker mapping until the physical source goes away.
      */
     public function deleteMapping(Media $photo): void
     {
         if ($photo->type !== MediaType::Photo || ! $this->diskConfigured()) {
             return;
         }
-
-        $disk = $this->disk();
-        $keys = array_values(array_unique(array_filter([
-            $photo->object_key,
-            $photo->reviewed_object_key,
-        ])));
-
-        foreach ($keys as $sourceKey) {
-            app(MediaObjectService::class)->discard($disk, 'image-mappings/'.$sourceKey.'.json');
+        foreach (['object_key', 'reviewed_object_key'] as $column) {
+            [$fk] = MediaObject::SLOTS[$column];
+            if ($photo->$column !== null) {
+                app(MediaObjectService::class)->retireWithSource($photo->$fk, $this->disk(), 'image-mappings/'.$photo->$column.'.json');
+            }
         }
     }
 

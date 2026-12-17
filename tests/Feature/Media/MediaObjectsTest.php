@@ -11,6 +11,7 @@ use App\Services\Media\MediaDerivativeRebuildService;
 use App\Services\Media\MediaModerationService;
 use App\Services\Media\MediaObjectService;
 use App\Services\Media\MediaService;
+use App\Services\Media\ShareLinkService;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -163,6 +164,35 @@ final class MediaObjectsTest extends TestCase
         Storage::disk('photos')->assertExists($object->key);
         $service->reject($second, $admin);
         Storage::disk('photos')->assertMissing($object->key);
+    }
+
+    public function test_shared_source_retains_worker_mapping_until_last_owner_purges(): void
+    {
+        Storage::fake('hls');
+        config(['media.pdq_disk' => 'hls', 'filesystems.disks.hls.bucket' => 'test']);
+        $object = $this->verified();
+        $mapping = 'image-mappings/'.$object->key.'.json';
+        Storage::disk('hls')->put($mapping, '{}');
+        $first = Media::factory()->create(['object_key' => $object->key]);
+        $last = Media::factory()->create(['object_key' => $object->key]);
+        app(MediaService::class)->delete($first);
+        Storage::disk('hls')->assertExists($mapping);
+        app(MediaService::class)->delete($last);
+        Storage::disk('hls')->assertMissing($mapping);
+    }
+
+    public function test_link_is_retained_with_its_parent_and_revoked_before_bytes_are_deleted(): void
+    {
+        $owner = User::factory()->approved()->create();
+        $media = Media::factory()->approved()->for($owner)->create();
+        $link = app(ShareLinkService::class)->create($owner, $media, 1)['link'];
+        Storage::disk('photos')->put($media->object_key, 'source');
+        $media->delete();
+        $this->assertDatabaseHas('media_share_links', ['id' => $link->id]);
+        Storage::disk('photos')->assertExists($media->object_key);
+        app(MediaService::class)->delete($media);
+        $this->assertDatabaseMissing('media_share_links', ['id' => $link->id]);
+        Storage::disk('photos')->assertMissing($media->object_key);
     }
 
     public function test_open_rebuild_pins_source_until_abandoned(): void
