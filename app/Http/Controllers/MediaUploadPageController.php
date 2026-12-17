@@ -17,12 +17,15 @@ use Illuminate\View\View;
 
 /**
  * The one full-page uploader, for every destination: the viewer's profile,
- * an Event they can see, or their Library (optionally one of their own
- * collections). The query picks where it starts: `?event=<ulid>`,
- * `?collection=<ulid>`, or `?to=event|library|profile`; with none it starts on
- * the profile, or the first destination this deployment offers. Uploads still
- * go through each destination's own throttled endpoints; this only renders the
- * page and the destinations the viewer may choose from.
+ * an Event they can see, their Library outside any collection, or one of their
+ * own collections. The query picks where it starts: `?event=<ulid>`,
+ * `?collection=<ulid>`, `?to=my-library` (the Library, no collection),
+ * `?to=profile`, or `?to=event` / `?to=library` to open on Events or the
+ * Library with nothing chosen, so the viewer must pick an event, or a
+ * collection or the Library itself, before anything uploads. With none it
+ * starts on the profile, or the first destination this deployment offers.
+ * Uploads still go through each destination's own throttled endpoints; this
+ * only renders the page and the destinations the viewer may choose from.
  */
 class MediaUploadPageController extends Controller
 {
@@ -83,7 +86,7 @@ class MediaUploadPageController extends Controller
      * cannot see is ignored, so the page asks for one, as the Event page did.
      *
      * @param  list<array{ulid: string, name: string, visibility: string}>|null  $events
-     * @return array{kind: 'profile'}|array{kind: 'event'|'collection', ulid: string|null}
+     * @return array{kind: 'profile'|'library'}|array{kind: 'event'|'collection', ulid: string|null}
      */
     private function destination(Request $request, User $user, bool $profiles, ?array $events): array
     {
@@ -91,13 +94,15 @@ class MediaUploadPageController extends Controller
         $collection = $request->query('collection');
         $event = $request->query('event');
 
-        if ($collection !== null || $to === 'library') {
+        if ($collection !== null || $to === 'library' || $to === 'my-library') {
             abort_unless(InstanceFeatures::enabled('library'), 404);
             abort_unless($user->canUseLibrary(), 403, 'Library storage is not enabled.');
-            abort_if($collection !== null && ! Str::isUlid($collection), 404);
+            if ($collection === null) {
+                return $to === 'my-library' ? ['kind' => 'library'] : ['kind' => 'collection', 'ulid' => null];
+            }
+            abort_unless(Str::isUlid($collection), 404);
 
-            return ['kind' => 'collection', 'ulid' => $collection === null ? null
-                : $user->libraryCollections()->where('ulid', $collection)->firstOrFail()->ulid];
+            return ['kind' => 'collection', 'ulid' => $user->libraryCollections()->where('ulid', $collection)->firstOrFail()->ulid];
         }
 
         if ($event !== null || $to === 'event') {

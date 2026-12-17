@@ -89,7 +89,7 @@ class MediaUploadPageTest extends TestCase
         $this->actingAs($user)->get('/upload')->assertNotFound();
         $this->get('/upload?to=profile')->assertNotFound();
 
-        // Without profiles, the page starts on the first destination the deployment offers.
+        // Without profiles, the page starts on the first destination the deployment offers, with nothing chosen.
         config(['instance.modules.library' => true]);
         $upload = $this->upload($this->get('/upload'));
         $this->assertSame(['kind' => 'collection', 'ulid' => null], $upload['destination']);
@@ -160,17 +160,24 @@ class MediaUploadPageTest extends TestCase
             array_map(fn (array $collection): array => ['name' => $collection['name'], 'shared' => $collection['shared']], $upload['collections']));
         $this->assertNull($upload['profile']);
         $this->assertNull($upload['events']);
+        // Opened on the Library with nothing chosen: a collection, or the Library
+        // itself, must be picked. The Library outside any collection is its own choice.
         $this->assertSame(['kind' => 'collection', 'ulid' => null], $this->upload($this->get('/upload?to=library'))['destination']);
+        $this->assertSame(['kind' => 'library'], $this->upload($this->get('/upload?to=my-library'))['destination']);
+        $this->assertSame(['kind' => 'collection', 'ulid' => $family->ulid], $this->upload($this->get($url.'&to=my-library'))['destination']);
         $this->get('/upload?collection[]=invalid')->assertNotFound();
         $this->get('/upload?collection=not-a-ulid')->assertNotFound();
 
         $this->actingAs($recipient)->get($url)->assertNotFound();
         $this->assertSame(['Not yours'], array_column($this->upload($this->get('/upload'))['collections'], 'name'));
 
-        $this->actingAs(User::factory()->approved()->create(['library_enabled' => false]))->get('/upload?to=library')->assertForbidden();
+        $this->actingAs(User::factory()->approved()->create(['library_enabled' => false]));
+        $this->get('/upload?to=library')->assertForbidden();
+        $this->get('/upload?to=my-library')->assertForbidden();
         config(['instance.modules.library' => false]);
         $this->actingAs($owner)->get($url)->assertNotFound();
         $this->get('/upload?to=library')->assertNotFound();
+        $this->get('/upload?to=my-library')->assertNotFound();
     }
 
     public function test_retired_upload_pages_redirect_to_the_same_destination(): void
