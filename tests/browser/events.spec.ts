@@ -162,7 +162,9 @@ test('organizers create and edit an Event on its own page, and return to the Eve
   const { admin } = await response.json() as EventFixtures;
   await login(page, admin, 'Browser Admin', '/events');
 
-  await page.getByText('Manage events', { exact: true }).click();
+  const manage = page.getByRole('button', { name: 'Manage events', exact: true });
+  await expect(manage).toBeInViewport();
+  await manage.click();
   await page.getByRole('link', { name: 'Create event', exact: true }).click();
   await expect(page).toHaveURL(atPath('/events/new'));
   await expect(page.getByRole('heading', { level: 1, name: 'Create event' })).toBeVisible();
