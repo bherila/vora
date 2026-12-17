@@ -16,6 +16,7 @@ use App\Models\PrivacyAuditLog;
 use App\Models\User;
 use App\Services\FileStorageService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -164,6 +165,37 @@ class UploadSubmitTest extends TestCase
             ->assertJsonPath('data.results.0.status', 'submitted')->assertJsonPath('data.results.1.status', 'submitted');
     }
 
+    public function test_mariadb_locks_the_owner_then_event_then_media_in_order(): void
+    {
+        if (DB::connection()->getDriverName() !== 'mariadb') {
+            $this->markTestSkipped('MariaDB CI checks the locking reads.');
+        }
+        $event = $this->event();
+        $first = $this->draft();
+        $second = $this->draft();
+        $locks = [];
+        DB::listen(function ($query) use (&$locks): void {
+            if (preg_match('/from `(users|events|media)` .*for update/i', $query->sql, $match)) {
+                $locks[$match[1]] ??= $query->sql;
+            }
+        });
+        $this->actingAs($this->owner)->postJson('/api/uploads/commit', [
+            'request_id' => (string) Str::uuid(), 'upload_batch' => $this->batch,
+            'destination' => ['kind' => 'event', 'ulid' => $event->ulid],
+            'media_ulids' => [$second->ulid, $first->ulid],
+        ])->assertOk();
+        $this->assertSame(['users', 'events', 'media'], array_keys($locks));
+        $this->assertStringContainsString('order by `id` asc', $locks['media']);
+    }
+
+    public function test_a_private_persona_upload_cannot_be_adopted_under_another_identity(): void
+    {
+        $persona = Character::factory()->for($this->owner)->create(['is_linked' => false, 'audience' => Audience::SpecificPeople]);
+        $draft = $this->draft(['character_id' => $persona->id]);
+        $this->submit([$draft])->assertUnprocessable()->assertJsonValidationErrors('media_ulids.0');
+        $this->assertNull($draft->fresh()->submitted_at);
+    }
+
     public function test_submit_to_an_event_makes_event_media_read_in_the_event_time_zone(): void
     {
         $event = $this->event();
@@ -256,6 +288,7 @@ class UploadSubmitTest extends TestCase
         $this->assertTrue(LibraryItem::query()->where('user_id', $this->owner->id)->where('media_id', $mine->id)->exists());
         $this->assertSame(Audience::SpecificPeople, $mine->fresh()->audience);
         $this->assertNotNull($mine->fresh()->submitted_at);
+        $this->assertDatabaseHas('privacy_audit_logs', ['privacyable_id' => $mine->id, 'user_id' => $this->owner->id, 'action' => PrivacyAuditLog::ACTION_SUBMITTED]);
 
         $other = $this->draft();
         $toLibrary([$other], ['kind' => 'collection', 'ulid' => $collection->ulid])

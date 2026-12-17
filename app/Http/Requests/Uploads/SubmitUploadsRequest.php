@@ -55,7 +55,7 @@ class SubmitUploadsRequest extends FormRequest
             // item's own privacy, so the client must have said so.
             'destination.confirm_shared' => ['sometimes', 'boolean'],
             'media_ulids' => ['required', 'list', 'min:1', 'max:'.self::MAX_MEDIA],
-            'media_ulids.*' => ['required', 'string', 'ulid', 'distinct'],
+            'media_ulids.*' => ['required', 'string', 'ulid', 'distinct:ignore_case'],
             'character_id' => ['nullable', 'integer', Rule::exists('characters', 'id')->where('user_id', $this->user()?->id)],
             ...$this->audienceRules(['nullable']),
             'interest_ids' => ['nullable', 'array', 'max:100', new AllExist('interests')],
@@ -65,7 +65,7 @@ class SubmitUploadsRequest extends FormRequest
             // profile, with the privacy the client showed (compare-and-set).
             'privacy_edits' => ['sometimes', 'list', 'max:'.self::MAX_MEDIA],
             'privacy_edits.*' => ['required', 'array:ulid,expected'],
-            'privacy_edits.*.ulid' => ['required', 'string', 'ulid', 'distinct'],
+            'privacy_edits.*.ulid' => ['required', 'string', 'ulid', 'distinct:ignore_case'],
             'privacy_edits.*.expected' => ['required', 'array:audience,discoverable,member_ids'],
             'privacy_edits.*.expected.audience' => ['required', 'string', Rule::in(Audience::values())],
             'privacy_edits.*.expected.discoverable' => ['required', 'boolean'],
@@ -150,7 +150,7 @@ class SubmitUploadsRequest extends FormRequest
         $id = $this->validated('character_id');
 
         return $id === null ? null : Character::query()->with('audienceMembers')
-            ->where('user_id', $this->user()?->id)->find((int) $id);
+            ->where('user_id', $this->user()?->id)->lockForUpdate()->findOrFail((int) $id);
     }
 
     /** @return list<int> */

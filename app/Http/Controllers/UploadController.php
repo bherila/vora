@@ -215,16 +215,24 @@ class UploadController extends Controller
         $user = $request->user();
         assert($user instanceof User);
         $scope = fn () => Media::query()->where('user_id', $user->id)->whereNull('submitted_at')
-            ->when($request->batch() !== null, fn ($rows) => $rows->where('upload_batch', $request->batch()));
+            ->when($request->batch() !== null, fn ($rows) => $rows->where('upload_batch', $request->batch()))
+            ->when($request->has('media_id'), fn ($rows) => $rows->whereKey($request->integer('media_id')));
 
-        $rows = $scope()->orderBy('id')->limit(self::DISCARD_LIMIT)->get();
-        foreach ($rows as $row) {
-            $media->softDelete($row);
-        }
+        // A stale tab may be discarding a batch or removing a tile another
+        // tab has just submitted. Select and delete under Submit's locks.
+        $deleted = DB::transaction(function () use ($scope, $media, $user): int {
+            $this->quota->lock($user);
+            $rows = $scope()->orderBy('id')->limit(self::DISCARD_LIMIT)->lockForUpdate()->get();
+            foreach ($rows as $row) {
+                $media->softDelete($row);
+            }
+
+            return $rows->count();
+        });
 
         return response()->json([
             'success' => true,
-            'deleted_count' => $rows->count(),
+            'deleted_count' => $deleted,
             'remaining' => $scope()->count(),
         ]);
     }
