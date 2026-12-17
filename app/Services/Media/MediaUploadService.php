@@ -24,6 +24,18 @@ use Illuminate\Support\Str;
 /**
  * Orchestrates direct-to-storage uploads: it creates a pending media record,
  * hands back a presigned PUT URL, and later confirms the object landed.
+ *
+ * @phpstan-type SignedReservation array{
+ *     media: Media,
+ *     upload_url: string,
+ *     upload_headers: array<string, string>,
+ *     thumbnail_upload_url: ?string,
+ *     thumbnail_upload_headers: ?array<string, string>,
+ *     display_upload_url: ?string,
+ *     display_upload_headers: ?array<string, string>,
+ *     live_upload_url: ?string,
+ *     live_upload_headers: ?array<string, string>,
+ * }
  */
 class MediaUploadService
 {
@@ -65,17 +77,7 @@ class MediaUploadService
      *
      * @param  list<int>  $interestIds
      * @param  array{filename: string, content_type: string, size: int, content_id: ?string}|null  $liveClip
-     * @return array{
-     *     media: Media,
-     *     upload_url: string,
-     *     upload_headers: array<string, string>,
-     *     thumbnail_upload_url: ?string,
-     *     thumbnail_upload_headers: ?array<string, string>,
-     *     display_upload_url: ?string,
-     *     display_upload_headers: ?array<string, string>,
-     *     live_upload_url: ?string,
-     *     live_upload_headers: ?array<string, string>,
-     * }
+     * @return SignedReservation
      */
     public function createPendingUpload(
         User $user,
@@ -217,47 +219,60 @@ class MediaUploadService
                 $user->save();
             }
 
-            $ttl = (int) config('media.upload_url_ttl', 30);
-
-            // With checksums on, the declared hash is signed into the PUT, so a
-            // body that does not hash to it is refused by storage and
-            // `file_hash` stays true to the bytes it names. A multipart upload
-            // never uses this URL (it presigns each part instead).
-            $checksum = config('media.upload_checksums') === true ? $fileHash : null;
-            $signed = $this->storage->getSignedUploadUrl($media->disk, $key, $mimeType, $expectedSizeBytes, $ttl, $checksum);
-
-            $thumbnailSigned = $thumbnailKey !== null
-                ? $this->storage->getSignedUploadUrl(
-                    (string) config('media.thumbnail_disk'),
-                    $thumbnailKey,
-                    self::THUMBNAIL_MIME,
-                    (int) $thumbnailSizeBytes,
-                    $ttl,
-                )
-                : null;
-
-            // The display copy too: bound to its declared length and JPEG.
-            $displaySigned = $displayKey !== null
-                ? $this->storage->getSignedUploadUrl(MediaDerivativeKind::Display->disk(), $displayKey, self::THUMBNAIL_MIME, (int) $displaySizeBytes, $ttl)
-                : null;
-
-            // The clip has its own PUT, bound to its declared length.
-            $liveSigned = $liveKey !== null
-                ? $this->storage->getSignedUploadUrl((string) $media->live_disk, $liveKey, (string) $media->live_mime_type, (int) $media->live_expected_size_bytes, $ttl)
-                : null;
-
-            return [
-                'media' => $media,
-                'upload_url' => $signed['url'],
-                'upload_headers' => $signed['headers'],
-                'thumbnail_upload_url' => $thumbnailSigned['url'] ?? null,
-                'thumbnail_upload_headers' => $thumbnailSigned['headers'] ?? null,
-                'display_upload_url' => $displaySigned['url'] ?? null,
-                'display_upload_headers' => $displaySigned['headers'] ?? null,
-                'live_upload_url' => $liveSigned['url'] ?? null,
-                'live_upload_headers' => $liveSigned['headers'] ?? null,
-            ];
+            return $this->signPending($media, $thumbnailSizeBytes, $displaySizeBytes);
         });
+    }
+
+    /**
+     * Sign the same length-bound keys for a new reservation or an identical
+     * retry under the owner and media locks. No signed URL is persisted.
+     *
+     * @return SignedReservation
+     */
+    public function signPending(Media $media, ?int $thumbnailSizeBytes, ?int $displaySizeBytes): array
+    {
+        abort_if($media->trashed() || $media->isReady() || $media->multipart_upload_id !== null, 409);
+        $expectedSizeBytes = (int) $media->multipart_expected_size_bytes - (int) $media->live_expected_size_bytes;
+        $ttl = (int) config('media.upload_url_ttl', 30);
+
+        // With checksums on, the declared hash is signed into the PUT, so a
+        // body that does not hash to it is refused by storage and
+        // `file_hash` stays true to the bytes it names. A multipart upload
+        // never uses this URL (it presigns each part instead).
+        $checksum = config('media.upload_checksums') === true ? $media->file_hash : null;
+        $signed = $this->storage->getSignedUploadUrl($media->disk, $media->object_key, $media->mime_type, $expectedSizeBytes, $ttl, $checksum);
+
+        $thumbnailSigned = $media->thumbnail_key !== null
+            ? $this->storage->getSignedUploadUrl(
+                (string) config('media.thumbnail_disk'),
+                $media->thumbnail_key,
+                self::THUMBNAIL_MIME,
+                (int) $thumbnailSizeBytes,
+                $ttl,
+            )
+            : null;
+
+        // The display copy too: bound to its declared length and JPEG.
+        $displaySigned = $media->display_key !== null
+            ? $this->storage->getSignedUploadUrl(MediaDerivativeKind::Display->disk(), $media->display_key, self::THUMBNAIL_MIME, (int) $displaySizeBytes, $ttl)
+            : null;
+
+        // The clip has its own PUT, bound to its declared length.
+        $liveSigned = $media->live_object_key !== null
+            ? $this->storage->getSignedUploadUrl((string) $media->live_disk, $media->live_object_key, (string) $media->live_mime_type, (int) $media->live_expected_size_bytes, $ttl)
+            : null;
+
+        return [
+            'media' => $media,
+            'upload_url' => $signed['url'],
+            'upload_headers' => $signed['headers'],
+            'thumbnail_upload_url' => $thumbnailSigned['url'] ?? null,
+            'thumbnail_upload_headers' => $thumbnailSigned['headers'] ?? null,
+            'display_upload_url' => $displaySigned['url'] ?? null,
+            'display_upload_headers' => $displaySigned['headers'] ?? null,
+            'live_upload_url' => $liveSigned['url'] ?? null,
+            'live_upload_headers' => $liveSigned['headers'] ?? null,
+        ];
     }
 
     /**
@@ -688,7 +703,12 @@ class MediaUploadService
 
     private function completeMultipartUploadLocked(Media $media, string $uploadId, array $parts): bool
     {
-        if ($media->trashed() || $media->multipart_upload_id !== $uploadId || $media->isReady() || $parts === []) {
+        // A response can be lost after storage consumes the multipart id.
+        // The owner is authorized and the row is locked, as for direct completion.
+        if (! $media->trashed() && $media->isReady()) {
+            return true;
+        }
+        if ($media->trashed() || $media->multipart_upload_id !== $uploadId || $parts === []) {
             return false;
         }
 
