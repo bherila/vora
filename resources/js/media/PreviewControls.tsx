@@ -1,5 +1,5 @@
 import { Maximize, Pause, Play, Volume2, VolumeX } from 'lucide-react';
-import { type KeyboardEvent, type PointerEvent, useEffect, useLayoutEffect, useState } from 'react';
+import { type KeyboardEvent, type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { chapterIndexAt } from '@/media/chapters';
 import { prefetchAllowed } from '@/media/prefetch';
@@ -21,6 +21,9 @@ export function PreviewControls({ playback, track, chapters }: PreviewControlsPr
   const [cues, setCues] = useState<ThumbnailCue[]>([]);
   const [preview, setPreview] = useState<number | null>(null);
   const [pointer, setPointer] = useState<number | null>(null);
+  const slider = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState({ width: 0, height: 0 });
+  const [idle, setIdle] = useState(false);
   const [volume, setVolume] = useState(video.muted ? 0 : video.volume);
   const ready = cues.length > 0 && Number.isFinite(duration) && duration > 0;
 
@@ -52,11 +55,47 @@ export function PreviewControls({ playback, track, chapters }: PreviewControlsPr
     };
   }, [ready, video, playback]);
 
+  useLayoutEffect(() => {
+    const bar = slider.current;
+    const player = video.parentElement;
+    if (!bar || !player || !ready) return;
+    const measure = () => {
+      setRoom({ width: bar.clientWidth, height: bar.getBoundingClientRect().top - player.getBoundingClientRect().top });
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(player);
+    return () => observer.disconnect();
+  }, [ready, video]);
+
+  // Fade the overlay during playback without hiding it from keyboard users.
+  useEffect(() => {
+    const player = video.parentElement;
+    if (!player || !ready || paused) return;
+    let timer: number;
+    function wake() {
+      setIdle(false);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setIdle(true), 2500);
+    }
+    wake();
+    player.addEventListener('pointermove', wake);
+    player.addEventListener('pointerdown', wake);
+    return () => {
+      window.clearTimeout(timer);
+      player.removeEventListener('pointermove', wake);
+      player.removeEventListener('pointerdown', wake);
+    };
+  }, [ready, video, paused]);
+
   if (!ready) return null;
   const position = Math.min(duration, Math.max(0, time));
   const shown = pointer !== null && preview !== null ? preview : position;
   const cue = preview === null ? undefined : cueAt(cues, preview);
-  const scale = cue ? Math.min(1, 100 / cue.height) : 1;
+  // The timestamp and optional chapter share a single line below the tile.
+  const tileHeight = Math.max(0, Math.min(100, room.height - 28));
+  const scale = cue ? Math.min(1, tileHeight / cue.height) : 1;
   const chapter = preview === null ? undefined : chapters[chapterIndexAt(chapters, preview)];
   const at = (event: PointerEvent<HTMLDivElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -93,8 +132,8 @@ export function PreviewControls({ playback, track, chapters }: PreviewControlsPr
         className="flex min-h-0 grow items-center justify-center" onClick={toggle}>
         {paused && <Play className="size-14 rounded-full bg-black/60 p-3" />}
       </button>
-      <div className="relative bg-gradient-to-t from-black via-black/80 to-transparent pt-2">
-        <div role="slider" tabIndex={0} aria-label="Seek" aria-valuemin={0} aria-valuemax={duration}
+      <div className={`relative bg-gradient-to-t from-black via-black/80 to-transparent pt-2 transition-opacity has-[:focus-visible]:opacity-100 ${idle && !paused && preview === null ? 'pointer-events-none opacity-0' : ''}`}>
+        <div ref={slider} role="slider" tabIndex={0} aria-label="Seek" aria-valuemin={0} aria-valuemax={duration}
           aria-valuenow={shown} aria-valuetext={formatClock(shown) + ' of ' + formatClock(duration)}
           className="relative flex h-9 touch-none cursor-pointer items-center select-none focus-visible:outline-2 focus-visible:-outline-offset-2"
           onKeyDown={seekByKey}
@@ -121,14 +160,11 @@ export function PreviewControls({ playback, track, chapters }: PreviewControlsPr
               <span className="absolute top-1/2 right-0 size-3 -translate-y-1/2 translate-x-1/2 rounded-full bg-white" />
             </div>
           </div>
-          {preview !== null && cue && prefetchAllowed() && (
+          {preview !== null && cue && tileHeight > 0 && prefetchAllowed() && (
             <div aria-hidden="true" data-testid="seek-preview"
               className="pointer-events-none absolute bottom-full flex w-42 max-w-full flex-col items-center rounded-md bg-black/95 p-1 text-xs shadow-lg"
               ref={el => {
-                if (el && el.parentElement) {
-                  const width = el.parentElement.clientWidth;
-                  el.style.left = tooltipLeft(preview / duration * width, width, el.offsetWidth) + 'px';
-                }
+                if (el) el.style.left = tooltipLeft(preview / duration * room.width, room.width, el.offsetWidth) + 'px';
               }}>
               <div className="overflow-hidden rounded-sm" ref={el => {
                 if (!el) return;
@@ -138,8 +174,10 @@ export function PreviewControls({ playback, track, chapters }: PreviewControlsPr
                 <img alt="" src={cue.sprite} className="max-w-none origin-top-left" onError={fallback}
                   ref={el => { if (el) el.style.transform = 'scale(' + scale + ') translate(-' + cue.x + 'px,-' + cue.y + 'px)'; }} />
               </div>
-              {chapter && <span className="max-w-full truncate">{chapter.title}</span>}
-              <span className="font-medium tabular-nums">{formatClock(preview)}</span>
+              <div className="flex w-full justify-center gap-2 pt-0.5">
+                {chapter && <span className="truncate">{chapter.title}</span>}
+                <span className="shrink-0 font-medium tabular-nums">{formatClock(preview)}</span>
+              </div>
             </div>
           )}
         </div>

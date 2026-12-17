@@ -237,6 +237,36 @@ describe('timeline previews', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it('fits a shallow player, previews a touch drag without seeking, and restores controls after sprite failure', async () => {
+    jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const top = this.role === 'slider' || this.getAttribute('role') === 'slider' ? 85 : 0;
+      return { top, left: 0, x: 0, y: top, width: 300, height: 36, right: 300, bottom: top + 36, toJSON: () => ({}) };
+    });
+    const { container, findByRole, getByTestId } = render(
+      <HlsVideoPlayer src={src} thumbnailsUrl={thumbnailsUrl} chapters={[{ start_ms: 0, title: 'Opening' }]} />,
+    );
+    const slider = await findByRole('slider', { name: 'Seek' });
+    slider.setPointerCapture = jest.fn();
+    const video = container.querySelector('video')!;
+    function touch(type: string, clientX: number) {
+      const event = new MouseEvent(type, { clientX, bubbles: true });
+      Object.assign(event, { pointerId: 1, pointerType: 'touch' });
+      fireEvent(slider, event);
+    }
+    touch('pointerdown', 50);
+    touch('pointermove', 150);
+    expect(getByTestId('seek-preview')).toHaveTextContent('Opening');
+    expect(getByTestId('seek-preview')).toHaveTextContent('0:30');
+    expect(container.querySelector('img')?.parentElement?.style.height).toBe('57px');
+    expect(video.currentTime).toBe(0);
+    touch('pointerup', 150);
+    expect(video.currentTime).toBe(30);
+    touch('pointerdown', 50);
+    fireEvent.error(container.querySelector('img')!);
+    expect(video.controls).toBe(true);
+    expect(slider).not.toBeInTheDocument();
+  });
+
   it.each([{ saveData: true }, { effectiveType: '2g' }])('keeps native controls without requests on %j', async connection => {
     Object.defineProperty(navigator, 'connection', { value: connection, configurable: true });
     const { container } = render(<HlsVideoPlayer src={src} thumbnailsUrl={thumbnailsUrl} />);

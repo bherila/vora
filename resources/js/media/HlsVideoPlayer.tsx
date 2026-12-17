@@ -39,7 +39,7 @@ interface HlsVideoPlayerProps {
  * playback proxy, which serves manifests and redirects segments to signed URLs.
  */
 export function HlsVideoPlayer({ src, className, onError, onPlayback, frameRate = null, chaptersTrackSrc = null, chapters = [], thumbnailsUrl, controls = true, autoPlayMuted = false, onEnded }: HlsVideoPlayerProps) {
-  const [attached, setAttached] = useState<VideoPlayback | null>(null);
+  const [attached, setAttached] = useState<{ src: string; playback: VideoPlayback } | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   // Hold the latest callbacks so a fresh identity each render doesn't tear down
   // and re-attach the player.
@@ -69,7 +69,7 @@ export function HlsVideoPlayer({ src, className, onError, onPlayback, frameRate 
     let playback: VideoPlayback | null = null;
     const publish = (next: VideoPlayback): void => {
       playback = next;
-      setAttached(next);
+      setAttached({ src, playback: next });
       onPlaybackRef.current?.(next);
     };
     const stop = (): void => {
@@ -145,7 +145,7 @@ export function HlsVideoPlayer({ src, className, onError, onPlayback, frameRate 
         {...(autoPlayMuted ? { autoPlay: true, muted: true } : {})} onEnded={onEnded}>
         {trackSrc !== null && <track kind="chapters" src={trackSrc} srcLang="en" label="Chapters" default />}
       </video>
-      {preview && attached && <PreviewControls key={preview} playback={attached} track={preview} chapters={chapters} />}
+      {preview && attached?.src === src && <PreviewControls key={preview} playback={attached.playback} track={preview} chapters={chapters} />}
     </div>
   );
 }
