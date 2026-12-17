@@ -1,5 +1,5 @@
 import { BookOpen, Images, VenetianMask } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
 
@@ -17,7 +17,9 @@ import { useStoryListing } from '@/explore/useStoryListing';
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
 import { moduleEnabled } from '@/instance';
+import { useGallerySentinel } from '@/media/galleryLoading';
 import { MediaGrid } from '@/media/MediaGrid';
+import { prefetchAllowed } from '@/media/prefetch';
 import type { MediaItem, MediaTypeFilter, PagedResponse } from '@/media/types';
 import { useMediaListing } from '@/media/useMediaListing';
 import type { StoryDiscoveryItem } from '@/stories/types';
@@ -85,23 +87,38 @@ export function ExplorePage() {
   const personaListing = usePersonaListing(interestIds, initial?.personas);
   const activeListing = tab === 'media' ? mediaListing : tab === 'stories' ? storyListing : personaListing;
 
-  // Auto-load the next page as the sentinel scrolls into view; the Load more
-  // button stays as a fallback. Re-subscribes when the active tab changes.
-  const sentinelRef = useRef<HTMLDivElement | null>(null);
-  const { hasMore, loadingMore, loadMore } = activeListing;
+  // Back can recreate the entire document. Store only the listing position,
+  // then ask the authorized API again for the pages needed to reach it.
+  const listKey = JSON.stringify([tab, typeFilter, interestIds, includeOwn]);
+  const [returnTo, setReturnTo] = useState(() => {
+    const saved = (window.history.state as { explorePosition?: { key: string; page: number; y: number } } | null)?.explorePosition;
+    return saved?.key === listKey && Number.isSafeInteger(saved.page) && saved.page > 0 && Number.isFinite(saved.y) ? saved : null;
+  });
+  const { hasMore, loading, loadingMore, loadMore, error } = activeListing;
+  const { page: loadedPage } = mediaListing;
   useEffect(() => {
-    const el = sentinelRef.current;
-    if (!el || !hasMore) return;
-
-    const observer = new IntersectionObserver((entries) => {
-      if (entries[0]?.isIntersecting && !loadingMore) {
-        loadMore();
-      }
-    }, { rootMargin: '300px' });
-
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [hasMore, loadingMore, loadMore]);
+    const save = (): void => {
+      const explorePosition = tab === 'media' && !loading ? { key: listKey, page: loadedPage, y: window.scrollY } : null;
+      window.history.replaceState({ ...window.history.state, explorePosition }, '');
+    };
+    window.addEventListener('pagehide', save);
+    return () => window.removeEventListener('pagehide', save);
+  }, [tab, loading, listKey, loadedPage]);
+  useEffect(() => {
+    if (!returnTo) return;
+    if (returnTo.key !== listKey || error) { setReturnTo(null); return; }
+    if (loading || loadingMore) return;
+    if (loadedPage < returnTo.page && hasMore) { loadMore(); return; }
+    const frame = window.requestAnimationFrame(() => {
+      window.scrollTo(0, returnTo.y);
+      setReturnTo(null);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [returnTo, listKey, loadedPage, loading, loadingMore, hasMore, error, loadMore]);
+  const sentinelRef = useGallerySentinel(
+    !returnTo && hasMore && !loading && !loadingMore && !error,
+    loadMore, prefetchAllowed() ? 720 : 0,
+  );
 
   // Explore is a browsing surface: no side rail, so the grid gets the full
   // width; suggestions sit in one slim row above the results instead.
@@ -135,7 +152,7 @@ export function ExplorePage() {
 
       {activeListing.loading ? (
         <p className="text-muted-foreground">Loading...</p>
-      ) : activeListing.error ? (
+      ) : activeListing.error && activeListing.items.length === 0 ? (
         <p className="text-destructive">{activeListing.error}</p>
       ) : activeListing.items.length === 0 ? (
         interestIds.length > 0 ? (
@@ -175,9 +192,10 @@ export function ExplorePage() {
         />
       )}
       {activeListing.hasMore && (
-        <div ref={sentinelRef} className="mt-6 flex justify-center">
+        <div ref={sentinelRef} className="mt-6 grid justify-items-center gap-2">
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <Button type="button" variant="outline" disabled={activeListing.loadingMore} onClick={activeListing.loadMore}>
-            {activeListing.loadingMore ? 'Loading...' : 'Load more'}
+            {activeListing.loadingMore ? 'Loading...' : error ? 'Try again' : 'Load more'}
           </Button>
         </div>
       )}
