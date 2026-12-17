@@ -4,6 +4,7 @@ import { Avatar } from '@/components/avatar';
 import { ProtectedImage } from '@/components/protected-image';
 import { Card, CardContent } from '@/components/ui/card';
 import { CroppedImage, type ImageLoadProps } from '@/media/CroppedImage';
+import { TileTypeBadges } from '@/media/TileBadges';
 import type { MediaItem } from '@/media/types';
 import { safeInternalUrl } from '@/security/dom-url';
 
@@ -106,16 +107,7 @@ function MediaCard({ item, actions, href, compact, priority, selected, onSelecte
   const preview = (
     <div className={`relative bg-muted ${compact ? 'aspect-square' : 'aspect-video'}`}>
       <MediaThumbnail item={item} priority={priority} />
-      {item.type === 'video' && (
-        <span
-          className="absolute inset-0 flex items-center justify-center"
-          aria-hidden="true"
-        >
-          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-black/55 text-white">
-            ▶
-          </span>
-        </span>
-      )}
+      <TileTypeBadges type={item.type} durationMs={item.video_duration_ms} live={item.live != null} clearSelection={onSelectedChange !== undefined} />
     </div>
   );
 

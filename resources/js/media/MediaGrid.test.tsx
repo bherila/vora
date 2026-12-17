@@ -134,3 +134,36 @@ describe('photo borders', () => {
     expect(screen.getByRole('img', { name: 'Scan' })).toBeInTheDocument();
   });
 });
+
+describe('MediaGrid tile type badges', () => {
+  const live = { status: 'ready' as const, master_url: '/live.m3u8', duration_ms: 2000 };
+
+  it('marks a video with a camera and its length, and a Live Photo with LIVE', () => {
+    render(<MediaGrid items={[
+      { ...visitorItem(), id: 1, title: 'Clip', type: 'video', video_duration_ms: 75_400 },
+      { ...visitorItem(), id: 2, title: 'Moment', live },
+      { ...visitorItem(), id: 3, title: 'Still' },
+    ]} />);
+
+    const clip = screen.getByRole('link', { name: 'Open Clip' });
+    expect(clip.querySelector('[data-test="tile-video-badge"]')).toHaveTextContent('Video');
+    expect(clip.querySelector('[data-test="tile-video-duration"]')).toHaveTextContent('1:15');
+    expect(screen.getByRole('link', { name: 'Open Moment' })).toHaveTextContent('Live Photo');
+    const still = screen.getByRole('link', { name: 'Open Still' });
+    expect(still).not.toHaveTextContent(/Video|LIVE|Live Photo/);
+  });
+
+  it('leaves out the length until it is known', () => {
+    render(<MediaGrid items={[{ ...visitorItem(), title: 'Clip', type: 'video', video_duration_ms: null }]} />);
+
+    const clip = screen.getByRole('link', { name: 'Open Clip' });
+    expect(clip.querySelector('[data-test="tile-video-badge"]')).not.toBeNull();
+    expect(clip.querySelector('[data-test="tile-video-duration"]')).toBeNull();
+  });
+
+  it('moves the camera past the selection checkbox', () => {
+    render(<MediaGrid items={[{ ...visitorItem(), title: 'Clip', type: 'video' }]} onSelectionChange={() => {}} />);
+
+    expect(document.querySelector('[data-test="tile-video-badge"]')).toHaveClass('left-11');
+  });
+});
