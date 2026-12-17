@@ -687,8 +687,8 @@ export function UploadGrid({
       </div>
     </div>
     {resumeOffer}
-    <div className="flex flex-wrap items-start gap-6">
-      <div className="flex min-w-0 flex-[999_1_600px] flex-col gap-3">
+    <div className="grid grid-cols-[minmax(0,1fr)_320px] items-start gap-6">
+      <div className="flex min-w-0 flex-col gap-3">
         <section aria-label="Files"
           onDragEnter={(event) => { event.preventDefault(); if (!submitted) setDragOver(true); }}
           onDragOver={(event) => event.preventDefault()}
@@ -714,7 +714,7 @@ export function UploadGrid({
           </div>}
         </section>
       </div>
-      <aside aria-label="Upload controls" className="flex min-w-0 flex-[1_1_320px] flex-col gap-4 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:p-1">
+      <aside aria-label="Upload controls" className="sticky top-4 flex max-h-[calc(100dvh-2rem)] min-w-0 flex-col gap-4 overflow-y-auto p-1">
       {isProfile && <UploadIdentityChips disabled={working || submitting || submitted !== null} />}
       <div className="min-w-0">
         <UploadDestinationPicker destination={destination} profile={profile !== null} events={events} collections={collections} libraryName={libraryName}
