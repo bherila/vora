@@ -37,7 +37,7 @@ function Reveal({ thread, id, onView }: { thread: string; id: string; onView: (t
       }
     }
     const observer = new IntersectionObserver(([entry]) => {
-      visible = entry.isIntersecting;
+      visible = entry?.isIntersecting === true;
       check();
     });
     observer.observe(element.current);
