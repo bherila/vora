@@ -61,7 +61,7 @@ enum SiteFeature: string
             self::Galleries => 'Member profile pages with their own photo and video galleries, share links, the People directory and city locations.',
             self::Personas => 'Extra identities members can post as, each with its own profile and audience.',
             self::Stories => 'Writing, co-authoring and reading stories.',
-            self::Chat => 'Private messages between members who follow each other.',
+            self::Chat => 'Mutual followers can chat immediately. Guests at the same Event can ask to chat. No message arrives until the other guest accepts.',
             self::Discussions => 'Comments and replies on posts, stories and Event uploads.',
             self::Feed => 'Posts, reactions and announcements from people you follow, with the side rail and Your activity.',
             self::Explore => 'Browsing media, stories and personas their owners made discoverable.',
@@ -79,12 +79,10 @@ enum SiteFeature: string
      *
      * @return list<self>
      */
-    public function requires(): array
+    public function requires(bool $eventsEnabled = false): array
     {
         return match ($this) {
-            // Who may message whom is a separate policy: today, accounts that
-            // follow each other. Enabling chat never changes it.
-            self::Chat => [self::Following],
+            self::Chat => $eventsEnabled ? [] : [self::Following],
             // Interests are rated on a member's own profile page.
             self::Interests => [self::Galleries],
             default => [],
@@ -95,7 +93,7 @@ enum SiteFeature: string
     public function requirementReason(self $required): string
     {
         return match (true) {
-            $this === self::Chat && $required === self::Following => 'Only members who follow each other can message each other.',
+            $this === self::Chat && $required === self::Following => 'Without Events, only mutual followers can message each other.',
             $this === self::Interests && $required === self::Galleries => 'Members choose their interests on their profile page.',
             default => '',
         };

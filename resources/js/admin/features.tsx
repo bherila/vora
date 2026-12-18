@@ -11,6 +11,7 @@ import {
   preferenceApplies,
   type PreferenceValues,
   preferenceValues,
+  requirements,
   type SiteFeatureRow,
   type SiteFeaturesState,
   type SitePreferenceRow,
@@ -40,10 +41,10 @@ interface FeatureSwitchProps {
 
 function FeatureSwitch({ feature, features, values, disabled, onChange }: FeatureSwitchProps) {
   const descriptionId = useId();
-  const needs = feature.requires
+  const needs = requirements(feature, values)
     .map((key) => features.find((row) => row.key === key)?.label)
     .filter((label): label is string => label !== undefined);
-  const dependents = neededBy(features, feature.key).map((row) => row.label);
+  const dependents = neededBy(features, feature.key, values).map((row) => row.label);
 
   return (
     <li className="py-3">

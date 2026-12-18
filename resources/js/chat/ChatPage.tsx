@@ -65,6 +65,7 @@ export function ChatPage() {
   const [conversations, setConversations] = useState<ChatConversation[]>([]);
   const [nextConversationCursor, setNextConversationCursor] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(initialConversationId);
+  const [requests, setRequests] = useState<{ id: string; display_name: string }[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [olderCursor, setOlderCursor] = useState<string | null>(null);
   const [composer, setComposer] = useState('');
@@ -95,6 +96,7 @@ export function ChatPage() {
   );
 
   const clearPrivateState = useCallback((notice: string): void => {
+    setRequests([]);
     setConversations([]);
     setNextConversationCursor(null);
     setSelectedId(null);
@@ -109,6 +111,7 @@ export function ChatPage() {
 
   const loadInbox = useCallback(async (cursor: string | null = null): Promise<void> => {
     const response = await chatApi.conversations(cursor);
+    if (!cursor) setRequests(response.requests ?? []);
     setConversations((current) => cursor
       ? [...current, ...response.data.filter((item) => !current.some((existing) => existing.id === item.id))]
       : response.data);
@@ -332,7 +335,7 @@ export function ChatPage() {
     <div className={`${BROWSING_PAGE_WIDTH} px-0 sm:px-4`}>
       <div className="mb-5 px-4 sm:px-0">
         <h1 className="text-2xl font-bold">Messages</h1>
-        <p className="text-sm text-muted-foreground">Private conversations with mutual connections.</p>
+        <p className="text-sm text-muted-foreground">Private conversations with people you’ve connected with.</p>
       </div>
       {!online && (
         <Alert className="mb-4"><AlertDescription>You are offline. Messages will refresh when you reconnect.</AlertDescription></Alert>
@@ -351,13 +354,28 @@ export function ChatPage() {
             aria-label="Conversations"
             className={`border-r border-border ${selectedId ? 'hidden lg:block' : 'block'}`}
           >
+            {requests.length > 0 && <section aria-label="Message requests" className="border-b p-4">
+              <h2 className="text-sm font-semibold">Message requests</h2>
+              {requests.map((person) => <div className="mt-3 space-y-2" key={person.id}>
+                <p className="text-sm">{person.display_name} would like to chat and share photos.</p>
+                {(['accept', 'decline'] as const).map((action) => <Button key={action} size="sm" variant={action === 'accept' ? 'default' : 'ghost'} onClick={async () => {
+                  try {
+                    const { data } = await chatApi.connection(person.id, action);
+                    await loadInbox();
+                    if (data.conversation) selectConversation(data.conversation);
+                  } catch {
+                    setError('Could not respond. Refresh and try again.');
+                  }
+                }}>{action === 'accept' ? 'Accept' : 'Decline'}</Button>)}
+              </div>)}
+            </section>}
             {loadingInbox ? (
               <p className="p-4 text-sm text-muted-foreground" role="status">Loading conversations…</p>
             ) : conversations.length === 0 ? (
               <div className="p-8 text-center">
                 <MessageCircle className="mx-auto mb-3 h-8 w-8 text-muted-foreground" aria-hidden="true" />
                 <p className="font-medium">No conversations yet</p>
-                <p className="mt-1 text-sm text-muted-foreground">Message a mutual connection from their account profile.</p>
+                <p className="mt-1 text-sm text-muted-foreground">Start a conversation from an attendee page or a mutual follower’s profile.</p>
               </div>
             ) : (
               <div>

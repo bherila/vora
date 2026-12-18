@@ -81,7 +81,7 @@ class SiteFeaturesTest extends TestCase
     public function test_a_feature_without_one_it_needs_is_refused_with_both_resolutions_and_nothing_is_turned_on(): void
     {
         $features = app(SiteFeatures::class);
-        $features->save(['chat' => true, 'following' => true, 'interests' => true, 'galleries' => true], [], 0);
+        $features->save(['events' => false, 'chat' => true, 'following' => true, 'interests' => true, 'galleries' => true], [], 0);
         $stored = Setting::query()->where('key', SiteFeatures::SETTING_KEY)->value('value');
 
         try {
@@ -89,7 +89,7 @@ class SiteFeaturesTest extends TestCase
             $this->fail('A configuration with unmet requirements was saved.');
         } catch (SiteFeatureRequirementsUnmet $exception) {
             $this->assertSame([
-                ['feature' => 'chat', 'requires' => 'following', 'message' => 'Messaging needs Following. Only members who follow each other can message each other. Turn on Following, or turn off Messaging.'],
+                ['feature' => 'chat', 'requires' => 'following', 'message' => 'Messaging needs Following. Without Events, only mutual followers can message each other. Turn on Following, or turn off Messaging.'],
                 ['feature' => 'interests', 'requires' => 'galleries', 'message' => 'Interests needs Personal galleries. Members choose their interests on their profile page. Turn on Personal galleries, or turn off Interests.'],
             ], $exception->conflicts);
             $this->assertStringContainsString('Turn on Following, or turn off Messaging.', $exception->getMessage());

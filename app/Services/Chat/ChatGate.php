@@ -7,6 +7,7 @@ use App\Models\ChatConversation;
 use App\Models\User;
 use App\Support\BlockGraph;
 use App\Support\FollowGraph;
+use App\Support\InstanceFeatures;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 
@@ -19,7 +20,16 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
  */
 final class ChatGate
 {
+    public function __construct(private readonly ChatRequests $requests) {}
+
     public function mayCreateOrSend(User $sender, User $recipient): bool
+    {
+        return $this->eligible($sender, $recipient)
+            && ((InstanceFeatures::enabled('following') && FollowGraph::mutual($sender->id, $recipient->id))
+                || $this->requests->accepted($sender, $recipient));
+    }
+
+    public function eligible(User $sender, User $recipient): bool
     {
         if ($sender->is($recipient)
             || ! $sender->isApproved()
@@ -27,8 +37,7 @@ final class ChatGate
             || ! $sender->isActive()
             || ! $recipient->isActive()
             || $sender->isBanned()
-            || $recipient->isBanned()
-            || ! FollowGraph::mutual($sender->id, $recipient->id)) {
+            || $recipient->isBanned()) {
             return false;
         }
 

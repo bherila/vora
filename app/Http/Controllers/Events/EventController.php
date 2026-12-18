@@ -10,6 +10,7 @@ use App\Services\Events\EventAttendeeDirectory;
 use App\Services\Events\EventPresenter;
 use App\Services\Events\EventSettings;
 use App\Services\Media\MediaResponseService;
+use App\Support\InstanceFeatures;
 use App\Support\UserPresenter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -59,6 +60,7 @@ class EventController extends Controller
             'success' => true,
             'data' => $query->orderBy('display_name')->orderBy('id')->get()->map(fn (User $user): array => [
                 'id' => $user->id, 'display_name' => $user->display_name,
+                ...(InstanceFeatures::enabled('chat') ? ['chat_id' => $user->public_ulid] : []),
                 ...UserPresenter::avatar($user, $media, $request->user()),
             ]),
         ]);

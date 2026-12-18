@@ -29,6 +29,7 @@ export interface ChatConversation {
 }
 
 export interface ChatPageResponse<T> {
+  requests?: Pick<ChatUser, "id" | "display_name">[];
   success: boolean;
   data: T[];
   next_cursor: string | null;
