@@ -25,6 +25,9 @@ class SettingsService
 
     private const CACHE_PREFIX = 'setting:';
 
+    /** Cached for a missing row: Cache::remember treats a cached null as a miss. */
+    private const ABSENT = '__setting_absent__';
+
     public function defaultStorageLimitBytes(): ?int
     {
         // Cache an empty sentinel for unlimited too: Cache::rememberForever
@@ -85,6 +88,48 @@ class SettingsService
         return $value === null || $value === '' ? $default : (int) $value;
     }
 
+    /**
+     * Read a value cached for at most $seconds, for settings every worker must
+     * see soon after a write even if an invalidation raced a slower reader.
+     */
+    public function getFresh(string $key, int $seconds): ?string
+    {
+        $value = Cache::remember(self::CACHE_PREFIX.$key, $seconds, fn (): string => $this->getUncached($key) ?? self::ABSENT);
+
+        return $value === self::ABSENT ? null : $value;
+    }
+
+    /** Read the stored value, bypassing the cache (for compare-and-set writers). */
+    public function getUncached(string $key): ?string
+    {
+        return Setting::query()->where('key', $key)->value('value');
+    }
+
+    /**
+     * Atomically replace $key's value only while it still holds $expected
+     * (null: only while no row exists). Returns false, changing nothing, when
+     * another writer got there first. Concurrent writers cannot both succeed.
+     * The comparison follows the column's collation (case-insensitive on
+     * MariaDB), so callers store a revision in the value to make every write
+     * distinct.
+     */
+    public function compareAndSet(string $key, ?string $expected, string $value): bool
+    {
+        $now = now();
+        $written = $expected === null
+            ? Setting::query()->insertOrIgnore(['key' => $key, 'value' => $value, 'created_at' => $now, 'updated_at' => $now]) === 1
+            : Setting::query()->where('key', $key)->where('value', $expected)->update(['value' => $value, 'updated_at' => $now]) === 1;
+        // Invalidate after the write is visible, so no reader re-caches the old value.
+        $this->forget($key);
+
+        return $written;
+    }
+
+    public function forget(string $key): void
+    {
+        Cache::forget(self::CACHE_PREFIX.$key);
+    }
+
     public function set(string $key, string|int|bool|null $value): void
     {
         $stored = match (true) {
@@ -94,6 +139,6 @@ class SettingsService
         };
 
         Setting::query()->updateOrCreate(['key' => $key], ['value' => $stored]);
-        Cache::forget(self::CACHE_PREFIX.$key);
+        $this->forget($key);
     }
 }

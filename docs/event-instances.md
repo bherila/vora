@@ -9,11 +9,114 @@ account lookup.
 Set `APP_PROFILE=event` in the instance's server `.env` and give it its own
 `APP_NAME` and `APP_URL`. The default `vora` profile retains community behavior.
 Event enables Events, Library, and Favorites, and disables Personas, Stories,
-Chat, community feeds, social profiles, and Interests. Optional
-`MODULE_<NAME>_ENABLED=true|false` overrides control individual modules. Disabled
-modules return 404 from their pages and APIs; existing records remain stored.
-Changes take effect after refreshing Laravel's configuration cache. Inspect the
-resolved settings with `php artisan ops:instance-profile --expect=event`.
+Chat, the activity feed, Explore, personal galleries, following, and Interests.
+Optional `MODULE_<NAME>_ENABLED=true|false` overrides control individual
+modules; `MODULE_COMMUNITY_ENABLED` still seeds `FEED` and `EXPLORE`, and
+`MODULE_PROFILES_ENABLED` seeds `GALLERIES` and `FOLLOWING`. Disabled modules
+return 404 from their pages and APIs; existing records remain stored.
+These are the installation's *deployment defaults*; see
+[Site features](#site-features) for what is in effect once choices are saved.
+`php artisan ops:instance-profile --expect=event` checks the deployment target.
+
+## Site features
+
+`App\Support\SiteFeatures` is the one place that decides which features are on
+(`App\Enums\SiteFeature`, listed below) and four site preferences
+(`App\Enums\SitePreference`): the guest home (Home page or Event welcome), the
+signed-in home (Events, Feed or Settings), Library access (accounts an admin
+enables, or everyone) and the Library's name ("Library" or "My collection").
+Pages, APIs, route gates, Blade, the browser's initial data (`instance.ts`), jobs
+and notifications all read it. The deployment profile does not drive any of
+them.
+
+| Key | Admin label | Needs | What turning it off closes |
+| --- | --- | --- | --- |
+| `events` | Events | | Events, attendee pages, Event uploads |
+| `galleries` | Personal galleries | | `/me`, member profiles and their content, People, city locations, share links, profile uploads |
+| `personas` | Personas | | Personas, their pages and the identity switcher; everyone writes as their account |
+| `stories` | Stories | | Stories, co-author invites, story review |
+| `chat` | Messaging | Following | Messages |
+| `discussions` | Comments | | Comments and replies |
+| `feed` | Activity feed | | Feed, posts, reactions, announcements, side rail, Your activity, post review |
+| `explore` | Explore | | Explore and its discovery APIs |
+| `following` | Following | | Follow requests, follower lists, persona follows |
+| `interests` | Interests | Personal galleries | Interests and their admin pages |
+| `library` | Library and collections | | Library, collections, Library uploads |
+| `favorites` | Favorites | | Favorites and Event featured curators |
+
+Always available whatever is off: account settings, the basic profile and
+picture, Your media (unsubmitted uploads included), privacy, blocking,
+reporting, moderation of reports, export and deletion. Turning a feature off
+hides its surfaces; it never changes an audience, membership or follow, and
+turning it back on applies the permissions in effect then. Notifications of a
+disabled feature are not sent (a queued one is checked again when it is
+delivered), and stored ones are left out of the list and the unread count until
+the feature returns.
+
+`SiteFeature::requires()` lists what each feature needs. A save is validated as
+a whole configuration: a feature on without one it needs is refused with a
+message naming both ways to resolve it (turn the requirement on, or the feature
+off). Nothing is ever turned on by itself. A state saved before a requirement
+existed keeps working as saved; `SiteFeatures::unmetRequirements()` lists what
+the next save must resolve.
+
+**Upload destinations.** When a destination's feature is off, reserving into it,
+checking duplicates for it, choosing it for an upload session and submitting to
+it are refused with `403` and `"code": "destination_unavailable"` (and the
+feature), so a transfer already under way stops. Files already uploaded stay
+private drafts in Your media; nothing is moved or shared anywhere else. The
+upload page and the background uploader pause that session and explain the
+choices: keep the files, choose another destination, or remove them.
+
+**Precedence, per key:** a saved choice wins; otherwise a
+`MODULE_<NAME>_ENABLED` override; otherwise the `APP_PROFILE` default in
+`config/instance.php`. Until it is saved, the signed-in home follows the enabled
+features: Events, else the Feed, else Settings. A saved home whose feature is
+off falls back the same way.
+
+**Upgrades keep the current site.** The migration
+`2026_12_18_000000_preserve_site_features` saves an existing installation's
+effective features and preferences, overrides included, as one `settings` row
+(`site_features`). It runs once, as every migration does, and never replaces a
+saved row. After that, editing `APP_PROFILE` or `MODULE_*` in `.env` changes
+nothing for that installation, and no later deployment overwrites saved choices.
+No content, membership or audience setting is changed.
+
+**Fresh installations** (no accounts when migrated) save nothing and follow their
+deployment defaults until someone saves a choice. To pin them earlier, run
+`php artisan ops:site-features --initialize`; it saves the current state only if
+none is saved, so repeating it is harmless.
+
+**Changing features.** Until Admin → Features exists, an operator changes them on
+the host:
+
+```bash
+php artisan ops:site-features                       # what is in effect, and its source
+php artisan ops:site-features --set=chat=off --set=library_access=everyone
+```
+
+Every `--set` is validated against the allowlist and saved together as the next
+revision; a change saved meanwhile by someone else is refused, not overwritten.
+Keys not named keep their current value, which the first save also pins.
+
+**Caching.** A request or queued job reads the saved row once; the queue worker
+forgets it before the next job. Writes clear the cached row after they commit,
+and the cache keeps it for at most a minute, so web and queue processes follow a
+change on their next request or job, and at worst within a minute. No cache
+clear, configuration rebuild or restart is needed.
+
+**Schema upgrades.** The row records its schema. Schema 2 split `community`
+into `feed` and `explore`, and `profiles` into `galleries` and `following`: a
+schema 1 row's value is copied to each key split from it, so the site behaves
+as before. Every save also writes `community` and `profiles` (on only when every
+key split from them is on) so a rollback to the schema 1 release keeps every
+surface an admin turned off, off.
+
+**Rollback.** Releases before this one ignore the row and follow `.env` again;
+returning to this release restores the saved choices. Rolling back the
+migration keeps the row. A row written by a newer release is read key by key:
+keys this release does not know are ignored and missing ones use the deployment
+default.
 
 ## Attendee experience
 
@@ -446,7 +549,9 @@ production buckets.
 For a reusable local instance, set `LOCAL_STAGING_APP_PROFILE=event` when starting
 `docker/local/compose.yaml`. It defaults to `vora`. Profile changes require
 recreating the containers (`up -d --no-build --force-recreate`); `start` reuses
-their previous environment. Follow the existing explicit
+their previous environment. A volume whose database already had accounts when
+it was migrated has saved site features, which the profile no longer changes:
+use `ops:site-features --set` or a fresh volume. Follow the existing explicit
 SQLite initialization instructions in `docker/local/README.md`; changing profiles
 does not initialize or reset data. Keep disposable volumes for reuse, and run
 `docker compose -f docker/local/compose.yaml stop` when finished.

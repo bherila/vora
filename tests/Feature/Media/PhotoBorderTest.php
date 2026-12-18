@@ -585,7 +585,7 @@ class PhotoBorderTest extends TestCase
 
     public function test_favorites_carry_the_crop_when_on(): void
     {
-        config(['instance.modules.favorites' => true, 'instance.modules.profiles' => true]);
+        config(['instance.modules.favorites' => true, 'instance.modules.galleries' => true, 'instance.modules.following' => true]);
         $this->fakeSignedUrls();
         User::factory()->create();
         $owner = User::factory()->approved()->create();

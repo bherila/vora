@@ -6,6 +6,7 @@ use App\Models\StaticPage;
 use App\Models\User;
 use App\Support\DefaultStaticPages;
 use App\Support\InstanceFeatures;
+use App\Support\SiteFeatures;
 use App\Support\StaticPageRenderer;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\View\View;
@@ -20,7 +21,7 @@ class StaticPageController extends Controller
             return redirect(InstanceFeatures::homePathFor($user));
         }
 
-        if (config('instance.profile') === 'event') {
+        if (app(SiteFeatures::class)->showsEventWelcome()) {
             return view('events.welcome');
         }
 

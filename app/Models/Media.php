@@ -426,7 +426,7 @@ class Media extends Model
             return $query;
         }
 
-        if (! InstanceFeatures::enabled('profiles')) {
+        if (! InstanceFeatures::enabled('galleries')) {
             // Without profiles nobody else sees gallery media, but its owner
             // still sees their own uploads ("Your media").
             $query->where(function (Builder $gallery) use ($viewer): void {
@@ -466,7 +466,7 @@ class Media extends Model
      */
     public function hiddenByInstanceFrom(?User $viewer): bool
     {
-        return $this->isGalleryMedia() && ! InstanceFeatures::enabled('profiles')
+        return $this->isGalleryMedia() && ! InstanceFeatures::enabled('galleries')
             && ! ($viewer instanceof User && ($viewer->isAdmin() || $viewer->id === $this->user_id));
     }
 

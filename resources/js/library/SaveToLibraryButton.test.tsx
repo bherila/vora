@@ -1,12 +1,12 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { fetchWrapper } from '@/fetchWrapper';
-import { instanceProfile } from '@/instance';
+import { sitePreference } from '@/instance';
 
 import { SaveToLibraryButton } from './SaveToLibraryButton';
 
 jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.fn() } }));
-jest.mock('@/instance', () => ({ instanceProfile: jest.fn(() => 'vora') }));
+jest.mock('@/instance', () => ({ sitePreference: jest.fn(() => 'library') }));
 jest.mock('sonner', () => ({ toast: { success: jest.fn() } }));
 
 const get = jest.mocked(fetchWrapper.get);
@@ -14,7 +14,7 @@ const post = jest.mocked(fetchWrapper.post);
 
 beforeEach(() => {
   jest.clearAllMocks();
-  jest.mocked(instanceProfile).mockReturnValue('vora');
+  jest.mocked(sitePreference).mockReturnValue('library');
   get.mockResolvedValue({ data: [
     { ulid: 'mine', name: 'My collection', owned: true, member_ids: [] },
     { ulid: 'theirs', name: 'Someone else’s collection', owned: false, member_ids: [] },
@@ -74,7 +74,7 @@ test('prevents duplicate Save requests while a click is pending', async () => {
 });
 
 test('uses consistent Event collection wording and does not re-save an existing reference', async () => {
-  jest.mocked(instanceProfile).mockReturnValue('event');
+  jest.mocked(sitePreference).mockReturnValue('my_collection');
   const { unmount } = render(<SaveToLibraryButton mediaUlid="source-media" />);
   fireEvent.click(screen.getByRole('button', { name: 'Save to my collection' }));
   expect(await screen.findByRole('link', { name: 'View in my collection' })).toBeInTheDocument();

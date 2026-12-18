@@ -24,6 +24,7 @@ import {
   useIdentityStore,
 } from '@/identity';
 import { readInitialData } from '@/initialData';
+import { moduleEnabled } from '@/instance';
 import { ProfileLocationLine } from '@/location/ProfileLocation';
 import { type VisibleLocation } from '@/location/types';
 import { type BorderCrop, CroppedImage } from '@/media/CroppedImage';
@@ -509,7 +510,7 @@ export function FollowProfilePage() {
                 onChanged={handleBlockChanged}
               />
               <ReportButton type="user" id={profile.id} variant="ghost" />
-              {profile.viewer_block_id != null ? null : !hasActiveRequest ? (
+              {profile.viewer_block_id != null || !moduleEnabled('following') ? null : !hasActiveRequest ? (
                 <Button onClick={() => gate(sendRequest)}>{profile.can_follow_back ? 'Follow back' : 'Send follow request'}</Button>
               ) : (
                 <span className="text-sm text-muted-foreground">Request: <strong>{profile.follow_request?.status}</strong></span>
@@ -521,7 +522,7 @@ export function FollowProfilePage() {
           {profile.restricted ? (
             <section>
               <h2 className="font-semibold">{profile.viewer_block_id != null ? 'You blocked this account' : 'This profile is private'}</h2>
-              <p className="text-sm text-muted-foreground">{profile.viewer_block_id != null ? 'Unblock to view this profile again.' : 'Send a follow request to see more.'}</p>
+              <p className="text-sm text-muted-foreground">{profile.viewer_block_id != null ? 'Unblock to view this profile again.' : moduleEnabled('following') ? 'Send a follow request to see more.' : 'Only people this member chose can see more.'}</p>
             </section>
           ) : (
             <>

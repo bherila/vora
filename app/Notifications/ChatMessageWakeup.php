@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Notifications\Concerns\RequiresSiteFeatures;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Notification;
@@ -12,6 +13,7 @@ use NotificationChannels\WebPush\WebPushMessage;
 final class ChatMessageWakeup extends Notification implements ShouldQueue
 {
     use Queueable;
+    use RequiresSiteFeatures;
 
     public function __construct(
         private readonly string $conversationUlid,
@@ -24,6 +26,10 @@ final class ChatMessageWakeup extends Notification implements ShouldQueue
     /** @return array<int, string> */
     public function via(object $notifiable): array
     {
+        if (! $this->siteFeaturesOn()) {
+            return [];
+        }
+
         return [WebPushChannel::class];
     }
 

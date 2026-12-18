@@ -72,7 +72,7 @@
       // badge never counts requests the inbox hides.
       // Persona audience edges are auto-accepted and never belong in the human
       // friendship inbox.
-      $__followRequestCount = $__isAuthenticated && $__enabled('profiles') ? $__currentUser->receivedFollowRequests()->whereNull('recipient_character_id')->where('status', 'pending')->whereHas('requester', fn ($q) => $q->active())->count() : 0;
+      $__followRequestCount = $__isAuthenticated && $__enabled('following') ? $__currentUser->receivedFollowRequests()->whereNull('recipient_character_id')->where('status', 'pending')->whereHas('requester', fn ($q) => $q->active())->count() : 0;
       // Mirror the invite-inbox filter (pendingForActiveOwner) so the badge count
       // never includes invites the inbox hides (owner since gone inactive).
       $__authorshipInviteCount = $__isAuthenticated && $__enabled('stories') ? $__currentUser->storyAuthorships()->pendingForActiveOwner()->count() : 0;
@@ -88,17 +88,17 @@
         $__isAuthenticated ? null : ['label' => 'Home', 'href' => route('home', [], false)],
         $__isAuthenticated && $__enabled('events') ? ['label' => 'Events', 'href' => '/events'] : null,
         $__isAuthenticated && $__enabled('events') ? ['label' => 'Attendees', 'href' => '/attendees'] : null,
-        $__isAuthenticated && $__enabled('community') ? ['label' => 'Feed', 'href' => route('feed', [], false)] : null,
+        $__isAuthenticated && $__enabled('feed') ? ['label' => 'Feed', 'href' => route('feed', [], false)] : null,
         $__showMessages ? ['label' => 'Messages', 'href' => route('chat.index', [], false), 'badge' => $__chatUnreadCount] : null,
         // The profile (/me) hosts the user's media, stories, characters, posts,
         // and favorites.
-        $__isAuthenticated && $__enabled('profiles') ? ['label' => 'Profile', 'href' => route('me', [], false)] : null,
-        $__isAuthenticated && $__enabled('community') ? ['label' => 'Explore', 'href' => route('explore', [], false)] : null,
+        $__isAuthenticated && $__enabled('galleries') ? ['label' => 'Profile', 'href' => route('me', [], false)] : null,
+        $__isAuthenticated && $__enabled('explore') ? ['label' => 'Explore', 'href' => route('explore', [], false)] : null,
         // Media, characters, and stories are all created and managed on the
         // profile now, so the standalone "Create" nav entry is gone.
-        $__isAuthenticated && $__enabled('profiles') ? ['label' => 'People', 'href' => route('users.directory', [], false)] : null,
+        $__isAuthenticated && $__enabled('galleries') ? ['label' => 'People', 'href' => route('users.directory', [], false)] : null,
         // Only incoming requests live there: leave it out while none wait.
-        $__isAuthenticated && $__enabled('profiles') && $__requestCount > 0 ? ['label' => 'Requests', 'href' => route('users.follow-requests', [], false), 'badge' => $__requestCount] : null,
+        $__isAuthenticated && $__enabled('following') && $__requestCount > 0 ? ['label' => 'Requests', 'href' => route('users.follow-requests', [], false), 'badge' => $__requestCount] : null,
       ]));
       // Open abuse reports awaiting review, shown as a count on the admin link.
       $__openReportCount = $__isAdmin ? \App\Models\Report::open()->count() : 0;
@@ -110,19 +110,19 @@
           ['type' => 'link', 'section' => 'Moderation', 'label' => 'Abuse reports'.($__openReportCount > 0 ? " ({$__openReportCount})" : ''), 'href' => route('admin.reports', [], false)],
           ['type' => 'link', 'section' => 'Moderation', 'label' => 'Media review', 'href' => route('admin.media', [], false)],
           $__enabled('stories') ? ['type' => 'link', 'section' => 'Moderation', 'label' => 'Story review', 'href' => route('admin.stories', [], false)] : null,
-          $__enabled('community') ? ['type' => 'link', 'section' => 'Moderation', 'label' => 'Posts review', 'href' => route('admin.posts', [], false)] : null,
+          $__enabled('feed') ? ['type' => 'link', 'section' => 'Moderation', 'label' => 'Posts review', 'href' => route('admin.posts', [], false)] : null,
           ['type' => 'link', 'section' => 'Moderation', 'label' => 'Deleted content', 'href' => route('admin.deleted-content', [], false)],
           ['type' => 'link', 'section' => 'Media tools', 'label' => 'Duplicate clusters', 'href' => route('admin.media-duplicates', [], false)],
           ['type' => 'link', 'section' => 'Media tools', 'label' => 'Thumbnails', 'href' => route('admin.media-thumbnails', [], false)],
           ['type' => 'link', 'section' => 'Site settings', 'label' => 'Static pages', 'href' => route('admin.pages', [], false)],
           ['type' => 'link', 'section' => 'Site settings', 'label' => 'App icon & name', 'href' => route('admin.app-icon', [], false)],
           $__enabled('interests') ? ['type' => 'link', 'section' => 'Site settings', 'label' => 'Interests', 'href' => route('admin.interests', [], false)] : null,
-          $__enabled('profiles') ? ['type' => 'link', 'section' => 'Site settings', 'label' => 'City list', 'href' => route('admin.places', [], false)] : null,
+          $__enabled('galleries') ? ['type' => 'link', 'section' => 'Site settings', 'label' => 'City list', 'href' => route('admin.places', [], false)] : null,
           ['type' => 'link', 'section' => 'Operations', 'label' => 'Email delivery', 'href' => route('admin.mail-deliveries', [], false)],
           ['type' => 'link', 'section' => 'Operations', 'label' => 'Audit log', 'href' => route('admin.audit-log', [], false)],
         ])),
       ] : null;
-      $__profileHref = $__enabled('profiles') ? route('me', [], false) : ($__enabled('events') && $__isAuthenticated ? '/attendees/'.$__currentUser->id : route('user.settings', [], false));
+      $__profileHref = $__enabled('galleries') ? route('me', [], false) : ($__enabled('events') && $__isAuthenticated ? '/attendees/'.$__currentUser->id : route('user.settings', [], false));
       $__accountMenu = $__isAuthenticated ? [
         'label' => $__currentUser->display_name ?: $__currentUser->name,
         'avatarUrl' => $__accountAvatarUrl,
@@ -130,8 +130,8 @@
         // The combined account/identity menu always exposes this profile destination.
         'profileHref' => $__profileHref,
         'items' => array_values(array_filter([
-          empty($__identities) ? null : ['type' => 'link', 'label' => 'Profile', 'href' => route('me', [], false)],
-          $__enabled('community') ? ['type' => 'link', 'label' => 'Your activity', 'href' => route('activity.index', [], false)] : null,
+          empty($__identities) || ! $__enabled('galleries') ? null : ['type' => 'link', 'label' => 'Profile', 'href' => route('me', [], false)],
+          $__enabled('feed') ? ['type' => 'link', 'label' => 'Your activity', 'href' => route('activity.index', [], false)] : null,
           // Every instance: the owner's uploads, unsubmitted ones included.
           ['type' => 'link', 'label' => 'Your media', 'href' => route('your-media', [], false)],
           $__enabled('library') ? ['type' => 'link', 'label' => $__enabled('events') ? 'My collection' : 'Library', 'href' => route('library', [], false)] : null,
@@ -144,7 +144,7 @@
       $__guestMenuItems = $__isAuthenticated ? [] : [
         ['label' => 'Log in', 'href' => route('login', [], false), 'variant' => 'link'],
       ];
-      $__payload = ['agePolicy' => app(\App\Services\Auth\AgeEligibility::class)->policy(), 'instance' => ['profile' => config('instance.profile'), 'modules' => config('instance.modules'), 'home_path' => \App\Support\InstanceFeatures::homePath()], 'restrictions' => $__restrictions, 'profileSetupNeeded' => $__currentUser instanceof \App\Models\User && \App\Support\ProfileSetup::needed($__currentUser), 'uploadsSkipReview' => $__currentUser instanceof \App\Models\User && $__currentUser->uploads_auto_approved && $__currentUser->hasVerifiedEmail(), 'navbar' => [
+      $__payload = ['agePolicy' => app(\App\Services\Auth\AgeEligibility::class)->policy(), 'instance' => app(\App\Support\SiteFeatures::class)->bootstrap(), 'restrictions' => $__restrictions, 'profileSetupNeeded' => $__currentUser instanceof \App\Models\User && \App\Support\ProfileSetup::needed($__currentUser), 'uploadsSkipReview' => $__currentUser instanceof \App\Models\User && $__currentUser->uploads_auto_approved && $__currentUser->hasVerifiedEmail(), 'navbar' => [
         'brand' => ['label' => config('app.name'), 'href' => route('home', [], false)],
         'authenticated' => $__isAuthenticated,
         'isAdmin' => $__isAdmin,

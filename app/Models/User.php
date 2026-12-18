@@ -8,6 +8,7 @@ use App\Http\Middleware\EnsureNotBanned;
 use App\Services\Auth\ProviderInvitationService;
 use App\Services\Location\LocationVisibility;
 use App\Support\InstanceFeatures;
+use App\Support\SiteFeatures;
 use BWH\Auth\OAuth\Session\RememberedProviderLogins;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Builder;
@@ -32,7 +33,7 @@ class User extends Authenticatable implements MustVerifyEmail
     public function canUseLibrary(): bool
     {
         return InstanceFeatures::enabled('library')
-            && ($this->library_enabled || config('instance.profile') === 'event');
+            && ($this->library_enabled || app(SiteFeatures::class)->libraryForEveryone());
     }
 
     protected static function booted(): void

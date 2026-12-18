@@ -38,7 +38,8 @@ class Onboarding
             return null;
         }
 
-        $profiles = InstanceFeatures::enabled('profiles');
+        // The step links to the People directory, a gallery page.
+        $following = InstanceFeatures::enabled('following') && InstanceFeatures::enabled('galleries');
         $steps = array_filter([
             'has_interests' => InstanceFeatures::enabled('interests')
                 ? InterestRating::query()
@@ -47,8 +48,7 @@ class Onboarding
                     ->where('level', '>', 0)
                     ->exists()
                 : null,
-            // The people directory is a profile page.
-            'is_following' => $profiles
+            'is_following' => $following
                 ? FollowRequest::query()
                     ->where('requester_id', $viewer->id)
                     ->where('status', 'accepted')

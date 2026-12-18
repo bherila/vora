@@ -2,6 +2,7 @@
 
 namespace App\Services\Events;
 
+use App\Support\InstanceFeatures;
 use Illuminate\Http\Request;
 
 /** A joining link remembers a destination; it never grants Event membership. */
@@ -17,7 +18,7 @@ class EventJoining
     public function ulid(Request $request): ?string
     {
         $ulid = $request->session()->get(self::SESSION_KEY);
-        if (! config('instance.modules.events') || ! is_string($ulid)
+        if (! InstanceFeatures::enabled('events') || ! is_string($ulid)
             || ! preg_match('/\A[0-7][0-9A-HJKMNP-TV-Z]{25}\z/', $ulid)) {
             $request->session()->forget(self::SESSION_KEY);
 

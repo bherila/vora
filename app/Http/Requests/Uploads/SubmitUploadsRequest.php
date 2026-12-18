@@ -9,6 +9,7 @@ use App\Http\Requests\Concerns\ValidatesAudience;
 use App\Models\Character;
 use App\Models\User;
 use App\Rules\AllExist;
+use App\Rules\PersonasEnabled;
 use App\Services\Moderation\RestrictionGate;
 use App\Services\Uploads\Destinations\UploadDestinations;
 use App\Services\Uploads\UploadDestination;
@@ -55,7 +56,7 @@ class SubmitUploadsRequest extends FormRequest
             'destination.confirm_shared' => ['sometimes', 'boolean'],
             'media_ulids' => ['required', 'list', 'min:1', 'max:'.self::MAX_MEDIA],
             'media_ulids.*' => ['required', 'string', 'ulid', 'distinct:ignore_case'],
-            'character_id' => ['nullable', 'integer', Rule::exists('characters', 'id')->where('user_id', $this->user()?->id)],
+            'character_id' => ['nullable', 'integer', new PersonasEnabled, Rule::exists('characters', 'id')->where('user_id', $this->user()?->id)],
             ...$this->audienceRules(['nullable']),
             'interest_ids' => ['nullable', 'array', 'max:100', new AllExist('interests')],
             'interest_ids.*' => ['integer', 'distinct'],

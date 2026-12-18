@@ -26,6 +26,13 @@ enforces are listed under "Security invariants" in [AGENTS.md](AGENTS.md).
   `StrictHostKeyChecking=yes` against the Environment's `SSH_KNOWN_HOSTS` (the shared deployment
   action used by `deploy-linux` pins it the same way), so the deploy is only as trustworthy as
   the machine that captured that entry.
+- **Switching a feature off takes effect within a minute, not instantly.** `SiteFeatures`
+  reads the saved `site_features` row once per request or queued job and caches it for at most
+  `SiteFeatures::CACHE_SECONDS`; a write clears the cache after it commits. A request or job
+  already running finishes under the state it started with, and a reader that raced the write
+  can serve the old state until its cache entry expires. Feature switches hide surfaces; data
+  access still rests on the policies. Operators with shell access can change features with
+  `ops:site-features`.
 
 ## Signed URLs and storage
 
@@ -130,6 +137,32 @@ The [upload MCP server](docs/media/upload-agent.md) trusts the client chosen by 
 The signed-in owner grants access for 30 minutes. Keep the bearer out of logs and URLs, use HTTPS and configure APP_URL to the public origin. The server stores a digest in a trusted shared cache. The credential remains independent of the browser session until expiry, replacement or revocation. Requests recheck account eligibility and the identity binding. With provider enforcement enabled they also verify the provider generation and recovery epoch.
 
 An agent can propose a list but cannot consent. An authenticated browser shows a freshly verified list and receives the one-time confirmation value. The POST accepts only that value and the CSRF token. The owner lock serializes confirmations. The server checks the proposal against the connection, owner, files, active links, access settings and membership before it applies the normal Submit plan, under the same transaction. Proposals expire within ten minutes. A changed snapshot requires a fresh review.
+
+## Upload copies on this device
+
+- **The browser profile is the owner's.** To resume an interrupted upload, the upload page keeps
+  up to 100 MiB of photo originals and the names of selected files in the browser's IndexedDB
+  (`uploadQueueStore.ts`), keyed by account. Anyone who can read that browser profile on the
+  device can read them. vora deletes them at sign-out from the navbar, when a different account
+  signs in on the page, when their upload is settled and after 7 days; a closed tab, a crash or a
+  sign-out vora never sees (cleared cookies, an expired session) leaves them until the next
+  startup of the upload page or their expiry. No credential or signed URL is stored with them.
+- **Background uploads use the browser's session.** Where Background Sync is available, the
+  service worker (`backgroundUpload.ts`) may finish a few kept photos while the page is hidden.
+  It learns who is signed in and the CSRF token by reading `/upload` with the browser's cookies,
+  without following redirects, and holds both in memory for one event only. It relies on that
+  page carrying the signed-in account's id and token only for that session, and on the browser
+  sending same-origin cookies from the worker as from the page. It sends only that account's
+  files, never follows a sign-in redirect, and never stores the token or a signed URL.
+- **Prepared derivatives and request ids are as private as the copies.** Thumbnails, display
+  copies, hashes, metadata facts and the reserve's `upload_request_id` are kept with the
+  originals, under the same shared-profile assumption. The request id grants nothing: the server
+  binds it to the account and the exact reserve body.
+- **The upload channel is same-origin data.** Pages and the worker exchange ids only (account,
+  batch, item, media) over a `BroadcastChannel`. Any script running on the origin can post to it.
+  A forged message can at most show a tile as uploaded (Submit still checks every media id on the
+  server) or make the worker re-check its queue. It never sends or submits anything, and the page
+  deletes a removed file's draft only when the queue's own completion marker names that media.
 
 ## Requests
 

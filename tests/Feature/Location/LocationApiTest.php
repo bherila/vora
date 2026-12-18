@@ -123,7 +123,7 @@ class LocationApiTest extends TestCase
 
     public function test_location_endpoints_follow_the_profiles_module(): void
     {
-        config(['instance.modules.profiles' => false]);
+        config(['instance.modules.galleries' => false, 'instance.modules.following' => false]);
         $user = User::factory()->approved()->create();
 
         $this->actingAs($user)->getJson('/api/location/places?q=portland')->assertNotFound();

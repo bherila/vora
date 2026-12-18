@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
-import { instanceProfile } from '@/instance';
+import { sitePreference } from '@/instance';
 import { type LibraryCollection, libraryError } from '@/library/types';
 
 type BulkAction = 'add' | 'move' | 'remove' | 'delete';
@@ -25,9 +25,9 @@ const ACTION_LABELS: Record<BulkAction, string> = {
 };
 
 export function LibraryBulkActions({ itemUlids, collections, currentCollection, enabled, onChanged, onClear }: LibraryBulkActionsProps) {
-  const eventInstance = instanceProfile() === 'event';
-  const actionLabels = { ...ACTION_LABELS, delete: eventInstance ? 'Remove items' : ACTION_LABELS.delete };
-  const homeName = eventInstance ? 'My collection' : 'your Library';
+  const myCollection = sitePreference('library_name') === 'my_collection';
+  const actionLabels = { ...ACTION_LABELS, delete: myCollection ? 'Remove items' : ACTION_LABELS.delete };
+  const homeName = myCollection ? 'My collection' : 'your Library';
   const [action, setAction] = useState<BulkAction | null>(null);
   const [target, setTarget] = useState('');
   const [busy, setBusy] = useState(false);
@@ -58,7 +58,7 @@ export function LibraryBulkActions({ itemUlids, collections, currentCollection, 
     }
   };
 
-  return <div className="space-y-3 rounded-lg border p-3" aria-label={eventInstance ? 'Selected items' : 'Selected Library items'}>
+  return <div className="space-y-3 rounded-lg border p-3" aria-label={myCollection ? 'Selected items' : 'Selected Library items'}>
     <div className="flex flex-wrap items-center gap-2">
       <p className="mr-auto text-sm font-medium" role="status">{itemUlids.length} selected</p>
       {enabled && <Button variant="outline" onClick={() => chooseAction('add')}>Add to collection</Button>}

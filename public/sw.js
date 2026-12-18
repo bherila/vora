@@ -85,3 +85,16 @@ self.addEventListener('fetch', (event) => {
     }
   })());
 });
+
+// ---- Background upload sync (#508) ----------------------------------------
+// Kept apart from push, notification clicks and the share target above: none
+// of them depend on it. A separately built classic script (`vite build --mode
+// sw`, see vite.config.ts) adds only the `sync` handler for small batches of
+// private photo uploads and a channel to open upload pages. Where it is not
+// built (the dev server) or cannot load, background uploads are off and the
+// upload page works as before.
+try {
+  importScripts('/build/sw-upload-sync.js');
+} catch {
+  // Foreground uploads only.
+}

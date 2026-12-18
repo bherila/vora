@@ -10,6 +10,7 @@ use App\Models\Media;
 use App\Models\PrivacyAuditLog;
 use App\Models\User;
 use App\Services\Uploads\Destinations\LockedDestination;
+use App\Support\SiteFeatures;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -27,7 +28,7 @@ final class UploadSnapshot
     {
         $state = [
             'input' => $input, 'owner' => $user->id, 'admin' => $user->isAdmin(),
-            'modules' => config('instance.modules'), 'library' => $user->canUseLibrary(),
+            'modules' => app(SiteFeatures::class)->all(), 'library' => $user->canUseLibrary(),
             'profile' => $user->profile_audience,
             'profile_members' => $user->profileAudienceMembers()->orderBy('user_id')->lockForUpdate()->pluck('user_id')->all(),
             'restrictions' => $user->restrictions()->active()->lockForUpdate()->orderBy('id')->pluck('capability', 'id')->all(),

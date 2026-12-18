@@ -29,7 +29,7 @@ class EventModuleTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        config(['instance.modules.events' => true, 'instance.modules.library' => true, 'instance.modules.profiles' => true, 'instance.modules.community' => true]);
+        config(['instance.modules.events' => true, 'instance.modules.library' => true, 'instance.modules.galleries' => true, 'instance.modules.following' => true, 'instance.modules.feed' => true, 'instance.modules.explore' => true]);
         Notification::fake();
         // Exercise explicit admin authorization rather than the user-id-1 bypass.
         User::factory()->admin()->create(['id' => 100]);
@@ -326,10 +326,10 @@ class EventModuleTest extends TestCase
         $viewer = $this->account(['library_enabled' => false]);
         $event = $this->event([], ['visibility' => 'everyone']);
         $media = $this->media($owner, $event);
-        config(['instance.profile' => 'vora']);
+        config(['instance.preferences.library_access' => 'per_account']);
         $this->actingAs($viewer)->getJson('/api/events/media/'.$media->ulid)->assertOk()->assertJsonPath('data.can_save_to_library', false);
         $this->postJson('/api/library/save', ['media_ulid' => $media->ulid])->assertForbidden();
-        config(['instance.profile' => 'event']);
+        config(['instance.preferences.library_access' => 'everyone']);
         $this->getJson('/api/events/media/'.$media->ulid)->assertOk()->assertJsonPath('data.can_save_to_library', true);
         $this->postJson('/api/library/save', ['media_ulid' => $media->ulid])->assertCreated();
         config(['instance.modules.library' => false]);

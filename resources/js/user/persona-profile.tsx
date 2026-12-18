@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card';
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
+import { moduleEnabled } from '@/instance';
 import type { BorderCrop } from '@/media/CroppedImage';
 import { safeInternalUrl } from '@/security/dom-url';
 import type { PersonaFollowersData } from '@/user/persona-followers';
@@ -91,6 +92,8 @@ export function PersonaProfileView({ persona, viewAs = null }: PersonaProfileVie
   }, [query, ulid]);
 
   useEffect(() => {
+    // Following off: no follower count or Follow button (their routes 404).
+    if (!moduleEnabled('following')) return;
     let active = true;
     fetchFollowers()
       .then((data) => { if (active) setFollowData(data); })
@@ -161,7 +164,7 @@ export function PersonaProfileView({ persona, viewAs = null }: PersonaProfileVie
                 </Button>
               ) : (
                 <>
-                  <Button
+                  {moduleEnabled('following') && <Button
                     type="button"
                     size="sm"
                     disabled={followData === null || followData.viewer_is_following || followPending}
@@ -170,7 +173,7 @@ export function PersonaProfileView({ persona, viewAs = null }: PersonaProfileVie
                   >
                     <UserPlus className="h-4 w-4" aria-hidden="true" />
                     {followData?.viewer_is_following ? 'Following' : followPending ? 'Following…' : 'Follow'}
-                  </Button>
+                  </Button>}
                   <FavoriteButton type="character" id={persona.id} initialFavorited={persona.viewer_favorited} />
                   <MuteButton
                     type="character"

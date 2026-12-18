@@ -582,7 +582,7 @@ class ProfileController extends Controller
                     'character_id' => $rating->character_id,
                     'level' => $rating->level,
                 ])->values(),
-                'recently_visited' => $recentProfiles->cards($user),
+                'recently_visited' => $recentProfiles->cards($user, forExport: true),
                 'mutes' => $mutes->map(fn (Mute $mute): array => [
                     'muted_user_id' => $mute->muted_user_id,
                     'muted_character_id' => $mute->muted_character_id,
