@@ -1,4 +1,5 @@
 """Exercise release source and filesystem safety without SSH or a database."""
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -80,6 +81,56 @@ class ReleaseWorkflowSourceTest(unittest.TestCase):
                         workflow.index('- name: Require a reviewed main commit'))
         self.assertLess(workflow.index('- name: Require a reviewed main commit'),
                         workflow.index('- name: Install Composer (with dev)'))
+
+
+class ReleaseArchiveTest(unittest.TestCase):
+    def setUp(self):
+        workspace = tempfile.TemporaryDirectory(prefix='vora-release-test-')
+        self.addCleanup(workspace.cleanup)
+        self.work = Path(workspace.name)
+        self.output = self.work / 'output'
+        self.archive = self.work / 'release.tgz'
+        self.archive.write_bytes(b'tested archive')
+        sha = 'a' * 40
+        self.env = dict(
+            GITHUB_EVENT_NAME='push', GITHUB_REF='refs/heads/main',
+            GITHUB_REPOSITORY='bherila/vora', GITHUB_SHA=sha,
+            CALLER_WORKFLOW='bherila/vora/.github/workflows/deploy.yml@refs/heads/main',
+            RELEASE_ENVIRONMENT='event-prod', HOST_PROFILE='linux', SOURCE_REF='',
+            RELEASE_SHA=sha, GITHUB_OUTPUT=str(self.output),
+            PRIMARY_ARCHIVE=sha + ':' + hashlib.sha256(self.archive.read_bytes()).hexdigest(),
+        )
+
+    def step(self, name, **overrides):
+        script = textwrap.dedent(job_step(workflow_job('test'), name).split('        run: |', 1)[1])
+        return subprocess.run(['bash', '-c', script], cwd=self.work,
+                              env={**self.env, **overrides}, capture_output=True, text=True)
+
+    def test_same_run_release_reuses_only_the_verified_archive(self):
+        self.assertIn('primary_archive: ${{ needs.release.outputs.tested_archive }}', DEPLOY_WORKFLOW.read_text())
+        bind = 'Bind the release archive to the tested commit'
+        self.assertEqual(self.step(bind, PRIMARY_ARCHIVE='').returncode, 0)
+        self.assertEqual(self.output.read_text().strip(), 'identity=' + self.env['PRIMARY_ARCHIVE'])
+        self.assertEqual(self.step('Select release build').returncode, 0)
+        self.assertIn('reuse=true', self.output.read_text())
+        self.assertEqual(self.step(bind).returncode, 0)
+        self.archive.write_bytes(b'changed')
+        self.assertNotEqual(self.step(bind).returncode, 0)
+
+    def test_standalone_release_takes_the_full_build_path(self):
+        self.assertEqual(self.step('Select release build', PRIMARY_ARCHIVE='',
+                                   GITHUB_EVENT_NAME='workflow_dispatch').returncode, 0)
+        self.assertFalse(self.output.exists())
+
+    def test_wrong_source_or_caller_cannot_reuse_a_build(self):
+        for key, value in dict(GITHUB_EVENT_NAME='workflow_dispatch', GITHUB_REF='refs/heads/topic',
+                               GITHUB_REPOSITORY='example/site', CALLER_WORKFLOW='other',
+                               HOST_PROFILE='cpanel', RELEASE_ENVIRONMENT='prod', SOURCE_REF='v1',
+                               GITHUB_SHA='b' * 40, PRIMARY_ARCHIVE='a' * 40 + ':broken',
+                               RELEASE_SHA='b' * 40).items():
+            with self.subTest(key=key):
+                self.assertNotEqual(self.step('Select release build', **{key: value}).returncode, 0)
+                self.assertFalse(self.output.exists())
 
 
 class ReleaseWorkflowAncestryTest(unittest.TestCase):

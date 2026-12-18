@@ -21,7 +21,10 @@ enforces are listed under "Security invariants" in [AGENTS.md](AGENTS.md).
   settings, not this one's.
 - **The deployed archive is the one the run's `test` job built.** The `deploy` and
   `deploy-linux` jobs re-check that the commit they were handed is on `main`, then deploy the
-  artifact uploaded earlier in the same run; they do not rebuild or re-hash it.
+  environment artifact uploaded earlier in the same run. Only the automatic
+  Event release can reuse the primary build. Before saving its own artifact,
+  its uncredentialed test job checks the caller, branch, commit and archive
+  digest against the successful primary release in that run.
 - **The deploy host is the one whose key was pinned.** Every `ssh` and `rsync` uses
   `StrictHostKeyChecking=yes` against the Environment's `SSH_KNOWN_HOSTS` (the shared deployment
   action used by `deploy-linux` pins it the same way), so the deploy is only as trustworthy as
