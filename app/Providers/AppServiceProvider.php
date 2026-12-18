@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Database\Connectors\UnicodeSQLiteConnector;
 use App\Events\ContentPrivacySynced;
+use App\Listeners\ForgetUploadRemindersOnLogout;
 use App\Listeners\UpdateLastLoginDate;
 use App\Models\Character;
 use App\Models\ChatMessage;
@@ -36,6 +37,7 @@ use BWH\Auth\OAuth\DelegatedAccess\ApplicationAccessAdapter;
 use BWH\Auth\OAuth\Lifecycle\IdentityTombstoneHandler;
 use BWH\AuthManager\Embedded\EmbeddedContext;
 use Illuminate\Auth\Events\Login;
+use Illuminate\Auth\Events\Logout;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Routing\Route as RoutingRoute;
@@ -105,6 +107,7 @@ class AppServiceProvider extends ServiceProvider
 
         // Keep last_login_at fresh on each login.
         Event::listen(Login::class, UpdateLastLoginDate::class);
+        Event::listen(Logout::class, ForgetUploadRemindersOnLogout::class);
         Event::listen(ContentPrivacySynced::class, function (ContentPrivacySynced $event): void {
             resolve(AnnouncementPostService::class)->synchronize($event->content);
         });

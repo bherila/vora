@@ -16,6 +16,7 @@ use App\Models\Event;
 use App\Models\Media;
 use App\Models\User;
 use App\Services\Events\EventAccess;
+use App\Services\Events\EventAttendeeDirectory;
 use App\Services\Events\EventDiscussions;
 use App\Services\Events\EventPhotoVersions;
 use App\Services\Events\EventPresenter;
@@ -26,7 +27,6 @@ use App\Services\Media\BulkDownloadArchive;
 use App\Services\Media\MediaDuplicateService;
 use App\Services\Media\MediaUploadService;
 use App\Services\Moderation\RestrictionGate;
-use App\Support\BlockGraph;
 use App\Support\InstanceFeatures;
 use App\Support\PaginationMeta;
 use App\Support\VideoQuality;
@@ -47,6 +47,7 @@ class EventMediaController extends Controller
         private readonly EventPhotoVersions $photoVersions,
         private readonly EventAccess $access,
         private readonly EventDiscussions $discussions,
+        private readonly EventAttendeeDirectory $directory,
     ) {}
 
     /** @return Builder<Media> */
@@ -116,16 +117,17 @@ class EventMediaController extends Controller
         if ($filter = $request->validated('video')) {
             VideoQuality::filter($query->where('media.type', MediaType::Video->value), (string) $filter);
         }
+        // An attendee this account cannot discover filters to nothing, as a
+        // missing one does, so the filter cannot reveal who else exists.
         if ($id = $request->validated('attendee_id')) {
-            $query->where('user_id', (int) $id);
+            $query->where('user_id', $this->directory->canDiscover($viewer, (int) $id) ? (int) $id : 0);
         }
         $curators = null;
         if ($request->boolean('featured')) {
             $curators = $this->settings->featuredCurators($viewer)->pluck('id')->all();
         }
         if ($id = $request->validated('favorites_of')) {
-            $owner = User::query()->active()->whereNotNull('approved_at')->find((int) $id);
-            $curators = $owner instanceof User && BlockGraph::canViewIdentity($viewer, $owner->id) ? [$owner->id] : [];
+            $curators = $this->directory->canDiscover($viewer, (int) $id) ? [(int) $id] : [];
         }
         if ($curators !== null) {
             $query->whereExists(fn ($favorites) => $favorites->selectRaw('1')->from('favorites')
