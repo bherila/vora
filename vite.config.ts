@@ -4,7 +4,37 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 
-export default defineConfig({
+const alias = {
+  '@': path.resolve(__dirname, 'resources/js'),
+  'react': path.resolve(__dirname, 'node_modules/react'),
+  'react-dom': path.resolve(__dirname, 'node_modules/react-dom'),
+};
+
+/**
+ * `vite build --mode sw`: the service worker's background upload handler
+ * (#508) as one classic script with a fixed name, public/build/sw-upload-sync.js,
+ * which public/sw.js loads with importScripts. A service worker cannot import
+ * the app's hashed ES modules, and its URL (/sw.js) and scope stay the same.
+ * Runs after the app build and leaves its output in place.
+ */
+const serviceWorkerConfig = defineConfig({
+  publicDir: false,
+  resolve: { alias },
+  build: {
+    outDir: 'public/build',
+    emptyOutDir: false,
+    copyPublicDir: false,
+    sourcemap: false,
+    lib: {
+      entry: path.resolve(__dirname, 'resources/js/sw/upload-sync.ts'),
+      formats: ['iife'],
+      name: 'voraUploadSync',
+      fileName: () => 'sw-upload-sync.js',
+    },
+  },
+});
+
+const appConfig = defineConfig({
   plugins: [
     laravel({
             input: [
@@ -67,16 +97,12 @@ export default defineConfig({
     react(),
     tailwindcss(),
   ],
-  resolve: {
-    alias: {
-      '@': path.resolve(__dirname, 'resources/js'),
-      'react': path.resolve(__dirname, 'node_modules/react'),
-      'react-dom': path.resolve(__dirname, 'node_modules/react-dom'),
-    },
-  },
+  resolve: { alias },
   build: {
     rollupOptions: {
       external: (id) => /\.test\.[tj]sx?$/.test(id) || id.includes('/__tests__/'),
     }
   }
 });
+
+export default defineConfig(({ mode }) => (mode === 'sw' ? serviceWorkerConfig : appConfig));

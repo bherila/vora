@@ -1,7 +1,10 @@
 import { fetchWrapper } from '@/fetchWrapper';
+import { readInitialData } from '@/initialData';
 import type { Audience, MediaItem } from '@/media/types';
+import { withRetries } from '@/media/upload';
 import type { MediaUploadDestination } from '@/media/uploadDestination';
 import type { ServerUploadDestination } from '@/media/uploadMediaFile';
+import { getUpload } from '@/media/uploadRequest';
 
 /** The server's most ulids per Submit call (SubmitUploadsRequest::MAX_MEDIA). */
 export const SUBMIT_CHUNK = 100;
@@ -79,6 +82,76 @@ export async function fetchBatchMedia(batch: string): Promise<{ items: MediaItem
   if ((first.meta.total !== undefined && items.length !== first.meta.total)
     || new Set(items.map((item) => item.id)).size !== items.length) throw changed;
   return { items, ...(first.batch ? { summary: first.batch } : {}) };
+}
+
+/** Pages read when checking a batch after the page returns (100 rows each). */
+const MAX_STATE_PAGES = 20;
+
+/** What the server holds for a batch, read after a suspension. */
+export interface BatchState {
+  summary: UnsubmittedBatch | null;
+  /** Unsubmitted rows by media id, true once ready. Null when only the summary was needed. */
+  rows: Map<number, boolean> | null;
+  /** Every page agreed, so a row missing from rows is really gone. */
+  complete: boolean;
+}
+
+/**
+ * One bounded read of the batch: its counts, then its rows only when the
+ * caller needs them. Bounded retries honor Retry-After and offline waits.
+ * Errors keep their HTTP status (401 sign-in, 404 not this account's batch).
+ */
+export async function readBatchState(batch: string, needRows: (summary: UnsubmittedBatch | null) => boolean, signal?: AbortSignal): Promise<BatchState> {
+  const read = (page: number): Promise<BatchPage> => withRetries(async () => {
+    const response = await getUpload<BatchPage>(`/api/uploads/batches/${encodeURIComponent(batch)}?page=${page}`, signal);
+    if (!Array.isArray(response?.data) || !response.meta) throw new Error('Could not confirm the remaining uploads.');
+    return response;
+  }, signal);
+  const first = await read(1);
+  const summary = first.batch ?? null;
+  if (!needRows(summary)) return { summary, rows: null, complete: false };
+  const rows = new Map<number, boolean>();
+  let complete = first.meta.last_page <= MAX_STATE_PAGES;
+  for (let page = 1; page <= Math.min(first.meta.last_page, MAX_STATE_PAGES); page++) {
+    const current = page === 1 ? first : await read(page);
+    // A Submit or delete elsewhere moves rows between pages. A row can then
+    // be missed, so absence proves nothing; a row that is present still counts.
+    if (current.meta.total !== first.meta.total || current.meta.last_page !== first.meta.last_page
+      || current.batch?.submitted_count !== summary?.submitted_count
+      || (current.batch && current.batch.not_submitted_count !== current.meta.total)) complete = false;
+    for (const item of current.data) rows.set(item.id, item.upload_status === 'ready');
+  }
+  if (first.meta.total !== undefined && rows.size !== first.meta.total) complete = false;
+  return { summary, rows, complete };
+}
+
+/** Who this browser is signed in as now, and the form token for that session. */
+export interface SignedIn {
+  ownerId: number | null;
+  token: string | null;
+}
+
+/**
+ * After an expired sign-in, read this page again to learn whether the owner
+ * signed back in. Only the same owner's fresh token is ever adopted.
+ */
+export async function readSignedIn(signal?: AbortSignal): Promise<SignedIn> {
+  const response = await fetch(window.location.href, {
+    credentials: 'same-origin', redirect: 'manual', headers: { Accept: 'text/html' }, ...(signal ? { signal } : {}),
+  });
+  if (response.type === 'opaqueredirect' || !response.ok) return { ownerId: null, token: null };
+  const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+  let ownerId: number | null = null;
+  try {
+    const data = JSON.parse(page.getElementById('initial-data')?.textContent ?? '{}') as { upload?: { ownerId?: unknown } };
+    ownerId = typeof data.upload?.ownerId === 'number' ? data.upload.ownerId : null;
+  } catch { /* Not the upload page: treat as signed out. */ }
+  return { ownerId, token: page.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? null };
+}
+
+/** The owner this page was rendered for. */
+export function pageOwnerId(): number | null {
+  return readInitialData<{ upload?: { ownerId?: number } }>().upload?.ownerId ?? null;
 }
 
 /** Profile Submit settings; other destinations take their access from the destination. */
