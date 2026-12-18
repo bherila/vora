@@ -99,14 +99,16 @@ function indexedDbBackend(db: IDBDatabase): QueueBackend {
  * Open the shared store, or null. A blocked upgrade, private browsing or any
  * storage error means uploads carry on exactly as they did without it.
  */
-export function openIndexedDbBackend(factory: IDBFactory | undefined = globalThis.indexedDB): Promise<QueueBackend | null> {
-  if (!factory) return Promise.resolve(null);
+export function openIndexedDbBackend(factory?: IDBFactory): Promise<QueueBackend | null> {
   return new Promise((resolve) => {
     let done = false;
     const finish = (backend: QueueBackend | null): void => { if (!done) { done = true; resolve(backend); } };
     let request: IDBOpenDBRequest;
     try {
-      request = factory.open(DB_NAME, DB_VERSION);
+      // Accessing the property itself can throw when storage is denied.
+      const available = factory ?? globalThis.indexedDB;
+      if (!available) { finish(null); return; }
+      request = available.open(DB_NAME, DB_VERSION);
     } catch {
       finish(null);
       return;
@@ -249,6 +251,8 @@ export interface BatchSummary {
   storedBytes: number;
   /** Files known only by name. */
   named: number;
+  /** Still awaiting a reservation, including files we only know by name. */
+  unreserved: number;
   serverSeen: boolean;
   updatedAt: number;
 }
@@ -326,7 +330,7 @@ function isTombstone(value: unknown): value is Tombstone {
 function asLedger(value: unknown): BatchLedger | null {
   const ledger = value as BatchLedger | null;
   return typeof ledger === 'object' && ledger !== null && isNumber(ledger.attemptedBytes) && typeof ledger.closed === 'boolean'
-    && isNumber(ledger.createdAt) ? ledger : null;
+    && isNumber(ledger.createdAt) && isNumber(ledger.updatedAt) ? ledger : null;
 }
 
 function asMeta(value: unknown): OriginMeta {
@@ -538,7 +542,8 @@ export class UploadQueue {
       await tx.put('batches', { ...ledger, serverSeen: true, updatedAt: now });
       const entry = asEntry(await tx.get('entries', entryKey(owner, batch, item)));
       if (!entry) return false;
-      if (entry.lease && entry.lease.expiresAt > now && entry.lease.token !== claim) return false;
+      const active = entry.lease && entry.lease.expiresAt > now ? entry.lease.token : null;
+      if (active !== (claim ?? null)) return false;
       await tx.put('entries', { ...entry, mediaId: facts.mediaId, mediaUlid: facts.mediaUlid, hash: facts.hash ?? entry.hash, updatedAt: now });
       return true;
     });
@@ -553,7 +558,7 @@ export class UploadQueue {
     return this.backend.run(['entries'], 'readwrite', async (tx) => {
       const entry = asEntry(await tx.get('entries', entryKey(owner, batch, item)));
       if (!entry) return null;
-      if (entry.lease && entry.lease.expiresAt > now && entry.lease.holder !== this.holder) return { until: entry.lease.expiresAt };
+      if (entry.lease && entry.lease.expiresAt > now) return { until: entry.lease.expiresAt };
       const token = randomId();
       await tx.put('entries', { ...entry, lease: { holder: this.holder, token, expiresAt: now + this.limits.leaseMs } });
       return { token };
@@ -637,7 +642,7 @@ export class UploadQueue {
       }
       for (const value of await tx.list('batches', `${owner}${SEP}`)) {
         const ledger = asLedger(value);
-        if (ledger) await tx.put('batches', { ...ledger, attemptedBytes: Math.max(ledger.attemptedBytes, this.limits.batchAttemptBytes), updatedAt: now });
+        if (ledger && !ledger.closed) await tx.put('batches', { ...ledger, closed: true, updatedAt: now });
       }
       await tx.put('meta', meta);
     });
@@ -645,7 +650,14 @@ export class UploadQueue {
 
   /** Sign-out on a shared device: every account's copies and names go. */
   async clearAll(): Promise<void> {
-    await this.backend.run(['entries', 'blobs', 'meta'], 'readwrite', async (tx) => {
+    const now = this.now();
+    await this.backend.run(['entries', 'blobs', 'batches', 'meta'], 'readwrite', async (tx) => {
+      // A tab may still be registering a large selection in chunks. Block
+      // subsequent chunks in the same transaction that removes the files.
+      for (const value of await tx.list('batches', '')) {
+        const ledger = asLedger(value);
+        if (ledger && !ledger.closed) await tx.put('batches', { ...ledger, closed: true, updatedAt: now });
+      }
       for (const key of await tx.keys('entries', '')) await tx.delete('entries', key);
       for (const key of await tx.keys('blobs', '')) await tx.delete('blobs', key);
       const meta = asMeta(await tx.get('meta', 'origin'));
@@ -694,7 +706,11 @@ export class UploadQueue {
       for (const value of await tx.list('batches', '')) {
         const ledger = asLedger(value);
         const key = (value as Keyed | null)?.key;
-        if (typeof key === 'string' && (!ledger || now - ledger.createdAt > limits.retentionMs)) await tx.delete('batches', key);
+        if (typeof key !== 'string') continue;
+        // Recent entries still need their budget, even when the batch was
+        // first opened more than a week ago.
+        if (!ledger || now - ledger.updatedAt > limits.retentionMs) await tx.delete('batches', key);
+        else if (ledger.owner !== owner && !ledger.closed) await tx.put('batches', { ...ledger, closed: true, updatedAt: now });
       }
       await tx.put('meta', { ...meta, stagedBytes, pendingBytes });
     });
@@ -706,12 +722,13 @@ export class UploadQueue {
       const batches = new Map<string, BatchSummary>();
       for (const value of await tx.list('batches', `${owner}${SEP}`)) {
         const ledger = asLedger(value);
-        if (ledger && !ledger.closed) batches.set(ledger.batch, { batch: ledger.batch, stored: 0, storedBytes: 0, named: 0, serverSeen: ledger.serverSeen, updatedAt: ledger.updatedAt });
+        if (ledger && !ledger.closed) batches.set(ledger.batch, { batch: ledger.batch, stored: 0, storedBytes: 0, named: 0, unreserved: 0, serverSeen: ledger.serverSeen, updatedAt: ledger.updatedAt });
       }
       for (const value of await tx.list('entries', `${owner}${SEP}`)) {
         const entry = asEntry(value);
         const summary = entry ? batches.get(entry.batch) : undefined;
         if (!entry || !summary) continue;
+        if (entry.mediaId === null) summary.unreserved++;
         if (entry.state === 'stored') {
           summary.stored++;
           summary.storedBytes += entry.bytes;
