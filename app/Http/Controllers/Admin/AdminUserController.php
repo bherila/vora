@@ -393,6 +393,9 @@ class AdminUserController extends Controller
     /**
      * Permanently delete (purge) a user and all their media, characters, and
      * storage objects. Never the actor or the primary admin.
+     *
+     * A committed purge refuses the provider identity until an administrator
+     * lifts the refusal under Refused sign-ins.
      */
     public function destroy(Request $request, User $user): JsonResponse
     {
@@ -406,7 +409,7 @@ class AdminUserController extends Controller
             return $this->forbidden('This account is under a legal hold and cannot be deleted. Lift the hold first.');
         }
 
-        $this->accounts->purge($user);
+        $this->accounts->purge($user, $request->user());
 
         return response()->json(['success' => true, 'message' => 'User permanently deleted.']);
     }

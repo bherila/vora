@@ -13,6 +13,7 @@ use App\Http\Controllers\Admin\AdminMediaDuplicateController;
 use App\Http\Controllers\Admin\AdminMediaSettingsController;
 use App\Http\Controllers\Admin\AdminPostCommentController;
 use App\Http\Controllers\Admin\AdminPostController;
+use App\Http\Controllers\Admin\AdminRefusedSignInController;
 use App\Http\Controllers\Admin\AdminReportController;
 use App\Http\Controllers\Admin\AdminSiteFeaturesController;
 use App\Http\Controllers\Admin\AdminStaticPageController;
@@ -590,6 +591,10 @@ Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('api/admin')->
     // Purge/restore also operate on soft-deleted users, so include trashed in the binding.
     Route::delete('/users/{user}', [AdminUserController::class, 'destroy'])->withTrashed();
     Route::post('/users/{user}/restore', [AdminUserController::class, 'restore'])->withTrashed();
+    // Identities refused sign-in after an admin purge, and lifting one.
+    Route::get('/refused-sign-ins', [AdminRefusedSignInController::class, 'index']);
+    Route::delete('/refused-sign-ins/{refusedSignIn}', [AdminRefusedSignInController::class, 'destroy'])
+        ->middleware('throttle:admin-refused-sign-ins');
 
     Route::get('/invites', [AdminInviteController::class, 'apiIndex']);
     Route::put('/invites/settings', [AdminInviteController::class, 'updateSettings']);
