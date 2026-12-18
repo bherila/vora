@@ -2,6 +2,7 @@ import { Search } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { type AccountChange, applyAccountChange, ApproveAccount, EventUploadReview } from '@/admin/AccountControls';
 import { formatStorageLimit, StorageLimitDialog } from '@/admin/StorageLimitDialog';
 import { todayDate } from '@/auth/age-policy';
 import { Avatar } from '@/components/avatar';
@@ -401,14 +402,15 @@ export function AdminUsersPage() {
     }
   }, [users, selectedUser]);
 
-  const approveUser = async (user: AdminUser) => {
-    setSelectedId(user.id);
-    setActionLoading(user.id);
+  const changeAccount = async (id: number, change: AccountChange): Promise<void> => {
+    setSelectedId(id);
+    setActionLoading(id);
+    setError('');
     try {
-      await fetchWrapper.post(`/api/admin/users/${user.id}/approve`, {});
+      await applyAccountChange(id, change);
       await loadUsers();
-    } catch (err) {
-      setError(typeof err === 'string' ? err : 'Failed to approve user.');
+    } catch (error) {
+      setError(error instanceof Error ? error.message : typeof error === 'string' ? error : 'Failed to update user.');
     } finally {
       setActionLoading(null);
     }
@@ -461,20 +463,6 @@ export function AdminUsersPage() {
       await loadUsers();
     } catch (error) {
       setError(typeof error === 'string' ? error : 'Failed to update Library access.');
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  const toggleEventUploadApproval = async (user: AdminUser): Promise<void> => {
-    setSelectedId(user.id);
-    setActionLoading(user.id);
-    setError('');
-    try {
-      await patchUser(user.id, { event_uploads_auto_approved: !user.event_uploads_auto_approved });
-      await loadUsers();
-    } catch (error) {
-      setError(error instanceof Error ? error.message : typeof error === 'string' ? error : 'Failed to update Event upload review.');
     } finally {
       setActionLoading(null);
     }
@@ -785,7 +773,7 @@ export function AdminUsersPage() {
                   : 'Waiting for approval. They have to verify their email before you can approve them.'}
                 {user.referrer_display_name && ` Invited by ${user.referrer_display_name}.`}
               </p>
-              <Button size="sm" disabled={busy || !user.email_verified} onClick={() => void approveUser(user)}>Approve</Button>
+              <ApproveAccount busy={busy} canApprove={user.email_verified} onChange={(change) => changeAccount(user.id, change)} />
             </Callout>
           )}
           {!user.is_deleted && user.is_banned && (
@@ -876,12 +864,7 @@ export function AdminUsersPage() {
 
               {moduleEnabled('events') && (
                 <ActionGroup title="Event uploads">
-                  <Button size="sm" variant="outline" disabled={busy} onClick={() => void toggleEventUploadApproval(user)}>
-                    {user.event_uploads_auto_approved ? 'Require Event upload review' : 'Skip Event upload review'}
-                  </Button>
-                  <p className="basis-full text-xs text-muted-foreground">
-                    Exemptions apply when future uploads finish. Other media still needs review. Removing an exemption keeps already approved items approved.
-                  </p>
+                  <EventUploadReview busy={busy} name={displayName(user)} exempt={user.event_uploads_auto_approved} onChange={(change) => changeAccount(user.id, change)} />
                 </ActionGroup>
               )}
 
@@ -1070,18 +1053,7 @@ export function AdminUsersPage() {
                         <td className="hidden whitespace-nowrap px-4 py-3 text-muted-foreground sm:table-cell">{formatDate(user.created_at)}</td>
                         <td className="px-4 py-3 text-right">
                           {!user.is_deleted && !user.is_approved && (
-                            <Button
-                              size="sm"
-                              disabled={loading || actionLoading !== null || !user.email_verified}
-                              title={!user.email_verified ? 'User must verify their email before approval.' : 'Approve user'}
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                void approveUser(user);
-                              }}
-                              data-test="admin-users-approve"
-                            >
-                              Approve
-                            </Button>
+                            <ApproveAccount row busy={loading || actionLoading !== null} canApprove={user.email_verified} onChange={(change) => changeAccount(user.id, change)} />
                           )}
                         </td>
                       </tr>

@@ -13,6 +13,7 @@ jest.mock('@/fetchWrapper', () => ({
   fetchWrapper: {
     get: jest.fn(),
     post: jest.fn(),
+    patch: jest.fn(),
     put: jest.fn(),
     delete: jest.fn(),
   },
@@ -284,17 +285,19 @@ describe('AdminUsersPage storage defaults', () => {
     mockLibraryForEveryone = true;
     let exempt = false;
     jest.mocked(fetchWrapper.get).mockImplementation(async () => directoryResponse({ success: true, data: [{ ...user, event_uploads_auto_approved: exempt }], settings: { default_storage_limit_bytes: null } }));
-    jest.mocked(globalThis.fetch).mockImplementation(async (_url, options) => {
-      exempt = (JSON.parse(options?.body as string) as { event_uploads_auto_approved: boolean }).event_uploads_auto_approved;
-      return { ok: true, json: async () => ({ success: true }) } as Response;
+    jest.mocked(fetchWrapper.patch).mockImplementation(async (_url, body) => {
+      exempt = body.event_uploads_auto_approved;
+      return { success: true };
     });
     render(<AdminUsersPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Skip Event upload review' }));
-    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('/api/admin/users/8', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ event_uploads_auto_approved: true }) })));
+    const toggle = await screen.findByRole('checkbox', { name: 'Skip upload review for Alex' });
+    fireEvent.click(toggle);
+    await waitFor(() => expect(fetchWrapper.patch).toHaveBeenCalledWith('/api/admin/users/8', { event_uploads_auto_approved: true }));
     expect(await within(await details()).findByText('Event uploads auto-approved')).toBeInTheDocument();
-    expect(screen.getByText(/Other media still needs review/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Require Event upload review' }));
-    await waitFor(() => expect(globalThis.fetch).toHaveBeenLastCalledWith('/api/admin/users/8', expect.objectContaining({ body: JSON.stringify({ event_uploads_auto_approved: false }) })));
+    expect(screen.getByText(/other upload settings/)).toBeInTheDocument();
+    expect(toggle).toBeChecked();
+    fireEvent.click(toggle);
+    await waitFor(() => expect(fetchWrapper.patch).toHaveBeenLastCalledWith('/api/admin/users/8', { event_uploads_auto_approved: false }));
     await waitFor(() => expect(screen.queryAllByText('Event uploads auto-approved')).toHaveLength(0));
   });
 
@@ -331,11 +334,11 @@ describe('AdminUsersPage storage defaults', () => {
   });
 
   it('preserves the current exemption and reports a failed admin update', async () => {
-    jest.mocked(globalThis.fetch).mockResolvedValue({ ok: false, json: async () => ({ message: 'Review exemption update failed.' }) } as Response);
+    jest.mocked(fetchWrapper.patch).mockRejectedValueOnce('Review exemption update failed.');
     render(<AdminUsersPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Skip Event upload review' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Skip upload review for Alex' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Review exemption update failed.');
-    expect(screen.getByRole('button', { name: 'Skip Event upload review' })).toBeEnabled();
+    expect(screen.getByRole('checkbox', { name: 'Skip upload review for Alex' })).toBeEnabled();
     expect(screen.queryByText('Event uploads auto-approved')).not.toBeInTheDocument();
   });
 
@@ -344,7 +347,7 @@ describe('AdminUsersPage storage defaults', () => {
     jest.mocked(fetchWrapper.get).mockResolvedValue(directoryResponse({ success: true, data: [{ ...user, event_uploads_auto_approved: true }], settings: { default_storage_limit_bytes: null } }));
     render(<AdminUsersPage />);
     await screen.findByRole('button', { name: 'Set storage limit' });
-    expect(screen.queryByRole('button', { name: /Event upload review/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: /Skip upload review for/ })).not.toBeInTheDocument();
     expect(screen.queryByText('Event uploads auto-approved')).not.toBeInTheDocument();
   });
 

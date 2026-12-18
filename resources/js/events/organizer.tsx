@@ -1,6 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { type AccountChange, applyAccountChange, ApproveAccount, EventUploadReview } from '@/admin/AccountControls';
 import { BROWSING_PAGE_WIDTH } from '@/components/page-width';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -139,18 +140,15 @@ export function EventOrganizerPage() {
     return () => { requestVersion.current += 1; };
   }, [load]);
 
-  async function changeAttendee(attendee: OrganizerAttendee, approve: boolean): Promise<void> {
+  async function changeAttendee(attendee: OrganizerAttendee, change: AccountChange): Promise<void> {
     setBusyIds((ids) => [...ids, attendee.id]);
     setError('');
     setNotice('');
     try {
-      if (approve) {
-        await fetchWrapper.post(`/api/admin/users/${attendee.id}/approve`, {});
-        setNotice(`${attendee.display_name} is approved. You can now choose their Event access.`);
-      } else {
-        await fetchWrapper.patch(`/api/admin/users/${attendee.id}`, { event_uploads_auto_approved: !attendee.event_uploads_auto_approved });
-        setNotice(`Upload review settings updated for ${attendee.display_name}.`);
-      }
+      await applyAccountChange(attendee.id, change);
+      setNotice(change === 'approve'
+        ? `${attendee.display_name} is approved. You can now choose their Event access.`
+        : `Upload review settings updated for ${attendee.display_name}.`);
       await load();
     } catch (failure) {
       setError(eventError(failure));
@@ -190,9 +188,11 @@ export function EventOrganizerPage() {
           </div>
           {blocked && <p className="text-sm">{blocked}</p>}
           <p className="text-sm">{attendee.is_admin ? 'Administrator access to every Event.' : `Selected Events: ${memberships.length ? memberships.map((event) => event.name).join(', ') : 'None'}. All-attendee Events become available after account approval and eligibility checks.`}</p>
-          <div className="flex flex-wrap gap-2">{!attendee.approved && <Button size="sm" aria-label={`Approve ${attendee.display_name}`} disabled={busy || !attendee.can_approve} onClick={() => void changeAttendee(attendee, true)}>Approve</Button>}<Button size="sm" variant="outline" aria-label={`Edit Event access for ${attendee.display_name}`} disabled={busy || !attendee.can_manage_access} onClick={() => setEditing(attendee)}>Edit Event access</Button></div>
-          <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" aria-label={`Skip upload review for ${attendee.display_name}`} checked={attendee.event_uploads_auto_approved} disabled={busy} onChange={() => void changeAttendee(attendee, false)} /><span>Publish this attendee’s Event uploads without review.</span></label>
-          <p className="text-xs text-muted-foreground">Applies to future completed Event uploads. Account approval and Event access are still required.</p>
+          <div className="flex flex-wrap gap-2">
+            {!attendee.approved && <ApproveAccount busy={busy} name={attendee.display_name} canApprove={attendee.can_approve} onChange={(change) => changeAttendee(attendee, change)} />}
+            <Button size="sm" variant="outline" aria-label={`Edit Event access for ${attendee.display_name}`} disabled={busy || !attendee.can_manage_access} onClick={() => setEditing(attendee)}>Edit Event access</Button>
+          </div>
+          <EventUploadReview busy={busy} name={attendee.display_name} exempt={attendee.event_uploads_auto_approved} onChange={(change) => changeAttendee(attendee, change)} />
         </CardContent></Card>;
       })}
     </div>}
