@@ -51,6 +51,12 @@ class AdminMediaApiTest extends TestCase
         $this->assertNotNull($link->refresh()->revoked_at);
         $this->assertTrue($media->refresh()->isGalleryHidden());
         $this->assertTrue($copy->refresh()->isApprovedContent());
+        $this->assertFalse($media->isViewableBy($guest));
+        $this->assertFalse(Media::query()->viewableBy($guest)->whereKey($media)->exists());
+        foreach ([$owner, $admin] as $viewer) {
+            $this->assertTrue($media->isViewableBy($viewer));
+            $this->assertTrue(Media::query()->viewableBy($viewer)->whereKey($media)->exists());
+        }
         $this->assertFalse($links->canCreate($owner, $media));
         $this->assertFalse(app(MediaModerationService::class)->approve($media, null));
         $this->assertTrue(app(LibraryAccess::class)->canViewMedia($guest, $media));
