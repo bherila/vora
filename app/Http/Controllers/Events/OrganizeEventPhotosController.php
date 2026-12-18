@@ -64,7 +64,7 @@ final class OrganizeEventPhotosController extends Controller
             }
             match ($action) {
                 'group' => $edits->group($photos->modelKeys(), $cover->id),
-                'separate' => $edits->separate($photos),
+                'separate' => $edits->separate($photos->first()),
                 'move' => $edits->move($photos, $destination),
             };
 

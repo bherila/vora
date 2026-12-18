@@ -671,7 +671,7 @@ export function EventsPage() {
   };
   const canTag = showMedia && settings?.is_admin && !reviewMode && !itemUlid;
   const tagButton = canTag && !loading && selectableItems.length > 0 && <Button size="sm" variant="outline" title={hasSelection ? 'Tag selected' : 'Tag media'} onClick={() => setTagging(true)}>
-    {hasSelection ? 'Tag selected' : <><Tags aria-hidden="true" /><span className="sr-only sm:not-sr-only">Tag media</span></>}
+    {hasSelection ? <span>Tag<span className="max-sm:sr-only"> selected</span></span> : <><Tags aria-hidden="true" /><span className="sr-only sm:not-sr-only">Tag media</span></>}
   </Button>;
   const tagContext = [
     eventUlid ? selectedEvent?.name ?? eventUlid : 'All Events',
@@ -695,8 +695,8 @@ export function EventsPage() {
     </>;
   }} />;
   const renderBulkActions = (compact: boolean): ReactNode => <div className="flex flex-wrap items-center gap-1">{tagButton}
-    {canOrganize && selectedItems.length > 1 && <Button size="sm" variant="outline" onClick={() => setEditPhotos('group')}>Group as versions</Button>}
-    {canOrganize && destinations.length > 0 && <Button size="sm" variant="outline" onClick={() => setEditPhotos('move')}>Move to Event</Button>}
+    {canOrganize && selectedItems.length > 1 && <Button size="sm" variant="outline" onClick={() => setEditPhotos('group')}><span>Group<span className="max-sm:sr-only"> as versions</span></span></Button>}
+    {canOrganize && destinations.length > 0 && <Button size="sm" variant="outline" onClick={() => setEditPhotos('move')}><span>Move<span className="max-sm:sr-only"> to Event</span></span></Button>}
     <BulkTransferActions compact={compact} source="events" ulids={selectedItems.map((item) => item.ulid)} saveUlids={selectedItems.filter((item) => item.can_save_to_library).map((item) => item.ulid)} downloadUlids={selectedItems.filter((item) => item.download_url !== null).map((item) => item.ulid)} canSave={moduleEnabled('library') && selectedItems.some((item) => item.can_save_to_library)} onSaved={() => { setSelectedIds([]); refresh(); }} onClear={() => setSelectedIds([])} /></div>;
 
   return <div className={`mx-auto w-full ${BROWSING_PAGE_WIDTH} space-y-3 sm:px-4 sm:py-4`} onPointerDownCapture={captureGalleryPointer} onClick={followInternalLink}>

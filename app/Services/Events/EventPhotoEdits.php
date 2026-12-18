@@ -26,14 +26,10 @@ final class EventPhotoEdits
         ]);
     }
 
-    /** Explicit singletons stay separate even when the automatic matcher agrees.
-     * @param  Collection<int, Media>  $photos
-     */
-    public function separate(Collection $photos): void
+    /** A separated version stays separate even if the matcher would group it again. */
+    public function separate(Media $photo): void
     {
-        foreach ($photos as $photo) {
-            Media::query()->whereKey($photo->id)->update(['curated_group_ulid' => (string) Str::ulid(), 'version_cover' => false]);
-        }
+        Media::query()->whereKey($photo->id)->update(['curated_group_ulid' => (string) Str::ulid(), 'version_cover' => false]);
     }
 
     /** @param Collection<int, Media> $photos */
