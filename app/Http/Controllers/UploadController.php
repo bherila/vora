@@ -21,6 +21,7 @@ use App\Services\Media\MediaService;
 use App\Services\Media\MediaUploadService;
 use App\Services\Privacy\PrivacyAuditor;
 use App\Services\Uploads\UploadBatches;
+use App\Services\Uploads\UploadReminders;
 use App\Services\Uploads\UploadReuse;
 use App\Services\Uploads\UploadSubmitService;
 use Illuminate\Http\JsonResponse;
@@ -47,6 +48,7 @@ class UploadController extends Controller
         private readonly AccountStorageQuota $quota,
         private readonly UploadBatches $batches,
         private readonly UploadReuse $reuse,
+        private readonly UploadReminders $reminders,
     ) {}
 
     /**
@@ -124,6 +126,8 @@ class UploadController extends Controller
         });
 
         $media = $result['media'];
+        // A reserve is progress for an opted-in reminder of this batch.
+        $this->reminders->touch($user->id, $batch);
         if (! isset($result['replayed'])) {
             $this->auditor->recordCreation($media, $user, $media->privacySnapshot(), $request);
         }
@@ -317,6 +321,10 @@ class UploadController extends Controller
 
             return $rows->count();
         });
+        // Discarding a whole batch is a deliberate stop: no reminder for it.
+        if ($request->batch() !== null && ! $request->has('media_id') && ! $request->has('media_ids')) {
+            $this->reminders->stop($user->id, $request->batch());
+        }
 
         return response()->json([
             'success' => true,
