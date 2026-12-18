@@ -11,10 +11,16 @@ const original = {
   locks: Object.getOwnPropertyDescriptor(navigator, 'locks'),
   connection: Object.getOwnPropertyDescriptor(navigator, 'connection'),
   broadcast: globalThis.BroadcastChannel,
+  channel: globalThis.MessageChannel,
 };
 
-function install({ syncManager = true, sync = true, locks = true, saveData = false } = {}): Installed {
-  const registration = { sync: sync ? { register: jest.fn(async () => undefined) } : undefined };
+function install({ syncManager = true, sync = true, locks = true, saveData = false, responds = true } = {}): Installed {
+  globalThis.MessageChannel = class {
+    port1 = { onmessage: (_: unknown) => {}, close: () => {} };
+    port2 = { postMessage: (data: unknown) => this.port1.onmessage({ data }), close: () => {} };
+  } as unknown as typeof MessageChannel;
+  const active = { postMessage(data: unknown, [port]: MessagePort[]) { if (responds) port.postMessage(data); } };
+  const registration = { active, sync: sync ? { register: jest.fn(async () => undefined) } : undefined };
   const register = jest.fn(async () => registration);
   Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { register } });
   if (locks) Object.defineProperty(navigator, 'locks', { configurable: true, value: { request: jest.fn() } });
@@ -37,6 +43,8 @@ afterEach(() => {
   }
   delete (window as unknown as Record<string, unknown>).SyncManager;
   globalThis.BroadcastChannel = original.broadcast;
+  globalThis.MessageChannel = original.channel;
+  jest.useRealTimers();
 });
 
 describe('background sync on the upload page', () => {
@@ -65,6 +73,15 @@ describe('background sync on the upload page', () => {
     install({ sync: false });
     expect(await prepareBackgroundSync()).toBe(false);
     expect(await requestBackgroundSync()).toBe(false);
+  });
+
+  it('leaves uploads to the page if the active worker failed to import the bundle', async () => {
+    jest.useFakeTimers();
+    const { sync } = install({ responds: false });
+    const requested = requestBackgroundSync();
+    await jest.advanceTimersByTimeAsync(2100);
+    expect(await requested).toBe(false);
+    expect(sync!.register).not.toHaveBeenCalled();
   });
 
   it('registers the app worker once, fresh from the network, and one tag each time', async () => {

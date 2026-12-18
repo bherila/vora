@@ -54,6 +54,7 @@ export type BackgroundLimits = { -readonly [K in keyof typeof BACKGROUND_UPLOAD_
 export const BACKGROUND_SYNC_TAG = 'vora-private-uploads';
 /** Progress between the worker and open pages. Same origin only; no names, URLs or tokens. */
 export const UPLOAD_SYNC_CHANNEL = 'vora-upload-sync';
+export const UPLOAD_SYNC_PROBE = 'vora-upload-sync:v1';
 
 /** From the worker to open pages. */
 export type WorkerMessage =

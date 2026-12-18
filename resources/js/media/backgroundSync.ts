@@ -5,7 +5,7 @@
  * page uploads exactly as before. Nothing here waits for or depends on the
  * worker, and it never asks for a permission prompt.
  */
-import { BACKGROUND_SYNC_TAG, isWorkerMessage, type PageMessage, UPLOAD_SYNC_CHANNEL, type WorkerMessage } from '@/media/backgroundUpload';
+import { BACKGROUND_SYNC_TAG, isWorkerMessage, type PageMessage, UPLOAD_SYNC_CHANNEL, UPLOAD_SYNC_PROBE, type WorkerMessage } from '@/media/backgroundUpload';
 import { registerAppWorker } from '@/serviceWorkerRegistration';
 
 interface SyncManagerLike {
@@ -16,11 +16,36 @@ type SyncRegistration = ServiceWorkerRegistration & { sync?: SyncManagerLike };
 
 let ready: Promise<SyncRegistration | null> | null = null;
 let refused = false;
+let checked: ServiceWorker | null = null;
+
+// Registration.sync exists even on a push-only worker or after a failed
+// importScripts. Bound both first activation and the reply from an old worker.
+function probe(registration: SyncRegistration): Promise<boolean> {
+  if (registration.active && registration.active === checked) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    const finish = (worker: ServiceWorker | null): void => {
+      clearTimeout(timer);
+      channel.port1.close();
+      channel.port2.close();
+      checked = worker;
+      resolve(worker !== null);
+    };
+    const timer = setTimeout(() => finish(null), 2000);
+    const send = (): void => {
+      const worker = registration.active;
+      if (!worker) return finish(null);
+      channel.port1.onmessage = (event) => finish(event.data === UPLOAD_SYNC_PROBE && registration.active === worker ? worker : null);
+      worker.postMessage(UPLOAD_SYNC_PROBE, [channel.port2]);
+    };
+    void (registration.active ? Promise.resolve() : navigator.serviceWorker.ready).then(send).catch(() => finish(null));
+  });
+}
 
 /** Background Sync, a service worker and Web Locks (needed to share files safely with the page). */
 export function backgroundSyncSupported(): boolean {
   return typeof window !== 'undefined' && typeof navigator !== 'undefined' && !refused
-    && 'serviceWorker' in navigator && 'SyncManager' in window && 'locks' in navigator && typeof BroadcastChannel === 'function';
+    && typeof MessageChannel === 'function' && 'serviceWorker' in navigator && 'SyncManager' in window && 'locks' in navigator && typeof BroadcastChannel === 'function';
 }
 
 /** The owner asked the browser to save data: nothing is sent in the background. */
@@ -34,8 +59,8 @@ export function saveDataRequested(): boolean {
  */
 export function prepareBackgroundSync(): Promise<boolean> {
   if (!backgroundSyncSupported() || saveDataRequested()) return Promise.resolve(false);
-  ready ??= registerAppWorker().then((registration: SyncRegistration) => (registration.sync ? registration : null), () => null);
-  return ready.then((registration) => registration !== null && !refused);
+  ready ??= Promise.resolve().then(registerAppWorker).then((registration: SyncRegistration) => (registration.sync ? registration : null), () => null);
+  return ready.then((registration) => registration && !refused ? probe(registration) : false).catch(() => false);
 }
 
 /**
@@ -90,6 +115,7 @@ export function askWorkerToCheck(owner: number, batch: string): void {
 /** Tests start from a clean slate. */
 export function resetBackgroundSync(): void {
   ready = null;
+  checked = null;
   refused = false;
   channel?.close();
   channel = null;
