@@ -8,8 +8,10 @@ use App\Exceptions\SiteFeatureRequirementsUnmet;
 use App\Models\Event;
 use App\Models\InviteGrant;
 use App\Models\Media;
+use App\Models\SiteFeatureChange;
 use App\Models\User;
 use App\Services\FileStorageService;
+use App\Services\SiteFeatureChanges;
 use App\Support\InstanceFeatures;
 use App\Support\SiteFeatures;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -259,6 +261,156 @@ class InstanceProfileTest extends TestCase
         $this->deploy(['APP_PROFILE' => 'vora']);
         $this->assertFalse(InstanceFeatures::enabled('events'));
         $this->assertSame('/feed', InstanceFeatures::homePath());
+    }
+
+    /** @return array<string, array{array<string, string>}> */
+    public static function deploymentConfigurations(): array
+    {
+        return [
+            'vora' => [['APP_PROFILE' => 'vora']],
+            'event' => [['APP_PROFILE' => 'event']],
+        ];
+    }
+
+    /**
+     * An installation whose admin has since changed its features keeps those
+     * choices through later deployments with other defaults, the migration
+     * running again or being rolled back, and `--initialize` on every deploy.
+     *
+     * @param  array<string, string>  $environment
+     */
+    #[DataProvider('deploymentConfigurations')]
+    public function test_a_site_that_saved_its_own_choices_keeps_them_through_redeployments_and_migration_reruns(array $environment): void
+    {
+        $this->deploy($environment);
+        $admin = User::factory()->approved()->admin()->create();
+        $member = User::factory()->approved()->create(['library_enabled' => false]);
+        $this->runPreservationMigration();
+        $event = $environment['APP_PROFILE'] === 'event';
+        app(SiteFeatureChanges::class)->apply(
+            ['events' => ! $event, 'feed' => $event, 'explore' => false, 'galleries' => true, 'following' => true, 'chat' => false, 'library' => true],
+            ['library_access' => 'everyone', 'gallery_sort' => 'recent', 'guest_home' => 'home_page'],
+            1, $admin, SiteFeatureChange::SOURCE_ADMIN,
+        );
+        app()->forgetScopedInstances();
+        $before = $this->experience($member);
+        $stored = DB::table('settings')->where('key', SiteFeatures::SETTING_KEY)->value('value');
+        $this->assertSame(2, app(SiteFeatures::class)->revision());
+
+        foreach ([
+            ['APP_PROFILE' => $event ? 'vora' : 'event'],
+            [...$environment, 'MODULE_EVENTS_ENABLED' => $event ? 'true' : 'false', 'MODULE_EXPLORE_ENABLED' => 'true', 'MODULE_CHAT_ENABLED' => 'true', 'MODULE_LIBRARY_ENABLED' => 'false'],
+        ] as $redeployment) {
+            $this->deploy($redeployment);
+            $this->runPreservationMigration();
+            (require database_path('migrations/2026_12_18_000000_preserve_site_features.php'))->down();
+            $this->runPreservationMigration();
+            $this->artisan('ops:site-features', ['--initialize' => true])->assertSuccessful()
+                ->expectsOutput('Features were already saved; nothing changed.');
+            $this->assertSame($stored, DB::table('settings')->where('key', SiteFeatures::SETTING_KEY)->value('value'));
+            $this->assertSame($before, $this->experience($member));
+        }
+        $this->assertSame(1, SiteFeatureChange::query()->count());
+    }
+
+    /** @return array<string, array{array<string, bool>}> */
+    public static function splitCombinations(): array
+    {
+        return [
+            'feed without Explore' => [['feed' => true, 'explore' => false]],
+            'Explore without the feed' => [['feed' => false, 'explore' => true]],
+            'galleries without following' => [['galleries' => true, 'following' => false, 'chat' => false]],
+            'following without galleries' => [['galleries' => false, 'following' => true, 'interests' => false]],
+            'everything split on' => [['feed' => true, 'explore' => true, 'galleries' => true, 'following' => true]],
+            'everything split off' => [['feed' => false, 'explore' => false, 'galleries' => false, 'following' => false, 'chat' => false, 'interests' => false]],
+        ];
+    }
+
+    /**
+     * Rolling back to the release before the split (schema 1) reads only the
+     * keys it knows. Whatever an admin turned off must stay off there too, and
+     * nothing turned off on one side of a split may come back on.
+     *
+     * @param  array<string, bool>  $changes
+     */
+    #[DataProvider('splitCombinations')]
+    public function test_a_rollback_to_the_release_before_the_split_keeps_every_switched_off_surface_off(array $changes): void
+    {
+        $features = app(SiteFeatures::class);
+        $features->save($changes, [], 0);
+        $current = $features->all();
+        $stored = json_decode((string) DB::table('settings')->where('key', SiteFeatures::SETTING_KEY)->value('value'), true, 8, JSON_THROW_ON_ERROR);
+
+        // What the schema 1 release resolves from the same row: its own keys,
+        // with `community` and `profiles` each driving both halves of the split.
+        $legacy = ['feed' => 'community', 'explore' => 'community', 'galleries' => 'profiles', 'following' => 'profiles'];
+        foreach ($current as $key => $on) {
+            $legacyValue = $stored['features'][$legacy[$key] ?? $key];
+            $this->assertIsBool($legacyValue, $key);
+            if (! $on) {
+                $this->assertFalse($legacyValue, $key.' is off here and must stay off after a rollback.');
+            }
+            if (! isset($legacy[$key])) {
+                $this->assertSame($on, $legacyValue, $key);
+            }
+        }
+        $this->assertSame($current['feed'] && $current['explore'], $stored['features']['community']);
+        $this->assertSame($current['galleries'] && $current['following'], $stored['features']['profiles']);
+
+        // Returning to this release reads the row exactly as it was saved.
+        Cache::flush();
+        app()->forgetScopedInstances();
+        $this->assertSame($current, app(SiteFeatures::class)->all());
+    }
+
+    public function test_a_row_written_by_a_newer_release_is_read_key_by_key(): void
+    {
+        config(['instance.modules.stories' => true]);
+        $features = array_fill_keys(array_column(SiteFeature::cases(), 'value'), true);
+        unset($features['stories']);
+        $features['chat'] = 'sometimes';
+        DB::table('settings')->insert(['key' => SiteFeatures::SETTING_KEY, 'value' => json_encode([
+            'schema' => SiteFeatures::SCHEMA + 1, 'revision' => 7,
+            'features' => ['events' => false, 'billing' => true] + $features,
+            'preferences' => ['gallery_sort' => 'recent', 'theme' => 'dark', 'library_name' => 'shelf'],
+        ], JSON_THROW_ON_ERROR), 'created_at' => now(), 'updated_at' => now()]);
+        Cache::flush();
+
+        $site = app(SiteFeatures::class);
+        $this->assertSame(7, $site->revision());
+        $this->assertFalse($site->enabled('events'));
+        // A missing key, or one this release cannot read, follows the deployment.
+        $this->assertTrue($site->enabled('stories'));
+        $this->assertSame(config('instance.modules.chat'), $site->enabled('chat'));
+        $this->assertArrayNotHasKey('billing', $site->all());
+        $this->assertSame('recent', $site->preferences()['gallery_sort']);
+        $this->assertSame(config('instance.preferences.library_name'), $site->preferences()['library_name']);
+        $this->assertArrayNotHasKey('theme', $site->preferences());
+    }
+
+    /**
+     * A reader that cached the old row while an admin's save was still being
+     * committed must not keep it for the cache lifetime: the cache is cleared
+     * again once the save commits, so the next request sees the change.
+     */
+    public function test_a_save_is_visible_on_the_next_request_even_if_the_old_row_was_cached_during_the_commit(): void
+    {
+        config(['instance.modules.chat' => true, 'instance.modules.following' => true]);
+        $admin = User::factory()->approved()->admin()->create();
+        $member = User::factory()->approved()->create();
+        app(SiteFeatures::class)->initialize();
+        $old = DB::table('settings')->where('key', SiteFeatures::SETTING_KEY)->value('value');
+        $this->actingAs($member)->getJson('/api/chat/conversations')->assertOk();
+
+        // Another request reads the committed (old) row while the save's
+        // transaction is open, after save() has already cleared the cache.
+        SiteFeatureChange::created(fn () => Cache::put('setting:'.SiteFeatures::SETTING_KEY, $old, SiteFeatures::CACHE_SECONDS));
+        $this->actingAs($admin)->putJson('/api/admin/features', ['revision' => 1, 'features' => ['chat' => false], 'preferences' => []])->assertOk();
+
+        app()->forgetScopedInstances();
+        $this->actingAs($member)->getJson('/api/chat/conversations')->assertNotFound();
+        $this->assertNotSame($old, Cache::get('setting:'.SiteFeatures::SETTING_KEY));
+        $this->assertFalse(app(SiteFeatures::class)->bootstrap()['modules']['chat']);
     }
 
     /**

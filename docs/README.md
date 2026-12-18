@@ -25,6 +25,11 @@ new surface.
   SQLite + MariaDB rules, nullable-unique instead of partial indexes, keyset
   pagination indexes, FK delete behaviour
 
+## Administration
+
+- [Admin guide: Features](admin/features.md) — choosing what the site offers,
+  dependencies, common setups, and what switching a feature never does
+
 ## Sign-in and accounts
 
 - [Authentication modes](auth-modes.md) — `AUTH_SIGN_IN` is `embedded` or
