@@ -102,7 +102,15 @@ function indexedDbBackend(db: IDBDatabase): QueueBackend {
 export function openIndexedDbBackend(factory?: IDBFactory): Promise<QueueBackend | null> {
   return new Promise((resolve) => {
     let done = false;
-    const finish = (backend: QueueBackend | null): void => { if (!done) { done = true; resolve(backend); } };
+    const finish = (backend: QueueBackend | null): void => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(backend);
+    };
+    // Some browsers stall without reporting an open error. A queued stop,
+    // removal or sign-out must still be able to finish.
+    const timer = setTimeout(() => finish(null), 3000);
     let request: IDBOpenDBRequest;
     try {
       // Accessing the property itself can throw when storage is denied.

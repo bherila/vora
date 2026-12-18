@@ -348,7 +348,9 @@ uploads exactly as before.
   server) or fails to load, only background uploads are off. Every page
   registers the worker through `serviceWorkerRegistration.ts` with
   `updateViaCache: 'none'`, so a new bundle is picked up on the next update
-  check.
+  check. The upload page asks the active worker to acknowledge the handler
+  before preparing photos. An old worker or a missing script times out
+  after two seconds without delaying foreground transfers.
 - **When.** When the page is hidden (or unloaded) with prepared files, it
   registers one sync tag, `vora-private-uploads`; registering it again while
   pending is coalesced by the browser. Nothing is registered with data saver
@@ -368,9 +370,12 @@ uploads exactly as before.
   is gone is left to the page. Only batches with a destination recorded by the
   page are sent, with that destination, privately (only you), with the same
   reserve body as the page (`privateTransfer.ts`) and the file's persisted
-  `upload_request_id`, so a repeat returns the same reservation.
+  `upload_request_id`. Both senders replay the destination used at the first
+  attempt so the server can identify the reservation even after a change
+  to the current destination.
 - **Limits** (`BACKGROUND_UPLOAD_LIMITS` in `backgroundUpload.ts`, first
-  defaults for #510): 8 files and 32 MiB per event, furthest back first; no
+  defaults for #510): 8 files and 32 MiB per event, including failed
+  attempts and repeated PUTs. Larger files stay on the page. No
   new file after 75 s and the transfer in flight paused at 120 s (its
   reservation is kept); 3 tries per request with at most 10 s between them.
   A longer `Retry-After` (429 or 503), going offline or running out of time

@@ -102,7 +102,7 @@ function heldUploads(): Map<string, () => void> {
   let next = 100;
   jest.mocked(uploadMediaFile).mockImplementation(({ file, onReserved }) => new Promise<UploadedMedia>((resolve) => {
     const id = next++;
-    onReserved?.({ mediaId: id, mediaUlid: ulidOf(id), hash: null });
+    void onReserved?.({ mediaId: id, mediaUlid: ulidOf(id), hash: null });
     held.set(file.name, () => resolve({ id, ulid: ulidOf(id) }));
   }));
   return held;

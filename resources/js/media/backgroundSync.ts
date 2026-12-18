@@ -2,7 +2,7 @@
  * The upload page's side of background uploads (#508): feature detection,
  * the one coalesced Background Sync registration, and messages with the
  * service worker. Unsupported or refused anywhere along the way means the
- * page uploads exactly as before. Nothing here waits for or depends on the
+ * page uploads exactly as before. Foreground transfers never wait for the
  * worker, and it never asks for a permission prompt.
  */
 import { BACKGROUND_SYNC_TAG, isWorkerMessage, type PageMessage, UPLOAD_SYNC_CHANNEL, UPLOAD_SYNC_PROBE, type WorkerMessage } from '@/media/backgroundUpload';
@@ -24,7 +24,10 @@ function probe(registration: SyncRegistration): Promise<boolean> {
   if (registration.active && registration.active === checked) return Promise.resolve(true);
   return new Promise((resolve) => {
     const channel = new MessageChannel();
+    let settled = false;
     const finish = (worker: ServiceWorker | null): void => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
       channel.port1.close();
       channel.port2.close();
@@ -33,6 +36,7 @@ function probe(registration: SyncRegistration): Promise<boolean> {
     };
     const timer = setTimeout(() => finish(null), 2000);
     const send = (): void => {
+      if (settled) return;
       const worker = registration.active;
       if (!worker) return finish(null);
       channel.port1.onmessage = (event) => finish(event.data === UPLOAD_SYNC_PROBE && registration.active === worker ? worker : null);
