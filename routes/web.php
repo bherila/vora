@@ -249,7 +249,9 @@ Route::middleware(['auth', 'approved'])->group(function () {
         Route::get('/conversations/{conversation}/messages', [ChatController::class, 'messages']);
         Route::post('/conversations/{conversation}/messages', [ChatController::class, 'send'])
             ->middleware('throttle:60,1,chat-send');
-        Route::post('/conversations/{conversation}/read', [ChatController::class, 'markRead']);
+        Route::post('/conversations/{conversation}/read', [ChatController::class, 'markRead'])->middleware('throttle:300,1,chat-view');
+        Route::match(['put', 'delete'], '/conversations/{conversation}/messages/{message}/saved', [ChatController::class, 'keep'])->middleware('throttle:60,1,chat-keep');
+        Route::delete('/conversations/{conversation}/messages/{message}', [ChatController::class, 'unsend'])->middleware('throttle:60,1,chat-unsend');
     });
     // Keep the retired characters index pointed at the profile for old bookmarks;
     // create/edit use the dedicated persona editor routes below.

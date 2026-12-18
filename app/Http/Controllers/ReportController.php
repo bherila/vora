@@ -163,7 +163,7 @@ class ReportController extends Controller
 
     private function storeChatMessage(StoreReportRequest $request, User $reporter): JsonResponse
     {
-        $message = ChatMessage::query()
+        $message = ChatMessage::query()->unexpired()
             ->with(['conversation', 'sender'])
             ->where('ulid', $request->validated('id'))
             ->first();
