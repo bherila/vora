@@ -1,9 +1,10 @@
 import { useCallback, useMemo, useState } from 'react';
 
 import type { EventMediaItem } from '@/events/types';
+import type { MediaTag } from '@/media/tags';
 import type { PageMeta } from '@/media/types';
 
-export interface ListingResponse { data: EventMediaItem[]; meta: PageMeta }
+export interface ListingResponse { tags?: MediaTag[]; data: EventMediaItem[]; meta: PageMeta }
 
 /** Only the mounted gallery owns the pages. No media or signed URLs in history. */
 export function useGalleryPages() {

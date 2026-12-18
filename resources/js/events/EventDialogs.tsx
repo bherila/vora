@@ -17,6 +17,7 @@ import { GalleryRestriction } from '@/media/GalleryRestriction';
 import { MediaDiscussion } from '@/media/MediaDiscussion';
 import { MediaPlayer } from '@/media/MediaPlayer';
 import { preloadImage } from '@/media/prefetch';
+import { TagBadges } from '@/media/tags';
 import { originalDownloadLabel, VideoQualityBadges } from '@/media/VideoQuality';
 import { safeInternalUrl } from '@/security/dom-url';
 
@@ -128,6 +129,7 @@ export function EventMediaDialog({ item, onClose, onDeleted, onNavigate, onChoos
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
     <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl" onKeyDown={keyDown}>
       <DialogHeader><DialogTitle>{item.title || 'Event media'}</DialogTitle><DialogDescription>{item.uploader.display_name}{item.event ? ` · ${item.event.name}` : ''}{` · ${eventMediaStatus(item)}`}{takenLabel(item) && <span className="block">{takenLabel(item)}</span>}{item.type === 'video' && <span className="mt-1 block"><VideoQualityBadges quality={item.video_quality} /></span>}</DialogDescription></DialogHeader>
+      <TagBadges tags={item.tags} />
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {onNavigate && <nav aria-label="Media navigation" className="flex items-center justify-between gap-3">
         <Button variant="outline" size="sm" disabled={!hasPrevious || busy || navigationBusy || confirmDelete} onClick={() => navigate(-1)}>Previous item</Button>

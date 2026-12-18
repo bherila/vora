@@ -54,6 +54,18 @@ class EventTagsTest extends TestCase
         $this->postJson(self::EDIT, $body + ['confirmation' => $token])->assertConflict();
     }
 
+    public function test_admin_can_manage_shortcuts_and_retire_unused_custom_tags(): void
+    {
+        $url = '/api/admin/media-tags';
+        $this->actingAs($this->admin)->getJson($url)->assertOk()->assertJsonPath('data.0.slug', 'official');
+        $fields = ['name' => 'Evening', 'promoted' => false];
+        $id = $this->postJson($url, $fields)->assertCreated()->json('data.id');
+        $this->putJson($url.'/'.$id, [...$fields, 'promoted' => true])->assertOk()->assertJsonPath('data.promoted', true);
+        $this->putJson($url.'/'.$id, ['name' => 'Reception', 'promoted' => true])->assertOk()->assertJsonPath('data.slug', 'reception');
+        $this->deleteJson($url.'/'.$id)->assertOk();
+        $this->assertDatabaseCount('media_tags', 1);
+    }
+
     public function test_labels_are_site_wide_but_their_use_is_visible_only_with_the_media(): void
     {
         $photo = $this->photo();
@@ -118,6 +130,6 @@ class EventTagsTest extends TestCase
         $this->actingAs($this->admin)->postJson(self::EDIT, $body + ['files' => [$photo->ulid, $private->ulid]])->assertConflict();
         $this->postJson(self::EDIT, $body)->assertUnprocessable();
         $this->postJson(self::EDIT, $body + ['files' => [$photo->ulid], 'confirmation' => Str::random(48)])->assertConflict();
-        $this->assertDatabaseCount('media_tag_assignments',0);
+        $this->assertDatabaseCount('media_tag_assignments', 0);
     }
 }
