@@ -49,12 +49,13 @@ export function RejectMediaButton({ busy, count, note, onReject }: RejectProps) 
 interface ReviewProps {
   busy: boolean;
   canApprove: boolean;
+  restore?: boolean;
   note: string;
   onNoteChange: (note: string) => void;
   onReview: (action: ReviewAction, note: string) => Promise<void>;
 }
 
-export function MediaReviewControls({ busy, canApprove, note, onNoteChange, onReview }: ReviewProps) {
+export function MediaReviewControls({ busy, canApprove, restore, note, onNoteChange, onReview }: ReviewProps) {
   const [noteOpen, setNoteOpen] = useState(false);
   const id = useId();
   return <>
@@ -65,7 +66,7 @@ export function MediaReviewControls({ busy, canApprove, note, onNoteChange, onRe
       </div>
       : <button type="button" disabled={busy} className="w-fit text-xs underline underline-offset-4" onClick={() => setNoteOpen(true)}>Add a note</button>}
     <div className="grid grid-cols-2 gap-2">
-      <Button type="button" size="sm" disabled={busy || !canApprove} onClick={() => void onReview('approve', note)}>Approve</Button>
+      <Button type="button" size="sm" disabled={busy || !canApprove} onClick={() => void onReview('approve', note)}>{restore ? 'Restore visibility' : 'Approve'}</Button>
       <RejectMediaButton busy={busy} note={note} onReject={(reason) => {
         onNoteChange(reason);
         void onReview('reject', reason);

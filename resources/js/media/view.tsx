@@ -26,6 +26,7 @@ import { ChapterBar } from '@/media/ChapterBar';
 import { ChapterEditor } from '@/media/ChapterEditor';
 import { ChapterList } from '@/media/ChapterList';
 import { chapterListProblems } from '@/media/chapters';
+import { GalleryRestriction } from '@/media/GalleryRestriction';
 import { MediaDiscussion } from '@/media/MediaDiscussion';
 import { MediaPlayer } from '@/media/MediaPlayer';
 import { MomentCapture } from '@/media/MomentCapture';
@@ -242,6 +243,7 @@ export function MediaViewPage() {
           Not submitted yet. Only you can see this until you submit it.
         </p>
       )}
+      {owner?.is_self && <GalleryRestriction key={item.ulid} item={item} />}
       {owner?.is_self && item.submitted !== false && item.under_review && (
         <p className="rounded-md border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-700/50 dark:bg-amber-950/40 dark:text-amber-200">
           Only you can see this — it’s awaiting review before others can.

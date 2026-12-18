@@ -5,7 +5,7 @@ import { heifMimeType } from '@/media/heifPhoto';
 export type { Audience };
 export type MediaTypeValue = 'photo' | 'video';
 export type MediaPurposeValue = 'gallery' | 'profile_picture' | 'library' | 'event';
-export type ModerationStatusValue = 'pending' | 'approved' | 'rejected';
+export type ModerationStatusValue = 'pending' | 'approved' | 'rejected' | 'hidden' | 'requested';
 
 export interface VideoStatus {
   status: 'processing' | 'ready' | 'not_applicable';
@@ -138,6 +138,8 @@ export interface MediaItem {
   upload_status: string;
   /** Owner-only signal that the item isn't visible to others yet (awaiting review). */
   under_review?: boolean;
+  gallery_hidden?: boolean;
+  review_requested?: boolean;
   /** Owner only: false for an upload that is still private until its owner submits it. */
   submitted?: boolean;
   submitted_at?: string | null;

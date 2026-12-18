@@ -1,3 +1,4 @@
+import { EyeOff } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -6,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { moduleEnabled } from '@/instance';
 import { DiscardUnsubmittedButton } from '@/media/DiscardUnsubmittedButton';
+import { GalleryRestriction } from '@/media/GalleryRestriction';
 import { MediaBulkEditDialog } from '@/media/MediaBulkEditDialog';
 import { MediaGrid } from '@/media/MediaGrid';
 import type { MediaItem, MediaTypeFilter, PageMeta } from '@/media/types';
@@ -314,8 +316,9 @@ export function ProfileMediaView({ characters, variant = 'library' }: ProfileMed
           {...(canEdit ? { onSelectionChange: setSelectedIds } : {})}
           renderActions={(item) => (
             <div className="flex flex-wrap items-center gap-1">
-              <Badge variant="secondary">{audienceLabel(item)}</Badge>
-              {privacy && item.audience === 'everyone' && <Badge variant="outline">{item.discoverable ? 'In Explore' : 'Not in Explore'}</Badge>}
+              {item.gallery_hidden ? <GalleryRestriction key={item.ulid} item={item} />
+                : <Badge variant="secondary">{audienceLabel(item) === 'Only me' && <EyeOff size={14} aria-hidden />}{audienceLabel(item)}</Badge>}
+              {!item.gallery_hidden && privacy && item.audience === 'everyone' && <Badge variant="outline">{item.discoverable ? 'In Explore' : 'Not in Explore'}</Badge>}
               {(item.active_share_link_count ?? 0) > 0 && (
                 <Badge variant="outline" className="border-sky-600 text-sky-800 dark:text-sky-200">
                   {item.active_share_link_count === 1 ? 'Public link' : `${item.active_share_link_count} public links`}

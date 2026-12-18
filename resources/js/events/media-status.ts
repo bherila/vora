@@ -17,6 +17,7 @@ export function mediaNeedsRefresh(item: MediaItem): boolean {
 export function eventMediaStatus(item: MediaItem): string {
   if (item.upload_status === 'pending') return 'Uploading';
   if (item.upload_status !== 'ready') return 'Unavailable';
+  if (item.gallery_hidden) return item.review_requested ? 'Review requested' : 'Hidden by admin';
   if (item.under_review) return 'Awaiting review';
   if (item.type === 'video' && item.video?.status === 'processing') return 'Preparing video';
   return (item.type === 'photo' ? item.url : item.video?.master_url) ? 'Shared' : 'Unavailable';
