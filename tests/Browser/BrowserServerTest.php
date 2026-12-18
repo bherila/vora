@@ -10,6 +10,7 @@ use App\Models\Favorite;
 use App\Models\FollowRequest;
 use App\Models\Media;
 use App\Models\Setting;
+use App\Models\SiteFeatureChange;
 use App\Models\Story;
 use App\Models\User;
 use App\Services\Events\EventSettings;
@@ -152,6 +153,7 @@ class BrowserServerTest extends TestCase
                 // A journey that saved site features leaves the next one the
                 // deployment defaults, as a fresh installation would have.
                 Setting::query()->where('key', SiteFeatures::SETTING_KEY)->delete();
+                SiteFeatureChange::query()->delete();
             }
 
             if ($input['path'] === '/__browser/site-features-fixtures') {
