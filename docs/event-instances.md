@@ -530,7 +530,9 @@ removes the cron marker and puts the old release in maintenance. The hooks in
    site, and the provider's own `<mount>/login` page must then return 200.
 
 The job then checks `/up`, `/` and `/login` through the public URL, and
-`ops:queue-health`, as the cPanel job does.
+`ops:queue-health`, as the cPanel job does. For a refusal after redirects,
+follow the [public health checks](../.github/workflows/README.md) to
+correlate the final response with edge and origin records.
 
 `env-assert` requires the unquoted lines `AUTH_SIGN_IN=<DEPLOY_SIGN_IN>` and
 `APP_DEBUG=false` in that `.env`. The hooks make no assumption about the

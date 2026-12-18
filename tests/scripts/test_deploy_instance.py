@@ -212,8 +212,14 @@ class PublicHealthCheckTest(unittest.TestCase):
                 if self.path == '/login':
                     self.send_response(302)
                     self.send_header('Location', '/auth/login?state=private-state')
+                    self.send_header('cf-mitigated', 'challenge')
                 elif self.path == '/auth/login?state=private-state':
-                    self.send_response(statuses.pop(0) if statuses else 500)
+                    status = statuses.pop(0) if statuses else 500
+                    if isinstance(status, tuple):
+                        self.send_response(status[0])
+                        self.send_header('cf-mitigated', status[1])
+                    else:
+                        self.send_response(status)
                 else:
                     self.send_response(200)
                 self.end_headers()
@@ -238,7 +244,7 @@ class PublicHealthCheckTest(unittest.TestCase):
             finally:
                 server.shutdown()
                 worker.join()
-        for private in (origin, 'private-body', 'private-state'):
+        for private in (origin, 'private-body', 'private-state', 'private-marker', 'cf-mitigated'):
             self.assertNotIn(private, result.stdout + result.stderr)
         self.assertEqual(requests[:2], ['/up', '/'])
         return result, requests[2:]
@@ -250,9 +256,18 @@ class PublicHealthCheckTest(unittest.TestCase):
         self.assertEqual(result.stdout.count('waiting'), 1)
         self.assertIn('/login on attempt 1/5 (HTTP 403, redirects 1, curl 22)', result.stderr)
 
+    def test_only_the_final_response_can_identify_a_challenge(self):
+        result, login = self.probe([(403, 'challenge'), (403, 'private-marker'), 403, 200])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(login.count('/login'), 4)
+        self.assertEqual(result.stderr.count('edge_challenge=detected'), 1)
+        self.assertEqual(result.stderr.count('edge_challenge=unconfirmed'), 2)
+        self.assertIn('attempt 1/5 (HTTP 403, redirects 1, curl 22) edge_challenge=detected', result.stderr)
+
     def test_persistent_denial_fails_after_four_retries(self):
-        result, login = self.probe([403] * 5 + [200])
+        result, login = self.probe([(403, 'challenge')] * 5 + [200])
         self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stderr.count('edge_challenge=detected'), 5)
         self.assertEqual(login.count('/login'), 5)
         self.assertEqual(result.stdout.count('waiting'), 4)
         self.assertIn('/login on attempt 5/5 (HTTP 403', result.stderr)
