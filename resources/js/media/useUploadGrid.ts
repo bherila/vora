@@ -1073,6 +1073,9 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   /** Submit was refused because the destination's feature is off. */
   const pauseForDestination = useCallback((explanation: string | null) => block('destination', explanation), [block]);
 
+  /** The device queue's in-memory counters, for the opt-in #510 readout only. */
+  const localStats = useCallback(() => copies().stats(), [copies]);
+
   /** Undo a halt that did not end in a reset (a failed discard). */
   const resume = useCallback(() => {
     halted.current = false;
@@ -1086,6 +1089,6 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
 
   return {
     tiles, batch, started, choiceError, pairing: pairing > 0, reconciling, notice, destinationNotice, alreadySubmitted, local, background,
-    addFiles, remove, retry, halt, discard, reset, adopt, resume, freeze, recheck, restoreLocal, closeLocal, clearLocal, pauseForDestination,
+    addFiles, remove, retry, halt, discard, reset, adopt, resume, freeze, recheck, restoreLocal, closeLocal, clearLocal, pauseForDestination, localStats,
   };
 }
