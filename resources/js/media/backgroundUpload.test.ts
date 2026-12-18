@@ -279,7 +279,7 @@ describe('the owner’s choices win', () => {
     let refused = 0;
     server.hooks.push((url, init) => {
       if (url !== `${ORIGIN}/api/uploads`) return undefined;
-      const body = JSON.parse(String(init.body)) as { upload_batch: string };
+      const body = (typeof init.body === 'string' ? JSON.parse(init.body) : {}) as { upload_batch?: string };
       if (body.upload_batch !== BATCH) return undefined;
       refused++;
       return new Response(JSON.stringify({ success: false, code: 'destination_unavailable', feature: 'events', message: 'Events are turned off on this site.' }), { status: 403 });
