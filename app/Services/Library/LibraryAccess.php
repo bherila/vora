@@ -20,7 +20,7 @@ class LibraryAccess
 {
     public function canSaveMedia(User $viewer, Media $media): bool
     {
-        if ($media->user_id === null || ! (new MediaPolicy)->view($viewer, $media)
+        if ($media->purpose === MediaPurpose::Chat || $media->user_id === null || ! (new MediaPolicy)->view($viewer, $media)
             || ! $this->canViewMedia($viewer, $media)
             // A saved copy is a way to download the original, so an Event item
             // whose original this viewer may not download cannot be saved.
@@ -68,6 +68,9 @@ class LibraryAccess
             return false;
         }
 
+        if ($media->purpose === MediaPurpose::Chat && $media->isRejected()) {
+            return false;
+        }
         if ($media->user_id === $viewer->id) {
             return true;
         }

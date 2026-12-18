@@ -80,6 +80,7 @@ final class ChatService
         ChatConversation $conversation,
         string $clientMessageId,
         string $body,
+        ?string $photo = null,
     ): ChatMessage {
         $body = trim($body);
         if ($body === '' || mb_strlen($body) > 5000) {
@@ -94,7 +95,7 @@ final class ChatService
         }
 
         try {
-            return DB::transaction(function () use ($sender, $conversation, $clientMessageId, $body, $recipient): ChatMessage {
+            return DB::transaction(function () use ($sender, $conversation, $clientMessageId, $body, $recipient, $photo): ChatMessage {
                 $lockedConversation = ChatConversation::query()
                     ->whereKey($conversation->id)
                     ->lockForUpdate()
@@ -106,7 +107,7 @@ final class ChatService
                     ->first();
 
                 if ($existing instanceof ChatMessage) {
-                    return $this->resolveIdempotentMessage($existing, $lockedConversation, $body);
+                    return $this->resolveIdempotentMessage($existing, $lockedConversation, $body, $photo);
                 }
 
                 $sentAt = now();
@@ -118,6 +119,8 @@ final class ChatService
                     'sender_public_name' => $sender->display_name ?: $sender->name,
                     'client_message_id' => $clientMessageId,
                     'body' => $body,
+                    'media_id' => $photo === null ? null : app(ChatPhotos::class)->attach($sender, $photo)->id,
+                    'attachment_ulid' => $photo,
                     'created_at' => $sentAt,
                     'updated_at' => $sentAt,
                 ]);
@@ -153,7 +156,7 @@ final class ChatService
                 ->first();
 
             if ($existing instanceof ChatMessage) {
-                return $this->resolveIdempotentMessage($existing, $conversation, $body);
+                return $this->resolveIdempotentMessage($existing, $conversation, $body, $photo);
             }
 
             throw $exception;
@@ -233,8 +236,9 @@ final class ChatService
         ChatMessage $message,
         ChatConversation $conversation,
         string $body,
+        ?string $photo = null,
     ): ChatMessage {
-        if ($message->expires_at?->isPast() || $message->conversation_id !== $conversation->id || ! hash_equals($message->body, $body)) {
+        if ($message->attachment_ulid !== $photo || $message->expires_at?->isPast() || $message->conversation_id !== $conversation->id || ! hash_equals($message->body, $body)) {
             throw new DomainException('That message key has already been used.');
         }
 

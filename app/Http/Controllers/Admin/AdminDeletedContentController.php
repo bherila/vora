@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\MediaPurpose;
 use App\Http\Controllers\Controller;
 use App\Models\Character;
 use App\Models\Media;
@@ -85,7 +86,7 @@ class AdminDeletedContentController extends Controller
      */
     private function mediaPayload(): array
     {
-        $paginator = Media::onlyTrashed()
+        $paginator = Media::onlyTrashed()->where('purpose', '!=', MediaPurpose::Chat->value)
             ->withCount('libraryItems')
             ->with([
                 'interests',
@@ -232,7 +233,7 @@ class AdminDeletedContentController extends Controller
     private function findDeleted(string $type, int $id): Model
     {
         return match ($type) {
-            'media' => Media::onlyTrashed()->findOrFail($id),
+            'media' => Media::onlyTrashed()->where('purpose', '!=', MediaPurpose::Chat->value)->findOrFail($id),
             'stories' => Story::onlyTrashed()->findOrFail($id),
             'characters' => Character::onlyTrashed()->findOrFail($id),
             'posts' => Post::onlyTrashed()->findOrFail($id),

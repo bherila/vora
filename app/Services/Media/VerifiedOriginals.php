@@ -2,6 +2,7 @@
 
 namespace App\Services\Media;
 
+use App\Enums\MediaPurpose;
 use App\Enums\MediaType;
 use App\Models\Media;
 use App\Models\MediaObject;
@@ -90,6 +91,10 @@ final class VerifiedOriginals
                 // Keep edit timestamps, version groups, moderation and HLS
                 // unchanged. saveQuietly still runs the locked FK transition.
                 $current->object_key = $copy->key;
+                if ($current->purpose === MediaPurpose::Chat) {
+                    // The immutable verified original replaces both full-size copies.
+                    $current->reviewed_object_key = $copy->key;
+                }
                 if (! Media::withoutTimestamps(fn () => $current->saveQuietly())) {
                     throw new RuntimeException('Could not attach verified original.');
                 }

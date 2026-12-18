@@ -76,11 +76,11 @@ class MediaAssetResponder
         return $this->upgradeRoutes[$media];
     }
 
-    public function respond(Request $request, Media $media, string $variant, bool $allowVideoOriginal = false): Response
+    public function respond(Request $request, Media $media, string $variant, bool $allowVideoOriginal = false, bool $privateChat = false): Response
     {
         $kind = MediaDerivativeKind::tryFrom($variant);
         $viewer = $request->user();
-        if ($kind !== null && $viewer instanceof User) {
+        if (! $privateChat && $kind !== null && $viewer instanceof User) {
             $jpeg = $this->upgrades->jpeg($media, $viewer, $kind);
             if ($jpeg !== null) {
                 return response($jpeg, 200, [
@@ -103,14 +103,14 @@ class MediaAssetResponder
             abort_unless($viewer instanceof User && app(EventAccess::class)->canDownloadOriginal($viewer, $media), 404, 'Not found.');
         }
 
-        if ($this->canServeDirectly($media, $variant, $disk, $key)) {
+        if (! $privateChat && $this->canServeDirectly($media, $variant, $disk, $key)) {
             return $this->redirect($disk, $key, $contentType);
         }
 
         $metadata = $this->storage->objectMetadata($disk, $key);
         abort_unless($metadata !== null, 404, 'Not found.');
 
-        $maxAge = $this->cacheMaxAge($media, $variant);
+        $maxAge = $privateChat ? 0 : $this->cacheMaxAge($media, $variant);
         $headers = [
             'Content-Type' => $contentType,
             'Content-Disposition' => 'inline',

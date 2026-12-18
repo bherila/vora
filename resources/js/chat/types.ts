@@ -12,6 +12,8 @@ export type LocalMessageStatus = 'failed' | 'pending' | 'sent';
 export interface ChatMessage {
   id: string;
   sender_id: string | null;
+  has_photo?: boolean;
+  pending_photo?: string | undefined;
   saved?: boolean;
   expires_at?: string | null;
   needs_view?: boolean;

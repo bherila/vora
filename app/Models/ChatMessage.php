@@ -19,7 +19,7 @@ class ChatMessage extends Model
         'sender_public_ulid',
         'sender_public_name',
         'client_message_id',
-        'body',
+        'body', 'media_id', 'attachment_ulid',
     ];
 
     /** @return array<string,string> */

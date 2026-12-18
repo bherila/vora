@@ -34,6 +34,7 @@ use App\Http\Controllers\CanonicalDiscussionController;
 use App\Http\Controllers\CharacterController;
 use App\Http\Controllers\CharacterProfileController;
 use App\Http\Controllers\ChatController;
+use App\Http\Controllers\ChatPhotoController;
 use App\Http\Controllers\ChatRequestController;
 use App\Http\Controllers\ExploreController;
 use App\Http\Controllers\FavoriteController;
@@ -241,6 +242,11 @@ Route::middleware(['auth', 'approved'])->group(function () {
     Route::prefix('api/chat')->group(function () {
         Route::post('/requests/{account}/{action}', [ChatRequestController::class, 'handle'])
             ->whereUlid('account')->whereIn('action', ['ask', 'accept', 'decline'])->middleware('throttle:10,1,chat-request');
+        Route::get('/photos', [ChatPhotoController::class, 'choices']);
+        Route::get('/photos/{photo}', [ChatPhotoController::class, 'preview'])->whereUlid('photo');
+        Route::get('/messages/{message}/photo', [ChatPhotoController::class, 'show'])->whereUlid('message');
+        Route::get('/messages/{message}/links', [ChatPhotoController::class, 'links'])->whereUlid('message');
+        Route::post('/messages/{message}/library', [ChatPhotoController::class, 'save'])->whereUlid('message')->middleware('throttle:30,1,chat-library');
         Route::get('/sync', [ChatController::class, 'sync']);
         Route::get('/unread-count', [ChatController::class, 'unreadCount']);
         Route::get('/conversations', [ChatController::class, 'index']);
@@ -618,6 +624,7 @@ Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('api/admin')->
     Route::post('/media/derivative-rebuilds/{rebuild}/complete', [AdminMediaDerivativeController::class, 'complete'])->middleware('throttle:admin-derivative-complete');
 
     Route::get('/reports', [AdminReportController::class, 'apiIndex']);
+    Route::get('/reports/{report}/photo', [ChatPhotoController::class, 'reported']);
     Route::post('/reports/{report}/act', [AdminReportController::class, 'act']);
 
     Route::get('/deleted-content', [AdminDeletedContentController::class, 'apiIndex']);

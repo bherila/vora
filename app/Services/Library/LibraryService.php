@@ -84,7 +84,7 @@ class LibraryService
 
         return $user->libraryItems()->create([
             'media_id' => $media->id,
-            'source' => $media->user_id === $user->id ? 'upload' : 'saved',
+            'source' => $media->user_id === $user->id && $media->purpose !== MediaPurpose::Chat ? 'upload' : 'saved',
             'title' => $title ?? $media->title,
         ]);
     }

@@ -84,10 +84,22 @@ export const chatApi = {
     return requestJson(`/api/chat/conversations/${encodedPath(id)}/messages${query ? `?${query}` : ''}`);
   },
 
-  send(id: string, clientMessageId: string, body: string): Promise<ChatEnvelope<ChatMessage>> {
+  photos(page: number): Promise<{ data: { id: string; title: string }[]; more: boolean }> {
+    return requestJson('/api/chat/photos?page=' + page);
+  },
+
+  photoLinks(id: string): Promise<ChatEnvelope<{ links: Record<string, string>; can_save: boolean }>> {
+    return requestJson('/api/chat/messages/' + encodedPath(id) + '/links');
+  },
+
+  copyPhoto(id: string): Promise<ChatEnvelope<{ url: string }>> {
+    return requestJson('/api/chat/messages/' + encodedPath(id) + '/library', { method: 'POST' });
+  },
+
+  send(id: string, clientMessageId: string, body: string, photo?: string): Promise<ChatEnvelope<ChatMessage>> {
     return requestJson(`/api/chat/conversations/${encodedPath(id)}/messages`, {
       method: 'POST',
-      body: JSON.stringify({ client_message_id: clientMessageId, body }),
+      body: JSON.stringify({ client_message_id: clientMessageId, body: body || (photo ? 'Private photo' : body), photo }),
     });
   },
 
