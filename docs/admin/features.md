@@ -68,8 +68,9 @@ for the full rules.
 
 On a family site, guests see only the weddings they were added to. A guest of
 one wedding cannot find another's name, photos, counts or guest list. The
-Attendees directory still lists everyone approved on the site, though not which
-Events they belong to.
+Attendees directory, search, attendee pages and Library recipient choices show
+only people who share an Event with the viewer. Someone invited to both
+weddings finds the guests of both.
 
 The same setups from the command line, for example a single wedding:
 

@@ -216,7 +216,7 @@ class SiteFeatureCombinationsTest extends TestCase
         $this->assertSame([$bouquet->ulid], array_column($this->getJson('/api/events/media?attendee_id='.$both->id)->assertOk()->json('data'), 'ulid'));
         $this->assertSame(0, $this->assertConceals($this->getJson('/api/notifications/unread-count')->assertOk(), ...$secrets)->json('data.count'));
         $this->assertConceals($this->getJson('/api/events/settings')->assertOk()->assertJsonPath('data.pending_review_count', null), ...$secrets);
-        // The attendee directory names people, never the Events they belong to.
+        // The attendee directory and pages never name B or its media.
         $this->assertConceals($this->getJson('/api/events/attendees')->assertOk(), ...$secrets);
         $this->assertConceals($this->get('/attendees/'.$onlyB->id)->assertOk(), ...$secrets);
         foreach ([$toast, $sparklers] as $hidden) {
