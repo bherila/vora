@@ -196,6 +196,8 @@ export function UploadGrid({
   const busy = grid.tiles.some(isBusy) || grid.pairing || scanning;
   // A suspension leaves stale samples: start the estimate again once recovery settles.
   const estimate = useUploadEstimate(grid.tiles, online && grid.reconciling === 'idle');
+  // Opt-in push if a transfer stops while the page is away (#509).
+  const reminder = useUploadReminder({ batch: grid.batch, tiles: grid.tiles, notice: grid.notice, finished: submitted !== null });
   const eventCheck = useEventDraftCheck(grid.tiles, selectedEvent?.ulid, busy);
   const tiles = eventCheck.display;
   const inEvent = tiles.filter((tile) => tile.skip?.kind === 'in_event');
@@ -214,8 +216,6 @@ export function UploadGrid({
   const unsaved = submitted === null && (busy || privateCount > 0);
   const percent = counted.length === 0 ? 0 : (uploadedCount + failedCount + tiles.reduce((sum, tile) => sum + (tile.status === 'preparing' || tile.status === 'uploading' ? tile.progress / 100 : 0), 0)) / counted.length * 100;
   useScreenWakeLock(busy);
-  // Opt-in push if a transfer stops while the page is away (#509).
-  const reminder = useUploadReminder({ batch: grid.batch, tiles: grid.tiles, notice: grid.notice, finished: submitted !== null });
 
   // Who and where, in words.
   const persona = characterId === null ? undefined : characters.find((character) => character.id === characterId);
