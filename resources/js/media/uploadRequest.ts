@@ -80,6 +80,14 @@ async function sendUpload<T>(url: string, body: unknown, signal: AbortSignal): P
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     signal,
   });
+  return readUploadResponse<T>(response);
+}
+
+/**
+ * An upload API response as data, or an UploadHttpError with its status,
+ * duplicate details and Retry-After. Shared with the service worker.
+ */
+export async function readUploadResponse<T>(response: Response): Promise<T> {
   const text = await response.text();
   let data: unknown = null;
   try {

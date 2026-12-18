@@ -140,6 +140,22 @@ An agent can propose a list but cannot consent. An authenticated browser shows a
   signs in on the page, when their upload is settled and after 7 days; a closed tab, a crash or a
   sign-out vora never sees (cleared cookies, an expired session) leaves them until the next
   startup of the upload page or their expiry. No credential or signed URL is stored with them.
+- **Background uploads use the browser's session.** Where Background Sync is available, the
+  service worker (`backgroundUpload.ts`) may finish a few kept photos while the page is hidden.
+  It learns who is signed in and the CSRF token by reading `/upload` with the browser's cookies,
+  without following redirects, and holds both in memory for one event only. It relies on that
+  page carrying the signed-in account's id and token only for that session, and on the browser
+  sending same-origin cookies from the worker as from the page. It sends only that account's
+  files, never follows a sign-in redirect, and never stores the token or a signed URL.
+- **Prepared derivatives and request ids are as private as the copies.** Thumbnails, display
+  copies, hashes, metadata facts and the reserve's `upload_request_id` are kept with the
+  originals, under the same shared-profile assumption. The request id grants nothing: the server
+  binds it to the account and the exact reserve body.
+- **The upload channel is same-origin data.** Pages and the worker exchange ids only (account,
+  batch, item, media) over a `BroadcastChannel`. Any script running on the origin can post to it.
+  A forged message can at most show a tile as uploaded (Submit still checks every media id on the
+  server) or make the worker re-check its queue. It never sends or submits anything, and the page
+  deletes a removed file's draft only when the queue's own completion marker names that media.
 
 ## Requests
 

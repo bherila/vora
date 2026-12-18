@@ -102,7 +102,15 @@ function indexedDbBackend(db: IDBDatabase): QueueBackend {
 export function openIndexedDbBackend(factory?: IDBFactory): Promise<QueueBackend | null> {
   return new Promise((resolve) => {
     let done = false;
-    const finish = (backend: QueueBackend | null): void => { if (!done) { done = true; resolve(backend); } };
+    const finish = (backend: QueueBackend | null): void => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(backend);
+    };
+    // Some browsers stall without reporting an open error. A queued stop,
+    // removal or sign-out must still be able to finish.
+    const timer = setTimeout(() => finish(null), 3000);
     let request: IDBOpenDBRequest;
     try {
       // Accessing the property itself can throw when storage is denied.
@@ -162,6 +170,48 @@ interface Lease {
   expiresAt: number;
 }
 
+/**
+ * A stored photo's prepared facts (preparePhoto on the page): enough for the
+ * service worker (#508) to reserve and send it without the page. Never a
+ * URL, cookie or token. The derivatives themselves are kept with the bytes.
+ */
+export interface PreparedRecord {
+  /**
+   * The reserve's upload_request_id: repeating the same reserve returns the
+   * same reservation. The server binds it to the account; it grants nothing.
+   */
+  requestId: string;
+  fileHash: string;
+  /** The name and type the reserve declares (a HEIC photo's type is normalized). */
+  filename: string;
+  contentType: string;
+  title: string;
+  sourcePath: string | null;
+  heif: boolean;
+  perceptualHash: string | null;
+  width: number | null;
+  height: number | null;
+  /** Its metadata was read; metadata is null when it had none. */
+  inspected: boolean;
+  metadata: { has_gps: boolean; has_capture_time: boolean; has_camera: boolean; captured_at: string | null } | null;
+  thumbnailSize: number | null;
+  displaySize: number | null;
+}
+
+export interface PreparedBlobs {
+  thumbnail: Blob | null;
+  display: Blob | null;
+}
+
+/** A transfer step the server confirmed for one reservation. */
+export type SentStep = 'original' | 'clip' | 'display' | 'thumbnail';
+
+/** What happened to an item another holder (the worker) finished. */
+export interface FinishedUpload {
+  mediaId: number;
+  mediaUlid: string | null;
+}
+
 export interface QueueEntry extends EntryInput {
   key: string;
   owner: number;
@@ -176,6 +226,14 @@ export interface QueueEntry extends EntryInput {
   lease: Lease | null;
   createdAt: number;
   updatedAt: number;
+  /** Prepared for the worker (#508); kept only while the bytes are stored. */
+  prepared?: PreparedRecord | null;
+  /** Frozen with the first reserve so idempotent replays have the same payload. */
+  attemptedIntent?: { destination: unknown } | null;
+  /** The prepared derivatives' bytes, charged like the original's. */
+  preparedBytes?: number;
+  /** Steps the server confirmed for mediaId's reservation. */
+  sent?: { mediaId: number; steps: SentStep[] } | null;
 }
 
 /** A removed or finished item: nothing may write it again. */
@@ -185,6 +243,8 @@ interface Tombstone {
   batch: string;
   removed: true;
   createdAt: number;
+  /** Completed privately by another holder (the worker), so the page can show it. */
+  done?: FinishedUpload;
 }
 
 interface BatchLedger {
@@ -199,6 +259,14 @@ interface BatchLedger {
   closed: boolean;
   createdAt: number;
   updatedAt: number;
+  /**
+   * The page's current choice of destination, which a background transfer
+   * reserves with (null: not chosen yet). Absent until the page records one,
+   * and then the worker leaves the batch alone.
+   */
+  intent?: { destination: unknown } | null;
+  /** The owner left the page or stopped: nothing sends in the background until the page continues. */
+  held?: boolean;
 }
 
 interface OriginMeta {
@@ -345,8 +413,45 @@ function isQuotaError(error: unknown): boolean {
 
 /** Bytes an entry holds against the origin budget. */
 function staged(entry: QueueEntry): number {
-  return entry.state === 'reserved' || entry.state === 'stored' ? entry.bytes : 0;
+  return entry.state === 'reserved' || entry.state === 'stored' ? entry.bytes + (entry.preparedBytes ?? 0) : 0;
 }
+
+/** Where an item's prepared derivatives are kept. */
+function prepKey(key: string): string {
+  return `${key}#prep`;
+}
+
+function isNullableNumber(value: unknown): value is number | null {
+  return value === null || isNumber(value);
+}
+
+/** A damaged prepared record reads as absent: the page sends that file itself. */
+export function asPrepared(value: unknown): PreparedRecord | null {
+  const record = value as PreparedRecord | null;
+  if (typeof record !== 'object' || record === null) return null;
+  const metadata = record.metadata;
+  const valid = typeof record.requestId === 'string' && /^[0-9a-f-]{36}$/i.test(record.requestId)
+    && typeof record.fileHash === 'string' && /^[0-9a-f]{64}$/i.test(record.fileHash)
+    && typeof record.filename === 'string' && typeof record.contentType === 'string' && typeof record.title === 'string'
+    && (record.sourcePath === null || typeof record.sourcePath === 'string') && typeof record.heif === 'boolean'
+    && (record.perceptualHash === null || typeof record.perceptualHash === 'string')
+    && isNullableNumber(record.width) && isNullableNumber(record.height) && typeof record.inspected === 'boolean'
+    && (metadata === null || (typeof metadata === 'object' && typeof metadata.has_gps === 'boolean' && typeof metadata.has_capture_time === 'boolean'
+      && typeof metadata.has_camera === 'boolean' && (metadata.captured_at === null || typeof metadata.captured_at === 'string')))
+    && isNullableNumber(record.thumbnailSize) && isNullableNumber(record.displaySize);
+  return valid ? record : null;
+}
+
+/** One stored, prepared photo the worker may send, with the destination the page last chose. */
+export interface BackgroundCandidate {
+  entry: QueueEntry;
+  prepared: PreparedRecord;
+  serverSeen: boolean;
+  destination: unknown;
+}
+
+/** Where an item stands for a holder about to send it. */
+export type ItemState = 'ok' | 'gone' | 'closed' | 'held' | 'stale';
 
 /** Read one byte, so an evicted or damaged file is found before it is offered. */
 async function readable(blob: Blob): Promise<boolean> {
@@ -544,7 +649,8 @@ export class UploadQueue {
       if (!entry) return false;
       const active = entry.lease && entry.lease.expiresAt > now ? entry.lease.token : null;
       if (active !== (claim ?? null)) return false;
-      await tx.put('entries', { ...entry, mediaId: facts.mediaId, mediaUlid: facts.mediaUlid, hash: facts.hash ?? entry.hash, updatedAt: now });
+      const sent = entry.sent?.mediaId === facts.mediaId ? entry.sent : null;
+      await tx.put('entries', { ...entry, mediaId: facts.mediaId, mediaUlid: facts.mediaUlid, hash: facts.hash ?? entry.hash, sent, updatedAt: now });
       return true;
     });
   }
@@ -587,6 +693,7 @@ export class UploadQueue {
     meta.stagedBytes = Math.max(0, meta.stagedBytes - staged(entry));
     if (entry.state === 'reserved') meta.pendingBytes = Math.max(0, meta.pendingBytes - entry.bytes);
     await tx.delete('blobs', entry.key);
+    await tx.delete('blobs', prepKey(entry.key));
     await tx.delete('entries', entry.key);
   }
 
@@ -601,10 +708,16 @@ export class UploadQueue {
       const meta = asMeta(await tx.get('meta', 'origin'));
       for (const item of items) {
         const key = entryKey(owner, batch, item);
-        const entry = asEntry(await tx.get('entries', key));
+        const value = await tx.get('entries', key);
+        const entry = asEntry(value);
+        // A file the worker finished stays known as finished, so removing it can delete its draft.
+        const done = isTombstone(value) ? value.done : undefined;
         if (entry) await this.drop(tx, meta, entry);
-        else await tx.delete('blobs', key);
-        const tombstone: Tombstone = { key, owner, batch, removed: true, createdAt: now };
+        else {
+          await tx.delete('blobs', key);
+          await tx.delete('blobs', prepKey(key));
+        }
+        const tombstone: Tombstone = { key, owner, batch, removed: true, createdAt: now, ...(done ? { done } : {}) };
         await tx.put('entries', tombstone);
       }
       await tx.put('meta', meta);
@@ -700,7 +813,10 @@ export class UploadQueue {
         }
         stagedBytes += staged(current);
         if (current.state === 'reserved') pendingBytes += current.bytes;
-        if (current.state === 'stored') kept.add(key);
+        if (current.state === 'stored') {
+          kept.add(key);
+          if (current.prepared) kept.add(prepKey(key));
+        }
       }
       for (const key of await tx.keys('blobs', '')) if (!kept.has(key)) await tx.delete('blobs', key);
       for (const value of await tx.list('batches', '')) {
@@ -753,6 +869,230 @@ export class UploadQueue {
   async usage(owner: number): Promise<{ files: number; bytes: number }> {
     const summaries = await this.summary(owner);
     return summaries.reduce((total, summary) => ({ files: total.files + summary.stored, bytes: total.bytes + summary.storedBytes }), { files: 0, bytes: 0 });
+  }
+
+  /**
+   * Keep a stored photo's prepared derivatives and facts for the worker.
+   * Charged to the same origin and batch budgets as the original, in one
+   * transaction with the write; refused rather than squeezed in. A file
+   * without them is sent by the page alone.
+   */
+  async prepare(owner: number, batch: string, item: string, record: PreparedRecord, blobs: PreparedBlobs): Promise<'prepared' | RefusalReason | 'failed'> {
+    let estimate: StorageEstimateLike | null | undefined;
+    try {
+      estimate = await this.estimate();
+    } catch {
+      estimate = null;
+    }
+    if (!estimate || !isNumber(estimate.quota) || !isNumber(estimate.usage) || estimate.quota <= 0) return 'unavailable';
+    if (asPrepared(record) === null) return 'gone';
+    const free = Math.max(0, estimate.quota - estimate.usage);
+    const bytes = (blobs.thumbnail?.size ?? 0) + (blobs.display?.size ?? 0);
+    if ((blobs.thumbnail?.size ?? null) !== record.thumbnailSize || (blobs.display?.size ?? null) !== record.displaySize) return 'gone';
+    const now = this.now();
+    const limits = this.limits;
+    const key = entryKey(owner, batch, item);
+    try {
+      const write = async (tx: QueueTx, charge: boolean): Promise<'prepared' | RefusalReason> => {
+        const meta = asMeta(await tx.get('meta', 'origin'));
+        if (meta.backoffUntil > now) return 'backoff';
+        const ledger = await this.ledger(tx, owner, batch);
+        if (ledger.closed) return 'closed';
+        const entry = asEntry(await tx.get('entries', key));
+        if (!entry || entry.state !== 'stored' || entry.kind !== 'photo' || entry.prepared || entry.mediaId !== null || (entry.lease && entry.lease.expiresAt > now)) return 'gone';
+        if (entry.hash !== null && entry.hash !== record.fileHash) return 'gone';
+        const batchLeft = limits.batchAttemptBytes - ledger.attemptedBytes;
+        if (charge && bytes > batchLeft) return 'batch';
+        if (meta.stagedBytes + bytes > limits.originBytes) return 'origin';
+        const written = Math.max(0, meta.stagedBytes - meta.pendingBytes);
+        if (meta.stagedBytes + bytes > Math.floor(limits.quotaFraction * (free + written))) return 'quota';
+        if (charge) {
+          await tx.put('batches', { ...ledger, attemptedBytes: ledger.attemptedBytes + bytes, updatedAt: now });
+          return 'prepared';
+        }
+        await tx.put('blobs', { key: prepKey(key), thumbnail: blobs.thumbnail, display: blobs.display });
+        await tx.put('entries', { ...entry, prepared: record, preparedBytes: bytes, hash: record.fileHash, updatedAt: now });
+        await tx.put('meta', { ...meta, stagedBytes: meta.stagedBytes + bytes });
+        return 'prepared';
+      };
+      // Commit the attempt before copying. A failed blob write rolls back
+      // everything in its transaction. Recheck capacity and ownership at copy time.
+      const charged = await this.backend.run(['entries', 'batches', 'meta'], 'readwrite', (tx) => write(tx, true));
+      if (charged !== 'prepared') return charged;
+      this.counters.attemptedBytes += bytes;
+      return await this.backend.run(['entries', 'blobs', 'batches', 'meta'], 'readwrite', (tx) => write(tx, false));
+    } catch (error) {
+      if (!isQuotaError(error)) return 'failed';
+      this.counters.quotaErrors++;
+      await this.backend.run(['meta'], 'readwrite', async (tx) => {
+        const meta = asMeta(await tx.get('meta', 'origin'));
+        await tx.put('meta', { ...meta, backoffUntil: now + limits.quotaBackoffMs });
+      }).catch(() => undefined);
+      return 'quota';
+    }
+  }
+
+  /** Bind this request id to the first destination, including a private upload with none. */
+  async beginPrepared(owner: number, batch: string, item: string, token: string, destination: unknown): Promise<{ destination: unknown } | null> {
+    return this.backend.run(['entries'], 'readwrite', async (tx) => {
+      const entry = asEntry(await tx.get('entries', entryKey(owner, batch, item)));
+      if (!entry?.prepared || entry.lease?.token !== token) return null;
+      if (entry.attemptedIntent) return entry.attemptedIntent;
+      const intent = { destination };
+      await tx.put('entries', { ...entry, attemptedIntent: intent });
+      return intent;
+    });
+  }
+
+  /** A prepared item's derivatives, checked against the sizes recorded with them. Null otherwise. */
+  async openPrepared(entry: QueueEntry): Promise<PreparedBlobs | null> {
+    const prepared = asPrepared(entry.prepared);
+    if (entry.state !== 'stored' || !prepared) return null;
+    const record = await this.backend.run(['blobs'], 'readonly', (tx) => tx.get('blobs', prepKey(entry.key))) as Partial<PreparedBlobs> | undefined;
+    const thumbnail = record?.thumbnail ?? null;
+    const display = record?.display ?? null;
+    if ((thumbnail !== null && !(thumbnail instanceof Blob)) || (display !== null && !(display instanceof Blob))) return null;
+    if ((thumbnail?.size ?? null) !== prepared.thumbnailSize || (display?.size ?? null) !== prepared.displaySize) return null;
+    return { thumbnail, display };
+  }
+
+  /**
+   * Leave an item to the page: drop its prepared derivatives and their bytes.
+   * The batch stays charged; the original stays kept for a reopen.
+   */
+  async unprepare(owner: number, batch: string, item: string): Promise<void> {
+    const now = this.now();
+    await this.backend.run(['entries', 'blobs', 'meta'], 'readwrite', async (tx) => {
+      const key = entryKey(owner, batch, item);
+      const entry = asEntry(await tx.get('entries', key));
+      if (!entry?.prepared) return;
+      const meta = asMeta(await tx.get('meta', 'origin'));
+      await tx.delete('blobs', prepKey(key));
+      await tx.put('entries', { ...entry, prepared: null, attemptedIntent: null, preparedBytes: 0, updatedAt: now });
+      if (entry.state === 'stored') await tx.put('meta', { ...meta, stagedBytes: Math.max(0, meta.stagedBytes - (entry.preparedBytes ?? 0)) });
+    });
+  }
+
+  /** Record the page's current destination for this batch (null: none chosen yet). */
+  async noteIntent(owner: number, batch: string, destination: unknown): Promise<void> {
+    const now = this.now();
+    await this.backend.run(['batches'], 'readwrite', async (tx) => {
+      const ledger = await this.ledger(tx, owner, batch);
+      if (ledger.closed) return;
+      await tx.put('batches', { ...ledger, intent: { destination: destination ?? null }, updatedAt: now });
+    });
+  }
+
+  /** The owner stopped or left (held) or continued (not held). */
+  async hold(owner: number, batch: string, held: boolean): Promise<void> {
+    await this.backend.run(['batches'], 'readwrite', async (tx) => {
+      const ledger = asLedger(await tx.get('batches', batchKey(owner, batch)));
+      if (ledger && !ledger.closed && (ledger.held ?? false) !== held) await tx.put('batches', { ...ledger, held });
+    });
+  }
+
+  /**
+   * Stored, prepared photos this account's open batches may send in the
+   * background, furthest back first (the page sends from the front).
+   * Metadata only. Batches that are closed, held or without a recorded
+   * destination are left to the page.
+   */
+  async backgroundWork(owner: number): Promise<BackgroundCandidate[]> {
+    return this.backend.run(['entries', 'batches'], 'readonly', async (tx) => {
+      const cutoff = this.now() - this.limits.retentionMs;
+      const ledgers = new Map<string, BatchLedger>();
+      for (const value of await tx.list('batches', `${owner}${SEP}`)) {
+        const ledger = asLedger(value);
+        if (ledger && ledger.owner === owner && !ledger.closed && !ledger.held && ledger.intent && ledger.createdAt >= cutoff) ledgers.set(ledger.batch, ledger);
+      }
+      const found: BackgroundCandidate[] = [];
+      for (const value of await tx.list('entries', `${owner}${SEP}`)) {
+        const entry = asEntry(value);
+        const ledger = entry ? ledgers.get(entry.batch) : undefined;
+        const prepared = entry ? asPrepared(entry.prepared) : null;
+        if (!entry || entry.createdAt < cutoff || !ledger?.intent || !prepared || entry.state !== 'stored' || entry.kind !== 'photo') continue;
+        found.push({ entry, prepared, serverSeen: ledger.serverSeen, destination: ledger.intent.destination });
+      }
+      return found.sort((a, b) => b.entry.seq - a.entry.seq);
+    });
+  }
+
+  /**
+   * Before each step: is the item still this claim's to send? Renews the
+   * claim. Removed, closed, held or taken over all mean stop.
+   */
+  async check(owner: number, batch: string, item: string, token: string): Promise<ItemState> {
+    const now = this.now();
+    return this.backend.run(['entries', 'batches'], 'readwrite', async (tx) => {
+      const ledger = asLedger(await tx.get('batches', batchKey(owner, batch)));
+      if (!ledger || ledger.closed) return 'closed';
+      if (ledger.held) return 'held';
+      const entry = asEntry(await tx.get('entries', entryKey(owner, batch, item)));
+      if (!entry || entry.state !== 'stored') return 'gone';
+      if (entry.lease?.token !== token) return 'stale';
+      await tx.put('entries', { ...entry, lease: { ...entry.lease, expiresAt: now + this.limits.leaseMs } });
+      return 'ok';
+    });
+  }
+
+  /** Record a step the server confirmed for this reservation. Refused to a stale claim. */
+  async noteSent(owner: number, batch: string, item: string, token: string, mediaId: number, step: SentStep): Promise<boolean> {
+    return this.backend.run(['entries'], 'readwrite', async (tx) => {
+      const entry = asEntry(await tx.get('entries', entryKey(owner, batch, item)));
+      if (!entry || entry.lease?.token !== token || entry.mediaId !== mediaId) return false;
+      const steps = entry.sent?.mediaId === mediaId ? entry.sent.steps : [];
+      if (!steps.includes(step)) await tx.put('entries', { ...entry, sent: { mediaId, steps: [...steps, step] }, updatedAt: this.now() });
+      return true;
+    });
+  }
+
+  /**
+   * The server completed this item privately: forget its bytes, and leave a
+   * tombstone that says so for the page. Refused to a claim someone else
+   * took over, which then finds the completion on the server itself.
+   */
+  async finish(owner: number, batch: string, item: string, token: string, done: FinishedUpload): Promise<boolean> {
+    const now = this.now();
+    return this.backend.run(['entries', 'blobs', 'meta'], 'readwrite', async (tx) => {
+      const key = entryKey(owner, batch, item);
+      const value = await tx.get('entries', key);
+      if (isTombstone(value)) {
+        // Removed while it completed: say which media, so the page deletes that draft.
+        if (!value.done) await tx.put('entries', { ...value, done: { mediaId: done.mediaId, mediaUlid: done.mediaUlid } });
+        return false;
+      }
+      const entry = asEntry(value);
+      if (!entry || entry.lease?.token !== token) return false;
+      const meta = asMeta(await tx.get('meta', 'origin'));
+      await this.drop(tx, meta, entry);
+      const tombstone: Tombstone = { key, owner, batch, removed: true, createdAt: now, done: { mediaId: done.mediaId, mediaUlid: done.mediaUlid } };
+      await tx.put('entries', tombstone);
+      await tx.put('meta', meta);
+      return true;
+    });
+  }
+
+  /** Items of this batch another holder completed, with their media. */
+  async finishedItems(owner: number, batch: string): Promise<Map<string, FinishedUpload>> {
+    return this.backend.run(['entries'], 'readonly', async (tx) => {
+      const found = new Map<string, FinishedUpload>();
+      const prefix = `${batchKey(owner, batch)}${SEP}`;
+      for (const value of await tx.list('entries', prefix)) {
+        if (!isTombstone(value) || !value.done || !isNumber(value.done.mediaId)) continue;
+        found.set(value.key.slice(prefix.length), { mediaId: value.done.mediaId, mediaUlid: typeof value.done.mediaUlid === 'string' ? value.done.mediaUlid : null });
+      }
+      return found;
+    });
+  }
+
+  /** One item as a holder about to send it sees it: finished elsewhere, or reserved (and how far it got). */
+  async item(owner: number, batch: string, item: string): Promise<{ finished: FinishedUpload } | { entry: QueueEntry } | null> {
+    return this.backend.run(['entries'], 'readonly', async (tx) => {
+      const value = await tx.get('entries', entryKey(owner, batch, item));
+      if (isTombstone(value) && value.done && isNumber(value.done.mediaId)) return { finished: { mediaId: value.done.mediaId, mediaUlid: value.done.mediaUlid ?? null } };
+      const entry = asEntry(value);
+      return entry ? { entry } : null;
+    });
   }
 
   /**

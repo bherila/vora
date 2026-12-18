@@ -461,6 +461,21 @@ describe('availability', () => {
     }
   });
 
+  it('gives up on a stalled open and closes a late connection', async () => {
+    jest.useFakeTimers();
+    try {
+      const close = jest.fn();
+      const request = { result: { close }, onsuccess: () => {} };
+      const opened = openIndexedDbBackend({ open: () => request } as unknown as IDBFactory);
+      await jest.advanceTimersByTimeAsync(3000);
+      await expect(opened).resolves.toBeNull();
+      request.onsuccess();
+      expect(close).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('has no backend when the open is blocked by an older tab', async () => {
     const request = {} as IDBOpenDBRequest & { onblocked: (() => void) | null };
     const factory = { open: () => request } as unknown as IDBFactory;

@@ -4,6 +4,8 @@
  * IndexedDB, until the gallery opens and takes them. Keep these names in step
  * with public/sw.js.
  */
+import { registerAppWorker } from '@/serviceWorkerRegistration';
+
 const DB_NAME = 'vora-share-target';
 const STORE = 'shares';
 const KEY = 'pending';
@@ -43,5 +45,5 @@ export async function takeSharedFiles(): Promise<File[]> {
 /** Register the worker that receives shares; harmless where unsupported. */
 export function registerShareTarget(): void {
   if (!('serviceWorker' in navigator)) return;
-  navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+  registerAppWorker().catch(() => undefined);
 }

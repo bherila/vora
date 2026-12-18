@@ -97,13 +97,19 @@ interface LocalCopiesNoteProps {
   rest: boolean;
   disabled: boolean;
   onClear: () => void;
+  /** This browser may continue a few of them in the background (#508). */
+  background: boolean;
+  /** Files finished in the background while this page was open. */
+  finishedInBackground: number;
   className?: string;
 }
 
 /** What this device keeps for recovery, honestly, and a way to clear it. */
-function LocalCopiesNote({ stored, bytes, rest, disabled, onClear, className }: LocalCopiesNoteProps) {
+function LocalCopiesNote({ stored, bytes, rest, disabled, onClear, background, finishedInBackground, className }: LocalCopiesNoteProps) {
   return <p className={cn('text-[13px]', className)}>
     {plural(stored, 'file')} saved for recovery on this device.{rest ? ' Keep Vora open for the rest.' : ''}{' '}
+    {background && <>This browser may finish a few small uploads in the background, and may use mobile data. A locked phone may pause them.{' '}</>}
+    {finishedInBackground > 0 && <>{plural(finishedInBackground, 'file')} finished in the background.{' '}</>}
     <span className="text-muted-foreground">Using {formatBytes(bytes)} here.</span>{' '}
     <button type="button" className="underline underline-offset-[3px]" disabled={disabled} onClick={onClear}>Clear local copies</button>
   </p>;
@@ -630,7 +636,8 @@ export function UploadGrid({
   // Unfinished files with a file on hand: the ones a closed page would lose unless kept here.
   const unsent = tiles.filter((tile) => tile.file !== null && (isBusy(tile) || tile.status === 'failed')).length;
   const localNote = !submitted && grid.local.stored > 0
-    ? <LocalCopiesNote stored={grid.local.stored} bytes={grid.local.bytes} rest={unsent > grid.local.stored} disabled={working || submitting} onClear={clearLocalCopies} />
+    ? <LocalCopiesNote stored={grid.local.stored} bytes={grid.local.bytes} rest={unsent > grid.local.stored} disabled={working || submitting} onClear={clearLocalCopies}
+      background={grid.background.available} finishedInBackground={grid.background.finished} />
     : null;
   const resumeOffer = !submitted && <>
     {tiles.length === 0 && restoreFailed && <p role="alert" className="mb-3 px-4 text-sm">
