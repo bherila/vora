@@ -93,6 +93,43 @@ The byline (`posts.character_id`, "Post as") and *attaching* a character's
 profile card are different relationships with different rules. Do not conflate
 them.
 
+## Site features never change an audience
+
+Admin → Features (`App\Support\SiteFeatures`, see
+[Site features](../event-instances.md#site-features)) decides which surfaces a
+site offers, not who may see what. The policies above stay the only access
+control.
+
+- **Off never deletes, publishes or widens.** Turning a feature off hides its
+  pages, APIs, navigation, notifications and jobs. No content, audience,
+  membership, follow, block or moderation decision changes. Owners keep their
+  own uploads, account export and deletion.
+- **On restores under current rules.** Turning a feature back on publishes
+  nothing new. Items come back under the membership, blocks, restrictions and
+  moderation in effect at that moment, not when the feature was switched off.
+  A requirement is never switched on to satisfy another feature.
+- **Personas off keeps pseudonyms.** Nobody can post as a persona, but a
+  Separate persona's existing content keeps the persona byline wherever it is
+  still shown. It never moves to the account's profile or names the owner.
+- **Restricted Events stay private in every combination.** Only members and
+  admins see a restricted Event. Its name, guest list, uploads, thumbnails,
+  counts and originals do not appear in lists, title search, attendee or
+  favorites filters, profiles, People, Explore, notifications, joining links or
+  direct asset URLs. A hidden Event answers exactly as a missing one, and Event
+  URLs on a site without Events answer the same 404. Guests discover only
+  people who share an Event with them, so a restricted Event's guests stay
+  hidden from everyone outside it.
+- **Stale reads are bounded.** A change applies on the next request or job,
+  and within `SiteFeatures::CACHE_SECONDS` (60 s) at worst. A page loaded
+  before the change keeps its links, but the server re-checks every request,
+  so its API calls get the disabled feature's 404. A notification queued
+  before the change is checked again when it is delivered.
+
+`SiteFeatureCombinationsTest` checks these rules for a single wedding, two
+restricted weddings with overlapping guests, a community without Events and a
+mixed site. `SiteFeatureRuntimeTest` covers turning features off and on while
+the site is in use.
+
 ## Neutral failure
 
 When a viewer lacks access, the response must not disclose *why*. In particular

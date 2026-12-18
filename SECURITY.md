@@ -38,6 +38,13 @@ enforces are listed under "Security invariants" in [AGENTS.md](AGENTS.md).
   operators with shell access with `ops:site-features`; both record who changed what in
   `site_feature_changes`. The audit trusts the session's account and records no account for
   the command line.
+- **A feature switch is not an access rule.** Turning a feature off never deletes, publishes or
+  widens anything, and turning it on applies the membership, blocks and moderation in effect
+  then ([privacy conventions](docs/conventions/privacy-and-visibility.md#site-features-never-change-an-audience)).
+  Event guest lists are private too. A guest discovers only the people who share an Event with
+  them, in the Attendees directory, search, attendee pages and Library recipient choices. A
+  guest of one wedding cannot find guests invited only to another. An Event open to all
+  attendees is shared by everyone. Blocking hides a person even when they share an Event.
 
 ## Signed URLs and storage
 
