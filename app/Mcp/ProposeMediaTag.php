@@ -36,8 +36,8 @@ final class ProposeMediaTag extends Tool
     public function handle(Request $request, UploadConnection $connection): Response
     {
         $user = request()->user();
-        $grant = hash('sha256', (string) request()->bearerToken());
-        if (! $this->shouldRegister() || $connection->digest($user) !== $grant || array_diff(array_keys($request->all()), ['event_ulid', 'attendee_id', 'label', 'action'])) {
+        $grant = $connection->reviewGrant($user);
+        if (! $this->shouldRegister() || $grant === null || array_diff(array_keys($request->all()), ['event_ulid', 'attendee_id', 'label', 'action'])) {
             return Response::error('Only an organizer can propose one uploader and Event.');
         }
         $params = $request->validate([
@@ -48,7 +48,7 @@ final class ProposeMediaTag extends Tool
         ]);
         $params['attendee_id'] = (string) $params['attendee_id'];
         $id = Str::random(48);
-        $expires = now()->addMinutes(10);
+        $expires = $connection->reviewExpiry();
         Cache::put("tag-proposal:{$user->id}:$id", ['grant' => $grant, 'params' => $params], $expires);
         $url = rtrim((string) config('app.url'), '/').'/events?'.http_build_query([
             'event_ulid' => $params['event_ulid'], 'attendee_id' => $params['attendee_id'],
@@ -63,7 +63,7 @@ final class ProposeMediaTag extends Tool
         $saved = Cache::get("tag-proposal:{$user->id}:".$params['proposal']);
         unset($params['proposal']);
         $error = 'This proposal is no longer available. Ask for a fresh proposal.';
-        abort_unless($saved && app(UploadConnection::class)->digest($user) === $saved['grant'], 409, $error);
+        abort_unless($saved && app(UploadConnection::class)->active($user, $saved['grant']), 409, $error);
         $expected = ['scope' => 'matching', ...$saved['params']];
         ksort($expected);
         ksort($params);

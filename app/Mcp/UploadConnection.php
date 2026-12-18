@@ -5,14 +5,19 @@ namespace App\Mcp;
 use App\Models\User;
 use App\Services\Auth\AgeEligibility;
 use App\Services\Auth\SignIn;
+use BWH\Auth\OAuth\Api\ApiKeySet;
+use BWH\Auth\OAuth\Api\ApiKeysUnavailable;
+use BWH\Auth\OAuth\Api\ApiTokenVerifier;
+use BWH\Auth\OAuth\Server\OAuthResourceIndicator;
 use BWH\Auth\OAuth\Session\ProviderIdentityEnforcement;
 use BWH\Auth\OAuth\Session\ProviderIdentityPolicy;
 use BWH\Auth\OAuth\Session\ProviderSessionExpired;
 use BWH\Auth\OAuth\Session\ProviderStatusUnavailable;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
-/** One short-lived, independently revocable metadata and preview grant per owner. */
+/** Shared account and review checks for the manual bearer and provider access tokens. */
 final class UploadConnection
 {
     public function __construct(private AgeEligibility $age, private ProviderIdentityPolicy $provider, private ProviderIdentityEnforcement $enforcement) {}
@@ -59,24 +64,93 @@ final class UploadConnection
         return $grant !== null && $grant['binding'] === $this->binding($user) ? $grant['digest'] : null;
     }
 
-    public function authenticate(?string $token): User
+    public function active(User $user, string $id): bool
     {
+        if (! str_starts_with($id, 'oauth:')) {
+            return $this->digest($user) === $id;
+        }
+
+        return config('bherila-auth.upload_agent.enabled') && $this->eligible($user)
+            && Cache::get("upload-agent:{$user->id}:{$id}") === $this->binding($user);
+    }
+
+    public function reviewGrant(User $user): ?string
+    {
+        $id = request()->attributes->get('upload_agent_grant');
+
+        return is_string($id) && $this->active($user, $id) ? $id : null;
+    }
+
+    public function reviewExpiry(): Carbon
+    {
+        $deadline = request()->attributes->get('upload_agent_expiry');
+
+        return $deadline ? now()->addMinutes(10)->min($deadline) : now()->addMinutes(10);
+    }
+
+    /** @return array{User, string} */
+    public function authenticate(?string $token): array
+    {
+        if (config('bherila-auth.upload_agent.enabled') && is_string($token) && substr_count($token, '.') === 2) {
+            return $this->oauth($token);
+        }
+
         abort_unless(is_string($token) && preg_match('/\A([1-9][0-9]{0,17})\.[A-Za-z0-9]{64}\z/', $token, $parts), 401);
         $grant = Cache::get("upload-agent:{$parts[1]}");
         abort_unless($grant !== null && hash_equals($grant['digest'], hash('sha256', $token)), 401);
         $user = User::find($parts[1]);
         abort_unless($user instanceof User && $this->eligible($user) && $grant['binding'] === $this->binding($user), 401);
+        if (! $this->verified($user, $grant['status'])) {
+            $this->disconnect($user);
+            abort(401);
+        }
+
+        return [$user, $grant['digest']];
+    }
+
+    /** @return array{User, string} */
+    private function oauth(#[\SensitiveParameter] string $token): array
+    {
+        $issuer = OAuthResourceIndicator::issuer();
+        $resource = OAuthResourceIndicator::resource();
+        $scopes = config('bherila-auth.oauth_server.scopes');
+        try {
+            $keys = new ApiKeySet($issuer, config('bherila-auth.upload_agent.public_keys'), config('bherila-auth.upload_agent.revoked'));
+            $claims = (new ApiTokenVerifier($keys))->verify($token, $resource, $scopes, $scopes);
+        } catch (ApiKeysUnavailable) {
+            abort(503, '', ['Retry-After' => '60']);
+        }
+        abort_unless($claims && Str::isUuid($claims['grant_id'] ?? null)
+            && is_int($claims['recovery_epoch'] ?? null) && $claims['recovery_epoch'] > 0, 401);
+        $user = User::where('oauth_provider', SignIn::provider())->where('oauth_subject', $claims['sub'])->first();
+        abort_unless($user && $this->eligible($user) && $user->oauth_subject === $claims['sub'], 401);
+        $id = 'oauth:'.hash('sha256', serialize([$issuer, $resource, $claims['client_id'], $claims['grant_id']]));
+        $cache = "upload-agent:{$user->id}:{$id}";
+        if (! $this->verified($user, ['generation' => $claims['credential_version'], 'epoch' => $claims['recovery_epoch']])) {
+            Cache::forget($cache);
+            abort(401);
+        }
+
+        // A review may never outlive the signed credential which created it.
+        $expiry = now()->setTimestamp($claims['exp']);
+        request()->attributes->set('upload_agent_expiry', $expiry);
+        Cache::put($cache, $this->binding($user), $expiry);
+
+        return [$user, $id];
+    }
+
+    private function verified(User $user, ?array $status): bool
+    {
         if ($this->enforcement->enabled()) {
             try {
-                $this->provider->verify((string) $user->oauth_subject, $grant['status']['generation'], epoch: $grant['status']['epoch']);
+                $this->provider->verify((string) $user->oauth_subject, $status['generation'], epoch: $status['epoch']);
             } catch (ProviderSessionExpired) {
-                $this->disconnect($user);
-                abort(401);
+                return false;
             } catch (ProviderStatusUnavailable) {
                 abort(503);
             }
         }
 
-        return $user;
+        return true;
     }
 }

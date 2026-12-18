@@ -31,13 +31,20 @@
         <h1 class="text-2xl font-semibold">Organize uploads with an agent</h1>
         @isset($message)<p role="status" class="rounded-lg border p-4">{{ $message }}</p>@endisset
         @isset($connected)
-            <p>For 30 minutes, a connected agent can read metadata for your ready uploads, including private folder paths, filenames, capture times, destinations and privacy settings. It can list events and collections and propose changes.</p>
+            <p>A connected agent can read metadata for your ready uploads, including private folder paths, filenames, capture times, destinations and privacy settings. It can list events and collections and propose changes.</p>
             <p>Use a trusted MCP client. Review and confirm changes here yourself. The agent cannot download files or approve changes.</p>
+            <div class="space-y-2 rounded-xl border bg-card p-4">
+                <h2 class="font-semibold">Streamable HTTP server URL</h2>
+                <code class="block break-all">{{ config('bherila-auth.oauth_server.resource') }}</code>
+                @if(config('bherila-auth.upload_agent.enabled'))
+                    <p>Paste this URL into your client. Choose OAuth and approve access in your browser. The client can renew access automatically.</p>
+                    <a class="block underline" href="{{ rtrim(config('bherila-auth.oauth_server.issuer'), '/') }}/oauth/agents/connections">Manage connected agents</a>
+                    <p class="text-sm">Disconnecting stops renewal. Existing access lasts until the current token expires.</p>
+                @endif
+            </div>
+            <h2 class="font-semibold">Manual connection · 30 minutes</h2>
             @isset($token)
                 <div class="space-y-3 rounded-xl border bg-card p-4">
-                    <h2 class="font-semibold">Connect with Streamable HTTP</h2>
-                    <p>Server URL</p>
-                    <code class="block break-all">{{ rtrim(config('app.url'), '/') }}/api/mcp/uploads</code>
                     <label for="agent-token" class="block">Bearer token · shown once</label>
                     <input id="agent-token" class="w-full rounded border bg-background p-2 font-mono" readonly value="{{ $token }}">
                     <p class="text-sm">Copy it into the client’s private token field. Keep it out of chats and shared configuration.</p>
@@ -45,7 +52,7 @@
             @endisset
             @if($connected)
                 <form method="post" action="/uploads/agent/revoke">@csrf
-                    <button class="rounded-lg border px-4 py-3 font-semibold">Revoke agent access</button>
+                    <button class="rounded-lg border px-4 py-3 font-semibold">Revoke manual access</button>
                 </form>
             @else
                 <form method="post" action="/uploads/agent/connect">@csrf

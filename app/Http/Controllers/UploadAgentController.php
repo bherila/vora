@@ -38,7 +38,7 @@ final class UploadAgentController
     {
         $this->connection->disconnect($request->user());
 
-        return $this->page(['connected' => false, 'message' => 'Access revoked. Pending reviews have expired.']);
+        return $this->page(['connected' => false, 'message' => 'Manual access revoked. Its pending reviews have expired.']);
     }
 
     public function review(Request $request, string $id): Response
