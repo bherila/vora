@@ -81,6 +81,15 @@ final class RateLimits
     /** "Delete all not submitted" and discarding a batch, per account; each call deletes up to 500. */
     public const UPLOAD_DISCARD_PER_MINUTE = 10;
 
+    /**
+     * Interrupted-upload reminders, per account. The page reports each batch
+     * at most once a minute plus each state change, so a few tabs stay well
+     * inside the signal budget. Turning reminders on or off is a click.
+     */
+    public const UPLOAD_REMINDER_SIGNALS_PER_MINUTE = 30;
+
+    public const UPLOAD_REMINDER_OPT_IN_PER_MINUTE = 10;
+
     public static function register(): void
     {
         RateLimiter::for('upload-agent-ip', fn (Request $request): Limit => Limit::perMinute(120)->by('upload-agent-ip:'.$request->ip()));
@@ -94,6 +103,10 @@ final class RateLimits
         ]);
         RateLimiter::for('upload-discard', fn (Request $request): Limit => Limit::perMinute(self::UPLOAD_DISCARD_PER_MINUTE)
             ->by('upload-discard:'.self::subject($request)));
+        RateLimiter::for('upload-reminder-signal', fn (Request $request): Limit => Limit::perMinute(self::UPLOAD_REMINDER_SIGNALS_PER_MINUTE)
+            ->by('upload-reminder-signal:'.self::subject($request)));
+        RateLimiter::for('upload-reminder-opt-in', fn (Request $request): Limit => Limit::perMinute(self::UPLOAD_REMINDER_OPT_IN_PER_MINUTE)
+            ->by('upload-reminder-opt-in:'.self::subject($request)));
         RateLimiter::for('upload-reserve', fn (Request $request): Limit => Limit::perMinute(self::UPLOAD_RESERVE_PER_MINUTE)
             ->by('upload-reserve:'.self::subject($request).':'.self::uploadDestinationKind($request)));
         RateLimiter::for('upload-duplicates', fn (Request $request): Limit => Limit::perMinute(self::UPLOAD_DUPLICATES_PER_MINUTE)

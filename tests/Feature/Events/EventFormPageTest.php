@@ -41,8 +41,11 @@ class EventFormPageTest extends TestCase
         $this->assertContains($attendee->id, $ids);
         $this->assertNotContains($pending->id, $ids);
         $this->assertNotContains($inactive->id, $ids);
-        // The same people the dialog offered from /api/events/attendees.
-        $this->assertSame(array_column($this->getJson('/api/events/attendees')->assertOk()->json('data'), 'id'), $ids);
+        // Organizers pick from every approved account, including people with
+        // no Event yet, whom the Attendees directory does not list.
+        $directory = array_column($this->getJson('/api/events/attendees')->assertOk()->json('data'), 'id');
+        $this->assertSame([], array_diff($directory, $ids));
+        $this->assertNotContains($attendee->id, $directory);
         $this->assertSame(['id' => $attendee->id, 'display_name' => 'Approved attendee'], collect($form['attendees'])->firstWhere('id', $attendee->id));
     }
 

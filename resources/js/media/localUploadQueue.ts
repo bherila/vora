@@ -1,9 +1,26 @@
 import { asDestination, BACKGROUND_UPLOAD_LIMITS } from '@/media/backgroundUpload';
+import { debugQueueLimits, readUploadDebug } from '@/media/uploadDebug';
 import type { PreparedPhoto, PreparedTransfer, ServerUploadDestination } from '@/media/uploadMediaFile';
-import { type BatchSummary, type EntryInput, type FinishedUpload, openIndexedDbBackend, type PreparedBlobs, type PreparedRecord, type QueueEntry, UploadQueue } from '@/media/uploadQueueStore';
+import { type BatchSummary, type EntryInput, type FinishedUpload, openIndexedDbBackend, type PreparedBlobs, type PreparedRecord, type QueueEntry, type QueueLimits, UploadQueue } from '@/media/uploadQueueStore';
 import { QueueWriter, type SkipSet, type StageCandidate } from '@/media/uploadQueueWriter';
 
 let opened: Promise<UploadQueue | null> | undefined;
+
+function openQueue(limits: Partial<QueueLimits> | undefined): Promise<UploadQueue | null> {
+  const usable = typeof indexedDB !== 'undefined' && typeof navigator !== 'undefined' && typeof navigator.storage?.estimate === 'function';
+  if (!usable) return Promise.resolve(null);
+  return openIndexedDbBackend().then((backend) => (backend ? new UploadQueue(backend, limits ? { limits } : {}) : null)).catch(() => null);
+}
+
+/**
+ * How this page opens the queue. Always the defaults, except under the local
+ * #510 measurement flag (uploadDebug.ts): off for a baseline, or a 25, 50 or
+ * 100 MiB budget.
+ */
+export function localQueueOptions(): { enabled: boolean; limits: Partial<QueueLimits> | undefined } {
+  const debug = readUploadDebug();
+  return { enabled: debug?.persistence !== 'off', limits: debugQueueLimits(debug) };
+}
 
 /**
  * This page's handle on the device queue, or null where IndexedDB or storage
@@ -13,8 +30,8 @@ let opened: Promise<UploadQueue | null> | undefined;
 export function localQueue(): Promise<UploadQueue | null> {
   if (!opened) {
     try {
-      const usable = typeof navigator !== 'undefined' && typeof navigator.storage?.estimate === 'function';
-      opened = usable ? openIndexedDbBackend().then((backend) => (backend ? new UploadQueue(backend) : null)).catch(() => null) : Promise.resolve(null);
+      const { enabled, limits } = localQueueOptions();
+      opened = enabled ? openQueue(limits) : Promise.resolve(null);
     } catch {
       opened = Promise.resolve(null);
     }
@@ -27,10 +44,14 @@ export function setLocalQueue(queue: UploadQueue | null | undefined): void {
   opened = queue === undefined ? undefined : Promise.resolve(queue);
 }
 
-/** Sign-out: delete every account's local copies before leaving. Never throws. */
+/**
+ * Sign-out: delete every account's local copies before leaving. Never throws.
+ * A measurement with copies off still clears what an earlier run kept.
+ */
 export async function clearLocalUploadCopies(): Promise<void> {
   try {
-    // A missing storage estimate must not prevent sign-out cleanup.
+    // A missing storage estimate or a measurement with copies off must not
+    // prevent sign-out cleanup.
     const queue = await localQueue();
     if (queue) await queue.clearAll();
     else {

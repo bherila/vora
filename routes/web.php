@@ -67,6 +67,7 @@ use App\Http\Controllers\StoryController;
 use App\Http\Controllers\UploadAgentController;
 use App\Http\Controllers\UploadController;
 use App\Http\Controllers\UploadDuplicateController;
+use App\Http\Controllers\UploadReminderController;
 use App\Http\Controllers\VideoChapterController;
 use App\Http\Controllers\VideoMomentController;
 use App\Http\Controllers\YourMediaController;
@@ -422,6 +423,11 @@ Route::middleware(['auth', 'approved'])->group(function () {
         Route::patch('/batches/{batch}/destination', [UploadController::class, 'choose'])->whereUuid('batch')->middleware('throttle:upload-reserve');
         Route::get('/batches/{batch}', [UploadController::class, 'batch']);
         Route::delete('/unsubmitted', [UploadController::class, 'discard'])->middleware('throttle:upload-discard');
+        // Opt-in reminders for interrupted uploads: this device's choice, and
+        // the page's coalesced report for one batch (RateLimits).
+        Route::get('/reminders', [UploadReminderController::class, 'show']);
+        Route::put('/reminders', [UploadReminderController::class, 'update'])->middleware('throttle:upload-reminder-opt-in');
+        Route::post('/batches/{batch}/reminder', [UploadReminderController::class, 'signal'])->whereUuid('batch')->middleware('throttle:upload-reminder-signal');
     });
 
     Route::prefix('api/media')->group(function () {
