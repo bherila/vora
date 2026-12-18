@@ -71,6 +71,13 @@ final class RateLimits
 
     public const UPLOAD_SUBMIT_PER_HOUR = 300;
 
+    /**
+     * Saves on Admin → Features (PUT /api/admin/features), per administrator.
+     * Each save rewrites the site's features for everyone and adds an audit
+     * row, so a handful a minute is plenty for a person and bounds a script.
+     */
+    public const ADMIN_SITE_FEATURES_PER_MINUTE = 10;
+
     /** "Delete all not submitted" and discarding a batch, per account; each call deletes up to 500. */
     public const UPLOAD_DISCARD_PER_MINUTE = 10;
 
@@ -95,6 +102,9 @@ final class RateLimits
             RateLimiter::for($name, fn (Request $request): Limit => Limit::perMinute(self::LEGACY_UPLOAD_RESERVE_PER_MINUTE)
                 ->by($name.':'.self::subject($request)));
         }
+
+        RateLimiter::for('admin-site-features', fn (Request $request): Limit => Limit::perMinute(self::ADMIN_SITE_FEATURES_PER_MINUTE)
+            ->by('admin-site-features:'.self::subject($request)));
 
         foreach (self::ADMIN_DERIVATIVE_PER_MINUTE as $name => $perMinute) {
             RateLimiter::for($name, fn (Request $request): Limit => Limit::perMinute($perMinute)->by($name.':'.($request->user() !== null

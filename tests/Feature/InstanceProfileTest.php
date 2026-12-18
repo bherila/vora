@@ -95,7 +95,7 @@ class InstanceProfileTest extends TestCase
 
     public function test_event_navigation_home_and_account_destinations_do_not_link_disabled_modules(): void
     {
-        config(['instance.profile' => 'event', 'instance.modules' => array_fill_keys(['events', 'library', 'favorites'], true) + array_fill_keys(['community', 'chat', 'personas', 'stories', 'profiles', 'interests'], false)]);
+        config(['instance.profile' => 'event', 'instance.preferences.library_name' => 'my_collection', 'instance.modules' => array_fill_keys(['events', 'library', 'favorites'], true) + array_fill_keys(['community', 'chat', 'personas', 'stories', 'profiles', 'interests'], false)]);
         $user = User::factory()->approved()->create();
         InviteGrant::factory()->create(['user_id' => $user->id, 'quantity' => 2, 'remaining' => 2]);
         $this->actingAs($user)->get('/')->assertRedirect('/events');
@@ -114,8 +114,18 @@ class InstanceProfileTest extends TestCase
 
     public function test_event_guest_home_is_branded_for_event_media(): void
     {
-        config(['instance.preferences.guest_home' => 'event_welcome']);
+        config(['instance.modules.events' => true, 'instance.preferences.guest_home' => 'event_welcome']);
         $this->get('/')->assertOk()->assertSee('Share photos and videos from your events')->assertDontSee('creating, organizing, and sharing media, characters');
+    }
+
+    public function test_the_event_welcome_falls_back_to_the_home_page_while_events_are_off(): void
+    {
+        config(['instance.modules.events' => false, 'instance.preferences.guest_home' => 'event_welcome']);
+        $this->assertFalse(app(SiteFeatures::class)->showsEventWelcome());
+        $this->get('/')->assertOk()->assertDontSee('Share photos and videos from your events');
+
+        config(['instance.modules.events' => true]);
+        $this->get('/')->assertOk()->assertSee('Share photos and videos from your events');
     }
 
     public function test_the_guest_home_follows_the_saved_preference_not_the_deployment_profile(): void

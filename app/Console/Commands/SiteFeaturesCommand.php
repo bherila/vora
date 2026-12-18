@@ -4,6 +4,8 @@ namespace App\Console\Commands;
 
 use App\Enums\SiteFeature;
 use App\Exceptions\SiteFeaturesConflict;
+use App\Models\SiteFeatureChange;
+use App\Services\SiteFeatureChanges;
 use App\Support\SiteFeatures;
 use Illuminate\Console\Command;
 use InvalidArgumentException;
@@ -11,7 +13,7 @@ use InvalidArgumentException;
 /**
  * Report or change the site features in effect (docs/event-instances.md).
  * Once a state is saved, editing MODULE_* or APP_PROFILE no longer changes
- * it; an operator changes it here (or, later, in Admin → Features).
+ * it; an operator changes it here or in Admin → Features.
  */
 final class SiteFeaturesCommand extends Command
 {
@@ -21,7 +23,7 @@ final class SiteFeaturesCommand extends Command
 
     protected $description = 'Report, preserve or change site-wide features';
 
-    public function handle(SiteFeatures $features): int
+    public function handle(SiteFeatures $features, SiteFeatureChanges $changes): int
     {
         if ($this->option('initialize')) {
             $this->info($features->initialize() ? 'Saved the current features.' : 'Features were already saved; nothing changed.');
@@ -32,13 +34,14 @@ final class SiteFeaturesCommand extends Command
         if ($assignments !== []) {
             try {
                 [$switches, $preferences] = $this->parse($assignments);
-                $features->save($switches, $preferences, $features->revision());
+                // Audited like a change made in Admin → Features, with no account.
+                $saved = $changes->apply($switches, $preferences, $features->revision(), null, SiteFeatureChange::SOURCE_CONSOLE);
             } catch (InvalidArgumentException|SiteFeaturesConflict $exception) {
                 $this->error($exception->getMessage());
 
                 return self::FAILURE;
             }
-            $this->info('Saved.');
+            $this->info($saved === null ? 'Nothing changed.' : 'Saved.');
         }
 
         $this->line(json_encode([

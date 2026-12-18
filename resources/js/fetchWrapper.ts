@@ -20,6 +20,7 @@ export const fetchWrapper = {
   postResponse,
   patch,
   put,
+  putResponse,
   delete: _delete,
 }
 
@@ -51,8 +52,12 @@ function post(url: string, body: any) {
  * current state). Rejects only when the request itself fails.
  */
 function postResponse(url: string, body: any): Promise<{ ok: boolean; status: number; data: any }> {
+  return sendResponse('POST', url, body)
+}
+
+function sendResponse(method: 'POST' | 'PUT', url: string, body: any): Promise<{ ok: boolean; status: number; data: any }> {
   const requestOptions: RequestInit = {
-    method: 'POST',
+    method,
     headers: { ...JSON_HEADERS, 'Content-Type': 'application/json', 'X-CSRF-TOKEN': getCsrfToken() || '' },
     credentials: 'include' as RequestCredentials,
     body: JSON.stringify(body),
@@ -68,6 +73,11 @@ function postResponse(url: string, body: any): Promise<{ ok: boolean; status: nu
     }
     return { ok: response.ok, status: response.status, data }
   }))
+}
+
+/** PUT counterpart of postResponse: resolves with the status and body whatever the HTTP status. */
+function putResponse(url: string, body: any): Promise<{ ok: boolean; status: number; data: any }> {
+  return sendResponse('PUT', url, body)
 }
 
 function put(url: string, body: any) {

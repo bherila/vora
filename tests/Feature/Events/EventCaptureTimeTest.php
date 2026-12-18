@@ -8,6 +8,7 @@ use App\Models\Event;
 use App\Models\Media;
 use App\Models\User;
 use App\Services\FileStorageService;
+use App\Support\SiteFeatures;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
@@ -90,6 +91,12 @@ class EventCaptureTimeTest extends TestCase
         $this->assertSame(['Ceremony', 'Screenshot without EXIF', 'Speeches', 'First dance'], $titles('?sort=taken'));
         $this->assertSame(['Ceremony', 'Speeches', 'First dance', 'Screenshot without EXIF'], $titles('?sort=recent'));
         $this->getJson('/api/events/media?sort=random')->assertUnprocessable()->assertJsonValidationErrors('sort');
+
+        // The site's default order (Admin → Features) applies until a viewer picks one.
+        app(SiteFeatures::class)->save([], ['gallery_sort' => 'recent'], 0);
+        $this->assertSame(['Ceremony', 'Speeches', 'First dance', 'Screenshot without EXIF'], $titles(''));
+        $this->assertSame(['Ceremony', 'Screenshot without EXIF', 'Speeches', 'First dance'], $titles('?sort=taken'));
+        app(SiteFeatures::class)->save([], ['gallery_sort' => 'taken'], 1);
 
         // The gallery labels days and times in the Event's own time zone.
         $first = $this->getJson('/api/events/media')->assertOk()->json('data.0');

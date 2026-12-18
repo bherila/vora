@@ -143,6 +143,7 @@ class NavbarHydrationTest extends TestCase
             'Deleted content',
             'Duplicate clusters',
             'Thumbnails',
+            'Features',
             'Static pages',
             'App icon & name',
             'Interests',

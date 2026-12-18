@@ -14,6 +14,7 @@ use App\Http\Controllers\Admin\AdminMediaSettingsController;
 use App\Http\Controllers\Admin\AdminPostCommentController;
 use App\Http\Controllers\Admin\AdminPostController;
 use App\Http\Controllers\Admin\AdminReportController;
+use App\Http\Controllers\Admin\AdminSiteFeaturesController;
 use App\Http\Controllers\Admin\AdminStaticPageController;
 use App\Http\Controllers\Admin\AdminStorageSettingsController;
 use App\Http\Controllers\Admin\AdminStoryController;
@@ -543,6 +544,7 @@ Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('admin')->name
     Route::get('/deleted-content', [AdminDeletedContentController::class, 'index'])->name('deleted-content');
     Route::get('/pages', [AdminStaticPageController::class, 'index'])->name('pages');
     Route::get('/posts', fn () => view('admin.posts'))->name('posts');
+    Route::get('/features', [AdminSiteFeaturesController::class, 'index'])->name('features');
 });
 
 // Admin JSON API — session-authenticated (web middleware), admin-gated. The
@@ -552,6 +554,8 @@ Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('api/admin')->
     Route::get('/users', [AdminUserController::class, 'apiIndex']);
     Route::get('/users/{user}', [AdminUserController::class, 'show'])->withTrashed();
     Route::put('/storage-settings', AdminStorageSettingsController::class);
+    Route::get('/features', [AdminSiteFeaturesController::class, 'show']);
+    Route::put('/features', [AdminSiteFeaturesController::class, 'update'])->middleware('throttle:admin-site-features');
     Route::post('/users/{user}/approve', [AdminUserController::class, 'approve']);
     Route::patch('/users/{user}', [AdminUserController::class, 'update']);
     Route::post('/users/{user}/ban', [AdminUserController::class, 'ban']);

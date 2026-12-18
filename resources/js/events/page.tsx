@@ -22,7 +22,7 @@ import { registerShareTarget } from '@/events/sharedFiles';
 import { type EventAttendee, eventError, type EventMediaItem, type EventProfile, type EventSettings } from '@/events/types';
 import { type ListingResponse, useGalleryPages } from '@/events/useGalleryPages';
 import { fetchWrapper } from '@/fetchWrapper';
-import { moduleEnabled } from '@/instance';
+import { moduleEnabled, sitePreference } from '@/instance';
 import { BulkTransferActions } from '@/media/BulkTransferActions';
 import { GalleryBackToTop } from '@/media/GalleryBackToTop';
 import { useGallerySentinel, warmThumbnails } from '@/media/galleryLoading';
@@ -91,11 +91,13 @@ interface ListingFilters extends GallerySearch {
   featured: boolean;
   videoFilter: string;
   recent: boolean;
+  /** The site's default order; only a different choice is named in the request. */
+  defaultRecent: boolean;
   reviewMode: boolean;
 }
 
 /** All pages, including prefetched neighbours, share a single filter set. */
-function listingFilters({ eventUlid, section, viewerId, attendeeId, favoritesOf, featured, videoFilter, recent, reviewMode, title, from, to }: ListingFilters): string {
+function listingFilters({ eventUlid, section, viewerId, attendeeId, favoritesOf, featured, videoFilter, recent, defaultRecent, reviewMode, title, from, to }: ListingFilters): string {
   const search = new URLSearchParams();
   if (eventUlid) search.set('event_ulid', eventUlid);
   if (section === 'mine' && viewerId) search.set('attendee_id', String(viewerId));
@@ -103,7 +105,7 @@ function listingFilters({ eventUlid, section, viewerId, attendeeId, favoritesOf,
   if (favoritesOf) search.set('favorites_of', favoritesOf);
   if (featured) search.set('featured', '1');
   if (videoFilter) search.set('video', videoFilter);
-  if (recent) search.set('sort', 'recent');
+  if (recent !== defaultRecent) search.set('sort', recent ? 'recent' : 'taken');
   if (reviewMode) search.set('review', '1');
   if (title) search.set('title', title);
   if (from) search.set('from', from);
@@ -230,7 +232,10 @@ export function EventsPage() {
   const to = eventUlid ? params.get('to') ?? '' : '';
   const favoritesOf = favoritesEnabled ? params.get('favorites_of') ?? '' : '';
   const featured = favoritesEnabled && params.get('featured') === '1';
-  const recent = params.get('sort') === 'recent';
+  // The site's default order (Admin → Features) applies until the URL names one.
+  const defaultSort = sitePreference('gallery_sort');
+  const sortParam = params.get('sort');
+  const recent = sortParam === 'recent' || (sortParam !== 'taken' && defaultSort === 'recent');
   const videoFilter = ['4k', 'hfr'].includes(params.get('video') ?? '') ? params.get('video')! : '';
   const reviewMode = params.get('review') === '1';
   const itemUlid = params.get('item') ?? params.get('media') ?? '';
@@ -347,7 +352,7 @@ export function EventsPage() {
   }, [revision]);
 
   const viewerId = settings?.viewer_id;
-  const filters = listingFilters({ eventUlid, section, viewerId, attendeeId, favoritesOf, featured, videoFilter, recent, reviewMode, title, from, to });
+  const filters = listingFilters({ eventUlid, section, viewerId, attendeeId, favoritesOf, featured, videoFilter, recent, defaultRecent: defaultSort === 'recent', reviewMode, title, from, to });
   useEffect(() => {
     nextRequest.current?.abort();
     nextRequest.current = null;
@@ -589,6 +594,7 @@ export function EventsPage() {
 
   const curatorNames = settings?.featured_curators.map((curator) => curator.display_name).join(' & ') ?? '';
   const featuredLabel = curatorNames ? `${curatorNames}’s favorites` : 'Featured favorites';
+  const libraryName = sitePreference('library_name') === 'my_collection' ? 'My collection' : 'Library';
   const filtersActive = !!title || !!from || !!to || !!attendeeId || !!favoritesOf || featured || !!videoFilter || section === 'mine';
   const filtersVisible = filtersOpen ?? filtersActive;
   const searchGallery = (values: GallerySearch): void => {
@@ -643,8 +649,8 @@ export function EventsPage() {
         {settings?.is_admin && (pendingReviewCount > 0 || reviewMode) && <a href={reviewUrl} aria-current={reviewMode ? 'page' : undefined} className={tabClassName} aria-label={`Awaiting review (${pendingReviewCount})`}>
           <span className="sm:hidden">Review</span><span className="hidden sm:inline">Awaiting review</span> ({pendingReviewCount})
         </a>}
-        {moduleEnabled('library') && <a href="/library" className={tabClassName} aria-label="My collection" title="My collection">
-          <FolderHeart aria-hidden="true" className="size-5 sm:hidden" /><span className="hidden sm:inline">My collection</span>
+        {moduleEnabled('library') && <a href="/library" className={tabClassName} aria-label={libraryName} title={libraryName}>
+          <FolderHeart aria-hidden="true" className="size-5 sm:hidden" /><span className="hidden sm:inline">{libraryName}</span>
         </a>}
       </nav>
     </header>
@@ -669,7 +675,7 @@ export function EventsPage() {
         {filtersActive && <a href={clearFiltersUrl} className="basis-full whitespace-nowrap text-sm underline underline-offset-4 lg:basis-auto">Clear filters</a>}
         {showMedia && (
           <div className="ml-auto flex w-full flex-wrap items-center justify-end gap-2 md:w-auto">
-            <select aria-label="Sort media" className="mr-auto h-9 min-w-0 rounded-md border bg-background px-2 text-sm md:mr-0" value={recent ? 'recent' : ''} onChange={(event) => navigate(pageUrl(params, { sort: event.target.value || null, page: null, item: null }))}><option value="">Time taken</option><option value="recent">Recently added</option></select>
+            <select aria-label="Sort media" className="mr-auto h-9 min-w-0 rounded-md border bg-background px-2 text-sm md:mr-0" value={recent ? 'recent' : 'taken'} onChange={(event) => navigate(pageUrl(params, { sort: event.target.value === defaultSort ? null : event.target.value, page: null, item: null }))}><option value="taken">Time taken</option><option value="recent">Recently uploaded</option></select>
             {view === 'gallery' && !loading && selectableItems.length > 0 && <Button size="sm" variant={selecting ? 'default' : 'outline'} aria-pressed={selecting} onClick={() => { if (selecting) setSelectedIds([]); setSelecting(!selecting); }}>{selecting ? 'Cancel' : 'Select'}</Button>}
             <div role="group" aria-label="Layout" className="inline-flex overflow-hidden rounded-md border">
               <Button variant="ghost" size="icon-sm" className="rounded-none aria-pressed:bg-muted" aria-label="Gallery view" title="Gallery view" aria-pressed={view === 'gallery'} onClick={() => changeView('gallery')}><LayoutGrid aria-hidden="true" /></Button>

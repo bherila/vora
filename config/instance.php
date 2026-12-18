@@ -39,5 +39,7 @@ return [
         'guest_home' => $event ? 'event_welcome' : 'home_page',
         'library_access' => $event ? 'everyone' : 'per_account',
         'library_name' => $event ? 'my_collection' : 'library',
+        // Capture time suits Events; "recent" opens on the newest uploads.
+        'gallery_sort' => 'taken',
     ],
 ];

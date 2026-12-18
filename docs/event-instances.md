@@ -20,10 +20,12 @@ These are the installation's *deployment defaults*; see
 
 `App\Support\SiteFeatures` is the one place that decides which features are on
 (`App\Enums\SiteFeature`: events, personas, stories, chat, discussions,
-community, profiles, interests, library, favorites) and four site preferences
+community, profiles, interests, library, favorites) and five site preferences
 (`App\Enums\SitePreference`): the guest home (Home page or Event welcome), the
 signed-in home (Events, Feed or Settings), Library access (accounts an admin
-enables, or everyone) and the Library's name ("Library" or "My collection").
+enables, or everyone), the Library's name ("Library" or "My collection", used in
+the account menu, the Event page and every Library page) and the default order
+of Event galleries (Time taken or Recently uploaded).
 Pages, APIs, route gates, Blade, the browser's initial data (`instance.ts`), jobs
 and notifications all read it. The deployment profile does not drive any of
 them.
@@ -32,7 +34,9 @@ them.
 `MODULE_<NAME>_ENABLED` override; otherwise the `APP_PROFILE` default in
 `config/instance.php`. Until it is saved, the signed-in home follows the enabled
 features: Events, else the Feed, else Settings. A saved home whose feature is
-off falls back the same way.
+off falls back the same way, and a saved Event welcome shows the Home page while
+Events is off. The saved choice is kept and applies again when its feature is
+back on.
 
 **Upgrades keep the current site.** The migration
 `2026_12_18_000000_preserve_site_features` saves an existing installation's
@@ -47,8 +51,14 @@ deployment defaults until someone saves a choice. To pin them earlier, run
 `php artisan ops:site-features --initialize`; it saves the current state only if
 none is saved, so repeating it is harmless.
 
-**Changing features.** Until Admin → Features exists, an operator changes them on
-the host:
+**Changing features.** Admins use **Admin → Features** (`/admin/features`). It
+lists each feature with a plain name, a description and what it needs, shows
+the site preferences for features that are on, and summarizes what a save will
+do before it is made. A feature that would be on without one it needs is never
+switched on for the admin: the page offers both ways out, and the server refuses
+the save with the same explanation. All changes are saved together against the
+revision the page loaded; if another admin saved meanwhile, nothing is written
+and the page asks to reload. Operators can still change them on the host:
 
 ```bash
 php artisan ops:site-features                       # what is in effect, and its source
@@ -58,6 +68,12 @@ php artisan ops:site-features --set=chat=off --set=library_access=everyone
 Every `--set` is validated against the allowlist and saved together as the next
 revision; a change saved meanwhile by someone else is refused, not overwritten.
 Keys not named keep their current value, which the first save also pins.
+
+**Audit.** Every save, from the page or the command, writes one
+`site_feature_changes` row in the same transaction: the account (none for the
+command line; cleared if the account is erased), the revision it produced and
+each changed value before and after. Admin → Features lists the 20 most recent.
+The table is kept when its migration is rolled back.
 
 **Caching.** A request or queued job reads the saved row once; the queue worker
 forgets it before the next job. Writes clear the cached row after they commit,
