@@ -101,6 +101,42 @@ it('finds a file the server finished when the response was lost, without sending
   expect(fetchWrapper.post).toHaveBeenCalledWith('/api/uploads/commit', expect.objectContaining({ media_ulids: [ulidOf(9)] }));
 });
 
+it.each([0, 1])('does not recreate a reservation discarded or submitted in another tab (%i submitted)', async (submitted) => {
+  jest.mocked(uploadMediaFile)
+    .mockRejectedValueOnce(transient({ mediaId: 9, sessionKey: 'k' }))
+    .mockResolvedValue({ id: 10, ulid: ulidOf(10) });
+  server.mockResolvedValue(batchPage([{ id: 10, ready: true }], submitted));
+  render(<Harness />);
+  choose(['a.jpg', 'b.jpg']);
+  await screen.findByRole('button', { name: 'a.jpg, failed. Retry' });
+
+  returnToPage();
+  await tick(3_000);
+  expect(screen.queryByRole('button', { name: /^a\.jpg,/ })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Add 1 file to Family' })).toBeEnabled();
+  if (submitted) expect(screen.getByText(/1 file already submitted/)).toBeVisible();
+  expect(uploadMediaFile).toHaveBeenCalledTimes(2);
+  expect(fetchWrapper.post).not.toHaveBeenCalled();
+});
+
+it('requires a pending row before resuming when the batch changed during the read', async () => {
+  jest.mocked(uploadMediaFile)
+    .mockRejectedValueOnce(transient({ mediaId: 9, sessionKey: 'k' }))
+    .mockResolvedValue({ id: 9, ulid: ulidOf(9) });
+  server.mockResolvedValue(respond({ data: [], batch: { not_submitted_count: 1 }, meta: { last_page: 1, total: 0 } }));
+  render(<Harness />);
+  choose(['a.jpg']);
+  await screen.findByRole('button', { name: 'a.jpg, failed. Retry' });
+
+  returnToPage();
+  await tick(3_000);
+  expect(uploadMediaFile).toHaveBeenCalledTimes(1);
+  server.mockResolvedValue(batchPage([{ id: 9, ready: false }]));
+  returnToPage();
+  await tick(3_000);
+  expect(uploadMediaFile).toHaveBeenCalledTimes(2);
+});
+
 it('coalesces rapid hide and show, online and pageshow into one check and one attempt per file', async () => {
   let calls = 0;
   jest.mocked(uploadMediaFile).mockImplementation(async ({ file }) => {
@@ -147,6 +183,23 @@ it('retries a failed check and then recovers, without resuming in between', asyn
   await tick(3_000);
   await screen.findByRole('button', { name: 'a.jpg, uploaded' });
   expect(screen.queryByText(/Couldn’t check your uploads/)).toBeNull();
+  expect(uploadMediaFile).toHaveBeenCalledTimes(2);
+});
+
+it.each([429, 503])('honors the final HTTP %i Retry-After across repeated returns', async (status) => {
+  jest.mocked(uploadMediaFile)
+    .mockRejectedValueOnce(new UploadAttemptError('Please wait.', false, null, false, null, status, 30_000))
+    .mockResolvedValue({ id: 9, ulid: ulidOf(9) });
+  render(<Harness />);
+  choose(['a.jpg']);
+  await screen.findByRole('button', { name: 'a.jpg, failed. Retry' });
+
+  for (let i = 0; i < 3; i++) {
+    returnToPage();
+    await tick(8_000);
+  }
+  expect(uploadMediaFile).toHaveBeenCalledTimes(1);
+  await tick(10_000);
   expect(uploadMediaFile).toHaveBeenCalledTimes(2);
 });
 

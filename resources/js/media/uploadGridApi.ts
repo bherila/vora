@@ -116,7 +116,9 @@ export async function readBatchState(batch: string, needRows: (summary: Unsubmit
     const current = page === 1 ? first : await read(page);
     // A Submit or delete elsewhere moves rows between pages. A row can then
     // be missed, so absence proves nothing; a row that is present still counts.
-    if (current.meta.total !== first.meta.total || current.batch?.submitted_count !== summary?.submitted_count) complete = false;
+    if (current.meta.total !== first.meta.total || current.meta.last_page !== first.meta.last_page
+      || current.batch?.submitted_count !== summary?.submitted_count
+      || (current.batch && current.batch.not_submitted_count !== current.meta.total)) complete = false;
     for (const item of current.data) rows.set(item.id, item.upload_status === 'ready');
   }
   if (first.meta.total !== undefined && rows.size !== first.meta.total) complete = false;
