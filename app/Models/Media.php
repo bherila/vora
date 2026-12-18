@@ -455,6 +455,17 @@ class Media extends Model
         });
     }
 
+    public function isGalleryHidden(): bool
+    {
+        return in_array($this->moderation_status, [ModerationStatus::Hidden, ModerationStatus::Requested], true);
+    }
+
+    public function hideFromGalleries(User $admin, ?string $notes): void
+    {
+        $this->setModeration(ModerationStatus::Hidden, $admin, $notes);
+        $this->shareLinks()->whereNull('revoked_at')->update(['revoked_at' => now(), 'revoked_by_user_id' => $admin->id]);
+    }
+
     public function isGalleryMedia(): bool
     {
         return $this->purpose === MediaPurpose::Gallery;
@@ -579,6 +590,7 @@ class Media extends Model
         $display = $this->playbackDisplayKey();
 
         return substr(hash('sha256', $this->playbackObjectKey().'|'.$this->playbackThumbnailKey()
+            .($this->isGalleryHidden() ? '|'.$this->moderation_status->value : '')
             .($live !== null ? '|'.$live : '').($display !== null ? '|display:'.$display : '')), 0, 16);
     }
 

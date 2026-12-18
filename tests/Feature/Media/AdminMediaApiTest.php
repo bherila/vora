@@ -2,9 +2,15 @@
 
 namespace Tests\Feature\Media;
 
+use App\Enums\Audience;
 use App\Models\Media;
 use App\Models\User;
+use App\Services\Chat\ChatPhotos;
 use App\Services\FileStorageService;
+use App\Services\Library\LibraryAccess;
+use App\Services\Library\LibraryService;
+use App\Services\Media\MediaModerationService;
+use App\Services\Media\ShareLinkService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Mockery\MockInterface;
 use Tests\TestCase;
@@ -23,6 +29,67 @@ class AdminMediaApiTest extends TestCase
             $mock->shouldReceive('copyFile')->andReturn(true);
             $mock->shouldReceive('deleteFile')->andReturn(true);
         });
+    }
+
+    public function test_hidden_upload_keeps_private_grants_and_requires_a_current_admin_decision(): void
+    {
+        $this->fakeStorage();
+        $admin = User::factory()->admin()->create();
+        $owner = User::factory()->approved()->create(['share_links_enabled' => true]);
+        $guest = User::factory()->approved()->create();
+        $media = Media::factory()->for($owner)->approved()->preparedForReview()->create(['file_hash' => str_repeat('b', 64)]);
+        $copy = Media::factory()->for($guest)->approved()->create(['file_hash' => $media->file_hash]);
+        $links = app(ShareLinkService::class);
+        $link = $links->create($owner, $media, 1)['link'];
+        app(LibraryService::class)->referenceMedia($guest, $media);
+        $moderate = "/api/admin/media/{$media->id}/moderate";
+        $path = "/api/media/by-ulid/{$media->ulid}";
+        $decision = fn (string $action) => ['action' => $action, 'review_version' => $media->refresh()->reviewVersion(), 'notes' => 'Internal note'];
+
+        $this->actingAs($admin)->postJson($moderate, ['action' => 'hide'])->assertUnprocessable();
+        $this->postJson($moderate, $decision('hide'))->assertOk();
+        $this->assertNotNull($link->refresh()->revoked_at);
+        $this->assertTrue($media->refresh()->isGalleryHidden());
+        $this->assertTrue($copy->refresh()->isApprovedContent());
+        $this->assertFalse($links->canCreate($owner, $media));
+        $this->assertFalse(app(MediaModerationService::class)->approve($media, null));
+        $this->assertTrue(app(LibraryAccess::class)->canViewMedia($guest, $media));
+        $this->assertTrue(app(ChatPhotos::class)->owned($owner)->whereKey($media)->exists());
+        $stale = $decision('restore');
+        $this->actingAs($guest)->getJson($path)->assertNotFound();
+        $this->postJson("$path/request-review")->assertNotFound();
+        $this->actingAs($owner)->getJson($path)->assertOk()->assertJsonFragment(['gallery_hidden' => true])->assertDontSee('Internal note');
+        $this->postJson("$path/request-review")->assertOk();
+        $this->postJson("$path/request-review")->assertOk();
+        $this->actingAs($admin)->getJson('/api/admin/media?status=requested')->assertOk()->assertJsonCount(1, 'data');
+        $this->postJson($moderate, $stale)->assertConflict();
+        $this->postJson($moderate, $decision('approve'))->assertConflict();
+        $this->postJson($moderate, $decision('keep_hidden'))->assertOk();
+        $media->refresh()->forceFill(['audience' => Audience::SpecificPeople])->save();
+        $this->postJson($moderate, $decision('restore'))->assertOk();
+        $this->assertTrue($media->refresh()->isApprovedContent());
+        $this->assertSame(Audience::SpecificPeople, $media->audience);
+        $this->assertNotNull($link->refresh()->revoked_at);
+        $this->actingAs($guest)->getJson($path)->assertNotFound();
+    }
+
+    public function test_pending_upload_can_be_hidden_without_publication_and_hard_rejection_still_wins(): void
+    {
+        $this->fakeStorage();
+        $admin = User::factory()->admin()->create();
+        $owner = User::factory()->approved()->create();
+        $guest = User::factory()->approved()->create();
+        $media = Media::factory()->for($owner)->unsubmitted()->create();
+        $path = "/api/admin/media/{$media->id}/moderate";
+        $this->actingAs($admin)->postJson($path, ['action' => 'hide', 'review_version' => $media->reviewVersion()])->assertOk();
+        $this->assertTrue($media->refresh()->isGalleryHidden());
+        $this->assertNotNull($media->reviewed_object_id);
+        $this->assertTrue(app(ChatPhotos::class)->owned($owner)->whereKey($media)->exists());
+        app(LibraryService::class)->referenceMedia($guest, $media);
+        $this->postJson($path, ['action' => 'reject', 'review_version' => $media->reviewVersion()])->assertOk();
+        $this->assertFalse(app(LibraryAccess::class)->canViewMedia($guest, $media->refresh()));
+        $this->assertFalse(app(ChatPhotos::class)->owned($owner)->whereKey($media)->exists());
+        $this->postJson($path, ['action' => 'restore', 'review_version' => $media->reviewVersion()])->assertUnprocessable();
     }
 
     public function test_admin_sees_all_media_with_moderation_fields(): void

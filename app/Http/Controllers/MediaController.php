@@ -438,6 +438,19 @@ class MediaController extends Controller implements HasMiddleware
         }
     }
 
+    public function requestGalleryReview(Request $request, string $ulid): JsonResponse
+    {
+        DB::transaction(function () use ($request, $ulid): void {
+            $media = Media::query()->where('ulid', $ulid)->where('user_id', $request->user()->id)->lockForUpdate()->firstOrFail();
+            abort_unless($media->isGalleryHidden(), 404);
+            if ($media->moderation_status === ModerationStatus::Hidden) {
+                $media->forceFill(['moderation_status' => ModerationStatus::Requested])->save();
+            }
+        });
+
+        return response()->json(['success' => true]);
+    }
+
     /**
      * Show a single item by id. Numeric ids are only for the uploader's
      * management surface (admins bypass via policy); shareable access uses ULIDs.

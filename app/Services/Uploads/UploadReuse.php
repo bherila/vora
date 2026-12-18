@@ -47,7 +47,7 @@ class UploadReuse
         if ($media->user_id !== $owner->id) {
             return 'This upload is not available.';
         }
-        if ($media->trashed() || $media->isRejected()) {
+        if ($media->trashed() || $media->isRejected() || $media->isGalleryHidden() || $media->purpose === MediaPurpose::Chat) {
             return 'This upload cannot be shared.';
         }
         if (! $media->isReady()) {
