@@ -85,7 +85,8 @@ class AdminUserTest extends TestCase
 
         $this->actingAs($admin)->postJson("/api/admin/users/{$pending->id}/approve")
             ->assertStatus(422)
-            ->assertJsonPath('message', 'Users must verify their email before they can be approved.');
+            ->assertJsonPath('reason', 'email_verification')
+            ->assertJsonPath('message', 'This person must verify their email before you approve them.');
 
         $pending->refresh();
         $this->assertNull($pending->approved_at);

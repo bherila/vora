@@ -10,6 +10,7 @@ use App\Http\Requests\Admin\AdminUserIndexRequest;
 use App\Http\Requests\Admin\AdminUserUpdateRequest;
 use App\Models\InviteGrant;
 use App\Models\User;
+use App\Services\Admin\AttendeeAccess;
 use App\Services\Auth\ApplicationAdministrators;
 use App\Services\Auth\ProviderInviteRules;
 use App\Services\Auth\SignIn;
@@ -43,6 +44,7 @@ class AdminUserController extends Controller
         private readonly AccountStorageLimit $storageLimits,
         private readonly ApplicationAdministrators $administrators,
         private readonly ProviderInviteRules $inviteRules,
+        private readonly AttendeeAccess $access,
     ) {}
 
     /**
@@ -60,22 +62,7 @@ class AdminUserController extends Controller
     public function apiIndex(AdminUserIndexRequest $request): JsonResponse
     {
         $query = $this->usersForStatus($request->validated('status', 'all'));
-        $search = trim((string) $request->validated('search', ''));
-        if ($search !== '') {
-            // Search has the same literal substring meaning as the directory's
-            // old browser filter; '%' and '_' are not wildcard controls.
-            $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($search, 'UTF-8')).'%';
-            // SQLite's built-in LOWER only handles ASCII. Our connector adds a
-            // separate Unicode-aware function without changing other SQL users.
-            $lower = $query->getConnection()->getDriverName() === 'sqlite' ? 'vora_unicode_lower' : 'LOWER';
-            // MySQL's default collation also folds accents; browser substring
-            // search did not. Compare the case-folded text with a binary collation.
-            $collation = in_array($query->getConnection()->getDriverName(), ['mysql', 'mariadb'], true)
-                ? ' COLLATE utf8mb4_bin' : '';
-            $query->where(fn (Builder $users) => $users->whereRaw("{$lower}(name){$collation} LIKE ? ESCAPE '!'", [$pattern])
-                ->orWhereRaw("{$lower}(display_name){$collation} LIKE ? ESCAPE '!'", [$pattern])
-                ->orWhereRaw("{$lower}(email){$collation} LIKE ? ESCAPE '!'", [$pattern]));
-        }
+        $this->access->search($query, (string) $request->validated('search', ''));
         $page = $query->with(['invitedBy:id,display_name', 'restrictions'])
             ->orderByDesc('id')->paginate(30);
         $balances = $this->inviteBalances($page->getCollection()->modelKeys(), $request->user());
@@ -117,7 +104,7 @@ class AdminUserController extends Controller
         }
 
         return match ($status) {
-            'pending' => $query->pendingApproval(),
+            'pending' => $this->access->pending($query),
             'restricted' => $query->whereHas('restrictions', fn (Builder $restrictions) => $restrictions->active()),
             'banned' => $query->whereNotNull('banned_at'),
             // User::isAdmin() also recognizes the primary account without a flag.
@@ -156,17 +143,19 @@ class AdminUserController extends Controller
      */
     public function approve(Request $request, User $user): JsonResponse
     {
-        if (! $user->hasVerifiedEmail()) {
+        $blocker = $this->access->approvalBlocker($user);
+        if ($blocker !== null) {
             return response()->json([
                 'success' => false,
-                'message' => 'Users must verify their email before they can be approved.',
+                'reason' => $blocker,
+                'message' => $this->access->message($blocker, 'approve them'),
             ], 422);
         }
 
+        // Approval never changes whether the account is enabled.
         $user->forceFill([
             'approved_at' => now(),
             'approved_by_user_id' => $request->user()->id,
-            'is_disabled' => false,
         ])->save();
 
         return response()->json(['success' => true, 'data' => $this->present($user, $this->settings->defaultStorageLimitBytes())]);
@@ -506,6 +495,8 @@ class AdminUserController extends Controller
             'name_locked' => (bool) $user->name_locked,
             'id_verified_at' => $user->id_verified_at?->toIso8601String(),
             'approved_at' => $user->approved_at?->toIso8601String(),
+            // Why Approve is unavailable (AttendeeAccess reasons); null once approved or when it can be.
+            'approval_blocker' => $user->isApproved() ? null : $this->access->approvalBlocker($user),
             'last_login_at' => $user->last_login_at?->toIso8601String(),
             'created_at' => $user->created_at?->toIso8601String(),
 

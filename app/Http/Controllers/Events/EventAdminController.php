@@ -7,6 +7,7 @@ use App\Http\Requests\Events\EventSettingsRequest;
 use App\Http\Requests\Events\EventUpdateRequest;
 use App\Models\Event;
 use App\Models\User;
+use App\Services\Admin\AttendeeAccess;
 use App\Services\Events\EventPresenter;
 use App\Services\Events\EventSettings;
 use App\Support\BlockGraph;
@@ -20,7 +21,10 @@ use Illuminate\View\View;
 
 class EventAdminController extends Controller
 {
-    public function __construct(private readonly EventPresenter $presenter) {}
+    public function __construct(
+        private readonly EventPresenter $presenter,
+        private readonly AttendeeAccess $access,
+    ) {}
 
     /** The Create event page (/events/new); it saves through store(). */
     public function create(Request $request): View
@@ -37,17 +41,25 @@ class EventAdminController extends Controller
     /**
      * The event form's bootstrap: the event as the events list presents it to
      * an admin (with member_ids), and the attendees the picker may offer:
-     * every approved, active account, including people with no Event yet.
+     * everyone who can be added to an Event (AttendeeAccess::membershipBlocker),
+     * including people with no Event yet, plus the Event's current members so
+     * an admin can still see and remove one who no longer qualifies.
      * /api/events/attendees lists only the attendees a viewer can discover.
      */
     private function formPage(Request $request, ?Event $event): View
     {
-        $attendees = User::query()->active()->whereNotNull('approved_at');
+        $memberIds = $event?->members->modelKeys() ?? [];
+        $attendees = User::query()->where(fn ($users) => $users
+            ->where(fn ($eligible) => $eligible->active()->whereNotNull('approved_at')
+                ->whereNull('banned_at')->whereNotNull('email_verified_at'))
+            ->orWhereIn('id', $memberIds));
         BlockGraph::visibleTo($attendees, $request->user(), 'users.id');
 
         return view('events.form', ['initialData' => ['eventForm' => [
             'event' => $event === null ? null : $this->presenter->summary($event, $request->user()),
             'attendees' => $attendees->orderBy('display_name')->orderBy('id')->get()
+                // The age rule is computed per person, so it is applied here.
+                ->filter(fn (User $user): bool => in_array($user->id, $memberIds, true) || $this->access->membershipBlocker($user) === null)
                 ->map(fn (User $user): array => ['id' => $user->id, 'display_name' => $user->display_name])->values()->all(),
         ]]]);
     }
@@ -83,8 +95,15 @@ class EventAdminController extends Controller
             $ids = array_map('intval', $data['member_ids'] ?? []);
             $lockIds = array_unique([...$ids, $request->user()->id]);
             $users = User::query()->whereIn('id', $lockIds)->orderBy('id')->lockForUpdate()->get();
-            abort_unless($users->whereIn('id', $ids)->count() === count($ids) && $users->whereIn('id', $ids)->every(fn (User $user): bool => $user->isActive() && $user->isApproved()), 422, 'Only active approved attendees can be selected.');
+            abort_unless($users->whereIn('id', $ids)->count() === count($ids), 422, 'An attendee no longer exists. Refresh and try again.');
             $event = $event === null ? new Event : Event::query()->whereKey($event->id)->lockForUpdate()->firstOrFail();
+            // The same rule as Manage attendees: current members may stay or be
+            // removed, and only people who qualify can be added.
+            $current = $event->exists ? $event->members()->pluck('users.id')->all() : [];
+            foreach ($users->whereIn('id', array_diff($ids, $current)) as $added) {
+                $blocker = $this->access->membershipBlocker($added);
+                abort_if($blocker !== null, 422, $this->access->message($blocker ?? '', 'add '.$added->display_name.' to an Event'));
+            }
             $fields = Arr::except($data, ['member_ids']);
             foreach (['starts_at', 'ends_at'] as $field) {
                 if (isset($fields[$field])) {
