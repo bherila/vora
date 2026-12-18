@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\Audience;
 use App\Enums\LocationAudience;
 use App\Http\Middleware\EnsureNotBanned;
+use App\Services\Admin\AttendeeAccess;
 use App\Services\Auth\ProviderInvitationService;
 use App\Services\Location\LocationVisibility;
 use App\Support\InstanceFeatures;
@@ -195,6 +196,19 @@ class User extends Authenticatable implements MustVerifyEmail
     public function isPendingApproval(): bool
     {
         return $this->approved_at === null && ! $this->is_disabled;
+    }
+
+    /**
+     * Accounts an admin can still approve: see {@see AttendeeAccess::pending()}.
+     * Unlike {@see self::isPendingApproval()}, which decides what a signed-in
+     * account sees, this leaves out banned and deactivated accounts.
+     *
+     * @param  Builder<User>  $query
+     * @return Builder<User>
+     */
+    public function scopePendingApproval(Builder $query): Builder
+    {
+        return app(AttendeeAccess::class)->pending($query);
     }
 
     /**
