@@ -256,7 +256,78 @@ during the pass join it.
   the rest explicitly.
 - **Tabs.** Where the browser supports Web Locks, each file's transfer holds
   a lock named after its hash. A second tab waits and then finds the file as a
-  duplicate instead of sending it again. #505 and #508 reuse this claim for
-  retained files and a worker.
+  duplicate instead of sending it again. A file kept on this device also holds
+  a renewable claim in the device queue (below), which #508's worker can see.
 
 Physical lock and unlock behavior is recorded separately with #238.
+
+### Keeping files on this device
+
+While a batch uploads, the page copies a bounded set of photo originals into
+IndexedDB (`vora-upload-queue`), so a reopened page can continue them without
+the picker. Uploading starts at once and never waits for these copies. The
+server's batch stays authoritative: the copies are never a source of what to
+submit, who may see it or where it goes.
+
+- **What is kept.** For every selected photo or video: its name (or folder
+  path), type, size, modification time, selection order, and, once reserved,
+  the server's media id and the file's SHA-256. Bytes are kept only for photos
+  (a Live Photo's still and clip together, or neither), stored as the
+  browser's own Blob, never base64. Videos stay on the resumable multipart
+  path. A file's identity is a random item id, never its name, size or dates.
+  No signed URL, cookie, bearer or CSRF token is stored.
+- **Which files.** One writer copies one file at a time, in short
+  transactions, asking the page for the next file only when it is free. It
+  prefers the files furthest back in the queue (the ones still unsent when an
+  interruption comes), and skips files about to start or already sending,
+  confirmed duplicates and repeats, and any file too large for what is left.
+  No progress event writes storage.
+- **Budgets** (`UPLOAD_QUEUE_LIMITS` in `uploadQueueStore.ts`, first defaults
+  for #510 to tune):
+  - at most **100 MiB (104,857,600 bytes)** staged across the origin: every
+    tab and the worker;
+  - at most **100 MiB of attempted writes per batch**, cumulative across
+    reloads. Space freed by finished uploads is not refilled, so a 1 GB
+    selection uploads in full while attempting at most 100 MiB of local writes;
+  - at most **10% of the free space** `navigator.storage.estimate()` reports,
+    counting what the queue already wrote and its pending reservations.
+  A file's size (both halves of a Live Photo) is reserved in one transaction
+  before any bytes are copied, so two tabs and a worker can't take the same
+  last space. Failed and abandoned writes stay charged to their batch.
+  Startup recounts the origin total from what is actually kept, so a restart
+  never charges the same bytes twice. When the browser refuses a write for
+  quota, staging stops on every tab for 10 minutes; nothing retries in a loop.
+  Without IndexedDB or a usable estimate, uploads work as before with the
+  count-only checkpoint in `uploadRecovery.ts`. These caps never limit what
+  can be selected, sent or stored on the server.
+- **When copies go.** A copy is deleted when its file is confirmed on the
+  server, found to be a duplicate, removed, or its batch is submitted,
+  discarded or started over. A tombstone keeps a late write from bringing a
+  removed file back, and a discarded batch is never staged again. Sign-out
+  clears every account's copies; a different account signing in clears the
+  previous one's; anything older than **7 days** is deleted at the next
+  startup, along with damaged records and abandoned writes. "Clear local
+  copies" deletes this account's copies (drafts already uploaded stay) and
+  leaves their batch budgets spent. The page tells the owner how many files
+  are saved for recovery and how much space they use, and asks them to keep
+  Vora open for the rest. It never promises a whole selection survives.
+- **Reopening.** The queue is keyed by the signed-in account, so another
+  account, even with the same batch id, never sees its names, previews or
+  bytes. After the page checks the account and its batches, a batch the server
+  says has ended (submitted or discarded elsewhere) is deleted locally, never
+  revived. Continue rebuilds ready tiles from the server, resumes a kept file
+  with an unfinished row on that row (a finished one counts as uploaded), and
+  checks a kept file that was never reserved like a new selection. A batch
+  that closed before its first reservation is offered from the device alone.
+  Only the files not kept are named for selecting again; their names are then
+  handed to the page and no longer stored. Each kept file is checked first: a
+  size mismatch or an unreadable first byte means it is named instead. Nothing
+  is submitted automatically.
+- **Claims.** Each kept file's transfer holds a claim in its queue entry
+  (60 s, renewed while it runs). A claim never renewed is abandoned and can be
+  taken over; facts recorded under a claim that was taken over are refused.
+  The store and writer (`uploadQueueStore.ts`, `uploadQueueWriter.ts`) use no
+  window, DOM or localStorage, so the service worker can share them.
+
+Measurements and physical-device checks for these defaults are tracked in
+#510 and #238.

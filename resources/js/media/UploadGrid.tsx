@@ -14,13 +14,14 @@ import { useOnline } from '@/lib/useOnline';
 import { cn } from '@/lib/utils';
 import { DiscardUnsubmittedButton } from '@/media/DiscardUnsubmittedButton';
 import { droppedFolders, type FolderSelection, pickedFolder } from '@/media/folderSelection';
-import type { Audience } from '@/media/types';
+import { closeLocalBatch } from '@/media/localUploadQueue';
+import { type Audience, formatBytes } from '@/media/types';
 import { type MediaUploadDestination, type ProfileUploadContext, type UploadCollectionOption, type UploadEventOption } from '@/media/uploadDestination';
 import { unfiledLabel, UploadDestinationPicker } from '@/media/UploadDestinationPicker';
-import { fetchBatchMedia, pageDestination, serverDestination, submitUploads, type UnsubmittedBatch } from '@/media/uploadGridApi';
+import { fetchBatchMedia, pageDestination, pageOwnerId, serverDestination, submitUploads, type UnsubmittedBatch } from '@/media/uploadGridApi';
 import { UploadGridTile } from '@/media/UploadGridTile';
 import { UploadIdentityChips } from '@/media/UploadIdentityChips';
-import { findRecovery, forgetUpload, type Recovery, rememberUpload } from '@/media/uploadRecovery';
+import { findRecovery, forgetUpload, type LocalRecovery, type Recovery, rememberUpload } from '@/media/uploadRecovery';
 import { uploadsSkipReview } from '@/media/uploadReview';
 import { useCompactLayout } from '@/media/useCompactLayout';
 import { useEventDraftCheck } from '@/media/useEventDraftCheck';
@@ -87,6 +88,25 @@ function skipReason(tile: GridTile, place: string, libraryName: string): { title
       : where === 'library' ? (match.library_item_ulid ? `/library/items/${encodeURIComponent(match.library_item_ulid)}` : '/library')
         : `/m/${encodeURIComponent(match.ulid)}`;
   return { title, text, href };
+}
+
+interface LocalCopiesNoteProps {
+  stored: number;
+  bytes: number;
+  /** Some unfinished files are not kept here. */
+  rest: boolean;
+  disabled: boolean;
+  onClear: () => void;
+  className?: string;
+}
+
+/** What this device keeps for recovery, honestly, and a way to clear it. */
+function LocalCopiesNote({ stored, bytes, rest, disabled, onClear, className }: LocalCopiesNoteProps) {
+  return <p className={cn('text-[13px]', className)}>
+    {plural(stored, 'file')} saved for recovery on this device.{rest ? ' Keep Vora open for the rest.' : ''}{' '}
+    <span className="text-muted-foreground">Using {formatBytes(bytes)} here.</span>{' '}
+    <button type="button" className="underline underline-offset-[3px]" disabled={disabled} onClick={onClear}>Clear local copies</button>
+  </p>;
 }
 
 interface ConfirmState {
@@ -156,7 +176,7 @@ export function UploadGrid({
   const [folderNotice, setFolderNotice] = useState('');
   const [recovery, setRecovery] = useState<Recovery | null>(null);
   const [restoreFailed, setRestoreFailed] = useState(false);
-  const [resumed, setResumed] = useState<{ batch: string; submitted: number; selected: number } | null>(null);
+  const [resumed, setResumed] = useState<{ batch: string; submitted: number; selected: number; reselectNames: string[] } | null>(null);
   const offer = recovery?.batch;
   const restored = resumed?.batch === grid.batch ? resumed : null;
   const filesRef = useRef<HTMLInputElement>(null);
@@ -246,6 +266,10 @@ export function UploadGrid({
     if (submitted || !selectedCount) forgetUpload(grid.batch);
     else rememberUpload(grid.batch, planned, recorded);
   }, [grid.batch, selectedCount, planned, recorded, submitted]);
+  const { closeLocal } = grid;
+  useEffect(() => {
+    if (submitted) closeLocal();
+  }, [submitted, closeLocal]);
 
   const loadOffer = (alive: () => boolean = () => true): void => {
     setRestoreFailed(false);
@@ -405,7 +429,7 @@ export function UploadGrid({
       const already = summary?.submitted_count ?? batch.submitted_count ?? 0;
       if (items.length === 0) {
         forgetUpload(batch.upload_batch);
-        setRecovery({ batch: null, finished: already, unreserved: 0 });
+        setRecovery({ batch: null, finished: already, unreserved: 0, local: null });
         if (!already) toast.info('No files remain in this upload.');
         return;
       }
@@ -421,15 +445,46 @@ export function UploadGrid({
         setAnnounce(false);
         setDiscoverable(false);
       }
-      setResumed({ batch: batch.upload_batch, submitted: already, selected: batch.not_submitted_count + (recovery?.unreserved ?? 0) });
+      setResumed({ batch: batch.upload_batch, submitted: already, selected: batch.not_submitted_count + (recovery?.unreserved ?? 0), reselectNames: [] });
       onDestinationChange(next);
       grid.adopt(batch.upload_batch, items, unassigned, already);
+      const kept = recovery?.local?.batch === batch.upload_batch;
       setRecovery(null);
+      if (kept) {
+        // Files kept on this device continue without the picker.
+        const names = await grid.restoreLocal(new Map(items.map((item) => [item.id, item.upload_status === 'ready'])));
+        setResumed((previous) => previous?.batch === batch.upload_batch ? { ...previous, reselectNames: names } : previous);
+      }
     } catch (error) {
       toast.error(typeof error === 'string' ? error : 'Could not load those uploads. Try again.');
     } finally {
       setWorking(false);
     }
+  };
+
+  /** A batch that never reached the server: its kept files start uploading again. */
+  const continueLocal = async (local: LocalRecovery): Promise<void> => {
+    setWorking(true);
+    try {
+      setResumed({ batch: local.batch, submitted: 0, selected: local.stored + local.named, reselectNames: [] });
+      grid.adopt(local.batch, [], true, 0);
+      setRecovery(null);
+      const names = await grid.restoreLocal(null);
+      setResumed((previous) => previous?.batch === local.batch ? { ...previous, reselectNames: names } : previous);
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  const clearLocalCopies = (): void => {
+    void grid.clearLocal().then((cleared) => {
+      if (!cleared) {
+        toast.error('Could not clear local copies. Try again.');
+        return;
+      }
+      setRecovery((previous) => previous && { ...previous, local: null });
+      toast.success('Local copies cleared. Uploaded files are kept.');
+    });
   };
 
   const submit = async (): Promise<void> => {
@@ -568,7 +623,15 @@ export function UploadGrid({
   const reselect = restored ? Math.max(0, restored.selected - selectedCount) : recovery?.unreserved ?? 0;
   const unfinished = tiles.filter((tile) => tile.status === 'failed' && !tile.file);
   const showReselect = !busy && (unfinished.length > 0 || reselect > 0);
-  const showRecovery = restored ? restored.submitted > 0 || isProfile || showReselect : !offer && !tiles.length && reselect > 0;
+  const localOffer = recovery?.local ?? null;
+  const localOnly = tiles.length === 0 && localOffer !== null && !localOffer.onServer ? localOffer : null;
+  const showRecovery = restored ? restored.submitted > 0 || isProfile || showReselect : !offer && !localOnly && !tiles.length && reselect > 0;
+  const notKept = restored && reselect > 0 ? restored.reselectNames : [];
+  // Unfinished files with a file on hand: the ones a closed page would lose unless kept here.
+  const unsent = tiles.filter((tile) => tile.file !== null && (isBusy(tile) || tile.status === 'failed')).length;
+  const localNote = !submitted && grid.local.stored > 0
+    ? <LocalCopiesNote stored={grid.local.stored} bytes={grid.local.bytes} rest={unsent > grid.local.stored} disabled={working || submitting} onClear={clearLocalCopies} />
+    : null;
   const resumeOffer = !submitted && <>
     {tiles.length === 0 && restoreFailed && <p role="alert" className="mb-3 px-4 text-sm">
       Couldn’t check for unfinished uploads. <button type="button" className="underline" onClick={() => loadOffer()}>Try again</button>
@@ -580,11 +643,29 @@ export function UploadGrid({
           ? [offer.submitted_count && `${offer.submitted_count} already submitted`, `${ready} uploaded privately`, pending && `${pending} unfinished`].filter(Boolean).join(' · ')
           : `You have ${plural(ready, 'uploaded file')} you haven’t submitted`}</p>
         <p>{offer.destination.name ? `Meant for ${offer.destination.name}. ` : ''}Continue to review the remaining files before submitting.</p>
+        {!!localOffer?.stored && localOffer.batch === offer.upload_batch && <p>{plural(localOffer.stored, 'file')} saved on this device continue without choosing {localOffer.stored === 1 ? 'it' : 'them'} again.</p>}
         {!!reselect && <p>Up to {plural(reselect, 'more file')} may still need to be selected again.</p>}
       </div>
       <div className="flex flex-wrap gap-2">
         <Button type="button" size="sm" disabled={working} onClick={() => void continueBatch(offer)}>Continue</Button>
-        {!working && <DiscardUnsubmittedButton count={offer.not_submitted_count} uploadBatch={offer.upload_batch} label="Discard" onDiscarded={() => { forgetUpload(offer.upload_batch); setRecovery(null); loadOffer(); }} />}
+        {localOffer?.batch === offer.upload_batch && <Button type="button" size="sm" variant="outline" disabled={working} onClick={clearLocalCopies}>Clear local copies</Button>}
+        {!working && <DiscardUnsubmittedButton count={offer.not_submitted_count} uploadBatch={offer.upload_batch} label="Discard" onDiscarded={() => {
+          forgetUpload(offer.upload_batch);
+          const owner = pageOwnerId();
+          if (owner !== null) void closeLocalBatch(owner, offer.upload_batch);
+          setRecovery(null);
+          loadOffer();
+        }} />}
+      </div>
+    </section>}
+    {localOnly && <section aria-label="Saved on this device" className={cn('flex flex-wrap items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100', compact ? 'mx-4 mb-3' : 'mb-4')}>
+      <div className="min-w-0 flex-[1_1_16rem]">
+        <p className="font-semibold">{localOnly.stored ? `${plural(localOnly.stored, 'file')} saved on this device didn’t finish uploading` : 'An upload on this device didn’t start'}</p>
+        <p>{localOnly.stored ? 'Continue to upload them privately without choosing them again. ' : ''}{localOnly.named ? `${plural(localOnly.named, 'other file')} will need to be chosen again.` : ''}</p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" size="sm" disabled={working} onClick={() => void continueLocal(localOnly)}>Continue</Button>
+        <Button type="button" size="sm" variant="outline" disabled={working} onClick={clearLocalCopies}>Clear local copies</Button>
       </div>
     </section>}
     {showRecovery && <div className="mb-3 mx-4 rounded-lg bg-muted px-4 py-3 text-sm">
@@ -594,6 +675,8 @@ export function UploadGrid({
         <p>Choose the unfinished files again{reselect > 0 ? ` (up to ${unfinished.length + reselect})` : ''}. You can select the whole set again. Completed uploads are checked for duplicates.</p>
         {unfinished.length > 0 && <details><summary className="cursor-pointer">{plural(unfinished.length, 'unfinished transfer')}</summary>
           <ul className="max-h-40 overflow-y-auto break-all">{unfinished.map((tile) => <li key={tile.id}>{tile.name}</li>)}</ul></details>}
+        {notKept.length > 0 && <details><summary className="cursor-pointer">{plural(notKept.length, 'file')} not saved on this device</summary>
+          <ul className="max-h-40 overflow-y-auto break-all">{notKept.map((name, index) => <li key={`${index}:${name}`}>{name}</li>)}</ul></details>}
         <Button type="button" className="mt-2" variant="outline" disabled={working || submitting} onClick={chooseFiles}>Reselect files</Button>
       </>}
     </div>}
@@ -769,6 +852,7 @@ export function UploadGrid({
           {tileGrid}
           {notices}
           {busy && <p className="mx-4 my-3 rounded-[10px] border border-amber-200 bg-amber-50 px-3 py-2.5 text-[13px] text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">Keep Vora open until uploading finishes. Switching apps or locking your phone pauses uploads; they pick up again when you come back.</p>}
+          {localNote && <div className="mx-4 my-3">{localNote}</div>}
         </>}
       </div>
       {(tiles.length > 0 || submitted) && <div role="region" aria-label="Upload controls" className="fixed inset-x-0 bottom-0 z-30 flex flex-col gap-2.5 border-t bg-background/95 px-4 pb-[max(1.875rem,env(safe-area-inset-bottom))] pt-2.5 shadow-[0_-6px_20px_rgba(0,0,0,0.06)]">
@@ -855,6 +939,7 @@ export function UploadGrid({
           <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-[13.5px]">
             {counts.map((count) => <div key={count.label} className="flex justify-between gap-2"><dt className="text-muted-foreground">{count.label}</dt><dd className="font-bold">{count.value}</dd></div>)}
           </dl>
+          {localNote}
           {!submitted && !busy && retryable > 0 && <Button type="button" variant="outline" className="min-h-10" disabled={submitting || working} onClick={() => grid.retry()}>Retry {retryable} failed</Button>}
           {!submitted && busy && <Button type="button" variant="outline" className="min-h-10" onClick={() => setConfirm({ kind: 'stop' })}>Stop uploading</Button>}
         </div>}
