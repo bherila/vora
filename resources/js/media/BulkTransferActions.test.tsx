@@ -10,7 +10,7 @@ jest.mock('@/initialData', () => ({ readInitialData: jest.fn() }));
 describe('BulkTransferActions', () => {
   beforeEach(() => {
     jest.resetAllMocks();
-    jest.mocked(readInitialData).mockReturnValue({ instance: { profile: 'event' } });
+    jest.mocked(readInitialData).mockReturnValue({ instance: { preferences: { library_name: 'my_collection' } } });
   });
 
   it('keeps the compact bar to short actions and only explains a limited download', () => {

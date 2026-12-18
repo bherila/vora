@@ -199,6 +199,8 @@ export class UploadAttemptError extends Error {
     readonly status: number | null = null,
     /** Retry-After from the last response when the request retry budget ran out. */
     readonly retryAfter = 0,
+    /** The server's machine-readable reason (UploadHttpError.code). */
+    readonly code: string | null = null,
   ) {
     super(message);
   }
@@ -557,7 +559,8 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
     throw new UploadAttemptError(message, canceled,
       pendingMediaId === null ? null : { mediaId: pendingMediaId, sessionKey, mediaUlid },
       duplicate, duplicate && error instanceof UploadHttpError ? error.duplicateMatch : null,
-      error instanceof UploadHttpError ? error.status : null, error instanceof UploadHttpError ? error.retryAfter : 0);
+      error instanceof UploadHttpError ? error.status : null, error instanceof UploadHttpError ? error.retryAfter : 0,
+      error instanceof UploadHttpError ? error.code : null);
   } finally {
     // A closed tab never reaches finally. Ordinary retries have their own
     // reservation cleanup, and multipart sessions keep their own part list.

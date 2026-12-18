@@ -55,6 +55,7 @@ on:
       - 'routes/events.php'
       - 'config/instance.php'
       - 'app/Support/InstanceFeatures.php'
+      - 'app/Support/SiteFeatures.php'
       - 'app/Services/Events/**'
       - 'app/Http/Controllers/Events/**'
       - 'resources/js/events/**'

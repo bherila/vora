@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
-import { instanceProfile } from '@/instance';
+import { sitePreference } from '@/instance';
 import { libraryItemHref } from '@/library/links';
 import { type LibraryCollection, libraryError, type LibraryItem } from '@/library/types';
 
@@ -17,8 +17,8 @@ interface SaveToLibraryButtonProps {
 }
 
 export function SaveToLibraryButton({ mediaUlid, itemUlid, savedUlid = null, onSaved }: SaveToLibraryButtonProps) {
-  const eventInstance = instanceProfile() === 'event';
-  const destination = eventInstance ? 'my collection' : 'Library';
+  const myCollection = sitePreference('library_name') === 'my_collection';
+  const destination = myCollection ? 'my collection' : 'Library';
   const descriptionId = useId();
   const saving = useRef(false);
   const [open, setOpen] = useState(false);
@@ -83,7 +83,7 @@ export function SaveToLibraryButton({ mediaUlid, itemUlid, savedUlid = null, onS
   return <div className="grid gap-1">
     <div className="flex flex-wrap items-center gap-2">
       {saved ? <>
-        <a href={libraryItemHref(saved)} className="text-sm underline underline-offset-4">{eventInstance ? 'View in my collection' : 'Open in Library'}</a>
+        <a href={libraryItemHref(saved)} className="text-sm underline underline-offset-4">{myCollection ? 'View in my collection' : 'Open in Library'}</a>
         <Button type="button" size="sm" variant="outline" onClick={() => { setOpen(true); void loadCollections(); }}>Organize</Button>
       </> : <Button type="button" size="sm" disabled={busy} aria-describedby={descriptionId} onClick={() => void save()}>{busy ? 'Saving…' : `Save to ${destination}`}</Button>}
     </div>
@@ -102,7 +102,7 @@ export function SaveToLibraryButton({ mediaUlid, itemUlid, savedUlid = null, onS
             <option value="">Choose a collection</option>
             {collections.map((entry) => <option key={entry.ulid} value={entry.ulid}>{entry.name}{entry.member_ids.length > 0 ? ' (shared)' : ''}</option>)}
           </select>
-        </> : !error && <p className="text-sm">You don’t have any collections yet. <a className="underline" href="/library">Create one in {eventInstance ? 'My collection' : 'your Library'}</a> whenever you like.</p>}
+        </> : !error && <p className="text-sm">You don’t have any collections yet. <a className="underline" href="/library">Create one in {myCollection ? 'My collection' : 'your Library'}</a> whenever you like.</p>}
         <p className="text-sm text-muted-foreground">Items saved from someone else stay private to you, including in shared collections. You keep access if the uploader removes the item, deletes their account, or stops sharing it.</p>
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={() => setOpen(false)}>Done</Button>

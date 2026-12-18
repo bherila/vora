@@ -117,11 +117,11 @@ class MediaEditPageTest extends TestCase
 
     public function test_the_page_is_gated_by_the_profiles_module_like_the_update_api(): void
     {
-        $this->assertSame(['profiles'], InstanceFeatures::routeModules('m/{ulid}/edit'));
+        $this->assertSame(['galleries'], InstanceFeatures::routeModules('m/{ulid}/edit'));
 
         $owner = User::factory()->approved()->create();
         $media = Media::factory()->for($owner)->approved()->create();
-        config(['instance.modules.profiles' => false]);
+        config(['instance.modules.galleries' => false, 'instance.modules.following' => false]);
 
         $this->actingAs($owner)->get("/m/{$media->ulid}/edit")->assertNotFound();
         $this->patchJson("/api/media/{$media->id}", ['title' => 'Renamed'])->assertNotFound();

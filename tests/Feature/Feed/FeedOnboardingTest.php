@@ -113,7 +113,7 @@ class FeedOnboardingTest extends TestCase
             array_keys($this->onboarding($user)['steps']),
         );
 
-        config(['instance.modules.profiles' => false]);
+        config(['instance.modules.galleries' => false, 'instance.modules.following' => false]);
         $this->assertSame(['has_posted'], array_keys($this->onboarding($user)['steps']));
 
         // With only the remaining step done, the guide is complete and disappears.

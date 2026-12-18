@@ -4,6 +4,7 @@ namespace App\Http\Requests\Interest;
 
 use App\Http\Requests\Concerns\CapsArrayInput;
 use App\Rules\AllExist;
+use App\Rules\PersonasEnabled;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Http\FormRequest;
@@ -42,6 +43,7 @@ class BatchRateInterestRequest extends FormRequest
                 'nullable',
                 'bail',
                 'integer',
+                new PersonasEnabled,
                 Rule::exists('characters', 'id')->where(
                     fn (Builder $query): Builder => $query
                         ->where('user_id', $userId)

@@ -34,7 +34,7 @@ final class ListDestinations extends Tool
             : collect();
 
         return Response::json([
-            'profile' => InstanceFeatures::enabled('profiles'),
+            'profile' => InstanceFeatures::enabled('galleries'),
             'library' => $owner->canUseLibrary(),
             'events' => $events->take(25)->map(fn (Event $event) => [
                 'ulid' => $event->ulid, 'name' => $event->name, 'visibility' => $event->visibility->value, 'timezone' => $event->timezone,

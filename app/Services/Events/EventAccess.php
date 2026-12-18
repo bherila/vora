@@ -9,13 +9,14 @@ use App\Enums\OriginalDownloadOverride;
 use App\Models\Event;
 use App\Models\Media;
 use App\Models\User;
+use App\Support\InstanceFeatures;
 use Illuminate\Database\Eloquent\Builder;
 
 class EventAccess
 {
     public function enabled(): bool
     {
-        return (bool) config('instance.modules.events', false);
+        return InstanceFeatures::enabled('events');
     }
 
     /**

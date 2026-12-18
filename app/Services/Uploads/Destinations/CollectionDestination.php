@@ -3,7 +3,9 @@
 namespace App\Services\Uploads\Destinations;
 
 use App\Enums\MediaPurpose;
+use App\Enums\SiteFeature;
 use App\Enums\UploadDestinationKind;
+use App\Exceptions\UploadDestinationUnavailable;
 use App\Http\Requests\Uploads\SubmitUploadsRequest;
 use App\Models\Character;
 use App\Models\LibraryItem;
@@ -36,6 +38,7 @@ final class CollectionDestination implements UploadDestinationStrategy
 
     public function resolve(User $user, ?string $ulid): UploadDestination
     {
+        UploadDestinationUnavailable::unless(SiteFeature::Library);
         abort_unless($user->canUseLibrary(), 404, 'Not found.');
 
         return new UploadDestination($this, collection: $ulid === null ? null

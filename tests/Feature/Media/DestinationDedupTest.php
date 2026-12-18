@@ -102,7 +102,7 @@ class DestinationDedupTest extends TestCase
         foreach ([[], ['photo.jpg'], array_fill(0, 101, self::HASH)] as $invalid) {
             $this->postJson('/api/media/upload-duplicates', ['hashes' => $invalid])->assertUnprocessable();
         }
-        config(['instance.modules.profiles' => false]);
+        config(['instance.modules.galleries' => false, 'instance.modules.following' => false]);
         $this->postJson('/api/media/upload-duplicates', $payload)->assertNotFound();
     }
 

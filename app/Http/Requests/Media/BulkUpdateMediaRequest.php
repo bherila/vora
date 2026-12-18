@@ -6,6 +6,7 @@ use App\Enums\Audience;
 use App\Http\Requests\Concerns\ValidatesAudience;
 use App\Models\Character;
 use App\Models\Media;
+use App\Rules\PersonasEnabled;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Validation\Rule;
 
@@ -37,6 +38,7 @@ class BulkUpdateMediaRequest extends BulkMediaRequest
                 'required_if:action,'.self::ACTION_ASSIGN_CHARACTER,
                 'nullable',
                 'integer',
+                new PersonasEnabled,
                 Rule::exists('characters', 'id')->where('user_id', $this->user()?->id),
             ],
             ...$this->audienceRules(['required_if:action,'.self::ACTION_SET_PRIVACY]),

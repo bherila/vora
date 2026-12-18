@@ -26,6 +26,13 @@ enforces are listed under "Security invariants" in [AGENTS.md](AGENTS.md).
   `StrictHostKeyChecking=yes` against the Environment's `SSH_KNOWN_HOSTS` (the shared deployment
   action used by `deploy-linux` pins it the same way), so the deploy is only as trustworthy as
   the machine that captured that entry.
+- **Switching a feature off takes effect within a minute, not instantly.** `SiteFeatures`
+  reads the saved `site_features` row once per request or queued job and caches it for at most
+  `SiteFeatures::CACHE_SECONDS`; a write clears the cache after it commits. A request or job
+  already running finishes under the state it started with, and a reader that raced the write
+  can serve the old state until its cache entry expires. Feature switches hide surfaces; data
+  access still rests on the policies. Operators with shell access can change features with
+  `ops:site-features`.
 
 ## Signed URLs and storage
 

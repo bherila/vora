@@ -167,7 +167,7 @@ export function ExplorePage() {
         ) : (
           <p className="text-muted-foreground">
             Nothing shared here yet.
-            {moduleEnabled('profiles') && (
+            {moduleEnabled('galleries') && moduleEnabled('following') && (
               <>
                 {' '}
                 <a href="/users" className="font-medium text-foreground underline underline-offset-4">Find people to follow</a>

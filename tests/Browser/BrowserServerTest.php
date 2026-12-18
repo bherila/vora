@@ -256,7 +256,8 @@ class BrowserServerTest extends TestCase
                 config(['instance' => [
                     'profile' => 'event',
                     'modules' => array_fill_keys(['events', 'library', 'favorites'], true)
-                        + array_fill_keys(['personas', 'stories', 'chat', 'community', 'profiles', 'interests'], false),
+                        + array_fill_keys(['personas', 'stories', 'chat', 'feed', 'explore', 'galleries', 'following', 'interests'], false),
+                    'preferences' => ['guest_home' => 'event_welcome', 'library_access' => 'everyone', 'library_name' => 'my_collection'],
                 ]]);
                 $owner = User::query()->findOrFail($input['headers']['x-browser-owner'] ?? '');
                 $saver = User::query()->findOrFail($input['headers']['x-browser-saver'] ?? '');

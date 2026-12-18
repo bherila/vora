@@ -66,13 +66,13 @@ export function LibraryShareDialog({ target, onClose, onChanged }: ShareDialogPr
       {target.kind === 'collections' && <p className="text-sm text-muted-foreground">Sharing includes all current and future items you upload or write, including notes. Items saved from someone else remain private to you.</p>}
       {target.kind === 'items' && <p className="text-sm text-muted-foreground">These are direct recipients. People with access through a shared collection can also view this item.</p>}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      {moduleEnabled('profiles') ? <UserPicker selectedIds={ids} onChange={setIds} disabled={busy} /> : moduleEnabled('events') ? <LibraryAttendeePicker selectedIds={ids} onChange={setIds} disabled={busy} /> : <p className="text-sm text-muted-foreground">Recipient selection is unavailable. You can still remove direct sharing.</p>}
+      {moduleEnabled('galleries') ? <UserPicker selectedIds={ids} onChange={setIds} disabled={busy} /> : moduleEnabled('events') ? <LibraryAttendeePicker selectedIds={ids} onChange={setIds} disabled={busy} /> : <p className="text-sm text-muted-foreground">Recipient selection is unavailable. You can still remove direct sharing.</p>}
       <Label htmlFor="library-share-link">Link for recipients</Label>
       <Input id="library-share-link" value={link} readOnly />
       <Button variant="outline" onClick={() => void copyLink()}>Copy link</Button>
       <DialogFooter>
         <Button variant="outline" disabled={busy} onClick={() => void save([])}>Stop direct sharing</Button>
-        <Button disabled={busy || !moduleEnabled('profiles') && !moduleEnabled('events')} onClick={() => void save(ids)}>{busy ? 'Saving…' : 'Save sharing'}</Button>
+        <Button disabled={busy || !moduleEnabled('galleries') && !moduleEnabled('events')} onClick={() => void save(ids)}>{busy ? 'Saving…' : 'Save sharing'}</Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>;

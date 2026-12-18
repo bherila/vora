@@ -4,7 +4,9 @@ namespace App\Services\Uploads\Destinations;
 
 use App\Enums\Audience;
 use App\Enums\MediaPurpose;
+use App\Enums\SiteFeature;
 use App\Enums\UploadDestinationKind;
+use App\Exceptions\UploadDestinationUnavailable;
 use App\Http\Requests\Uploads\SubmitUploadsRequest;
 use App\Models\Character;
 use App\Models\Media;
@@ -14,10 +16,9 @@ use App\Services\Media\MediaDuplicateService;
 use App\Services\Media\PhotoVersionGroups;
 use App\Services\Privacy\PrivacyAuditor;
 use App\Services\Uploads\UploadDestination;
-use App\Support\InstanceFeatures;
 
 /**
- * The owner's profile (gallery), under the profiles module. Submit posts as
+ * The owner's profile (gallery), under personal galleries. Submit posts as
  * the account or one persona with the privacy chosen for it, and may change
  * the privacy of media already there when the owner opted in per file.
  */
@@ -36,7 +37,7 @@ final class ProfileDestination implements UploadDestinationStrategy
 
     public function resolve(User $user, ?string $ulid): UploadDestination
     {
-        abort_unless(InstanceFeatures::enabled('profiles'), 404, 'Not found.');
+        UploadDestinationUnavailable::unless(SiteFeature::Galleries);
 
         return new UploadDestination($this);
     }

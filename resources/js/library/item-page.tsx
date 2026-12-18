@@ -6,7 +6,7 @@ import { toast, Toaster } from 'sonner';
 import { BROWSING_PAGE_WIDTH, READING_PAGE_WIDTH } from '@/components/page-width';
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
-import { instanceProfile } from '@/instance';
+import { sitePreference } from '@/instance';
 import { LibraryShareDialog, type ShareTarget } from '@/library/LibraryDialogs';
 import { LibraryItemView } from '@/library/LibraryItemView';
 import { libraryReturnPath } from '@/library/links';
@@ -26,7 +26,7 @@ export function LibraryItemPage() {
   // Set once the photo has loaded or failed, so warming its neighbours no longer competes with it.
   const [imageSettled, setImageSettled] = useState(false);
   const [backHref] = useState(() => libraryReturnPath(new URLSearchParams(window.location.search).get('from'), document.referrer, window.location.origin));
-  const eventInstance = instanceProfile() === 'event';
+  const myCollection = sitePreference('library_name') === 'my_collection';
   const owned = item?.owned ?? false;
 
   useEffect(() => {
@@ -46,7 +46,7 @@ export function LibraryItemPage() {
   };
 
   const backLink = <a href={backHref} className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground underline-offset-4 hover:underline">
-    <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to {eventInstance ? 'My collection' : 'Library'}
+    <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to {myCollection ? 'My collection' : 'Library'}
   </a>;
 
   if (!item) {
@@ -60,7 +60,7 @@ export function LibraryItemPage() {
   // The layout already provides the main landmark.
   return <div className={`${item.media ? BROWSING_PAGE_WIDTH : READING_PAGE_WIDTH} space-y-4 px-4 py-6`}>
     {backLink}
-    <NeighbourNav neighbours={initial?.neighbours} settled={!imageSettles || imageSettled} label={eventInstance ? 'My collection' : 'Library'} />
+    <NeighbourNav neighbours={initial?.neighbours} settled={!imageSettles || imageSettled} label={myCollection ? 'My collection' : 'Library'} />
     <LibraryItemView
       item={item}
       collections={collections}

@@ -18,7 +18,7 @@ interface YourMediaBootstrap {
  */
 export function YourMediaPage() {
   const characters = moduleEnabled('personas') ? readInitialData<YourMediaBootstrap>().yourMedia?.characters ?? [] : [];
-  const profiles = moduleEnabled('profiles');
+  const profiles = moduleEnabled('galleries');
 
   return (
     <main className={`mx-auto w-full ${BROWSING_PAGE_WIDTH} space-y-6 px-4 py-6`}>
