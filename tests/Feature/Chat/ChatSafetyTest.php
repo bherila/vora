@@ -40,6 +40,8 @@ class ChatSafetyTest extends TestCase
             $messages->push($service->send($alice, $conversation, (string) Str::ulid(), "Evidence {$number}"));
         }
         $reported = $messages->get(3);
+        $service->unsend($alice, $conversation, $messages->get(2));
+        $messages->get(4)->forceFill(['expires_at' => now()->subSecond()])->save();
 
         $this->actingAs($ben)->postJson('/api/reports', [
             'type' => 'chat_message',
@@ -65,6 +67,8 @@ class ChatSafetyTest extends TestCase
             ->assertJsonPath('data.0.evidence.body', 'Evidence 4')
             ->json('data.0');
         $this->assertCount(5, $adminPayload['adjacent_context']);
+        $this->assertSame(['Evidence 1', 'Evidence 2', 'Evidence 4', 'Evidence 6', 'Evidence 7'],
+            array_column($adminPayload['adjacent_context'], 'body'));
         $this->assertSame(1, collect($adminPayload['adjacent_context'])->where('reported', true)->count());
 
         // Moderators receive only report-scoped context, never ambient chat API access.

@@ -18,6 +18,7 @@ use App\Services\Media\VideoMomentService;
 use App\Services\Moderation\RestrictionGate;
 use App\Support\BlockGraph;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
@@ -41,7 +42,8 @@ class ReportController extends Controller
     {
         $user = $request->user();
         if ($request->validated('type') === 'chat_message') {
-            return $this->storeChatMessage($request, $user);
+            // Serialize evidence capture with withdrawal and explicit cleanup.
+            return DB::transaction(fn (): JsonResponse => $this->storeChatMessage($request, $user));
         }
         if ($request->validated('type') === 'video_moment') {
             return $this->storeVideoMoment($request, $user);
@@ -163,12 +165,13 @@ class ReportController extends Controller
 
     private function storeChatMessage(StoreReportRequest $request, User $reporter): JsonResponse
     {
-        $message = ChatMessage::query()->unexpired()
+        $message = ChatMessage::query()->unexpired()->lockForUpdate()
             ->with(['conversation', 'sender'])
             ->where('ulid', $request->validated('id'))
             ->first();
 
         if (! $message instanceof ChatMessage
+            || ($message->media_id !== null && $message->viewed_at === null)
             || $message->sender_user_id === $reporter->id
             || ! $this->chatGate->mayRead($reporter, $message->conversation)) {
             return response()->json(['success' => false, 'message' => 'Not found.'], 404);

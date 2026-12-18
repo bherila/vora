@@ -235,6 +235,7 @@ class ChatApiTest extends TestCase
         $videoUrl = "/api/chat/messages/{$message->ulid}/play";
         $this->actingAs($b)->getJson("$base/messages?gallery=1")->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.needs_view', true);
         $this->get("$videoUrl/master.m3u8")->assertNotFound();
+        $this->postJson('/api/reports', ['type' => 'chat_message', 'id' => $message->ulid, 'reason' => 'harassment'])->assertNotFound();
         $this->postJson("$base/read", ['message_id' => $message->ulid])->assertOk();
         $this->get("$videoUrl/master.m3u8")->assertOk()->assertSee("$videoUrl/stream/index.m3u8", false);
         $this->get("$videoUrl/stream/one.m4s")->assertOk()->assertStreamedContent('video')->assertHeader('Cache-Control', 'no-store, private');

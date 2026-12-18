@@ -439,14 +439,14 @@ class AdminReportController extends Controller
     /** @return list<array<string, mixed>> */
     private function adjacentChatContext(ChatMessage $reported): array
     {
-        $before = ChatMessage::query()
+        $before = ChatMessage::query()->unexpired()
             ->where('conversation_id', $reported->conversation_id)
             ->where('id', '<', $reported->id)
             ->latest('id')
             ->limit(2)
             ->get()
             ->reverse();
-        $after = ChatMessage::query()
+        $after = ChatMessage::query()->unexpired()
             ->where('conversation_id', $reported->conversation_id)
             ->where('id', '>', $reported->id)
             ->oldest('id')
