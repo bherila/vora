@@ -287,13 +287,13 @@ class ProviderSignInTest extends TestCase
 
     public function test_a_first_sign_in_accepts_the_pending_invitation_to_its_address(): void
     {
-        $invitation = fn (string $email, string $status) => ProviderInvitation::create([
-            'oauth_provider' => 'example', 'provider_invitation_id' => random_int(1, 99999), 'email' => $email,
+        $invitation = fn (int $id, string $email, string $status) => ProviderInvitation::create([
+            'oauth_provider' => 'example', 'provider_invitation_id' => $id, 'email' => $email,
             'status' => $status, 'expires_at' => now()->addDay(), 'email_sent' => true,
         ]);
-        $older = $invitation('avery@example.test', ProviderInvitation::SUPERSEDED);
-        $pending = $invitation('avery@example.test', ProviderInvitation::PENDING);
-        $other = $invitation('someone@example.test', ProviderInvitation::PENDING);
+        $older = $invitation(1, 'avery@example.test', ProviderInvitation::SUPERSEDED);
+        $pending = $invitation(2, 'avery@example.test', ProviderInvitation::PENDING);
+        $other = $invitation(3, 'someone@example.test', ProviderInvitation::PENDING);
 
         $this->signIn()->assertRedirect();
 
