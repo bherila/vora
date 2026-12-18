@@ -174,7 +174,7 @@ async function releaseStoredSession(session: Pick<MultipartUploadSession, 'media
 
 export type UploadTarget =
   /** Private until Submit: no audience, persona or interests until then. */
-  | { kind: 'private'; uploadBatch: string; destination: ServerUploadDestination | null }
+  | { kind: 'private'; uploadBatch: string; chatConversation?: string; destination: ServerUploadDestination | null }
   | { kind: 'event'; ulid: string }
   | { kind: 'library'; collectionUlid: string | null }
   | { kind: 'gallery'; characterId: number | null; audience: Audience; audienceUserIds: number[]; discoverable: boolean; announce: boolean; interestIds: number[]; uploadBatch?: string | null };
@@ -425,7 +425,7 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
       const requestedAt = Date.now();
       const response = await postUpload<StoreResponse>(
         isPrivate ? '/api/uploads' : isEvent ? `/api/events/${encodeURIComponent(destination.kind === 'event' ? destination.ulid : '')}/uploads` : isLibrary ? '/api/library/uploads' : '/api/media',
-        request ? { ...uploadPayload, upload_request_id: request.id } : uploadPayload, signal,
+        request ? { ...uploadPayload, upload_request_id: request.id, ...(destination.kind === 'private' && destination.chatConversation ? { chat_conversation: destination.chatConversation } : {}) } : uploadPayload, signal,
       );
       if (isPrivate && response.upload_url_ttl_seconds) expiresAt = requestedAt + response.upload_url_ttl_seconds * 1000;
       return response;

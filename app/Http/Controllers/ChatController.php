@@ -236,7 +236,8 @@ class ChatController extends Controller
                 $viewer,
                 $resolved,
                 $request->validated('client_message_id'),
-                $request->validated('body'),
+                $request->validated('body') ?? 'Private photo',
+                $request->validated('photo'),
             );
         } catch (DomainException) {
             return $this->unavailable();

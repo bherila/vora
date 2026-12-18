@@ -34,6 +34,7 @@ interface ChatEvidence {
   sent_at: string | null;
   conversation_id: string;
   message_id: string;
+  has_photo?: boolean;
   sender: { id: string; display_name: string };
 }
 
@@ -265,6 +266,7 @@ function AdminReportsPage() {
                       <p className="font-medium">Reported message from {report.evidence.sender.display_name}</p>
                       <p className="whitespace-pre-wrap break-words">{report.evidence.body}</p>
                       <p className="text-xs text-muted-foreground">Sent {formatDate(report.evidence.sent_at)}</p>
+                      {report.evidence.has_photo && <a className="underline" href={'/api/admin/reports/' + report.id + '/photo'} target="_blank" rel="noreferrer">View reported photo</a>}
                       {report.adjacent_context.length > 1 && (
                         <details>
                           <summary className="cursor-pointer text-xs text-muted-foreground">Show bounded adjacent context</summary>

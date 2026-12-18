@@ -14,6 +14,7 @@ use App\Models\Story;
 use App\Models\StoryInvolvement;
 use App\Models\User;
 use App\Services\Auth\ProviderInvitationService;
+use App\Services\Chat\ChatPhotos;
 use App\Services\Chat\ChatState;
 use App\Services\Library\LibraryService;
 use App\Services\Media\MediaService;
@@ -46,6 +47,7 @@ class UserAccountService
         // revocation was enforced. Check before destructive storage work.
         DB::transaction(function () use ($user): void {
             $locked = User::withTrashed()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $this->checkChatHolds($locked);
             if ($locked->is_disabled) {
                 app(ProviderInvitationService::class)->revokeForRestriction($locked);
             } else {
@@ -61,17 +63,31 @@ class UserAccountService
         // The account's own moments on anyone's videos, with their captures.
         $this->moments->purgeForUser($user);
 
-        foreach ($user->media()->withTrashed()->get() as $media) {
+        // Leave attachments under their chat hold until the final transaction.
+        $attached = ChatMessage::query()->whereNotNull('media_id')->select('media_id');
+        foreach ($user->media()->withTrashed()->whereNotIn('id', $attached)->get() as $media) {
             if ($media instanceof Media) {
                 $this->media->delete($media);
             }
         }
 
         DB::transaction(function () use ($user): void {
+            $locked = User::withTrashed()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $this->checkChatHolds($locked);
             $this->chatState->touchUserAndPeers($user);
             $conversationIds = ChatParticipant::query()
                 ->where('user_id', $user->id)
                 ->pluck('conversation_id');
+            // Cascading the thread also removes messages from surviving
+            // senders. Release their chat-only uploads through normal retention.
+            $photos = app(ChatPhotos::class);
+            foreach (ChatMessage::query()->whereIn('conversation_id', $conversationIds)
+                ->whereNotNull('media_id')->where('sender_user_id', '!=', $user->id)->lockForUpdate()->lazyById(100) as $message) {
+                $photos->purge($message);
+            }
+            foreach ($user->media()->withTrashed()->lockForUpdate()->lazyById(100) as $media) {
+                $this->media->delete($media);
+            }
             $conversationUlids = ChatConversation::query()
                 ->whereIn('id', $conversationIds)
                 ->pluck('ulid');
@@ -131,6 +147,18 @@ class UserAccountService
 
             $user->forceDelete();
         });
+    }
+
+    /** An account cascade must not erase the other participant's held messages. */
+    private function checkChatHolds(User $user): void
+    {
+        $threads = ChatParticipant::query()->where('user_id', $user->id)->select('conversation_id');
+        $peers = ChatParticipant::query()->whereIn('conversation_id', $threads)
+            ->whereIn('conversation_id', ChatMessage::query()->select('conversation_id'))
+            ->select('user_id');
+        $held = User::withTrashed()->whereIn('id', $peers)->orderBy('id')->lockForUpdate()
+            ->get(['id', 'legal_hold_at'])->contains(fn (User $participant) => $participant->isOnLegalHold());
+        abort_if($user->isOnLegalHold() || $held, 403, 'A legal hold protects data that would be deleted.');
     }
 
     /**

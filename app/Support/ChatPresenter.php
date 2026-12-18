@@ -51,6 +51,7 @@ final class ChatPresenter
             'id' => $message->ulid,
             'sender_id' => $message->sender?->public_ulid,
             'body' => $isMine || $message->viewed_at !== null ? $message->body : '',
+            'has_photo' => $message->attachment_ulid !== null && ($isMine || $message->viewed_at !== null),
             'needs_view' => ! $isMine && $message->viewed_at === null,
             'saved' => $message->saved,
             'expires_at' => $message->expires_at?->toIso8601String(),

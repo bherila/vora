@@ -37,6 +37,7 @@ class PrivateUploadRequest extends StoreMediaRequest
             'character_id' => ['prohibited'], 'interest_ids' => ['prohibited'], 'announce' => ['prohibited'],
             'purpose' => ['prohibited'], 'event_id' => ['prohibited'], 'collection_ulid' => ['prohibited'],
             // The upload session: every file of one Submit shares it.
+            'chat_conversation' => ['sometimes', 'ulid', 'prohibits:destination'],
             'upload_request_id' => ['sometimes', 'uuid'],
             'upload_batch' => ['required', 'uuid'],
             'destination' => ['nullable', 'array:kind,ulid', 'required_array_keys:kind'],

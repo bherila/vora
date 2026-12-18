@@ -427,6 +427,7 @@ class MediaController extends Controller implements HasMiddleware
             return;
         }
         $feature = match ($media->purpose) {
+            MediaPurpose::Chat => SiteFeature::Chat,
             MediaPurpose::Gallery => SiteFeature::Galleries,
             MediaPurpose::Event => SiteFeature::Events,
             MediaPurpose::Library => SiteFeature::Library,

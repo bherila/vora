@@ -2,6 +2,7 @@ import { ArrowLeft, MessageCircle, RefreshCw, Send } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { chatApi, ChatApiError } from '@/chat/api';
+import { AttachPhoto, PrivatePhoto } from '@/chat/Photos';
 import type { ChatConversation, ChatMessage } from '@/chat/types';
 import { Avatar } from '@/components/avatar';
 import { BROWSING_PAGE_WIDTH } from '@/components/page-width';
@@ -100,6 +101,7 @@ export function ChatPage() {
   const [requests, setRequests] = useState<{ id: string; display_name: string }[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [olderCursor, setOlderCursor] = useState<string | null>(null);
+  const [progress, setProgress] = useState('');
   const [composer, setComposer] = useState('');
   const [loadingInbox, setLoadingInbox] = useState(true);
   const [loadingThread, setLoadingThread] = useState(false);
@@ -340,7 +342,7 @@ export function ChatPage() {
     }
   };
 
-  const sendWithKey = async (body: string, clientMessageId: string): Promise<void> => {
+  const sendWithKey = async (body: string, clientMessageId: string, photo?: string): Promise<void> => {
     if (!selectedId) return;
     setSending(true);
     setAnnouncement('Sending message.');
@@ -354,12 +356,14 @@ export function ChatPage() {
         created_at: new Date().toISOString(),
         is_mine: true,
         client_message_id: clientMessageId,
+        pending_photo: photo,
         local_status: 'pending',
       }];
     });
 
     try {
-      const response = await chatApi.send(selectedId, clientMessageId, body);
+      const response = await (photo ? chatApi.send(selectedId, clientMessageId, body, photo) : chatApi.send(selectedId, clientMessageId, body));
+      if (selectedIdRef.current !== selectedId) return;
       setMessages((current) => mergeMessages(current, [response.data]));
       setConversations((current) => current.map((conversation) => conversation.id === selectedId
         ? { ...conversation, latest_message: response.data, last_activity_at: response.data.created_at }
@@ -377,6 +381,32 @@ export function ChatPage() {
       }
     } finally {
       setSending(false);
+    }
+  };
+
+  const sendPhoto = async (source: File | string) => {
+    if (!selectedId || sending) return;
+    setSending(true);
+    try {
+      let photo = source;
+      if (source instanceof File) {
+        setProgress('Preparing photo…');
+        const { uploadMediaFile } = await import('@/media/uploadMediaFile');
+        const result = await uploadMediaFile({
+          file: source, title: 'Private photo', signal: new AbortController().signal,
+          destination: { kind: 'private', uploadBatch: crypto.randomUUID(), destination: null, chatConversation: selectedId },
+          onProgress: (phase, percent) => setProgress(phase === 'preparing' ? 'Preparing photo…' : 'Uploading ' + Math.round(percent) + '%'),
+        });
+        if (!result.ulid) throw new Error('Upload incomplete');
+        photo = result.ulid;
+      }
+      if (selectedIdRef.current !== selectedId || typeof photo !== 'string') return;
+      await sendWithKey('', crypto.randomUUID(), photo);
+    } catch {
+      setError('The photo could not be sent. Check your connection and try again.');
+    } finally {
+      setSending(false);
+      setProgress('');
     }
   };
 
@@ -518,7 +548,8 @@ export function ChatPage() {
                           <div className={`max-w-[85%] rounded-lg px-3 py-2 ${message.is_mine ? 'bg-foreground text-background' : 'bg-muted'}`}>
                             <p className="sr-only">{message.is_mine ? 'You' : selected?.other_user?.display_name ?? 'Other participant'} said:</p>
                             {message.needs_view && selectedId ? <Reveal thread={selectedId} id={message.id} onView={reveal} /> : <>
-                              <p className="whitespace-pre-wrap break-words text-sm">{message.body}</p>
+                              {message.has_photo && <PrivatePhoto id={message.id} />}
+                              {(!message.has_photo || message.body !== 'Private photo') && <p className="whitespace-pre-wrap break-words text-sm">{message.body}</p>}
                               {selectedId && message.local_status !== 'pending' && message.local_status !== 'failed' && <div className="flex flex-wrap items-center gap-x-3 text-xs">
                                 <button type="button" className="py-2 underline" onClick={() => void chatApi.keep(selectedId, message.id, !message.saved)
                                   .then(({ data }) => updateMessage(message.id, data))
@@ -542,7 +573,7 @@ export function ChatPage() {
                                 type="button"
                                 variant="link"
                                 className="h-auto p-0 text-xs text-background underline"
-                                onClick={() => void sendWithKey(message.body, message.client_message_id as string)}
+                                onClick={() => void sendWithKey(message.body, message.client_message_id as string, message.pending_photo)}
                               >
                                 Retry
                               </Button>
@@ -556,6 +587,8 @@ export function ChatPage() {
                 </div>
 
                 <form onSubmit={submit} className="border-t border-border p-4">
+                  {selected?.may_send && <AttachPhoto key={selectedId} onSend={(photo) => void sendPhoto(photo)} disabled={sending} />}
+                  {progress && <p role="status">{progress}</p>}
                   {selected?.may_send ? (
                     <div className="flex items-end gap-2">
                       <div className="min-w-0 flex-1">

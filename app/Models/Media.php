@@ -421,6 +421,7 @@ class Media extends Model
      */
     public function scopeViewableBy(Builder $query, ?User $viewer): Builder
     {
+        $query->where('media.purpose', '!=', MediaPurpose::Chat->value);
         $this->scopeAudienceViewableBy($query, $viewer);
         if ($viewer?->isAdmin()) {
             return $query;
@@ -503,7 +504,7 @@ class Media extends Model
 
     public function supportsMultipartUpload(): bool
     {
-        return in_array($this->purpose, [MediaPurpose::Gallery, MediaPurpose::Library, MediaPurpose::Event], true);
+        return in_array($this->purpose, [MediaPurpose::Gallery, MediaPurpose::Library, MediaPurpose::Event, MediaPurpose::Chat], true);
     }
 
     /** @return HasMany<LibraryItem, $this> */
@@ -618,7 +619,7 @@ class Media extends Model
      */
     public function scopeInReviewQueue(Builder $query): Builder
     {
-        return $query->where('upload_status', 'ready')
+        return $query->where('purpose', '!=', MediaPurpose::Chat->value)->where('upload_status', 'ready')
             ->where(fn (Builder $rows) => $rows->where('moderation_status', '!=', ModerationStatus::Pending->value)
                 ->orWhere(fn (Builder $copied) => $copied
                     ->where(fn (Builder $video) => $video->where('type', '!=', MediaType::Video->value)->orWhereNotNull('reviewed_object_key'))

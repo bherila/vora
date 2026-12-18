@@ -13,8 +13,12 @@ class MediaPolicy
     /**
      * Admins may do anything with any media (including review).
      */
-    public function before(User $user, string $ability): ?bool
+    public function before(User $user, string $ability, ?Media $media = null): ?bool
     {
+        if ($media?->purpose === MediaPurpose::Chat) {
+            return $ability === 'complete' && $media->user_id === $user->id;
+        }
+
         return $user->isAdmin() ? true : null;
     }
 

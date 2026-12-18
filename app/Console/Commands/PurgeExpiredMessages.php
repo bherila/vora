@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\ChatMessage;
 use App\Models\User;
+use App\Services\Chat\ChatPhotos;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
@@ -32,6 +33,7 @@ final class PurgeExpiredMessages extends Command
                     return 0;
                 }
                 if ($apply) {
+                    app(ChatPhotos::class)->purge($locked);
                     $locked->delete();
                 }
 

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\MediaPurpose;
 use App\Enums\MediaType;
 use App\Enums\ModerationStatus;
 use App\Http\Controllers\Controller;
@@ -123,7 +124,7 @@ class AdminMediaController extends Controller
      */
     public function processingState(MediaProcessingStateRequest $request): JsonResponse
     {
-        $rows = Media::withTrashed()->whereKey($request->ids())->get();
+        $rows = Media::withTrashed()->where('purpose', '!=', MediaPurpose::Chat->value)->whereKey($request->ids())->get();
         // A PDQ hash read in the background can raise a cross-account warning
         // the list could not show yet; recompute those for the polled rows.
         $summaries = $this->duplicates->summariesForRows($rows);
