@@ -1,6 +1,14 @@
 name: Real media staging acceptance
 
 on:
+  # Populate default-branch caches for new PRs when an image recipe changes.
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/real-media-staging.yml'
+      - 'docker/local/Dockerfile'
+      - 'docker/local/Minio.Dockerfile'
+      - 'docker/local/transcode.py'
   workflow_dispatch:
     inputs:
       transcoder_image:
@@ -76,15 +84,71 @@ permissions:
   contents: read
 
 jobs:
+  images:
+    name: Build staging image (${{ matrix.image }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [app, transcoder, minio]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The Dockerfile pins both base images and the source commit. Cache
+      # the finished MinIO image without retaining the Go build layers.
+      - name: Restore the pinned object store
+        if: matrix.image == 'minio'
+        id: minio
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/minio.tar
+          key: vora-local-staging-minio-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('docker/local/Minio.Dockerfile') }}
+
+      - if: steps.minio.outputs.cache-hit != 'true'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # A cold MinIO compile overlaps the app and transcoder builds. All
+      # journeys use the same images, with independent databases and volumes.
+      - if: steps.minio.outputs.cache-hit != 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/local/${{ matrix.image == 'minio' && 'Minio.Dockerfile' || 'Dockerfile' }}
+          target: ${{ matrix.image != 'minio' && matrix.image || '' }}
+          tags: vora-local-staging-${{ matrix.image }}:latest
+          outputs: type=docker,dest=${{ runner.temp }}/${{ matrix.image }}.tar
+          cache-from: ${{ matrix.image != 'minio' && format('type=gha,scope=vora-local-staging-{0}-amd64', matrix.image) || '' }}
+          cache-to: ${{ matrix.image != 'minio' && format('type=gha,scope=vora-local-staging-{0}-amd64,mode=max', matrix.image) || '' }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name != 'push'
+        with:
+          name: staging-image-${{ matrix.image }}
+          path: ${{ runner.temp }}/${{ matrix.image }}.tar
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 1
+          overwrite: true
+
   real-media:
-    name: Docker direct/multipart uploads, HLS, quotas and retained saves
+    needs: images
+    if: github.event_name != 'push'
+    name: Docker media acceptance (${{ matrix.suite }})
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        profile: [vora, event]
+        # Keep the real five-minute scheduler running alongside the other
+        # journeys, without sharing its moderation queue or stopping their worker.
+        include:
+          - { profile: vora, suite: gallery }
+          - { profile: vora, suite: moderation }
+          - { profile: event, suite: event }
     env:
+      STAGING_SUITE: ${{ matrix.suite }}
       LOCAL_STAGING_APP_PROFILE: ${{ matrix.profile }}
       LOCAL_STAGING_ACCEPTANCE: '1'
       ALLOW_DISPOSABLE_ACCOUNT_PURGE: '1'
@@ -126,42 +190,19 @@ jobs:
           sudo apt-get install -y --no-install-recommends ffmpeg libnss3-tools
           pnpm exec playwright install --with-deps chromium
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      # Sequential builds bound runner pressure. Each image has an independent
-      # GitHub Actions layer cache, including the source-built local MinIO image.
-      - name: Build normal application with production assets
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - name: Download this run's staging images
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          context: .
-          file: docker/local/Dockerfile
-          target: app
-          load: true
-          tags: vora-local-staging-app:latest
-          cache-from: type=gha,scope=vora-local-staging-app-amd64
-          cache-to: type=gha,scope=vora-local-staging-app-amd64,mode=max
+          pattern: staging-image-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/staging-images
 
-      - name: Build real FFmpeg transcoder
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: docker/local/Dockerfile
-          target: transcoder
-          load: true
-          tags: vora-local-staging-transcoder:latest
-          cache-from: type=gha,scope=vora-local-staging-transcoder-amd64
-          cache-to: type=gha,scope=vora-local-staging-transcoder-amd64,mode=max
-
-      - name: Build isolated MinIO object store
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: docker/local/Minio.Dockerfile
-          load: true
-          tags: vora-local-staging-minio:latest
-          cache-from: type=gha,scope=vora-local-staging-minio-amd64
-          cache-to: type=gha,scope=vora-local-staging-minio-amd64,mode=max
+      - name: Load the app, transcoder and object store
+        run: |
+          for image in app transcoder minio; do
+            docker load --input "$RUNNER_TEMP/staging-images/$image.tar"
+            docker image inspect "vora-local-staging-$image:latest" > /dev/null
+          done
 
       - name: Generate a disposable wrapping key for encrypted playback
         run: |
@@ -222,7 +263,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: real-media-staging-${{ matrix.profile }}
+          name: real-media-staging-${{ matrix.suite }}
           path: tests/staging/artifacts/
           if-no-files-found: ignore
           retention-days: 7
