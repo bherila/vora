@@ -85,7 +85,11 @@ The application directory must remain group-traversable (`710`) so LiteSpeed can
 reach public files without making the application contents group-readable.
 
 After deployment, the workflow verifies `/up`, `/`, and `/login` through the
-public Cloudflare path, following redirects and requiring a final HTTP 200.
+public Cloudflare path, following up to three redirects and requiring a final
+HTTP 200. Each GET has a 15-second timeout. A curl failure retries the original
+path up to four times, three seconds apart. Logs include the path, attempt,
+status, redirect count and curl exit code without exposing sign-in URLs or
+response bodies.
 The normal web pages are checked because `/up` can succeed while user-facing
 pages return a LiteSpeed 503.
 
