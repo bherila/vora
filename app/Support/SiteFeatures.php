@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Enums\SiteFeature;
 use App\Enums\SitePreference;
+use App\Exceptions\SiteFeatureRequirementsUnmet;
 use App\Exceptions\SiteFeaturesConflict;
 use App\Services\SettingsService;
 use Illuminate\Database\QueryException;
@@ -25,13 +26,29 @@ use JsonException;
  * next job. The row is cached for at most {@see CACHE_SECONDS}; writes
  * invalidate the cache after they commit, so other workers normally see a
  * change on their next request or job, and at worst after that bound.
+ *
+ * @phpstan-type Conflict array{feature: string, requires: string, message: string}
  */
 final class SiteFeatures
 {
     public const SETTING_KEY = 'site_features';
 
-    /** Bump with an {@see upgradeSaved()} step when saved keys are renamed or split. */
-    public const SCHEMA = 1;
+    /**
+     * Bump with an {@see upgradeSaved()} step when saved keys are renamed or
+     * split. 2: `community` became `feed` and `explore`, and `profiles`
+     * became `galleries` and `following`.
+     */
+    public const SCHEMA = 2;
+
+    /**
+     * Keys a schema 1 release reads, written beside the current ones so a
+     * rollback to it keeps every surface the admin turned off, off: each is
+     * on only when every key split from it is on.
+     */
+    private const LEGACY_KEYS = [
+        'community' => [SiteFeature::Feed, SiteFeature::Explore],
+        'profiles' => [SiteFeature::Galleries, SiteFeature::Following],
+    ];
 
     public const CACHE_SECONDS = 60;
 
@@ -154,7 +171,8 @@ final class SiteFeatures
      * @param  array<string, bool>  $features
      * @param  array<string, string>  $preferences
      *
-     * @throws InvalidArgumentException for an unknown key, a wrong value or a missing requirement
+     * @throws SiteFeatureRequirementsUnmet when a feature would be on without one it needs
+     * @throws InvalidArgumentException for an unknown key or a wrong value
      * @throws SiteFeaturesConflict when the saved state is no longer $expectedRevision
      */
     public function save(array $features, array $preferences, int $expectedRevision): void
@@ -208,18 +226,55 @@ final class SiteFeatures
     }
 
     /**
+     * Every feature a configuration turns on without one it needs, each with
+     * a message naming both resolutions. Nothing is ever resolved for the
+     * admin: turning a requirement on could publish content or widen who
+     * can find it.
+     *
+     * @param  array<string, bool>  $features  every feature by key
+     * @return list<Conflict>
+     */
+    public static function conflicts(array $features): array
+    {
+        $conflicts = [];
+        foreach (SiteFeature::cases() as $feature) {
+            foreach (($features[$feature->value] ?? false) ? $feature->requires() : [] as $required) {
+                if (! ($features[$required->value] ?? false)) {
+                    $conflicts[] = [
+                        'feature' => $feature->value,
+                        'requires' => $required->value,
+                        'message' => trim($feature->label().' needs '.$required->label().'. '.$feature->requirementReason($required)
+                            .' Turn on '.$required->label().', or turn off '.$feature->label().'.'),
+                    ];
+                }
+            }
+        }
+
+        return $conflicts;
+    }
+
+    /**
+     * Requirements the state in effect does not meet. A state saved before a
+     * requirement existed keeps working as it did; the next save has to
+     * resolve these.
+     *
+     * @return list<Conflict>
+     */
+    public function unmetRequirements(): array
+    {
+        return self::conflicts($this->all());
+    }
+
+    /**
      * @param  array<string, bool>  $features
      *
-     * @throws InvalidArgumentException naming the first unmet requirement
+     * @throws SiteFeatureRequirementsUnmet
      */
     private static function validate(array $features): void
     {
-        foreach (SiteFeature::cases() as $feature) {
-            foreach ($features[$feature->value] ? $feature->requires() : [] as $required) {
-                if (! $features[$required->value]) {
-                    throw new InvalidArgumentException($feature->value.' requires '.$required->value.'.');
-                }
-            }
+        $conflicts = self::conflicts($features);
+        if ($conflicts !== []) {
+            throw new SiteFeatureRequirementsUnmet($conflicts);
         }
     }
 
@@ -267,14 +322,14 @@ final class SiteFeatures
     /** The signed-in home before anyone chose one: Events, else the feed, else Settings. */
     private function derivedHome(): string
     {
-        return $this->enabled(SiteFeature::Events) ? 'events' : ($this->enabled(SiteFeature::Community) ? 'feed' : 'settings');
+        return $this->enabled(SiteFeature::Events) ? 'events' : ($this->enabled(SiteFeature::Feed) ? 'feed' : 'settings');
     }
 
     private function homeAvailable(string $home): bool
     {
         return match ($home) {
             'events' => $this->enabled(SiteFeature::Events),
-            'feed' => $this->enabled(SiteFeature::Community),
+            'feed' => $this->enabled(SiteFeature::Feed),
             default => true,
         };
     }
@@ -315,15 +370,27 @@ final class SiteFeatures
     }
 
     /**
-     * Map a state saved under an older schema onto the current keys. Schema 1
-     * is current; a later split adds a step here (for example, a new key
-     * inheriting the saved value of the key it was split from).
+     * Map a state saved under an older schema onto the current keys, so an
+     * installation behaves exactly as it did before the upgrade: each key
+     * split from another inherits its saved value. A key the old row did not
+     * save stays unsaved and keeps following its deployment default.
      *
      * @param  array<mixed>  $data
      * @return array<mixed>
      */
     private static function upgradeSaved(array $data): array
     {
+        $schema = is_int($data['schema'] ?? null) ? $data['schema'] : 1;
+        if ($schema < 2 && is_array($data['features'] ?? null)) {
+            foreach (self::LEGACY_KEYS as $legacy => $splits) {
+                if (is_bool($data['features'][$legacy] ?? null)) {
+                    foreach ($splits as $split) {
+                        $data['features'][$split->value] = $data['features'][$legacy];
+                    }
+                }
+            }
+        }
+
         return $data;
     }
 
@@ -333,6 +400,10 @@ final class SiteFeatures
      */
     private static function encode(int $revision, array $features, array $preferences): string
     {
+        foreach (self::LEGACY_KEYS as $legacy => $splits) {
+            $features[$legacy] = array_reduce($splits, fn (bool $on, SiteFeature $split): bool => $on && $features[$split->value], true);
+        }
+
         return json_encode(['schema' => self::SCHEMA, 'revision' => $revision, 'features' => $features, 'preferences' => $preferences], JSON_THROW_ON_ERROR);
     }
 }

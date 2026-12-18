@@ -275,7 +275,7 @@ export function FeedView({ hasFollowing, onboarding = null, interest = null, int
               </button>
             </p>
           ) : (
-            <p>No posts yet. Share something above{moduleEnabled('profiles') ? <>, or <a className="font-medium text-foreground underline underline-offset-4" href="/users">find people to follow</a></> : null}.</p>
+            <p>No posts yet. Share something above{moduleEnabled('galleries') && moduleEnabled('following') ? <>, or <a className="font-medium text-foreground underline underline-offset-4" href="/users">find people to follow</a></> : null}.</p>
           )}
         </div>
       ) : (

@@ -7,6 +7,8 @@ use App\Enums\MediaPurpose;
 use App\Enums\MediaType;
 use App\Enums\ModerationStatus;
 use App\Enums\RestrictionCapability;
+use App\Enums\SiteFeature;
+use App\Exceptions\UploadDestinationUnavailable;
 use App\Http\Requests\Media\AbortMultipartMediaUploadRequest;
 use App\Http\Requests\Media\BulkMediaRequest;
 use App\Http\Requests\Media\BulkUpdateMediaRequest;
@@ -56,7 +58,7 @@ class MediaController extends Controller implements HasMiddleware
     {
         // The owner's own list ("Your media") works on every instance that
         // can upload, event-only ones included; publishing to a profile does not.
-        return [new Middleware('module:profiles', only: ['store', 'update'])];
+        return [new Middleware('module:galleries', only: ['store', 'update'])];
     }
 
     public function __construct(
@@ -334,6 +336,7 @@ class MediaController extends Controller implements HasMiddleware
         if (! $media->supportsMultipartUpload()) {
             return response()->json(['success' => false, 'message' => 'Not found.'], 404);
         }
+        $this->refuseUnavailableDestination($media);
 
         $completed = $this->uploads->completeMultipartUpload(
             $media,
@@ -390,6 +393,7 @@ class MediaController extends Controller implements HasMiddleware
         if (! $media->supportsMultipartUpload()) {
             return response()->json(['success' => false, 'message' => 'Not found.'], 404);
         }
+        $this->refuseUnavailableDestination($media);
 
         if (! $this->uploads->completeUpload($media)) {
             return response()->json([
@@ -406,6 +410,28 @@ class MediaController extends Controller implements HasMiddleware
             'success' => true,
             'data' => $this->responder->item($media, includeOriginalVideoUrl: true),
         ]);
+    }
+
+    /**
+     * An upload made by an older direct flow was shared when it was created,
+     * so finishing it would add it to its destination. Refuse that while the
+     * destination's feature is off. Unsubmitted drafts are private and finish
+     * wherever they were headed; only Submit can share them.
+     */
+    private function refuseUnavailableDestination(Media $media): void
+    {
+        if ($media->submitted_at === null) {
+            return;
+        }
+        $feature = match ($media->purpose) {
+            MediaPurpose::Gallery => SiteFeature::Galleries,
+            MediaPurpose::Event => SiteFeature::Events,
+            MediaPurpose::Library => SiteFeature::Library,
+            default => null,
+        };
+        if ($feature !== null) {
+            UploadDestinationUnavailable::unless($feature);
+        }
     }
 
     /**

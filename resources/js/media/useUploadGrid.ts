@@ -20,7 +20,7 @@ import {
   uploadMediaFile,
   type UploadReservation,
 } from '@/media/uploadMediaFile';
-import { type DuplicateMatch, findPrivateUploadDuplicates, UploadHttpError } from '@/media/uploadRequest';
+import { type DuplicateMatch, findPrivateUploadDuplicates, isDestinationUnavailable, UploadHttpError } from '@/media/uploadRequest';
 import { countStalledRequests, expediteStalledRequests, isPaused, pauseReason } from '@/media/uploadWatch';
 import { useForegroundReturn } from '@/media/useForegroundReturn';
 
@@ -42,18 +42,22 @@ const MAX_RECHECKS = 3;
 /** Longest the short "Resuming" state shows. */
 const RESUMING_MS = 8_000;
 
-/** Why a file stopped: only a transient failure resumes without a click. */
-export type FailureKind = 'transient' | 'permanent' | 'stopped' | 'sign-in' | 'account';
+/** Why a file stopped: only a transient failure resumes without a click.
+ * 'destination': the site turned the destination's feature off. */
+export type FailureKind = 'transient' | 'permanent' | 'stopped' | 'sign-in' | 'account' | 'destination';
 
 export type ReconcileState = 'idle' | 'checking' | 'resuming';
 
 /** Something the owner has to know or do before uploads continue. */
-export type UploadNotice = 'sign-in' | 'account' | 'check-failed' | null;
+export type UploadNotice = 'sign-in' | 'account' | 'destination' | 'check-failed' | null;
 
-const BLOCKED_MESSAGES = {
+type BlockKind = 'sign-in' | 'account' | 'destination';
+
+const BLOCKED_MESSAGES: Record<BlockKind, string> = {
   'sign-in': 'Paused until you sign in again.',
   account: 'Not uploaded. This browser is now signed in to a different account.',
-} as const;
+  destination: 'Paused. This destination is turned off on this site.',
+};
 
 export function failureKind(status: number | null): FailureKind {
   if (status === 401 || status === 419) return 'sign-in';
@@ -248,7 +252,9 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   const [alreadySubmitted, setAlreadySubmitted] = useState(0);
   const knownSubmitted = useRef(0);
   const frozen = useRef(false);
-  const blocked = useRef<'sign-in' | 'account' | null>(null);
+  const blocked = useRef<BlockKind | null>(null);
+  /** The server's explanation while a destination is unavailable. */
+  const [destinationNotice, setDestinationNotice] = useState<string | null>(null);
   const passJob = useRef<AbortController | null>(null);
   const checkAgain = useRef(false);
   const rechecks = useRef(0);
@@ -311,11 +317,13 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   }, []);
 
   /** Stop transfers that cannot succeed now, keeping each reservation and
-   * confirmed part. Files not yet sent stay on the page. */
-  const block = useCallback((kind: 'sign-in' | 'account') => {
+   * confirmed part. Files not yet sent stay on the page. A destination the
+   * site turned off waits for the owner: nothing is sent anywhere else. */
+  const block = useCallback((kind: BlockKind, explanation: string | null = null) => {
     if (blocked.current === 'account') return;
     blocked.current = kind;
     setNotice(kind);
+    if (kind === 'destination') setDestinationNotice(explanation);
     checkJob.current?.abort();
     checkJob.current = null;
     for (const { controller } of uploads.current.values()) controller.abort(pauseReason());
@@ -450,17 +458,19 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
         // A pause (sign-in or account change) is not the owner's Stop.
         const pausedAs = isPaused(controller.signal) ? blocked.current : null;
         const status = error instanceof UploadAttemptError ? error.status : null;
-        const failure: FailureKind = pausedAs ?? (canceled ? 'stopped' : failureKind(status));
+        const unavailable = !canceled && isDestinationUnavailable(error);
+        const failure: FailureKind = pausedAs ?? (canceled ? 'stopped' : unavailable ? 'destination' : failureKind(status));
         const reservation = error instanceof UploadAttemptError ? error.reservation : null;
         if (failure === 'transient' && error instanceof UploadAttemptError && error.retryAfter > 0) {
           resumeAfter.current = Math.max(resumeAfter.current, Date.now() + error.retryAfter);
         }
         patch(tile.id, {
           status: 'failed', progress: 0,
-          error: pausedAs ? BLOCKED_MESSAGES[pausedAs] : canceled ? 'Stopped before it finished.' : error instanceof Error ? error.message : 'Upload failed.',
+          error: pausedAs ? BLOCKED_MESSAGES[pausedAs] : canceled ? 'Stopped before it finished.' : unavailable ? BLOCKED_MESSAGES.destination : error instanceof Error ? error.message : 'Upload failed.',
           reservation, failure,
         });
         if (failure === 'sign-in' && !pausedAs) block('sign-in');
+        else if (unavailable && !pausedAs) block('destination', error instanceof Error ? error.message : null);
         // Completing an upload that already finished is refused: a lost
         // response. Reading the batch confirms it without sending it again.
         else if (reservation && !canceled && (status === 404 || status === 409 || status === 422)) void reconcileRef.current(Date.now(), false);
@@ -476,13 +486,22 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   useEffect(() => {
     if (checkedIdentity.current === characterId && checkedDestination.current === destinationKey) return;
     if (checkedDestination.current !== destinationKey && started) saveChoice.current = true;
+    // The owner chose another destination for files paused by a turned-off one.
+    if (checkedDestination.current !== destinationKey && blocked.current === 'destination') {
+      blocked.current = null;
+      setNotice(null);
+      setDestinationNotice(null);
+      void copies().hold(false);
+      update((items) => items.map((tile) => tile.failure === 'destination' && tile.file
+        ? { ...tile, status: tile.reservation ? 'waiting' : 'checking', error: null, progress: 0, failure: undefined } : tile));
+    }
     checkedDestination.current = destinationKey;
     checkedIdentity.current = characterId;
     checkJob.current?.abort();
     checkJob.current = null;
     update((items) => items.map((tile) => tile.status === 'waiting' || (tile.status === 'skipped' && tile.skip?.kind !== 'unsupported')
       ? { ...tile, status: 'checking', skip: null } : tile));
-  }, [destinationKey, characterId, started, update]);
+  }, [destinationKey, characterId, started, update, copies]);
 
   // Check and upload whatever is ready, whenever the queue or destination changes.
   useEffect(() => {
@@ -911,6 +930,14 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
 
   const retry = useCallback((ids?: number[]) => {
     if (blocked.current === 'account') return;
+    // Try the same destination again, in case the site turned it back on;
+    // the server refuses again if not.
+    if (blocked.current === 'destination') {
+      blocked.current = null;
+      setNotice(null);
+      setDestinationNotice(null);
+      void copies().hold(false);
+    }
     // Signed out: check the sign-in first, which resumes these files.
     if (blocked.current === 'sign-in') {
       void reconcileRef.current(Date.now());
@@ -918,7 +945,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     }
     update((items) => items.map((tile) => tile.status === 'failed' && tile.file && (!ids || ids.includes(tile.id))
       ? { ...tile, status: 'waiting', error: null, progress: 0, failure: undefined } : tile));
-  }, [update]);
+  }, [update, copies]);
 
   /** Stop every check and upload, and wait for each to settle. */
   const halt = useCallback(async (): Promise<void> => {
@@ -939,6 +966,11 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
 
   const reset = useCallback((nextBatch = newUuid()) => {
     halted.current = false;
+    if (blocked.current === 'destination') {
+      blocked.current = null;
+      setNotice(null);
+      setDestinationNotice(null);
+    }
     frozen.current = false;
     generation.current++;
     passJob.current?.abort();
@@ -1038,6 +1070,8 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
 
   /** The owner's "Clear local copies". Uploads and drafts are untouched. */
   const clearLocal = useCallback(() => copies().clear(), [copies]);
+  /** Submit was refused because the destination's feature is off. */
+  const pauseForDestination = useCallback((explanation: string | null) => block('destination', explanation), [block]);
 
   /** Undo a halt that did not end in a reset (a failed discard). */
   const resume = useCallback(() => {
@@ -1051,7 +1085,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   }, [update, copies]);
 
   return {
-    tiles, batch, started, choiceError, pairing: pairing > 0, reconciling, notice, alreadySubmitted, local, background,
-    addFiles, remove, retry, halt, discard, reset, adopt, resume, freeze, recheck, restoreLocal, closeLocal, clearLocal,
+    tiles, batch, started, choiceError, pairing: pairing > 0, reconciling, notice, destinationNotice, alreadySubmitted, local, background,
+    addFiles, remove, retry, halt, discard, reset, adopt, resume, freeze, recheck, restoreLocal, closeLocal, clearLocal, pauseForDestination,
   };
 }

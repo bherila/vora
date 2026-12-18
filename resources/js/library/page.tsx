@@ -47,7 +47,7 @@ export function LibraryPage() {
   const myCollection = sitePreference('library_name') === 'my_collection';
   const homeName = myCollection ? 'My collection' : 'Library';
   const personasEnabled = moduleEnabled('personas');
-  const sections = SECTIONS.filter((entry) => entry.key !== 'media' || moduleEnabled('profiles'));
+  const sections = SECTIONS.filter((entry) => entry.key !== 'media' || moduleEnabled('galleries'));
   const [usage, setUsage] = useState(initial?.storage_usage ?? EMPTY_STORAGE_USAGE);
   const [collections, setCollections] = useState<LibraryCollection[]>([]);
   const [items, setItems] = useState<LibraryItem[]>([]);

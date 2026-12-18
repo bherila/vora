@@ -72,10 +72,10 @@ class FavoriteService
     public function canViewerSee(User $viewer, Model $item): bool
     {
         $module = match (true) {
-            $item instanceof Post => 'community',
+            $item instanceof Post => 'feed',
             $item instanceof Story => 'stories',
             $item instanceof Character => 'personas',
-            $item instanceof User => 'profiles',
+            $item instanceof User => 'galleries',
             default => null,
         };
         if (! InstanceFeatures::enabled('favorites') || ($module !== null && ! InstanceFeatures::enabled($module))) {

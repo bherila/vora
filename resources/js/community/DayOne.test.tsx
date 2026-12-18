@@ -7,7 +7,7 @@ import type { OnboardingData } from './OnboardingChecklist';
 import type { CommunityPost } from './types';
 
 let mockProfilesEnabled = true;
-jest.mock('@/instance', () => ({ moduleEnabled: (module: string) => module !== 'profiles' || mockProfilesEnabled }));
+jest.mock('@/instance', () => ({ moduleEnabled: (module: string) => !['galleries', 'following'].includes(module) || mockProfilesEnabled }));
 jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.fn() } }));
 jest.mock('./PostComposer', () => ({
   PostComposer: ({ onCreated }: { onCreated: (post: CommunityPost) => void }) => (

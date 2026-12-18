@@ -288,7 +288,7 @@ it('does not offer to start a chapter from a moment while the chapter editor is 
 });
 
 it('keeps deletion and a way back to Your media when profiles are disabled', () => {
-  mockReadInitialData.mockReturnValue({ mediaView: mediaItem(true), instance: { modules: { profiles: false } } });
+  mockReadInitialData.mockReturnValue({ mediaView: mediaItem(true), instance: { modules: { galleries: false } } });
   render(<MediaViewPage />);
   expect(screen.getByRole('link', { name: 'Back to Your media' })).toHaveAttribute('href', '/me/media');
   expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument();

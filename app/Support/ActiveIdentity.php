@@ -19,7 +19,9 @@ class ActiveIdentity
     public function id(Request $request, User $user): ?int
     {
         $value = $request->session()->get(self::SESSION_KEY);
-        if ($value === null) {
+        // With personas off everyone writes as their account. The choice is
+        // kept, and checked again, for when personas return.
+        if ($value === null || ! InstanceFeatures::enabled('personas')) {
             return null;
         }
 

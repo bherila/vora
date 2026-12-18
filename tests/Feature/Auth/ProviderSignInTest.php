@@ -96,7 +96,7 @@ class ProviderSignInTest extends TestCase
 
     public function test_an_authenticated_event_only_launch_opens_events_without_a_new_provider_flow(): void
     {
-        config(['instance.modules.events' => true, 'instance.modules.community' => false]);
+        config(['instance.modules.events' => true, 'instance.modules.feed' => false, 'instance.modules.explore' => false]);
         $this->signIn();
         $this->assertAuthenticated();
         $this->flushSession();

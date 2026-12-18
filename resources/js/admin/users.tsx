@@ -209,7 +209,7 @@ function userFlags(user: AdminUser, libraryForAll: boolean): string[] {
   if (user.id_verified) flags.push('ID/Age verified');
   if (user.uploads_auto_approved) flags.push('Uploads auto-approved');
   if (moduleEnabled('events') && user.event_uploads_auto_approved) flags.push('Event uploads auto-approved');
-  if (moduleEnabled('profiles') && user.share_links_enabled) flags.push('Public share links allowed');
+  if (moduleEnabled('galleries') && user.share_links_enabled) flags.push('Public share links allowed');
   if (user.name_locked) flags.push('Real name locked');
   if (user.trusted_inviter) flags.push('Trusted inviter');
   if (!user.can_receive_invites) flags.push('No invites');
@@ -760,7 +760,7 @@ export function AdminUsersPage() {
               <h2 className="truncate text-lg font-semibold">{displayName(user)}</h2>
               <p className="truncate text-sm text-muted-foreground">{identityLine(user)}</p>
             </div>
-            {!user.is_deleted && moduleEnabled('profiles') && (
+            {!user.is_deleted && moduleEnabled('galleries') && (
               <a className="shrink-0 text-sm text-muted-foreground underline-offset-4 hover:underline" href={`/users/${user.id}`}>Profile</a>
             )}
           </div>
@@ -885,7 +885,7 @@ export function AdminUsersPage() {
                 </ActionGroup>
               )}
 
-              {moduleEnabled('profiles') && (
+              {moduleEnabled('galleries') && (
                 <ActionGroup title="Public share links">
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => void toggleShareLinks(user)} data-test="admin-users-toggle-share-links">
                     {user.share_links_enabled ? 'Turn off public share links' : 'Turn on public share links'}

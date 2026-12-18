@@ -37,7 +37,7 @@ class MediaUploadPageController extends Controller
     public function page(Request $request): View
     {
         $user = $request->user();
-        $profiles = InstanceFeatures::enabled('profiles');
+        $profiles = InstanceFeatures::enabled('galleries');
         $events = $this->eventAccess->enabled() ? $this->events($user) : null;
         $collections = $user->canUseLibrary() ? $this->collections($user) : null;
 

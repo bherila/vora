@@ -198,7 +198,7 @@ describe('uploads not submitted yet', () => {
   });
 
   it('opens the bell link filtered to unsubmitted uploads from the first request without profiles', async () => {
-    mockModules.profiles = false;
+    mockModules.galleries = false;
     const previous = window.location.href;
     window.history.replaceState(null, '', '/me/media?submitted=not_submitted');
     try {
@@ -213,7 +213,7 @@ describe('uploads not submitted yet', () => {
   });
 
   it('lists and deletes without privacy edits when the instance has no profiles', async () => {
-    mockModules.profiles = false;
+    mockModules.galleries = false;
     render(<ProfileMediaView characters={[]} variant="uploads" />);
 
     expect(await screen.findByText(/Only you can see them until you submit them from Upload\./)).toBeInTheDocument();
