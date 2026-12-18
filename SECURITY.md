@@ -19,9 +19,16 @@ enforces are listed under "Security invariants" in [AGENTS.md](AGENTS.md).
   its own Environment holds the secrets. The ancestry checks only protect it when that pin is a
   reviewed `main` commit, and its Environment's protection rules are that repository's
   settings, not this one's.
-- **The deployed archive is the one the run's `test` job built.** The `deploy` and
-  `deploy-linux` jobs re-check that the commit they were handed is on `main`, then deploy the
-  artifact uploaded earlier in the same run; they do not rebuild or re-hash it.
+- **The deployed archive is the one a `test` job in the same run built and tested.** The
+  `deploy` and `deploy-linux` jobs re-check that the commit they were handed is on `main`, then
+  deploy the artifact uploaded earlier in the same run; they do not rebuild or re-hash it. Each
+  archive carries `release-source.txt`, the commit it was built from, and both the reusing
+  `test` job and the deploy jobs refuse an archive whose recorded commit is not the one they
+  proved is on `main`. That file is written by the job that built the archive, so it binds the
+  archive to its commit only as far as the run's artifacts are trusted. `deploy.yml`'s Event
+  release reuses the primary's archive (`tested_release`) rather than building its own; only
+  this repository's own workflows may reuse one, so an instance repository's run always builds
+  and tests its own.
 - **The deploy host is the one whose key was pinned.** Every `ssh` and `rsync` uses
   `StrictHostKeyChecking=yes` against the Environment's `SSH_KNOWN_HOSTS` (the shared deployment
   action used by `deploy-linux` pins it the same way), so the deploy is only as trustworthy as

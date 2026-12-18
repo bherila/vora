@@ -37,7 +37,14 @@ Once the `prod` environment is created, you need to configure the following secr
 ## Additional instances
 
 `deploy.yml` also releases each push to `main` to the Event instance through the
-`event-prod` environment, after the primary release succeeds. That instance runs
+`event-prod` environment, after the primary release succeeds. Both instances
+deploy the same commit, so the Event call passes `tested_release` and deploys
+the archive the primary's `test` job built and tested earlier in the run instead
+of repeating the build and tests: its `test` job still checks the release source
+and main ancestry, then proves the archive's recorded commit
+(`release-source.txt`) is that commit. Its own deployment switch, environment
+protection and post-deploy checks run as before. A `workflow_dispatch` or
+instance-repository call always builds and tests its own release. That instance runs
 on a plain Linux account, so `deploy.yml` passes `host_profile: linux` and the
 `deploy-linux` job deploys it with the pinned shared deployment action instead
 of the cPanel steps below. Its environment needs the `SSH_*` secrets for that

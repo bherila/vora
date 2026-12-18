@@ -35,15 +35,29 @@ class ReleaseWorkflowSourceTest(unittest.TestCase):
                         workflow.index('- name: Configure, verify profile, migrate and refresh web roots'))
         self.assertIn('scripts/publish-instance-remote.sh scripts/preflight-instance.php', workflow)
 
-    def source_guard(self, repository, source_ref, host_profile=None):
+    def source_guard(self, repository, source_ref, host_profile=None, tested_release=''):
         workflow = RELEASE_WORKFLOW.read_text()
         step = workflow.split('      - name: Validate release source\n', 1)[1].split('\n      - ', 1)[0]
         script = textwrap.dedent(step.split('        run: |\n', 1)[1])
-        env = {**os.environ, 'CALLER_REPOSITORY': repository, 'SOURCE_REF': source_ref}
+        env = {**os.environ, 'CALLER_REPOSITORY': repository, 'SOURCE_REF': source_ref,
+               'TESTED_RELEASE': tested_release}
         env.pop('HOST_PROFILE', None)
         if host_profile is not None:
             env['HOST_PROFILE'] = host_profile
         return subprocess.run(['bash', '-c', script], env=env, text=True, capture_output=True, check=False)
+
+    def test_only_vora_itself_may_reuse_a_tested_release(self):
+        self.assertEqual(self.source_guard('bherila/vora', '', 'linux', 'instance-release-prod').returncode, 0)
+        result = self.source_guard('example/event-instance', 'a' * 40, 'linux', 'instance-release-prod')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Only bherila/vora', result.stdout)
+
+    def test_a_reused_release_must_name_an_instance_release_artifact(self):
+        for name in ('release', 'instance-release-', 'instance-release-prod/../x', 'instance-release-a b',
+                     'instance-release-prod\nx', '*'):
+            result = self.source_guard('bherila/vora', '', 'linux', name)
+            self.assertNotEqual(result.returncode, 0, name)
+            self.assertIn('must name an instance-release artifact', result.stdout)
 
     def test_cross_repository_call_requires_an_explicit_vora_ref(self):
         result = self.source_guard('example/event-instance', '')
@@ -80,6 +94,109 @@ class ReleaseWorkflowSourceTest(unittest.TestCase):
                         workflow.index('- name: Require a reviewed main commit'))
         self.assertLess(workflow.index('- name: Require a reviewed main commit'),
                         workflow.index('- name: Install Composer (with dev)'))
+
+
+def test_job_steps():
+    """The release workflow's test job, one entry per step."""
+    job = RELEASE_WORKFLOW.read_text().split('\n  test:\n', 1)[1].split('\n\n  deploy:\n', 1)[0]
+    return ('\n' + job.split('\n    steps:\n', 1)[1]).split('\n      - ')[1:]
+
+
+class ReleaseReuseWorkflowTest(unittest.TestCase):
+    """A later call in a run may deploy the release an earlier call built and tested."""
+
+    REUSE_CHECK = 'Require the reused release to match this commit'
+    DEPLOY_CHECK = 'Require the downloaded release to be the tested commit'
+
+    def test_reuse_is_verified_after_the_ancestry_check_and_skips_only_the_build(self):
+        steps = test_job_steps()
+        names = [step.split('\n', 1)[0] for step in steps]
+        ancestry = names.index('name: Require a reviewed main commit')
+        check = names.index('name: ' + self.REUSE_CHECK)
+        self.assertLess(ancestry, check)
+        # The source checks, ancestry proof and recorded commit run whichever path the job takes.
+        self.assertEqual([name.split(': ', 1)[1] for name in names[:ancestry + 2]],
+                         ['Validate release source', 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1',
+                          'Require a reviewed main commit', 'Record release source'])
+        for step in steps[:ancestry + 2]:
+            self.assertNotIn('\n        if:', step)
+        # The download and its check run only when reusing; every later step only when building.
+        for step in steps[check - 1:check + 1]:
+            self.assertIn("\n        if: inputs.tested_release != ''\n", step)
+        build = steps[check + 1:]
+        for name in ('Composer (with dev)', 'Audit locked PHP dependencies', 'Run PHPUnit',
+                     'Build frontend and run tests', 'Verify deployment filesystem safety', 'Retain tested release'):
+            self.assertTrue(any(name in step for step in build), name)
+        for step in build:
+            self.assertIn("\n        if: inputs.tested_release == ''\n", step, step.split('\n', 1)[0])
+
+    def test_the_built_release_is_bound_to_its_commit(self):
+        steps = test_job_steps()
+        prepare = next(step for step in steps if step.startswith('name: Prepare tested release\n'))
+        self.assertIn("git rev-parse --verify 'HEAD^{commit}' > release-source.txt", prepare)
+        retain = next(step for step in steps if step.startswith('name: Retain tested release\n'))
+        self.assertIn('name: ${{ steps.source.outputs.artifact }}', retain)
+        self.assertIn('release.tgz\n            release-source.txt', retain)
+        record = next(step for step in steps if step.startswith('name: Record release source\n'))
+        self.assertIn('echo "artifact=${TESTED_RELEASE:-instance-release-$ENVIRONMENT}" >> "$GITHUB_OUTPUT"', record)
+
+    def test_the_workflow_exposes_the_tested_commit_and_artifact(self):
+        workflow = RELEASE_WORKFLOW.read_text()
+        self.assertIn('        value: ${{ jobs.test.outputs.sha }}\n', workflow)
+        self.assertIn('        value: ${{ jobs.test.outputs.artifact }}\n', workflow)
+        self.assertIn('      artifact: ${{ steps.source.outputs.artifact }}\n', workflow)
+        # workflow_dispatch offers no way to reuse a release: a dispatch always builds and tests.
+        dispatch = workflow.split('\n  workflow_dispatch:\n', 1)[1].split('\npermissions:', 1)[0]
+        self.assertNotIn('tested_release', dispatch)
+
+    def test_only_the_event_instance_reuses_the_primarys_release(self):
+        deploy = DEPLOY_WORKFLOW.read_text()
+        primary = deploy.split('\n  release:\n', 1)[1].split('\n\n', 1)[0]
+        event = deploy.split('\n  release-event:\n', 1)[1]
+        self.assertNotIn('tested_release', primary)
+        self.assertIn('    needs: release\n', event)
+        self.assertIn('      tested_release: ${{ needs.release.outputs.tested_release }}\n', event)
+
+    def run_check(self, name, release_sha, files, job=None):
+        source = job_step(job, name) if job else RELEASE_WORKFLOW.read_text().split(
+            '      - name: ' + name + '\n', 1)[1].split('\n      - ', 1)[0]
+        script = textwrap.dedent(source.split('        run: |\n', 1)[1])
+        with tempfile.TemporaryDirectory() as directory:
+            for file, contents in files.items():
+                (Path(directory) / file).write_text(contents)
+            summary = Path(directory) / 'summary'
+            return subprocess.run(['bash', '-c', script], cwd=directory, text=True, capture_output=True,
+                                  check=False, env={**os.environ, 'RELEASE_SHA': release_sha,
+                                                    'GITHUB_STEP_SUMMARY': str(summary)})
+
+    def test_a_reused_release_must_be_this_commits(self):
+        sha, other = 'a' * 40, 'b' * 40
+        self.assertEqual(self.run_check(self.REUSE_CHECK, sha, {'release.tgz': 'x', 'release-source.txt': sha + '\n'})
+                         .returncode, 0)
+        for files in ({'release.tgz': 'x', 'release-source.txt': other + '\n'},
+                      {'release.tgz': 'x'},
+                      {'release.tgz': '', 'release-source.txt': sha + '\n'},
+                      {'release-source.txt': sha + '\n'}):
+            result = self.run_check(self.REUSE_CHECK, sha, files)
+            self.assertNotEqual(result.returncode, 0, files)
+
+    def test_both_deploy_jobs_refuse_a_release_from_another_commit(self):
+        cpanel = job_step(workflow_job('deploy'), self.DEPLOY_CHECK)
+        linux = job_step(workflow_job('deploy-linux'), self.DEPLOY_CHECK)
+        self.assertEqual(cpanel, linux)
+        self.assertNotIn('secrets.', cpanel)
+        sha, other = 'a' * 40, 'b' * 40
+        for job in ('deploy', 'deploy-linux'):
+            steps = workflow_job(job)
+            self.assertIn('          name: ${{ needs.test.outputs.artifact }}\n', steps)
+            self.assertLess(steps.index('- uses: actions/download-artifact@'), steps.index('- name: ' + self.DEPLOY_CHECK))
+            self.assertLess(steps.index('- name: ' + self.DEPLOY_CHECK), steps.index('${{ secrets.SSH_PRIVATE_KEY }}'))
+            ok = self.run_check(self.DEPLOY_CHECK, sha, {'release-source.txt': sha + '\n'}, workflow_job(job))
+            self.assertEqual(ok.returncode, 0, ok.stderr)
+            for release_sha, files in ((sha, {'release-source.txt': other + '\n'}), (sha, {}),
+                                       ('', {'release-source.txt': '\n'}), ('main', {'release-source.txt': 'main\n'})):
+                self.assertNotEqual(self.run_check(self.DEPLOY_CHECK, release_sha, files, workflow_job(job)).returncode,
+                                    0, (job, release_sha, files))
 
 
 class ReleaseWorkflowAncestryTest(unittest.TestCase):

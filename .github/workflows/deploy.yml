@@ -27,10 +27,15 @@ jobs:
   # stop following main without a code change (pinned callers still work).
   # It runs on a plain Linux account, deployed by the shared deployment action;
   # its environment's secrets must point at that host (docs/event-instances.md).
+  # Both instances deploy the same commit, so it reuses the release the primary's
+  # call built and tested earlier in this run instead of repeating the build and
+  # tests; it still proves main ancestry and the archive's commit, then runs its
+  # own deployment switch, environment protection and post-deploy checks.
   release-event:
     needs: release
     uses: ./.github/workflows/release-instance.yml
     with:
       environment: event-prod
       host_profile: linux
+      tested_release: ${{ needs.release.outputs.tested_release }}
     secrets: inherit
