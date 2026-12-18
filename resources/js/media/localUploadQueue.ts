@@ -1,4 +1,6 @@
-import { type BatchSummary, type EntryInput, openIndexedDbBackend, UploadQueue } from '@/media/uploadQueueStore';
+import { BACKGROUND_UPLOAD_LIMITS } from '@/media/backgroundUpload';
+import type { PreparedPhoto } from '@/media/uploadMediaFile';
+import { type BatchSummary, type EntryInput, type FinishedUpload, openIndexedDbBackend, type PreparedBlobs, type PreparedRecord, type QueueEntry, UploadQueue } from '@/media/uploadQueueStore';
 import { QueueWriter, type SkipSet, type StageCandidate } from '@/media/uploadQueueWriter';
 
 let opened: Promise<UploadQueue | null> | undefined;
@@ -85,6 +87,35 @@ export interface QueuedFile {
 export interface Claim {
   token: string | null;
   release: () => void;
+  /** The worker completed it privately: nothing to send. */
+  finished: FinishedUpload | null;
+  /** The worker reserved it and did not finish: resume or release that row first. */
+  reserved: { mediaId: number; mediaUlid: string | null } | null;
+  /** Prepared earlier on this page, for the worker: no need to prepare it again. */
+  prepared: PreparedPhoto | null;
+}
+
+/** What the page prepares for the worker: facts and derivatives, no URL or token. */
+export interface PreparedForWorker {
+  record: PreparedRecord;
+  blobs: PreparedBlobs;
+}
+
+export interface BackgroundPreparer {
+  /** The next kept file worth preparing (furthest back first), skipping these. */
+  next: (skip: SkipSet) => string | null;
+  prepare: (item: string, signal: AbortSignal) => Promise<PreparedForWorker | null>;
+}
+
+const NO_CLAIM: Claim = { token: null, release: () => {}, finished: null, reserved: null, prepared: null };
+
+function preparedPhoto(entry: QueueEntry, blobs: PreparedBlobs): PreparedPhoto | null {
+  const record = entry.prepared;
+  if (!record) return null;
+  return {
+    fileHash: record.fileHash, thumbnail: blobs.thumbnail, display: blobs.display, perceptualHash: record.perceptualHash,
+    width: record.width, height: record.height, inspected: record.inspected, metadata: record.metadata,
+  };
 }
 
 const REGISTER_CHUNK = 200;
@@ -114,6 +145,11 @@ export class LocalCopies {
   private readonly known = new Set<string>();
   private queue: UploadQueue | null = null;
   private disabled = false;
+  /** Background uploads (#508): files prepared for the worker, and the preparer. */
+  private preparer: BackgroundPreparer | null = null;
+  private readonly prepared = new Set<string>();
+  private readonly prepareTried = new Set<string>();
+  private preparing: AbortController | null = null;
   private chain: Promise<void> = Promise.resolve();
   private readonly ready: Promise<UploadQueue | null>;
 
@@ -166,18 +202,111 @@ export class LocalCopies {
     if (this.batch === batch) return;
     this.writer?.stop();
     this.writer = null;
+    this.stopPreparing();
     this.batch = batch;
     this.stored.clear();
     this.settled.clear();
     this.known.clear();
+    this.prepared.clear();
+    this.prepareTried.clear();
     this.emit();
   }
 
-  /** Keep a few more originals if there is room. */
+  private stopPreparing(): void {
+    this.preparing?.abort();
+    this.preparing = null;
+  }
+
+  /**
+   * Prepare a few kept files ahead for the worker, one at a time and only
+   * while the page itself is not preparing one. Bounded: at most
+   * BACKGROUND_UPLOAD_LIMITS.prepareAhead unsent files at once, charged to the
+   * same budgets as the originals. A file the page reaches first reuses them.
+   */
+  enableBackground(preparer: BackgroundPreparer | null): void {
+    this.preparer = preparer;
+    if (!preparer) this.stopPreparing();
+    this.kickPrepare();
+  }
+
+  /** Kept files prepared for the worker and not yet sent. */
+  backgroundReady(): number {
+    let count = 0;
+    for (const item of this.prepared) if (this.stored.has(item) && !this.settled.has(item)) count++;
+    return count;
+  }
+
+  private kickPrepare(): void {
+    const preparer = this.preparer;
+    const batch = this.batch;
+    if (this.preparing || !preparer || !this.queue || this.owner === null || this.disabled || !batch) return;
+    if (this.backgroundReady() >= BACKGROUND_UPLOAD_LIMITS.prepareAhead) return;
+    const item = preparer.next({ has: (candidate) => this.prepareTried.has(candidate) || this.prepared.has(candidate) || !this.stored.has(candidate) || this.settled.has(candidate) });
+    if (!item) return;
+    this.prepareTried.add(item);
+    const controller = new AbortController();
+    this.preparing = controller;
+    void (async () => {
+      let stop = false;
+      try {
+        const result = await preparer.prepare(item, controller.signal);
+        if (!result || controller.signal.aborted || this.batch !== batch || this.settled.has(item)) return;
+        let outcome = 'failed';
+        await this.run(async (queue, owner) => { outcome = await queue.prepare(owner, batch, item, result.record, result.blobs); });
+        if (outcome === 'prepared' && this.batch === batch) this.prepared.add(item);
+        // Out of room or storage refused: the page sends the rest itself.
+        stop = ['batch', 'quota', 'backoff', 'unavailable', 'closed', 'failed'].includes(outcome);
+      } catch {
+        /* Not prepared: the page sends it as before. */
+      } finally {
+        if (this.preparing === controller) this.preparing = null;
+        if (stop) this.preparer = null;
+        else if (!controller.signal.aborted) this.kickPrepare();
+      }
+    })();
+  }
+
+  /** Record the destination the page would reserve with now (null: none chosen). */
+  noteIntent(destination: unknown): void {
+    const batch = this.batch;
+    if (!batch) return;
+    void this.run((queue, owner) => queue.noteIntent(owner, batch, destination));
+  }
+
+  /** The owner stopped or left (true), or continued (false): the worker follows. */
+  hold(held: boolean, batch = this.batch): Promise<void> {
+    if (!batch) return Promise.resolve();
+    return this.run((queue, owner) => queue.hold(owner, batch, held));
+  }
+
+  /** Files of this batch the worker completed, by item. Empty when unknown. */
+  async finishedElsewhere(): Promise<Map<string, FinishedUpload>> {
+    const batch = this.batch;
+    const queue = await this.ready;
+    if (!queue || this.owner === null || !batch || this.disabled) return new Map();
+    await this.chain;
+    try {
+      return await queue.finishedItems(this.owner, batch);
+    } catch {
+      return new Map();
+    }
+  }
+
+  /** The worker finished this file: it is settled here too. */
+  markFinished(item: string): void {
+    if (this.settled.has(item)) return;
+    this.settled.add(item);
+    this.writer?.skip(item);
+    if (this.stored.delete(item)) this.emit();
+    this.kick();
+  }
+
+  /** Keep a few more originals if there is room, and prepare a few for the worker. */
   kick(): void {
     const queue = this.queue;
     const batch = this.batch;
     if (!queue || this.owner === null || this.disabled || !batch) return;
+    this.kickPrepare();
     if (!this.writer) {
       this.writer = new QueueWriter({
         queue, owner: this.owner, batch,
@@ -187,6 +316,7 @@ export class LocalCopies {
           if (this.batch !== batch || this.settled.has(item)) return;
           this.stored.set(item, bytes);
           this.emit();
+          this.kickPrepare();
         },
       });
       for (const item of [...this.settled, ...this.stored.keys()]) this.writer.skip(item);
@@ -223,6 +353,7 @@ export class LocalCopies {
     let changed = false;
     for (const item of fresh) {
       this.settled.add(item);
+      this.prepared.delete(item);
       this.writer?.skip(item);
       changed = this.stored.delete(item) || changed;
     }
@@ -243,16 +374,21 @@ export class LocalCopies {
    * the transfer runs. Files not kept here need no claim.
    */
   async claim(item: string, signal: AbortSignal): Promise<Claim> {
-    const none: Claim = { token: null, release: () => {} };
+    const none = NO_CLAIM;
     const batch = this.batch;
     const owner = this.owner;
     const queue = await this.ready;
     if (!queue || owner === null || !batch || this.disabled || !this.stored.has(item)) return none;
+    /** The worker may have finished it while this page waited. */
+    const finished = async (): Promise<Claim> => {
+      const found = await queue.item(owner, batch, item).catch(() => null);
+      return found && 'finished' in found ? { ...none, finished: found.finished } : none;
+    };
     let token: string | null = null;
     try {
       for (let round = 0; round < CLAIM_ROUNDS && token === null; round++) {
         const result = await queue.claim(owner, batch, item);
-        if (!result) return none;
+        if (!result) return await finished();
         if ('token' in result) token = result.token;
         else await sleep(Math.min(queue.limits.leaseMs, Math.max(0, result.until - Date.now()) + 250), signal);
       }
@@ -263,10 +399,22 @@ export class LocalCopies {
     if (token === null) return none;
     const held = token;
     const timer = setInterval(() => { void queue.renew(owner, batch, item, held).catch(() => false); }, Math.max(1_000, queue.limits.leaseMs / 3));
-    return { token: held, release: () => {
+    const release = (): void => {
       clearInterval(timer);
       void queue.unclaim(owner, batch, item, held).catch(() => undefined);
-    } };
+    };
+    let reserved: Claim['reserved'] = null;
+    let prepared: PreparedPhoto | null = null;
+    try {
+      const found = await queue.item(owner, batch, item);
+      if (found && 'entry' in found) {
+        const { entry } = found;
+        reserved = entry.mediaId === null ? null : { mediaId: entry.mediaId, mediaUlid: entry.mediaUlid };
+        const blobs = entry.prepared ? await queue.openPrepared(entry) : null;
+        prepared = blobs ? preparedPhoto(entry, blobs) : null;
+      }
+    } catch { /* Sent as a fresh file. */ }
+    return { token: held, release, finished: null, reserved, prepared };
   }
 
   /**
@@ -298,6 +446,7 @@ export class LocalCopies {
             hash: entry.hash, mediaId: entry.mediaId, mediaUlid: entry.mediaUlid,
           });
           this.stored.set(entry.item, entry.bytes);
+          if (entry.prepared) this.prepared.add(entry.item);
           this.writer?.skip(entry.item);
           continue;
         }
@@ -318,7 +467,9 @@ export class LocalCopies {
   closeBatch(batch: string): void {
     if (batch === this.batch) {
       this.writer?.stop();
+      this.stopPreparing();
       this.stored.clear();
+      this.prepared.clear();
       this.emit();
     }
     void this.run((queue, owner) => queue.closeBatch(owner, batch));
@@ -327,7 +478,10 @@ export class LocalCopies {
   /** The owner's "Clear local copies": uploads continue, drafts stay, nothing more is kept for these batches. */
   clear(): Promise<void> {
     this.writer?.stop();
+    this.stopPreparing();
+    this.preparer = null;
     this.stored.clear();
+    this.prepared.clear();
     this.emit();
     return this.run((queue, owner) => queue.clearOwner(owner));
   }

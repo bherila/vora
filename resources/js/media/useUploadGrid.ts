@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { fetchWrapper } from '@/fetchWrapper';
+import { askWorkerToCheck, onWorkerMessage, prepareBackgroundSync, requestBackgroundSync, saveDataRequested } from '@/media/backgroundSync';
 import { folderSourcePath } from '@/media/folderSelection';
+import { heifMimeType, normalizeHeifFile } from '@/media/heifPhoto';
 import { computeFileHash } from '@/media/imageProcessing';
 import { isClipCandidate, isStillCandidate, pairLivePhotos } from '@/media/livePhoto';
-import { LocalCopies, type LocalSnapshot, type QueuedFile, type RestoredFile } from '@/media/localUploadQueue';
+import { type Claim, LocalCopies, type LocalSnapshot, type PreparedForWorker, type QueuedFile, type RestoredFile } from '@/media/localUploadQueue';
 import { type MediaItem, mediaTypeForFile } from '@/media/types';
 import { removeMultipartSession } from '@/media/upload';
 import { type BatchState, newUuid, pageOwnerId, readBatchState, readSignedIn } from '@/media/uploadGridApi';
 import {
   discardUploadReservation,
   type LiveClipUpload,
+  preparePhoto,
   type ServerUploadDestination,
   UploadAttemptError,
   type UploadedMedia,
@@ -66,13 +69,15 @@ function claimFile<T>(hash: string | null, signal: AbortSignal, run: () => Promi
   return locks.request(`vora:upload:${hash}`, { signal }, run);
 }
 
+const NO_CLAIM: Claim = { token: null, release: () => {}, finished: null, reserved: null, prepared: null };
+
 /** A kept original's transfer also holds the device queue's claim, which a worker can see. */
-async function withClaim<T>(copies: LocalCopies, item: string | undefined, signal: AbortSignal, run: (claim: string | null) => Promise<T>): Promise<T> {
-  const claim = item ? await copies.claim(item, signal) : null;
+async function withClaim<T>(copies: LocalCopies, item: string | undefined, signal: AbortSignal, run: (claim: Claim) => Promise<T>): Promise<T> {
+  const claim = item ? await copies.claim(item, signal) : NO_CLAIM;
   try {
-    return await run(claim?.token ?? null);
+    return await run(claim);
   } finally {
-    claim?.release();
+    claim.release();
   }
 }
 
@@ -174,6 +179,14 @@ async function deleteUnsubmitted(uploadBatch: string, mediaIds: number[]): Promi
   }
 }
 
+/** Background uploads on this page (#508). */
+export interface BackgroundState {
+  /** The browser may continue a few uploads in the background. */
+  available: boolean;
+  /** Files the worker finished while this page was open. */
+  finished: number;
+}
+
 export function isBusy(tile: GridTile): boolean {
   return BUSY.has(tile.status);
 }
@@ -266,6 +279,14 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     destinationRef.current = destination;
     characterRef.current = characterId;
   });
+  // Background uploads (#508): where the browser supports Background Sync, a
+  // few kept and prepared photos may continue in the service worker while
+  // this page is hidden. Best effort; the page never waits for it.
+  const [background, setBackground] = useState<BackgroundState>({ available: false, finished: 0 });
+  const backgroundOn = useRef(false);
+  const backgroundTried = useRef(false);
+  /** Items removed here: a late completion by the worker deletes its draft. */
+  const removedItems = useRef(new Set<string>());
 
   const update = useCallback((change: (items: GridTile[]) => GridTile[]) => {
     tilesRef.current = change(tilesRef.current);
@@ -295,6 +316,8 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
       ? { ...tile, status: 'failed', progress: 0, error: BLOCKED_MESSAGES[kind], failure: kind } : tile));
     // Another account on this device must never get this one's files.
     if (kind === 'account') copies().forgetOwner();
+    const owner = pageOwnerId();
+    if (owner !== null) askWorkerToCheck(owner, batchRef.current);
   }, [update, copies]);
 
   const runCheck = useCallback(async (target: ServerUploadDestination | null) => {
@@ -366,15 +389,21 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     let lastPhase = '';
     const done = (async () => {
       try {
-        const media = await claimFile(tile.hash, controller.signal, () => withClaim(copies(), tile.item, controller.signal, (claim) => uploadMediaFile({
-          file, title: titleFor(file), liveClip: tile.liveClip, checkedHash: tile.hash, reservation: tile.reservation,
+        const media = await claimFile(tile.hash, controller.signal, () => withClaim(copies(), tile.item, controller.signal, (claim) => claim.finished
+          // The worker finished it while this page was away: nothing to send.
+          ? Promise.resolve<UploadedMedia>({ id: claim.finished.mediaId, ulid: claim.finished.mediaUlid })
+          : uploadMediaFile({
+          file, title: titleFor(file), liveClip: tile.liveClip, checkedHash: tile.hash,
+          // A row the worker reserved is released or found finished before a new one.
+          reservation: tile.reservation ?? (claim.reserved ? { mediaId: claim.reserved.mediaId, sessionKey: null, mediaUlid: claim.reserved.mediaUlid } : null),
+          prepared: claim.prepared,
           // A tile's name is its folder path when it came from a folder.
           sourcePath: folderSourcePath(tile.name),
           destination: { kind: 'private', uploadBatch: batchRef.current, destination: target },
           signal: controller.signal,
           onThumbnail: (preview) => { if (generation.current === generationAtStart) patch(tile.id, { preview }); },
           onDuration: (durationMs) => { if (generation.current === generationAtStart) patch(tile.id, { durationMs }); },
-          onReserved: (reserved) => { if (tile.item && generation.current === generationAtStart) copies().noteReservation(tile.item, reserved, claim); },
+          onReserved: (reserved) => { if (tile.item && generation.current === generationAtStart) copies().noteReservation(tile.item, reserved, claim.token); },
           onProgress: (phase, percent) => {
             const progress = Math.round(percent);
             if (generation.current !== generationAtStart) return;
@@ -497,6 +526,129 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     for (const { controller } of uploads.current.values()) controller.abort();
   }, []);
 
+  /** The worker finished these files privately: show them uploaded, never send them again. */
+  const applyFinished = useCallback((finished: ReadonlyMap<string, { mediaId: number; mediaUlid: string | null }>): number => {
+    let applied = 0;
+    update((items) => {
+      const ids = new Map<number, { mediaId: number; mediaUlid: string | null }>();
+      for (const tile of items) {
+        const done = tile.item ? finished.get(tile.item) : undefined;
+        if (done && !uploads.current.has(tile.id) && (tile.status === 'waiting' || tile.status === 'checking' || tile.status === 'failed')) ids.set(tile.id, done);
+      }
+      applied = ids.size;
+      if (ids.size === 0) return items;
+      const mediaIds = new Set([...ids.values()].map((done) => done.mediaId));
+      // A resumed server tile for the same media becomes this one.
+      return items.filter((tile) => ids.has(tile.id) || !tile.media || !mediaIds.has(tile.media.id)).map((tile) => {
+        const done = ids.get(tile.id);
+        return done ? { ...tile, status: 'uploaded', progress: 100, error: null, failure: undefined, reservation: null, media: { id: done.mediaId, ulid: done.mediaUlid }, processing: false } : tile;
+      });
+    });
+    for (const item of finished.keys()) copies().markFinished(item);
+    if (applied > 0) setBackground((state) => ({ ...state, finished: state.finished + applied }));
+    return applied;
+  }, [update, copies]);
+
+  // Turn background uploads on once there is something to upload, where supported.
+  const hasTiles = tiles.length > 0;
+  useEffect(() => {
+    if (!hasTiles || backgroundTried.current || pageOwnerId() === null) return;
+    backgroundTried.current = true;
+    let live = true;
+    void prepareBackgroundSync().then((ok) => {
+      if (!live) {
+        backgroundTried.current = false;
+        return;
+      }
+      if (!ok) return;
+      backgroundOn.current = true;
+      setBackground((state) => ({ ...state, available: true }));
+      copies().noteIntent(destinationRef.current);
+      copies().enableBackground({
+        // Furthest back first, never a file the page is about to start or
+        // sending, and never while the page is preparing one of its own.
+        next: (skip) => {
+          const items = tilesRef.current;
+          if (halted.current || blocked.current || frozen.current || items.some((tile) => tile.status === 'preparing')) return null;
+          const front = new Set(items.filter((tile) => tile.status === 'waiting').slice(0, UPLOAD_CONCURRENCY).map((tile) => tile.id));
+          for (let index = items.length - 1; index >= 0; index--) {
+            const tile = items[index]!;
+            if (tile.item && !skip.has(tile.item) && tile.file && tile.type === 'photo' && tile.status === 'waiting' && tile.hash
+              && !tile.reservation && !front.has(tile.id) && !uploads.current.has(tile.id)) return tile.item;
+          }
+          return null;
+        },
+        prepare: async (item, signal): Promise<PreparedForWorker | null> => {
+          const tile = tilesRef.current.find((candidate) => candidate.item === item);
+          if (!tile?.file || tile.type !== 'photo') return null;
+          const photo = await preparePhoto(tile.file, signal, tile.hash);
+          if (!photo) return null;
+          const selected = normalizeHeifFile(tile.file);
+          return {
+            record: {
+              requestId: newUuid(), fileHash: photo.fileHash, filename: selected.name, contentType: selected.type, title: titleFor(tile.file),
+              sourcePath: folderSourcePath(tile.name), heif: heifMimeType(selected) !== null, perceptualHash: photo.perceptualHash,
+              width: photo.width, height: photo.height, inspected: photo.inspected, metadata: photo.metadata,
+              thumbnailSize: photo.thumbnail?.size ?? null, displaySize: photo.display?.size ?? null,
+            },
+            blobs: { thumbnail: photo.thumbnail, display: photo.display },
+          };
+        },
+      });
+    });
+    return () => { live = false; };
+  }, [hasTiles, copies]);
+
+  // The worker reserves with the destination chosen here, and only once one is recorded.
+  useEffect(() => {
+    if (background.available) copies().noteIntent(destinationRef.current);
+  }, [background.available, destinationKey, batch, copies]);
+
+  // Hidden: ask the browser to continue the prepared files in the background
+  // (at once when online, otherwise when connectivity returns). One tag, so
+  // repeated hides coalesce. Data saver, Stop, a sign-in or account notice and
+  // Submit all keep it off.
+  useEffect(() => {
+    if (!background.available) return;
+    const hidden = (event: Event): void => {
+      if (event.type !== 'pagehide' && document.visibilityState !== 'hidden') return;
+      if (halted.current || blocked.current || frozen.current || saveDataRequested() || copies().backgroundReady() === 0) return;
+      copies().noteIntent(destinationRef.current);
+      void requestBackgroundSync().then((ok) => {
+        if (!ok) setBackground((state) => ({ ...state, available: false }));
+      });
+    };
+    document.addEventListener('visibilitychange', hidden);
+    window.addEventListener('pagehide', hidden);
+    return () => {
+      document.removeEventListener('visibilitychange', hidden);
+      window.removeEventListener('pagehide', hidden);
+    };
+  }, [background.available, copies]);
+
+  // Progress from the worker: a file it finished shows as uploaded at once.
+  useEffect(() => onWorkerMessage((message) => {
+    if (message.type !== 'uploaded' || message.owner !== pageOwnerId() || message.batch !== batchRef.current) return;
+    const tile = tilesRef.current.find((candidate) => candidate.item === message.item);
+    if (!tile && removedItems.current.has(message.item)) {
+      // Removed here while the worker finished it: it was never submitted, so
+      // delete it, once the queue confirms the worker's marker for that media.
+      const batchId = batchRef.current;
+      void copies().finishedElsewhere().then((finished) => {
+        if (finished.get(message.item)?.mediaId === message.mediaId) return deleteUnsubmitted(batchId, [message.mediaId]);
+        return undefined;
+      }).catch(() => {});
+      return;
+    }
+    applyFinished(new Map([[message.item, { mediaId: message.mediaId, mediaUlid: message.mediaUlid }]]));
+  }), [applyFinished, copies]);
+
+  /** Tell the worker this batch changed (Stop, remove, discard, leave). */
+  const nudgeWorker = useCallback((batchId = batchRef.current) => {
+    const owner = pageOwnerId();
+    if (backgroundOn.current && owner !== null) askWorkerToCheck(owner, batchId);
+  }, []);
+
   /**
    * After the page returns (visible, restored, reconnected or woken), check
    * once with the server before resuming: one bounded read of the batch, not
@@ -532,6 +684,13 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
       // meanwhile (show, online, pageshow) join this pass.
       if (resume) await wait(RETURN_GRACE_MS, controller.signal);
       if (!current() || document.visibilityState === 'hidden') return;
+
+      // Files the worker finished while this page was away (#508).
+      if (backgroundOn.current) {
+        const elsewhere = await copies().finishedElsewhere();
+        if (!current()) return;
+        if (elsewhere.size > 0) applyFinished(elsewhere);
+      }
 
       let signedBackIn = false;
       if (blocked.current === 'sign-in') {
@@ -637,7 +796,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
         }
       }
     }
-  }, [update, poke, block, showResuming]);
+  }, [update, poke, block, showResuming, copies, applyFinished]);
   useEffect(() => {
     reconcileRef.current = reconcile;
   });
@@ -695,13 +854,27 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     const removed = tilesRef.current.filter((tile) => ids.includes(tile.id));
     update((items) => items.filter((tile) => !ids.includes(tile.id)));
     for (const tile of removed) uploads.current.get(tile.id)?.controller.abort();
-    copies().forget(removed.flatMap((tile) => tile.item ? [tile.item] : []));
+    const items = removed.flatMap((tile) => tile.item ? [tile.item] : []);
+    items.forEach((item) => removedItems.current.add(item));
+    copies().forget(items);
+    nudgeWorker();
     const mediaIds = removed.flatMap((tile) => tile.media && (tile.status === 'uploaded' || (tile.status === 'failed' && !tile.file)) ? [tile.media.id] : []);
+    // A file the worker finished before the removal reached it is deleted too.
+    if (backgroundOn.current && items.length > 0) {
+      const elsewhere = await copies().finishedElsewhere();
+      for (const item of items) {
+        const done = elsewhere.get(item);
+        if (!done) continue;
+        // Deleted here; a late message from the worker deletes nothing more.
+        removedItems.current.delete(item);
+        if (!mediaIds.includes(done.mediaId)) mediaIds.push(done.mediaId);
+      }
+    }
     await deleteUnsubmitted(batchRef.current, mediaIds);
     for (const tile of removed) {
       if (!tile.media && tile.reservation) await discardUploadReservation(tile.reservation);
     }
-  }, [update, copies]);
+  }, [update, copies, nudgeWorker]);
 
   const retry = useCallback((ids?: number[]) => {
     if (blocked.current === 'account') return;
@@ -718,6 +891,8 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   const halt = useCallback(async (): Promise<void> => {
     halted.current = true;
     generation.current++;
+    // The owner stopped or is leaving: the worker leaves this batch alone too.
+    if (backgroundOn.current) void copies().hold(true).then(() => nudgeWorker());
     checkJob.current?.abort();
     checkJob.current = null;
     passJob.current?.abort();
@@ -726,7 +901,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     for (const { controller } of running) controller.abort();
     await Promise.allSettled(running.map(({ done }) => done));
     uploads.current.clear();
-  }, []);
+  }, [copies, nudgeWorker]);
 
   const reset = useCallback((nextBatch = newUuid()) => {
     halted.current = false;
@@ -738,6 +913,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     // Starting over (after a discard or with nothing uploaded) ends the old batch here too.
     copies().closeBatch(batchRef.current);
     copies().bind(nextBatch);
+    removedItems.current.clear();
     batchRef.current = nextBatch;
     setBatch(nextBatch);
     setChoiceError(false);
@@ -750,13 +926,14 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   const discard = useCallback(async (): Promise<void> => {
     await halt();
     copies().closeBatch(batchRef.current);
+    nudgeWorker();
     for (let round = 0; round < DISCARD_ROUNDS; round++) {
       const response = await fetchWrapper.delete('/api/uploads/unsubmitted', { upload_batch: batchRef.current }) as { deleted_count?: number; remaining?: number };
       if (response?.remaining === 0) break;
       if (!response?.deleted_count || round === DISCARD_ROUNDS - 1) throw new Error('Some uploads remain private. Try discarding again.');
     }
     reset();
-  }, [halt, reset, copies]);
+  }, [halt, reset, copies, nudgeWorker]);
 
   /** Continue a batch uploaded earlier: its files become tiles, and new files join it. */
   const adopt = useCallback((uploadBatch: string, items: MediaItem[], needsDestination = false, submitted = 0) => {
@@ -767,6 +944,9 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     knownSubmitted.current = submitted;
     setAlreadySubmitted(0);
     copies().bind(uploadBatch);
+    // Continuing: the worker may help with this batch again.
+    if (backgroundOn.current) void copies().hold(false, uploadBatch);
+    removedItems.current.clear();
     batchRef.current = uploadBatch;
     setBatch(uploadBatch);
     setChoiceError(false);
@@ -826,15 +1006,16 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   /** Undo a halt that did not end in a reset (a failed discard). */
   const resume = useCallback(() => {
     halted.current = false;
+    if (backgroundOn.current) void copies().hold(false);
     // halt() invalidated the old workers, so their abort handlers cannot
     // clear an in-flight tile. Leave those files available for explicit retry.
     update((items) => items.map((tile) => tile.status === 'preparing' || tile.status === 'uploading'
       ? { ...tile, status: 'failed', progress: 0, error: 'Stopped before it finished.', failure: 'stopped' }
       : tile));
-  }, [update]);
+  }, [update, copies]);
 
   return {
-    tiles, batch, started, choiceError, pairing: pairing > 0, reconciling, notice, alreadySubmitted, local,
+    tiles, batch, started, choiceError, pairing: pairing > 0, reconciling, notice, alreadySubmitted, local, background,
     addFiles, remove, retry, halt, discard, reset, adopt, resume, freeze, recheck, restoreLocal, closeLocal, clearLocal,
   };
 }

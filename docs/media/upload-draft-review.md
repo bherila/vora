@@ -329,5 +329,79 @@ submit, who may see it or where it goes.
   The store and writer (`uploadQueueStore.ts`, `uploadQueueWriter.ts`) use no
   window, DOM or localStorage, so the service worker can share them.
 
+### Continuing in the background
+
+Where the browser supports Background Sync (Chromium on Android and desktop),
+the service worker may finish a few kept photos after the upload page is
+hidden or closed (#508). It is best effort: the browser decides when the
+event runs and may stop it at any moment, and a locked phone may make no
+progress. The page says so next to the local copies note ("may finish a few
+small uploads in the background, and may use mobile data. A locked phone may
+pause them."). Elsewhere, and whenever anything below is missing, the page
+uploads exactly as before.
+
+- **How it is served.** `public/sw.js` (push, notification clicks, the share
+  target) loads `/build/sw-upload-sync.js` with `importScripts`, inside a
+  `try`, in its own section at the end. That classic script is built from
+  `resources/js/sw/upload-sync.ts` by the second pass of `pnpm run build`
+  (`vite build --mode sw`, see `vite.config.ts`). Where it is missing (the dev
+  server) or fails to load, only background uploads are off. Every page
+  registers the worker through `serviceWorkerRegistration.ts` with
+  `updateViaCache: 'none'`, so a new bundle is picked up on the next update
+  check.
+- **When.** When the page is hidden (or unloaded) with prepared files, it
+  registers one sync tag, `vora-private-uploads`; registering it again while
+  pending is coalesced by the browser. Nothing is registered with data saver
+  on, after Stop, while a sign-in or account notice shows, after Submit, or
+  where the browser refuses the registration (then the page stops trying until
+  it reloads). There is no polling, no silent push and no timer outliving an
+  event. Overlapping events share one run.
+- **What it sends.** Only photos already kept on this device by the queue
+  above and **prepared** there: while it waits, the page prepares up to 8 kept
+  files furthest back (never the files it starts next, one at a time, never
+  while it prepares its own) with the same `preparePhoto` it uses itself
+  (hash, thumbnail, display copy, perceptual hash, metadata facts), and keeps
+  the derivatives with the original, charged to the same budgets. A file the
+  page later sends itself reuses them. The worker prepares nothing, copies
+  nothing, never refills a budget and never touches videos; a HEIC photo
+  without its display copy, a Live Photo missing a half, or a file whose copy
+  is gone is left to the page. Only batches with a destination recorded by the
+  page are sent, with that destination, privately (only you), with the same
+  reserve body as the page (`privateTransfer.ts`) and the file's persisted
+  `upload_request_id`, so a repeat returns the same reservation.
+- **Limits** (`BACKGROUND_UPLOAD_LIMITS` in `backgroundUpload.ts`, first
+  defaults for #510): 8 files and 32 MiB per event, furthest back first; no
+  new file after 75 s and the transfer in flight paused at 120 s (its
+  reservation is kept); 3 tries per request with at most 10 s between them.
+  A longer `Retry-After` (429 or 503), going offline or running out of time
+  ends the event, and the browser retries it later with its own backoff
+  (never on its last chance). A refusal (403, a duplicate, a changed
+  destination) is never retried here: the file goes back to the page.
+- **Who.** Before sending, the worker reads `/upload` with the browser's own
+  cookies and `redirect: 'manual'`: a redirect (sign-in, approval, a ban
+  notice) or a page without the account id means nothing is sent. Only that
+  account's files are sent, with that page's CSRF token, held in memory for
+  the event. A sync event after sign-out finds the queue already cleared.
+- **One sender.** The worker takes a file only when its Web Lock
+  (`vora:upload:<sha256>`) is free and it can claim the file's queue entry;
+  a visible page waits for the same lock, then finds the file finished, or
+  takes it over with the worker's reservation. Each confirmed step (original,
+  clip, display, thumbnail) is recorded under the claim, so a restarted worker
+  or the page never sends confirmed bytes again; a claim taken over cannot
+  record anything. An earlier attempt's reservation is checked against the
+  batch first, and a lost completion response is confirmed from the batch,
+  never repeated. URLs that expire are renewed under the same request.
+- **The owner wins.** Stop, leaving the batch, removing a file, discarding,
+  Submit and sign-out are checked before every step, and the page tells the
+  worker at once over a `BroadcastChannel`. A removed or discarded file's own
+  pending reservation is released; a file the worker finished before a removal
+  reached it is deleted as an unsubmitted draft. The worker ends at private
+  completion: it never submits, shares, moderates or deletes drafts.
+- **Coming back.** The worker posts progress (`sending`, `uploaded`,
+  `deferred`, `ended`; ids only) to open pages, and leaves a finished marker in
+  the queue. The page shows those files as uploaded and counts them ("N files
+  finished in the background"), and its return check (#507) applies markers
+  it missed while frozen. Nothing is submitted automatically.
+
 Measurements and physical-device checks for these defaults are tracked in
 #510 and #238.
