@@ -57,4 +57,3 @@ export function UploadDestinationPicker({ destination, profile, events, collecti
     </label>
   );
 }
-
