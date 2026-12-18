@@ -37,7 +37,8 @@ class MediaPresenter
         $payload = self::base($media, $extras) + [
             'original_filename' => $media->original_filename,
             // Derived "not yet visible to others" flag (no decision/notes leaked).
-            'under_review' => $media->moderation_status !== ModerationStatus::Approved,
+            'under_review' => ! $media->isGalleryHidden() && $media->moderation_status !== ModerationStatus::Approved,
+            ...($media->isGalleryHidden() ? ['gallery_hidden' => true, 'review_requested' => $media->moderation_status === ModerationStatus::Requested] : []),
             // An upload reserved in private mode and not submitted yet reads
             // "Not submitted". Owner-only and informational: never a gate.
             'submitted' => $media->isSubmitted(),

@@ -96,6 +96,10 @@ class MediaUploadPageController extends Controller
     private function destination(Request $request, User $user, bool $profiles, ?array $events): array
     {
         $to = $request->query('to');
+        // The installed worker uses the same handoff URL for every profile.
+        if ($events === null && $profiles && $to === 'event' && $request->query('shared') === '1' && InstanceFeatures::enabled('chat')) {
+            $to = 'profile';
+        }
         $collection = $request->query('collection');
         $event = $request->query('event');
 

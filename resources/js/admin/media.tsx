@@ -5,7 +5,7 @@ import { toast, Toaster } from 'sonner';
 
 import { ExploreSettingsCard } from '@/admin/ExploreSettingsCard';
 import { HeifOriginalReview } from '@/admin/HeifOriginalReview';
-import { type ReviewAction as ModerationAction, reviewRequest, runReviewBatch } from '@/admin/mediaReview';
+import { type ModerationAction, reviewRequest, runReviewBatch } from '@/admin/mediaReview';
 import { MediaReviewControls, RejectMediaButton } from '@/admin/MediaReviewControls';
 import { ProtectedImage } from '@/components/protected-image';
 import { Button } from '@/components/ui/button';
@@ -20,9 +20,9 @@ import { MediaPlayer } from '@/media/MediaPlayer';
 import { type AdminMediaItem, formatBytes, type ModerationStatusValue, type PagedResponse } from '@/media/types';
 
 /** A moderation status, everything, or the photos with a solid border (boldest crop first). */
-type StatusFilter = 'pending' | 'approved' | 'rejected' | 'all' | 'borders';
+type StatusFilter = ModerationStatusValue | 'all' | 'borders';
 
-const FILTERS: StatusFilter[] = ['pending', 'approved', 'rejected', 'all', 'borders'];
+const FILTERS: StatusFilter[] = ['pending', 'requested', 'hidden', 'approved', 'rejected', 'all', 'borders'];
 
 interface DuplicateScanStatus {
   truncated: boolean;
@@ -65,7 +65,11 @@ interface ProcessingState {
 export { BULK_CONCURRENCY } from '@/admin/mediaReview';
 
 /** The status a moderation is expected to leave, shown before the server answers. */
-const EXPECTED_STATUS: Record<ModerationAction, ModerationStatusValue> = { approve: 'approved', reject: 'rejected' };
+const EXPECTED_STATUS: Record<ModerationAction, ModerationStatusValue> = { approve: 'approved', reject: 'rejected', hide: 'hidden', restore: 'approved', keep_hidden: 'hidden' };
+
+function restricted(item: AdminMediaItem): boolean {
+  return item.moderation_status === 'hidden' || item.moderation_status === 'requested';
+}
 
 /** How often, and how many times, to re-check rows refreshing in the background. */
 export const PROCESSING_POLL_MS = 8000;
@@ -605,12 +609,12 @@ export function AdminMediaPage() {
   };
 
   const moderate = async (item: AdminMediaItem, action: ModerationAction, note: string): Promise<void> => {
-    if (action === 'approve' && needsOriginalCheck(item)) {
+    if ((action === 'approve' || action === 'restore') && needsOriginalCheck(item)) {
       toast.error('Check the stored original before approving this HEIC/HEIF photo.');
       return;
     }
     const error = await send(item, action, applyExpected(item, action), note);
-    if (error === null) toast.success(`Media ${action === 'approve' ? 'approved' : 'rejected'}.`);
+    if (error === null) toast.success(`Media ${EXPECTED_STATUS[action]}.`);
     else toast.error(error);
   };
 
@@ -690,7 +694,7 @@ export function AdminMediaPage() {
         </p>
       )}
 
-      <div className="mb-6 flex gap-2">
+      <div className="mb-6 flex flex-wrap gap-2">
         {FILTERS.map((value) => (
           <Button
             key={value}
@@ -699,7 +703,7 @@ export function AdminMediaPage() {
             variant={filter === value ? 'default' : 'outline'}
             onClick={() => setFilter(value)}
           >
-            {value}
+            {value === 'requested' ? 'Review requested' : value}
           </Button>
         ))}
       </div>
@@ -735,7 +739,7 @@ export function AdminMediaPage() {
           <span className="text-sm text-muted-foreground" aria-live="polite">
             {shownSelected.length} selected
           </span>
-          <Button type="button" size="sm" disabled={shownSelected.length === 0 || bulkRunning} onClick={() => void moderateSelected('approve')}>
+          <Button type="button" size="sm" disabled={shownSelected.length === 0 || bulkRunning || shownSelected.some(restricted)} onClick={() => void moderateSelected('approve')}>
             Approve selected
           </Button>
           <RejectMediaButton
@@ -916,8 +920,18 @@ export function AdminMediaPage() {
                   canApprove={!needsOriginalCheck(item)}
                   note={notes[item.id] ?? ''}
                   onNoteChange={(note) => setNotes((current) => ({ ...current, [item.id]: note }))}
-                  onReview={(action, note) => moderate(item, action, note)}
+                  restore={restricted(item)}
+                  onReview={(action, note) => moderate(item, restricted(item) && action === 'approve' ? 'restore' : action, note)}
                 />
+                {['gallery', 'event'].includes(item.purpose) && !['hidden', 'rejected'].includes(item.moderation_status) && (
+                  <div className="space-y-1">
+                    <Button size="sm" variant="outline" disabled={!!busy[item.id]}
+                      onClick={() => void moderate(item, restricted(item) ? 'keep_hidden' : 'hide', notes[item.id] ?? '')}>
+                      {restricted(item) ? 'Keep hidden' : 'Hide from galleries'}
+                    </Button>
+                    <p className="text-xs text-muted-foreground">Public links are revoked. The uploader keeps the file and can still send it privately.</p>
+                  </div>
+                )}
               </CardContent>
             </Card>
           ))}

@@ -396,6 +396,13 @@ class MediaUploadService
             app(UploadReminders::class)->completedFile($media->user_id, $media->upload_batch);
         }
 
+        if ($media->purpose === MediaPurpose::Chat) {
+            // Seal the photo before delivery. No public audience or review queue.
+            abort_unless(app(MediaModerationService::class)->approve($media, null), 503);
+
+            return true;
+        }
+
         $exemption = $this->reviewExemption($media, $owner);
         if ($exemption !== null) {
             try {

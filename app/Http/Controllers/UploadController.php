@@ -9,10 +9,12 @@ use App\Http\Requests\Uploads\ChooseBatchDestinationRequest;
 use App\Http\Requests\Uploads\DiscardUploadsRequest;
 use App\Http\Requests\Uploads\PrivateUploadRequest;
 use App\Http\Requests\Uploads\SubmitUploadsRequest;
+use App\Models\ChatConversation;
 use App\Models\Event;
 use App\Models\Media;
 use App\Models\UploadBatch;
 use App\Models\User;
+use App\Services\Chat\ChatGate;
 use App\Services\Events\EventAccess;
 use App\Services\Media\AccountStorageQuota;
 use App\Services\Media\MediaDuplicateService;
@@ -24,6 +26,7 @@ use App\Services\Uploads\UploadBatches;
 use App\Services\Uploads\UploadReminders;
 use App\Services\Uploads\UploadReuse;
 use App\Services\Uploads\UploadSubmitService;
+use App\Support\InstanceFeatures;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -63,7 +66,14 @@ class UploadController extends Controller
         $destination = $request->destination();
         $batch = strtolower((string) $request->validated('upload_batch'));
 
-        $existing = $this->duplicates->findExactDuplicateForPrivateUpload($user, $request->validated('file_hash'), $destination);
+        $chat = $request->validated('chat_conversation');
+        if ($chat !== null) {
+            abort_unless(InstanceFeatures::enabled('chat') && $request->liveClip() === null, 404);
+            $thread = ChatConversation::where('ulid', $chat)->firstOrFail();
+            $other = User::find($thread->otherUserId($user->id));
+            abort_unless($other instanceof User && app(ChatGate::class)->mayCreateOrSend($user, $other), 404);
+        }
+        $existing = $chat !== null ? null : $this->duplicates->findExactDuplicateForPrivateUpload($user, $request->validated('file_hash'), $destination);
         if ($existing !== null) {
             return response()->json([
                 'success' => false,
@@ -76,17 +86,19 @@ class UploadController extends Controller
             ], 409);
         }
 
-        $result = DB::transaction(function () use ($request, $user, $destination, $batch): array {
+        $result = DB::transaction(function () use ($request, $user, $destination, $batch, $chat): array {
             $locked = $this->quota->lock($user);
             $destination?->strategy->lockForReserve($locked, $destination);
-            $this->batches->reserve($locked, $batch, $destination);
+            if ($chat === null) {
+                $this->batches->reserve($locked, $batch, $destination);
+            }
 
             $id = $request->validated('upload_request_id');
             $hash = hash('sha256', json_encode($request->validated(), JSON_THROW_ON_ERROR));
             if ($id !== null) {
                 $prior = Media::withTrashed()->where('user_id', $locked->id)->where('upload_request_id', $id)->lockForUpdate()->first();
                 if ($prior !== null) {
-                    abort_unless($prior->upload_request_hash === $hash && $prior->submitted_at === null, 409);
+                    abort_unless($prior->upload_request_hash === $hash && ($prior->submitted_at === null || $prior->purpose === MediaPurpose::Chat), 409);
 
                     return ['replayed' => true] + $this->uploads->signPending(
                         $prior, $request->validated('thumbnail_size') !== null ? (int) $request->validated('thumbnail_size') : null,
@@ -105,6 +117,7 @@ class UploadController extends Controller
                 [],
                 (bool) $request->validated('has_thumbnail', false),
                 $request->validated('perceptual_hash'),
+                purpose: $chat === null ? MediaPurpose::Gallery : MediaPurpose::Chat,
                 discoverable: false,
                 fileHash: $request->validated('file_hash'),
                 expectedSizeBytes: (int) $request->validated('size'),
@@ -115,7 +128,7 @@ class UploadController extends Controller
                 liveClip: $request->liveClip(),
                 wantsDisplay: $request->displaySize() !== null,
                 displaySizeBytes: $request->displaySize(),
-                submitted: false,
+                submitted: $chat !== null,
                 sourcePath: $request->validated('source_path'),
             );
             if ($id !== null) {
@@ -127,7 +140,9 @@ class UploadController extends Controller
 
         $media = $result['media'];
         // A reserve is progress for an opted-in reminder of this batch.
-        $this->reminders->touch($user->id, $batch);
+        if ($chat === null) {
+            $this->reminders->touch($user->id, $batch);
+        }
         if (! isset($result['replayed'])) {
             $this->auditor->recordCreation($media, $user, $media->privacySnapshot(), $request);
         }

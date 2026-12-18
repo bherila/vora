@@ -131,6 +131,8 @@ final class UploadSurfaceCensusTest extends TestCase
      * @var array<string, ?string>
      */
     private const SIMILARITY_BY_PURPOSE = [
+        // Direct photos share verified bytes only, never similarity flags.
+        'chat' => null,
         'gallery' => "The owner's gallery media.",
         'library' => "The owner's own uploads that are in their Library.",
         // Grouped as versions of one another by EventPhotoVersions instead.

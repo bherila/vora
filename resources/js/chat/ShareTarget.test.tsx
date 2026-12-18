@@ -1,0 +1,31 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+import { chatApi } from '@/chat/api';
+import { uploadAttachment } from '@/chat/Photos';
+import { ShareTarget } from '@/chat/ShareTarget';
+
+jest.mock('@/chat/api', () => ({ chatApi: { conversations: jest.fn(), send: jest.fn() } }));
+jest.mock('@/chat/Photos', () => ({ uploadAttachment: jest.fn() }));
+
+it('requires an eligible recipient and confirmation before uploading, then retries the same message', async () => {
+  const file = new File(['test'], 'pic.jpg', { type: 'image/jpeg' });
+  (chatApi.conversations as jest.Mock).mockResolvedValue({ data: [
+    { id: 'a', may_send: true, other_user: { display_name: 'Alex' } },
+    { id: 'b', may_send: false, other_user: { display_name: 'Blair' } },
+  ], next_cursor: null });
+  (uploadAttachment as jest.Mock).mockResolvedValue('photo');
+  (chatApi.send as jest.Mock).mockRejectedValue(new Error('offline'));
+  jest.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+  render(<ShareTarget file={file} onUpload={jest.fn()} />);
+  await screen.findByText('Alex');
+  expect(screen.queryByText('Blair')).not.toBeInTheDocument();
+  expect(screen.getByText('Send privately')).toBeDisabled();
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'a' } });
+  expect(uploadAttachment).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Send to Alex'));
+  await screen.findByRole('alert');
+  fireEvent.click(screen.getByText('Send to Alex'));
+  await waitFor(() => expect(chatApi.send).toHaveBeenCalledTimes(2));
+  expect(uploadAttachment).toHaveBeenCalledTimes(1);
+  expect((chatApi.send as jest.Mock).mock.calls[0]).toEqual((chatApi.send as jest.Mock).mock.calls[1]);
+});

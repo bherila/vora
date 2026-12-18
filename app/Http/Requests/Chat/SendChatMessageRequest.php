@@ -28,7 +28,8 @@ class SendChatMessageRequest extends FormRequest
                 'max:36',
                 'regex:/^(?:[0-9A-HJKMNP-TV-Z]{26}|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i',
             ],
-            'body' => ['required', 'string', 'max:5000'],
+            'photo' => ['nullable', 'ulid'],
+            'body' => ['required_without:photo', 'nullable', 'string', 'max:5000'],
         ];
     }
 }

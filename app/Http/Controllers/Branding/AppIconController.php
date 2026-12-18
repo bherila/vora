@@ -41,7 +41,7 @@ class AppIconController extends Controller
             'display' => 'standalone',
             'background_color' => '#ffffff',
         ];
-        if (InstanceFeatures::enabled('events')) {
+        if (InstanceFeatures::enabled('events') || (InstanceFeatures::enabled('chat') && InstanceFeatures::enabled('galleries'))) {
             // Android lists the installed app in its share sheet. The service
             // worker receives this POST and hands the files to the gallery.
             $manifest['share_target'] = [

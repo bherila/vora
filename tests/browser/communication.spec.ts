@@ -51,19 +51,20 @@ test('two accounts log in, follow, chat, navigate history, block, unblock, and l
     await expect(page.getByRole('log').getByText('Hello Bob from Alice', { exact: true })).toHaveCount(1);
 
     await bob.goto('/messages');
-    const inboxRow = bob.getByRole('button', { name: /Alice.*Hello Bob from Alice/ });
+    const inboxRow = bob.getByRole('button', { name: /Alice.*Private message/ });
     await expect(inboxRow).toContainText('Unread messages: 1');
+    await expect(inboxRow).not.toContainText('Hello Bob from Alice');
     await inboxRow.click();
     await expect(bob.getByRole('heading', { name: 'Alice', exact: true })).toBeFocused();
     await expect(bob.getByRole('log').getByText('Hello Bob from Alice', { exact: true })).toHaveCount(1);
     await sendMessage(bob, 'Hello Alice from Bob');
     await bob.goto('/messages');
-    const readInboxRow = bob.getByRole('button', { name: /Alice.*Hello Alice from Bob/ });
+    const readInboxRow = bob.getByRole('button', { name: /Alice.*Private message/ });
     await expect(readInboxRow).toBeVisible();
     await expect(readInboxRow).not.toContainText('Unread messages:');
 
     await page.goto('/messages');
-    await page.getByRole('button', { name: /Bob.*Hello Alice from Bob/ }).click();
+    await page.getByRole('button', { name: /Bob.*Private message/ }).click();
     await expect(page.getByRole('heading', { name: 'Bob', exact: true })).toBeFocused();
     await expect(page.getByRole('log').getByText('Hello Alice from Bob', { exact: true })).toHaveCount(1);
     await page.goBack();

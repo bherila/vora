@@ -31,7 +31,7 @@ class SiteFeatureDependencies
                 continue;
             }
             $missing = array_values(array_filter(
-                $this->requires($feature),
+                $feature->requires($features['events'] ?? false),
                 static fn (SiteFeature $required): bool => ($features[$required->value] ?? false) !== true,
             ));
             if ($missing !== []) {

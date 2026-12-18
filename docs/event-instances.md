@@ -44,7 +44,7 @@ them.
 | `galleries` | Personal galleries | | `/me`, member profiles and their content, People, city locations, share links, profile uploads |
 | `personas` | Personas | | Personas, their pages and the identity switcher; everyone writes as their account |
 | `stories` | Stories | | Stories, co-author invites, story review |
-| `chat` | Messaging | Following | Messages |
+| `chat` | Messaging | Following or Events | Messages |
 | `discussions` | Comments | | Comments and replies |
 | `feed` | Activity feed | | Feed, posts, reactions, announcements, side rail, Your activity, post review |
 | `explore` | Explore | | Explore and its discovery APIs |

@@ -35,6 +35,8 @@ use App\Http\Controllers\CanonicalDiscussionController;
 use App\Http\Controllers\CharacterController;
 use App\Http\Controllers\CharacterProfileController;
 use App\Http\Controllers\ChatController;
+use App\Http\Controllers\ChatPhotoController;
+use App\Http\Controllers\ChatRequestController;
 use App\Http\Controllers\ExploreController;
 use App\Http\Controllers\FavoriteController;
 use App\Http\Controllers\FeedController;
@@ -239,6 +241,14 @@ Route::middleware(['auth', 'approved'])->group(function () {
     Route::get('/api/blocks', [BlockController::class, 'index']);
     Route::delete('/api/blocks/{block}', [BlockController::class, 'destroy']);
     Route::prefix('api/chat')->group(function () {
+        Route::post('/requests/{account}/{action}', [ChatRequestController::class, 'handle'])
+            ->whereUlid('account')->whereIn('action', ['ask', 'accept', 'decline'])->middleware('throttle:10,1,chat-request');
+        Route::get('/messages/{ulid}/play/{path}', [ChatPhotoController::class, 'play'])->whereUlid('ulid')->where('path', '.*')->name('chat.attachment');
+        Route::get('/photos', [ChatPhotoController::class, 'choices']);
+        Route::get('/photos/{photo}', [ChatPhotoController::class, 'preview'])->whereUlid('photo');
+        Route::get('/messages/{message}/photo', [ChatPhotoController::class, 'show'])->whereUlid('message');
+        Route::get('/messages/{message}/links', [ChatPhotoController::class, 'links'])->whereUlid('message');
+        Route::post('/messages/{message}/library', [ChatPhotoController::class, 'save'])->whereUlid('message')->middleware('throttle:30,1,chat-library');
         Route::get('/sync', [ChatController::class, 'sync']);
         Route::get('/unread-count', [ChatController::class, 'unreadCount']);
         Route::get('/conversations', [ChatController::class, 'index']);
@@ -247,7 +257,9 @@ Route::middleware(['auth', 'approved'])->group(function () {
         Route::get('/conversations/{conversation}/messages', [ChatController::class, 'messages']);
         Route::post('/conversations/{conversation}/messages', [ChatController::class, 'send'])
             ->middleware('throttle:60,1,chat-send');
-        Route::post('/conversations/{conversation}/read', [ChatController::class, 'markRead']);
+        Route::post('/conversations/{conversation}/read', [ChatController::class, 'markRead'])->middleware('throttle:300,1,chat-view');
+        Route::match(['put', 'delete'], '/conversations/{conversation}/messages/{message}/saved', [ChatController::class, 'keep'])->middleware('throttle:60,1,chat-keep');
+        Route::delete('/conversations/{conversation}/messages/{message}', [ChatController::class, 'unsend'])->middleware('throttle:60,1,chat-unsend');
     });
     // Keep the retired characters index pointed at the profile for old bookmarks;
     // create/edit use the dedicated persona editor routes below.
@@ -440,6 +452,7 @@ Route::middleware(['auth', 'approved'])->group(function () {
         Route::post('/', [MediaController::class, 'store'])->middleware('throttle:120,1,media-upload');
         Route::patch('/bulk', [MediaController::class, 'bulkUpdate']);
         Route::delete('/bulk', [MediaController::class, 'bulkDestroy']);
+        Route::post('/by-ulid/{ulid}/request-review', [MediaController::class, 'requestGalleryReview'])->whereUlid('ulid')->middleware('throttle:10,1,media-review-request');
         Route::get('/by-ulid/{ulid}', [MediaController::class, 'showByUlid']);
         Route::get('/by-ulid/{ulid}/asset/{variant}', [MediaAssetController::class, 'show'])
             ->where('variant', 'original|display|thumbnail')
@@ -618,6 +631,8 @@ Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('api/admin')->
     Route::post('/media/derivative-rebuilds/{rebuild}/complete', [AdminMediaDerivativeController::class, 'complete'])->middleware('throttle:admin-derivative-complete');
 
     Route::get('/reports', [AdminReportController::class, 'apiIndex']);
+    Route::get('/reports/{ulid}/play/{path}', [ChatPhotoController::class, 'play'])->whereNumber('ulid')->where('path', '.*')->name('reports.attachment');
+    Route::get('/reports/{report}/photo', [ChatPhotoController::class, 'reported']);
     Route::post('/reports/{report}/act', [AdminReportController::class, 'act']);
 
     Route::get('/deleted-content', [AdminDeletedContentController::class, 'apiIndex']);

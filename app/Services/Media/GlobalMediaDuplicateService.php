@@ -2,6 +2,7 @@
 
 namespace App\Services\Media;
 
+use App\Enums\MediaPurpose;
 use App\Enums\MediaType;
 use App\Models\Media;
 use App\Support\PerceptualHash;
@@ -200,7 +201,7 @@ class GlobalMediaDuplicateService
         }
 
         $limit = $this->scanLimit();
-        $photos = Media::query()
+        $photos = Media::query()->where('purpose', '!=', MediaPurpose::Chat->value)
             ->with([
                 'interests',
                 'user' => fn ($query) => $query->withTrashed(),

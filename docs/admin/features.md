@@ -14,8 +14,8 @@ rollbacks and caching work.
 ## Making a change
 
 1. Turn features on or off. Each one says what it gives people, what it needs
-   and what needs it. Messaging needs Following, because only members who follow
-   each other can message each other. Interests needs Personal galleries, because
+   and what needs it. Messaging needs Following or Events. Mutual followers can chat directly.
+   Other attendees must accept a request first. Interests needs Personal galleries, because
    members choose interests on their profile.
 2. If a feature would be on without one it needs, **Resolve before saving**
    offers both ways out: turn the requirement on, or turn the feature off. The

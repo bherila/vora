@@ -23,7 +23,10 @@ class EventShareTargetTest extends TestCase
             ->assertJsonPath('share_target.enctype', 'multipart/form-data')
             ->assertJsonPath('share_target.params.files.0', ['name' => 'media', 'accept' => ['image/*', 'video/*']]);
 
-        config(['instance.modules.events' => false]);
+        config(['instance.modules.events' => false, 'instance.modules.chat' => true, 'instance.modules.galleries' => true]);
+        $this->get('/manifest.webmanifest')->assertOk()->assertJsonPath('share_target.action', '/events/share');
+        $this->actingAs(User::factory()->approved()->create())->get('/upload?to=event&shared=1')->assertOk();
+        config(['instance.modules.chat' => false]);
         $this->get('/manifest.webmanifest')->assertOk()->assertJsonMissingPath('share_target');
     }
 

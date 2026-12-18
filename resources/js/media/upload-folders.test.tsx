@@ -109,7 +109,7 @@ it('shows an empty folder notice and accepts ordinary drops without directory AP
 });
 
 it('uploads shared files once on the event page, keeping the selected event and leaving out profile controls', async () => {
-  jest.mocked(readInitialData).mockReturnValue(events);
+  jest.mocked(readInitialData).mockReturnValue({ ...events, instance: { modules: { chat: false } } });
   jest.mocked(takeSharedFiles).mockResolvedValue([new File(['photo'], 'shared.jpg', { type: 'image/jpeg' })]);
   window.history.replaceState({}, '', '/upload?shared=1&event=party');
   render(<MediaUploadPage />);
@@ -131,6 +131,9 @@ it('uploads privately before an Event is chosen and saves the late choice withou
   // Where public/sw.js opens the page after a share.
   window.history.replaceState({}, '', '/upload?to=event&shared=1');
   render(<MediaUploadPage />);
+  const normalUpload = await screen.findByText('Continue to upload');
+  expect(uploadMediaFile).not.toHaveBeenCalled();
+  fireEvent.click(normalUpload);
   expect(await screen.findByRole('button', { name: 'shared.jpg, uploaded' })).toBeVisible();
   expect(window.location.search).toBe('?to=event');
   expect(screen.getByLabelText('Upload to')).toHaveValue('');

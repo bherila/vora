@@ -242,3 +242,55 @@ An agent can propose a list but cannot consent. An authenticated browser shows a
   request. Revocation cannot invalidate a key already delivered to a player.
   Authorized viewers can save what they play. See
   [the bucket inventory](docs/media/storage-and-buckets.md) for uncovered data.
+
+### Guest message requests
+
+With Messaging and Events enabled, guests who currently share an Event can send
+one content-free request per pair. Both must be actual attendees, including
+admins. Only the recipient can accept. A decline prevents a repeat invitation.
+Each send requires current shared attendance and acceptance, or current mutual
+account follows with Following enabled. Losing eligibility leaves existing
+participant-only history subject to the normal block rules.
+
+### Message lifetime
+
+A recipient’s first onscreen reveal starts a server-side 12-hour deadline,
+including for messages sent before rollout. Inbox and notification payloads
+omit the body. Unsend and reveal serialize on the message. Unsend hides a
+message immediately while it is still unopened. Saving in chat suspends
+expiry for both participants. Either may unsave, which gives a viewed message
+a fresh 12 hours. Expiry removes access through the application. It cannot
+recall screenshots or other copies already made.
+
+An operator runs `php artisan chat:purge-expired` to count eligible rows and
+adds `--apply` to remove them. This is never scheduled. Both accounts are
+locked and checked for legal hold at purge time. Open reports retain the
+reported message for review. Report evidence has its own lifecycle.
+
+### Private photo messages
+
+The upload service reserves a chat photo only for an eligible conversation.
+Completion snapshots it with the ordinary immutable-copy machinery. It has no
+public destination, upload batch, share link or entry in the admin media queue.
+Only a report on the exact message authorizes moderator inspection. Viewing a
+chat attachment streams bytes with private, no-store and checks the participant
+and message deadline on every request. A recipient must first reveal the message.
+
+Sharing an existing personal upload leaves that upload's audience and review
+rules intact. A Library save consumes quota and retains a private reference even
+after chat cleanup. A saved copy does not confer permission to reshare.
+The verified-original sweep also processes direct photos. After verification
+both full-size slots of a chat photo point to the immutable verified original.
+Gallery review copies and derivatives keep their existing lifecycles.
+
+### Hiding an upload from galleries
+
+A moderator can hide one ready Event or gallery upload and revoke its public
+links. This does not change the audience, delete the file, or affect another
+upload of the same bytes. Only approved items can be published. The uploader
+can still view and delete the file, send it in an eligible conversation, and
+request review. A private Library save retains access. Hard rejection blocks
+recipient access, including those saves. The uploader sees the restriction and
+request state without moderator notes. Only an explicit admin restore against
+the current review version can clear a restriction. Restoring leaves revoked
+links closed and preserves the audience.

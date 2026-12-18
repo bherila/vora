@@ -18,6 +18,7 @@ use App\Services\Media\VideoMomentService;
 use App\Services\Moderation\RestrictionGate;
 use App\Support\BlockGraph;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
@@ -41,7 +42,8 @@ class ReportController extends Controller
     {
         $user = $request->user();
         if ($request->validated('type') === 'chat_message') {
-            return $this->storeChatMessage($request, $user);
+            // Serialize evidence capture with withdrawal and explicit cleanup.
+            return DB::transaction(fn (): JsonResponse => $this->storeChatMessage($request, $user));
         }
         if ($request->validated('type') === 'video_moment') {
             return $this->storeVideoMoment($request, $user);
@@ -163,12 +165,13 @@ class ReportController extends Controller
 
     private function storeChatMessage(StoreReportRequest $request, User $reporter): JsonResponse
     {
-        $message = ChatMessage::query()
+        $message = ChatMessage::query()->unexpired()->lockForUpdate()
             ->with(['conversation', 'sender'])
             ->where('ulid', $request->validated('id'))
             ->first();
 
         if (! $message instanceof ChatMessage
+            || ($message->media_id !== null && $message->viewed_at === null)
             || $message->sender_user_id === $reporter->id
             || ! $this->chatGate->mayRead($reporter, $message->conversation)) {
             return response()->json(['success' => false, 'message' => 'Not found.'], 404);
@@ -189,6 +192,7 @@ class ReportController extends Controller
                     'sent_at' => $message->created_at?->toIso8601String(),
                     'conversation_id' => $message->conversation->ulid,
                     'message_id' => $message->ulid,
+                    ...($message->media_id !== null ? ['has_photo' => true, 'video' => Media::whereKey($message->media_id)->where('type', 'video')->exists()] : []),
                     'sender' => [
                         'id' => $message->sender_public_ulid,
                         'display_name' => $message->sender_public_name,
