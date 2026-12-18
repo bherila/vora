@@ -9,6 +9,7 @@ use App\Notifications\Concerns\DeliversWebPush;
 use App\Notifications\Concerns\HasDatabaseActor;
 use App\Notifications\Concerns\SuppressesMutedActor;
 use App\Services\Events\EventAccess;
+use App\Support\InstanceFeatures;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Notification;
@@ -68,7 +69,7 @@ class PostCommentedOn extends Notification implements ShouldQueue
 
     private function eventUrl(object $recipient): ?string
     {
-        if (! $recipient instanceof User || ! config('instance.modules.discussions')) {
+        if (! $recipient instanceof User || ! InstanceFeatures::enabled('discussions')) {
             return null;
         }
         $item = Media::query()->find($this->post->event_media_id);

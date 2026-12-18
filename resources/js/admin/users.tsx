@@ -22,7 +22,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { fetchWrapper } from '@/fetchWrapper';
-import { instanceProfile, moduleEnabled } from '@/instance';
+import { moduleEnabled, sitePreference } from '@/instance';
 import type { PageMeta } from '@/media/types';
 
 interface AdminUser {
@@ -199,7 +199,7 @@ function storageLabel(user: AdminUser): string {
  * balance and a verified email are what most accounts look like, so they stay
  * in the detail panel instead of earning a badge on every row.
  */
-function userFlags(user: AdminUser, eventProfile: boolean): string[] {
+function userFlags(user: AdminUser, libraryForAll: boolean): string[] {
   const flags: string[] = [];
   if (user.is_admin && primaryStatus(user).label !== 'Admin') flags.push('Admin');
   if (!user.email_verified) flags.push('Email unverified');
@@ -214,7 +214,7 @@ function userFlags(user: AdminUser, eventProfile: boolean): string[] {
   if (user.trusted_inviter) flags.push('Trusted inviter');
   if (!user.can_receive_invites) flags.push('No invites');
   if (user.storage_unlimited || user.storage_limit_bytes !== null) flags.push(`Storage: ${storageLabel(user)}`);
-  if (!eventProfile && moduleEnabled('library') && user.library_enabled) flags.push('Library enabled');
+  if (!libraryForAll && moduleEnabled('library') && user.library_enabled) flags.push('Library enabled');
 
   return flags;
 }
@@ -266,7 +266,7 @@ function Callout({ children }: CalloutProps) {
 }
 
 export function AdminUsersPage() {
-  const eventProfile = instanceProfile() === 'event';
+  const libraryForAll = sitePreference('library_access') === 'everyone';
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -766,7 +766,7 @@ export function AdminUsersPage() {
           </div>
           <div className="flex flex-wrap gap-1.5">
             <Badge className={status.className}>{status.label}</Badge>
-            {userFlags(user, eventProfile).map((flag) => <Badge key={flag} variant="outline">{flag}</Badge>)}
+            {userFlags(user, libraryForAll).map((flag) => <Badge key={flag} variant="outline">{flag}</Badge>)}
           </div>
           <IdentityOwnership identity={user.identity} />
           <a className="text-sm underline underline-offset-4" href={`/admin/audit-log?user_id=${user.id}`}>View Vora audit history</a>
@@ -824,7 +824,7 @@ export function AdminUsersPage() {
           {moduleEnabled('library') && (
             <>
               <dt className="text-muted-foreground">Library</dt>
-              <dd>{eventProfile ? 'Library available to all attendees' : user.library_enabled ? 'Enabled' : 'Off'}</dd>
+              <dd>{libraryForAll ? 'Library available to all attendees' : user.library_enabled ? 'Enabled' : 'Off'}</dd>
             </>
           )}
           <dt className="text-muted-foreground">Invites left</dt>
@@ -858,7 +858,7 @@ export function AdminUsersPage() {
 
               <ActionGroup title="Storage">
                 <Button size="sm" variant="outline" disabled={busy} onClick={() => setStorageTarget(user)}>Set storage limit</Button>
-                {!eventProfile && moduleEnabled('library') && (
+                {!libraryForAll && moduleEnabled('library') && (
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => void toggleLibrary(user)}>
                     {user.library_enabled ? 'Disable Library storage' : 'Enable Library storage'}
                   </Button>
@@ -951,7 +951,7 @@ export function AdminUsersPage() {
             <Button variant="link" size="sm" className="h-auto px-0" disabled={loading || !storageSettingsLoaded} onClick={() => setDefaultStorageOpen(true)}>Change site default</Button>
           </p>
           <p className="max-w-md text-xs text-muted-foreground">
-            Applies to accounts without their own limit, including new ones. {eventProfile ? 'Library access is available to all attendees.' : 'Library access is enabled separately.'}
+            Applies to accounts without their own limit, including new ones. {libraryForAll ? 'Library access is available to all attendees.' : 'Library access is enabled separately.'}
           </p>
         </section>
       </header>
@@ -1028,7 +1028,7 @@ export function AdminUsersPage() {
                   )}
                   {users.map((user) => {
                     const status = primaryStatus(user);
-                    const flags = userFlags(user, eventProfile);
+                    const flags = userFlags(user, libraryForAll);
                     const isSelected = selected?.id === user.id;
 
                     return (

@@ -214,7 +214,7 @@ describe('LibraryPage', () => {
   });
 
   it('creates collections without persona requests or fields when personas are disabled', async () => {
-    bootstrap.mockReturnValue({ instance: { profile: 'event', modules: { personas: false, profiles: false, events: true } }, library: { enabled: true, storage_usage: EMPTY_STORAGE_USAGE } });
+    bootstrap.mockReturnValue({ instance: { preferences: { library_access: 'everyone', library_name: 'my_collection' }, modules: { personas: false, profiles: false, events: true } }, library: { enabled: true, storage_usage: EMPTY_STORAGE_USAGE } });
     render(<LibraryPage />);
     fireEvent.click(screen.getByRole('button', { name: 'New collection' }));
     const dialog = screen.getByRole('dialog');

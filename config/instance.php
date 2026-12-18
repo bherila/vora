@@ -15,6 +15,10 @@ $module = static function (string $name, bool $default): bool {
     return $value;
 };
 
+// Deployment defaults only. App\Support\SiteFeatures resolves what is in
+// effect: a choice saved in the settings table wins over these, and a
+// MODULE_<NAME>_ENABLED override wins over the APP_PROFILE default. The
+// profile itself identifies the deployment target (ops:instance-profile).
 return [
     'profile' => $profile,
     'modules' => [
@@ -28,5 +32,12 @@ return [
         'interests' => $module('interests', ! $event),
         'library' => $module('library', true),
         'favorites' => $module('favorites', true),
+    ],
+    // App\Enums\SitePreference values. The signed-in home is not listed: until
+    // saved it follows the enabled features (Events, else the feed, else Settings).
+    'preferences' => [
+        'guest_home' => $event ? 'event_welcome' : 'home_page',
+        'library_access' => $event ? 'everyone' : 'per_account',
+        'library_name' => $event ? 'my_collection' : 'library',
     ],
 ];
