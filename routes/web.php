@@ -451,6 +451,7 @@ Route::middleware(['auth', 'approved'])->group(function () {
         Route::post('/', [MediaController::class, 'store'])->middleware('throttle:120,1,media-upload');
         Route::patch('/bulk', [MediaController::class, 'bulkUpdate']);
         Route::delete('/bulk', [MediaController::class, 'bulkDestroy']);
+        Route::post('/by-ulid/{ulid}/request-review', [MediaController::class, 'requestGalleryReview'])->whereUlid('ulid')->middleware('throttle:10,1,media-review-request');
         Route::get('/by-ulid/{ulid}', [MediaController::class, 'showByUlid']);
         Route::get('/by-ulid/{ulid}/asset/{variant}', [MediaAssetController::class, 'show'])
             ->where('variant', 'original|display|thumbnail')

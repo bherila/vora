@@ -56,7 +56,7 @@ class LibraryAccess
             return false;
         }
 
-        if ($item->media !== null && (! $this->canViewMedia($viewer, $item->media)
+        if ($item->media !== null && ($item->media->isGalleryHidden() || ! $this->canViewMedia($viewer, $item->media)
             || ($item->media->purpose === MediaPurpose::Event && ! $item->media->isViewableBy($viewer)))) {
             return false;
         }
@@ -78,7 +78,7 @@ class LibraryAccess
             return true;
         }
 
-        return $media->isApprovedContent()
+        return ($media->isApprovedContent() || ($media->isGalleryHidden() && $viewer->libraryItems()->where('source', 'saved')->where('media_id', $media->id)->exists()))
             && ! app(RestrictionGate::class)->denies($viewer, RestrictionCapability::MediaView);
     }
 

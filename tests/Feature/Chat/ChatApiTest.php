@@ -199,6 +199,25 @@ class ChatApiTest extends TestCase
         $this->assertNotNull($incremental->json('next_cursor'));
     }
 
+    public function test_hidden_gallery_item_can_be_sent_but_a_block_ends_the_private_grant(): void
+    {
+        $admin = User::factory()->admin()->create();
+        [$a,$b] = $this->mutualUsers();
+        $service = app(ChatService::class);
+        $conversation = $service->conversationBetween($a, $b);
+        $b->forceFill(['library_enabled' => true])->save();
+        $photo = Media::factory()->for($a)->approved()->preparedForReview()->create();
+        $photo->hideFromGalleries($admin, null);
+        $message = $service->send($a, $conversation, (string) Str::ulid(), 'Private photo', $photo->ulid);
+        $service->markRead($b, $conversation, $message);
+        $url = "/api/chat/messages/{$message->ulid}";
+        $this->actingAs($b)->getJson("$url/links")->assertOk()->assertJsonCount(0, 'data.links');
+        $this->getJson("/api/media/by-ulid/{$photo->ulid}")->assertNotFound();
+        app(BlockService::class)->block($b, $a);
+        $this->getJson("$url/links")->assertNotFound();
+        $this->postJson("$url/library")->assertNotFound();
+    }
+
     public function test_gallery_and_private_video_follow_the_same_view_timer_and_report_grant(): void
     {
         Storage::fake('hls');
@@ -216,6 +235,7 @@ class ChatApiTest extends TestCase
         $videoUrl = "/api/chat/messages/{$message->ulid}/play";
         $this->actingAs($b)->getJson("$base/messages?gallery=1")->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.needs_view', true);
         $this->get("$videoUrl/master.m3u8")->assertNotFound();
+        $this->postJson('/api/reports', ['type' => 'chat_message', 'id' => $message->ulid, 'reason' => 'harassment'])->assertNotFound();
         $this->postJson("$base/read", ['message_id' => $message->ulid])->assertOk();
         $this->get("$videoUrl/master.m3u8")->assertOk()->assertSee("$videoUrl/stream/index.m3u8", false);
         $this->get("$videoUrl/stream/one.m4s")->assertOk()->assertStreamedContent('video')->assertHeader('Cache-Control', 'no-store, private');

@@ -179,7 +179,14 @@ class AdminMediaController extends Controller
             $admin = $request->user();
             $notes = $request->validated()['notes'] ?? null;
 
-            if ($request->validated()['action'] === 'approve') {
+            $action = $request->validated('action');
+            if (in_array($action, ['hide', 'restore', 'keep_hidden'], true)) {
+                abort_unless(in_array($media->purpose, [MediaPurpose::Gallery, MediaPurpose::Event], true) && ! $media->trashed() && ! $media->isRejected(), 422);
+                abort_unless($media->isGalleryHidden() === ($action !== 'hide'), 409);
+                abort_if($action === 'keep_hidden' && $media->moderation_status !== ModerationStatus::Requested, 409);
+            }
+            abort_if($action === 'approve' && $media->isGalleryHidden(), 409, 'Use Restore to clear this restriction.');
+            if ($action !== 'reject') {
                 // Never publish bytes the reviewer could not have seen: a video,
                 // and a Live Photo's clip, are approved only from a review copy.
                 $videoPending = $media->type->isVideo() && $media->reviewed_object_key === null;
@@ -197,7 +204,10 @@ class AdminMediaController extends Controller
                     // can show what changed instead of the copy it had.
                     return ['changed' => $media];
                 }
-                if (! $this->moderation->approve($media, $admin, $notes)) {
+                $ok = in_array($action, ['hide', 'keep_hidden'], true)
+                    ? $this->moderation->hide($media, $admin, $notes)
+                    : $this->moderation->approve($media, $admin, $notes, $action === 'restore');
+                if (! $ok) {
                     return response()->json([
                         'success' => false,
                         'message' => 'Media could not be copied into reviewed storage.',

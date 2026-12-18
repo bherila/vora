@@ -403,7 +403,10 @@ class Media extends Model
 
     public function isViewableBy(?User $viewer): bool
     {
-        if ($this->hiddenByInstanceFrom($viewer)) {
+        // Private grants are checked by the conversation and Library services.
+        if ($this->purpose === MediaPurpose::Chat
+            || ($this->isGalleryHidden() && $viewer?->id !== $this->user_id && ! $viewer?->isAdmin())
+            || $this->hiddenByInstanceFrom($viewer)) {
             return false;
         }
 
@@ -426,6 +429,13 @@ class Media extends Model
         if ($viewer?->isAdmin()) {
             return $query;
         }
+
+        $query->where(function (Builder $visible) use ($viewer): void {
+            $visible->whereNotIn('media.moderation_status', [ModerationStatus::Hidden->value, ModerationStatus::Requested->value]);
+            if ($viewer instanceof User) {
+                $visible->orWhere('media.user_id', $viewer->id);
+            }
+        });
 
         if (! InstanceFeatures::enabled('galleries')) {
             // Without profiles nobody else sees gallery media, but its owner
@@ -453,6 +463,17 @@ class Media extends Model
                 });
             });
         });
+    }
+
+    public function isGalleryHidden(): bool
+    {
+        return in_array($this->moderation_status, [ModerationStatus::Hidden, ModerationStatus::Requested], true);
+    }
+
+    public function hideFromGalleries(User $admin, ?string $notes): void
+    {
+        $this->setModeration(ModerationStatus::Hidden, $admin, $notes);
+        $this->shareLinks()->whereNull('revoked_at')->update(['revoked_at' => now(), 'revoked_by_user_id' => $admin->id]);
     }
 
     public function isGalleryMedia(): bool
@@ -579,6 +600,7 @@ class Media extends Model
         $display = $this->playbackDisplayKey();
 
         return substr(hash('sha256', $this->playbackObjectKey().'|'.$this->playbackThumbnailKey()
+            .($this->isGalleryHidden() ? '|'.$this->moderation_status->value : '')
             .($live !== null ? '|'.$live : '').($display !== null ? '|display:'.$display : '')), 0, 16);
     }
 

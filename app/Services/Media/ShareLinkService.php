@@ -93,8 +93,9 @@ class ShareLinkService
         $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
         $link = new MediaShareLink;
         DB::transaction(function () use ($link, $creator, $media, $includeLive, $token, $days): void {
+            $media = Media::query()->lockForUpdate()->findOrFail($media->id);
+            abort_if($media->isGalleryHidden(), 403);
             if (! $media->isSubmitted()) {
-                $media = Media::query()->lockForUpdate()->findOrFail($media->id);
                 abort_unless($this->canCreate($creator, $media), 403);
             }
             $link->forceFill([

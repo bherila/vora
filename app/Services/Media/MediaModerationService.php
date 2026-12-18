@@ -15,7 +15,27 @@ class MediaModerationService
     public function __construct(private readonly FileStorageService $storage) {}
 
     /** Null moderator is reserved for server-authorized automatic approval. */
-    public function approve(Media $media, ?User $admin, ?string $notes = null): bool
+    public function approve(Media $media, ?User $admin, ?string $notes = null, bool $restore = false): bool
+    {
+        if (($media->isGalleryHidden() && (! $restore || ! $admin?->isAdmin())) || ! $this->snapshot($media)) {
+            return false;
+        }
+        $media->approve($admin, $notes);
+
+        return true;
+    }
+
+    public function hide(Media $media, User $admin, ?string $notes): bool
+    {
+        if (! $admin->isAdmin() || $media->isRejected() || ! $this->snapshot($media)) {
+            return false;
+        }
+        $media->hideFromGalleries($admin, $notes);
+
+        return true;
+    }
+
+    private function snapshot(Media $media): bool
     {
         if (! $media->isReady()) {
             return false;
@@ -31,8 +51,6 @@ class MediaModerationService
         if ($media->hasLiveClip() && ! $this->hasReviewedLiveCopy($media) && ! $this->copyReviewedLiveClip($media)) {
             return false;
         }
-
-        $media->approve($admin, $notes);
 
         return true;
     }

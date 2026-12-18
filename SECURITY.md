@@ -278,3 +278,15 @@ after chat cleanup. A saved copy does not confer permission to reshare.
 The verified-original sweep also processes direct photos. After verification
 both full-size slots of a chat photo point to the immutable verified original.
 Gallery review copies and derivatives keep their existing lifecycles.
+
+### Hiding an upload from galleries
+
+A moderator can hide one ready Event or gallery upload and revoke its public
+links. This does not change the audience, delete the file, or affect another
+upload of the same bytes. Only approved items can be published. The uploader
+can still view and delete the file, send it in an eligible conversation, and
+request review. A private Library save retains access. Hard rejection blocks
+recipient access, including those saves. The uploader sees the restriction and
+request state without moderator notes. Only an explicit admin restore against
+the current review version can clear a restriction. Restoring leaves revoked
+links closed and preserves the audience.

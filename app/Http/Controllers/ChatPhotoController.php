@@ -89,7 +89,7 @@ final class ChatPhotoController extends Controller
             && ($message->sender_user_id === $user->id || $message->viewed_at !== null)
             && ! app(RestrictionGate::class)->denies($user, RestrictionCapability::MediaView), 404);
         $photo = Media::query()->when($lock, fn ($q) => $q->lockForUpdate())->findOrFail($message->media_id);
-        abort_unless($photo->user_id === $message->sender_user_id && $photo->isReady() && $photo->isApprovedContent(), 404);
+        abort_unless($photo->user_id === $message->sender_user_id && $photo->isReady() && ($photo->isApprovedContent() || $photo->isGalleryHidden()), 404);
 
         return $photo;
     }

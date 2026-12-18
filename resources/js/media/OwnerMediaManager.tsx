@@ -1,8 +1,10 @@
+import { EyeOff } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { PrivacyBadge } from '@/components/privacy-badge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { GalleryRestriction } from '@/media/GalleryRestriction';
 import { MediaBulkEditDialog } from '@/media/MediaBulkEditDialog';
 import { MediaGrid } from '@/media/MediaGrid';
 import type { CharacterOption } from '@/media/uploadDestination';
@@ -97,8 +99,9 @@ export function OwnerMediaManager({ userId, identity, characters }: OwnerMediaMa
           onSelectionChange={setSelectedIds}
           renderActions={(item) => (
             <div className="flex flex-wrap items-center gap-2">
-              {item.audience === 'specific' && item.audience_member_count === 0
-                ? <Badge variant="secondary">Only me</Badge>
+              {item.gallery_hidden ? <GalleryRestriction key={item.ulid} item={item} />
+                : item.audience === 'specific' && item.audience_member_count === 0
+                ? <Badge variant="secondary"><EyeOff size={14} aria-hidden />Only me</Badge>
                 : <PrivacyBadge audience={item.audience} discoverable={item.discoverable} />}
               {(item.active_share_link_count ?? 0) > 0 && <Badge variant="outline">Public link</Badge>}
               {item.submitted === false
