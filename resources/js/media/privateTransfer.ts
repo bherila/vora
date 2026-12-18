@@ -202,7 +202,7 @@ export async function sendDirect(options: DirectTransferOptions): Promise<void> 
     await transfer(file, 0);
     await options.onStep?.('original');
   }
-  if (clip && created.live_upload_url && !done.has('clip')) {
+  if (clip && !done.has('clip')) {
     await transfer(clip, file.size);
     await options.onStep?.('clip');
   }

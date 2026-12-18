@@ -218,6 +218,8 @@ export interface QueueEntry extends EntryInput {
   updatedAt: number;
   /** Prepared for the worker (#508); kept only while the bytes are stored. */
   prepared?: PreparedRecord | null;
+  /** Frozen with the first reserve so idempotent replays have the same payload. */
+  attemptedIntent?: { destination: unknown } | null;
   /** The prepared derivatives' bytes, charged like the original's. */
   preparedBytes?: number;
   /** Steps the server confirmed for mediaId's reservation. */
@@ -432,6 +434,7 @@ export function asPrepared(value: unknown): PreparedRecord | null {
 export interface BackgroundCandidate {
   entry: QueueEntry;
   prepared: PreparedRecord;
+  serverSeen: boolean;
   destination: unknown;
 }
 
@@ -865,25 +868,34 @@ export class UploadQueue {
     const limits = this.limits;
     const key = entryKey(owner, batch, item);
     try {
-      return await this.backend.run(['entries', 'blobs', 'batches', 'meta'], 'readwrite', async (tx): Promise<'prepared' | RefusalReason> => {
+      const write = async (tx: QueueTx, charge: boolean): Promise<'prepared' | RefusalReason> => {
         const meta = asMeta(await tx.get('meta', 'origin'));
         if (meta.backoffUntil > now) return 'backoff';
         const ledger = await this.ledger(tx, owner, batch);
         if (ledger.closed) return 'closed';
         const entry = asEntry(await tx.get('entries', key));
-        if (!entry || entry.state !== 'stored' || entry.kind !== 'photo' || entry.prepared) return 'gone';
+        if (!entry || entry.state !== 'stored' || entry.kind !== 'photo' || entry.prepared || entry.mediaId !== null || (entry.lease && entry.lease.expiresAt > now)) return 'gone';
         if (entry.hash !== null && entry.hash !== record.fileHash) return 'gone';
         const batchLeft = limits.batchAttemptBytes - ledger.attemptedBytes;
-        if (bytes > batchLeft) return 'batch';
+        if (charge && bytes > batchLeft) return 'batch';
         if (meta.stagedBytes + bytes > limits.originBytes) return 'origin';
         const written = Math.max(0, meta.stagedBytes - meta.pendingBytes);
         if (meta.stagedBytes + bytes > Math.floor(limits.quotaFraction * (free + written))) return 'quota';
+        if (charge) {
+          await tx.put('batches', { ...ledger, attemptedBytes: ledger.attemptedBytes + bytes, updatedAt: now });
+          return 'prepared';
+        }
         await tx.put('blobs', { key: prepKey(key), thumbnail: blobs.thumbnail, display: blobs.display });
         await tx.put('entries', { ...entry, prepared: record, preparedBytes: bytes, hash: record.fileHash, updatedAt: now });
-        await tx.put('batches', { ...ledger, attemptedBytes: ledger.attemptedBytes + bytes, updatedAt: now });
         await tx.put('meta', { ...meta, stagedBytes: meta.stagedBytes + bytes });
         return 'prepared';
-      });
+      };
+      // Commit the attempt before copying. A failed blob write rolls back
+      // everything in its transaction. Recheck capacity and ownership at copy time.
+      const charged = await this.backend.run(['entries', 'batches', 'meta'], 'readwrite', (tx) => write(tx, true));
+      if (charged !== 'prepared') return charged;
+      this.counters.attemptedBytes += bytes;
+      return await this.backend.run(['entries', 'blobs', 'batches', 'meta'], 'readwrite', (tx) => write(tx, false));
     } catch (error) {
       if (!isQuotaError(error)) return 'failed';
       this.counters.quotaErrors++;
@@ -893,6 +905,18 @@ export class UploadQueue {
       }).catch(() => undefined);
       return 'quota';
     }
+  }
+
+  /** Bind this request id to the first destination, including a private upload with none. */
+  async beginPrepared(owner: number, batch: string, item: string, token: string, destination: unknown): Promise<{ destination: unknown } | null> {
+    return this.backend.run(['entries'], 'readwrite', async (tx) => {
+      const entry = asEntry(await tx.get('entries', entryKey(owner, batch, item)));
+      if (!entry?.prepared || entry.lease?.token !== token) return null;
+      if (entry.attemptedIntent) return entry.attemptedIntent;
+      const intent = { destination };
+      await tx.put('entries', { ...entry, attemptedIntent: intent });
+      return intent;
+    });
   }
 
   /** A prepared item's derivatives, checked against the sizes recorded with them. Null otherwise. */
@@ -919,7 +943,7 @@ export class UploadQueue {
       if (!entry?.prepared) return;
       const meta = asMeta(await tx.get('meta', 'origin'));
       await tx.delete('blobs', prepKey(key));
-      await tx.put('entries', { ...entry, prepared: null, preparedBytes: 0, updatedAt: now });
+      await tx.put('entries', { ...entry, prepared: null, attemptedIntent: null, preparedBytes: 0, updatedAt: now });
       if (entry.state === 'stored') await tx.put('meta', { ...meta, stagedBytes: Math.max(0, meta.stagedBytes - (entry.preparedBytes ?? 0)) });
     });
   }
@@ -950,18 +974,19 @@ export class UploadQueue {
    */
   async backgroundWork(owner: number): Promise<BackgroundCandidate[]> {
     return this.backend.run(['entries', 'batches'], 'readonly', async (tx) => {
+      const cutoff = this.now() - this.limits.retentionMs;
       const ledgers = new Map<string, BatchLedger>();
       for (const value of await tx.list('batches', `${owner}${SEP}`)) {
         const ledger = asLedger(value);
-        if (ledger && ledger.owner === owner && !ledger.closed && !ledger.held && ledger.intent) ledgers.set(ledger.batch, ledger);
+        if (ledger && ledger.owner === owner && !ledger.closed && !ledger.held && ledger.intent && ledger.createdAt >= cutoff) ledgers.set(ledger.batch, ledger);
       }
       const found: BackgroundCandidate[] = [];
       for (const value of await tx.list('entries', `${owner}${SEP}`)) {
         const entry = asEntry(value);
         const ledger = entry ? ledgers.get(entry.batch) : undefined;
         const prepared = entry ? asPrepared(entry.prepared) : null;
-        if (!entry || !ledger?.intent || !prepared || entry.state !== 'stored' || entry.kind !== 'photo') continue;
-        found.push({ entry, prepared, destination: ledger.intent.destination });
+        if (!entry || entry.createdAt < cutoff || !ledger?.intent || !prepared || entry.state !== 'stored' || entry.kind !== 'photo') continue;
+        found.push({ entry, prepared, serverSeen: ledger.serverSeen, destination: ledger.intent.destination });
       }
       return found.sort((a, b) => b.entry.seq - a.entry.seq);
     });

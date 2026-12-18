@@ -142,7 +142,7 @@ function transient(status: number): boolean {
 }
 
 /** The destination the page recorded, or undefined when it is not one the reserve accepts. */
-function asDestination(value: unknown): ServerUploadDestination | null | undefined {
+export function asDestination(value: unknown): ServerUploadDestination | null | undefined {
   if (value === null) return null;
   const destination = value as { kind?: unknown; ulid?: unknown } | undefined;
   if (destination?.kind === 'profile') return { kind: 'profile' };
@@ -190,6 +190,7 @@ interface ServerRows {
   complete: boolean;
   /** The server has no such batch for this account. */
   missing: boolean;
+  ended: boolean;
 }
 
 /**
@@ -198,6 +199,8 @@ interface ServerRows {
  */
 export class BackgroundUploader {
   private readonly limits: BackgroundLimits;
+  private attempts = 0;
+  private attemptedBytes = 0;
   private readonly deadline = new AbortController();
   private current: { owner: number; batch: string; controller: AbortController } | null = null;
   private readonly rowCache = new Map<string, Promise<ServerRows | null>>();
@@ -231,19 +234,18 @@ export class BackgroundUploader {
       const work = await env.queue.backgroundWork(session.ownerId);
       if (work.length === 0) return 'nothing';
       const io = this.io(session.token);
-      let bytes = 0;
       let left = false;
       for (const candidate of work) {
         const size = candidate.entry.bytes + (candidate.entry.preparedBytes ?? 0);
-        if (sent >= this.limits.files || bytes + size > this.limits.bytes || env.now() - started >= this.limits.startWithinMs || this.deadline.signal.aborted) {
+        // An individually oversized photo stays with the page. Smaller
+        // photos further down the queue may still fit.
+        if (size > this.limits.bytes) continue;
+        if (this.attempts >= this.limits.files || this.attemptedBytes + size > this.limits.bytes || env.now() - started >= this.limits.startWithinMs || this.deadline.signal.aborted) {
           left = true;
           break;
         }
         const result = await this.send(io, candidate);
-        if (result === 'uploaded') {
-          sent++;
-          bytes += size;
-        }
+        if (result === 'uploaded') sent++;
         if (result === 'signed-out') return 'signed-out';
         if (result === 'retry' || result === 'halted') return 'retry';
       }
@@ -281,17 +283,26 @@ export class BackgroundUploader {
     };
     return {
       put: async (url, blob, headers, signal) => {
+        // Count every attempt, including retries and interrupted PUTs.
+        if (this.attemptedBytes + blob.size > limits.bytes) {
+          this.deadline.abort(abortError());
+          throw abortError();
+        }
+        this.attemptedBytes += blob.size;
         const sendHeaders = Object.fromEntries(Object.entries(headers).filter(([name]) => name.toLowerCase() !== 'content-length'));
         const response = await call(url, { method: 'PUT', body: blob, headers: sendHeaders, credentials: 'omit', mode: 'cors', cache: 'no-store' }, signal);
         // Storage errors keep their status and Retry-After.
         if (!response.ok) await readUploadResponse(response);
       },
       post: async <T>(url: string, body: unknown, signal: AbortSignal): Promise<T> => {
+        signal.throwIfAborted();
+        // Keep the response to an in-flight mutation, even if a page removes
+        // the tile. It identifies the reservation to cancel or reconcile.
         const response = await call(`${env.origin}${url}`, {
           method: 'POST', credentials: 'same-origin', redirect: 'manual', cache: 'no-store',
           headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': token },
           body: JSON.stringify(body),
-        }, this.withTimeout(signal));
+        }, this.withTimeout(deadline));
         // A redirect here is a sign-in page: never followed, treated as signed out.
         if (response.type === 'opaqueredirect') throw new UploadHttpError(401, 'Signed out.');
         return readUploadResponse<T>(response);
@@ -329,10 +340,12 @@ export class BackgroundUploader {
               method: 'GET', credentials: 'same-origin', redirect: 'manual', cache: 'no-store',
               headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, signal: this.withTimeout(signal),
             });
-            if (response.status === 404) return { rows, complete: true, missing: true };
+            if (response.status === 404) return { rows, complete: true, missing: true, ended: false };
             if (response.type === 'opaqueredirect') return null;
-            const data = await readUploadResponse<{ data?: { id: number; upload_status?: string }[]; meta?: { last_page: number; total?: number } }>(response);
+            const data = await readUploadResponse<{ batch?: { not_submitted_count: number }; data?: { id: number; upload_status?: string }[]; meta?: { last_page: number; total?: number } }>(response);
             if (!Array.isArray(data?.data) || !data.meta) return null;
+            if (data.batch?.not_submitted_count === 0) return { rows: new Map(), complete: true, missing: false, ended: true };
+            if (data.batch?.not_submitted_count !== data.meta.total) return null;
             if (total !== undefined && data.meta.total !== total) complete = false;
             total = data.meta.total;
             for (const item of data.data) rows.set(item.id, item.upload_status === 'ready');
@@ -343,7 +356,7 @@ export class BackgroundUploader {
           return null;
         }
         if (total !== undefined && rows.size !== total) complete = false;
-        return { rows, complete, missing: false };
+        return { rows, complete, missing: false, ended: false };
       })();
       this.rowCache.set(batch, cached);
     }
@@ -354,14 +367,13 @@ export class BackgroundUploader {
     const { env } = this;
     const { queue } = env;
     const { owner, batch, item } = candidate.entry;
-    const { prepared } = candidate;
-    const destination = asDestination(candidate.destination);
-    if (destination === undefined || !env.locks) return 'skipped';
+    if (!env.locks) return 'skipped';
     // Without waiting: if the page (or another worker) holds the file, it is theirs.
-    return env.locks.request(`vora:upload:${prepared.fileHash}`, { ifAvailable: true }, async (lock): Promise<ItemResult> => {
+    return env.locks.request(`vora:upload:${candidate.prepared.fileHash}`, { ifAvailable: true }, async (lock): Promise<ItemResult> => {
       if (!lock) return 'skipped';
       const claim = await queue.claim(owner, batch, item);
       if (!claim || !('token' in claim)) return 'skipped';
+      this.attempts++;
       const token = claim.token;
       const controller = new AbortController();
       const stopOnDeadline = (): void => controller.abort(abortError());
@@ -394,7 +406,7 @@ export class BackgroundUploader {
       };
       /** Ready on the server already (a lost completion)? undefined: gone; null: unknown. */
       const readyOnServer = async (mediaId: number, fresh = false): Promise<boolean | undefined | null> => {
-        const state = await this.serverRows(batch, controller.signal, fresh);
+        const state = await this.serverRows(batch, fresh ? this.deadline.signal : controller.signal, fresh);
         if (!state) return null;
         if (state.missing) return undefined;
         const row = state.rows.get(mediaId);
@@ -406,6 +418,11 @@ export class BackgroundUploader {
         if (!found) return 'skipped';
         if ('finished' in found) return 'skipped';
         const entry = found.entry;
+        const prepared = entry.prepared;
+        if (!prepared || prepared.requestId !== candidate.prepared.requestId) return 'skipped';
+        const state = await this.serverRows(batch, controller.signal);
+        if (!state) return 'retry';
+        if (state.ended || (state.missing && candidate.serverSeen)) return defer();
         const [files, blobs] = await Promise.all([queue.open(entry), queue.openPrepared(entry)]);
         if (!files || !blobs || (prepared.heif && !blobs.display) || (entry.clip !== null) !== (files.clip !== null)) return defer();
         if (entry.mediaId !== null) {
@@ -414,7 +431,12 @@ export class BackgroundUploader {
           if (ready === true) return done(entry.mediaId, entry.mediaUlid);
           // Released, removed or discarded elsewhere: never revived here.
           if (ready === undefined) return defer();
+          if (ready === null) return 'retry';
         }
+        const intent = await queue.beginPrepared(owner, batch, item, token, candidate.destination);
+        const destination = asDestination(intent?.destination);
+        if (destination === undefined) return 'skipped';
+        await checkpoint();
         const payload = privateUploadPayload({
           type: 'photo', filename: prepared.filename, contentType: prepared.contentType, size: entry.size, title: prepared.title,
           thumbnailSize: prepared.thumbnailSize, displaySize: prepared.displaySize, perceptualHash: prepared.perceptualHash, fileHash: prepared.fileHash,
@@ -436,11 +458,15 @@ export class BackgroundUploader {
         const created = await io.retry(reserve, controller.signal);
         const mediaUlid = typeof created.data.ulid === 'string' ? created.data.ulid : null;
         reserved = { mediaId: created.data.id, mediaUlid };
-        if (!await queue.noteReservation(owner, batch, item, { mediaId: created.data.id, mediaUlid, hash: prepared.fileHash }, token)) throw new Stopped('stale');
+        if (!await queue.noteReservation(owner, batch, item, { mediaId: created.data.id, mediaUlid, hash: prepared.fileHash }, token)) {
+          await checkpoint();
+          throw new Stopped('stale');
+        }
+        await checkpoint();
         env.post({ type: 'sending', owner, batch, item });
         const confirmed = new Set<TransferStep>(entry.sent?.mediaId === created.data.id ? entry.sent.steps : []);
         await sendDirect({
-          io, created, renew: reserve, expiresAt: () => expiresAt, file: files.file, clip: files.clip && created.live_upload_url ? files.clip : null,
+          io, created, renew: reserve, expiresAt: () => expiresAt, file: files.file, clip: files.clip,
           thumbnail: blobs.thumbnail, display: blobs.display, heif: prepared.heif, signal: controller.signal, onProgress: () => {}, done: confirmed,
           onStep: async (step) => {
             // Recorded first, so whoever continues never sends these bytes again.
@@ -475,7 +501,8 @@ export class BackgroundUploader {
     defer: () => Promise<ItemResult>;
   }): Promise<ItemResult> {
     const { env } = this;
-    const { io, owner, batch, item, token, reserved, completing } = context;
+    const { io, owner, batch, item, token, reserved } = context;
+    let completing = context.completing;
     let stop = error instanceof Stopped ? error.state : null;
     if (!stop && isAbort(error) && !this.deadline.signal.aborted) {
       // A page asked us to look again: find out why. Nothing changed for
@@ -483,6 +510,11 @@ export class BackgroundUploader {
       const state = await env.queue.check(owner, batch, item, token).catch((): ItemState => 'gone');
       if (state === 'ok') return 'skipped';
       stop = state;
+    }
+    if (stop && completing && reserved !== null) {
+      const ready = await context.readyOnServer(reserved.mediaId, true).catch(() => null);
+      if (ready === true) return context.done(reserved.mediaId, reserved.mediaUlid);
+      if (ready === false) completing = false;
     }
     if (stop) {
       // Removed, discarded or cleared: release this worker's own pending

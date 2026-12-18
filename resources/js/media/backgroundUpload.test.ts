@@ -122,6 +122,80 @@ describe('sending prepared photos', () => {
   });
 });
 
+describe('delayed events and transfer limits', () => {
+  it('skips a photo that will never fit and still uploads a smaller one', async () => {
+    await keepPrepared(backend, clock, 'small', { destination: null, seq: 1 });
+    await keepPrepared(backend, clock, 'large', { destination: null, seq: 2, size: 2000 });
+    expect((await run(workerEnv(backend, clock, server, locks, { limits: { bytes: 1100 } }))).outcome).toBe('done');
+    expect(entryValue('small')).toMatchObject({ removed: true });
+    expect(entryValue('large')).toMatchObject({ state: 'stored' });
+  });
+
+  it('counts failed PUTs against the byte limit even when the request is retryable', async () => {
+    await keepPrepared(backend, clock, 'photo', { destination: null });
+    server.hooks.push((url) => url.includes('/original?') ? new Response('', { status: 503 }) : undefined);
+    expect((await run(workerEnv(backend, clock, server, locks, { limits: { bytes: 1100 } }))).outcome).toBe('retry');
+    expect(server.puts()).toBe(1);
+    expect(server.completions()).toBe(0);
+  });
+
+  it('counts failed derivative writes against the cumulative batch limit', async () => {
+    const { record } = await keepPrepared(backend, clock, 'photo', { prepare: false });
+    const page = new UploadQueue(backend, {
+      now: () => clock.now, estimate: async () => ({ quota: 1e9, usage: 0 }), limits: { batchAttemptBytes: 1030 },
+    });
+    const blobs = { thumbnail: new Blob([new Uint8Array(10)]), display: new Blob([new Uint8Array(20)]) };
+    backend.failBlobWrites = () => new Error('Storage failed');
+    expect(await page.prepare(1, BATCH, 'photo', record, blobs)).toBe('failed');
+    backend.failBlobWrites = null;
+    expect(await page.prepare(1, BATCH, 'photo', record, blobs)).toBe('batch');
+  });
+
+  it('never completes a Live Photo with a missing clip target', async () => {
+    await keepPrepared(backend, clock, 'live', { destination: null, clip: 10 });
+    server.hooks.push((url, init) => url === `${ORIGIN}/api/uploads`
+      ? server.respond(url, init).json().then((body) => Response.json({ ...body, live_upload_url: null })) : undefined);
+    await run();
+    expect(server.completions()).toBe(0);
+    expect(entryValue('live')).toMatchObject({ state: 'stored' });
+  });
+
+  it('does not revive expired local files on a late sync', async () => {
+    await keepPrepared(backend, clock, 'photo', { destination: null });
+    clock.advance(8 * 86_400_000);
+    expect((await run()).outcome).toBe('nothing');
+    expect(server.reserves()).toBe(0);
+  });
+
+  it.each([404, 200, 503])('checks the batch before reserving an unsent photo after another tab discarded it (%i)', async (status) => {
+    await keepPrepared(backend, clock, 'photo', { destination: null });
+    await keepPrepared(backend, clock, 'prior', { prepare: false });
+    await new UploadQueue(backend, { now: () => clock.now }).noteReservation(1, BATCH, 'prior', { mediaId: 1, mediaUlid: null, hash: null });
+    server.hooks.push((url) => url.includes('/batches/') ? Response.json({
+      data: [], batch: { not_submitted_count: 0 }, meta: { total: 0, last_page: 1 },
+    }, { status }) : undefined);
+    expect((await run()).outcome).toBe(status === 503 ? 'retry' : 'done');
+    expect(server.reserves()).toBe(0);
+  });
+
+  it('cancels a reservation that returns after a removal, before any PUT', async () => {
+    await keepPrepared(backend, clock, 'photo', { destination: null });
+    const harness = workerEnv(backend, clock, server, locks);
+    const uploader = new BackgroundUploader(harness.env);
+    server.hooks.push((url, init) => {
+      if (url !== `${ORIGIN}/api/uploads`) return undefined;
+      return harness.queue.forget(1, BATCH, ['photo']).then(() => {
+        uploader.interrupt(1, BATCH);
+        init.signal?.throwIfAborted();
+        return server.respond(url, init);
+      });
+    });
+    expect(await uploader.run()).toBe('done');
+    expect(server.puts()).toBe(0);
+    expect(server.media.get(500)?.deleted).toBe(true);
+  });
+});
+
 describe('when it does nothing', () => {
   it('does nothing without Web Locks, or when the owner asked to save data', async () => {
     await keepPrepared(backend, clock, 'p1', { destination: null });

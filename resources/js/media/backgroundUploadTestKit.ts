@@ -179,7 +179,7 @@ export class FakeServer {
     if (method === 'GET' && batch) {
       const rows = [...this.media.values()].filter((media) => media.batch === batch[1] && media.owner === this.owner && !media.deleted);
       if (rows.length === 0) return json({ message: 'Not found.' }, 404);
-      return json({ batch: { upload_batch: batch[1] }, data: rows.map((media) => ({ id: media.id, upload_status: media.status })), meta: { last_page: 1, total: rows.length } });
+      return json({ batch: { upload_batch: batch[1], not_submitted_count: rows.length }, data: rows.map((media) => ({ id: media.id, upload_status: media.status })), meta: { last_page: 1, total: rows.length } });
     }
     return json({ message: 'Not found.' }, 404);
   }
