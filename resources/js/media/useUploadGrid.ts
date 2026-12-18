@@ -5,7 +5,8 @@ import { folderSourcePath } from '@/media/folderSelection';
 import { computeFileHash } from '@/media/imageProcessing';
 import { isClipCandidate, isStillCandidate, pairLivePhotos } from '@/media/livePhoto';
 import { type MediaItem, mediaTypeForFile } from '@/media/types';
-import { newUuid } from '@/media/uploadGridApi';
+import { removeMultipartSession } from '@/media/upload';
+import { type BatchState, newUuid, pageOwnerId, readBatchState, readSignedIn } from '@/media/uploadGridApi';
 import {
   discardUploadReservation,
   type LiveClipUpload,
@@ -15,7 +16,9 @@ import {
   uploadMediaFile,
   type UploadReservation,
 } from '@/media/uploadMediaFile';
-import { type DuplicateMatch, findPrivateUploadDuplicates } from '@/media/uploadRequest';
+import { type DuplicateMatch, findPrivateUploadDuplicates, UploadHttpError } from '@/media/uploadRequest';
+import { countStalledRequests, expediteStalledRequests, isPaused, pauseReason } from '@/media/uploadWatch';
+import { useForegroundReturn } from '@/media/useForegroundReturn';
 
 /** Files uploading at once: one preparing while another sends bytes. */
 const UPLOAD_CONCURRENCY = 2;
@@ -23,6 +26,52 @@ const UPLOAD_CONCURRENCY = 2;
 const CHECK_BATCH = 100;
 /** The server deletes at most 500 per call; a few rounds cover any batch. */
 const DISCARD_ROUNDS = 20;
+/** After returning, how long a live transfer has to report progress. */
+const RETURN_GRACE_MS = 3_000;
+/** A request silent this long, and since the return, was left behind by a suspension. */
+const STALE_AFTER_MS = 15_000;
+/** Automatic resumes of one file's transient failure. Returning again never resets it. */
+const MAX_AUTO_RESUMES = 3;
+/** A failed check is retried a few times; later returns and reconnects try again. */
+const RECHECK_MS = 30_000;
+const MAX_RECHECKS = 3;
+/** Longest the short "Resuming" state shows. */
+const RESUMING_MS = 8_000;
+
+/** Why a file stopped: only a transient failure resumes without a click. */
+export type FailureKind = 'transient' | 'permanent' | 'stopped' | 'sign-in' | 'account';
+
+export type ReconcileState = 'idle' | 'checking' | 'resuming';
+
+/** Something the owner has to know or do before uploads continue. */
+export type UploadNotice = 'sign-in' | 'account' | 'check-failed' | null;
+
+const BLOCKED_MESSAGES = {
+  'sign-in': 'Paused until you sign in again.',
+  account: 'Not uploaded. This browser is now signed in to a different account.',
+} as const;
+
+export function failureKind(status: number | null): FailureKind {
+  if (status === 401 || status === 419) return 'sign-in';
+  if (status !== null && (status === 0 || status === 408 || status === 429 || status >= 500)) return 'transient';
+  return 'permanent';
+}
+
+/** One attempt per file across this browser's tabs: a second tab waits, then
+ * finds the finished upload as a duplicate instead of sending it again. */
+function claimFile<T>(hash: string | null, signal: AbortSignal, run: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator !== 'undefined' && 'locks' in navigator ? navigator.locks : undefined;
+  if (!hash || !locks) return run();
+  return locks.request(`vora:upload:${hash}`, { signal }, run);
+}
+
+function wait(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = window.setTimeout(() => { signal.removeEventListener('abort', stop); resolve(); }, ms);
+    const stop = (): void => { window.clearTimeout(timer); reject(new DOMException('Check canceled.', 'AbortError')); };
+    signal.addEventListener('abort', stop, { once: true });
+  });
+}
 
 export type TileStatus = 'checking' | 'waiting' | 'preparing' | 'uploading' | 'uploaded' | 'failed' | 'skipped';
 
@@ -58,6 +107,10 @@ export interface GridTile {
   live: boolean;
   /** A video uploaded but still processing on the server. */
   processing: boolean;
+  /** Why it failed. Unset for older tiles: they never resume on their own. */
+  failure?: FailureKind | undefined;
+  /** Automatic resumes so far. */
+  autoResumes?: number | undefined;
 }
 
 /** Some file pickers omit the type for a MOV, including an unpaired Live clip. */
@@ -78,6 +131,10 @@ function bestMatch(matches: DuplicateMatch[] | undefined): DuplicateMatch | null
 }
 
 const BUSY: ReadonlySet<TileStatus> = new Set(['checking', 'waiting', 'preparing', 'uploading']);
+
+function resumable(tile: GridTile): boolean {
+  return tile.status === 'failed' && tile.file !== null && tile.failure === 'transient' && (tile.autoResumes ?? 0) < MAX_AUTO_RESUMES;
+}
 
 /**
  * Delete this batch’s selected drafts in bounded requests. Another
@@ -142,6 +199,21 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   const checkedDestination = useRef(destinationKey);
   const saveChoice = useRef(false);
   const pendingChoice = useRef(Promise.resolve());
+  // Foreground recovery (reconcile below). One pass at a time per page.
+  const [reconciling, setReconciling] = useState<ReconcileState>('idle');
+  const [notice, setNotice] = useState<UploadNotice>(null);
+  const [alreadySubmitted, setAlreadySubmitted] = useState(0);
+  const knownSubmitted = useRef(0);
+  const frozen = useRef(false);
+  const blocked = useRef<'sign-in' | 'account' | null>(null);
+  const passJob = useRef<AbortController | null>(null);
+  const checkAgain = useRef(false);
+  const rechecks = useRef(0);
+  const resumeAfter = useRef(0);
+  const recheckTimer = useRef<number | undefined>(undefined);
+  const settleTimer = useRef<number | undefined>(undefined);
+  const resuming = useRef(false);
+  const reconcileRef = useRef<(returnedAt: number, resume?: boolean) => Promise<void>>(async () => {});
   // Declared first, so the effects below see the current destination.
   useEffect(() => {
     destinationRef.current = destination;
@@ -156,6 +228,25 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     update((items) => items.map((tile) => tile.id === id ? { ...tile, ...changes } : tile));
   }, [update]);
   const poke = useCallback(() => setWake((count) => count + 1), []);
+  const showResuming = useCallback((on: boolean) => {
+    window.clearTimeout(settleTimer.current);
+    resuming.current = on;
+    setReconciling(on ? 'resuming' : 'idle');
+    if (on) settleTimer.current = window.setTimeout(() => { resuming.current = false; setReconciling('idle'); }, RESUMING_MS);
+  }, []);
+
+  /** Stop transfers that cannot succeed now, keeping each reservation and
+   * confirmed part. Files not yet sent stay on the page. */
+  const block = useCallback((kind: 'sign-in' | 'account') => {
+    if (blocked.current === 'account') return;
+    blocked.current = kind;
+    setNotice(kind);
+    checkJob.current?.abort();
+    checkJob.current = null;
+    for (const { controller } of uploads.current.values()) controller.abort(pauseReason());
+    update((items) => items.map((tile) => tile.status === 'checking' || tile.status === 'waiting'
+      ? { ...tile, status: 'failed', progress: 0, error: BLOCKED_MESSAGES[kind], failure: kind } : tile));
+  }, [update]);
 
   const runCheck = useCallback(async (target: ServerUploadDestination | null) => {
     const generationAtStart = generation.current;
@@ -226,7 +317,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     let lastPhase = '';
     const done = (async () => {
       try {
-        const media = await uploadMediaFile({
+        const media = await claimFile(tile.hash, controller.signal, () => uploadMediaFile({
           file, title: titleFor(file), liveClip: tile.liveClip, checkedHash: tile.hash, reservation: tile.reservation,
           // A tile's name is its folder path when it came from a folder.
           sourcePath: folderSourcePath(tile.name),
@@ -236,12 +327,14 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
           onDuration: (durationMs) => { if (generation.current === generationAtStart) patch(tile.id, { durationMs }); },
           onProgress: (phase, percent) => {
             const progress = Math.round(percent);
-            if (generation.current !== generationAtStart || (progress === lastProgress && phase === lastPhase)) return;
+            if (generation.current !== generationAtStart) return;
+            if (resuming.current && phase === 'uploading' && percent > 0) showResuming(false);
+            if (progress === lastProgress && phase === lastPhase) return;
             lastPhase = phase;
             lastProgress = progress;
             patch(tile.id, { status: phase, progress });
           },
-        });
+        }));
         if (generation.current !== generationAtStart) return;
         if (!tilesRef.current.some((other) => other.id === tile.id)) {
           // Removed while it finished: it was never submitted, so delete it.
@@ -266,18 +359,30 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
           return;
         }
         const canceled = error instanceof UploadAttemptError ? error.canceled : error instanceof DOMException && error.name === 'AbortError';
+        // A pause (sign-in or account change) is not the owner's Stop.
+        const pausedAs = isPaused(controller.signal) ? blocked.current : null;
+        const status = error instanceof UploadAttemptError ? error.status : null;
+        const failure: FailureKind = pausedAs ?? (canceled ? 'stopped' : failureKind(status));
+        const reservation = error instanceof UploadAttemptError ? error.reservation : null;
+        if (failure === 'transient' && error instanceof UploadAttemptError && error.retryAfter > 0) {
+          resumeAfter.current = Math.max(resumeAfter.current, Date.now() + error.retryAfter);
+        }
         patch(tile.id, {
           status: 'failed', progress: 0,
-          error: canceled ? 'Stopped before it finished.' : error instanceof Error ? error.message : 'Upload failed.',
-          reservation: error instanceof UploadAttemptError ? error.reservation : null,
+          error: pausedAs ? BLOCKED_MESSAGES[pausedAs] : canceled ? 'Stopped before it finished.' : error instanceof Error ? error.message : 'Upload failed.',
+          reservation, failure,
         });
+        if (failure === 'sign-in' && !pausedAs) block('sign-in');
+        // Completing an upload that already finished is refused: a lost
+        // response. Reading the batch confirms it without sending it again.
+        else if (reservation && !canceled && (status === 404 || status === 409 || status === 422)) void reconcileRef.current(Date.now(), false);
       } finally {
         uploads.current.delete(tile.id);
         poke();
       }
     })();
     uploads.current.set(tile.id, { controller, done });
-  }, [patch, update, poke]);
+  }, [patch, update, poke, block, showResuming]);
 
   // Switching personas can change whether a skipped upload is reusable.
   useEffect(() => {
@@ -294,7 +399,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   // Check and upload whatever is ready, whenever the queue or destination changes.
   useEffect(() => {
     const target = destinationRef.current;
-    if (halted.current) return;
+    if (halted.current || blocked.current) return;
     if (checkJob.current === null && tilesRef.current.some((tile) => tile.status === 'checking')) void runCheck(target);
     for (const tile of tilesRef.current) {
       if (uploads.current.size >= UPLOAD_CONCURRENCY) break;
@@ -327,8 +432,187 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   useEffect(() => () => {
     generation.current++;
     checkJob.current?.abort();
+    passJob.current?.abort();
+    window.clearTimeout(recheckTimer.current);
+    window.clearTimeout(settleTimer.current);
     for (const { controller } of uploads.current.values()) controller.abort();
   }, []);
+
+  /**
+   * After the page returns (visible, restored, reconnected or woken), check
+   * once with the server before resuming: one bounded read of the batch, not
+   * a request per file. Files the server finished become uploaded without
+   * sending them again. Live transfers are left alone; requests a suspension
+   * left silent take their usual retry with a fresh signed URL; files that
+   * failed transiently are retried a bounded number of times. Stop, Submit,
+   * discard, removal and an account change all win: every step rechecks the
+   * generation. Never submits, and never changes destination or privacy.
+   */
+  const reconcile = useCallback(async (returnedAt: number, resume = true): Promise<void> => {
+    if (passJob.current) {
+      if (!resume) checkAgain.current = true;
+      return;
+    }
+    if (halted.current || frozen.current || blocked.current === 'account' || tilesRef.current.length === 0) return;
+    // Offline, the online event starts the next pass.
+    if (navigator.onLine === false) return;
+    // A foreground event must not bypass the last Retry-After once a
+    // request has exhausted its own retries. Coalesce events at the deadline.
+    const deferResume = (): boolean => {
+      const waitMs = resumeAfter.current - Date.now();
+      if (waitMs <= 0) return false;
+      window.clearTimeout(recheckTimer.current);
+      recheckTimer.current = window.setTimeout(() => { void reconcileRef.current(Date.now()); }, Math.min(waitMs, 2_147_483_647));
+      return true;
+    };
+    if (resume && deferResume()) return;
+    const gen = generation.current;
+    const batch = batchRef.current;
+    const controller = new AbortController();
+    passJob.current = controller;
+    const current = (): boolean => !controller.signal.aborted && generation.current === gen && batchRef.current === batch
+      && !halted.current && !frozen.current && blocked.current !== 'account';
+    let resumed = 0;
+    if (resume) {
+      window.clearTimeout(settleTimer.current);
+      resuming.current = false;
+      setReconciling('checking');
+    }
+    try {
+      // Live transfers get a moment to show they are alive; events arriving
+      // meanwhile (show, online, pageshow) join this pass.
+      if (resume) await wait(RETURN_GRACE_MS, controller.signal);
+      if (!current() || document.visibilityState === 'hidden') return;
+
+      let signedBackIn = false;
+      if (blocked.current === 'sign-in') {
+        const session = await readSignedIn(controller.signal);
+        if (!current() || session.ownerId === null) return;
+        if (session.ownerId !== pageOwnerId() || !session.token) {
+          block('account');
+          return;
+        }
+        document.querySelector('meta[name="csrf-token"]')?.setAttribute('content', session.token);
+        signedBackIn = true;
+      }
+
+      const signals = new Set([...uploads.current.values()].map(({ controller: upload }) => upload.signal));
+      const stall = { signals, since: returnedAt, quietMs: STALE_AFTER_MS };
+      const unresolved = tilesRef.current.some((tile) => tile.status === 'failed' && tile.reservation !== null);
+      // An upload can finish while the read is in flight. Absence only means
+      // anything for rows we already knew about when the read began.
+      const known = new Set(tilesRef.current.flatMap((tile) => tile.media ? [tile.media.id]
+        : tile.reservation ? [tile.reservation.mediaId] : []));
+      const pending = signedBackIn || (resume && (countStalledRequests(stall) > 0 || tilesRef.current.some(resumable)));
+      if (!known.size && !pending) return;
+
+      let state: BatchState | null = null;
+      if (known.size) {
+        try {
+          state = await readBatchState(batch, (summary) => unresolved || (summary?.submitted_count ?? 0) > knownSubmitted.current
+            || (summary !== null && summary.not_submitted_count < known.size), controller.signal);
+        } catch (error) {
+          if (!current()) return;
+          const status = error instanceof UploadHttpError ? error.status : null;
+          if (status === 401 || status === 419) block('sign-in');
+          // This batch exists for the owner who made it, and only for them.
+          else if (status === 404) block('account');
+          else {
+            setNotice('check-failed');
+            if (error instanceof UploadHttpError && error.retryAfter > 0) {
+              resumeAfter.current = Math.max(resumeAfter.current, Date.now() + error.retryAfter);
+            }
+            if (rechecks.current < MAX_RECHECKS) {
+              rechecks.current++;
+              window.clearTimeout(recheckTimer.current);
+              recheckTimer.current = window.setTimeout(() => { void reconcileRef.current(Date.now()); }, RECHECK_MS);
+            }
+          }
+          return;
+        }
+        if (!current()) return;
+        rechecks.current = 0;
+        settle(state, known);
+      }
+
+      // Incomplete snapshots can prove a reservation is pending, never that
+      // it is safe to retry a missing one.
+      const canResume = (tile: GridTile): boolean => !tile.reservation || state?.rows?.get(tile.reservation.mediaId) === false;
+      if (signedBackIn) {
+        blocked.current = null;
+        setNotice(null);
+        update((items) => items.map((tile) => {
+          if (tile.failure !== 'sign-in') return tile;
+          if (!canResume(tile)) return { ...tile, failure: 'transient', error: 'Could not confirm this upload.' };
+          return { ...tile, status: tile.reservation || tile.hash !== null ? 'waiting' : 'checking', error: null, failure: undefined };
+        }));
+        resumed++;
+      } else {
+        setNotice((previous) => previous === 'check-failed' ? null : previous);
+      }
+      // Another transfer could have been throttled while we read the batch.
+      if (resume && !deferResume()) {
+        resumed += expediteStalledRequests(stall);
+        const ids = new Set(tilesRef.current.filter((tile) => resumable(tile) && canResume(tile)).map((tile) => tile.id));
+        if (ids.size > 0) {
+          update((items) => items.map((tile) => ids.has(tile.id)
+            ? { ...tile, status: 'waiting', error: null, progress: 0, failure: undefined, autoResumes: (tile.autoResumes ?? 0) + 1 } : tile));
+          resumed += ids.size;
+        }
+      }
+    } catch {
+      // Canceled by Stop, Submit, a new batch or leaving the page.
+    } finally {
+      if (passJob.current === controller) passJob.current = null;
+      if (resume || resumed > 0) showResuming(resumed > 0 && generation.current === gen);
+      poke();
+      if (checkAgain.current) {
+        checkAgain.current = false;
+        void reconcileRef.current(Date.now(), false);
+      }
+    }
+
+    /** Apply what the server holds, trusting only rows it returned. */
+    function settle({ summary, rows, complete }: BatchState, known: ReadonlySet<number>): void {
+      if (!rows) return;
+      const finished: string[] = [];
+      let gone = 0;
+      update((items) => items.filter((tile) => {
+        // Submitted or discarded elsewhere. Never create a fresh reservation.
+        const id = tile.media?.id ?? (tile.status === 'failed' ? tile.reservation?.mediaId : undefined);
+        if (!complete || id === undefined || !known.has(id) || rows.has(id)) return true;
+        if (tile.reservation?.sessionKey) finished.push(tile.reservation.sessionKey);
+        gone++;
+        return false;
+      }).map((tile) => {
+        if (tile.status !== 'failed' || !tile.reservation || !rows.get(tile.reservation.mediaId)) return tile;
+        // The server finished it; the response was lost.
+        if (tile.reservation.sessionKey) finished.push(tile.reservation.sessionKey);
+        return { ...tile, status: 'uploaded', progress: 100, error: null, failure: undefined, reservation: null,
+          media: { id: tile.reservation.mediaId, ulid: tile.reservation.mediaUlid ?? null }, processing: tile.type === 'video' };
+      }));
+      finished.forEach(removeMultipartSession);
+      if (summary && complete && summary.submitted_count > knownSubmitted.current) {
+        const submitted = Math.min(gone, summary.submitted_count - knownSubmitted.current);
+        knownSubmitted.current = summary.submitted_count;
+        if (submitted) setAlreadySubmitted((count) => count + submitted);
+      }
+    }
+  }, [update, poke, block, showResuming]);
+  useEffect(() => {
+    reconcileRef.current = reconcile;
+  });
+  useForegroundReturn(tiles.length > 0, (returnedAt) => { void reconcile(returnedAt); });
+
+  /** Hold recovery while Submit runs, and after it succeeds. */
+  const freeze = useCallback((on: boolean) => {
+    frozen.current = on;
+    if (on) passJob.current?.abort();
+  }, []);
+
+  /** Check now: after a sign-in or a failed check, or (resume false, reading
+   * only) after an interrupted Submit. */
+  const recheck = useCallback((resume = true) => { void reconcile(Date.now(), resume); }, [reconcile]);
 
   const queue = useCallback((files: File[], paths: Map<File, string> | undefined, pairs: Map<File, LiveClipUpload>) => {
     update((items) => [...items, ...files.map((original): GridTile => {
@@ -375,8 +659,14 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   }, [update]);
 
   const retry = useCallback((ids?: number[]) => {
+    if (blocked.current === 'account') return;
+    // Signed out: check the sign-in first, which resumes these files.
+    if (blocked.current === 'sign-in') {
+      void reconcileRef.current(Date.now());
+      return;
+    }
     update((items) => items.map((tile) => tile.status === 'failed' && tile.file && (!ids || ids.includes(tile.id))
-      ? { ...tile, status: 'waiting', error: null, progress: 0 } : tile));
+      ? { ...tile, status: 'waiting', error: null, progress: 0, failure: undefined } : tile));
   }, [update]);
 
   /** Stop every check and upload, and wait for each to settle. */
@@ -385,6 +675,8 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     generation.current++;
     checkJob.current?.abort();
     checkJob.current = null;
+    passJob.current?.abort();
+    window.clearTimeout(recheckTimer.current);
     const running = [...uploads.current.values()];
     for (const { controller } of running) controller.abort();
     await Promise.allSettled(running.map(({ done }) => done));
@@ -393,7 +685,12 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
 
   const reset = useCallback((nextBatch = newUuid()) => {
     halted.current = false;
+    frozen.current = false;
     generation.current++;
+    passJob.current?.abort();
+    resumeAfter.current = 0;
+    knownSubmitted.current = 0;
+    setAlreadySubmitted(0);
     batchRef.current = nextBatch;
     setBatch(nextBatch);
     setChoiceError(false);
@@ -414,9 +711,14 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   }, [halt, reset]);
 
   /** Continue a batch uploaded earlier: its files become tiles, and new files join it. */
-  const adopt = useCallback((uploadBatch: string, items: MediaItem[], needsDestination = false) => {
+  const adopt = useCallback((uploadBatch: string, items: MediaItem[], needsDestination = false, submitted = 0) => {
     halted.current = false;
+    frozen.current = false;
     generation.current++;
+    passJob.current?.abort();
+    resumeAfter.current = 0;
+    knownSubmitted.current = submitted;
+    setAlreadySubmitted(0);
     batchRef.current = uploadBatch;
     setBatch(uploadBatch);
     setChoiceError(false);
@@ -441,9 +743,12 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     // halt() invalidated the old workers, so their abort handlers cannot
     // clear an in-flight tile. Leave those files available for explicit retry.
     update((items) => items.map((tile) => tile.status === 'preparing' || tile.status === 'uploading'
-      ? { ...tile, status: 'failed', progress: 0, error: 'Stopped before it finished.' }
+      ? { ...tile, status: 'failed', progress: 0, error: 'Stopped before it finished.', failure: 'stopped' }
       : tile));
   }, [update]);
 
-  return { tiles, batch, started, choiceError, pairing: pairing > 0, addFiles, remove, retry, halt, discard, reset, adopt, resume };
+  return {
+    tiles, batch, started, choiceError, pairing: pairing > 0, reconciling, notice, alreadySubmitted,
+    addFiles, remove, retry, halt, discard, reset, adopt, resume, freeze, recheck,
+  };
 }

@@ -6,6 +6,7 @@ import { readPhotoMetadata } from '@/media/photoMetadata';
 import { type Audience, type MediaItem, mediaTypeForFile } from '@/media/types';
 import { type CompletedMultipartPart, type MultipartPartToSign, type MultipartUploadSession, putToSignedUrl, readMultipartSession, removeMultipartSession, saveMultipartSession, uploadMultipartFile, withRetries } from '@/media/upload';
 import { type DuplicateMatch, postUpload, UploadHttpError } from '@/media/uploadRequest';
+import { isPaused } from '@/media/uploadWatch';
 import { readVideoCaptureTime } from '@/media/videoMetadata';
 
 const LIVE_CLIP_MIME = 'video/quicktime';
@@ -196,7 +197,13 @@ export interface UploadedMedia {
 }
 
 export class UploadAttemptError extends Error {
-  constructor(message: string, readonly canceled: boolean, readonly reservation: UploadReservation | null, readonly duplicate = false, readonly duplicateMatch: DuplicateMatch | null = null) {
+  constructor(
+    message: string, readonly canceled: boolean, readonly reservation: UploadReservation | null, readonly duplicate = false, readonly duplicateMatch: DuplicateMatch | null = null,
+    /** The HTTP status behind the failure: 0 for a dropped connection, null when it was not a request. */
+    readonly status: number | null = null,
+    /** Retry-After from the last response when the request retry budget ran out. */
+    readonly retryAfter = 0,
+  ) {
     super(message);
   }
 }
@@ -505,7 +512,10 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
     return uploaded(completedId ?? created?.data.id ?? existingSession?.mediaId ?? 0);
   } catch (error) {
     const canceled = error instanceof DOMException && error.name === 'AbortError';
-    const cleanupId = disposableUploadId ?? (canceled ? pendingMediaId : null);
+    // The page paused this attempt to restart it: keep the reservation and
+    // any confirmed parts. Only an explicit Stop releases them.
+    const paused = canceled && isPaused(signal);
+    const cleanupId = paused ? null : disposableUploadId ?? (canceled ? pendingMediaId : null);
     if (cleanupId !== null) {
       try {
         await postUpload(`/api/media/${cleanupId}/cancel-upload`, {});
@@ -522,7 +532,8 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
     const duplicate = pendingMediaId === null && error instanceof UploadHttpError && error.duplicate;
     throw new UploadAttemptError(message, canceled,
       pendingMediaId === null ? null : { mediaId: pendingMediaId, sessionKey, mediaUlid },
-      duplicate, duplicate && error instanceof UploadHttpError ? error.duplicateMatch : null);
+      duplicate, duplicate && error instanceof UploadHttpError ? error.duplicateMatch : null,
+      error instanceof UploadHttpError ? error.status : null, error instanceof UploadHttpError ? error.retryAfter : 0);
   } finally {
     // A closed tab never reaches finally. Ordinary retries have their own
     // reservation cleanup, and multipart sessions keep their own part list.

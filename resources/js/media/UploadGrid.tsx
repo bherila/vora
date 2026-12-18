@@ -166,7 +166,8 @@ export function UploadGrid({
   const skipReview = uploadsSkipReview();
 
   const busy = grid.tiles.some(isBusy) || grid.pairing || scanning;
-  const estimate = useUploadEstimate(grid.tiles, online);
+  // A suspension leaves stale samples: start the estimate again once recovery settles.
+  const estimate = useUploadEstimate(grid.tiles, online && grid.reconciling === 'idle');
   const eventCheck = useEventDraftCheck(grid.tiles, selectedEvent?.ulid, busy);
   const tiles = eventCheck.display;
   const inEvent = tiles.filter((tile) => tile.skip?.kind === 'in_event');
@@ -175,7 +176,7 @@ export function UploadGrid({
   const activeCount = tiles.filter((tile) => tile.status === 'preparing' || tile.status === 'uploading').length;
   const waitingCount = tiles.filter((tile) => tile.status === 'waiting' || tile.status === 'checking').length;
   const failedCount = tiles.filter((tile) => tile.status === 'failed').length;
-  const retryable = tiles.filter((tile) => tile.status === 'failed' && tile.file !== null).length;
+  const retryable = grid.notice === 'account' ? 0 : tiles.filter((tile) => tile.status === 'failed' && tile.file !== null).length;
   const skippedCount = tiles.length - counted.length;
   const ulids = submittableUlids(tiles);
   const unknown = tiles.filter((tile) => tile.status === 'uploaded' && tile.media && !tile.media.ulid).map((tile) => tile.media!.id);
@@ -239,7 +240,7 @@ export function UploadGrid({
   // do not write storage. Server rows always determine what may be submitted.
   const selectedCount = grid.tiles.filter((tile) => tile.status !== 'skipped').length;
   const remainingSelection = Math.max(selectedCount, restored?.selected ?? 0);
-  const planned = remainingSelection + (restored?.submitted ?? 0);
+  const planned = remainingSelection + (restored?.submitted ?? 0) + grid.alreadySubmitted;
   const recorded = privateCount > 0 || !!restored;
   useEffect(() => {
     if (submitted || !selectedCount) forgetUpload(grid.batch);
@@ -422,7 +423,7 @@ export function UploadGrid({
       }
       setResumed({ batch: batch.upload_batch, submitted: already, selected: batch.not_submitted_count + (recovery?.unreserved ?? 0) });
       onDestinationChange(next);
-      grid.adopt(batch.upload_batch, items, unassigned);
+      grid.adopt(batch.upload_batch, items, unassigned, already);
       setRecovery(null);
     } catch (error) {
       toast.error(typeof error === 'string' ? error : 'Could not load those uploads. Try again.');
@@ -434,7 +435,9 @@ export function UploadGrid({
   const submit = async (): Promise<void> => {
     if (submitDisabled || target === null) return;
     setSubmitCount(0);
+    grid.freeze(true);
     let confirmed = 0;
+    let finished = false;
     try {
       let send = ulids;
       // A file finished by an earlier attempt may not have reported its ulid.
@@ -456,6 +459,7 @@ export function UploadGrid({
       setSubmitWarning('');
       setSubmitted({ count, skipped: skippedCount });
       setSelecting(false);
+      finished = true;
     } catch (error) {
       if (requestIds.current.size > 0) {
         const progress = confirmed ? `${plural(confirmed, 'file')} confirmed. ` : '';
@@ -464,6 +468,11 @@ export function UploadGrid({
       toast.error(typeof error === 'string' ? error : error instanceof Error ? error.message : 'Could not submit. Try again.');
     } finally {
       setSubmitCount(null);
+      if (!finished) {
+        grid.freeze(false);
+        // Leave out whatever the server already committed; the owner submits the rest.
+        if (requestIds.current.size > 0) grid.recheck(false);
+      }
     }
   };
 
@@ -476,7 +485,8 @@ export function UploadGrid({
   const locked = (grid.started && chosen && !canSwitchEvent) || submitting || submitted !== null || !!submitWarning;
   const verb = isProfile ? `Post ${plural(expected, 'file')}` : compact ? `Add ${plural(expected, 'file')}` : `Add ${plural(expected, 'file')} to ${place}`;
   const submitLabel = eventCheck.checking ? 'Checking event…' : submitting ? `Submitting ${submitCount} of ${expected}…` : busy && compact ? 'Waiting for uploads…' : verb;
-  const submitDisabled = busy || eventCheck.checking || eventCheck.failed || working || submitting || target === null || ulids.length + unknown.length === 0;
+  const submitDisabled = busy || eventCheck.checking || eventCheck.failed || working || submitting || target === null || ulids.length + unknown.length === 0
+    || grid.notice === 'sign-in' || grid.notice === 'account';
   const left = activeCount + waitingCount;
   const chooseBeforeSubmit = target === null && tiles.length > 0;
   const needsEvent = target === null && destination.kind === 'event';
@@ -490,6 +500,7 @@ export function UploadGrid({
 
   const progressTitle = submitting ? submitLabel : submitted ? `Added ${plural(submitted.count, 'file')} to ${place}`
     : busy && !online ? 'Offline · waiting to reconnect'
+    : grid.reconciling === 'checking' ? 'Checking uploads…' : grid.reconciling === 'resuming' ? 'Resuming…'
     : busy ? (compact ? `Uploading ${uploadedCount} of ${counted.length}` : `Uploading ${plural(counted.length, 'file')}`)
       : eventCheck.checking ? 'Checking event…' : counted.length === 0 ? 'Nothing new to upload'
         : `${uploadedCount} of ${counted.length} uploaded${compact && failedCount ? ` · ${failedCount} failed` : ''}`;
@@ -659,6 +670,10 @@ export function UploadGrid({
       </p>}
       {reusing && <p className="text-sm">Previously submitted files keep their existing privacy settings.</p>}
       {grid.choiceError && <p role="alert" className="text-sm">Could not save the destination for resume. You can still submit here.</p>}
+      {grid.notice === 'sign-in' && <p role="alert" className="text-sm">Your sign-in expired, so uploading is paused. Files not yet sent stay on this page. <a className="underline" href="/login" target="_blank" rel="noopener noreferrer">Sign in</a> in a new tab, then come back here. <button type="button" className="underline" onClick={() => grid.recheck()}>Check again</button></p>}
+      {grid.notice === 'account' && <p role="alert" className="text-sm">This browser is now signed in to a different account. Nothing more is uploaded from this page.</p>}
+      {grid.notice === 'check-failed' && <p role="alert" className="text-sm">Couldn’t check your uploads with the server. <button type="button" className="underline" onClick={() => grid.recheck()}>Try again</button></p>}
+      {grid.alreadySubmitted > 0 && <p role="status" className="text-sm">{plural(grid.alreadySubmitted, 'file')} already submitted. Only the remaining files are shown.</p>}
       {submitWarning && <p role="alert" className="text-sm">{submitWarning}</p>}
       <Button type="button" disabled={submitDisabled} aria-describedby={submitNote ? 'upload-submit-note' : undefined} onClick={() => void submit()}
       className={cn('w-full font-semibold', compact ? 'h-12 rounded-xl text-base' : 'h-12 rounded-[10px] text-base')}>{submitLabel}</Button>

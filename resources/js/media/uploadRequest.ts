@@ -1,3 +1,5 @@
+import { watchRequest } from '@/media/uploadWatch';
+
 /** One of the owner's own uploads with the same bytes (POST /api/uploads/duplicates, or a reserve's 409). */
 export interface DuplicateMatch {
   ulid: string;
@@ -34,18 +36,32 @@ export class UploadHttpError extends Error {
 }
 
 /** JSON POST for upload endpoints, with cancellation and status-aware errors. */
-export async function postUpload<T>(url: string, body: unknown, signal?: AbortSignal, timeoutMs = 60_000): Promise<T> {
+export function postUpload<T>(url: string, body: unknown, signal?: AbortSignal, timeoutMs = 60_000): Promise<T> {
+  return requestUpload<T>(url, body, signal, timeoutMs);
+}
+
+/** JSON GET with the same errors, for reading upload state (never a write). */
+export function getUpload<T>(url: string, signal?: AbortSignal, timeoutMs = 30_000): Promise<T> {
+  return requestUpload<T>(url, undefined, signal, timeoutMs);
+}
+
+async function requestUpload<T>(url: string, body: unknown, signal: AbortSignal | undefined, timeoutMs: number): Promise<T> {
   signal?.throwIfAborted();
   const controller = new AbortController();
   const cancel = (): void => controller.abort();
   signal?.addEventListener('abort', cancel, { once: true });
   const timer = setTimeout(cancel, timeoutMs);
+  // A response a suspended phone never received is reported as a timeout.
+  const watch = watchRequest(signal, cancel);
   try {
     return await sendUpload<T>(url, body, controller.signal);
   } catch (error) {
     if (controller.signal.aborted && !signal?.aborted) throw new UploadHttpError(408, 'Upload request timed out.');
+    // A dropped connection keeps a status, so it is classed as transient.
+    if (error instanceof TypeError) throw new UploadHttpError(0, error.message || 'Network error.');
     throw error;
   } finally {
+    watch.done();
     clearTimeout(timer);
     signal?.removeEventListener('abort', cancel);
   }
@@ -53,15 +69,15 @@ export async function postUpload<T>(url: string, body: unknown, signal?: AbortSi
 
 async function sendUpload<T>(url: string, body: unknown, signal: AbortSignal): Promise<T> {
   const response = await fetch(url, {
-    method: 'POST',
+    method: body === undefined ? 'GET' : 'POST',
     credentials: 'same-origin',
     headers: {
       Accept: 'application/json',
-      'Content-Type': 'application/json',
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
       'X-Requested-With': 'XMLHttpRequest',
       'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '',
     },
-    body: JSON.stringify(body),
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     signal,
   });
   const text = await response.text();

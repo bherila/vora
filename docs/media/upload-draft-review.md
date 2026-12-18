@@ -222,3 +222,41 @@ route. It compares the owner's ready private drafts with that owner's
 ready uploads in the chosen event. The response lists only matching draft
 ULIDs. These drafts stay private and are excluded from Add. Changing back
 can include them again. Submit remains the authoritative duplicate check.
+
+### Returning to the page
+
+A phone can suspend timers and requests while still reporting that it is
+online. When the upload page becomes visible again, is restored from the
+back/forward cache, reconnects, or notices a gap in its own timers, it runs
+one recovery pass for the batch (`useUploadGrid.ts`). Events that arrive
+during the pass join it.
+
+- **Live transfers are left alone.** A transfer gets three seconds to report
+  progress. A request that stays silent, and has been silent for 15 seconds,
+  trips its own stall watchdog early (`uploadWatch.ts`). That is the usual
+  408 retry with its existing budget and backoff. A direct PUT renews an
+  expired signed URL by replaying the same private reservation, and
+  multipart re-signs only the unconfirmed part.
+- **The server is asked first.** One bounded read of
+  `GET /api/uploads/batches/{batch}` (100 rows a page) runs before anything
+  restarts. A failed file whose reservation is already ready becomes
+  uploaded without another transfer. A failed check is retried a few times;
+  nothing resumes in between.
+- **Bounded resumes.** Only transient failures (dropped connection, 408, 429
+  or 5xx) resume without a click, at most three times per file. Returning
+  again never resets that count. A stopped, removed, discarded or permanently
+  refused file never restarts. Submit, destination and privacy never change.
+- **Sign-in and account.** A 401 or 419 pauses transfers without releasing
+  reservations or confirmed parts, and asks the owner to sign in in a new
+  tab. On return the page reads itself again and adopts the new form token
+  only for the same owner. A batch that this session's account can't see,
+  or a different owner, stops the page for good.
+- **Interrupted Submit.** After a Submit fails part way, the page reads the
+  batch and leaves out files the server already committed. The owner submits
+  the rest explicitly.
+- **Tabs.** Where the browser supports Web Locks, each file's transfer holds
+  a lock named after its hash. A second tab waits and then finds the file as a
+  duplicate instead of sending it again. #505 and #508 reuse this claim for
+  retained files and a worker.
+
+Physical lock and unlock behavior is recorded separately with #238.
