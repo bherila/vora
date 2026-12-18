@@ -9,7 +9,25 @@ use App\Services\Auth\ProviderAccounts;
 // routes/sign-in-links.php registers its routes in embedded mode).
 $embedded = env('AUTH_SIGN_IN') === 'embedded';
 
+$providerUrl = env('OAUTH_PROVIDER_URL', $embedded
+    ? rtrim((string) env('APP_URL'), '/').'/'.trim((string) env('AUTH_MANAGER_EMBEDDED_PREFIX', 'auth'), '/')
+    : '');
+
 return [
+    // Only the resource discovery helpers. Auth Manager owns consent and signing.
+    'oauth_server' => [
+        'enabled' => false,
+        'issuer' => env('OAUTH_PROVIDER_ISSUER') ?: $providerUrl,
+        'resource' => rtrim((string) env('APP_URL', 'http://localhost'), '/').'/api/mcp/uploads',
+        'scopes' => ['mcp:use'],
+        'cors' => ['allowed_origins' => ['*']],
+    ],
+    'upload_agent' => [
+        'enabled' => (bool) env('UPLOAD_AGENT_OAUTH', false),
+        'public_keys' => env('UPLOAD_AGENT_JWKS_FILE'),
+        'revoked' => array_values(array_filter(array_map('trim', explode(',', (string) env('UPLOAD_AGENT_REVOKED_KIDS', ''))))),
+    ],
+
     'routes' => [
         // Credential routes only: audit endpoints are registered independently
         // through audit.routes_enabled below, including in embedded mode.
@@ -27,9 +45,7 @@ return [
     // in every account binding: choose it once per provider and never change it.
     'oauth_client' => [
         'provider' => env('OAUTH_PROVIDER', 'identity'),
-        'base_url' => env('OAUTH_PROVIDER_URL', $embedded
-            ? rtrim((string) env('APP_URL'), '/').'/'.trim((string) env('AUTH_MANAGER_EMBEDDED_PREFIX', 'auth'), '/')
-            : ''),
+        'base_url' => $providerUrl,
         'client_id' => env('OAUTH_CLIENT_ID'),
         'client_secret' => env('OAUTH_CLIENT_SECRET'),
         'redirect_uri' => env('OAUTH_REDIRECT_URI', rtrim((string) env('APP_URL'), '/').'/oauth/callback'),

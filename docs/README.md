@@ -37,6 +37,8 @@ new surface.
 - [Provider account-management acceptance](consumer-auth-acceptance.md) —
   control inventory, break-glass access, delegated
   administrator management
+- [Connect an upload agent](media/upload-agent.md) — manual connections,
+  provider OAuth setup, review and revocation
 - [The identity provider's invite rules](provider-invites.md) — who may invite,
   allowances, and the invite tree
 

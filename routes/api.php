@@ -12,6 +12,7 @@ use App\Http\Middleware\AuthenticateUploadAgent;
 use App\Mcp\UploadServer;
 use Illuminate\Support\Facades\Route;
 use Laravel\Mcp\Facades\Mcp;
+use Laravel\Mcp\Server\Middleware\AddWwwAuthenticateHeader;
 
 // Mail provider delivery reports. Stateless, authenticated per provider, and
 // disabled (404) until their secret or topic is configured. A shared Brevo
@@ -23,6 +24,10 @@ Route::middleware('throttle:1200,1,mail-webhooks')->prefix('webhooks/mail')->gro
 
 // Apply the outer limit to the SDK's GET and DELETE responses as well.
 Route::middleware('throttle:upload-agent-ip')->group(function (): void {
-    Mcp::web('/mcp/uploads', UploadServer::class)
+    $route = Mcp::web('/mcp/uploads', UploadServer::class)
         ->middleware([AuthenticateUploadAgent::class, 'throttle:upload-agent']);
+    if (config('bherila-auth.upload_agent.enabled')) {
+        // Keep the provider's challenge. Laravel MCP defaults to a local Passport server.
+        $route->withoutMiddleware(AddWwwAuthenticateHeader::class);
+    }
 });

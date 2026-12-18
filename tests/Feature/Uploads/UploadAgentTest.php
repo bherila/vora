@@ -131,6 +131,13 @@ class UploadAgentTest extends TestCase
         return [$url, $page->viewData('confirmation')];
     }
 
+    public function test_renewable_connections_are_opt_in(): void
+    {
+        $this->getJson('/.well-known/oauth-protected-resource'.self::ENDPOINT)->assertNotFound();
+        $this->actingAs($this->owner)->get('/uploads/agent')->assertOk()
+            ->assertDontSee('Manage connected agents')->assertSee('Revoke manual access');
+    }
+
     public function test_mcp_negotiation_tool_list_and_batch_cap(): void
     {
         $this->rpc('initialize', ['protocolVersion' => '2025-11-25', 'capabilities' => (object) [], 'clientInfo' => ['name' => 'test', 'version' => '1']])

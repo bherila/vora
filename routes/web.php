@@ -80,7 +80,14 @@ use App\Services\Auth\SignIn;
 use App\Services\Branding\AppIcon;
 use App\Services\Media\AccountStorageUsage;
 use App\Support\InstanceFeatures;
+use BWH\Auth\Http\Middleware\OAuthEndpointCors;
+use BWH\Auth\OAuth\Server\OAuthProtectedResource;
 use Illuminate\Support\Facades\Route;
+
+if (config('bherila-auth.upload_agent.enabled')) {
+    Route::get('/.well-known/oauth-protected-resource/api/mcp/uploads', fn () => OAuthProtectedResource::metadataResponse())
+        ->withoutMiddleware('web')->middleware(OAuthEndpointCors::class)->name('upload-agent.metadata');
+}
 
 // Home page and static pages (public).
 Route::get('/', [StaticPageController::class, 'home'])->name('home');
