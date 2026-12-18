@@ -384,7 +384,7 @@ class InstanceProfileTest extends TestCase
         $this->assertSame(config('instance.modules.chat'), $site->enabled('chat'));
         $this->assertArrayNotHasKey('billing', $site->all());
         $this->assertSame('recent', $site->preferences()['gallery_sort']);
-        $this->assertSame('library', $site->preferences()['library_name']);
+        $this->assertSame(config('instance.preferences.library_name'), $site->preferences()['library_name']);
         $this->assertArrayNotHasKey('theme', $site->preferences());
     }
 
