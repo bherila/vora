@@ -58,6 +58,16 @@ describe('Event organizer', () => {
     expect(screen.getByRole('link', { name: 'Manage account for Waiting guest' })).toHaveAttribute('href', '/admin/users#user-8');
   });
 
+  it('allows removal but prevents new memberships when an attendee is no longer eligible', async () => {
+    jest.mocked(fetchWrapper.get).mockResolvedValue({ data: [{ ...ready, can_manage_access: false, blocked_reason: 'account_unavailable' }], events, meta });
+    render(<EventOrganizerPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Event access for Ready guest' }));
+    expect(screen.getByRole('checkbox', { name: 'Rehearsal' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Shower' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Event access' }));
+    await waitFor(() => expect(fetchWrapper.put).toHaveBeenCalledWith('/api/admin/events/attendees/7/access', { event_ulids: [] }));
+  });
+
   it('updates selected Event access only, without affecting all-attendee Events or other account flags', async () => {
     render(<EventOrganizerPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Edit Event access for Ready guest' }));

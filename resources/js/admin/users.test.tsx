@@ -13,6 +13,7 @@ jest.mock('@/fetchWrapper', () => ({
   fetchWrapper: {
     get: jest.fn(),
     post: jest.fn(),
+    patch: jest.fn(),
     put: jest.fn(),
     delete: jest.fn(),
   },
@@ -40,6 +41,7 @@ const user = {
   id_verified: false,
   birth_date_verified: false,
   email_verified: true,
+  approval_blocker: null,
   name_locked: false,
   id_verified_at: null,
   approved_at: '2026-01-01T00:00:00Z',
@@ -284,17 +286,19 @@ describe('AdminUsersPage storage defaults', () => {
     mockLibraryForEveryone = true;
     let exempt = false;
     jest.mocked(fetchWrapper.get).mockImplementation(async () => directoryResponse({ success: true, data: [{ ...user, event_uploads_auto_approved: exempt }], settings: { default_storage_limit_bytes: null } }));
-    jest.mocked(globalThis.fetch).mockImplementation(async (_url, options) => {
-      exempt = (JSON.parse(options?.body as string) as { event_uploads_auto_approved: boolean }).event_uploads_auto_approved;
-      return { ok: true, json: async () => ({ success: true }) } as Response;
+    jest.mocked(fetchWrapper.patch).mockImplementation(async (_url, body) => {
+      exempt = body.event_uploads_auto_approved;
+      return { success: true };
     });
     render(<AdminUsersPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Skip Event upload review' }));
-    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('/api/admin/users/8', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ event_uploads_auto_approved: true }) })));
+    const toggle = await screen.findByRole('checkbox', { name: 'Skip upload review for Alex' });
+    fireEvent.click(toggle);
+    await waitFor(() => expect(fetchWrapper.patch).toHaveBeenCalledWith('/api/admin/users/8', { event_uploads_auto_approved: true }));
     expect(await within(await details()).findByText('Event uploads auto-approved')).toBeInTheDocument();
-    expect(screen.getByText(/Other media still needs review/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Require Event upload review' }));
-    await waitFor(() => expect(globalThis.fetch).toHaveBeenLastCalledWith('/api/admin/users/8', expect.objectContaining({ body: JSON.stringify({ event_uploads_auto_approved: false }) })));
+    expect(screen.getByText(/other upload settings/)).toBeInTheDocument();
+    expect(toggle).toBeChecked();
+    fireEvent.click(toggle);
+    await waitFor(() => expect(fetchWrapper.patch).toHaveBeenLastCalledWith('/api/admin/users/8', { event_uploads_auto_approved: false }));
     await waitFor(() => expect(screen.queryAllByText('Event uploads auto-approved')).toHaveLength(0));
   });
 
@@ -331,11 +335,11 @@ describe('AdminUsersPage storage defaults', () => {
   });
 
   it('preserves the current exemption and reports a failed admin update', async () => {
-    jest.mocked(globalThis.fetch).mockResolvedValue({ ok: false, json: async () => ({ message: 'Review exemption update failed.' }) } as Response);
+    jest.mocked(fetchWrapper.patch).mockRejectedValueOnce('Review exemption update failed.');
     render(<AdminUsersPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Skip Event upload review' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Skip upload review for Alex' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Review exemption update failed.');
-    expect(screen.getByRole('button', { name: 'Skip Event upload review' })).toBeEnabled();
+    expect(screen.getByRole('checkbox', { name: 'Skip upload review for Alex' })).toBeEnabled();
     expect(screen.queryByText('Event uploads auto-approved')).not.toBeInTheDocument();
   });
 
@@ -344,7 +348,7 @@ describe('AdminUsersPage storage defaults', () => {
     jest.mocked(fetchWrapper.get).mockResolvedValue(directoryResponse({ success: true, data: [{ ...user, event_uploads_auto_approved: true }], settings: { default_storage_limit_bytes: null } }));
     render(<AdminUsersPage />);
     await screen.findByRole('button', { name: 'Set storage limit' });
-    expect(screen.queryByRole('button', { name: /Event upload review/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: /Skip upload review for/ })).not.toBeInTheDocument();
     expect(screen.queryByText('Event uploads auto-approved')).not.toBeInTheDocument();
   });
 
@@ -353,7 +357,7 @@ describe('AdminUsersPage storage defaults', () => {
 describe('AdminUsersPage list and detail panel', () => {
   const active = { ...user, restrictions: [], library_enabled: false };
   const pending = { ...active, id: 20, name: 'Daybright Pending', display_name: 'Daybright', email: 'daybright@example.test', is_approved: false, approved_at: null };
-  const unverified = { ...pending, id: 21, name: 'Quinn Unverified', display_name: 'Quinn', email: 'quinn@example.test', email_verified: false };
+  const unverified = { ...pending, id: 21, name: 'Quinn Unverified', display_name: 'Quinn', email: 'quinn@example.test', email_verified: false, approval_blocker: 'email_verification' };
   const admin = { ...active, id: 22, name: 'Ada Admin', display_name: 'Ada', email: 'ada@example.test', is_admin: true };
   const banned = { ...active, id: 23, name: 'Rook Banned', display_name: 'Rook', email: 'rook@example.test', is_banned: true, ban_reason: 'Spam', ban_appeal_at: '2026-09-01T00:00:00Z', ban_appeal_message: 'It was not me' };
   const deleted = { ...active, id: 24, name: 'Gone Deleted', display_name: 'Gone', email: 'gone@example.test', is_deleted: true };
@@ -424,6 +428,23 @@ describe('AdminUsersPage list and detail panel', () => {
     expect(within(panel).getByText('It was not me')).toBeInTheDocument();
     expect(within(panel).getByRole('button', { name: 'Unban' })).toBeInTheDocument();
     expect(within(rowFor('rook@example.test')).getByRole('button', { name: 'Rook' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it.each([
+    ['minimum_age', /current age policy/],
+    ['account_unavailable', /disabled, banned or deactivated/],
+  ] as const)('explains %s in both approval controls even with a verified email', async (approval_blocker, reason) => {
+    jest.mocked(fetchWrapper.get).mockResolvedValue(directoryResponse({ success: true, data: [{ ...pending, approval_blocker }], settings: { default_storage_limit_bytes: null } }));
+    render(<AdminUsersPage />);
+    await screen.findByRole('button', { name: 'Daybright' });
+    const row = within(rowFor(pending.email));
+    const button = row.getByRole('button', { name: 'Approve' });
+    expect(button).toBeDisabled();
+    expect(button.title).toMatch(reason);
+    fireEvent.click(row.getByRole('button', { name: 'Daybright' }));
+    const panel = within(await screen.findByRole('complementary', { name: 'User details' }));
+    expect(panel.getByRole('button', { name: 'Approve' })).toBeDisabled();
+    expect(panel.getByText(reason)).toBeInTheDocument();
   });
 
   it('approves pending accounts from the row and blocks unverified emails', async () => {
