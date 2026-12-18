@@ -45,6 +45,13 @@ account, `DEPLOY_PATH`, `DEPLOY_HEALTH_URL` and `DEPLOY_CRON_GATE_FILE`, plus th
 variables `DEPLOY_PROFILE=event` and `DEPLOY_ENABLED=true`; see
 [Linux host profile](../../docs/event-instances.md#linux-host-profile). Set
 `DEPLOY_ENABLED=false` to stop following `main`.
+
+The automatic release builds and tests one archive. After the primary succeeds,
+the Event job checks the commit against main, downloads the primary archive
+from that run, verifies its commit and SHA-256 and stores a separate Event
+artifact. Deployment credentials, preflight, health checks and concurrency
+remain separate. Manual and external releases always build and test.
+
 Instance repositories can still call `release-instance.yml` with a pinned
 `source_ref` for reviewed releases; the workflow rejects any `source_ref` (or
 selected workflow commit) that is not on `main` ancestry. The `deploy` job
