@@ -74,9 +74,10 @@ export const chatApi = {
     });
   },
 
-  messages(id: string, options: { cursor?: string; after?: string; watch?: string[] } = {}): Promise<ChatPageResponse<ChatMessage>> {
+  messages(id: string, options: { cursor?: string; after?: string; watch?: string[]; gallery?: boolean } = {}): Promise<ChatPageResponse<ChatMessage>> {
     const params = new URLSearchParams();
     if (options.cursor) params.set('cursor', options.cursor);
+    if (options.gallery) params.set('gallery', '1');
     options.watch?.forEach((id) => params.append('watch[]', id));
     if (options.after) params.set('after', options.after);
     const query = params.toString();
@@ -84,11 +85,11 @@ export const chatApi = {
     return requestJson(`/api/chat/conversations/${encodedPath(id)}/messages${query ? `?${query}` : ''}`);
   },
 
-  photos(page: number): Promise<{ data: { id: string; title: string }[]; more: boolean }> {
+  photos(page: number): Promise<{ data: { id: string; title: string; video: boolean }[]; more: boolean }> {
     return requestJson('/api/chat/photos?page=' + page);
   },
 
-  photoLinks(id: string): Promise<ChatEnvelope<{ links: Record<string, string>; can_save: boolean }>> {
+  photoLinks(id: string): Promise<ChatEnvelope<{ links: Record<string, string>; can_save: boolean; video: boolean }>> {
     return requestJson('/api/chat/messages/' + encodedPath(id) + '/links');
   },
 
@@ -99,7 +100,7 @@ export const chatApi = {
   send(id: string, clientMessageId: string, body: string, photo?: string): Promise<ChatEnvelope<ChatMessage>> {
     return requestJson(`/api/chat/conversations/${encodedPath(id)}/messages`, {
       method: 'POST',
-      body: JSON.stringify({ client_message_id: clientMessageId, body: body || (photo ? 'Private photo' : body), photo }),
+      body: JSON.stringify({ client_message_id: clientMessageId, body: body || (photo ? 'Private attachment' : body), photo }),
     });
   },
 

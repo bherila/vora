@@ -132,7 +132,7 @@ class AppServiceProvider extends ServiceProvider
         // the hidden case to abort(404, 'Not found.')). Implicit binding would emit
         // Laravel's ModelNotFoundException message naming the model and id, which
         // re-opens the existence oracle the MediaPolicy closes.
-        Route::bind('media', fn (string $value, RoutingRoute $route): Media => ($route->allowsTrashedBindings() ? Media::withTrashed() : Media::query())->when(! in_array($route->uri(), ['api/media/{media}/complete', 'api/media/{media}/cancel-upload'], true), fn ($query) => $query->where('purpose', '!=', MediaPurpose::Chat->value))->find($value) ?? abort(404, 'Not found.'));
+        Route::bind('media', fn (string $value, RoutingRoute $route): Media => ($route->allowsTrashedBindings() ? Media::withTrashed() : Media::query())->when(! in_array($route->uri(), ['api/media/{media}/complete', 'api/media/{media}/cancel-upload', 'api/media/{media}/multipart/init', 'api/media/{media}/multipart/parts', 'api/media/{media}/multipart/abort', 'api/media/{media}/multipart/complete'], true), fn ($query) => $query->where('purpose', '!=', MediaPurpose::Chat->value))->find($value) ?? abort(404, 'Not found.'));
 
         // Same generic 404 for Story/Post/Comment numeric routes. Their controllers
         // normalise the hidden case to abort(404) via authorizeOr404(), so a missing

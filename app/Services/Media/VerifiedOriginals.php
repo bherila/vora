@@ -91,7 +91,7 @@ final class VerifiedOriginals
                 // Keep edit timestamps, version groups, moderation and HLS
                 // unchanged. saveQuietly still runs the locked FK transition.
                 $current->object_key = $copy->key;
-                if ($current->purpose === MediaPurpose::Chat) {
+                if ($current->purpose === MediaPurpose::Chat && ! $current->type->isVideo()) {
                     // The immutable verified original replaces both full-size copies.
                     $current->reviewed_object_key = $copy->key;
                 }

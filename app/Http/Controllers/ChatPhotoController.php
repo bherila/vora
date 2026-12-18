@@ -15,6 +15,7 @@ use App\Services\Library\LibraryAccess;
 use App\Services\Library\LibraryService;
 use App\Services\Media\AccountStorageQuota;
 use App\Services\Media\MediaAssetResponder;
+use App\Services\Media\PrivatePlayback;
 use App\Services\Moderation\RestrictionGate;
 use App\Support\InstanceFeatures;
 use Illuminate\Http\JsonResponse;
@@ -31,7 +32,7 @@ final class ChatPhotoController extends Controller
         $page = $photos->owned($request->user())->where('purpose', '!=', 'chat')->orderByDesc('id')->simplePaginate(24);
 
         return response()->json(['success' => true, 'data' => $page->getCollection()->map(fn (Media $media) => [
-            'id' => $media->ulid, 'title' => $media->title ?: $media->original_filename,
+            'id' => $media->ulid, 'video' => $media->type->isVideo(), 'title' => $media->title ?: $media->original_filename,
         ]), 'more' => $page->hasMorePages()])->header('Cache-Control', 'private, no-store');
     }
 
@@ -45,17 +46,34 @@ final class ChatPhotoController extends Controller
         return $this->stream($request, $this->resolve($request->user(), $message));
     }
 
+    public function play(Request $request, string $ulid, string $path, PrivatePlayback $playback): Response
+    {
+        $reported = $request->routeIs('reports.attachment');
+        $media = $reported ? $this->evidence(Report::findOrFail($ulid)) : $this->resolve($request->user(), $ulid);
+        abort_if($media->isRejected(), 404);
+
+        return $playback->respond($request, $media, $ulid, $path, privateRoute: $reported ? 'reports.attachment' : 'chat.attachment');
+    }
+
     public function reported(Request $request, Report $report): Response
+    {
+        return $this->stream($request, $this->evidence($report));
+    }
+
+    private function evidence(Report $report): Media
     {
         abort_unless($report->reportable_type === 'chat_message', 404);
         $message = ChatMessage::findOrFail($report->reportable_id);
 
-        return $this->stream($request, Media::withTrashed()->findOrFail($message->media_id));
+        return Media::withTrashed()->findOrFail($message->media_id);
     }
 
     private function stream(Request $request, Media $media): Response
     {
         abort_if($media->isRejected() || ! $media->isReady(), 404);
+        if ($media->type->isVideo() || ($request->query('size') === 'tile' && $media->playbackThumbnailKey() !== null)) {
+            return $this->assets->respond($request, $media, 'thumbnail', privateChat: true);
+        }
         $variant = $media->playbackDisplayKey() !== null ? 'display' : 'original';
         if ($variant === 'original' && ! app(EventAccess::class)->canDownloadOriginal($request->user(), $media)) {
             $variant = 'thumbnail';
@@ -83,7 +101,7 @@ final class ChatPhotoController extends Controller
             abort_unless($user->canUseLibrary(), 403);
             $photo = $this->resolve($user, $message, true);
             abort_unless(app(EventAccess::class)->canDownloadOriginal($user, $photo), 403);
-            $item = $library->referenceMedia($user, $photo, 'Private photo');
+            $item = $library->referenceMedia($user, $photo, $photo->type->isVideo() ? 'Private video' : 'Private photo');
 
             return response()->json(['success' => true, 'data' => ['url' => '/library/items/'.$item->ulid]]);
         }, 3);
@@ -116,6 +134,6 @@ final class ChatPhotoController extends Controller
             }
         }
 
-        return response()->json(['success' => true, 'data' => ['links' => $links, 'can_save' => ! $item && $user->canUseLibrary() && app(EventAccess::class)->canDownloadOriginal($user, $photo)]])->header('Cache-Control', 'private, no-store');
+        return response()->json(['success' => true, 'data' => ['video' => $photo->type->isVideo(), 'links' => $links, 'can_save' => ! $item && $user->canUseLibrary() && app(EventAccess::class)->canDownloadOriginal($user, $photo)]])->header('Cache-Control', 'private, no-store');
     }
 }

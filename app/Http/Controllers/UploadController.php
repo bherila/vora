@@ -68,7 +68,7 @@ class UploadController extends Controller
 
         $chat = $request->validated('chat_conversation');
         if ($chat !== null) {
-            abort_unless(InstanceFeatures::enabled('chat') && $request->validated('type') === 'photo' && $request->liveClip() === null, 404);
+            abort_unless(InstanceFeatures::enabled('chat') && $request->liveClip() === null, 404);
             $thread = ChatConversation::where('ulid', $chat)->firstOrFail();
             $other = User::find($thread->otherUserId($user->id));
             abort_unless($other instanceof User && app(ChatGate::class)->mayCreateOrSend($user, $other), 404);

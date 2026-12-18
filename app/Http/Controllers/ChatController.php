@@ -166,7 +166,7 @@ class ChatController extends Controller
     {
         $viewer = $request->user();
         $resolved = $this->resolveVisible($viewer, $conversation);
-        $query = ChatMessage::query()->unexpired()
+        $query = ChatMessage::query()->unexpired()->when($request->boolean('gallery'), fn ($q) => $q->whereNotNull('media_id'))
             ->where('conversation_id', $resolved->id)
             ->with('sender');
         $after = $request->validated('after');
