@@ -43,6 +43,29 @@ Embedded mode turns the package's own routes off, so `routes/sign-in-links.php`
 registers the link routes there. The `auth_sign_in_links` table ships with the
 release's migrations.
 
+## Purged accounts are refused sign-in
+
+When an administrator purges an account (Admin → Users → Purge), vora records
+its provider name and subject in `refused_sign_ins` before deleting anything.
+A later sign-in with that identity is refused with a message to ask an
+administrator; no new account is created, so the person cannot sign straight
+back in to a fresh, approved account. Only the provider and subject are kept,
+plus the former account id and the administrator who purged it; no email or
+name.
+
+Admin → Users lists refused sign-ins under **Refused sign-ins**. **Allow again**
+removes the refusal (`DELETE /api/admin/refused-sign-ins/{id}`, rate limited);
+the next sign-in creates a new, empty account.
+
+The refusal is vora's own, keyed on provider and subject, so it applies the
+same way in embedded and external installs. Only an admin purge records one.
+Deleting your own account, and a deletion at the provider, soft-delete the
+account instead: its row keeps the subject, so sign-in meets the
+deleted-account answer until an administrator restores or purges it. Purging
+an account that was already deleted that way also refuses its identity.
+Break-glass links cannot get around it: they sign in to an existing account,
+and a purged account no longer exists.
+
 ## Local sign-in was removed
 
 Earlier releases had a third mode, `local`, in which vora registered people and

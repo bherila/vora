@@ -9,6 +9,9 @@ let mockLibraryForEveryone = false;
 let mockEventsEnabled = true;
 jest.mock('@/instance', () => ({ sitePreference: () => (mockLibraryForEveryone ? 'everyone' : 'per_account'), moduleEnabled: (module: string) => module !== 'events' || mockEventsEnabled }));
 
+// Covered by RefusedSignIns.test.tsx; its own request would skew this page's fetch counts.
+jest.mock('@/admin/RefusedSignIns', () => ({ RefusedSignIns: () => null }));
+
 jest.mock('@/fetchWrapper', () => ({
   fetchWrapper: {
     get: jest.fn(),

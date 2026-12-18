@@ -3,6 +3,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client';
 
 import { type AccountChange, applyAccountChange, ApproveAccount, blockedMessage, EventUploadReview } from '@/admin/AccountControls';
+import { RefusedSignIns } from '@/admin/RefusedSignIns';
 import { formatStorageLimit, StorageLimitDialog } from '@/admin/StorageLimitDialog';
 import { todayDate } from '@/auth/age-policy';
 import { Avatar } from '@/components/avatar';
@@ -273,6 +274,7 @@ export function AdminUsersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
+  const [refusedRefresh, setRefusedRefresh] = useState(0);
   const [storageTarget, setStorageTarget] = useState<AdminUser | null>(null);
   const [defaultStorageLimit, setDefaultStorageLimit] = useState<number | null>(null);
   const [storageSettingsLoaded, setStorageSettingsLoaded] = useState(false);
@@ -543,6 +545,7 @@ export function AdminUsersPage() {
     setDeleteTarget(null);
     try {
       await fetchWrapper.delete(`/api/admin/users/${user.id}`, {});
+      setRefusedRefresh((value) => value + 1);
       await loadUsers();
     } catch (err) {
       setError(typeof err === 'string' ? err : 'Failed to delete user.');
@@ -1087,6 +1090,8 @@ export function AdminUsersPage() {
         </>
       )}
 
+      <RefusedSignIns refreshKey={refusedRefresh} />
+
       {storageTarget && <StorageLimitDialog
         key={storageTarget.id}
         userName={storageTarget.display_name ?? storageTarget.name}
@@ -1125,8 +1130,9 @@ export function AdminUsersPage() {
             <DialogTitle>Permanently delete user</DialogTitle>
             <DialogDescription>
               Permanently delete <strong>{deleteTarget?.name}</strong> ({deleteTarget?.email}), including all of their
-              media, characters, and uploaded files? This cannot be undone. To temporarily remove an account instead,
-              ask the user to deactivate it, or use Disable.
+              media, characters, and uploaded files? This cannot be undone. They will not be able to sign in here again
+              until you allow it under Refused sign-ins. To temporarily remove an account instead, ask the user to
+              deactivate it, or use Disable.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
