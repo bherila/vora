@@ -131,6 +131,16 @@ The signed-in owner grants access for 30 minutes. Keep the bearer out of logs an
 
 An agent can propose a list but cannot consent. An authenticated browser shows a freshly verified list and receives the one-time confirmation value. The POST accepts only that value and the CSRF token. The owner lock serializes confirmations. The server checks the proposal against the connection, owner, files, active links, access settings and membership before it applies the normal Submit plan, under the same transaction. Proposals expire within ten minutes. A changed snapshot requires a fresh review.
 
+## Upload copies on this device
+
+- **The browser profile is the owner's.** To resume an interrupted upload, the upload page keeps
+  up to 100 MiB of photo originals and the names of selected files in the browser's IndexedDB
+  (`uploadQueueStore.ts`), keyed by account. Anyone who can read that browser profile on the
+  device can read them. vora deletes them at sign-out from the navbar, when a different account
+  signs in on the page, when their upload is settled and after 7 days; a closed tab, a crash or a
+  sign-out vora never sees (cleared cookies, an expired session) leaves them until the next
+  startup of the upload page or their expiry. No credential or signed URL is stored with them.
+
 ## Requests
 
 - **The client IP is the TCP peer unless proxies are configured.** `bootstrap/app.php` trusts

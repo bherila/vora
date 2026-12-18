@@ -234,6 +234,8 @@ interface UploadMediaFileOptions {
   sourcePath?: string | null;
   onDuration?: (ms: number) => void;
   onThumbnail?: (thumbnail: Blob) => void;
+  /** A private reservation exists on the server (no URL or token is passed on). */
+  onReserved?: (reserved: { mediaId: number; mediaUlid: string | null; hash: string | null }) => void;
   onProgress: (phase: 'preparing' | 'uploading', percent: number) => void;
 }
 
@@ -243,7 +245,7 @@ export interface LiveClipUpload {
 }
 
 /** One immutable destination and file; batch state belongs to the uploader. */
-export async function uploadMediaFile({ file, title, destination, signal, reservation, checkedHash, liveClip, sourcePath, onDuration, onThumbnail, onProgress }: UploadMediaFileOptions): Promise<UploadedMedia> {
+export async function uploadMediaFile({ file, title, destination, signal, reservation, checkedHash, liveClip, sourcePath, onDuration, onThumbnail, onReserved, onProgress }: UploadMediaFileOptions): Promise<UploadedMedia> {
   const isPrivate = destination.kind === 'private';
   const isEvent = destination.kind === 'event';
   // Capture facts order an Event gallery. A private upload sends them for
@@ -407,6 +409,7 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
       disposableUploadId = result.data.id;
       pendingMediaId = result.data.id;
       mediaUlid = typeof result.data.ulid === 'string' ? result.data.ulid : null;
+      if (isPrivate) onReserved?.({ mediaId: result.data.id, mediaUlid, hash: fileHash });
       return result;
     };
     if (existingSession === null && pendingMediaId !== null && reservation?.sessionKey) {

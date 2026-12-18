@@ -1,5 +1,8 @@
 import { readInitialData } from '@/initialData';
-import { fetchBatchPage, fetchUnsubmittedBatches, type UnsubmittedBatch } from '@/media/uploadGridApi';
+import { closeLocalBatch, latestLocalBatch } from '@/media/localUploadQueue';
+import { fetchBatchPage, fetchUnsubmittedBatches, readBatchState, type UnsubmittedBatch } from '@/media/uploadGridApi';
+import type { BatchSummary } from '@/media/uploadQueueStore';
+import { UploadHttpError } from '@/media/uploadRequest';
 
 /** A hint for the last selection on this device, never a source of media
  * IDs to submit, permissions or privacy settings. No paths or file contents. */
@@ -12,8 +15,12 @@ interface Checkpoint {
 
 const MAX_AGE = 7 * 24 * 60 * 60 * 1000;
 
+function ownerId(): number | null {
+  return readInitialData<{ upload?: { ownerId: number } }>().upload?.ownerId ?? null;
+}
+
 function storageKey(): string | null {
-  const owner = readInitialData<{ upload?: { ownerId: number } }>().upload?.ownerId;
+  const owner = ownerId();
   return owner ? `vora:uploads:${owner}` : null;
 }
 
@@ -49,16 +56,55 @@ export function rememberUpload(batch: string, selected: number, recorded: boolea
   } catch { /* Server-side resume still works without storage. */ }
 }
 
+/** Files this device kept or named for one of this account's batches. */
+export interface LocalRecovery extends BatchSummary {
+  /** False when the batch never reached the server (closed before the first reservation). */
+  onServer: boolean;
+}
+
 export interface Recovery {
   batch: UnsubmittedBatch | null;
   /** Files selected before the browser closed, possibly still awaiting duplicate checks. */
   unreserved: number;
   finished: number;
+  /** Kept on this device: for the offered batch, or a batch the server never saw. */
+  local: LocalRecovery | null;
+}
+
+/**
+ * Match this device's latest kept batch with the server, for this account
+ * only (the queue is keyed by account, and the server answers 404 for any
+ * other account's batch). A batch the server says has ended is deleted here,
+ * never revived.
+ */
+async function checkLocal(owner: number, batches: UnsubmittedBatch[]): Promise<{ local: LocalRecovery; server: UnsubmittedBatch | null } | null> {
+  const kept = await latestLocalBatch(owner);
+  if (!kept) return null;
+  let server = batches.find((item) => item.upload_batch === kept.batch) ?? null;
+  let ended = false;
+  if (!server) {
+    try {
+      const state = await readBatchState(kept.batch, () => false);
+      if (state.summary?.not_submitted_count) server = state.summary;
+      else ended = true;
+    } catch (error) {
+      if (!(error instanceof UploadHttpError) || error.status !== 404) throw error;
+      // Unknown here: it never reached the server, unless it once did.
+      ended = kept.serverSeen;
+    }
+  }
+  if (ended) {
+    await closeLocalBatch(owner, kept.batch);
+    return null;
+  }
+  return { local: { ...kept, onServer: server !== null }, server };
 }
 
 export async function findRecovery(): Promise<Recovery> {
   const saved = readCheckpoint();
+  const owner = ownerId();
   const batches = await fetchUnsubmittedBatches();
+  const found = owner === null ? null : await checkLocal(owner, batches);
   let previous = batches.find((item) => item.upload_batch === saved?.batch);
   let finished = 0;
   if (saved && !previous && saved.recorded) {
@@ -71,8 +117,11 @@ export async function findRecovery(): Promise<Recovery> {
       forgetUpload(saved.batch);
     }
   }
+  // A batch with files kept here is the one to continue.
+  if (!previous && found?.server) previous = found.server;
   const batch = previous ?? batches.find((item) => item.not_submitted_count > 0) ?? null;
   const known = previous ? previous.not_submitted_count + previous.submitted_count : 0;
   const unreserved = saved && (previous || (!saved.recorded && !batch)) ? Math.max(0, saved.selected - known) : 0;
-  return { batch, unreserved, finished };
+  const local = found && (found.local.onServer ? found.local.batch === batch?.upload_batch : true) ? found.local : null;
+  return { batch, unreserved, finished, local };
 }

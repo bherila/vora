@@ -4,6 +4,7 @@ import { fetchWrapper } from '@/fetchWrapper';
 import { folderSourcePath } from '@/media/folderSelection';
 import { computeFileHash } from '@/media/imageProcessing';
 import { isClipCandidate, isStillCandidate, pairLivePhotos } from '@/media/livePhoto';
+import { LocalCopies, type LocalSnapshot, type QueuedFile, type RestoredFile } from '@/media/localUploadQueue';
 import { type MediaItem, mediaTypeForFile } from '@/media/types';
 import { removeMultipartSession } from '@/media/upload';
 import { type BatchState, newUuid, pageOwnerId, readBatchState, readSignedIn } from '@/media/uploadGridApi';
@@ -65,6 +66,16 @@ function claimFile<T>(hash: string | null, signal: AbortSignal, run: () => Promi
   return locks.request(`vora:upload:${hash}`, { signal }, run);
 }
 
+/** A kept original's transfer also holds the device queue's claim, which a worker can see. */
+async function withClaim<T>(copies: LocalCopies, item: string | undefined, signal: AbortSignal, run: (claim: string | null) => Promise<T>): Promise<T> {
+  const claim = item ? await copies.claim(item, signal) : null;
+  try {
+    return await run(claim?.token ?? null);
+  } finally {
+    claim?.release();
+  }
+}
+
 function wait(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     const timer = window.setTimeout(() => { signal.removeEventListener('abort', stop); resolve(); }, ms);
@@ -111,6 +122,10 @@ export interface GridTile {
   failure?: FailureKind | undefined;
   /** Automatic resumes so far. */
   autoResumes?: number | undefined;
+  /** Its identity in this device's upload queue (localUploadQueue.ts): random, never derived from the file. */
+  item?: string | undefined;
+  /** Brought back from this device after a reopen. */
+  restored?: boolean | undefined;
 }
 
 /** Some file pickers omit the type for a MOV, including an unpaired Live clip. */
@@ -124,6 +139,15 @@ function normalizeMovie(file: File): File {
 function titleFor(file: File): string {
   const lastDot = file.name.lastIndexOf('.');
   return lastDot > 0 ? file.name.slice(0, lastDot) : file.name;
+}
+
+/** A kept file back as a tile. With a server reservation it resumes that row. */
+function restoredTile(id: number, restored: RestoredFile): GridTile {
+  return {
+    id, name: restored.name, file: restored.file, liveClip: restored.clip, type: 'photo', status: 'checking', progress: 0, error: null,
+    hash: null, reservation: null, media: null, skip: null, thumbnailUrl: null, durationMs: null, live: restored.clip !== null,
+    processing: false, item: restored.item, restored: true,
+  };
 }
 
 function bestMatch(matches: DuplicateMatch[] | undefined): DuplicateMatch | null {
@@ -213,6 +237,30 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   const settleTimer = useRef<number | undefined>(undefined);
   const resuming = useRef(false);
   const reconcileRef = useRef<(returnedAt: number, resume?: boolean) => Promise<void>>(async () => {});
+  // Originals kept on this device for a reopen. Best effort: no upload waits for it.
+  const [local, setLocal] = useState<LocalSnapshot>({ enabled: false, stored: 0, bytes: 0 });
+  const localRef = useRef<LocalCopies | null>(null);
+  const copies = useCallback((): LocalCopies => {
+    if (localRef.current === null) {
+      localRef.current = new LocalCopies(pageOwnerId(), (skip) => {
+        // Keep the files furthest back in the queue first: they are the ones
+        // still unsent when an interruption comes. Only checked photos, never
+        // a confirmed duplicate, a video, a file already on its way or one
+        // about to start.
+        const items = tilesRef.current;
+        const front = new Set(items.filter((tile) => tile.status === 'waiting').slice(0, UPLOAD_CONCURRENCY).map((tile) => tile.id));
+        for (let index = items.length - 1; index >= 0; index--) {
+          const tile = items[index]!;
+          if (tile.item && !skip.has(tile.item) && tile.file && tile.type === 'photo' && tile.status === 'waiting' && !front.has(tile.id) && !uploads.current.has(tile.id)) {
+            return { item: tile.item, file: tile.file, clip: tile.liveClip?.file ?? null };
+          }
+        }
+        return null;
+      }, setLocal);
+      localRef.current.bind(batchRef.current);
+    }
+    return localRef.current;
+  }, []);
   // Declared first, so the effects below see the current destination.
   useEffect(() => {
     destinationRef.current = destination;
@@ -245,7 +293,9 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     for (const { controller } of uploads.current.values()) controller.abort(pauseReason());
     update((items) => items.map((tile) => tile.status === 'checking' || tile.status === 'waiting'
       ? { ...tile, status: 'failed', progress: 0, error: BLOCKED_MESSAGES[kind], failure: kind } : tile));
-  }, [update]);
+    // Another account on this device must never get this one's files.
+    if (kind === 'account') copies().forgetOwner();
+  }, [update, copies]);
 
   const runCheck = useCallback(async (target: ServerUploadDestination | null) => {
     const generationAtStart = generation.current;
@@ -316,7 +366,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     let lastPhase = '';
     const done = (async () => {
       try {
-        const media = await claimFile(tile.hash, controller.signal, () => uploadMediaFile({
+        const media = await claimFile(tile.hash, controller.signal, () => withClaim(copies(), tile.item, controller.signal, (claim) => uploadMediaFile({
           file, title: titleFor(file), liveClip: tile.liveClip, checkedHash: tile.hash, reservation: tile.reservation,
           // A tile's name is its folder path when it came from a folder.
           sourcePath: folderSourcePath(tile.name),
@@ -324,6 +374,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
           signal: controller.signal,
           onThumbnail: (preview) => { if (generation.current === generationAtStart) patch(tile.id, { preview }); },
           onDuration: (durationMs) => { if (generation.current === generationAtStart) patch(tile.id, { durationMs }); },
+          onReserved: (reserved) => { if (tile.item && generation.current === generationAtStart) copies().noteReservation(tile.item, reserved, claim); },
           onProgress: (phase, percent) => {
             const progress = Math.round(percent);
             if (generation.current !== generationAtStart) return;
@@ -333,7 +384,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
             lastProgress = progress;
             patch(tile.id, { status: phase, progress });
           },
-        }));
+        })));
         if (generation.current !== generationAtStart) return;
         if (!tilesRef.current.some((other) => other.id === tile.id)) {
           // Removed while it finished: it was never submitted, so delete it.
@@ -378,7 +429,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
       }
     })();
     uploads.current.set(tile.id, { controller, done });
-  }, [patch, update, poke, block, showResuming]);
+  }, [patch, update, poke, block, showResuming, copies]);
 
   // Switching personas can change whether a skipped upload is reusable.
   useEffect(() => {
@@ -401,7 +452,19 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
       if (uploads.current.size >= UPLOAD_CONCURRENCY) break;
       if (tile.status === 'waiting' && !uploads.current.has(tile.id)) startUpload(tile, target);
     }
-  }, [tiles, wake, destinationKey, runCheck, startUpload]);
+    copies().kick();
+  }, [tiles, wake, destinationKey, runCheck, startUpload, copies]);
+
+  // A local original goes as soon as its file is settled: uploaded or a
+  // definitive duplicate. A kept file that turns out to be this upload's own
+  // repeat after a reopen leaves the grid too.
+  useEffect(() => {
+    const settled = tiles.flatMap((tile) => tile.item && (tile.status === 'uploaded' || (tile.status === 'skipped' && tile.skip?.kind !== 'unsupported')) ? [tile.item] : []);
+    if (settled.length > 0) copies().forget(settled);
+    if (tiles.some((tile) => tile.restored && tile.status === 'skipped' && tile.skip?.kind === 'repeat')) {
+      update((items) => items.filter((tile) => !(tile.restored && tile.status === 'skipped' && tile.skip?.kind === 'repeat')));
+    }
+  }, [tiles, copies, update]);
 
   // The first completed upload guarantees the batch exists, even when the
   // owner chose the destination while the reservation was still in flight.
@@ -591,7 +654,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   const recheck = useCallback((resume = true) => { void reconcile(Date.now(), resume); }, [reconcile]);
 
   const queue = useCallback((files: File[], paths: Map<File, string> | undefined, pairs: Map<File, LiveClipUpload>) => {
-    update((items) => [...items, ...files.map((original): GridTile => {
+    const added = files.map((original): GridTile => {
       const file = normalizeMovie(original);
       const type = mediaTypeForFile(file);
       const clip = pairs.get(original) ?? null;
@@ -599,9 +662,14 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
         id: nextId.current++, name: paths?.get(original) ?? original.name, file, liveClip: clip, type,
         status: type === null ? 'skipped' : 'checking', progress: 0, error: null, hash: null, reservation: null, media: null,
         skip: type === null ? { kind: 'unsupported' } : null, thumbnailUrl: null, durationMs: null, live: clip !== null, processing: false,
+        item: type === null ? undefined : newUuid(),
       };
-    })]);
-  }, [update]);
+    });
+    update((items) => [...items, ...added]);
+    // Name them on this device, so a reopen can say which to choose again.
+    copies().register(added.flatMap((tile): QueuedFile[] => tile.item && tile.file && tile.type
+      ? [{ item: tile.item, name: tile.name, file: tile.file, clip: tile.liveClip, kind: tile.type }] : []));
+  }, [update, copies]);
 
   /** Add files, keeping each Live Photo's still and clip as one tile. Pairing reads only file headers. */
   const addFiles = useCallback(async (files: File[], paths?: Map<File, string>): Promise<void> => {
@@ -627,12 +695,13 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     const removed = tilesRef.current.filter((tile) => ids.includes(tile.id));
     update((items) => items.filter((tile) => !ids.includes(tile.id)));
     for (const tile of removed) uploads.current.get(tile.id)?.controller.abort();
+    copies().forget(removed.flatMap((tile) => tile.item ? [tile.item] : []));
     const mediaIds = removed.flatMap((tile) => tile.media && (tile.status === 'uploaded' || (tile.status === 'failed' && !tile.file)) ? [tile.media.id] : []);
     await deleteUnsubmitted(batchRef.current, mediaIds);
     for (const tile of removed) {
       if (!tile.media && tile.reservation) await discardUploadReservation(tile.reservation);
     }
-  }, [update]);
+  }, [update, copies]);
 
   const retry = useCallback((ids?: number[]) => {
     if (blocked.current === 'account') return;
@@ -666,24 +735,28 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     passJob.current?.abort();
     knownSubmitted.current = 0;
     setAlreadySubmitted(0);
+    // Starting over (after a discard or with nothing uploaded) ends the old batch here too.
+    copies().closeBatch(batchRef.current);
+    copies().bind(nextBatch);
     batchRef.current = nextBatch;
     setBatch(nextBatch);
     setChoiceError(false);
     saveChoice.current = false;
     setStarted(false);
     update(() => []);
-  }, [update]);
+  }, [update, copies]);
 
   /** Delete this batch's files that were not submitted, then start a new batch. */
   const discard = useCallback(async (): Promise<void> => {
     await halt();
+    copies().closeBatch(batchRef.current);
     for (let round = 0; round < DISCARD_ROUNDS; round++) {
       const response = await fetchWrapper.delete('/api/uploads/unsubmitted', { upload_batch: batchRef.current }) as { deleted_count?: number; remaining?: number };
       if (response?.remaining === 0) break;
       if (!response?.deleted_count || round === DISCARD_ROUNDS - 1) throw new Error('Some uploads remain private. Try discarding again.');
     }
     reset();
-  }, [halt, reset]);
+  }, [halt, reset, copies]);
 
   /** Continue a batch uploaded earlier: its files become tiles, and new files join it. */
   const adopt = useCallback((uploadBatch: string, items: MediaItem[], needsDestination = false, submitted = 0) => {
@@ -693,6 +766,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     passJob.current?.abort();
     knownSubmitted.current = submitted;
     setAlreadySubmitted(0);
+    copies().bind(uploadBatch);
     batchRef.current = uploadBatch;
     setBatch(uploadBatch);
     setChoiceError(false);
@@ -709,7 +783,45 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
         processing: media.type === 'video' && media.video?.status === 'processing',
       };
     }));
-  }, [update]);
+  }, [update, copies]);
+
+  /**
+   * After adopt(): bring back this batch's files kept on this device. Rows
+   * are the server's unsubmitted media (id to ready), or null for a batch
+   * that never reached the server. A kept file with an unfinished row takes
+   * that row's tile and resumes it; one never reserved is checked like a
+   * new selection. Returns the names that have to be selected again.
+   */
+  const restoreLocal = useCallback(async (rows: ReadonlyMap<number, boolean> | null): Promise<string[]> => {
+    const gen = generation.current;
+    const { files, reselect } = await copies().restore(rows);
+    if (gen !== generation.current) return [];
+    if (files.length > 0) {
+      update((items) => {
+        const byMedia = new Map(files.flatMap((restored) => restored.mediaId === null ? [] : [[restored.mediaId, restored] as const]));
+        const merged = new Set<string>();
+        const next = items.map((tile): GridTile => {
+          const restored = tile.media && tile.status === 'failed' && tile.file === null ? byMedia.get(tile.media.id) : undefined;
+          if (!restored || !tile.media) return tile;
+          merged.add(restored.item);
+          return {
+            ...tile, name: restored.name, file: restored.file, liveClip: restored.clip, live: restored.clip !== null, hash: restored.hash,
+            status: 'waiting', error: null, failure: undefined, media: null, item: restored.item, restored: true,
+            // Release the unfinished row first; a finished one counts as uploaded.
+            reservation: { mediaId: tile.media.id, sessionKey: null, mediaUlid: tile.media.ulid },
+          };
+        });
+        return [...next, ...files.filter((restored) => !merged.has(restored.item)).map((restored) => restoredTile(nextId.current++, restored))];
+      });
+    }
+    return reselect;
+  }, [update, copies]);
+
+  /** Submitted: the local copies of this batch are no longer needed. */
+  const closeLocal = useCallback(() => { copies().closeBatch(batchRef.current); }, [copies]);
+
+  /** The owner's "Clear local copies". Uploads and drafts are untouched. */
+  const clearLocal = useCallback(() => copies().clear(), [copies]);
 
   /** Undo a halt that did not end in a reset (a failed discard). */
   const resume = useCallback(() => {
@@ -722,7 +834,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   }, [update]);
 
   return {
-    tiles, batch, started, choiceError, pairing: pairing > 0, reconciling, notice, alreadySubmitted,
-    addFiles, remove, retry, halt, discard, reset, adopt, resume, freeze, recheck,
+    tiles, batch, started, choiceError, pairing: pairing > 0, reconciling, notice, alreadySubmitted, local,
+    addFiles, remove, retry, halt, discard, reset, adopt, resume, freeze, recheck, restoreLocal, closeLocal, clearLocal,
   };
 }
