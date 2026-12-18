@@ -69,4 +69,21 @@ describe('MediaViewPage neighbours', () => {
     expect(screen.queryByRole('navigation', { name: 'Gallery' })).toBeNull();
     expect(screen.queryByRole('link', { name: /Previous|Next/ })).toBeNull();
   });
+
+  it('opened from Explore, steps through Explore and goes Back to the same filtered view', () => {
+    const from = '/explore?type=photo&interests=3';
+    mockReadInitialData.mockReturnValue({ mediaView: { ...photo, neighbours, back_href: from } });
+    render(<MediaViewPage />);
+
+    expect(screen.getByRole('navigation', { name: 'Explore' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to Explore' })).toHaveAttribute('href', from);
+  });
+
+  it('never follows a Back link that is not app-relative', () => {
+    mockReadInitialData.mockReturnValue({ mediaView: { ...photo, neighbours, back_href: '//evil.example/explore' } });
+    render(<MediaViewPage />);
+
+    expect(screen.getByRole('link', { name: 'Back to Explore' })).toHaveAttribute('href', '/explore');
+    expect(screen.getByRole('navigation', { name: 'Gallery' })).toBeInTheDocument();
+  });
 });

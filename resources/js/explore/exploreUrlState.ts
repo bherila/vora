@@ -100,6 +100,18 @@ export function serializeExploreQuery(state: ExploreViewState, defaultInterestId
   return parts.join('&');
 }
 
+/**
+ * The media page for an item in the Explore Media grid, carrying the view it
+ * was opened from as `from` (the Explore URL, defaults left out as above). The
+ * media page reads it to step Previous/Next through the same filtered list and
+ * to return to it; without `from` it steps through the owner's gallery.
+ */
+export function exploreItemHref(ulid: string, state: Omit<ExploreViewState, 'tab'>, defaultInterestIds: readonly number[]): string {
+  const query = serializeExploreQuery({ ...state, tab: 'media' }, defaultInterestIds);
+  const from = `/explore${query === '' ? '' : `?${query}`}`;
+  return `/m/${encodeURIComponent(ulid)}?from=${encodeURIComponent(from)}`;
+}
+
 /** The full URL for `query` (from serializeExploreQuery), keeping any other params and the hash. */
 export function exploreUrl(query: string, location: Pick<Location, 'pathname' | 'search' | 'hash'>): string {
   const others = new URLSearchParams(location.search);

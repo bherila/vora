@@ -27,6 +27,7 @@ use App\Models\User;
 use App\Services\Events\EventAccess;
 use App\Services\Favorites\FavoriteService;
 use App\Services\Library\LibraryAccess;
+use App\Services\Media\ExploreMediaListing;
 use App\Services\Media\GalleryPrivacy;
 use App\Services\Media\HlsService;
 use App\Services\Media\MediaDuplicateService;
@@ -74,6 +75,7 @@ class MediaController extends Controller implements HasMiddleware
         private readonly VideoChapterService $chapters,
         private readonly ShareLinkService $shareLinks,
         private readonly MediaNeighbours $neighbours,
+        private readonly ExploreMediaListing $exploreListing,
         private readonly GalleryPrivacy $privacy,
     ) {}
 
@@ -562,8 +564,16 @@ class MediaController extends Controller implements HasMiddleware
             'comment_count' => $discussion->comments()->threadVisibleTo($viewer)->count(),
         ];
         if ($withNeighbours) {
-            // Previous/Next within the owning identity's gallery, as this viewer may list it.
-            $payload['neighbours'] = $viewer instanceof User ? $this->neighbours->around($media, $viewer, $request->string('submitted')->toString()) : null;
+            // Previous/Next within the Explore view the viewer came from, or
+            // else the owning identity's gallery, as this viewer may list it.
+            $explore = $viewer instanceof User ? $this->exploreListing->context($request->query('from'), $viewer) : null;
+            $payload['neighbours'] = match (true) {
+                ! $viewer instanceof User => null,
+                $explore !== null => $this->neighbours->inExplore($media, $viewer, $explore),
+                default => $this->neighbours->around($media, $viewer, $request->string('submitted')->toString()),
+            };
+            // Where "Back" returns to: the same Explore view, filters included.
+            $payload['back_href'] = $explore['return_path'] ?? null;
         }
 
         return $payload;

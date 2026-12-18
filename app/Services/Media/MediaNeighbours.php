@@ -7,6 +7,7 @@ use App\Models\Media;
 use App\Models\User;
 use App\Services\Privacy\ProfileGate;
 use App\Services\Profile\ProfileContentQueries;
+use App\Support\MediaFilter;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
@@ -20,6 +21,9 @@ use Illuminate\Database\Eloquent\Builder;
  * as the tab, so a link never leads to an item the viewer's own listing would
  * hide, and nothing is said about items it hides. Where the viewer may not list
  * that gallery, or the item is not in it, there is no context and no links.
+ *
+ * Opened from Explore, the order context is instead the Explore view the grid
+ * was showing ({@see self::inExplore()}).
  */
 class MediaNeighbours
 {
@@ -27,7 +31,64 @@ class MediaNeighbours
         private readonly ProfileContentQueries $queries,
         private readonly ProfileGate $profiles,
         private readonly MediaResponseService $responder,
+        private readonly ExploreMediaListing $explore,
     ) {}
+
+    /**
+     * Previous/Next within the Explore view named by `from` (see
+     * {@see ExploreMediaListing::context()}), in Explore's order. Null when
+     * that view does not list the item, so nothing is said about why.
+     *
+     * @param  array{filter: MediaFilter, return_path: string}  $context
+     * @return array{previous: ?array<string, mixed>, next: ?array<string, mixed>}|null
+     */
+    public function inExplore(Media $media, User $viewer, array $context): ?array
+    {
+        $createdAt = $media->created_at;
+        if ($createdAt === null) {
+            return null;
+        }
+        $listing = fn (): Builder => $this->explore->cards($this->explore->visible($viewer, $context['filter']));
+        if (! $listing()->whereKey($media->id)->exists()) {
+            return null;
+        }
+
+        $newer = $listing()
+            ->where(fn (Builder $seek) => $seek->where('media.created_at', '>', $createdAt)
+                ->orWhere(fn (Builder $tie) => $tie->where('media.created_at', $createdAt)->where('media.id', '>', $media->id)))
+            ->orderBy('media.created_at')->orderBy('media.id')
+            ->first();
+        $older = $listing()
+            ->where(fn (Builder $seek) => $seek->where('media.created_at', '<', $createdAt)
+                ->orWhere(fn (Builder $tie) => $tie->where('media.created_at', $createdAt)->where('media.id', '<', $media->id)))
+            ->orderByDesc('media.created_at')->orderByDesc('media.id')
+            ->first();
+
+        return [
+            'previous' => $this->presentInExplore($newer, $viewer, $context['return_path']),
+            'next' => $this->presentInExplore($older, $viewer, $context['return_path']),
+        ];
+    }
+
+    /**
+     * @return array{ulid: string, href: string, type: string, image_url: ?string}|null
+     */
+    private function presentInExplore(?Media $neighbour, User $viewer, string $from): ?array
+    {
+        if (! $neighbour instanceof Media) {
+            return null;
+        }
+        // Explore mixes everyone's items: only another person's page shows the
+        // stable asset route a preload can match.
+        $visitor = $neighbour->user_id !== $viewer->id && ! $viewer->isAdmin();
+
+        return [
+            'ulid' => $neighbour->ulid,
+            'href' => route('media.view', ['ulid' => $neighbour->ulid, 'from' => $from], false),
+            'type' => $neighbour->type->value,
+            'image_url' => $visitor ? $this->responder->visitorDisplayUrl($neighbour) : null,
+        ];
+    }
 
     /**
      * @return array{previous: ?array<string, mixed>, next: ?array<string, mixed>}|null
