@@ -59,7 +59,8 @@ additional coverage, not a replacement for SQLite.
 
 The SQLite job runs `composer test:parallel` with a separate in-memory database
 per process. The MariaDB matrix runs the same suite in two deterministic
-round-robin ParaTest shards with a fresh service per runner and a separate
+round-robin ParaTest shards with a fresh service and an in-memory data
+directory per runner. Each worker has a separate
 `vora_ci_test_<n>` database per process. Both shards, the SQLite suite and
 the separate formatting, deployment and Event checks must pass. Explicitly
 requested full local runs still use the sequential `composer test` command.
