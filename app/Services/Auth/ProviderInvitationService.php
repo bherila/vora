@@ -269,15 +269,21 @@ class ProviderInvitationService
             ->orderByRaw('status_checked_at IS NOT NULL')->orderBy('status_checked_at')->orderBy('id')
             ->limit($limit)->get();
         $fallback = null;
+        $fallbackChecked = false;
         $checked = $changed = 0;
         foreach ($pending as $invitation) {
-            $actor = $this->statusActor($invitation->inviter) ?? ($fallback ??= $this->statusActor(
-                User::query()->where(fn ($admins) => $admins->where('is_admin', true)->orWhere('id', 1))
+            $actor = $this->statusActor($invitation->inviter);
+            if ($actor === null && ! $fallbackChecked) {
+                $fallback = User::query()->where(fn ($admins) => $admins->where('is_admin', true)->orWhere('id', 1))
                     ->where('oauth_provider', SignIn::provider())
-                    ->whereNotNull('oauth_subject')->orderBy('id')->first()));
+                    ->where('is_disabled', false)->where('oauth_subject', '!=', '')
+                    ->orderBy('id')->value('oauth_subject');
+                $fallbackChecked = true;
+            }
+            $actor ??= $fallback;
             if ($actor === null) {
                 Log::warning('No bound account can ask the provider about an invitation.', ['invitation_id' => $invitation->id]);
-                $invitation->forceFill(['status_checked_at' => now()])->save();
+                $this->recordCheck($invitation);
 
                 continue;
             }
@@ -287,8 +293,7 @@ class ProviderInvitationService
             } catch (ApplicationInvitationException $failure) {
                 if ($failure->error === ApplicationInvitationError::InvitationNotFound) {
                     // The provider no longer has it to report on.
-                    $invitation->forceFill(['status' => ProviderInvitation::CLOSED, 'status_checked_at' => now()])->save();
-                    $changed++;
+                    $changed += $this->recordCheck($invitation, ProviderInvitation::CLOSED) ? 1 : 0;
                     $checked++;
 
                     continue;
@@ -300,7 +305,7 @@ class ProviderInvitationService
                 }
                 // The asking account can no longer act at the provider: ask again on a later run.
                 Log::warning('The provider did not report an invitation\'s status.', ['invitation_id' => $invitation->id, 'error' => $failure->error->value]);
-                $invitation->forceFill(['status_checked_at' => now()])->save();
+                $this->recordCheck($invitation);
             }
             $checked++;
         }
@@ -321,20 +326,25 @@ class ProviderInvitationService
             default => ProviderInvitation::PENDING,
         };
 
-        return DB::transaction(function () use ($invitation, $status, $local): bool {
-            $current = ProviderInvitation::query()->lockForUpdate()->find($invitation->id);
-            // A resend or revoke here may have answered first; it knows better than this read.
-            if ($current === null || $current->status !== ProviderInvitation::PENDING) {
-                return false;
-            }
-            $current->forceFill([
-                'status' => $local,
-                'expires_at' => Carbon::instance($status->expiresAt),
-                'status_checked_at' => now(),
-            ])->save();
+        return $this->recordCheck($invitation, $local, Carbon::instance($status->expiresAt));
+    }
 
-            return $local !== ProviderInvitation::PENDING;
-        });
+    /** Record only the pending revision we asked about. A resend keeps the
+     * status pending but replaces the expiry. Never hold a lock during HTTP.
+     */
+    private function recordCheck(ProviderInvitation $invitation, string $status = ProviderInvitation::PENDING, ?Carbon $expiresAt = null): bool
+    {
+        $updated = ProviderInvitation::query()
+            ->whereKey($invitation->id)
+            ->where('status', ProviderInvitation::PENDING)
+            ->where('expires_at', $invitation->getRawOriginal('expires_at'))
+            ->update([
+                'status' => $status,
+                'status_checked_at' => now(),
+                ...($expiresAt === null ? [] : ['expires_at' => $expiresAt]),
+            ]);
+
+        return $updated === 1 && $status !== ProviderInvitation::PENDING;
     }
 
     /** The subject to ask as, if this account can still act at the provider. */

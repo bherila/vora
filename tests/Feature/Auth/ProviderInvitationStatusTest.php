@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\Auth\ProviderInvitationService;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationError;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationException;
+use BWH\Auth\OAuth\Invitations\ApplicationInvitations;
 use BWH\Auth\OAuth\Invitations\InvitationStatus;
 use BWH\Auth\Testing\FakeApplicationInvitations;
 use DateTimeImmutable;
@@ -187,16 +188,65 @@ class ProviderInvitationStatusTest extends TestCase
 
     public function test_a_revoke_here_is_not_overwritten_by_an_older_answer(): void
     {
+        $this->assertConcurrentRevoke(false);
+    }
+
+    public function test_an_invitation_not_found_answer_does_not_overwrite_a_concurrent_revoke(): void
+    {
+        $this->assertConcurrentRevoke(true);
+    }
+
+    private function assertConcurrentRevoke(bool $missing): void
+    {
         $admin = $this->bound('7', admin: true);
         $invitation = $this->invited($admin, 'guest@example.test');
-        $this->provider->accept($invitation->provider_invitation_id);
-        // The local revoke lands between the provider's answer and recording it.
-        $this->provider->respondNext('status', new InvitationStatus($invitation->provider_invitation_id, 'pending', new DateTimeImmutable('+5 days')));
-        ProviderInvitation::query()->whereKey($invitation->id)->update(['status' => ProviderInvitation::REVOKED]);
+        $this->mock(ApplicationInvitations::class)->shouldReceive('status')->once()
+            ->with('7', $invitation->provider_invitation_id)
+            ->andReturnUsing(function () use ($invitation, $missing): InvitationStatus {
+                ProviderInvitation::query()->whereKey($invitation->id)->update(['status' => ProviderInvitation::REVOKED]);
+                if ($missing) {
+                    throw ApplicationInvitationException::for(ApplicationInvitationError::InvitationNotFound);
+                }
+
+                return new InvitationStatus($invitation->provider_invitation_id, 'accepted', new DateTimeImmutable('+5 days'));
+            });
+
+        $result = app(ProviderInvitationService::class)->refreshStatuses();
+
+        $this->assertSame(ProviderInvitation::REVOKED, $invitation->refresh()->status);
+        $this->assertSame(['checked' => 1, 'changed' => 0], $result);
+    }
+
+    public function test_a_refresh_does_not_undo_a_resend_that_updated_the_expiry(): void
+    {
+        $admin = $this->bound('7', admin: true);
+        $invitation = $this->invited($admin, 'guest@example.test');
+        $renewed = now()->addDays(20)->startOfSecond();
+        $this->mock(ApplicationInvitations::class)->shouldReceive('status')->once()
+            ->andReturnUsing(function () use ($invitation, $renewed): InvitationStatus {
+                ProviderInvitation::query()->whereKey($invitation->id)->update(['expires_at' => $renewed]);
+
+                return new InvitationStatus($invitation->provider_invitation_id, 'pending', new DateTimeImmutable('+1 day'));
+            });
 
         app(ProviderInvitationService::class)->refreshStatuses();
 
-        $this->assertSame(ProviderInvitation::REVOKED, $invitation->refresh()->status);
+        $this->assertTrue($invitation->refresh()->expires_at->equalTo($renewed));
+        $this->assertSame(ProviderInvitation::PENDING, $invitation->status);
+    }
+
+    public function test_status_refresh_skips_a_disabled_admin_when_selecting_the_fallback(): void
+    {
+        $disabled = $this->bound('7', admin: true);
+        User::query()->whereKey($disabled->id)->update(['is_disabled' => true]);
+        $this->bound('8', admin: true);
+        $inviter = $this->bound('9');
+        $this->invited($inviter, 'guest@example.test');
+        User::query()->whereKey($inviter->id)->update(['oauth_provider' => null, 'oauth_subject' => null]);
+
+        app(ProviderInvitationService::class)->refreshStatuses();
+
+        $this->assertSame(['8'], array_column($this->provider->calls('status'), 'actor'));
     }
 
     public function test_an_answer_about_another_invitation_is_refused(): void
