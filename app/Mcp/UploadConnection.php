@@ -64,6 +64,11 @@ final class UploadConnection
         return $grant !== null && $grant['binding'] === $this->binding($user) ? $grant['digest'] : null;
     }
 
+    private function oauthBinding(User $user): string
+    {
+        return hash('sha256', serialize([$this->binding($user), OAuthResourceIndicator::issuer(), OAuthResourceIndicator::resource()]));
+    }
+
     public function active(User $user, string $id): bool
     {
         if (! str_starts_with($id, 'oauth:')) {
@@ -71,7 +76,7 @@ final class UploadConnection
         }
 
         return config('bherila-auth.upload_agent.enabled') && $this->eligible($user)
-            && Cache::get("upload-agent:{$user->id}:{$id}") === $this->binding($user);
+            && Cache::get("upload-agent:{$user->id}:{$id}") === $this->oauthBinding($user);
     }
 
     public function reviewGrant(User $user): ?string
@@ -89,7 +94,7 @@ final class UploadConnection
     }
 
     /** @return array{User, string} */
-    public function authenticate(?string $token): array
+    public function authenticate(#[\SensitiveParameter] ?string $token): array
     {
         if (config('bherila-auth.upload_agent.enabled') && is_string($token) && substr_count($token, '.') === 2) {
             return $this->oauth($token);
@@ -124,7 +129,7 @@ final class UploadConnection
             && is_int($claims['recovery_epoch'] ?? null) && $claims['recovery_epoch'] > 0, 401);
         $user = User::where('oauth_provider', SignIn::provider())->where('oauth_subject', $claims['sub'])->first();
         abort_unless($user && $this->eligible($user) && $user->oauth_subject === $claims['sub'], 401);
-        $id = 'oauth:'.hash('sha256', serialize([$issuer, $resource, $claims['client_id'], $claims['grant_id']]));
+        $id = 'oauth:'.hash('sha256', serialize([$claims['client_id'], $claims['grant_id'], $claims['jti']]));
         $cache = "upload-agent:{$user->id}:{$id}";
         if (! $this->verified($user, ['generation' => $claims['credential_version'], 'epoch' => $claims['recovery_epoch']])) {
             Cache::forget($cache);
@@ -134,7 +139,7 @@ final class UploadConnection
         // A review may never outlive the signed credential which created it.
         $expiry = now()->setTimestamp($claims['exp']);
         request()->attributes->set('upload_agent_expiry', $expiry);
-        Cache::put($cache, $this->binding($user), $expiry);
+        Cache::put($cache, $this->oauthBinding($user), $expiry);
 
         return [$user, $id];
     }

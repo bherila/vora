@@ -149,7 +149,13 @@ class UploadAgentOAuthTest extends TestCase
         $this->assertArrayNotHasKey('confirmation', $proposal);
         $url = $proposal['review_url'];
         $confirmation = $this->actingAs($this->owner)->get($url)->assertOk()->viewData('confirmation');
+        $connection = app(UploadConnection::class);
+        [$owner, $review] = $connection->authenticate($token);
+        config(['bherila-auth.oauth_server.issuer' => 'https://other.example.test']);
+        $this->assertFalse($connection->active($owner, $review));
+        config(['bherila-auth.oauth_server.issuer' => self::ISSUER]);
         $this->travel(4)->minutes();
+        $this->get($url)->assertOk();
         $this->rpc($this->token())->assertOk();
         $this->travel(2)->minutes();
         $this->rpc($token)->assertUnauthorized();
