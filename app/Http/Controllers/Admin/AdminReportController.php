@@ -13,10 +13,10 @@ use App\Models\Report;
 use App\Models\Story;
 use App\Models\User;
 use App\Models\VideoMoment;
+use App\Services\Admin\ModerationQueues;
 use App\Services\Chat\ChatState;
 use App\Services\Media\FrameRequestService;
 use App\Services\Media\VideoMomentService;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Http\JsonResponse;
@@ -60,13 +60,12 @@ class AdminReportController extends Controller
      * (defaults to open). Each row carries the reporter, the reported item (with
      * its owner), and — once reviewed — the resolution.
      */
-    public function apiIndex(Request $request): JsonResponse
+    public function apiIndex(Request $request, ModerationQueues $queues): JsonResponse
     {
         $status = $request->query('status', ReportStatus::Open->value);
 
-        $paginator = Report::query()
+        $paginator = $queues->reports(is_string($status) ? ReportStatus::tryFrom($status) : null)
             ->with(['reporter', 'reviewer'])
-            ->when(in_array($status, ReportStatus::values(), true), fn (Builder $q) => $q->where('status', $status))
             // Open first, then newest, so the live queue surfaces what needs action.
             ->orderByRaw('CASE WHEN status = ? THEN 0 ELSE 1 END', [ReportStatus::Open->value])
             ->latest()

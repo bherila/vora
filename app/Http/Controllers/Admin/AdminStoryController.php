@@ -6,10 +6,10 @@ use App\Enums\ModerationStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\ModerateStoryRequest;
 use App\Models\Story;
+use App\Services\Admin\ModerationQueues;
 use App\Services\Story\StoryService;
 use App\Support\PaginationMeta;
 use App\Support\StoryPresenter;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -30,16 +30,13 @@ class AdminStoryController extends Controller
      * JSON list of ALL stories for review, optionally filtered by ?status=.
      * Includes the internal moderation fields (admin-only view).
      */
-    public function apiIndex(Request $request): JsonResponse
+    public function apiIndex(Request $request, ModerationQueues $queues): JsonResponse
     {
         $status = $request->query('status');
 
-        $paginator = Story::query()
+        $paginator = $queues->stories(ModerationQueues::moderationStatus($status))
             ->with(['user', 'interests', 'involvements.involvable', 'authors.user', 'authors.character'])
             ->withCount('nodes')
-            ->when(in_array($status, ModerationStatus::values(), true), function (Builder $q) use ($status): void {
-                $q->where('moderation_status', $status);
-            })
             ->orderByRaw('CASE WHEN moderation_status = ? THEN 0 ELSE 1 END', [ModerationStatus::Pending->value])
             ->latest()
             ->paginate((int) config('media.page_size', 24));

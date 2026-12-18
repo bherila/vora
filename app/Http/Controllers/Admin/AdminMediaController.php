@@ -10,6 +10,7 @@ use App\Http\Requests\Admin\ModerateMediaRequest;
 use App\Http\Requests\Admin\UpdatePhotoBorderRequest;
 use App\Models\Media;
 use App\Models\User;
+use App\Services\Admin\ModerationQueues;
 use App\Services\Media\AdminMediaResponseService;
 use App\Services\Media\GlobalMediaDuplicateService;
 use App\Services\Media\MediaModerationService;
@@ -47,25 +48,16 @@ class AdminMediaController extends Controller
      * boldest crop first. Includes the internal moderation fields (admin-only
      * view).
      */
-    public function apiIndex(Request $request): JsonResponse
+    public function apiIndex(Request $request, ModerationQueues $queues): JsonResponse
     {
         $status = $request->query('status');
         $borders = $status === 'borders';
         $perPage = (int) config('media.page_size', 24);
 
-        $query = Media::query()
-            ->with(['interests', 'user'])
-            // Only uploaded content is reviewable. Rows still pending their R2
-            // PUT must never be approvable (the owner could complete the upload
-            // afterwards and make unreviewed content visible).
-            ->where('upload_status', 'ready')
-            // A video is reviewed from its review copy, made moments after the
-            // upload completes; it enters the queue once the copy exists, so
-            // its review version never changes while a page shows it.
-            ->where(fn (Builder $q) => $this->reviewable($q))
-            ->when(in_array($status, ModerationStatus::values(), true), function (Builder $q) use ($status): void {
-                $q->where('moderation_status', $status);
-            });
+        // Only finished uploads are reviewable: a row still waiting for its
+        // upload must never be approvable (the owner could complete the upload
+        // afterwards and make unreviewed content visible).
+        $query = $queues->media(ModerationQueues::moderationStatus($status))->with(['interests', 'user']);
         if ($borders) {
             // Rejected photos are never shown, so their borders do not matter.
             // Nothing is listed while borders are off: no crop is shown then.
@@ -235,20 +227,6 @@ class AdminMediaController extends Controller
         // Answer from the row as moderated; a newly published copy's stream is
         // read in the background (outside the row lock), never awaited here.
         return response()->json(['success' => true, 'data' => $this->adminRow($moderated)]);
-    }
-
-    /**
-     * Rows the queue lists: everything except an item awaiting review whose
-     * review copy has not been made yet: a video, or a Live Photo's clip.
-     *
-     * @param  Builder<Media>  $query
-     */
-    private function reviewable(Builder $query): void
-    {
-        $query->where('moderation_status', '!=', ModerationStatus::Pending->value)
-            ->orWhere(fn (Builder $copied) => $copied
-                ->where(fn (Builder $video) => $video->where('type', '!=', MediaType::Video->value)->orWhereNotNull('reviewed_object_key'))
-                ->where(fn (Builder $clip) => $clip->whereNull('live_object_key')->orWhereNotNull('live_reviewed_object_key')));
     }
 
     /** @return Builder<Media> */

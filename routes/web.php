@@ -19,6 +19,7 @@ use App\Http\Controllers\Admin\AdminStorageSettingsController;
 use App\Http\Controllers\Admin\AdminStoryController;
 use App\Http\Controllers\Admin\AdminUserController;
 use App\Http\Controllers\Admin\AdminUserRestrictionController;
+use App\Http\Controllers\Admin\AdminWorkSummaryController;
 use App\Http\Controllers\Auth\AgeEligibilityController;
 use App\Http\Controllers\Auth\EmailVerificationController;
 use App\Http\Controllers\Auth\LoginController;
@@ -549,6 +550,8 @@ Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('admin')->name
 // admin-only ability already enforces the full access model (admin + approved +
 // not disabled) and returns a clean 403 for JSON callers.
 Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('api/admin')->group(function () {
+    // Read-only counts of the work waiting in each admin queue.
+    Route::get('/work-summary', AdminWorkSummaryController::class);
     Route::get('/users', [AdminUserController::class, 'apiIndex']);
     Route::get('/users/{user}', [AdminUserController::class, 'show'])->withTrashed();
     Route::put('/storage-settings', AdminStorageSettingsController::class);

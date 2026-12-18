@@ -7,9 +7,9 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\ModeratePostCommentRequest;
 use App\Models\PostComment;
 use App\Models\User;
+use App\Services\Admin\ModerationQueues;
 use App\Support\PaginationMeta;
 use App\Support\PostCommentPresenter;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -18,15 +18,12 @@ class AdminPostCommentController extends Controller
     /**
      * JSON list of comments for reactive moderation.
      */
-    public function apiIndex(Request $request): JsonResponse
+    public function apiIndex(Request $request, ModerationQueues $queues): JsonResponse
     {
         $status = $request->query('status');
 
-        $paginator = PostComment::query()
+        $paginator = $queues->postComments(ModerationQueues::moderationStatus($status))
             ->with(['user:id,name,display_name', 'post.user:id,name,display_name'])
-            ->when(in_array($status, ModerationStatus::values(), true), function (Builder $q) use ($status): void {
-                $q->where('moderation_status', $status);
-            })
             ->orderByRaw('CASE WHEN moderation_status = ? THEN 0 ELSE 1 END', [ModerationStatus::Pending->value])
             ->latest()
             ->paginate((int) config('media.page_size', 24));

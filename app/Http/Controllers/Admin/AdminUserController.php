@@ -10,6 +10,7 @@ use App\Http\Requests\Admin\AdminUserIndexRequest;
 use App\Http\Requests\Admin\AdminUserUpdateRequest;
 use App\Models\InviteGrant;
 use App\Models\User;
+use App\Services\Admin\ModerationQueues;
 use App\Services\Auth\ApplicationAdministrators;
 use App\Services\Auth\ProviderInviteRules;
 use App\Services\Auth\SignIn;
@@ -57,9 +58,9 @@ class AdminUserController extends Controller
      * JSON list of users for the admin UI. Includes soft-deleted accounts so an
      * admin can restore or permanently purge them.
      */
-    public function apiIndex(AdminUserIndexRequest $request): JsonResponse
+    public function apiIndex(AdminUserIndexRequest $request, ModerationQueues $queues): JsonResponse
     {
-        $query = $this->usersForStatus($request->validated('status', 'all'));
+        $query = $queues->accounts($request->validated('status', 'all'));
         $search = trim((string) $request->validated('search', ''));
         if ($search !== '') {
             // Search has the same literal substring meaning as the directory's
@@ -85,7 +86,7 @@ class AdminUserController extends Controller
         // search, status and page, as the original filter buttons did.
         $counts = [];
         foreach (AdminUserIndexRequest::STATUSES as $status) {
-            $counts[$status] = $this->usersForStatus($status)->count();
+            $counts[$status] = $queues->accounts($status)->count();
         }
 
         return response()->json([
@@ -103,27 +104,6 @@ class AdminUserController extends Controller
         $user->load(['invitedBy:id,display_name', 'restrictions']);
 
         return response()->json(['success' => true, 'data' => $this->present($user, $this->settings->defaultStorageLimitBytes())]);
-    }
-
-    /** @return Builder<User> */
-    private function usersForStatus(string $status): Builder
-    {
-        $query = User::withTrashed();
-        if ($status === 'deleted') {
-            return $query->whereNotNull('deleted_at');
-        }
-        if ($status !== 'all') {
-            $query->whereNull('deleted_at');
-        }
-
-        return match ($status) {
-            'pending' => $query->whereNull('approved_at'),
-            'restricted' => $query->whereHas('restrictions', fn (Builder $restrictions) => $restrictions->active()),
-            'banned' => $query->whereNotNull('banned_at'),
-            // User::isAdmin() also recognizes the primary account without a flag.
-            'admins' => $query->where(fn (Builder $users) => $users->where('id', 1)->orWhere('is_admin', true)),
-            default => $query,
-        };
     }
 
     /**
