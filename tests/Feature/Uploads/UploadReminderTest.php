@@ -207,6 +207,35 @@ class UploadReminderTest extends TestCase
         $this->assertRemindedOnce($phone);
     }
 
+    public function test_background_completions_silence_the_reminder_even_when_the_page_stays_asleep(): void
+    {
+        $this->partialMock(FileStorageService::class, function ($mock): void {
+            $mock->shouldReceive('getSignedUploadUrl')->andReturn(['url' => 'https://storage.example.test/upload', 'headers' => []]);
+            $mock->shouldReceive('getSignedViewUrl')->andReturn('https://storage.example.test/view');
+            $mock->shouldReceive('fileExists')->andReturn(true);
+            $mock->shouldReceive('getFileSize')->andReturn(8);
+        });
+        $owner = $this->account();
+        $this->device($owner);
+        $batch = (string) Str::uuid();
+        $this->signal($owner, $batch, ['remaining' => 2]);
+
+        foreach (['first.jpg', 'second.jpg'] as $index => $name) {
+            $id = $this->actingAs($owner)->postJson('/api/uploads', [
+                'type' => 'photo', 'filename' => $name, 'content_type' => 'image/jpeg', 'size' => 8,
+                'upload_batch' => $batch, 'destination' => ['kind' => 'profile'],
+            ])->assertCreated()->json('data.id');
+            $this->postJson('/api/media/'.$id.'/complete')->assertOk();
+            // A worker retry after a lost response cannot count the same file twice.
+            $this->postJson('/api/media/'.$id.'/complete')->assertOk();
+            $this->assertSame(1 - $index, UploadReminder::query()->firstOrFail()->remaining);
+        }
+
+        $this->travel(15)->minutes();
+        $this->sendDue();
+        Notification::assertNothingSent();
+    }
+
     public function test_a_reserve_on_the_server_is_progress_and_discarding_the_batch_is_a_stop(): void
     {
         $this->partialMock(FileStorageService::class, function ($mock): void {

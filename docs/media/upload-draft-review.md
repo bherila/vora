@@ -291,9 +291,9 @@ when a transfer stops moving (#509). It is off until the owner turns it on.
   `upload-reminder-opt-in`. Each account tracks at most 20 batches, and rows
   expire.
 - **Progress.** Progress means the reported percentage grew or the count
-  fell. A reserve, a multipart part signature or a completion for the batch
-  also counts (`UploadReminders::touch`). A transfer the page cannot report,
-  such as a background transfer (#508), still counts as alive. Server
+  fell. A reserve or multipart part signature also counts. The first successful
+  completion of each file reduces the outstanding count under the upload
+  lock, so a worker can finish the batch while the page sleeps (#508). Server
   processing of finished files, such as thumbnails and transcoding, does not
   count. Repeating the same numbers does not count.
 - **Sending.** `uploads:send-reminders` runs every minute. A batch is due when

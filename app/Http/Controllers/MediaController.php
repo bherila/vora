@@ -332,7 +332,7 @@ class MediaController extends Controller implements HasMiddleware
         return response()->json(['success' => true, 'data' => $parts]);
     }
 
-    public function completeMultipart(CompleteMultipartMediaUploadRequest $request, Media $media, UploadReminders $reminders): JsonResponse
+    public function completeMultipart(CompleteMultipartMediaUploadRequest $request, Media $media): JsonResponse
     {
         $this->authorizeOr404('complete', $media);
 
@@ -350,7 +350,6 @@ class MediaController extends Controller implements HasMiddleware
         if (! $completed) {
             return response()->json(['success' => false, 'message' => 'Multipart upload could not be completed. Check the file and your account storage limit.'], 422);
         }
-        $reminders->touch($media->user_id, $media->upload_batch);
 
         $media->refresh()->load('interests');
 
@@ -390,7 +389,7 @@ class MediaController extends Controller implements HasMiddleware
     /**
      * Confirm an upload finished; verifies the object landed in storage.
      */
-    public function complete(CompleteMediaUploadRequest $request, Media $media, UploadReminders $reminders): JsonResponse
+    public function complete(CompleteMediaUploadRequest $request, Media $media): JsonResponse
     {
         $this->authorizeOr404('complete', $media);
 
@@ -407,7 +406,6 @@ class MediaController extends Controller implements HasMiddleware
                     : 'Upload could not be verified — the file is missing, exceeds the size limit, or would exceed your account storage limit.',
             ], 422);
         }
-        $reminders->touch($media->user_id, $media->upload_batch);
 
         $media->load('interests');
 

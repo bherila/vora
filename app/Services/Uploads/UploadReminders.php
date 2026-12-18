@@ -138,7 +138,7 @@ final class UploadReminders
     }
 
     /**
-     * A reserve, part signature or completion for the batch reached the
+     * A reserve or part signature for the batch reached the
      * server: the transfer is alive even if the page has not reported.
      */
     public function touch(int $userId, ?string $batch): void
@@ -150,6 +150,14 @@ final class UploadReminders
         UploadReminder::query()->where('user_id', $userId)->where('batch', strtolower($batch))
             ->where('state', UploadReminderState::Active)
             ->update(['last_activity_at' => now()]);
+    }
+
+    /** A sleeping page cannot report the files finished by its worker. */
+    public function completedFile(int $userId, string $batch): void
+    {
+        UploadReminder::query()->where('user_id', $userId)->where('batch', strtolower($batch))
+            ->where('state', UploadReminderState::Active)->where('remaining', '>', 0)
+            ->decrement('remaining', 1, ['last_activity_at' => now()]);
     }
 
     /** The owner discarded the batch. */
