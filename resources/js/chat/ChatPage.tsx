@@ -16,8 +16,8 @@ import {
   INBOX_POLL_MS,
   useAdaptivePolling,
 } from '@/lib/useAdaptivePolling';
-import { WindowedTileList } from '@/media/WindowedTileList';
 import { useOnline } from '@/lib/useOnline';
+import { WindowedTileList } from '@/media/WindowedTileList';
 
 const CONVERSATION_PATH = /^\/messages\/([0-9A-HJKMNP-TV-Z]{26})$/i;
 

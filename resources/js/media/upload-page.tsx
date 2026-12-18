@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
 
+import { ShareTarget } from '@/chat/ShareTarget';
 import { BROWSING_PAGE_WIDTH } from '@/components/page-width';
 import { eventFormReturnPath } from '@/events/links';
 import { takeSharedFiles } from '@/events/sharedFiles';
 import { readInitialData } from '@/initialData';
-import { libraryTerms } from '@/instance';
+import { libraryTerms, moduleEnabled } from '@/instance';
 import { libraryReturnPath } from '@/library/links';
 import { type ProfileSetupData, ProfileSetupStep } from '@/media/ProfileSetupStep';
 import { destinationUrl, type MediaUploadDestination, type ProfileUploadContext, type UploadCollectionOption, type UploadEventOption } from '@/media/uploadDestination';
@@ -46,6 +47,7 @@ export function MediaUploadPage() {
   const { upload, profileSetup } = readInitialData<UploadBootstrap>();
   const [setup, setSetup] = useState(profileSetup ?? null);
   const [destination, setDestination] = useState(upload?.destination);
+  const [offer, setOffer] = useState<File>();
   const [sharedFiles, setSharedFiles] = useState<File[]>();
   const from = new URLSearchParams(window.location.search).get('from');
   const libraryName = libraryTerms().name;
@@ -56,12 +58,20 @@ export function MediaUploadPage() {
     if (url.searchParams.get('shared') !== '1') return;
     url.searchParams.delete('shared');
     window.history.replaceState(window.history.state, '', url);
-    void takeSharedFiles().then(setSharedFiles).catch(() => toast.error('Could not open the shared files. Choose them below.'));
+    void takeSharedFiles().then((files) => {
+      if (files.length === 1 && files[0] && moduleEnabled('chat')) setOffer(files[0]);
+      else setSharedFiles(files);
+    }).catch(() => toast.error('Could not open the shared files. Choose them below.'));
   }, []);
 
   if (!upload || !destination) {
     return <p role="alert">Could not load the upload destination. Reload this page to try again.</p>;
   }
+
+  if (offer) return <ShareTarget file={offer} onUpload={() => {
+    setSharedFiles([offer]);
+    setOffer(undefined);
+  }} />;
 
   const back = backLink(destination, from, libraryName);
   const changeDestination = (next: MediaUploadDestination): void => {

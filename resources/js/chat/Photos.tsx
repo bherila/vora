@@ -2,8 +2,8 @@ import { EyeOff, ImagePlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { chatApi } from '@/chat/api';
-import { Button } from '@/components/ui/button';
 import { PrivatePlayer } from '@/chat/PrivatePlayer';
+import { Button } from '@/components/ui/button';
 import { libraryTerms } from '@/instance';
 
 type Choice = { id: string; title: string; video: boolean };
