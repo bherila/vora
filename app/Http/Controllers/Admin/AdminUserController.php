@@ -9,7 +9,6 @@ use App\Http\Requests\Admin\AdminLegalHoldRequest;
 use App\Http\Requests\Admin\AdminUserIndexRequest;
 use App\Http\Requests\Admin\AdminUserUpdateRequest;
 use App\Models\InviteGrant;
-use App\Models\RefusedSignIn;
 use App\Models\User;
 use App\Services\Admin\AttendeeAccess;
 use App\Services\Auth\ApplicationAdministrators;
@@ -395,9 +394,8 @@ class AdminUserController extends Controller
      * Permanently delete (purge) a user and all their media, characters, and
      * storage objects. Never the actor or the primary admin.
      *
-     * The provider identity is refused first, so the person cannot sign
-     * straight back in to a fresh account, even while a failed purge is
-     * retried. An administrator lifts it under Refused sign-ins.
+     * A committed purge refuses the provider identity until an administrator
+     * lifts the refusal under Refused sign-ins.
      */
     public function destroy(Request $request, User $user): JsonResponse
     {
@@ -411,8 +409,7 @@ class AdminUserController extends Controller
             return $this->forbidden('This account is under a legal hold and cannot be deleted. Lift the hold first.');
         }
 
-        RefusedSignIn::recordFor($user, $request->user());
-        $this->accounts->purge($user);
+        $this->accounts->purge($user, $request->user());
 
         return response()->json(['success' => true, 'message' => 'User permanently deleted.']);
     }

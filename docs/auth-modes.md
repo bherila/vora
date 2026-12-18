@@ -46,7 +46,10 @@ release's migrations.
 ## Purged accounts are refused sign-in
 
 When an administrator purges an account (Admin → Users → Purge), vora records
-its provider name and subject in `refused_sign_ins` before deleting anything.
+its provider name and subject in `refused_sign_ins` in the same transaction
+that deletes the account, after checking legal holds. While cleanup runs,
+the existing disabled account retains the provider binding. A blocked or
+rolled-back account deletion leaves no new refusal.
 A later sign-in with that identity is refused with a message to ask an
 administrator; no new account is created, so the person cannot sign straight
 back in to a fresh, approved account. Only the provider and subject are kept,

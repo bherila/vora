@@ -68,6 +68,21 @@ class PurgedSignInRefusalTest extends TestCase
         $this->assertDatabaseMissing('users', ['id' => $target->id]);
     }
 
+    public function test_a_failed_final_delete_rolls_back_the_refusal(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $target = $this->boundAccount();
+        User::forceDeleting(function (User $user) use ($target): void {
+            if ($user->is($target)) {
+                abort(409);
+            }
+        });
+
+        $this->actingAs($admin)->deleteJson("/api/admin/users/{$target->id}")->assertConflict();
+        $this->assertDatabaseHas('users', ['id' => $target->id, 'is_disabled' => true]);
+        $this->assertDatabaseCount('refused_sign_ins', 0);
+    }
+
     public function test_an_admin_purge_refuses_sign_in_for_the_same_subject(): void
     {
         $admin = User::factory()->admin()->create();
