@@ -1,6 +1,17 @@
 name: Real media staging acceptance
 
 on:
+  # Builds the pinned MinIO image on main and caches it there, where every pull
+  # request can restore it. Acceptance itself runs only on pull requests and
+  # manual dispatch.
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/real-media-staging.yml'
+      - 'docker/local/Minio.Dockerfile'
+  # GitHub drops a cache nobody has read for seven days. This keeps main's copy.
+  schedule:
+    - cron: '41 10 * * 1,4'
   workflow_dispatch:
     inputs:
       transcoder_image:
@@ -76,8 +87,38 @@ permissions:
   contents: read
 
 jobs:
+  object-store-image:
+    name: Cache the pinned MinIO image on main
+    if: github.event_name == 'push' || github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # A full restore, not a lookup, so the scheduled run counts as a read.
+      - name: Restore the MinIO image cached for this Dockerfile
+        id: minio-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vora-local-staging-minio.tar
+          key: vora-local-staging-minio-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('docker/local/Minio.Dockerfile') }}
+
+      - name: Build pinned MinIO from source
+        if: steps.minio-cache.outputs.cache-hit != 'true'
+        run: |
+          docker build --file docker/local/Minio.Dockerfile --tag vora-local-staging-minio:latest docker/local
+          docker image save vora-local-staging-minio:latest --output "$RUNNER_TEMP/vora-local-staging-minio.tar"
+
+      - name: Cache the MinIO image for pull requests
+        if: steps.minio-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vora-local-staging-minio.tar
+          key: ${{ steps.minio-cache.outputs.cache-primary-key }}
+
   real-media:
     name: Docker direct/multipart uploads, HLS, quotas and retained saves
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     strategy:
@@ -126,11 +167,41 @@ jobs:
           sudo apt-get install -y --no-install-recommends ffmpeg libnss3-tools
           pnpm exec playwright install --with-deps chromium
 
+      # MinIO is compiled from pinned source, which takes about four minutes.
+      # Its finished image is cached under a key of the Dockerfile's hash, and
+      # the object-store-image job keeps a copy on main for every pull request.
+      # A miss (a changed Dockerfile, or an evicted cache) builds it as before.
+      # These steps come before Buildx so `docker build` loads into Docker.
+      - name: Restore the prebuilt MinIO image
+        id: minio-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vora-local-staging-minio.tar
+          key: vora-local-staging-minio-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('docker/local/Minio.Dockerfile') }}
+
+      - name: Load the prebuilt MinIO image
+        if: steps.minio-cache.outputs.cache-hit == 'true'
+        run: docker image load --input "$RUNNER_TEMP/vora-local-staging-minio.tar"
+
+      - name: Build pinned MinIO from source on a cache miss
+        if: steps.minio-cache.outputs.cache-hit != 'true'
+        run: |
+          docker build --file docker/local/Minio.Dockerfile --tag vora-local-staging-minio:latest docker/local
+          docker image save vora-local-staging-minio:latest --output "$RUNNER_TEMP/vora-local-staging-minio.tar"
+
+      # Saved for reruns on this branch. Both matrix jobs may try; one wins.
+      - name: Cache the MinIO image for reruns
+        if: steps.minio-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vora-local-staging-minio.tar
+          key: ${{ steps.minio-cache.outputs.cache-primary-key }}
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       # Sequential builds bound runner pressure. Each image has an independent
-      # GitHub Actions layer cache, including the source-built local MinIO image.
+      # GitHub Actions layer cache.
       - name: Build normal application with production assets
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -152,16 +223,6 @@ jobs:
           tags: vora-local-staging-transcoder:latest
           cache-from: type=gha,scope=vora-local-staging-transcoder-amd64
           cache-to: type=gha,scope=vora-local-staging-transcoder-amd64,mode=max
-
-      - name: Build isolated MinIO object store
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: docker/local/Minio.Dockerfile
-          load: true
-          tags: vora-local-staging-minio:latest
-          cache-from: type=gha,scope=vora-local-staging-minio-amd64
-          cache-to: type=gha,scope=vora-local-staging-minio-amd64,mode=max
 
       - name: Generate a disposable wrapping key for encrypted playback
         run: |

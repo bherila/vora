@@ -83,9 +83,18 @@ test('moderation during pagination loses no rows and scheduled rejection exclude
     // The signed-in administrator retains inspection access to rejected rows.
     expect(inspect().rejected).toBe(true);
 
-    // Exercise the actual scheduler: never invoke media:exclude-rejected directly.
+    // Exercise the scheduler's own registration, never media:exclude-rejected
+    // directly. The stack's scheduler lists it every five minutes (PHPUnit's
+    // test_marking_is_scheduled pins that cadence too). Rather than wait for the
+    // next five-minute mark, run that registered event now with schedule:test,
+    // in the scheduler container and as its user. If the scheduler's own run
+    // holds the overlap lock, that run marks it instead.
+    const schedule = JSON.parse(docker(...compose, 'exec', '-T', 'scheduler', 'su', '-s', '/bin/sh', 'www-data', '-c', 'php artisan schedule:list --json --no-interaction')) as { expression: string; command: string }[];
+    expect(schedule.filter((event) => /\bmedia:exclude-rejected$/.test(event.command)).map((event) => event.expression)).toEqual(['*/5 * * * *']);
     const rejectedAt = Date.now();
-    await expect.poll(() => inspect().excluded, { timeout: 315_000, intervals: [5_000], message: 'The five-minute scheduled job marks the rejected original' }).toBe(true);
+    const ran = docker(...compose, 'exec', '-T', 'scheduler', 'su', '-s', '/bin/sh', 'www-data', '-c', 'php artisan schedule:test --name=media:exclude-rejected --no-interaction');
+    expect(ran, 'schedule:test found the registered event').toContain('media:exclude-rejected');
+    await expect.poll(() => inspect().excluded, { timeout: 60_000, intervals: [2_000], message: 'The scheduled job marks the rejected original' }).toBe(true);
     const result = inspect();
     expect(result).toMatchObject({ rejected: true, excluded: true, marker_exists: true, original_exists: true, mapping_exists: false });
     await testInfo.attach('scheduled-rejection', { body: JSON.stringify({ ...result, elapsedMilliseconds: Date.now() - rejectedAt }), contentType: 'application/json' });

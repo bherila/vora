@@ -17,8 +17,9 @@ LOCAL_STAGING_ACCEPTANCE=1 ALLOW_DISPOSABLE_ACCOUNT_PURGE=1 \
 
 Run one acceptance process at a time; concurrent runs share recipient quota settings.
 The **Real media staging acceptance** GitHub Actions workflow also runs this
-command for relevant pull requests and manual dispatch. It builds the three
-Docker images sequentially with cached layers, explicitly initializes only the
+command for relevant pull requests and manual dispatch. It builds the app and
+transcoder images sequentially with cached layers, restores the MinIO image
+that `main` prebuilt (building it only on a cache miss), explicitly initializes only the
 isolated staging SQLite volume, and uploads reports/service diagnostics even
 on failure. Its cleanup stops containers without deleting volumes; GitHub then
 disposes of the ephemeral runner. No deployment secrets are required.
@@ -109,7 +110,8 @@ external transcoding infrastructure, email delivery, or hosting.
 
 The **Real media staging acceptance** GitHub Actions workflow runs this same
 stack on relevant pull requests and supports manual dispatch. It builds the
-images sequentially with layer caching, initializes its isolated SQLite volume,
+images sequentially with layer caching (MinIO comes prebuilt from a cache),
+initializes its isolated SQLite volume,
 runs the acceptance journey, and stops services afterward. Prefer CI for the full
 journey on a busy shared development machine.
 
@@ -127,14 +129,18 @@ pagination response captured before moderation, approves a photo and rejects a
 pending video (whose review copy the fixture makes, as the upload would) while
 Load more is in flight, then checks the complete remaining
 row set without duplicates. It verifies the rejected row leaves the processing
-watch and its playback returns 404. The normal five-minute scheduler must write
-the exclusion marker; the test never invokes that command itself. The original
-must remain stored.
+watch and its playback returns 404. The scheduler writes the exclusion marker;
+the test never invokes that command itself. It checks that the stack's
+scheduler lists `media:exclude-rejected` every five minutes. Then, instead of
+waiting up to five minutes for the next run, it runs that registered event with
+`php artisan schedule:test` in the scheduler container. The original must
+remain stored. PHPUnit's `test_marking_is_scheduled` also pins the cadence, and
+the other journeys rely on the running scheduler's every-minute jobs.
 
 For an additional deployed-worker contract check, dispatch **Real media staging
 acceptance** with `transcoder_image` set to an immutable `registry/image@sha256:…`
 reference. The runner pauses its local contract worker, runs that image against
 only disposable MinIO buckets, verifies an excluded-source sweep, retained
 original and working approved control, then restores its local worker. It passes
-no deployment credentials. Omitting the input still checks the UI race and real
+no deployment credentials. Omitting the input still checks the UI race and the
 scheduled marker. The event profile skips this personal-gallery fixture.

@@ -128,9 +128,18 @@ through the embedded identity provider (password, then a code emailed to
 Mailpit) with seeded provider identities, real photo/video uploads, FFmpeg HLS playback, quota limits,
 bulk organization, durable saves after uploader deletion, and final-reference
 cleanup. It uses generated media, disposable accounts, isolated SQLite and
-private MinIO buckets, with no production credentials. Images build sequentially
-with layer caching; services stop after the run and reports are retained for
-seven days. See [the runner instructions](../../tests/staging/README.md).
+private MinIO buckets, with no production credentials. The app and transcoder
+images build sequentially with layer caching; services stop after the run and
+reports are retained for seven days. See [the runner instructions](../../tests/staging/README.md).
+
+MinIO is compiled from pinned source, which takes about four minutes. The
+workflow caches the finished image under a hash of `docker/local/Minio.Dockerfile`.
+Its `object-store-image` job builds that cache on `main` when the Dockerfile or
+workflow changes, and twice a week so GitHub does not drop it. Pull requests
+restore it and load it in seconds. They build from source only when the
+Dockerfile changed or the cache is gone. That job needs no secrets and no write
+permissions; acceptance itself still runs only on pull requests and manual
+dispatch.
 
 ## Migration amendments (CI guard)
 

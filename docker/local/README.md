@@ -94,8 +94,10 @@ external transcoder, Cloudflare R2 permissions, or production hosting.
 
 MinIO is built from the pinned upstream source commit for
 `RELEASE.2025-09-07T16-13-09Z`, avoiding a dependency on historical prebuilt image
-availability. The first build downloads Go modules and compiles the
-server; subsequent builds reuse Docker layers.
+availability. Its Go and Debian base images are pinned by digest. The first
+build downloads Go modules and compiles the server; subsequent builds reuse
+Docker layers. CI caches the finished image under a hash of `Minio.Dockerfile`,
+so a change to that file rebuilds it.
 
 Follow [the Library rollout procedure](../../docs/media/library-rollout.md) using
 these disposable accounts. Run the read-only diagnostic inside the app container
