@@ -57,6 +57,9 @@ final class ChatPhotoController extends Controller
     {
         abort_if($media->isRejected() || ! $media->isReady(), 404);
         $variant = $media->playbackDisplayKey() !== null ? 'display' : 'original';
+        if ($variant === 'original' && ! app(EventAccess::class)->canDownloadOriginal($request->user(), $media)) {
+            $variant = 'thumbnail';
+        }
 
         return $this->assets->respond($request, $media, $variant, privateChat: true);
     }
@@ -91,6 +94,7 @@ final class ChatPhotoController extends Controller
         $user = $request->user();
         $photo = $this->resolve($user, $message);
         $copies = Media::withTrashed()->where('original_object_id', $photo->original_object_id);
+        abort_if($photo->original_object_id === null, 404);
         $item = InstanceFeatures::enabled('library') ? $user->libraryItems()->whereIn('media_id', (clone $copies)->select('media.id'))->first() : null;
         $links = [];
         if ($item) {
@@ -101,7 +105,7 @@ final class ChatPhotoController extends Controller
         $rows = $copies->withoutTrashed()->whereNull('character_id')->whereIn('purpose', ['gallery', 'event'])
             ->where('moderation_status', 'approved')->where('upload_status', 'ready')->with(['event', 'user'])->limit(24)->get();
         foreach ($rows as $copy) {
-            if (! $access->canSaveMedia($user, $copy)) {
+            if (! $access->canSeeSource($user, $copy)) {
                 continue;
             }
             if ($copy->purpose === MediaPurpose::Event && InstanceFeatures::enabled('events')) {
@@ -112,6 +116,6 @@ final class ChatPhotoController extends Controller
             }
         }
 
-        return response()->json(['success' => true, 'data' => ['links' => $links, 'can_save' => ! $item && $user->canUseLibrary() && app(EventAccess::class)->canDownloadOriginal($user,$photo)]])->header('Cache-Control','private, no-store');
+        return response()->json(['success' => true, 'data' => ['links' => $links, 'can_save' => ! $item && $user->canUseLibrary() && app(EventAccess::class)->canDownloadOriginal($user, $photo)]])->header('Cache-Control', 'private, no-store');
     }
 }
