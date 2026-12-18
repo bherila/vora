@@ -8,8 +8,10 @@ use App\Models\Event;
 use App\Models\FollowRequest;
 use App\Models\Media;
 use App\Models\User;
+use App\Notifications\ContentFavorited;
 use App\Notifications\FollowedUserPosted;
 use App\Notifications\FollowRequestReceived;
+use App\Notifications\PostCommentedOn;
 use App\Services\FileStorageService;
 use App\Support\ActiveIdentity;
 use App\Support\InstanceFeatures;
@@ -180,12 +182,40 @@ class SiteFeatureEnforcementTest extends TestCase
         $this->modules(['feed' => true, 'explore' => false]);
         $this->actingAs($this->viewer)->get('/explore')->assertNotFound();
         $this->getJson('/api/explore')->assertNotFound();
+        $this->get('/')->assertRedirect('/feed');
         $this->get('/feed')->assertOk();
         $this->getJson('/api/feed')->assertOk();
         $navigation = $this->navigation();
         $this->assertContains('Feed', $navigation['nav']);
         $this->assertNotContains('Explore', $navigation['nav']);
         $this->assertSame(1, $this->unreadCount());
+    }
+
+    public function test_notifications_follow_their_target_even_when_favorites_and_comments_stay_enabled(): void
+    {
+        $this->actingAs($this->viewer);
+        $save = new ContentFavorited($this->other, 'story', 'A story', '/s/story');
+        foreach ([
+            [PostCommentedOn::class, '/events?item=photo'],
+            [PostCommentedOn::class, '/p/post'],
+            [ContentFavorited::class, '/s/story'],
+        ] as [$type, $url]) {
+            $this->viewer->notifications()->create([
+                'id' => (string) Str::uuid(), 'type' => $type,
+                'data' => ['type' => $url, 'url' => $url], 'read_at' => null,
+            ]);
+        }
+
+        $this->modules(['events' => true, 'feed' => false, 'stories' => false]);
+        $this->assertSame(['/events?item=photo'], $this->listedNotificationTypes());
+        $this->assertSame(1, $this->unreadCount());
+        $this->assertFalse($save->shouldSend($this->viewer, 'database'));
+
+        $this->modules(['events' => false, 'feed' => true, 'stories' => true]);
+        $this->assertEqualsCanonicalizing(['/p/post', '/s/story'], $this->listedNotificationTypes());
+        $this->assertSame(2, $this->unreadCount());
+        $this->assertTrue($save->shouldSend($this->viewer, 'database'));
+        $this->assertSame(3, $this->viewer->notifications()->count());
     }
 
     public function test_an_event_site_runs_with_attendee_profiles_and_without_the_feed_personas_explore_or_stories(): void

@@ -2,11 +2,13 @@
 
 namespace App\Notifications;
 
+use App\Enums\SiteFeature;
 use App\Models\User;
 use App\Notifications\Concerns\DeliversWebPush;
 use App\Notifications\Concerns\HasDatabaseActor;
 use App\Notifications\Concerns\RequiresSiteFeatures;
 use App\Notifications\Concerns\SuppressesMutedActor;
+use App\Support\NotificationFeatures;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Notification;
@@ -31,6 +33,14 @@ class ContentFavorited extends Notification implements ShouldQueue
         private readonly string $itemLabel,
         private readonly string $itemUrl,
     ) {}
+
+    /** @return list<SiteFeature> */
+    protected function requiredSiteFeatures(): array
+    {
+        $target = NotificationFeatures::targetFeature($this->itemUrl);
+
+        return $target === null ? [SiteFeature::Favorites] : [SiteFeature::Favorites, $target];
+    }
 
     /**
      * @return array<int, string>

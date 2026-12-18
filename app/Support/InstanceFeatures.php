@@ -26,13 +26,13 @@ final class InstanceFeatures
 
     /**
      * Where a signed-in account starts. An account that follows no one and has
-     * not posted has an empty feed, so it starts in Explore, where there is
+     * not posted has an empty feed, so it starts in Explore when enabled, where there is
      * something to look at; nothing asks it to build a profile first.
      */
     public static function homePathFor(User $user): string
     {
         $home = self::homePath();
-        if ($home !== '/feed') {
+        if ($home !== '/feed' || ! self::enabled(SiteFeature::Explore)) {
             return $home;
         }
 
