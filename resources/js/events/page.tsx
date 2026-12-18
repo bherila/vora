@@ -1,4 +1,4 @@
-import { CalendarPlus, ChevronDown, FolderHeart, ImagePlus, LayoutGrid, Link2, List, Pencil, RefreshCw, SlidersHorizontal, Star, Users } from 'lucide-react';
+import { CalendarPlus, ChevronDown, FolderHeart, ImagePlus, LayoutGrid, Link2, List, Pencil, RefreshCw, SlidersHorizontal, Star, Tags, Users } from 'lucide-react';
 import { type MouseEvent, type PointerEvent, type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
@@ -633,7 +633,9 @@ export function EventsPage() {
   const showEventHeading = !!selectedEvent && mediaHeading === selectedEvent.name;
   const hasSelection = !loading && selectedItems.length > 0;
   const canTag = showMedia && settings?.is_admin && !reviewMode && !itemUlid;
-  const tagButton = canTag && !loading && selectableItems.length > 0 && <Button size="sm" variant="outline" onClick={() => setTagging(true)}>{hasSelection ? 'Tag selected' : 'Tag media'}</Button>;
+  const tagButton = canTag && !loading && selectableItems.length > 0 && <Button size="sm" variant="outline" title={hasSelection ? 'Tag selected' : 'Tag media'} onClick={() => setTagging(true)}>
+    {hasSelection ? 'Tag selected' : <><Tags aria-hidden="true" /><span className="sr-only sm:not-sr-only">Tag media</span></>}
+  </Button>;
   const tagContext = [
     eventUlid ? selectedEvent?.name ?? eventUlid : 'All Events',
     attendeeId ? selectedAttendee?.display_name ?? 'Uploader #' + attendeeId : section === 'mine' ? 'My uploads' : 'All uploaders',
@@ -698,16 +700,16 @@ export function EventsPage() {
           </div>
           {selectedEvent && <Button variant="ghost" size="icon" aria-label="Copy joining link" title="Copy joining link" onClick={() => void copyJoiningLink()}><Link2 aria-hidden="true" /></Button>}
           {selectedEvent?.can_manage && <Button asChild variant="ghost" size="icon"><a href={eventFormHref(selectedEvent.ulid, returnPath)} aria-label="Edit event" title="Edit event"><Pencil aria-hidden="true" /></a></Button>}
-          <Button ref={filterButton} variant="ghost" size="icon" className="relative" aria-label="Filter media" title="Filter media" aria-expanded={filtersVisible} aria-controls="event-media-filters" onClick={() => setFiltersOpen((value) => !(value ?? filtersActive))}><SlidersHorizontal aria-hidden="true" />{filtersActive && <span aria-hidden="true" className="absolute right-1.5 top-1.5 size-2 rounded-full bg-primary" />}</Button>
+          <Button ref={filterButton} variant="ghost" size="icon" className="relative" aria-label="Filter media" title="Filter media" aria-expanded={filtersVisible} aria-controls="event-media-filters" onClick={() => setFiltersOpen((value) => !(value ?? searchActive))}><SlidersHorizontal aria-hidden="true" />{filtersActive && <span aria-hidden="true" className="absolute right-1.5 top-1.5 size-2 rounded-full bg-primary" />}</Button>
           <Button variant="ghost" size="icon" aria-label="Check for updates" title="Check for updates" onClick={refresh}><RefreshCw aria-hidden="true" /></Button>
         </div>
-        {filtersActive && <a href={clearFiltersUrl} className="basis-full whitespace-nowrap text-sm underline underline-offset-4 lg:basis-auto">Clear filters</a>}
+        {(searchActive || (filtersActive && filtersVisible)) && <a href={clearFiltersUrl} className="basis-full whitespace-nowrap text-sm underline underline-offset-4 lg:basis-auto">Clear filters</a>}
         {showMedia && (
-          <div className="ml-auto flex w-full flex-wrap items-center justify-end gap-2 md:w-auto">
-            {!hasSelection && tagButton}
+          <div className="ml-auto flex w-full items-center justify-end gap-1.5 sm:flex-wrap sm:gap-2 md:w-auto">
             <select aria-label="Sort media" className="mr-auto h-9 min-w-0 rounded-md border bg-background px-2 text-sm md:mr-0" value={recent ? 'recent' : 'taken'} onChange={(event) => navigate(pageUrl(params, { sort: event.target.value === defaultSort ? null : event.target.value, page: null, item: null }))}><option value="taken">Time taken</option><option value="recent">Recently uploaded</option></select>
+            {!hasSelection && tagButton}
             {view === 'gallery' && !loading && selectableItems.length > 0 && <Button size="sm" variant={selecting ? 'default' : 'outline'} aria-pressed={selecting} onClick={() => { if (selecting) setSelectedIds([]); setSelecting(!selecting); }}>{selecting ? 'Cancel' : 'Select'}</Button>}
-            <div role="group" aria-label="Layout" className="inline-flex overflow-hidden rounded-md border">
+            <div role="group" aria-label="Layout" className="inline-flex shrink-0 overflow-hidden rounded-md border">
               <Button variant="ghost" size="icon-sm" className="rounded-none aria-pressed:bg-muted" aria-label="Gallery view" title="Gallery view" aria-pressed={view === 'gallery'} onClick={() => changeView('gallery')}><LayoutGrid aria-hidden="true" /></Button>
               <Button variant="ghost" size="icon-sm" className="rounded-none aria-pressed:bg-muted" aria-label="Details view" title="Details view" aria-pressed={view === 'details'} onClick={() => changeView('details')}><List aria-hidden="true" /></Button>
             </div>

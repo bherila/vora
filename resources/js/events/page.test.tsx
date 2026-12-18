@@ -52,9 +52,11 @@ describe('EventsPage', () => {
 
   it('combines a tag shortcut with source and uploader filters and resets pagination', async () => {
     mockRequests([{ ...media, tags }], true);
-    window.history.replaceState({}, '', '/events?attendee_id=7&page=2');
+    window.history.replaceState({}, '', '/events?page=2');
     render(<EventsPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Official' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Filter media' }));
+    fireEvent.change(screen.getByLabelText('Uploaded by'), { target: { value: '7' } });
     fireEvent.click(await screen.findByRole('button', { name: 'Ceremony' }));
     await waitFor(() => expect(fetchWrapper.get).toHaveBeenCalledWith('/api/events/media?page=1&source=official&tag=ceremony&attendee_id=7'));
     fireEvent.click(await screen.findByRole('button', { name: 'Community' }));

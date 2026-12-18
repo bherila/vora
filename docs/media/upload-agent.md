@@ -29,6 +29,6 @@ Run the focused integration tests with `vendor/bin/phpunit tests/Feature/Uploads
 
 ## Organize Event photos after upload
 
-In **Admin → Media → Media tags**, create labels for the whole site and choose which get gallery shortcuts. **Official** is built in. **Community** includes every upload without Official. A tag never grants access or changes Event membership. Guests only see labels used on uploads they can view.
+In **Admin → Media → Media tags**, create labels for the whole site and choose which get gallery shortcuts. Larger screens show up to four shortcuts alphabetically. On phones, use the tag menu beside the source filter. **Official** is built in. **Community** includes every upload without Official. A tag never grants access or changes Event membership. Guests only see labels used on uploads they can view.
 
 In Events, filter by Event and uploader, then choose **Tag media**. You can also select specific tiles. Preview the change before applying it. A selection applies to the exact uploads selected (up to 1,000). Matching includes every ready upload matching the filters, across pages and versions (up to 10,000). For larger sets, narrow the date range. Matching applies title and date filters to individual uploads, including versions hidden by grouping. Another copy of the same photo keeps its own labels. Remove a tag the same way. An unused custom tag can be deleted in Admin.

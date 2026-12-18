@@ -20,15 +20,16 @@ export function TagFilters({ tags, source, tag, onChange }: TagFiltersProps) {
   if (!tags.length && !source && !tag) return null;
   const custom = tags.filter((entry) => entry.slug !== 'official');
   const shortcuts = custom.filter((entry) => entry.promoted).slice(0, 4);
+  const showSource = !!source || tags.some((entry) => entry.slug === 'official');
   const more = custom.length > shortcuts.length || (tag && !shortcuts.some((entry) => entry.slug === tag));
   return <div className="flex flex-wrap items-center gap-2">
-    {(source || tags.some((entry) => entry.slug === 'official')) && <div role="group" aria-label="Photo source" className="inline-flex rounded-md border p-0.5">
+    {showSource && <div role="group" aria-label="Media source" className="inline-flex rounded-md border p-0.5">
       {['', 'official', 'community'].map((value, i) =>
-        <Button key={value} size="sm" variant={source === value ? 'default' : 'ghost'} aria-pressed={source === value} onClick={() => onChange('source', value)}>{['All', 'Official', 'Community'][i]}</Button>,
+        <Button key={value} size="sm" className="max-sm:px-2" variant={source === value ? 'default' : 'ghost'} aria-pressed={source === value} onClick={() => onChange('source', value)}>{['All', 'Official', 'Community'][i]}</Button>,
       )}
     </div>}
-    {shortcuts.map((entry) => <Button key={entry.id} size="sm" className="max-w-full rounded-full" variant={tag === entry.slug ? 'default' : 'outline'} aria-pressed={tag === entry.slug} onClick={() => onChange('tag', tag === entry.slug ? '' : entry.slug)}><span className="truncate">{entry.name}</span></Button>)}
-    {more && <select className={selectClass} aria-label="Filter by tag" value={tag} onChange={(event) => onChange('tag', event.target.value)}>
+    {shortcuts.map((entry) => <Button key={entry.id} size="sm" className={showSource ? 'hidden max-w-full rounded-full sm:inline-flex' : 'max-w-full rounded-full'} variant={tag === entry.slug ? 'default' : 'outline'} aria-pressed={tag === entry.slug} onClick={() => onChange('tag', tag === entry.slug ? '' : entry.slug)}><span className="truncate">{entry.name}</span></Button>)}
+    {(more || (showSource && custom.length > 0)) && <select className={selectClass + (more ? '' : ' sm:hidden') + (showSource ? ' max-sm:w-24 max-sm:grow' : '')} aria-label="Filter by tag" value={tag} onChange={(event) => onChange('tag', event.target.value)}>
       <option value="">All tags</option>
       {tag && !custom.some((entry) => entry.slug === tag) && <option value={tag}>Unavailable tag</option>}
       {custom.map((entry) => <option key={entry.id} value={entry.slug}>{entry.name}</option>)}
