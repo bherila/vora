@@ -298,3 +298,13 @@ it('keeps deletion and a way back to Your media when profiles are disabled', asy
   expect(await screen.findByRole('menuitem', { name: /Delete/ })).toBeInTheDocument();
   expect(screen.queryByRole('link', { name: 'Edit' })).toBeNull();
 });
+
+it('marks itself immersive and lets a tap on the media bring back the header on a phone held sideways', () => {
+  mockReadInitialData.mockReturnValue({ mediaView: mediaItem(true) });
+  const { container } = render(<MediaViewPage />);
+  expect(container.querySelector('[data-immersive-media]')).not.toBeNull();
+  const header = container.querySelector('header');
+  expect(header).toHaveAttribute('data-revealed', 'false');
+  fireEvent.click(container.querySelector('[data-test="media-stage"]') as HTMLElement);
+  expect(header).toHaveAttribute('data-revealed', 'true');
+});
