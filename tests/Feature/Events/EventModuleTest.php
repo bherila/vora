@@ -326,10 +326,10 @@ class EventModuleTest extends TestCase
         $viewer = $this->account(['library_enabled' => false]);
         $event = $this->event([], ['visibility' => 'everyone']);
         $media = $this->media($owner, $event);
-        config(['instance.profile' => 'vora']);
+        config(['instance.preferences.library_access' => 'per_account']);
         $this->actingAs($viewer)->getJson('/api/events/media/'.$media->ulid)->assertOk()->assertJsonPath('data.can_save_to_library', false);
         $this->postJson('/api/library/save', ['media_ulid' => $media->ulid])->assertForbidden();
-        config(['instance.profile' => 'event']);
+        config(['instance.preferences.library_access' => 'everyone']);
         $this->getJson('/api/events/media/'.$media->ulid)->assertOk()->assertJsonPath('data.can_save_to_library', true);
         $this->postJson('/api/library/save', ['media_ulid' => $media->ulid])->assertCreated();
         config(['instance.modules.library' => false]);

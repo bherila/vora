@@ -2,22 +2,26 @@
 
 namespace App\Support;
 
+use App\Enums\SiteFeature;
 use App\Models\FollowRequest;
 use App\Models\Post;
 use App\Models\User;
 use Illuminate\Support\Str;
 
-/** Deployment capabilities are independent of per-account storage entitlements. */
+/**
+ * Static shorthand over {@see SiteFeatures} for call sites and route gating.
+ * Site features are independent of per-account storage entitlements.
+ */
 final class InstanceFeatures
 {
-    public static function enabled(string $module): bool
+    public static function enabled(SiteFeature|string $module): bool
     {
-        return config('instance.modules.'.$module, false) === true;
+        return app(SiteFeatures::class)->enabled($module);
     }
 
     public static function homePath(): string
     {
-        return self::enabled('events') ? '/events' : (self::enabled('community') ? '/feed' : '/user/settings');
+        return app(SiteFeatures::class)->homePath();
     }
 
     /**

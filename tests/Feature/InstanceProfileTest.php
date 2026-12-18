@@ -9,9 +9,11 @@ use App\Models\Media;
 use App\Models\User;
 use App\Services\FileStorageService;
 use App\Support\InstanceFeatures;
+use App\Support\SiteFeatures;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class InstanceProfileTest extends TestCase
@@ -101,7 +103,9 @@ class InstanceProfileTest extends TestCase
         $response = $this->get('/user/settings')->assertOk();
         preg_match('/<script id="initial-data"[^>]*>\s*(.*?)\s*<\/script>/s', $response->getContent(), $matches);
         $payload = json_decode($matches[1], true, 512, JSON_THROW_ON_ERROR);
-        $this->assertSame('event', $payload['instance']['profile']);
+        // The browser gets resolved features and preferences, never the deployment label.
+        $this->assertArrayNotHasKey('profile', $payload['instance']);
+        $this->assertSame(app(SiteFeatures::class)->bootstrap(), $payload['instance']);
         $this->assertSame(['Events', 'Attendees'], array_column($payload['navbar']['navItems'], 'label'));
         $this->assertSame('/attendees/'.$user->id, $payload['navbar']['accountMenu']['profileHref']);
         $this->assertSame(['Your media', 'My collection', 'Settings', 'Invites', 'Log out'], array_column($payload['navbar']['accountMenu']['items'], 'label'));
@@ -110,15 +114,153 @@ class InstanceProfileTest extends TestCase
 
     public function test_event_guest_home_is_branded_for_event_media(): void
     {
-        config(['instance.profile' => 'event']);
+        config(['instance.preferences.guest_home' => 'event_welcome']);
         $this->get('/')->assertOk()->assertSee('Share photos and videos from your events')->assertDontSee('creating, organizing, and sharing media, characters');
+    }
+
+    public function test_the_guest_home_follows_the_saved_preference_not_the_deployment_profile(): void
+    {
+        $this->deploy(['APP_PROFILE' => 'event']);
+        app(SiteFeatures::class)->save([], ['guest_home' => 'home_page'], 0);
+        $this->get('/')->assertOk()->assertDontSee('Share photos and videos from your events');
     }
 
     public function test_release_profile_check_fails_for_a_mismatched_server_configuration(): void
     {
         config(['instance.profile' => 'vora']);
         $this->artisan('ops:instance-profile', ['--expect' => 'event'])->assertFailed();
+        $this->artisan('ops:instance-profile', ['--expect' => 'vora'])->assertSuccessful()->expectsOutput('{"profile":"vora"}');
+    }
+
+    public function test_the_release_profile_check_is_deployment_identity_and_ignores_saved_features(): void
+    {
+        $this->deploy(['APP_PROFILE' => 'event']);
+        User::factory()->create();
+        $this->runPreservationMigration();
+        $this->deploy(['APP_PROFILE' => 'vora']);
+        // Saved features keep the Event site's experience, but the release
+        // check still reports what this server is configured to be.
+        $this->assertTrue(InstanceFeatures::enabled('events'));
+        $this->artisan('ops:instance-profile', ['--expect' => 'event'])->assertFailed();
         $this->artisan('ops:instance-profile', ['--expect' => 'vora'])->assertSuccessful();
+    }
+
+    /** @return array<string, array{array<string, string>}> */
+    public static function upgradedInstallations(): array
+    {
+        return [
+            'vora defaults' => [['APP_PROFILE' => 'vora']],
+            'event defaults' => [['APP_PROFILE' => 'event']],
+            'vora with module overrides' => [['APP_PROFILE' => 'vora', 'MODULE_EVENTS_ENABLED' => 'true', 'MODULE_CHAT_ENABLED' => 'false', 'MODULE_LIBRARY_ENABLED' => 'false']],
+            'event with module overrides' => [['APP_PROFILE' => 'event', 'MODULE_EVENTS_ENABLED' => 'false', 'MODULE_COMMUNITY_ENABLED' => 'true', 'MODULE_PROFILES_ENABLED' => 'true']],
+        ];
+    }
+
+    /**
+     * @param  array<string, string>  $environment
+     */
+    #[DataProvider('upgradedInstallations')]
+    public function test_an_upgrade_preserves_features_homes_navigation_and_library_access_through_later_deployments(array $environment): void
+    {
+        $this->deploy($environment);
+        User::factory()->approved()->admin()->create();
+        $member = User::factory()->approved()->create(['library_enabled' => false]);
+        $before = $this->experience($member);
+        $this->assertFalse(app(SiteFeatures::class)->isSaved());
+
+        $this->runPreservationMigration();
+        $this->assertSame($before, $this->experience($member));
+        $this->assertSame(1, app(SiteFeatures::class)->revision());
+
+        // A later deployment with a different profile and no overrides changes
+        // nothing: the saved state wins over every deployment default.
+        $this->deploy(['APP_PROFILE' => $environment['APP_PROFILE'] === 'event' ? 'vora' : 'event', 'MODULE_CHAT_ENABLED' => 'true']);
+        $this->runPreservationMigration();
+        $this->artisan('ops:site-features', ['--initialize' => true])->assertSuccessful();
+        $this->assertSame($before, $this->experience($member));
+        $this->assertSame(1, app(SiteFeatures::class)->revision());
+    }
+
+    public function test_a_fresh_installation_follows_its_deployment_defaults_until_a_choice_is_saved(): void
+    {
+        $this->deploy(['APP_PROFILE' => 'event']);
+        $this->runPreservationMigration();
+        $this->assertFalse(app(SiteFeatures::class)->isSaved());
+        $this->deploy(['APP_PROFILE' => 'vora']);
+        $this->assertFalse(InstanceFeatures::enabled('events'));
+        $this->assertSame('/feed', InstanceFeatures::homePath());
+    }
+
+    /**
+     * What an account and a guest experience: features, preferences, homes,
+     * navigation, Library access and a few gated routes.
+     *
+     * @return array<string, mixed>
+     */
+    private function experience(User $member): array
+    {
+        app()->forgetScopedInstances();
+        $this->app['auth']->forgetGuards();
+        $guest = $this->get('/');
+        $experience = [
+            'bootstrap' => app(SiteFeatures::class)->bootstrap(),
+            'guest_home' => $guest->status().':'.(str_contains((string) $guest->getContent(), 'Share photos and videos from your events') ? 'event welcome' : 'home page'),
+            'signed_in_home' => $this->actingAs($member)->get('/')->headers->get('Location'),
+            'library' => $member->fresh()?->canUseLibrary(),
+        ];
+        preg_match('/<script id="initial-data"[^>]*>\s*(.*?)\s*<\/script>/s', (string) $this->get('/user/settings')->assertOk()->getContent(), $matches);
+        $payload = json_decode($matches[1], true, 512, JSON_THROW_ON_ERROR);
+        $this->assertSame($experience['bootstrap'], $payload['instance']);
+        $experience['nav'] = $payload['navbar']['navItems'];
+        $experience['account_menu'] = $payload['navbar']['accountMenu']['items'];
+        $experience['profile_href'] = $payload['navbar']['accountMenu']['profileHref'];
+        foreach (['/api/feed', '/api/events', '/api/chat/conversations', '/api/library/items', '/api/characters', '/api/stories'] as $path) {
+            $experience['routes'][$path] = $this->getJson($path)->status();
+        }
+        $this->app['auth']->forgetGuards();
+
+        return $experience;
+    }
+
+    private function runPreservationMigration(): void
+    {
+        (require database_path('migrations/2026_12_18_000000_preserve_site_features.php'))->up();
+        app()->forgetScopedInstances();
+    }
+
+    /**
+     * Load config/instance.php as a deployment with exactly these variables would.
+     *
+     * @param  array<string, string>  $environment
+     */
+    private function deploy(array $environment): void
+    {
+        $keys = ['APP_PROFILE', ...array_map(fn (string $module): string => 'MODULE_'.strtoupper($module).'_ENABLED', array_keys(config('instance.modules')))];
+        $previous = [];
+        foreach ($keys as $key) {
+            $previous[$key] = [$_ENV[$key] ?? null, $_SERVER[$key] ?? null, getenv($key)];
+            unset($_ENV[$key], $_SERVER[$key]);
+            putenv($key);
+            if (isset($environment[$key])) {
+                $_ENV[$key] = $_SERVER[$key] = $environment[$key];
+                putenv($key.'='.$environment[$key]);
+            }
+        }
+        try {
+            config(['instance' => require config_path('instance.php')]);
+        } finally {
+            foreach ($previous as $key => [$env, $server, $process]) {
+                unset($_ENV[$key], $_SERVER[$key]);
+                if ($env !== null) {
+                    $_ENV[$key] = $env;
+                }
+                if ($server !== null) {
+                    $_SERVER[$key] = $server;
+                }
+                putenv($process === false ? $key : $key.'='.$process);
+            }
+        }
+        app()->forgetScopedInstances();
     }
 
     public function test_disabled_profiles_hide_gallery_from_others_but_keep_it_for_its_owner_private_saves_and_admin_review(): void

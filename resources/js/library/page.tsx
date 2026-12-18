@@ -13,7 +13,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
-import { instanceProfile, moduleEnabled } from '@/instance';
+import { moduleEnabled, sitePreference } from '@/instance';
 import { LibraryBulkActions } from '@/library/LibraryBulkActions';
 import { LibraryCollectionDialog, LibraryNoteDialog, LibraryShareDialog, type ShareTarget } from '@/library/LibraryDialogs';
 import { LibraryItemPreview } from '@/library/LibraryItemView';
@@ -44,8 +44,8 @@ const SECTIONS = [
 export function LibraryPage() {
   const [initial] = useState(() => readInitialData<LibraryBootstrap>().library);
   const enabled = initial?.enabled ?? false;
-  const eventInstance = instanceProfile() === 'event';
-  const homeName = eventInstance ? 'My collection' : 'Library';
+  const myCollection = sitePreference('library_name') === 'my_collection';
+  const homeName = myCollection ? 'My collection' : 'Library';
   const personasEnabled = moduleEnabled('personas');
   const sections = SECTIONS.filter((entry) => entry.key !== 'media' || moduleEnabled('profiles'));
   const [usage, setUsage] = useState(initial?.storage_usage ?? EMPTY_STORAGE_USAGE);
@@ -125,7 +125,7 @@ export function LibraryPage() {
       window.history.replaceState({}, '', url);
       setRemoveCollection(null);
       refresh();
-      toast.success(`Collection removed. Its items remain in ${eventInstance ? 'My collection' : 'your Library'}.`);
+      toast.success(`Collection removed. Its items remain in ${myCollection ? 'My collection' : 'your Library'}.`);
     } catch (error) {
       toast.error(libraryError(error));
     } finally {

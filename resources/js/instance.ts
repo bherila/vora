@@ -2,10 +2,19 @@ import { readInitialData } from '@/initialData';
 
 export type InstanceModule = 'events' | 'personas' | 'stories' | 'chat' | 'discussions' | 'community' | 'profiles' | 'interests' | 'library' | 'favorites';
 
+/** App\Enums\SitePreference values, resolved on the server. */
+export interface SitePreferences {
+  guest_home: 'home_page' | 'event_welcome';
+  signed_in_home: 'events' | 'feed' | 'settings';
+  library_access: 'per_account' | 'everyone';
+  library_name: 'library' | 'my_collection';
+}
+
+/** The layout's `instance` initial data, from App\Support\SiteFeatures::bootstrap(). */
 export interface InstanceBootstrap {
   instance?: {
-    profile?: 'vora' | 'event';
     modules?: Partial<Record<InstanceModule, boolean>>;
+    preferences?: Partial<SitePreferences>;
     home_path?: string;
   };
 }
@@ -15,6 +24,15 @@ export function moduleEnabled(name: InstanceModule): boolean {
   return readInitialData<InstanceBootstrap>().instance?.modules?.[name] ?? name !== 'events';
 }
 
-export function instanceProfile(): 'vora' | 'event' {
-  return readInitialData<InstanceBootstrap>().instance?.profile ?? 'vora';
+type DefaultedPreferences = Pick<SitePreferences, 'guest_home' | 'library_access' | 'library_name'>;
+
+const PREFERENCE_DEFAULTS: DefaultedPreferences = {
+  guest_home: 'home_page',
+  library_access: 'per_account',
+  library_name: 'library',
+};
+
+/** A resolved site preference; the usual community value when bootstrap is absent. */
+export function sitePreference<K extends keyof DefaultedPreferences>(name: K): DefaultedPreferences[K] {
+  return readInitialData<InstanceBootstrap>().instance?.preferences?.[name] ?? PREFERENCE_DEFAULTS[name];
 }

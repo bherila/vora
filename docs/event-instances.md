@@ -12,8 +12,64 @@ Event enables Events, Library, and Favorites, and disables Personas, Stories,
 Chat, community feeds, social profiles, and Interests. Optional
 `MODULE_<NAME>_ENABLED=true|false` overrides control individual modules. Disabled
 modules return 404 from their pages and APIs; existing records remain stored.
-Changes take effect after refreshing Laravel's configuration cache. Inspect the
-resolved settings with `php artisan ops:instance-profile --expect=event`.
+These are the installation's *deployment defaults*; see
+[Site features](#site-features) for what is in effect once choices are saved.
+`php artisan ops:instance-profile --expect=event` checks the deployment target.
+
+## Site features
+
+`App\Support\SiteFeatures` is the one place that decides which features are on
+(`App\Enums\SiteFeature`: events, personas, stories, chat, discussions,
+community, profiles, interests, library, favorites) and four site preferences
+(`App\Enums\SitePreference`): the guest home (Home page or Event welcome), the
+signed-in home (Events, Feed or Settings), Library access (accounts an admin
+enables, or everyone) and the Library's name ("Library" or "My collection").
+Pages, APIs, route gates, Blade, the browser's initial data (`instance.ts`), jobs
+and notifications all read it. The deployment profile does not drive any of
+them.
+
+**Precedence, per key:** a saved choice wins; otherwise a
+`MODULE_<NAME>_ENABLED` override; otherwise the `APP_PROFILE` default in
+`config/instance.php`. Until it is saved, the signed-in home follows the enabled
+features: Events, else the Feed, else Settings. A saved home whose feature is
+off falls back the same way.
+
+**Upgrades keep the current site.** The migration
+`2026_12_18_000000_preserve_site_features` saves an existing installation's
+effective features and preferences, overrides included, as one `settings` row
+(`site_features`). It runs once, as every migration does, and never replaces a
+saved row. After that, editing `APP_PROFILE` or `MODULE_*` in `.env` changes
+nothing for that installation, and no later deployment overwrites saved choices.
+No content, membership or audience setting is changed.
+
+**Fresh installations** (no accounts when migrated) save nothing and follow their
+deployment defaults until someone saves a choice. To pin them earlier, run
+`php artisan ops:site-features --initialize`; it saves the current state only if
+none is saved, so repeating it is harmless.
+
+**Changing features.** Until Admin → Features exists, an operator changes them on
+the host:
+
+```bash
+php artisan ops:site-features                       # what is in effect, and its source
+php artisan ops:site-features --set=chat=off --set=library_access=everyone
+```
+
+Every `--set` is validated against the allowlist and saved together as the next
+revision; a change saved meanwhile by someone else is refused, not overwritten.
+Keys not named keep their current value, which the first save also pins.
+
+**Caching.** A request or queued job reads the saved row once; the queue worker
+forgets it before the next job. Writes clear the cached row after they commit,
+and the cache keeps it for at most a minute, so web and queue processes follow a
+change on their next request or job, and at worst within a minute. No cache
+clear, configuration rebuild or restart is needed.
+
+**Rollback.** Releases before this one ignore the row and follow `.env` again;
+returning to this release restores the saved choices. Rolling back the
+migration keeps the row. A row written by a newer release is read key by key:
+keys this release does not know are ignored and missing ones use the deployment
+default.
 
 ## Attendee experience
 
@@ -446,7 +502,9 @@ production buckets.
 For a reusable local instance, set `LOCAL_STAGING_APP_PROFILE=event` when starting
 `docker/local/compose.yaml`. It defaults to `vora`. Profile changes require
 recreating the containers (`up -d --no-build --force-recreate`); `start` reuses
-their previous environment. Follow the existing explicit
+their previous environment. A volume whose database already had accounts when
+it was migrated has saved site features, which the profile no longer changes:
+use `ops:site-features --set` or a fresh volume. Follow the existing explicit
 SQLite initialization instructions in `docker/local/README.md`; changing profiles
 does not initialize or reset data. Keep disposable volumes for reuse, and run
 `docker compose -f docker/local/compose.yaml stop` when finished.
