@@ -123,14 +123,15 @@ export class FakeServer {
   }
 
   private handle(method: string, url: string, body: unknown, headers: Record<string, string>): Response {
-    const path = url.startsWith(ORIGIN) ? url.slice(ORIGIN.length) : url;
+    const targetUrl = new URL(url, ORIGIN);
+    const path = targetUrl.origin === ORIGIN ? targetUrl.pathname + targetUrl.search : null;
     if (method === 'GET' && path === '/upload') {
       if (!this.signedIn) return opaqueRedirect();
       const data = JSON.stringify({ upload: { ownerId: this.owner, destination: null } });
       return new Response(`<!doctype html><html><head><meta name="csrf-token" content="${this.token}"></head><body>`
         + `<script id="initial-data" type="application/json" nonce="n">${data}</script></body></html>`, { status: 200, headers: { 'Content-Type': 'text/html' } });
     }
-    if (method === 'PUT' && url.startsWith(STORAGE)) {
+    if (method === 'PUT' && targetUrl.origin === STORAGE) {
       const [, id, target] = /^https:\/\/storage\.example\/(\d+)\/(\w+)\?/.exec(url) ?? [];
       const media = this.media.get(Number(id));
       const expires = Number(/expires=(\d+)/.exec(url)?.[1]);
@@ -138,6 +139,7 @@ export class FakeServer {
       media.puts[target!] = (media.puts[target!] ?? 0) + 1;
       return new Response('', { status: 200, headers: { ETag: '"etag"' } });
     }
+    if (path === null) return json({ message: 'Unknown origin.' }, 404);
     if (!this.signedIn) return opaqueRedirect();
     if (method !== 'GET' && headers['X-CSRF-TOKEN'] !== this.token) return json({ message: 'CSRF token mismatch.' }, 419);
     if (method === 'POST' && path === '/api/uploads') {
