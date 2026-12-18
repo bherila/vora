@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { useState } from 'react';
 
 import { fetchWrapper } from '@/fetchWrapper';
-import { setLocalQueue } from '@/media/localUploadQueue';
+import { LocalCopies, localQueue, setLocalQueue } from '@/media/localUploadQueue';
 import type { MediaUploadDestination } from '@/media/uploadDestination';
 import { UploadGrid } from '@/media/UploadGrid';
 import { type UploadedMedia, uploadMediaFile } from '@/media/uploadMediaFile';
@@ -157,6 +157,48 @@ it('uploads as before when storage estimates are unavailable', async () => {
   expect(document.body.textContent).not.toContain('saved for recovery');
 });
 
+it('starts a foreground transfer even if opening IndexedDB never settles', async () => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
+  const storage = Object.getOwnPropertyDescriptor(navigator, 'storage');
+  const open = jest.fn(() => ({}));
+  Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: { open } });
+  Object.defineProperty(navigator, 'storage', { configurable: true, value: { estimate: async () => PLENTY } });
+  setLocalQueue(undefined);
+  try {
+    const held = heldUploads();
+    render(<Harness />);
+    choose(['a.jpg']);
+    await finish(held, 'a.jpg');
+    expect(open).toHaveBeenCalled();
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'indexedDB', previous);
+    else Reflect.deleteProperty(globalThis, 'indexedDB');
+    if (storage) Object.defineProperty(navigator, 'storage', storage);
+    else Reflect.deleteProperty(navigator, 'storage');
+  }
+});
+
+it('waits for a slow sender across repeated renewals before taking a claim', async () => {
+  await earlierPage(7, LOCAL_BATCH, [photo('a', 'a.jpg')], ['a']);
+  const copies = new LocalCopies(7, () => null, () => {});
+  copies.bind(LOCAL_BATCH);
+  await copies.restore(null);
+  const queue = (await localQueue())!;
+  const claim = jest.spyOn(queue, 'claim');
+  jest.useFakeTimers();
+  try {
+    for (let i = 0; i < 4; i++) claim.mockResolvedValueOnce({ until: Date.now() + 1_000 });
+    const started = copies.claim('a', new AbortController().signal);
+    await jest.advanceTimersByTimeAsync(5_000);
+    const held = await started;
+    expect(held.token).toEqual(expect.any(String));
+    expect(claim).toHaveBeenCalledTimes(5);
+    held.release();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it('uploads as before without IndexedDB', async () => {
   setLocalQueue(null);
   const held = heldUploads();
@@ -197,6 +239,37 @@ it('on reopen rebuilds ready tiles from the server, resumes kept files and names
   expect(screen.queryByText('c.jpg', { selector: 'li' })).toBeNull();
   await waitFor(() => expect(liveEntries()).toEqual([]));
   expect(backend.data.get('blobs')!.size).toBe(0);
+});
+
+it('names files missing from the server when the count checkpoint was lost', async () => {
+  await earlierPage(7, SERVER_BATCH, [photo('b', 'Trip/b.jpg')], []);
+  const batch = summary(SERVER_BATCH, 1, 0);
+  jest.mocked(fetchWrapper.get).mockImplementation(async (url: string) => url === '/api/uploads/batches' ? { data: [batch] } : {
+    batch, data: [row(1, true, 'a.jpg')], meta: { last_page: 1, total: 1 },
+  });
+  render(<Harness />);
+  const offer = await screen.findByRole('region', { name: 'Not submitted' });
+  fireEvent.click(within(offer).getByRole('button', { name: 'Continue' }));
+  const notKept = await screen.findByText('1 file not saved on this device');
+  expect(within(notKept.closest('details')!).getByText('Trip/b.jpg')).toBeInTheDocument();
+});
+
+it('keeps the clear action available after a failed transaction and leaves server drafts alone', async () => {
+  await earlierPage(7, SERVER_BATCH, [photo('a', 'a.jpg')], ['a'], { a: 1 });
+  jest.mocked(fetchWrapper.get).mockResolvedValue({ data: [summary(SERVER_BATCH, 1, 1)] });
+  render(<Harness />);
+  const offer = await screen.findByRole('region', { name: 'Not submitted' });
+  const clear = within(offer).getByRole('button', { name: 'Clear local copies' });
+  const queue = (await localQueue())!;
+  jest.spyOn(queue, 'clearOwner').mockRejectedValueOnce(new Error('Transaction aborted'));
+  await act(async () => { fireEvent.click(clear); });
+  expect(clear).toBeVisible();
+  expect(liveEntries()).toHaveLength(1);
+  fireEvent.click(clear);
+  await waitFor(() => expect(clear).not.toBeInTheDocument());
+  expect(liveEntries()).toEqual([]);
+  expect(within(offer).getByRole('button', { name: 'Continue' })).toBeVisible();
+  expect(fetchWrapper.delete).not.toHaveBeenCalled();
 });
 
 it('continues a batch that closed before its first reservation from the copies on this device', async () => {

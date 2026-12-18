@@ -483,7 +483,11 @@ export function UploadGrid({
   };
 
   const clearLocalCopies = (): void => {
-    void grid.clearLocal().then(() => {
+    void grid.clearLocal().then((cleared) => {
+      if (!cleared) {
+        toast.error('Could not clear local copies. Try again.');
+        return;
+      }
       setRecovery((previous) => previous && { ...previous, local: null });
       toast.success('Local copies cleared. Uploaded files are kept.');
     });
@@ -651,6 +655,7 @@ export function UploadGrid({
       </div>
       <div className="flex flex-wrap gap-2">
         <Button type="button" size="sm" disabled={working} onClick={() => void continueBatch(offer)}>Continue</Button>
+        {localOffer?.batch === offer.upload_batch && <Button type="button" size="sm" variant="outline" disabled={working} onClick={clearLocalCopies}>Clear local copies</Button>}
         {!working && <DiscardUnsubmittedButton count={offer.not_submitted_count} uploadBatch={offer.upload_batch} label="Discard" onDiscarded={() => {
           forgetUpload(offer.upload_batch);
           const owner = pageOwnerId();

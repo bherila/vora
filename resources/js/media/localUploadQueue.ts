@@ -12,8 +12,12 @@ let opened: Promise<UploadQueue | null> | undefined;
  */
 export function localQueue(): Promise<UploadQueue | null> {
   if (!opened) {
-    const usable = typeof indexedDB !== 'undefined' && typeof navigator !== 'undefined' && typeof navigator.storage?.estimate === 'function';
-    opened = usable ? openIndexedDbBackend().then((backend) => (backend ? new UploadQueue(backend) : null), () => null) : Promise.resolve(null);
+    try {
+      const usable = typeof navigator !== 'undefined' && typeof navigator.storage?.estimate === 'function';
+      opened = usable ? openIndexedDbBackend().then((backend) => (backend ? new UploadQueue(backend) : null)).catch(() => null) : Promise.resolve(null);
+    } catch {
+      opened = Promise.resolve(null);
+    }
   }
   return opened;
 }
@@ -26,7 +30,13 @@ export function setLocalQueue(queue: UploadQueue | null | undefined): void {
 /** Sign-out: delete every account's local copies before leaving. Never throws. */
 export async function clearLocalUploadCopies(): Promise<void> {
   try {
-    await (await localQueue())?.clearAll();
+    // A missing storage estimate must not prevent sign-out cleanup.
+    const queue = await localQueue();
+    if (queue) await queue.clearAll();
+    else {
+      const backend = await openIndexedDbBackend();
+      if (backend) await new UploadQueue(backend).clearAll();
+    }
   } catch { /* Nothing to clear, or storage is unavailable. */ }
 }
 
@@ -121,7 +131,6 @@ function preparedPhoto(entry: QueueEntry, blobs: PreparedBlobs): PreparedPhoto |
 }
 
 const REGISTER_CHUNK = 200;
-const CLAIM_ROUNDS = 3;
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -379,7 +388,8 @@ export class LocalCopies {
     const none = NO_CLAIM;
     const batch = this.batch;
     const owner = this.owner;
-    const queue = await this.ready;
+    // Files without a local copy never wait for IndexedDB to open.
+    const queue = this.queue;
     if (!queue || owner === null || !batch || this.disabled) return none;
     /** The worker may have finished it while this page waited. */
     const finished = async (): Promise<Claim> => {
@@ -391,7 +401,8 @@ export class LocalCopies {
     if (!this.stored.has(item)) return this.settled.has(item) ? finished() : none;
     let token: string | null = null;
     try {
-      for (let round = 0; round < CLAIM_ROUNDS && token === null; round++) {
+      // A slow transfer may outlive any number of lease renewals.
+      while (token === null) {
         const result = await queue.claim(owner, batch, item);
         if (!result) return await finished();
         if ('token' in result) token = result.token;
@@ -401,7 +412,6 @@ export class LocalCopies {
       if (signal.aborted) throw error;
       return none;
     }
-    if (token === null) return none;
     const held = token;
     const timer = setInterval(() => { void queue.renew(owner, batch, item, held).catch(() => false); }, Math.max(1_000, queue.limits.leaseMs / 3));
     const release = (): void => {
@@ -495,14 +505,21 @@ export class LocalCopies {
   }
 
   /** The owner's "Clear local copies": uploads continue, drafts stay, nothing more is kept for these batches. */
-  clear(): Promise<void> {
+  async clear(): Promise<boolean> {
     this.writer?.stop();
     this.stopPreparing();
     this.preparer = null;
-    this.stored.clear();
-    this.prepared.clear();
-    this.emit();
-    return this.run((queue, owner) => queue.clearOwner(owner));
+    // The generic persistence path swallows errors to keep uploads running.
+    // Report success to the owner only once the clear transaction commits.
+    let cleared = false;
+    await this.run(async (queue, owner) => {
+      await queue.clearOwner(owner);
+      this.stored.clear();
+      this.prepared.clear();
+      this.emit();
+      cleared = true;
+    });
+    return cleared;
   }
 
   /** A different account signed in: delete this account's copies and stop. */

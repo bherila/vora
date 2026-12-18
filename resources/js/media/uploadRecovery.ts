@@ -121,7 +121,10 @@ export async function findRecovery(): Promise<Recovery> {
   if (!previous && found?.server) previous = found.server;
   const batch = previous ?? batches.find((item) => item.not_submitted_count > 0) ?? null;
   const known = previous ? previous.not_submitted_count + previous.submitted_count : 0;
-  const unreserved = saved && (previous || (!saved.recorded && !batch)) ? Math.max(0, saved.selected - known) : 0;
   const local = found && (found.local.onServer ? found.local.batch === batch?.upload_batch : true) ? found.local : null;
+  // The count checkpoint can be missing or belong to a different selection.
+  // The queue itself still knows which names have no server row.
+  const checkpoint = saved && (previous?.upload_batch === saved.batch || (!saved.recorded && !batch)) ? saved.selected - known : 0;
+  const unreserved = Math.max(checkpoint, local?.onServer ? local.unreserved : 0);
   return { batch, unreserved, finished, local };
 }

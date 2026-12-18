@@ -353,6 +353,24 @@ describe('records', () => {
     expect(backend.data.get('meta')!.get('origin')).toMatchObject({ stagedBytes: 0 });
   });
 
+  it('keeps the budget and recent files of a batch older than retention', async () => {
+    const { queue, clock } = setup();
+    const tab = queue('page', { batchAttemptBytes: 15 });
+    const old = input(10);
+    await tab.register(1, BATCH, [old]);
+    await tab.reserve(1, BATCH, old.item);
+    clock.now += UPLOAD_QUEUE_LIMITS.retentionMs - 1;
+    const [recent, extra] = [input(5), input(1)];
+    await tab.register(1, BATCH, [recent, extra]);
+    const reservation = await tab.reserve(1, BATCH, recent.item);
+    if (!reservation.ok) throw new Error('expected a reservation');
+    await tab.store(1, BATCH, recent.item, reservation.token, sized(5), null);
+    clock.now += 2;
+    await tab.sweep(1);
+    expect(await tab.usage(1)).toEqual({ files: 1, bytes: 5 });
+    expect(await tab.reserve(1, BATCH, extra.item)).toMatchObject({ ok: false, reason: 'batch' });
+  });
+
   it('keeps two accounts on one device apart, even with the same batch id', async () => {
     const { backend, queue } = setup();
     const tab = queue();
@@ -370,6 +388,7 @@ describe('records', () => {
     expect([...backend.data.get('entries')!.keys()].every((key) => key.startsWith('1|'))).toBe(true);
     expect(backend.data.get('blobs')!.size).toBe(0);
     expect(await tab.entries(2, BATCH)).toEqual([]);
+    expect(await tab.register(2, BATCH, [input(10)])).toEqual([]);
   });
 
   it('clears an account without refilling its batch budgets, and clears everyone at sign-out', async () => {
@@ -383,9 +402,12 @@ describe('records', () => {
     await tab.register(2, OTHER, [input(10)]);
     await tab.clearOwner(1);
     expect(await tab.entries(1, BATCH)).toEqual([]);
-    expect(await tab.register(1, BATCH, [b])).toEqual([b.item]);
-    expect(await tab.reserve(1, BATCH, b.item)).toMatchObject({ ok: false, reason: 'batch' });
+    // A large selection is registered in chunks. Neither a later chunk
+    // nor an in-flight write may bring back cleared names or originals.
+    expect(await tab.register(1, BATCH, [b])).toEqual([]);
+    expect(await tab.reserve(1, BATCH, b.item)).toMatchObject({ ok: false, reason: 'closed' });
     await tab.clearAll();
+    expect(await tab.register(2, OTHER, [input(10)])).toEqual([]);
     expect(backend.data.get('entries')!.size).toBe(0);
     expect(backend.data.get('blobs')!.size).toBe(0);
   });
@@ -400,6 +422,7 @@ describe('claims', () => {
     await page.register(1, BATCH, [file]);
     const mine = await page.claim(1, BATCH, file.item);
     if (!mine || !('token' in mine)) throw new Error('expected a claim');
+    expect(await page.claim(1, BATCH, file.item)).toHaveProperty('until');
     expect(await worker.claim(1, BATCH, file.item)).toEqual({ until: clock.now + UPLOAD_QUEUE_LIMITS.leaseMs });
     clock.now += UPLOAD_QUEUE_LIMITS.leaseMs - 1;
     expect(await page.renew(1, BATCH, file.item, mine.token)).toBe(true);
@@ -415,6 +438,7 @@ describe('claims', () => {
     await page.unclaim(1, BATCH, file.item, mine.token);
     expect(await page.claim(1, BATCH, file.item)).toHaveProperty('until');
     await worker.unclaim(1, BATCH, file.item, taken.token);
+    expect(await page.noteReservation(1, BATCH, file.item, { mediaId: 9, mediaUlid: null, hash: 'h' }, mine.token)).toBe(false);
     expect(await page.claim(1, BATCH, file.item)).toHaveProperty('token');
     const [entry] = await page.entries(1, BATCH);
     expect(entry).toMatchObject({ mediaId: 10 });
@@ -424,6 +448,17 @@ describe('claims', () => {
 describe('availability', () => {
   it('has no backend without IndexedDB', async () => {
     await expect(openIndexedDbBackend(undefined)).resolves.toBeNull();
+  });
+
+  it('has no backend when the browser denies access to the indexedDB property', async () => {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
+    Object.defineProperty(globalThis, 'indexedDB', { configurable: true, get: () => { throw new DOMException('Denied', 'SecurityError'); } });
+    try {
+      await expect(openIndexedDbBackend()).resolves.toBeNull();
+    } finally {
+      if (previous) Object.defineProperty(globalThis, 'indexedDB', previous);
+      else Reflect.deleteProperty(globalThis, 'indexedDB');
+    }
   });
 
   it('has no backend when the open is blocked by an older tab', async () => {
