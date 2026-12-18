@@ -19,6 +19,38 @@ import { useOnline } from '@/lib/useOnline';
 
 const CONVERSATION_PATH = /^\/messages\/([0-9A-HJKMNP-TV-Z]{26})$/i;
 
+function Reveal({ thread, id, onView }: { thread: string; id: string; onView: (thread: string, id: string) => Promise<void> }) {
+  const element = useRef<HTMLButtonElement>(null);
+  const [retry, setRetry] = useState(false);
+  const open = useCallback(() => {
+    void onView(thread, id).catch(() => setRetry(true));
+  }, [thread, id, onView]);
+
+  useEffect(() => {
+    if (!element.current || typeof IntersectionObserver === 'undefined') return;
+    let visible = false;
+    function check() {
+      if (visible && document.visibilityState === 'visible') {
+        visible = false;
+        observer.disconnect();
+        open();
+      }
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = entry?.isIntersecting === true;
+      check();
+    });
+    observer.observe(element.current);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [open]);
+
+  return <button type="button" ref={element} onClick={open}>{retry ? 'Retry opening message' : 'Open private message'}</button>;
+}
+
 function initialConversationId(): string | null {
   return window.location.pathname.match(CONVERSATION_PATH)?.[1] ?? null;
 }
@@ -78,7 +110,6 @@ export function ChatPage() {
   const syncEtagRef = useRef<string | null>(null);
   const messagesRef = useRef<ChatMessage[]>([]);
   const selectedIdRef = useRef<string | null>(selectedId);
-  const lastReadRef = useRef<string | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const headingRef = useRef<HTMLHeadingElement | null>(null);
 
@@ -104,7 +135,6 @@ export function ChatPage() {
     setOlderCursor(null);
     setComposer('');
     syncEtagRef.current = null;
-    lastReadRef.current = null;
     window.history.replaceState({}, '', '/messages');
     setError(notice);
   }, []);
@@ -118,21 +148,41 @@ export function ChatPage() {
     setNextConversationCursor(response.next_cursor);
   }, []);
 
-  const markLatestRead = useCallback(async (conversationId: string, nextMessages: ChatMessage[]): Promise<void> => {
-    const latest = [...nextMessages].reverse().find((message) => message.local_status !== 'pending');
-    if (!latest || latest.is_mine || latest.id === lastReadRef.current) return;
-
-    lastReadRef.current = latest.id;
-    const response = await chatApi.markRead(conversationId, latest.id);
-    setConversations((current) => current.map((conversation) => conversation.id === conversationId
-      ? { ...conversation, unread_count: response.data.unread_count }
-      : conversation));
+  const updateMessage = useCallback((id: string, updated?: ChatMessage) => {
+    setMessages((items) => items.flatMap((item) => item.id === id ? (updated ? [updated] : []) : [item]));
   }, []);
+
+  const reveal = useCallback(async (thread: string, id: string) => {
+    try {
+      const { data } = await chatApi.markRead(thread, id);
+      if (selectedIdRef.current !== thread) return;
+      updateMessage(id, data.message);
+      setConversations((current) => current.map((conversation) => conversation.id === thread
+        ? { ...conversation, unread_count: data.unread_count }
+        : conversation));
+    } catch (caught) {
+      if (caught instanceof ChatApiError && caught.status === 404) updateMessage(id);
+      else throw caught;
+    }
+  }, [updateMessage]);
+
+  useEffect(() => {
+    const deadlines = messages.flatMap((item) => item.expires_at ? [Date.parse(item.expires_at)] : []);
+    if (!deadlines.length) return;
+    function expire() {
+      setMessages((current) => current.filter((item) => !item.expires_at || Date.parse(item.expires_at) > Date.now()));
+    }
+    const timer = window.setTimeout(expire, Math.max(0, Math.min(...deadlines) - Date.now()));
+    document.addEventListener('visibilitychange', expire);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', expire);
+    };
+  }, [messages]);
 
   const loadThread = useCallback(async (conversationId: string): Promise<void> => {
     setLoadingThread(true);
     setError(null);
-    lastReadRef.current = null;
     try {
       const [conversationResponse, messageResponse] = await Promise.all([
         chatApi.conversation(conversationId),
@@ -142,7 +192,6 @@ export function ChatPage() {
       setConversations((current) => updateConversation(current, conversationResponse.data));
       setMessages(ordered);
       setOlderCursor(messageResponse.next_cursor);
-      await markLatestRead(conversationId, ordered);
       requestAnimationFrame(() => {
         headingRef.current?.focus();
         endRef.current?.scrollIntoView({ block: 'end' });
@@ -164,7 +213,7 @@ export function ChatPage() {
     } finally {
       setLoadingThread(false);
     }
-  }, [clearPrivateState, markLatestRead]);
+  }, [clearPrivateState]);
 
   useEffect(() => {
     let cancelled = false;
@@ -230,13 +279,21 @@ export function ChatPage() {
       .reverse()
       .find((message) => message.local_status !== 'pending' && message.local_status !== 'failed');
     try {
-      const response = await chatApi.messages(conversationId, latest ? { after: latest.id } : {});
+      const watch = messagesRef.current.filter((item) => !item.local_status || item.local_status === 'sent').slice(-100).map((item) => item.id);
+      const response = await chatApi.messages(conversationId, latest ? { after: latest.id, watch } : {});
+      if (selectedIdRef.current !== conversationId) return;
+      if (response.watched) {
+        const status = new Map(response.watched.map((item) => [item.id, item]));
+        setMessages((items) => items.flatMap((item) => {
+          if (!watch.includes(item.id)) return [item];
+          const state = status.get(item.id);
+          return state ? [{ ...item, saved: state.saved, expires_at: state.expires_at, can_unsend: item.is_mine && state.unopened }] : [];
+        }));
+      }
       const incoming = latest ? response.data : [...response.data].reverse();
       if (incoming.length === 0) return;
-      const merged = mergeMessages(messagesRef.current, incoming);
-      setMessages(merged);
+      setMessages((current) => mergeMessages(current, incoming));
       setAnnouncement(`${incoming.length} new ${incoming.length === 1 ? 'message' : 'messages'}.`);
-      await markLatestRead(conversationId, merged);
       requestAnimationFrame(() => endRef.current?.scrollIntoView({ block: 'end' }));
     } catch (caught) {
       if (caught instanceof ChatApiError && caught.status === 404) {
@@ -253,7 +310,7 @@ export function ChatPage() {
       }
       throw caught;
     }
-  }, [clearPrivateState, markLatestRead]);
+  }, [clearPrivateState]);
 
   const { pollNow: retryInbox } = useAdaptivePolling({ enabled: true, intervalMs: INBOX_POLL_MS, onPoll: pollInbox });
   useAdaptivePolling({ enabled: selectedId !== null, intervalMs: ACTIVE_THREAD_POLL_MS, onPoll: pollThread });
@@ -335,7 +392,7 @@ export function ChatPage() {
     <div className={`${BROWSING_PAGE_WIDTH} px-0 sm:px-4`}>
       <div className="mb-5 px-4 sm:px-0">
         <h1 className="text-2xl font-bold">Messages</h1>
-        <p className="text-sm text-muted-foreground">Private conversations with people you’ve connected with.</p>
+        <p className="text-sm text-muted-foreground">Messages disappear 12 hours after viewing. Either person can save or unsave them in chat.</p>
       </div>
       {!online && (
         <Alert className="mb-4"><AlertDescription>You are offline. Messages will refresh when you reconnect.</AlertDescription></Alert>
@@ -397,7 +454,7 @@ export function ChatPage() {
                         </span>
                         <span className="mt-0.5 flex items-center justify-between gap-2">
                           <span className="truncate text-xs text-muted-foreground">
-                            {conversation.latest_message?.body ?? 'Conversation started'}
+                            {conversation.latest_message ? 'Private message' : 'Conversation started'}
                           </span>
                           {conversation.unread_count > 0 && (
                             <span className="rounded-full bg-foreground px-1.5 py-0.5 text-[11px] font-medium text-background">
@@ -460,11 +517,24 @@ export function ChatPage() {
                         <li key={message.id} className={`flex ${message.is_mine ? 'justify-end' : 'justify-start'}`}>
                           <div className={`max-w-[85%] rounded-lg px-3 py-2 ${message.is_mine ? 'bg-foreground text-background' : 'bg-muted'}`}>
                             <p className="sr-only">{message.is_mine ? 'You' : selected?.other_user?.display_name ?? 'Other participant'} said:</p>
-                            <p className="whitespace-pre-wrap break-words text-sm">{message.body}</p>
+                            {message.needs_view && selectedId ? <Reveal thread={selectedId} id={message.id} onView={reveal} /> : <>
+                              <p className="whitespace-pre-wrap break-words text-sm">{message.body}</p>
+                              {selectedId && message.local_status !== 'pending' && message.local_status !== 'failed' && <div className="flex flex-wrap items-center gap-x-3 text-xs">
+                                <button type="button" className="py-2 underline" onClick={() => void chatApi.keep(selectedId, message.id, !message.saved)
+                                  .then(({ data }) => updateMessage(message.id, data))
+                                  .catch(() => setError('Could not update this message. Refresh to check its status.'))}>
+                                  {message.saved ? 'Unsave for both' : 'Save in chat'}
+                                </button>
+                                {message.saved ? 'Saved for both' : message.expires_at ? 'Expires ' + displayTime(message.expires_at) : null}
+                                {message.can_unsend && <button type="button" className="py-2 underline" onClick={() => void chatApi.unsend(selectedId, message.id)
+                                  .then(() => updateMessage(message.id))
+                                  .catch(() => setError('Could not unsend. The recipient may have opened it.'))}>Unsend</button>}
+                              </div>}
+                            </>}
                             <p className={`mt-1 text-[11px] ${message.is_mine ? 'text-background/70' : 'text-muted-foreground'}`}>
                               {displayTime(message.created_at)}{message.is_mine ? ` · ${message.local_status === 'pending' ? 'Sending' : message.local_status === 'failed' ? 'Failed' : 'Sent'}` : ''}
                             </p>
-                            {!message.is_mine && message.local_status !== 'pending' && (
+                            {!message.is_mine && !message.needs_view && message.local_status !== 'pending' && (
                               <ReportButton type="chat_message" id={message.id} label="Report message" variant="ghost" />
                             )}
                             {message.local_status === 'failed' && message.client_message_id && (

@@ -74,9 +74,10 @@ export const chatApi = {
     });
   },
 
-  messages(id: string, options: { cursor?: string; after?: string } = {}): Promise<ChatPageResponse<ChatMessage>> {
+  messages(id: string, options: { cursor?: string; after?: string; watch?: string[] } = {}): Promise<ChatPageResponse<ChatMessage>> {
     const params = new URLSearchParams();
     if (options.cursor) params.set('cursor', options.cursor);
+    options.watch?.forEach((id) => params.append('watch[]', id));
     if (options.after) params.set('after', options.after);
     const query = params.toString();
 
@@ -90,7 +91,15 @@ export const chatApi = {
     });
   },
 
-  markRead(id: string, messageId: string): Promise<ChatEnvelope<{ unread_count: number }>> {
+  keep(id: string, message: string, save: boolean): Promise<ChatEnvelope<ChatMessage>> {
+    return requestJson(`/api/chat/conversations/${encodedPath(id)}/messages/${encodedPath(message)}/saved`, { method: save ? 'PUT' : 'DELETE' });
+  },
+
+  unsend(id: string, message: string): Promise<void> {
+    return requestJson(`/api/chat/conversations/${encodedPath(id)}/messages/${encodedPath(message)}`, { method: 'DELETE' });
+  },
+
+  markRead(id: string, messageId: string): Promise<ChatEnvelope<{ unread_count: number; message: ChatMessage }>> {
     return requestJson(`/api/chat/conversations/${encodedPath(id)}/read`, {
       method: 'POST',
       body: JSON.stringify({ message_id: messageId }),

@@ -196,6 +196,56 @@ class ChatApiTest extends TestCase
         $this->assertNotNull($incremental->json('next_cursor'));
     }
 
+    public function test_view_starts_one_timer_and_shared_save_can_be_undone_by_either_account(): void
+    {
+        [$a,$b] = $this->mutualUsers();
+        $service = app(ChatService::class);
+        $conversation = $service->conversationBetween($a, $b);
+        $message = $service->send($a, $conversation, (string) Str::ulid(), 'Secret body');
+        $path = "/api/chat/conversations/{$conversation->ulid}";
+        $row = "$path/messages/{$message->ulid}";
+        $this->actingAs($b)->getJson($path)->assertDontSee('Secret body');
+        $this->getJson("$path/messages")->assertDontSee('Secret body')->assertJsonPath('data.0.needs_view', true);
+        $this->actingAs($a)->putJson("$row/saved")->assertOk();
+        $this->actingAs($b)->postJson("$path/read", ['message_id' => $message->ulid])->assertJsonPath('data.message.body', 'Secret body')->assertJsonPath('data.message.saved', true);
+        $this->travel(24)->hours();
+        $this->actingAs($a)->deleteJson($row)->assertConflict();
+        $this->actingAs($b)->deleteJson("$row/saved")->assertOk();
+        $this->travel(11)->hours();
+        $this->postJson("$path/read", ['message_id' => $message->ulid])->assertOk();
+        $this->deleteJson("$row/saved")->assertOk();
+        $this->travel(1)->hours();
+        $this->getJson("$path/messages")->assertJsonCount(0, 'data');
+        $this->putJson("$row/saved")->assertNotFound();
+        $this->actingAs($a)->getJson("$path/messages")->assertJsonCount(0, 'data');
+        $this->getJson($path)->assertJsonPath('data.latest_message', null);
+        $this->artisan('chat:purge-expired')->assertSuccessful();
+        foreach ([$a, $b] as $participant) {
+            $participant->forceFill(['legal_hold_at' => now()])->save();
+            $this->artisan('chat:purge-expired --apply')->assertSuccessful();
+            $this->assertDatabaseCount('chat_messages', 1);
+            $participant->forceFill(['legal_hold_at' => null])->save();
+        }
+        $this->artisan('chat:purge-expired --apply')->assertSuccessful();
+        $this->assertDatabaseCount('chat_messages', 0);
+    }
+
+    public function test_unsend_before_view_is_sender_only_and_disappears_for_both(): void
+    {
+        [$a,$b] = $this->mutualUsers();
+        $service = app(ChatService::class);
+        $conversation = $service->conversationBetween($a, $b);
+        $message = $service->send($a, $conversation, (string) Str::ulid(), 'Oops');
+        $path = "/api/chat/conversations/{$conversation->ulid}";
+        $row = "$path/messages/{$message->ulid}";
+        $this->actingAs($b)->deleteJson($row)->assertNotFound();
+        $this->actingAs($a)->deleteJson($row)->assertOk();
+        $this->getJson("$path/messages")->assertJsonCount(0, 'data');
+        $this->actingAs($b)->postJson("$path/read", ['message_id' => $message->ulid])->assertNotFound();
+        $this->getJson('/api/chat/unread-count')->assertJsonPath('data.count', 0);
+        $this->assertDatabaseCount('chat_messages', 1);
+    }
+
     public function test_sync_etag_changes_only_after_durable_chat_state_changes(): void
     {
         [$alice, $ben] = $this->mutualUsers();

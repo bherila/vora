@@ -41,7 +41,7 @@ final class DeliverChatMessageNotification implements ShouldQueue
             return;
         }
 
-        $message = ChatMessage::query()
+        $message = ChatMessage::query()->unexpired()
             ->with(['conversation.participants.user', 'sender'])
             ->where('ulid', $this->messageUlid)
             ->first();

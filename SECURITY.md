@@ -247,3 +247,18 @@ admins. Only the recipient can accept. A decline prevents a repeat invitation.
 Each send requires current shared attendance and acceptance, or current mutual
 account follows with Following enabled. Losing eligibility leaves existing
 participant-only history subject to the normal block rules.
+
+### Message lifetime
+
+A recipient’s first onscreen reveal starts a server-side 12-hour deadline,
+including for messages sent before rollout. Inbox and notification payloads
+omit the body. Unsend and reveal serialize on the message. Unsend hides a
+message immediately while it is still unopened. Saving in chat suspends
+expiry for both participants. Either may unsave, which gives a viewed message
+a fresh 12 hours. Expiry removes access through the application. It cannot
+recall screenshots or other copies already made.
+
+An operator runs `php artisan chat:purge-expired` to count eligible rows and
+adds `--apply` to remove them. This is never scheduled. Both accounts are
+locked and checked for legal hold at purge time. Open reports retain the
+reported message for review. Report evidence has its own lifecycle.

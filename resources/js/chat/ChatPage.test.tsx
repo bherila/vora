@@ -55,16 +55,20 @@ describe('ChatPage', () => {
     (chatApi.conversations as jest.Mock).mockResolvedValue({ success: true, data: [conversation], next_cursor: null });
     (chatApi.conversation as jest.Mock).mockResolvedValue({ success: true, data: conversation });
     (chatApi.messages as jest.Mock).mockResolvedValue({ success: true, data: [incoming], next_cursor: null });
-    (chatApi.markRead as jest.Mock).mockResolvedValue({ success: true, data: { unread_count: 0 } });
+    (chatApi.markRead as jest.Mock).mockResolvedValue({ success: true, data: { unread_count: 0, message: incoming } });
   });
 
   it('renders unread inbox state and opens a selected thread in reading order', async () => {
+    (chatApi.messages as jest.Mock).mockResolvedValueOnce({ success: true, data: [{ ...incoming, body: '', needs_view: true }], next_cursor: null });
     render(<ChatPage />);
 
     const row = await screen.findByRole('button', { name: /Aria/ });
     expect(row).toHaveTextContent('Unread messages: 1');
     fireEvent.click(row);
 
+    const open = await screen.findByText('Open private message');
+    expect(chatApi.markRead).not.toHaveBeenCalled();
+    fireEvent.click(open);
     expect(await screen.findByText('See you later')).toBeInTheDocument();
     expect(chatApi.messages).toHaveBeenCalledWith(conversation.id);
     await waitFor(() => expect(chatApi.markRead).toHaveBeenCalledWith(conversation.id, incoming.id));

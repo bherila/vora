@@ -15,6 +15,8 @@ class ListChatMessagesRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'watch' => ['sometimes', 'array', 'list', 'max:100'],
+            'watch.*' => ['required', 'ulid'],
             'cursor' => ['nullable', 'string', 'max:2048', 'prohibits:after'],
             'after' => ['nullable', 'ulid', 'prohibits:cursor'],
         ];
