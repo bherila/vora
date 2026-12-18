@@ -140,7 +140,7 @@ export async function simulateUploads(queue: UploadQueue | null, options: Simula
       if (ended) return;
       status[index] = 'done';
       confirmed.push(items[index]!);
-      copies.forget([items[index]!]);
+      void copies.forget([items[index]!]);
       active--;
       if (options.stopAfter !== null && confirmed.length >= options.stopAfter) finish();
       else pump();
