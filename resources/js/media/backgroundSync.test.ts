@@ -19,7 +19,7 @@ function install({ syncManager = true, sync = true, locks = true, saveData = fal
     port1 = { onmessage: (_: unknown) => {}, close: () => {} };
     port2 = { postMessage: (data: unknown) => this.port1.onmessage({ data }), close: () => {} };
   } as unknown as typeof MessageChannel;
-  const active = { postMessage(data: unknown, [port]: MessagePort[]) { if (responds) port.postMessage(data); } };
+  const active = { postMessage(data: unknown, [port]: MessagePort[]) { if (responds) port?.postMessage(data); } };
   const registration = { active, sync: sync ? { register: jest.fn(async () => undefined) } : undefined };
   const register = jest.fn(async () => registration);
   Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { register } });
