@@ -1,11 +1,13 @@
 """Exercise release source and filesystem safety without SSH or a database."""
 import hashlib
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import textwrap
+from threading import Thread
 import unittest
 
 SCRIPT = Path(__file__).resolve().parents[2] / 'scripts/deploy-instance-remote.sh'
@@ -196,6 +198,70 @@ class ReleaseWorkflowAncestryTest(unittest.TestCase):
     def test_deploy_job_rejects_a_missing_or_different_tested_commit(self):
         for release_sha in ('', 'main', self.unreviewed):
             self.assertNotEqual(self.deploy_check(self.reviewed, release_sha).returncode, 0, release_sha)
+
+
+class PublicHealthCheckTest(unittest.TestCase):
+    """Exercise the actual release probe with real curl and loopback-only GETs."""
+
+    def probe(self, statuses):
+        requests = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                requests.append(self.path)
+                if self.path == '/login':
+                    self.send_response(302)
+                    self.send_header('Location', '/auth/login?state=private-state')
+                elif self.path == '/auth/login?state=private-state':
+                    self.send_response(statuses.pop(0) if statuses else 500)
+                else:
+                    self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'private-body')
+
+            def log_message(self, *args):
+                pass
+
+        cpanel = job_step(workflow_job('deploy'), 'Verify instance health')
+        linux = job_step(workflow_job('deploy-linux'), 'Verify instance health')
+        self.assertIn('run: *verify_public_health', linux)
+        script = textwrap.dedent(cpanel.split('        run: &verify_public_health |', 1)[1])
+        # Check the retry delay without waiting for real sleeps in every deployment.
+        script = 'sleep() { [[ "$1" == 3 ]] || exit 2; echo waiting; }\n' + script
+        with HTTPServer(('127.0.0.1', 0), Handler) as server:
+            origin = 'http://127.0.0.1:' + str(server.server_port)
+            worker = Thread(target=server.serve_forever, args=(0.01,), daemon=True)
+            worker.start()
+            try:
+                result = subprocess.run(['bash', '-c', script], capture_output=True, text=True, timeout=10,
+                                        env={'PATH': os.environ['PATH'], 'DEPLOY_HEALTH_URL': origin + '/'})
+            finally:
+                server.shutdown()
+                worker.join()
+        for private in (origin, 'private-body', 'private-state'):
+            self.assertNotIn(private, result.stdout + result.stderr)
+        self.assertEqual(requests[:2], ['/up', '/'])
+        return result, requests[2:]
+
+    def test_retries_a_redirected_403_with_a_body_from_the_original_path(self):
+        result, login = self.probe([403, 200])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(login, ['/login', '/auth/login?state=private-state'] * 2)
+        self.assertEqual(result.stdout.count('waiting'), 1)
+        self.assertIn('/login on attempt 1/5 (HTTP 403, redirects 1, curl 22)', result.stderr)
+
+    def test_persistent_denial_fails_after_four_retries(self):
+        result, login = self.probe([403] * 5 + [200])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(login.count('/login'), 5)
+        self.assertEqual(result.stdout.count('waiting'), 4)
+        self.assertIn('/login on attempt 5/5 (HTTP 403', result.stderr)
+
+    def test_other_success_status_does_not_pass(self):
+        result, login = self.probe([204, 200])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(login.count('/login'), 1)
+        self.assertIn('HTTP 204', result.stderr)
 
 
 class ReleaseWorkflowSecretScopeTest(unittest.TestCase):
