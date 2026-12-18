@@ -165,6 +165,28 @@ class AdminSiteFeaturesTest extends TestCase
         $this->assertSame([$other->id], SiteFeatureChange::query()->pluck('user_id')->all());
     }
 
+    public function test_a_reload_after_a_refused_save_shows_the_newer_settings_in_a_long_lived_process(): void
+    {
+        // Each request below starts as a fresh one would in a long-lived
+        // worker: scoped services are rebuilt, but the router keeps the
+        // controller it built for the first request.
+        $admin = User::factory()->admin()->create();
+        $other = User::factory()->admin()->create();
+        $this->actingAs($admin)->getJson('/api/admin/features')->assertOk()->assertJsonPath('data.revision', 0);
+
+        app()->forgetScopedInstances();
+        $this->saveAs($other, ['chat' => false], [], 0)->assertOk()->assertJsonPath('data.revision', 1);
+
+        app()->forgetScopedInstances();
+        $this->saveAs($admin, ['stories' => false], [], 0)->assertStatus(409)->assertJsonPath('data.revision', 1);
+
+        app()->forgetScopedInstances();
+        $reloaded = $this->actingAs($admin)->getJson('/api/admin/features')->assertOk()->assertJsonPath('data.revision', 1);
+        $features = collect($reloaded->json('data.features'))->keyBy('key');
+        $this->assertFalse($features['chat']['enabled']);
+        $this->assertTrue($features['stories']['enabled']);
+    }
+
     public function test_input_is_allowlisted_and_bounded(): void
     {
         $admin = User::factory()->admin()->create();
