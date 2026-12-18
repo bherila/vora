@@ -22,6 +22,7 @@ import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
 import { moduleEnabled } from '@/instance';
 import { useAdaptivePolling } from '@/lib/useAdaptivePolling';
+import { cn } from '@/lib/utils';
 import { SaveToLibraryButton } from '@/library/SaveToLibraryButton';
 import { ChapterBar } from '@/media/ChapterBar';
 import { ChapterEditor } from '@/media/ChapterEditor';
@@ -30,6 +31,7 @@ import { chapterListProblems } from '@/media/chapters';
 import { GalleryRestriction } from '@/media/GalleryRestriction';
 import { MediaDiscussion } from '@/media/MediaDiscussion';
 import { MediaPlayer } from '@/media/MediaPlayer';
+import { MEDIA_STAGE_CLASS, MediaViewerHeader, useHeaderReveal } from '@/media/MediaViewerHeader';
 import { MomentCapture } from '@/media/MomentCapture';
 import { listMoments } from '@/media/moments';
 import { MomentsStrip } from '@/media/MomentsStrip';
@@ -85,6 +87,7 @@ export function MediaViewPage() {
   const previewUrls = useRef(new Set<string>());
   const [pendingPolls, setPendingPolls] = useState(0);
   const [refreshCopies, setRefreshCopies] = useState(false);
+  const { revealed, toggleFromStage } = useHeaderReveal();
 
   const momentsUlid = item?.type === 'video' ? item.ulid : null;
   useEffect(() => {
@@ -219,45 +222,43 @@ export function MediaViewPage() {
     // available on large screens and portrait phones alike. The stage is a fixed
     // fraction of the viewport height; object-contain scales the photo/video up
     // or down to fill it while preserving the original aspect ratio.
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-6">
-      {/* One row: back, who and what on the left; moving, favoriting and
-          editing on the right, with the rarer actions in a menu. On a phone
-          it wraps to two short rows. */}
-      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div className="flex min-w-0 flex-1 items-center gap-3">
+    // On a phone held sideways the stage takes the whole screen and the rest
+    // of the page follows below it.
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-6 phone-landscape:pt-0" data-immersive-media>
+      <MediaViewerHeader
+        revealed={revealed}
+        leading={(
           <Button asChild variant="outline" size="icon-sm" className="shrink-0">
             <a href={backHref} aria-label={backLabel} title={backLabel}><ArrowLeft aria-hidden="true" /></a>
           </Button>
-          {owner && (ownerHref ? (
-            // The name below links to the same profile; this is a larger target, not a second stop.
-            <a href={ownerHref} tabIndex={-1} aria-hidden="true" className="shrink-0">
-              <Avatar name={owner.display_name} src={owner.avatar_url} crop={owner.avatar_crop} sizeClassName="h-8 w-8" />
-            </a>
-          ) : (
-            <span className="shrink-0"><Avatar name={owner.display_name} src={owner.avatar_url} crop={owner.avatar_crop} sizeClassName="h-8 w-8" /></span>
-          ))}
-          <div className="min-w-0">
-            <h1 className="truncate text-lg font-semibold leading-tight">{item.title || item.original_filename || 'Untitled media'}</h1>
-            {(owner || favoriteCount > 0) && (
-              <p className="truncate text-xs text-muted-foreground" data-test="media-byline">
-                {owner && (
-                  <>
-                    {owner.is_self ? null : 'by '}
-                    {ownerHref
-                      ? <a href={ownerHref} className="underline underline-offset-4" title={owner.is_self ? 'Go to your profile' : 'View profile'}>{owner.display_name}</a>
-                      : owner.display_name}
-                    {owner.is_self && ' · Your media'}
-                  </>
-                )}
-                {favoriteCount > 0 && `${owner ? ' · ' : ''}${favoriteCount} ${favoriteCount === 1 ? 'favorite' : 'favorites'}`}
-              </p>
+        )}
+        avatar={owner && (ownerHref ? (
+          // The name below links to the same profile; this is a larger target, not a second stop.
+          <a href={ownerHref} tabIndex={-1} aria-hidden="true" className="shrink-0">
+            <Avatar name={owner.display_name} src={owner.avatar_url} crop={owner.avatar_crop} sizeClassName="h-8 w-8" />
+          </a>
+        ) : (
+          <span className="shrink-0"><Avatar name={owner.display_name} src={owner.avatar_url} crop={owner.avatar_crop} sizeClassName="h-8 w-8" /></span>
+        ))}
+        title={<h1 className="truncate text-lg font-semibold leading-tight">{item.title || item.original_filename || 'Untitled media'}</h1>}
+        subtitle={(owner || favoriteCount > 0) && (
+          <p className="truncate text-xs text-muted-foreground" data-test="media-byline">
+            {owner && (
+              <>
+                {owner.is_self ? null : 'by '}
+                {ownerHref
+                  ? <a href={ownerHref} className="underline underline-offset-4" title={owner.is_self ? 'Go to your profile' : 'View profile'}>{owner.display_name}</a>
+                  : owner.display_name}
+                {owner.is_self && ' · Your media'}
+              </>
             )}
-          </div>
-        </div>
-        <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-end">
-          <NeighbourNav neighbours={neighbours} settled={!imageSettles || imageSettled} label={fromExplore ? 'Explore' : 'Gallery'} variant="compact" />
-          <div className="ml-auto flex items-center gap-2 sm:ml-0">
-            {item.favorited !== undefined && <FavoriteButton type="media" id={item.id} initialFavorited={item.favorited} />}
+            {favoriteCount > 0 && `${owner ? ' · ' : ''}${favoriteCount} ${favoriteCount === 1 ? 'favorite' : 'favorites'}`}
+          </p>
+        )}
+        nav={<NeighbourNav neighbours={neighbours} settled={!imageSettles || imageSettled} label={fromExplore ? 'Explore' : 'Gallery'} variant="compact" />}
+        actions={(
+          <>
+            {item.favorited !== undefined && <FavoriteButton type="media" id={item.id} initialFavorited={item.favorited} labelClassName="sr-only sm:not-sr-only" />}
             {(item.can_save_to_library || item.library_item_ulid) && <SaveToLibraryButton mediaUlid={item.ulid} savedUlid={item.library_item_ulid ?? null} />}
             {editable && profiles && <Button asChild size="sm" variant="outline"><a href={`/m/${encodeURIComponent(item.ulid)}/edit`}>Edit</a></Button>}
             {hasMenu && (
@@ -277,9 +278,9 @@ export function MediaViewPage() {
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
-          </div>
-        </div>
-      </header>
+          </>
+        )}
+      />
       {item.can_report && <ReportButton type="media" id={item.id} showTrigger={false} open={reportOpen} onOpenChange={setReportOpen} />}
 
       {owner?.is_self && item.submitted === false && (
@@ -295,9 +296,9 @@ export function MediaViewPage() {
       )}
       {/* With chapters, a rail beside the stage on wide screens (below it on
           phones) lists them; the stage keeps its viewport-sized height. */}
-      <div className={showChapterRail ? 'grid gap-3 lg:grid-cols-[minmax(0,1fr)_18rem]' : undefined}>
+      <div className={cn('phone-landscape:order-first phone-landscape:-mx-4', showChapterRail && 'grid gap-3 lg:grid-cols-[minmax(0,1fr)_18rem]')}>
         <div className="min-w-0">
-          <div className="flex h-[78svh] items-center justify-center overflow-hidden rounded-md bg-muted">
+          <div className={MEDIA_STAGE_CLASS} onClick={toggleFromStage} data-test="media-stage">
             <MediaPlayer
               item={item}
               className="mx-auto h-full w-full object-contain"

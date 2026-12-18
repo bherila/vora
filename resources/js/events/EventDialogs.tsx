@@ -1,8 +1,10 @@
+import { ArrowLeft, ChevronLeft, ChevronRight, Download, MoreHorizontal, Trash2 } from 'lucide-react';
 import { type KeyboardEvent, type TouchEvent, useEffect, useRef, useState } from 'react';
 
 import { FavoriteButton } from '@/components/favorite-button';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
 import { takenLabel } from '@/events/capture-time';
 import { AttendeePicker } from '@/events/EventForm';
@@ -12,10 +14,12 @@ import { type ReviewAction, ReviewPanel } from '@/events/ReviewPanel';
 import { type EventAttendee, eventError, type EventMediaItem, type EventSettings, type OriginalDownloadOverride, type OriginalDownloads } from '@/events/types';
 import { fetchWrapper } from '@/fetchWrapper';
 import { libraryTerms, moduleEnabled } from '@/instance';
+import { cn } from '@/lib/utils';
 import { SaveToLibraryButton } from '@/library/SaveToLibraryButton';
 import { GalleryRestriction } from '@/media/GalleryRestriction';
 import { MediaDiscussion } from '@/media/MediaDiscussion';
 import { MediaPlayer } from '@/media/MediaPlayer';
+import { MEDIA_STAGE_CLASS, MediaViewerHeader, useHeaderReveal } from '@/media/MediaViewerHeader';
 import { preloadImage } from '@/media/prefetch';
 import { TagBadges } from '@/media/tags';
 import { originalDownloadLabel, VideoQualityBadges } from '@/media/VideoQuality';
@@ -78,6 +82,7 @@ export function EventMediaDialog({ item, onClose, onDeleted, onNavigate, onChoos
   const [error, setError] = useState('');
   const downloadUrl = safeInternalUrl(item.download_url);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const { revealed, toggleFromStage } = useHeaderReveal();
   const interactive = (target: EventTarget): boolean => target instanceof Element
     && !!target.closest('video,input,textarea,select,[contenteditable="true"],[role="slider"],[data-video-controls],[aria-label="Photo versions"]');
   // A photo settles when its image loads or fails; anything else here.
@@ -126,37 +131,94 @@ export function EventMediaDialog({ item, onClose, onDeleted, onNavigate, onChoos
     } catch (error) { setError(eventError(error)); }
     finally { setBusy(false); }
   };
+  const status = eventMediaStatus(item);
+  const taken = takenLabel(item);
+  const navDisabled = busy || navigationBusy || confirmDelete;
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
-    <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl" onKeyDown={keyDown}>
-      <DialogHeader><DialogTitle>{item.title || 'Event media'}</DialogTitle><DialogDescription>{item.uploader.display_name}{item.event ? ` · ${item.event.name}` : ''}{` · ${eventMediaStatus(item)}`}{takenLabel(item) && <span className="block">{takenLabel(item)}</span>}{item.type === 'video' && <span className="mt-1 block"><VideoQualityBadges quality={item.video_quality} /></span>}</DialogDescription></DialogHeader>
-      <TagBadges tags={item.tags} />
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      {onNavigate && <nav aria-label="Media navigation" className="flex items-center justify-between gap-3">
-        <Button variant="outline" size="sm" disabled={!hasPrevious || busy || navigationBusy || confirmDelete} onClick={() => navigate(-1)}>Previous item</Button>
-        {position && <span className="text-sm text-muted-foreground">{position}</span>}
-        <Button variant="outline" size="sm" disabled={!hasNext || busy || navigationBusy || confirmDelete} onClick={() => navigate(1)}>Next item</Button>
-      </nav>}
-      <div className="touch-pan-y touch-pinch-zoom" onTouchStart={startSwipe} onTouchEnd={endSwipe} onTouchCancel={() => { touchStart.current = null; }} data-testid="event-media-surface">
-        <MediaPlayer item={item} className="max-h-[65vh] w-full object-contain" onImageSettled={imageSettles && onSettled ? () => onSettled(item.ulid) : undefined} />
+    {/* The whole screen, like a media page: a one-row header, the media as
+        large as the viewport allows, and the details beside it on wide
+        screens or below it on a phone. */}
+    <DialogContent
+      showCloseButton={false}
+      className="top-0 left-0 block h-[100dvh] max-h-none w-full max-w-none translate-x-0 translate-y-0 overflow-y-auto rounded-none border-0 p-0 shadow-none sm:max-w-none data-[open]:zoom-in-100 data-[closed]:zoom-out-100"
+      onKeyDown={keyDown}
+    >
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-4 phone-landscape:pt-0">
+        <MediaViewerHeader
+          revealed={revealed}
+          leading={(
+            <Button type="button" variant="outline" size="icon-sm" className="shrink-0" aria-label="Close" title="Back to the gallery (Esc)" disabled={busy} onClick={onClose}>
+              <ArrowLeft aria-hidden="true" />
+            </Button>
+          )}
+          title={<DialogTitle className="truncate text-lg leading-tight">{item.title || 'Event media'}</DialogTitle>}
+          subtitle={(
+            <DialogDescription className="truncate text-xs">
+              {item.uploader.display_name}{item.event ? ` · ${item.event.name}` : ''}{status ? ` · ${status}` : ''}
+            </DialogDescription>
+          )}
+          nav={onNavigate && (
+            <nav aria-label="Media navigation" className="flex items-center gap-2">
+              {position && <span className="hidden text-xs whitespace-nowrap text-muted-foreground sm:inline">{position}</span>}
+              <span className="flex items-center">
+                <Button type="button" variant="outline" size="icon-sm" className="rounded-r-none" aria-label="Previous item" title="Previous item (←)" aria-keyshortcuts="ArrowLeft" disabled={!hasPrevious || navDisabled} onClick={() => navigate(-1)}><ChevronLeft aria-hidden="true" /></Button>
+                <Button type="button" variant="outline" size="icon-sm" className="-ml-px rounded-l-none" aria-label="Next item" title="Next item (→)" aria-keyshortcuts="ArrowRight" disabled={!hasNext || navDisabled} onClick={() => navigate(1)}><ChevronRight aria-hidden="true" /></Button>
+              </span>
+            </nav>
+          )}
+          actions={(
+            <>
+              {moduleEnabled('favorites') && <FavoriteButton type="media" id={item.id} initialFavorited={item.favorited} labelClassName="sr-only sm:not-sr-only" />}
+              {moduleEnabled('library') && (item.can_save_to_library || item.library_item_ulid) && <SaveToLibraryButton mediaUlid={item.ulid} savedUlid={item.library_item_ulid ?? null} />}
+              {downloadUrl && (
+                <Button asChild variant="outline" size="icon-sm">
+                  <a href={downloadUrl} download aria-label={originalDownloadLabel(item)} title={originalDownloadLabel(item)}><Download aria-hidden="true" /></a>
+                </Button>
+              )}
+              {item.owned && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button type="button" variant="outline" size="icon-sm" aria-label="More actions" disabled={busy}><MoreHorizontal aria-hidden="true" /></Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem variant="destructive" disabled={confirmDelete} onClick={() => setConfirmDelete(true)}><Trash2 aria-hidden="true" /> Delete my upload</DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+            </>
+          )}
+        />
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {confirmDelete && <div className="grid gap-3 rounded border border-destructive p-3">
+          <p className="text-sm">Delete this upload from the event? Anyone who already saved it keeps their private copy.</p>
+          <div className="flex gap-2"><Button variant="outline" disabled={busy} onClick={() => setConfirmDelete(false)}>Keep upload</Button><Button variant="destructive" disabled={busy} onClick={() => void remove()}>{busy ? 'Deleting…' : 'Confirm delete'}</Button></div>
+        </div>}
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 phone-landscape:order-first phone-landscape:-mx-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+          <div
+            className={cn(MEDIA_STAGE_CLASS, 'touch-pan-y touch-pinch-zoom')}
+            onTouchStart={startSwipe}
+            onTouchEnd={endSwipe}
+            onTouchCancel={() => { touchStart.current = null; }}
+            onClick={toggleFromStage}
+            data-testid="event-media-surface"
+          >
+            <MediaPlayer item={item} className="mx-auto h-full w-full object-contain" onImageSettled={imageSettles && onSettled ? () => onSettled(item.ulid) : undefined} />
+          </div>
+          <aside className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-3 lg:max-h-[78svh] lg:overflow-y-auto phone-landscape:px-4">
+            <TagBadges tags={item.tags} />
+            {taken && <p className="text-sm text-muted-foreground">{taken}</p>}
+            {item.type === 'video' && <VideoQualityBadges quality={item.video_quality} />}
+            {item.owned && <GalleryRestriction key={item.ulid} item={item} />}
+            {item.review && onModerated && <ReviewPanel key={item.review.review_version} item={{ ...item, review: item.review }} onModerated={onModerated} />}
+            {mediaNeedsRefresh(item) && <p className="text-xs text-muted-foreground">{refreshPaused ? 'Automatic updates have paused.' : 'Status updates automatically for a short time.'} {onRefresh && <button type="button" className="underline underline-offset-4" onClick={onRefresh}>Check for updates</button>}</p>}
+            {item.type === 'photo' && <PhotoDetails item={item} />}
+            {item.owned && item.original_download && <OriginalDownloadControl key={item.ulid} item={item} disabled={busy || navigationBusy} onChanged={onRefresh} />}
+            <p className="text-xs text-muted-foreground">Favorites are visible to attendees who can access the media. {moduleEnabled('library') ? `Items you save to ${libraryTerms().yours} stay private and retain access; downloads` : 'Downloads'} are stored on your device.</p>
+            {item.type === 'photo' && onChooseVersion && <PhotoVersionsChooser item={item} onChoose={onChooseVersion} disabled={navDisabled} />}
+            {item.discussion_count != null && <MediaDiscussion key={item.ulid} media={item} eventCount={item.discussion_count} />}
+          </aside>
+        </div>
       </div>
-      {item.owned && <GalleryRestriction key={item.ulid} item={item} />}
-      {item.review && onModerated && <ReviewPanel key={item.review.review_version} item={{ ...item, review: item.review }} onModerated={onModerated} />}
-      {mediaNeedsRefresh(item) && <p className="text-xs text-muted-foreground">{refreshPaused ? 'Automatic updates have paused.' : 'Status updates automatically for a short time.'} {onRefresh && <button type="button" className="underline underline-offset-4" onClick={onRefresh}>Check for updates</button>}</p>}
-      {item.type === 'photo' && <PhotoDetails item={item} />}
-      <div className="flex flex-wrap items-center gap-2">
-        {moduleEnabled('favorites') && <FavoriteButton type="media" id={item.id} initialFavorited={item.favorited} />}
-        {moduleEnabled('library') && (item.can_save_to_library || item.library_item_ulid) && <SaveToLibraryButton mediaUlid={item.ulid} savedUlid={item.library_item_ulid ?? null} />}
-        {downloadUrl && <a href={downloadUrl} download className="text-sm underline underline-offset-4">{originalDownloadLabel(item)}</a>}
-        {item.owned && !confirmDelete && <Button variant="destructive" size="sm" onClick={() => setConfirmDelete(true)}>Delete my upload</Button>}
-      </div>
-      {item.owned && item.original_download && <OriginalDownloadControl key={item.ulid} item={item} disabled={busy || navigationBusy} onChanged={onRefresh} />}
-      <p className="text-xs text-muted-foreground">Favorites are visible to attendees who can access the media. {moduleEnabled('library') ? `Items you save to ${libraryTerms().yours} stay private and retain access; downloads` : 'Downloads'} are stored on your device.</p>
-      {item.type === 'photo' && onChooseVersion && <PhotoVersionsChooser item={item} onChoose={onChooseVersion} disabled={busy || navigationBusy || confirmDelete} />}
-      {item.discussion_count != null && <MediaDiscussion key={item.ulid} media={item} eventCount={item.discussion_count} />}
-      {confirmDelete && <div className="grid gap-3 rounded border border-destructive p-3">
-        <p className="text-sm">Delete this upload from the event? Anyone who already saved it keeps their private copy.</p>
-        <div className="flex gap-2"><Button variant="outline" disabled={busy} onClick={() => setConfirmDelete(false)}>Keep upload</Button><Button variant="destructive" disabled={busy} onClick={() => void remove()}>{busy ? 'Deleting…' : 'Confirm delete'}</Button></div>
-      </div>}
     </DialogContent>
   </Dialog>;
 }
@@ -187,9 +249,9 @@ export function OriginalDownloadControl({ item, disabled = false, onChanged }: O
     } catch (error) { setMode(previous); setError(eventError(error)); }
     finally { setSaving(false); }
   };
-  return <div className="grid gap-1">
+  return <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">
     <Label htmlFor={`original-download-${item.ulid}`}>Downloads of the original</Label>
-    <select id={`original-download-${item.ulid}`} className="rounded border bg-background p-2 text-sm" value={mode} disabled={disabled || saving} onChange={(event) => void change(event.target.value as OriginalDownloadOverride)}>
+    <select id={`original-download-${item.ulid}`} className="w-full min-w-0 rounded border bg-background p-2 text-sm" value={mode} disabled={disabled || saving} onChange={(event) => void change(event.target.value as OriginalDownloadOverride)}>
       <option value="inherit">Follow the event ({eventDefaultLabel[eventDefault]})</option>
       <option value="allow">Allow everyone who can see it</option>
       <option value="block">Only me and the organizers</option>

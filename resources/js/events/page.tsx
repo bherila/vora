@@ -151,6 +151,19 @@ function prefetchCachesOf(ref: RefObject<PrefetchCaches | null>): PrefetchCaches
   };
 }
 
+/**
+ * Brings the tile of the item the viewer showed last into view, when browsing
+ * the viewer moved past what the gallery showed when it opened.
+ */
+function revealTile(ulid: string): void {
+  if (!/^[\w-]+$/.test(ulid)) return;
+  const tile = document.querySelector<HTMLElement>(`a[href*="item=${ulid}"]`);
+  if (!tile) return;
+  const { top, bottom } = tile.getBoundingClientRect();
+  if (top >= 0 && bottom <= window.innerHeight) return;
+  tile.scrollIntoView({ block: 'center' });
+}
+
 /** The image the viewer shows for an item; videos stream HLS, which is never prefetched. */
 function viewerImage(item: EventMediaItem): string | null {
   return item.type === 'photo' && item.upload_status === 'ready' ? item.url : null;
@@ -219,6 +232,9 @@ export function EventsPage() {
   const galleryScroll = useRef(0);
   const galleryPointerStart = useRef<{ anchor: HTMLAnchorElement; scroll: number } | null>(null);
   const itemRef = useRef('');
+  // The tile of the item the viewer showed last, so closing it returns there.
+  const lastShown = useRef('');
+  const [returnTile, setReturnTile] = useState('');
   const openedHere = useRef(false);
   const pendingEdge = useRef<'first' | 'last' | null>(null);
   const previousListing = useRef('');
@@ -308,7 +324,7 @@ export function EventsPage() {
   };
   const restoreScroll = (): void => {
     pendingScrollRestore.current = galleryScroll.current;
-    window.requestAnimationFrame(() => window.scrollTo(0, galleryScroll.current));
+    window.requestAnimationFrame(() => { window.scrollTo(0, galleryScroll.current); revealTile(lastShown.current); });
   };
   const closeItem = (): void => {
     pendingEdge.current = null;
@@ -344,7 +360,7 @@ export function EventsPage() {
         prefetchCaches.current?.listing.clear();
         setListRevision((value) => value + 1);
         pendingScrollRestore.current = galleryScroll.current;
-        window.requestAnimationFrame(() => window.scrollTo(0, galleryScroll.current));
+        window.requestAnimationFrame(() => { window.scrollTo(0, galleryScroll.current); revealTile(lastShown.current); });
       }
       setLocation(window.location.pathname + window.location.search);
     };
@@ -407,7 +423,7 @@ export function EventsPage() {
         if (pendingScrollRestore.current !== null) {
           const scroll = pendingScrollRestore.current;
           pendingScrollRestore.current = null;
-          window.requestAnimationFrame(() => window.scrollTo(0, scroll));
+          window.requestAnimationFrame(() => { window.scrollTo(0, scroll); revealTile(lastShown.current); });
         }
         const edge = pendingEdge.current;
         pendingEdge.current = null;
@@ -529,6 +545,13 @@ export function EventsPage() {
       }
     }
   }, [pages, items, itemUlid, activeIndex]);
+  // A version shown from a group returns to the group's tile.
+  const shownTile = itemUlid && activeIndex >= 0 ? items[activeIndex]?.ulid ?? '' : '';
+  useEffect(() => {
+    if (!shownTile) return;
+    lastShown.current = shownTile;
+    setReturnTile(shownTile);
+  }, [shownTile]);
   const browse = (direction: -1 | 1): void => {
     if (activeIndex < 0) return;
     const target = activeIndex >= 0 ? items[activeIndex + direction] : undefined;
@@ -640,7 +663,7 @@ export function EventsPage() {
     eventUlid ? selectedEvent?.name ?? eventUlid : 'All Events',
     attendeeId ? selectedAttendee?.display_name ?? 'Uploader #' + attendeeId : section === 'mine' ? 'My uploads' : 'All uploaders',
   ].join(' · ');
-  const renderThumbnails = (list: EventMediaItem[], startIndex = 0): ReactNode => <MediaThumbnailGrid items={list} gallerySize={items.length} priorityCount={Math.max(0, THUMBNAIL_GRID_FIRST_ROW - startIndex)} selecting={selecting} selectedIds={selectedIds} onSelectionChange={setSelectedIds} canSelect={canSelectItem} getHref={(item) => pageUrl(params, { item: item.ulid })} renderOverlay={(media) => {
+  const renderThumbnails = (list: EventMediaItem[], startIndex = 0): ReactNode => <MediaThumbnailGrid items={list} gallerySize={items.length} priorityCount={Math.max(0, THUMBNAIL_GRID_FIRST_ROW - startIndex)} selecting={selecting} selectedIds={selectedIds} onSelectionChange={setSelectedIds} canSelect={canSelectItem} getHref={(item) => pageUrl(params, { item: item.ulid })} keepMountedUlid={returnTile || undefined} renderOverlay={(media) => {
     const item = byId.get(media.id);
     if (!item) return null;
     const status = eventMediaStatus(item);
