@@ -8,16 +8,15 @@ use App\Http\Requests\Events\EventAttendeeAccessRequest;
 use App\Http\Requests\Events\EventOrganizerIndexRequest;
 use App\Models\Event;
 use App\Models\User;
-use App\Services\Auth\AgeEligibility;
+use App\Services\Admin\AttendeeAccess;
 use App\Support\PaginationMeta;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class EventOrganizerController extends Controller
 {
-    public function __construct(private readonly AgeEligibility $eligibility) {}
+    public function __construct(private readonly AttendeeAccess $access) {}
 
     public function page(): View
     {
@@ -27,13 +26,9 @@ class EventOrganizerController extends Controller
     public function index(EventOrganizerIndexRequest $request): JsonResponse
     {
         $query = User::query()->orderBy('display_name')->orderBy('id');
-        $search = trim((string) $request->validated('search', ''));
-        if ($search !== '') {
-            $query->where(fn (Builder $users) => $users->where('display_name', 'like', '%'.$search.'%')
-                ->orWhere('email', 'like', '%'.$search.'%'));
-        }
+        $this->access->search($query, (string) $request->validated('search', ''));
         if ($request->validated('status') === 'pending') {
-            $query->whereNull('approved_at')->active();
+            $this->access->pending($query);
         } elseif ($request->validated('status') === 'approved') {
             $query->whereNotNull('approved_at')->active();
         }
@@ -60,13 +55,19 @@ class EventOrganizerController extends Controller
         DB::transaction(function () use ($user, $selected): void {
             // Match uploads and Event editing: lock the attendee before Events.
             $attendee = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
-            abort_unless($attendee->isActive() && ! $attendee->isBanned() && $attendee->isApproved()
-                && $attendee->hasVerifiedEmail() && $this->eligibility->reason($attendee) === null,
-                422, 'This attendee must complete verification, approval and eligibility checks before Event access can be changed.');
             $events = Event::query()->where('visibility', EventVisibility::Specific)->orderBy('id')->lockForUpdate()->get();
             // Recheck after locking: visibility may have changed since validation.
             abort_unless(count(array_intersect($selected, $events->pluck('ulid')->all())) === count($selected),
                 422, 'An Event changed. Refresh the attendee list and try again.');
+            // Removing access is always allowed. Adding it needs an account that
+            // could be approved today and has been.
+            $memberOf = DB::table('event_user')->where('user_id', $attendee->id)
+                ->whereIn('event_id', $events->modelKeys())->pluck('event_id')->all();
+            $current = $events->whereIn('id', $memberOf)->pluck('ulid')->all();
+            if (array_diff($selected, $current) !== []) {
+                $blocker = $this->access->membershipBlocker($attendee);
+                abort_if($blocker !== null, 422, $this->access->message($blocker ?? '', 'add them to an Event'));
+            }
             foreach ($events as $event) {
                 if (in_array($event->ulid, $selected, true)) {
                     $event->members()->syncWithoutDetaching([$attendee->id]);
@@ -84,11 +85,7 @@ class EventOrganizerController extends Controller
      */
     private function attendee(User $user, array $memberships): array
     {
-        $reason = match (true) {
-            ! $user->isActive() || $user->isBanned() => 'account_unavailable',
-            ! $user->hasVerifiedEmail() => 'email_verification',
-            default => $this->eligibility->reason($user),
-        };
+        $reason = $this->access->approvalBlocker($user);
 
         return [
             'id' => $user->id, 'display_name' => $user->display_name, 'email' => $user->email,
