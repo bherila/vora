@@ -429,15 +429,28 @@ jobs:
         if: steps.target.outputs.enabled == 'true'
         env:
           DEPLOY_HEALTH_URL: ${{ secrets.DEPLOY_HEALTH_URL }}
-        run: |
+        # Keep this in the workflow so pinned releases predating this check
+        # can use it too. Separate curl processes never have to truncate
+        # /dev/null to retry after a failed response (curl 8.5 exits 23).
+        run: &verify_public_health |
+          set -euo pipefail
           for path in /up / /login; do
-            url="${DEPLOY_HEALTH_URL%/}${path}"
-            status=$(curl --fail-with-body --silent --show-error \
-              --location --max-redirs 3 \
-              --retry 4 --retry-delay 3 --retry-all-errors --max-time 15 \
-              --output /dev/null --write-out '%{http_code}' "$url")
-            test "$status" = 200
-            echo "Health check passed: $url"
+            for attempt in 1 2 3 4 5; do
+              code=0
+              result=$(curl --fail --silent --location --max-redirs 3 --max-time 15 \
+                --output /dev/null --write-out '%{http_code} %{num_redirects}' \
+                "${DEPLOY_HEALTH_URL%/}${path}") || code=$?
+              status=${result%% *}
+              redirects=${result##* }
+              if [[ "$code" == 0 && "$status" == 200 ]]; then
+                echo "Health check passed: $path"
+                break
+              fi
+              # Redirect URLs may include sign-in state. Report only counts and codes.
+              echo "Health check failed for $path on attempt $attempt/5 (HTTP ${status:-000}, redirects ${redirects:-0}, curl $code)" >&2
+              if [[ "$code" == 0 || "$attempt" == 5 ]]; then exit 1; fi
+              sleep 3
+            done
           done
 
       - name: Verify scheduler and queue health
@@ -645,16 +658,7 @@ jobs:
         if: steps.target.outputs.enabled == 'true'
         env:
           DEPLOY_HEALTH_URL: ${{ secrets.DEPLOY_HEALTH_URL }}
-        run: |
-          for path in /up / /login; do
-            url="${DEPLOY_HEALTH_URL%/}${path}"
-            status=$(curl --fail-with-body --silent --show-error \
-              --location --max-redirs 3 \
-              --retry 4 --retry-delay 3 --retry-all-errors --max-time 15 \
-              --output /dev/null --write-out '%{http_code}' "$url")
-            test "$status" = 200
-            echo "Health check passed: $url"
-          done
+        run: *verify_public_health
 
       - name: Verify scheduler and queue health
         if: steps.target.outputs.enabled == 'true'
