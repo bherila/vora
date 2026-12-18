@@ -23,12 +23,15 @@ const settings = { is_admin: true, viewer_id: 3, featured_curators: [attendees[1
 const media = { id: 11, ulid: 'media-one', character_id: null, type: 'video', purpose: 'gallery', title: 'Welcome video', mime_type: 'video/mp4', size_bytes: 5, audience: 'specific', discoverable: false, upload_status: 'ready', url: null, thumbnail_url: null, video: null, interests: [], character: null, created_at: null, event: { ulid: event.ulid, name: event.name }, uploader: attendees[1], owned: false, download_url: null, favorited: false };
 const meta = { current_page: 1, last_page: 2, per_page: 24, total: 25, has_more: true };
 
-function mockRequests(rows: unknown[] = [media]) {
+const tags = [{ id: 1, slug: 'official', name: 'Official', promoted: true }, { id: 2, slug: 'ceremony', name: 'Ceremony', promoted: true }];
+
+function mockRequests(rows: unknown[] = [media], tagged = false) {
   jest.mocked(fetchWrapper.get).mockImplementation(async (url) => {
+    if (url === '/api/admin/media-tags') return { data: tags };
     if (url === '/api/events') return { data: [event, dinner] };
     if (url === '/api/events/attendees') return { data: attendees };
     if (url === '/api/events/settings') return { data: settings };
-    if (url.startsWith('/api/events/media?')) return { data: rows, meta };
+    if (url.startsWith('/api/events/media?')) return { data: rows, meta: tagged && url.includes('page=2') ? { ...meta, current_page: 2, has_more: false } : meta, tags: tagged ? tags : [] };
     if (url === '/api/events/media/media-one') return { data: { ...media, video: { status: 'ready', master_url: '/api/events/hls/master.m3u8' }, download_url: '/api/events/media/media-one/download', can_save_to_library: true } };
     throw new Error(`Unexpected URL ${url}`);
   });
@@ -46,6 +49,50 @@ class FakeImage {
 
 describe('EventsPage', () => {
   beforeEach(() => { jest.resetAllMocks(); Object.defineProperty(window, 'PointerEvent', { configurable: true, value: MouseEvent }); window.scrollTo = jest.fn(); jest.mocked(readInitialData).mockReturnValue({}); window.history.replaceState({}, '', '/events'); localStorage.clear(); mockRequests(); });
+
+  it('combines a tag shortcut with source and uploader filters and resets pagination', async () => {
+    mockRequests([{ ...media, tags }], true);
+    window.history.replaceState({}, '', '/events?page=2');
+    render(<EventsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Official' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Filter media' }));
+    fireEvent.change(screen.getByLabelText('Uploaded by'), { target: { value: '7' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Ceremony' }));
+    await waitFor(() => expect(fetchWrapper.get).toHaveBeenCalledWith('/api/events/media?page=1&source=official&tag=ceremony&attendee_id=7'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Community' }));
+    await waitFor(() => expect(fetchWrapper.get).toHaveBeenCalledWith('/api/events/media?page=1&source=community&tag=ceremony&attendee_id=7'));
+  });
+
+  it('reviews the selected uploads before tagging and reloads the gallery', async () => {
+    render(<EventsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Select' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select all loaded items' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tag selected' }));
+    await screen.findByRole('option', { name: 'Official' });
+    expect(fetchWrapper.post).not.toHaveBeenCalled();
+    jest.mocked(fetchWrapper.post).mockResolvedValue({ data: { confirmation: 'token', matched: 1, changed: 1, label: 'Official', events: 1, uploaders: 1 } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview changes' }));
+    expect(await screen.findByText('1 of 1 uploads will change')).toBeInTheDocument();
+    const expected = { files: [media.ulid], scope: 'selected', action: 'add', label: 'official' };
+    expect(fetchWrapper.post).toHaveBeenCalledWith('/api/admin/events/media/tags', expected);
+    fireEvent.click(screen.getByRole('button', { name: 'Add Official' }));
+    expect(fetchWrapper.post).toHaveBeenCalledWith('/api/admin/events/media/tags', { ...expected, confirmation: 'token' });
+    expect(await screen.findByRole('button', { name: 'Select' })).toBeInTheDocument();
+  });
+
+  it('keeps MCP proposals bound to the suggested Event and uploader until reviewed', async () => {
+    window.history.replaceState({}, '', '/events?event_ulid=event-one&attendee_id=7#proposal=abc&action=add&label=official');
+    render(<EventsPage />);
+    await screen.findByRole('option', { name: 'Official' });
+    expect(screen.getByLabelText('Action')).toBeDisabled();
+    expect(fetchWrapper.post).not.toHaveBeenCalled();
+    jest.mocked(fetchWrapper.post).mockRejectedValueOnce('Proposal expired');
+    fireEvent.click(screen.getByRole('button', { name: 'Preview changes' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Proposal expired');
+    expect(fetchWrapper.post).toHaveBeenCalledWith('/api/admin/events/media/tags', { event_ulid: 'event-one', attendee_id: '7', scope: 'matching', proposal: 'abc', action: 'add', label: 'official' });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(window.location.hash).toBe('');
+  });
 
   it('loads visible events and requires an explicit event before upload', async () => {
     render(<EventsPage />);

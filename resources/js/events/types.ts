@@ -1,4 +1,5 @@
 import type { BorderCrop } from '@/media/CroppedImage';
+import type { MediaTag } from '@/media/tags';
 import type { MediaItem } from '@/media/types';
 import type { EventCaptureWindow } from '@/media/uploadDestination';
 
@@ -43,6 +44,7 @@ export interface EventSettings {
 }
 
 export interface EventMediaItem extends MediaItem {
+  tags?: MediaTag[];
   event: { ulid: string; name: string; timezone?: string; original_downloads?: OriginalDownloads } | null;
   /** Device capture time, when the upload reported one. */
   taken_at?: string | null;

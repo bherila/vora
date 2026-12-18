@@ -150,6 +150,8 @@ The signed-in owner grants access for 30 minutes. Keep the bearer out of logs an
 
 An agent can propose a list but cannot consent. An authenticated browser shows a freshly verified list and receives the one-time confirmation value. The POST accepts only that value and the CSRF token. The owner lock serializes confirmations. The server checks the proposal against the connection, owner, files, active links, access settings and membership before it applies the normal Submit plan, under the same transaction. Proposals expire within ten minutes. A changed snapshot requires a fresh review.
 
+An administrator with Events enabled can also have an agent suggest a site tag for one uploader in one Event. The agent gets a short-lived review link. It cannot query that person's uploads, tags or match counts. The admin's browser resolves the suggestion against the current grant and the gallery visibility rules, previews the counts and confirms a snapshot of the matching uploads and existing assignments. Tagging changes no permissions. Gallery filters only advertise labels on media the viewer can already see.
+
 ## Upload copies on this device
 
 - **The browser profile is the owner's.** To resume an interrupted upload, the upload page keeps

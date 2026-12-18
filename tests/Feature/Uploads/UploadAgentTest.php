@@ -51,6 +51,24 @@ class UploadAgentTest extends TestCase
         return $matches[1];
     }
 
+    public function test_only_an_admin_can_propose_tagging_and_the_browser_must_review_while_connected(): void
+    {
+        $event = Event::create(['name' => 'Reception', 'visibility' => 'everyone', 'timezone' => 'UTC']);
+        Media::factory()->for($this->owner)->approved()->create(['purpose' => MediaPurpose::Event, 'event_id' => $event->id]);
+        $args = ['event_ulid' => $event->ulid, 'attendee_id' => $this->owner->id, 'label' => 'official', 'action' => 'add'];
+        $this->token = $this->connect($this->other);
+        $proposal = $this->tool('propose_media_tag', $args);
+        $this->assertEqualsCanonicalizing(['review_url', 'expires_at'], array_keys($proposal));
+        parse_str(parse_url($proposal['review_url'], PHP_URL_FRAGMENT), $fragment);
+        $request = [...$args, 'attendee_id' => (string) $this->owner->id, 'scope' => 'matching', 'proposal' => $fragment['proposal']];
+        $url = '/api/admin/events/media/tags';
+        $this->actingAs($this->other)->postJson($url, [...$request, 'action' => 'remove'])->assertConflict();
+        $confirmation = $this->postJson($url, $request)->assertOk()->assertJsonPath('data.changed', 1)->json('data.confirmation');
+        $this->post('/uploads/agent/revoke')->assertOk();
+        $this->postJson($url, [...$request, 'confirmation' => $confirmation])->assertConflict();
+        $this->assertDatabaseCount('media_tag_assignments', 0);
+    }
+
     private function draft(?User $user = null): Media
     {
         return Media::factory()->for($user ?? $this->owner)->approved()->unsubmitted()->create([

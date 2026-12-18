@@ -21,6 +21,7 @@ import { MediaDiscussion } from '@/media/MediaDiscussion';
 import { MediaPlayer } from '@/media/MediaPlayer';
 import { MEDIA_STAGE_CLASS, MediaViewerHeader, useHeaderReveal } from '@/media/MediaViewerHeader';
 import { preloadImage } from '@/media/prefetch';
+import { TagBadges } from '@/media/tags';
 import { originalDownloadLabel, VideoQualityBadges } from '@/media/VideoQuality';
 import { safeInternalUrl } from '@/security/dom-url';
 
@@ -205,6 +206,7 @@ export function EventMediaDialog({ item, onClose, onDeleted, onNavigate, onChoos
             <MediaPlayer item={item} className="mx-auto h-full w-full object-contain" onImageSettled={imageSettles && onSettled ? () => onSettled(item.ulid) : undefined} />
           </div>
           <aside className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-3 lg:max-h-[78svh] lg:overflow-y-auto phone-landscape:px-4">
+            <TagBadges tags={item.tags} />
             {taken && <p className="text-sm text-muted-foreground">{taken}</p>}
             {item.type === 'video' && <VideoQualityBadges quality={item.video_quality} />}
             {item.owned && <GalleryRestriction key={'restriction-' + item.ulid} item={item} />}
