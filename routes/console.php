@@ -2,6 +2,7 @@
 
 use App\Console\Commands\QueueHealthCommand;
 use App\Models\MailDelivery;
+use App\Models\ProviderInvitation;
 use App\Services\Auth\InviteLineage;
 use App\Services\Location\PlaceImportRuns;
 use Illuminate\Foundation\Inspiring;
@@ -68,6 +69,14 @@ Schedule::command('vora:sync-invite-lineage')
     ->everyFiveMinutes()
     ->withoutOverlapping()
     ->when(fn (): bool => InviteLineage::enabled());
+
+// Record which provider invitations were accepted or revoked, so the Invites
+// page does not show an accepted invitation as expired. Nothing to ask about
+// unless invitations were sent through the provider.
+Schedule::command('vora:refresh-invitation-statuses')
+    ->everyTenMinutes()
+    ->withoutOverlapping()
+    ->when(fn (): bool => ProviderInvitation::query()->where('status', ProviderInvitation::PENDING)->exists());
 
 // Keep replay storage bounded even after delegated access is switched off.
 // This is a host command; it must not enter the embedded provider context.
