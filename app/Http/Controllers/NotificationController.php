@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\User;
 use App\Support\BlockGraph;
 use App\Support\MuteGraph;
+use App\Support\NotificationFeatures;
 use App\Support\PaginationMeta;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -22,6 +23,7 @@ class NotificationController extends Controller
         $query = $viewer->notifications()->getQuery();
         BlockGraph::notificationsVisibleTo($query, $viewer);
         MuteGraph::excludeMutedNotifications($query, $viewer->id);
+        NotificationFeatures::hideUnavailable($query);
         $paginator = $query->paginate((int) config('media.page_size', 24));
 
         $meta = PaginationMeta::from($paginator);
@@ -46,6 +48,7 @@ class NotificationController extends Controller
         $query = $viewer->unreadNotifications()->getQuery();
         BlockGraph::notificationsVisibleTo($query, $viewer);
         MuteGraph::excludeMutedNotifications($query, $viewer->id);
+        NotificationFeatures::hideUnavailable($query);
 
         return response()->json([
             'success' => true,
@@ -59,6 +62,7 @@ class NotificationController extends Controller
         $query = $viewer->notifications()->getQuery()->whereKey($id);
         BlockGraph::notificationsVisibleTo($query, $viewer);
         MuteGraph::excludeMutedNotifications($query, $viewer->id);
+        NotificationFeatures::hideUnavailable($query);
         $notification = $query->first();
         if ($notification === null) {
             return response()->json(['success' => false, 'message' => 'Not found.'], 404);
@@ -75,6 +79,7 @@ class NotificationController extends Controller
         $query = $viewer->unreadNotifications()->getQuery();
         BlockGraph::notificationsVisibleTo($query, $viewer);
         MuteGraph::excludeMutedNotifications($query, $viewer->id);
+        NotificationFeatures::hideUnavailable($query);
         $query->update(['read_at' => now()]);
 
         return response()->json(['success' => true]);

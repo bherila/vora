@@ -83,7 +83,7 @@ class MediaUploadPageTest extends TestCase
 
     public function test_profile_uploads_require_the_profiles_module_and_the_page_needs_some_destination(): void
     {
-        config(['instance.modules.profiles' => false, 'instance.modules.events' => false, 'instance.modules.library' => false]);
+        config(['instance.modules.galleries' => false, 'instance.modules.following' => false, 'instance.modules.events' => false, 'instance.modules.library' => false]);
         $user = User::factory()->approved()->create(['library_enabled' => true]);
 
         $this->actingAs($user)->get('/upload')->assertNotFound();
@@ -102,7 +102,7 @@ class MediaUploadPageTest extends TestCase
 
     public function test_event_destination_only_offers_visible_events_without_needing_profiles(): void
     {
-        config(['instance.modules.profiles' => false, 'instance.modules.events' => true, 'instance.modules.library' => false]);
+        config(['instance.modules.galleries' => false, 'instance.modules.following' => false, 'instance.modules.events' => true, 'instance.modules.library' => false]);
         User::factory()->admin()->create(['id' => 100]);
         $user = User::factory()->approved()->create(['event_uploads_auto_approved' => true]);
         $event = Event::create(['name' => 'Welcome', 'visibility' => 'specific', 'timezone' => 'UTC']);
@@ -131,7 +131,7 @@ class MediaUploadPageTest extends TestCase
 
     public function test_events_are_offered_alongside_the_profile(): void
     {
-        config(['instance.modules.profiles' => true, 'instance.modules.events' => true]);
+        config(['instance.modules.galleries' => true, 'instance.modules.following' => true, 'instance.modules.events' => true]);
         User::factory()->admin()->create(['id' => 100]);
         $user = User::factory()->approved()->create();
         $everyone = Event::create(['name' => 'Open house', 'visibility' => 'everyone', 'timezone' => 'UTC']);
@@ -145,7 +145,7 @@ class MediaUploadPageTest extends TestCase
 
     public function test_collection_destination_requires_storage_and_an_owned_collection(): void
     {
-        config(['instance.profile' => 'vora', 'instance.modules.profiles' => false, 'instance.modules.events' => false, 'instance.modules.library' => true]);
+        config(['instance.profile' => 'vora', 'instance.modules.galleries' => false, 'instance.modules.following' => false, 'instance.modules.events' => false, 'instance.modules.library' => true]);
         $owner = User::factory()->approved()->create(['library_enabled' => true]);
         $recipient = User::factory()->approved()->create(['library_enabled' => true]);
         $family = $owner->libraryCollections()->create(['name' => 'Family']);

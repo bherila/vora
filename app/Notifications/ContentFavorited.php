@@ -5,6 +5,7 @@ namespace App\Notifications;
 use App\Models\User;
 use App\Notifications\Concerns\DeliversWebPush;
 use App\Notifications\Concerns\HasDatabaseActor;
+use App\Notifications\Concerns\RequiresSiteFeatures;
 use App\Notifications\Concerns\SuppressesMutedActor;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -21,6 +22,7 @@ class ContentFavorited extends Notification implements ShouldQueue
     use DeliversWebPush;
     use HasDatabaseActor;
     use Queueable;
+    use RequiresSiteFeatures;
     use SuppressesMutedActor;
 
     public function __construct(
@@ -35,6 +37,10 @@ class ContentFavorited extends Notification implements ShouldQueue
      */
     public function via(object $notifiable): array
     {
+        if (! $this->siteFeaturesOn()) {
+            return [];
+        }
+
         if ($this->actorIsMuted($notifiable, $this->actor->id)) {
             return [];
         }

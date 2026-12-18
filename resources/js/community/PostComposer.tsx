@@ -67,7 +67,7 @@ const AUDIENCE_LABELS: Record<Audience, string> = {
 function attachmentTypes(): Array<{ value: AttachmentType; label: string }> {
   return [
     ...(moduleEnabled('personas') ? [{ value: 'character' as const, label: 'Character' }] : []),
-    ...(moduleEnabled('profiles') ? [{ value: 'media' as const, label: 'Media' }] : []),
+    ...(moduleEnabled('galleries') ? [{ value: 'media' as const, label: 'Media' }] : []),
     ...(moduleEnabled('stories') ? [{ value: 'story' as const, label: 'Story' }] : []),
   ];
 }
@@ -132,7 +132,7 @@ export function PostComposer({ onCreated, contextInterest = null, lockContext = 
 
     void Promise.allSettled([
       personasEnabled ? fetchWrapper.get('/api/characters') as Promise<CharacterResponse> : Promise.reject(new Error('off')),
-      moduleEnabled('profiles') ? fetchWrapper.get('/api/media') as Promise<PagedResponse<MediaItem>> : Promise.reject(new Error('off')),
+      moduleEnabled('galleries') ? fetchWrapper.get('/api/media') as Promise<PagedResponse<MediaItem>> : Promise.reject(new Error('off')),
       moduleEnabled('stories') ? fetchWrapper.get('/api/stories') as Promise<StoriesResponse> : Promise.reject(new Error('off')),
       interestsEnabled ? fetchWrapper.get('/api/interests') as Promise<InterestsResponse> : Promise.reject(new Error('off')),
     ]).then((results) => {

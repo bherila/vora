@@ -34,7 +34,7 @@ class NotifyFollowersOfPost implements ShouldQueue
 
     public function handle(): void
     {
-        if (! InstanceFeatures::enabled('community')) {
+        if (! InstanceFeatures::enabled('feed')) {
             return;
         }
 

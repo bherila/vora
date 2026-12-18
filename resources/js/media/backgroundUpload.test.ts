@@ -271,6 +271,34 @@ describe('the owner’s choices win', () => {
     expect((await run()).outcome).toBe('nothing');
   });
 
+  it('sends nothing more from a batch whose destination the site turned off, and leaves it to the page', async () => {
+    const other = '8a1f9c2d-3b4e-4f5a-8b6c-7d8e9f0a1b2c';
+    await keepPrepared(backend, clock, 'p1', { destination: EVENT });
+    await keepPrepared(backend, clock, 'p2', { destination: EVENT });
+    await keepPrepared(backend, clock, 'elsewhere', { destination: null, batch: other });
+    let refused = 0;
+    server.hooks.push((url, init) => {
+      if (url !== `${ORIGIN}/api/uploads`) return undefined;
+      const body = JSON.parse(String(init.body)) as { upload_batch: string };
+      if (body.upload_batch !== BATCH) return undefined;
+      refused++;
+      return new Response(JSON.stringify({ success: false, code: 'destination_unavailable', feature: 'events', message: 'Events are turned off on this site.' }), { status: 403 });
+    });
+    const { outcome, messages } = await run();
+    expect(outcome).toBe('done');
+    // One refusal pauses the whole batch; the other batch still uploads.
+    expect(refused).toBe(1);
+    expect(messages).toContainEqual({ type: 'deferred', owner: 1, batch: BATCH, item: 'p1' });
+    expect(messages).not.toContainEqual(expect.objectContaining({ type: 'uploaded', batch: BATCH }));
+    expect(messages).toContainEqual(expect.objectContaining({ type: 'uploaded', batch: other, item: 'elsewhere' }));
+    // Held for the page until the owner retries or picks another destination.
+    expect((await run()).outcome).toBe('nothing');
+    expect(refused).toBe(1);
+    await new UploadQueue(backend, { now: () => clock.now }).hold(1, BATCH, false);
+    await run();
+    expect(refused).toBe(2);
+  });
+
   it('skips a removed file, a discarded batch and a batch the owner left', async () => {
     await keepPrepared(backend, clock, 'gone', { destination: null });
     await keepPrepared(backend, clock, 'left', { destination: null, batch: '6a1f9c2d-3b4e-4f5a-8b6c-7d8e9f0a1b2c' });

@@ -27,7 +27,7 @@ class EventDiscussionTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        config(['instance.modules.events' => true, 'instance.modules.community' => false, 'instance.modules.profiles' => false]);
+        config(['instance.modules.events' => true, 'instance.modules.feed' => false, 'instance.modules.explore' => false, 'instance.modules.galleries' => false, 'instance.modules.following' => false]);
         Notification::fake();
         User::factory()->admin()->create(['id' => 100]);
         $this->viewer = User::factory()->approved()->create();
@@ -113,7 +113,7 @@ class EventDiscussionTest extends TestCase
         $id = $this->postJson($url, ['body' => 'Hello'])->assertCreated()->json('data.id');
         $post = Post::sole();
         $this->assertTrue($post->is_feed_hidden);
-        config(['instance.modules.community' => true]);
+        config(['instance.modules.feed' => true, 'instance.modules.explore' => true]);
         $this->actingAs($this->owner)->getJson("/api/posts/{$post->id}/comments")->assertForbidden();
         $this->postJson("/api/posts/{$post->id}/comments", ['body' => 'No'])->assertNotFound();
         $this->deleteJson("/api/posts/{$post->id}/comments/$id")->assertNotFound();

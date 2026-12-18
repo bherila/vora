@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Enums\MediaPurpose;
+use App\Enums\SiteFeature;
+use App\Exceptions\SiteFeatureRequirementsUnmet;
 use App\Models\Event;
 use App\Models\InviteGrant;
 use App\Models\Media;
@@ -11,6 +13,8 @@ use App\Services\FileStorageService;
 use App\Support\InstanceFeatures;
 use App\Support\SiteFeatures;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -46,7 +50,7 @@ class InstanceProfileTest extends TestCase
             $this->assertTrue($event['modules']['events']);
             $this->assertTrue($event['modules']['library']);
             $this->assertTrue($event['modules']['favorites']);
-            foreach (['chat', 'community', 'personas', 'stories', 'profiles', 'interests'] as $module) {
+            foreach (['chat', 'feed', 'explore', 'personas', 'stories', 'galleries', 'following', 'interests'] as $module) {
                 $this->assertFalse($event['modules'][$module]);
             }
 
@@ -75,7 +79,7 @@ class InstanceProfileTest extends TestCase
     public function test_disabled_modules_deny_pages_and_direct_apis_even_for_admins(): void
     {
         $this->actingAs(User::factory()->admin()->create());
-        foreach (['community', 'chat', 'personas', 'stories', 'profiles', 'interests', 'favorites', 'library', 'events'] as $module) {
+        foreach (array_column(SiteFeature::cases(), 'value') as $module) {
             config(['instance.modules.'.$module => false]);
         }
 
@@ -95,7 +99,7 @@ class InstanceProfileTest extends TestCase
 
     public function test_event_navigation_home_and_account_destinations_do_not_link_disabled_modules(): void
     {
-        config(['instance.profile' => 'event', 'instance.modules' => array_fill_keys(['events', 'library', 'favorites'], true) + array_fill_keys(['community', 'chat', 'personas', 'stories', 'profiles', 'interests'], false)]);
+        config(['instance.profile' => 'event', 'instance.modules' => array_fill_keys(['events', 'library', 'favorites'], true) + array_fill_keys(['feed', 'explore', 'chat', 'personas', 'stories', 'galleries', 'following', 'interests'], false)]);
         $user = User::factory()->approved()->create();
         InviteGrant::factory()->create(['user_id' => $user->id, 'quantity' => 2, 'remaining' => 2]);
         $this->actingAs($user)->get('/')->assertRedirect('/events');
@@ -181,6 +185,62 @@ class InstanceProfileTest extends TestCase
         $this->assertSame(1, app(SiteFeatures::class)->revision());
     }
 
+    /** @return array<string, array{array<string, string>, bool}> */
+    public static function schemaOneInstallations(): array
+    {
+        return [
+            'vora defaults' => [['APP_PROFILE' => 'vora'], true],
+            'event defaults' => [['APP_PROFILE' => 'event'], true],
+            'community without profiles' => [['APP_PROFILE' => 'vora', 'MODULE_PROFILES_ENABLED' => 'false', 'MODULE_INTERESTS_ENABLED' => 'false', 'MODULE_CHAT_ENABLED' => 'false'], true],
+            'event with community and profiles' => [['APP_PROFILE' => 'event', 'MODULE_COMMUNITY_ENABLED' => 'true', 'MODULE_PROFILES_ENABLED' => 'true', 'MODULE_CHAT_ENABLED' => 'false'], true],
+            // Interests now need personal galleries and messaging needs
+            // following; the saved state keeps working until an admin next saves.
+            'interests and chat without profiles' => [['APP_PROFILE' => 'vora', 'MODULE_PROFILES_ENABLED' => 'false'], false],
+        ];
+    }
+
+    /**
+     * A state saved by the release before `community` and `profiles` were
+     * split keeps the same experience, whatever the deployment defaults
+     * become, and the next save writes the current schema with the old keys
+     * beside it for a rollback.
+     *
+     * @param  array<string, string>  $environment
+     */
+    #[DataProvider('schemaOneInstallations')]
+    public function test_a_state_saved_before_the_feature_split_keeps_its_experience(array $environment, bool $meetsRequirements): void
+    {
+        $this->deploy($environment);
+        User::factory()->approved()->admin()->create();
+        $member = User::factory()->approved()->create(['library_enabled' => false]);
+        $before = $this->experience($member);
+
+        $features = [];
+        foreach (['events', 'personas', 'stories', 'chat', 'discussions', 'interests', 'library', 'favorites'] as $key) {
+            $features[$key] = config('instance.modules.'.$key);
+        }
+        $features['community'] = config('instance.modules.feed');
+        $features['profiles'] = config('instance.modules.galleries');
+        $preferences = app(SiteFeatures::class)->preferences();
+        DB::table('settings')->insert(['key' => SiteFeatures::SETTING_KEY, 'value' => json_encode(['schema' => 1, 'revision' => 4, 'features' => $features, 'preferences' => $preferences], JSON_THROW_ON_ERROR), 'created_at' => now(), 'updated_at' => now()]);
+        Cache::flush();
+
+        $this->deploy(['APP_PROFILE' => $environment['APP_PROFILE'] === 'event' ? 'vora' : 'event', 'MODULE_COMMUNITY_ENABLED' => $features['community'] ? 'false' : 'true', 'MODULE_PROFILES_ENABLED' => $features['profiles'] ? 'false' : 'true']);
+        $this->assertSame($before, $this->experience($member));
+        $this->assertSame(4, app(SiteFeatures::class)->revision());
+        $this->assertSame($meetsRequirements, app(SiteFeatures::class)->unmetRequirements() === []);
+
+        if (! $meetsRequirements) {
+            $this->expectException(SiteFeatureRequirementsUnmet::class);
+        }
+        app(SiteFeatures::class)->save([], [], 4);
+        $stored = json_decode((string) DB::table('settings')->where('key', SiteFeatures::SETTING_KEY)->value('value'), true, 8, JSON_THROW_ON_ERROR);
+        $this->assertSame(SiteFeatures::SCHEMA, $stored['schema']);
+        $this->assertSame($features['community'], $stored['features']['community']);
+        $this->assertSame($features['profiles'], $stored['features']['profiles']);
+        $this->assertSame($before, $this->experience($member));
+    }
+
     public function test_a_fresh_installation_follows_its_deployment_defaults_until_a_choice_is_saved(): void
     {
         $this->deploy(['APP_PROFILE' => 'event']);
@@ -214,7 +274,7 @@ class InstanceProfileTest extends TestCase
         $experience['nav'] = $payload['navbar']['navItems'];
         $experience['account_menu'] = $payload['navbar']['accountMenu']['items'];
         $experience['profile_href'] = $payload['navbar']['accountMenu']['profileHref'];
-        foreach (['/api/feed', '/api/events', '/api/chat/conversations', '/api/library/items', '/api/characters', '/api/stories'] as $path) {
+        foreach (['/api/feed', '/api/events', '/api/chat/conversations', '/api/library/items', '/api/characters', '/api/stories', '/api/explore', '/api/users', '/api/users/follow-requests', '/api/side-rail', '/users', '/me'] as $path) {
             $experience['routes'][$path] = $this->getJson($path)->status();
         }
         $this->app['auth']->forgetGuards();
@@ -235,7 +295,8 @@ class InstanceProfileTest extends TestCase
      */
     private function deploy(array $environment): void
     {
-        $keys = ['APP_PROFILE', ...array_map(fn (string $module): string => 'MODULE_'.strtoupper($module).'_ENABLED', array_keys(config('instance.modules')))];
+        // COMMUNITY and PROFILES still seed the keys split from them.
+        $keys = ['APP_PROFILE', 'MODULE_COMMUNITY_ENABLED', 'MODULE_PROFILES_ENABLED', ...array_map(fn (string $module): string => 'MODULE_'.strtoupper($module).'_ENABLED', array_keys(config('instance.modules')))];
         $previous = [];
         foreach ($keys as $key) {
             $previous[$key] = [$_ENV[$key] ?? null, $_SERVER[$key] ?? null, getenv($key)];
@@ -265,7 +326,7 @@ class InstanceProfileTest extends TestCase
 
     public function test_disabled_profiles_hide_gallery_from_others_but_keep_it_for_its_owner_private_saves_and_admin_review(): void
     {
-        config(['instance.modules.profiles' => true]);
+        config(['instance.modules.galleries' => true, 'instance.modules.following' => true]);
         Storage::fake('photos');
         Storage::fake('s3');
         Storage::fake('hls');
@@ -278,7 +339,7 @@ class InstanceProfileTest extends TestCase
         Storage::disk('photos')->put($photo->reviewed_object_key, 'retained-photo');
         Storage::disk('hls')->put('by-id/legacy-gallery/master.m3u8', "#EXTM3U\nstream/index.m3u8");
         $saved = $this->actingAs($viewer)->postJson('/api/library/save', ['media_ulid' => $photo->ulid])->assertCreated()->json('data.ulid');
-        config(['instance.modules.profiles' => false]);
+        config(['instance.modules.galleries' => false, 'instance.modules.following' => false]);
 
         $this->actingAs($viewer)->get('/m/'.$photo->ulid)->assertNotFound();
         $this->getJson('/api/media/by-ulid/'.$photo->ulid)->assertNotFound();
@@ -319,7 +380,7 @@ class InstanceProfileTest extends TestCase
         $event = Event::create(['name' => 'Welcome', 'visibility' => 'everyone', 'timezone' => 'UTC']);
         $media = Media::factory()->for($owner)->approved()->create(['purpose' => MediaPurpose::Event, 'event_id' => $event->id]);
         $avatar = Media::factory()->for($owner)->profilePicture()->approved()->create();
-        config(['instance.modules.profiles' => false, 'instance.modules.events' => true]);
+        config(['instance.modules.galleries' => false, 'instance.modules.following' => false, 'instance.modules.events' => true]);
         $this->actingAs($viewer)->getJson('/api/events/media/'.$media->ulid)->assertOk();
         foreach ([$media, $avatar] as $item) {
             $this->assertTrue(Gate::forUser($owner)->allows('view', $item));

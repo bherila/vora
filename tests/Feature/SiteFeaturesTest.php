@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\SiteFeature;
+use App\Exceptions\SiteFeatureRequirementsUnmet;
 use App\Exceptions\SiteFeaturesConflict;
 use App\Jobs\NotifyFollowersOfPost;
 use App\Models\FollowRequest;
@@ -77,6 +78,64 @@ class SiteFeaturesTest extends TestCase
         $features->enabled('unknown');
     }
 
+    public function test_a_feature_without_one_it_needs_is_refused_with_both_resolutions_and_nothing_is_turned_on(): void
+    {
+        $features = app(SiteFeatures::class);
+        $features->save(['chat' => true, 'following' => true, 'interests' => true, 'galleries' => true], [], 0);
+        $stored = Setting::query()->where('key', SiteFeatures::SETTING_KEY)->value('value');
+
+        try {
+            $features->save(['following' => false, 'galleries' => false], [], 1);
+            $this->fail('A configuration with unmet requirements was saved.');
+        } catch (SiteFeatureRequirementsUnmet $exception) {
+            $this->assertSame([
+                ['feature' => 'chat', 'requires' => 'following', 'message' => 'Messaging needs Following. Only members who follow each other can message each other. Turn on Following, or turn off Messaging.'],
+                ['feature' => 'interests', 'requires' => 'galleries', 'message' => 'Interests needs Personal galleries. Members choose their interests on their profile page. Turn on Personal galleries, or turn off Interests.'],
+            ], $exception->conflicts);
+            $this->assertStringContainsString('Turn on Following, or turn off Messaging.', $exception->getMessage());
+        }
+        $this->assertSame($stored, Setting::query()->where('key', SiteFeatures::SETTING_KEY)->value('value'));
+
+        // Turning a feature on never turns on what it needs.
+        $features->save(['chat' => false, 'following' => false, 'interests' => false, 'galleries' => false], [], 1);
+        try {
+            $features->save(['chat' => true], [], 2);
+            $this->fail('Messaging was saved without following.');
+        } catch (SiteFeatureRequirementsUnmet) {
+        }
+        $this->assertFalse($features->enabled(SiteFeature::Following));
+        $this->assertFalse($features->enabled(SiteFeature::Chat));
+        $features->save(['chat' => true, 'following' => true], [], 2);
+        $this->assertTrue($features->enabled(SiteFeature::Chat));
+        $this->assertSame([], $features->unmetRequirements());
+
+        // Turning off a requirement alone is refused as well.
+        $this->artisan('ops:site-features', ['--set' => ['following=off']])->assertFailed();
+        $this->assertTrue($features->enabled(SiteFeature::Following));
+    }
+
+    public function test_every_feature_has_a_label_a_description_and_known_acyclic_requirements(): void
+    {
+        $labels = [];
+        foreach (SiteFeature::cases() as $feature) {
+            $this->assertNotSame('', $feature->label());
+            $this->assertStringEndsWith('.', $feature->description());
+            $labels[] = $feature->label();
+            foreach ($feature->requires() as $required) {
+                $this->assertNotSame($feature, $required);
+                $this->assertNotContains($feature, $required->requires(), 'Requirements must not form a cycle.');
+                $this->assertNotSame('', $feature->requirementReason($required));
+            }
+        }
+        $this->assertSame(count($labels), count(array_unique($labels)));
+        $this->assertSame([SiteFeature::Following], SiteFeature::Chat->requires());
+        $this->assertSame([SiteFeature::Galleries], SiteFeature::Interests->requires());
+        // Every combination a single requirement allows is valid: every
+        // feature on, every feature off, and each feature alone with what it needs.
+        $this->assertSame([], SiteFeatures::conflicts(array_fill_keys(array_column(SiteFeature::cases(), 'value'), true)));
+        $this->assertSame([], SiteFeatures::conflicts(array_fill_keys(array_column(SiteFeature::cases(), 'value'), false)));
+    }
+
     public function test_a_stale_revision_is_refused_without_writing(): void
     {
         $features = app(SiteFeatures::class);
@@ -125,14 +184,14 @@ class SiteFeaturesTest extends TestCase
         $follower = User::factory()->approved()->create();
         FollowRequest::query()->create(['requester_id' => $follower->id, 'recipient_id' => $author->id, 'status' => FollowRequest::STATUS_ACCEPTED, 'responded_at' => now()]);
 
-        $this->assertTrue(InstanceFeatures::enabled('community'));
-        (new SiteFeatures(app(SettingsService::class)))->save(['community' => false], [], 0);
+        $this->assertTrue(InstanceFeatures::enabled('feed'));
+        (new SiteFeatures(app(SettingsService::class)))->save(['feed' => false], [], 0);
         // What the queue worker does before each job.
         app()->forgetScopedInstances();
         (new NotifyFollowersOfPost(Post::factory()->for($author)->approved()->create()))->handle();
         $this->assertSame(0, $follower->notifications()->count());
 
-        app(SiteFeatures::class)->save(['community' => true], [], 1);
+        app(SiteFeatures::class)->save(['feed' => true], [], 1);
         app()->forgetScopedInstances();
         (new NotifyFollowersOfPost(Post::factory()->for($author)->approved()->create()))->handle();
         $this->assertSame(1, $follower->notifications()->count());
@@ -156,7 +215,7 @@ class SiteFeaturesTest extends TestCase
     public function test_the_browser_bootstrap_matches_the_server_state(): void
     {
         $user = User::factory()->approved()->create(['library_enabled' => false]);
-        app(SiteFeatures::class)->save(['events' => true, 'community' => false], ['library_access' => 'everyone', 'library_name' => 'my_collection'], 0);
+        app(SiteFeatures::class)->save(['events' => true, 'feed' => false], ['library_access' => 'everyone', 'library_name' => 'my_collection'], 0);
         $html = (string) $this->actingAs($user)->get('/user/settings')->assertOk()->getContent();
         preg_match('/<script id="initial-data"[^>]*>\s*(.*?)\s*<\/script>/s', $html, $matches);
         $payload = json_decode($matches[1], true, 512, JSON_THROW_ON_ERROR);
@@ -173,7 +232,7 @@ class SiteFeaturesTest extends TestCase
     public function test_a_chosen_home_whose_feature_is_off_falls_back(): void
     {
         $features = app(SiteFeatures::class);
-        $features->save(['community' => false], ['signed_in_home' => 'feed'], 0);
+        $features->save(['feed' => false], ['signed_in_home' => 'feed'], 0);
         $this->assertSame('/user/settings', $features->homePath());
         $features->save(['events' => true], [], 1);
         $this->assertSame('/events', $features->homePath());

@@ -4,6 +4,7 @@ namespace App\Http\Requests\Post;
 
 use App\Http\Requests\Concerns\ValidatesAudience;
 use App\Models\Interest;
+use App\Rules\PersonasEnabled;
 use App\Services\Post\PostService;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -26,7 +27,7 @@ class StorePostRequest extends FormRequest
     {
         return [
             'body' => ['required', 'string', 'max:2000'],
-            'character_id' => ['nullable', 'integer'],
+            'character_id' => ['nullable', 'integer', new PersonasEnabled],
             'context_interest_slug' => ['nullable', 'string', Rule::exists('interests', 'slug')],
             ...$this->audienceRules(['nullable']),
             'attachments' => ['nullable', 'array', 'max:4'],

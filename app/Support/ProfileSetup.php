@@ -19,7 +19,7 @@ final class ProfileSetup
     {
         return $user !== null
             && $user->profile_setup_at === null
-            && InstanceFeatures::enabled('profiles');
+            && InstanceFeatures::enabled('galleries');
     }
 
     /**

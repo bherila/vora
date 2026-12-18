@@ -11,7 +11,7 @@ type Props = { media: MediaItem } & (
 
 export function MediaDiscussion({ media, eventCount, onStarted }: Props) {
   if (!moduleEnabled('discussions')) return null;
-  if (eventCount === undefined && !moduleEnabled('community')) return null;
+  if (eventCount === undefined && !moduleEnabled('feed')) return null;
   const post = media.canonical_post;
   if (eventCount === undefined && !post) {
     return <StartDiscussion endpoint={`/api/media/by-ulid/${encodeURIComponent(media.ulid)}/discussion`} onStarted={onStarted} />;

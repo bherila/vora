@@ -195,7 +195,7 @@ class OwnMediaListingTest extends TestCase
 
     public function test_your_media_lists_and_discards_unsubmitted_uploads_with_profiles_off(): void
     {
-        config(['instance.profile' => 'event', 'instance.modules.profiles' => false, 'instance.modules.community' => false]);
+        config(['instance.profile' => 'event', 'instance.modules.galleries' => false, 'instance.modules.following' => false, 'instance.modules.feed' => false, 'instance.modules.explore' => false]);
         $draft = Media::factory()->for($this->owner)->create(['audience' => Audience::SpecificPeople, 'submitted_at' => null]);
 
         $this->actingAs($this->owner)->get('/me/media')->assertOk()->assertSee('id="your-media"', false);

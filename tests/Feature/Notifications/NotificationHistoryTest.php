@@ -21,14 +21,14 @@ class NotificationHistoryTest extends TestCase
         $this->get('/notifications')->assertRedirect('/login');
         User::factory()->create(); // Keep the pending account distinct from the primary administrator.
         $this->actingAs(User::factory()->create(['approved_at' => null]))->get('/notifications')->assertRedirect('/pending-approval?source=login');
-        config(['instance.profile' => 'event', 'instance.modules.community' => false, 'instance.modules.profiles' => false]);
+        config(['instance.profile' => 'event', 'instance.modules.feed' => false, 'instance.modules.explore' => false, 'instance.modules.galleries' => false, 'instance.modules.following' => false]);
         $this->actingAs(User::factory()->approved()->create())->get('/notifications')
             ->assertOk()->assertViewIs('notifications.index')->assertSee('notifications-page');
     }
 
     public function test_unsubmitted_uploads_are_a_live_owner_only_reminder_on_event_only_instances(): void
     {
-        config(['instance.profile' => 'event', 'instance.modules.community' => false, 'instance.modules.profiles' => false]);
+        config(['instance.profile' => 'event', 'instance.modules.feed' => false, 'instance.modules.explore' => false, 'instance.modules.galleries' => false, 'instance.modules.following' => false]);
         $this->mock(FileStorageService::class)->shouldReceive('getSignedViewUrl')->andReturn('https://storage.example/view');
         $admin = User::factory()->admin()->create();
         $viewer = User::factory()->approved()->create();

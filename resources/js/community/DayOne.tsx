@@ -149,7 +149,7 @@ export function DayOne({ onboarding, onContinue, onPosted }: DayOneProps) {
                     })}
                   </ul>
                 )}
-                {moduleEnabled('profiles') && (
+                {moduleEnabled('galleries') && (
                   <a href="/users" className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
                     {people !== null && people.length === 0 ? 'Browse people' : 'More people'}
                   </a>

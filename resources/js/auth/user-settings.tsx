@@ -162,7 +162,7 @@ const SETTINGS_TABS = ['account', 'notifications', 'privacy', 'security', 'data'
 type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 function socialSettingsEnabled(): boolean {
-  return moduleEnabled('community') || moduleEnabled('profiles') || moduleEnabled('personas') || moduleEnabled('chat') || moduleEnabled('stories');
+  return moduleEnabled('feed') || moduleEnabled('explore') || moduleEnabled('galleries') || moduleEnabled('following') || moduleEnabled('personas') || moduleEnabled('chat') || moduleEnabled('stories');
 }
 
 function notificationSettingsEnabled(): boolean {
@@ -272,7 +272,7 @@ function normalizeNumberList(value: unknown): number[] {
 
 export function UserSettingsPage() {
   const initialData = getInitialData();
-  const profilesEnabled = moduleEnabled('profiles');
+  const profilesEnabled = moduleEnabled('galleries');
   const socialEnabled = socialSettingsEnabled();
   const notificationsEnabled = notificationSettingsEnabled();
 
@@ -439,12 +439,12 @@ export function UserSettingsPage() {
   // Those fields are nullable/sometimes on the endpoint, so omitting them here
   // leaves them untouched — the account form can never clobber a /me edit.
   const buildNotificationPayload = (): Partial<NotificationPayload> => ({
-    ...(moduleEnabled('community') ? {
+    ...(moduleEnabled('feed') ? {
       notify_new_post: notifyNewPost,
       notify_post_reaction: notifyPostReaction,
       notify_post_comment: notifyPostComment,
     } : {}),
-    ...(moduleEnabled('profiles') ? {
+    ...(moduleEnabled('following') ? {
       notify_follow_request: notifyFollowRequest,
       notify_follow_accepted: notifyFollowAccepted,
     } : {}),
@@ -697,7 +697,7 @@ export function UserSettingsPage() {
               <form className="space-y-4" onSubmit={(event) => void handleNotificationSubmit(event)}>
                 <fieldset className="space-y-3 rounded-md border border-input p-3">
                   <legend className="px-1 text-sm font-medium">In-app notifications</legend>
-                  {moduleEnabled('community') && <><label className="flex items-center gap-2 text-sm">
+                  {moduleEnabled('feed') && <><label className="flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={notifyNewPost} onChange={(event) => setNotifyNewPost(event.target.checked)} />
                     Notify me when someone I follow posts
                   </label>
@@ -709,7 +709,7 @@ export function UserSettingsPage() {
                     <input type="checkbox" checked={notifyPostComment} onChange={(event) => setNotifyPostComment(event.target.checked)} />
                     Notify me when someone comments on my post
                   </label></>}
-                  {moduleEnabled('profiles') && <><label className="flex items-center gap-2 text-sm">
+                  {moduleEnabled('following') && <><label className="flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={notifyFollowRequest} onChange={(event) => setNotifyFollowRequest(event.target.checked)} />
                     Notify me when I receive a follow request
                   </label>
@@ -778,7 +778,7 @@ export function UserSettingsPage() {
         </TabsContent>}
 
         {socialEnabled && <TabsContent value="privacy" className="space-y-4">
-          {moduleEnabled('profiles') && (
+          {moduleEnabled('galleries') && (
             <Card>
               <CardHeader>
                 <CardTitle>Privacy check</CardTitle>

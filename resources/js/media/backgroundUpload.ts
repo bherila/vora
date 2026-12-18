@@ -22,7 +22,7 @@
  */
 import { privateUploadPayload, sendDirect, type ServerUploadDestination, type SignedTargets, type TransferIo, type TransferStep } from '@/media/privateTransfer';
 import type { BackgroundCandidate, ItemState, UploadQueue } from '@/media/uploadQueueStore';
-import { readUploadResponse, UploadHttpError } from '@/media/uploadRequest';
+import { isDestinationUnavailable, readUploadResponse, UploadHttpError } from '@/media/uploadRequest';
 
 const MiB = 1024 * 1024;
 
@@ -204,6 +204,8 @@ export class BackgroundUploader {
   private readonly deadline = new AbortController();
   private current: { owner: number; batch: string; controller: AbortController } | null = null;
   private readonly rowCache = new Map<string, Promise<ServerRows | null>>();
+  /** Batches whose destination the site turned off: left for the page, which explains the choices. */
+  private readonly pausedBatches = new Set<string>();
 
   constructor(private readonly env: BackgroundEnv) {
     this.limits = { ...BACKGROUND_UPLOAD_LIMITS, ...env.limits };
@@ -240,6 +242,7 @@ export class BackgroundUploader {
         // An individually oversized photo stays with the page. Smaller
         // photos further down the queue may still fit.
         if (size > this.limits.bytes) continue;
+        if (this.pausedBatches.has(`${candidate.entry.owner}:${candidate.entry.batch}`)) continue;
         if (this.attempts >= this.limits.files || this.attemptedBytes + size > this.limits.bytes || env.now() - started >= this.limits.startWithinMs || this.deadline.signal.aborted) {
           left = true;
           break;
@@ -533,6 +536,14 @@ export class BackgroundUploader {
       if (ready === true) return context.done(reserved.mediaId, reserved.mediaUlid);
     }
     if (status === 401 || status === 419) return 'signed-out';
+    // The destination's feature was turned off: never send this batch's other
+    // files anywhere, here or elsewhere. Its uploaded files stay private
+    // drafts. The batch is held for the page, which explains the choices and
+    // releases it when the owner retries or picks another destination.
+    if (isDestinationUnavailable(error)) {
+      this.pausedBatches.add(`${owner}:${batch}`);
+      await env.queue.hold(owner, batch, true).catch(() => undefined);
+    }
     if (status !== null && transient(status)) return 'retry';
     // Refused (403, a duplicate, a changed destination, a missing derivative):
     // the page shows it and decides. Nothing is retried here.

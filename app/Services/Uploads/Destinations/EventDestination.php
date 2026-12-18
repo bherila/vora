@@ -6,7 +6,9 @@ use App\Enums\Audience;
 use App\Enums\MediaPurpose;
 use App\Enums\MediaType;
 use App\Enums\ModerationStatus;
+use App\Enums\SiteFeature;
 use App\Enums\UploadDestinationKind;
+use App\Exceptions\UploadDestinationUnavailable;
 use App\Http\Requests\Uploads\SubmitUploadsRequest;
 use App\Models\Event;
 use App\Models\LibraryItem;
@@ -45,6 +47,7 @@ final class EventDestination implements UploadDestinationStrategy
 
     public function resolve(User $user, ?string $ulid): UploadDestination
     {
+        UploadDestinationUnavailable::unless(SiteFeature::Events);
         $event = $ulid === null ? null : $this->events->visibleTo(Event::query(), $user)->where('ulid', $ulid)->first();
 
         return new UploadDestination($this, event: $event ?? abort(404, 'Not found.'));
@@ -226,6 +229,7 @@ final class EventDestination implements UploadDestinationStrategy
 
     private function lockEvent(User $lockedUser, UploadDestination $destination): Event
     {
+        UploadDestinationUnavailable::unless(SiteFeature::Events);
         $event = Event::query()->whereKey($this->event($destination)->id)->lockForUpdate()->first();
         abort_unless($this->events->canView($lockedUser, $event), 404, 'Not found.');
         assert($event instanceof Event);

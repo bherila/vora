@@ -9,6 +9,7 @@ use App\Services\Media\MediaResponseService;
 use App\Services\Privacy\ProfileGate;
 use App\Support\BlockGraph;
 use App\Support\CharacterPresenter;
+use App\Support\InstanceFeatures;
 use App\Support\MuteGraph;
 use App\Support\UserPresenter;
 
@@ -44,13 +45,21 @@ class RecentProfileTrail
     /**
      * @return list<array<string, mixed>>
      */
-    public function cards(User $viewer): array
+    public function cards(User $viewer, bool $forExport = false): array
     {
         $query = RecentProfileVisit::query()
             ->where('viewer_user_id', $viewer->id)
             ->where('visited_at', '>=', now()->subDays(self::RETENTION_DAYS))
             ->latest('visited_at')
             ->latest('id');
+        // A profile whose feature is off has no page to link to. Its visits
+        // are kept for when the feature returns, and re-checked then.
+        // An account export still lists them.
+        foreach ([RecentProfileVisit::TARGET_USER => 'galleries', RecentProfileVisit::TARGET_CHARACTER => 'personas'] as $type => $feature) {
+            if (! $forExport && ! InstanceFeatures::enabled($feature)) {
+                $query->where('target_type', '!=', $type);
+            }
+        }
 
         MuteGraph::excludeMutedProfileTargets(
             $query,

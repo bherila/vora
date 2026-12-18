@@ -286,7 +286,7 @@ describe('UserSettingsPage', () => {
     expect(screen.getByRole('tablist', { name: 'Settings sections' })).toHaveClass('grid-cols-2', 'sm:grid-cols-5');
   });
   it.each(['notifications', 'privacy'])('falls back from disabled social %s settings without requesting disabled modules', (tab) => {
-    mockInstance = { preferences: EVENT_PREFERENCES, modules: { profiles: false, personas: false, community: false, stories: false, chat: false, favorites: false } };
+    mockInstance = { preferences: EVENT_PREFERENCES, modules: { galleries: false, following: false, personas: false, feed: false, explore: false, stories: false, chat: false, favorites: false } };
     window.history.replaceState({}, '', `/user/settings?tab=${tab}`);
     render(<UserSettingsPage />);
     expect(screen.getByRole('tab', { name: 'Account' })).toHaveAttribute('aria-selected', 'true');
@@ -301,7 +301,7 @@ describe('UserSettingsPage', () => {
   });
 
   it('keeps favorite-only notification preferences available to Event attendees without social controls', async () => {
-    mockInstance = { preferences: EVENT_PREFERENCES, modules: { profiles: false, personas: false, community: false, stories: false, chat: false, favorites: true } };
+    mockInstance = { preferences: EVENT_PREFERENCES, modules: { galleries: false, following: false, personas: false, feed: false, explore: false, stories: false, chat: false, favorites: true } };
     window.history.replaceState({}, '', '/user/settings?tab=notifications');
     patch.mockResolvedValue({ ...notificationResponse(), data: { ...notificationResponse().data, notify_favorite: false } });
     render(<UserSettingsPage />);
@@ -319,7 +319,7 @@ describe('UserSettingsPage', () => {
   });
 
   it('checks browser push ownership when Favorites is the only notification module', async () => {
-    mockInstance = { preferences: EVENT_PREFERENCES, modules: { profiles: false, personas: false, community: false, stories: false, chat: false, favorites: true } };
+    mockInstance = { preferences: EVENT_PREFERENCES, modules: { galleries: false, following: false, personas: false, feed: false, explore: false, stories: false, chat: false, favorites: true } };
     mockPushSupported = true;
     jest.mocked(currentBrowserPushSubscription).mockResolvedValue(null);
     const originalNotification = Object.getOwnPropertyDescriptor(globalThis, 'Notification');
