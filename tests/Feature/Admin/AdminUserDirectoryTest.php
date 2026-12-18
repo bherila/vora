@@ -57,7 +57,10 @@ class AdminUserDirectoryTest extends TestCase
     {
         $this->signInAdministrator();
         DB::table('users')->where('id', 1)->update(['is_admin' => false]);
-        $pending = User::factory()->pendingApproval()->disabled()->create(['name' => 'Pending Disabled']);
+        // Pending means an admin could still approve the account: a disabled
+        // account that was never approved is not counted (AttendeeAccess::pending).
+        $pending = User::factory()->pendingApproval()->create(['name' => 'Pending']);
+        User::factory()->pendingApproval()->disabled()->create(['name' => 'Pending Disabled']);
         $restricted = User::factory()->approved()->create();
         $bannedAdmin = User::factory()->admin()->create(['banned_at' => now()]);
         $inactiveRestriction = User::factory()->approved()->create();
@@ -69,7 +72,7 @@ class AdminUserDirectoryTest extends TestCase
         UserRestriction::factory()->create(['user_id' => $inactiveRestriction->id, 'lifted_at' => now()]);
         UserRestriction::factory()->create(['user_id' => $deleted->id]);
 
-        $counts = ['all' => 6, 'pending' => 1, 'restricted' => 2, 'banned' => 1, 'admins' => 2, 'deleted' => 1];
+        $counts = ['all' => 7, 'pending' => 1, 'restricted' => 2, 'banned' => 1, 'admins' => 2, 'deleted' => 1];
         foreach (['pending' => [$pending->id], 'restricted' => [$bannedAdmin->id, $restricted->id],
             'banned' => [$bannedAdmin->id], 'admins' => [$bannedAdmin->id, 1], 'deleted' => [$deleted->id]] as $status => $ids) {
             $response = $this->getJson('/api/admin/users?status='.$status)->assertOk()->assertJsonPath('counts', $counts);

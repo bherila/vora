@@ -269,6 +269,16 @@ accessible to all approved eligible attendees; administrators can access every
 Event regardless of explicit selections. Previously Saved items retain their
 private access when membership is removed.
 
+**Manage attendees**, **Admin → Users** and the Event form apply the same
+rules (`App\Services\Admin\AttendeeAccess`). An account can be approved when
+it is enabled, not banned or deactivated, has a verified email and meets the
+age policy. Approving never re-enables a disabled account. Only approved
+accounts that meet those rules can be added to a restricted Event; anyone can
+be removed, and current members stay on the list when the Event is saved.
+**Pending** means an account that could still be approved: disabled, banned
+and deactivated accounts are not counted. Both screens search name, display
+name and email the same way, with `%` and `_` matched literally.
+
 Account signup invitations and Event membership are separate. A joining link or
 an email invitation does not grant selected-attendee access. Organizers manage
 those grants inside the app after account admission.
