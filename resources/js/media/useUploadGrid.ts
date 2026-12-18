@@ -209,6 +209,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   const passJob = useRef<AbortController | null>(null);
   const checkAgain = useRef(false);
   const rechecks = useRef(0);
+  const resumeAfter = useRef(0);
   const recheckTimer = useRef<number | undefined>(undefined);
   const settleTimer = useRef<number | undefined>(undefined);
   const resuming = useRef(false);
@@ -363,6 +364,9 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
         const status = error instanceof UploadAttemptError ? error.status : null;
         const failure: FailureKind = pausedAs ?? (canceled ? 'stopped' : failureKind(status));
         const reservation = error instanceof UploadAttemptError ? error.reservation : null;
+        if (failure === 'transient' && error instanceof UploadAttemptError && error.retryAfter > 0) {
+          resumeAfter.current = Math.max(resumeAfter.current, Date.now() + error.retryAfter);
+        }
         patch(tile.id, {
           status: 'failed', progress: 0,
           error: pausedAs ? BLOCKED_MESSAGES[pausedAs] : canceled ? 'Stopped before it finished.' : error instanceof Error ? error.message : 'Upload failed.',
@@ -452,6 +456,16 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     if (halted.current || frozen.current || blocked.current === 'account' || tilesRef.current.length === 0) return;
     // Offline, the online event starts the next pass.
     if (navigator.onLine === false) return;
+    // A foreground event must not bypass the last Retry-After once a
+    // request has exhausted its own retries. Coalesce events at the deadline.
+    const deferResume = (): boolean => {
+      const waitMs = resumeAfter.current - Date.now();
+      if (waitMs <= 0) return false;
+      window.clearTimeout(recheckTimer.current);
+      recheckTimer.current = window.setTimeout(() => { void reconcileRef.current(Date.now()); }, Math.min(waitMs, 2_147_483_647));
+      return true;
+    };
+    if (resume && deferResume()) return;
     const gen = generation.current;
     const batch = batchRef.current;
     const controller = new AbortController();
@@ -505,6 +519,9 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
           else if (status === 404) block('account');
           else {
             setNotice('check-failed');
+            if (error instanceof UploadHttpError && error.retryAfter > 0) {
+              resumeAfter.current = Math.max(resumeAfter.current, Date.now() + error.retryAfter);
+            }
             if (rechecks.current < MAX_RECHECKS) {
               rechecks.current++;
               window.clearTimeout(recheckTimer.current);
@@ -533,7 +550,8 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
       } else {
         setNotice((previous) => previous === 'check-failed' ? null : previous);
       }
-      if (resume) {
+      // Another transfer could have been throttled while we read the batch.
+      if (resume && !deferResume()) {
         resumed += expediteStalledRequests(stall);
         const ids = new Set(tilesRef.current.filter((tile) => resumable(tile) && canResume(tile)).map((tile) => tile.id));
         if (ids.size > 0) {
@@ -670,6 +688,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     frozen.current = false;
     generation.current++;
     passJob.current?.abort();
+    resumeAfter.current = 0;
     knownSubmitted.current = 0;
     setAlreadySubmitted(0);
     batchRef.current = nextBatch;
@@ -697,6 +716,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     frozen.current = false;
     generation.current++;
     passJob.current?.abort();
+    resumeAfter.current = 0;
     knownSubmitted.current = submitted;
     setAlreadySubmitted(0);
     batchRef.current = uploadBatch;

@@ -186,6 +186,23 @@ it('retries a failed check and then recovers, without resuming in between', asyn
   expect(uploadMediaFile).toHaveBeenCalledTimes(2);
 });
 
+it.each([429, 503])('honors the final HTTP %i Retry-After across repeated returns', async (status) => {
+  jest.mocked(uploadMediaFile)
+    .mockRejectedValueOnce(new UploadAttemptError('Please wait.', false, null, false, null, status, 30_000))
+    .mockResolvedValue({ id: 9, ulid: ulidOf(9) });
+  render(<Harness />);
+  choose(['a.jpg']);
+  await screen.findByRole('button', { name: 'a.jpg, failed. Retry' });
+
+  for (let i = 0; i < 3; i++) {
+    returnToPage();
+    await tick(8_000);
+  }
+  expect(uploadMediaFile).toHaveBeenCalledTimes(1);
+  await tick(10_000);
+  expect(uploadMediaFile).toHaveBeenCalledTimes(2);
+});
+
 it('resumes a transient failure at most three times however often the page returns', async () => {
   jest.mocked(uploadMediaFile).mockRejectedValue(transient());
   render(<Harness />);
