@@ -119,7 +119,7 @@ final class EventDestination implements UploadDestinationStrategy
             if ($media->canonical_post_id !== null || $media->announcement_post_id !== null || $attached->has($media->id)) {
                 $errors[$media->id] = 'This file has a post or discussion, so it cannot become Event media.';
             } elseif ($saved->has($media->id)) {
-                $errors[$media->id] = 'Someone saved this file to their Library, so it cannot become Event media.';
+                $errors[$media->id] = 'Someone has saved this file privately, so it cannot become Event media.';
             }
         }
 

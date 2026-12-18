@@ -8,11 +8,12 @@ import { UploadProgress } from '@/components/media/UploadProgress';
 import { RestrictionNotice } from '@/components/restriction-notice';
 import { Button } from '@/components/ui/button';
 import { useActiveIdentityId } from '@/identity';
+import { libraryTerms } from '@/instance';
 import type { FolderSelection } from '@/media/folderSelection';
 import { isClipCandidate, isStillCandidate, type LivePhotoPair, pairLivePhotos } from '@/media/livePhoto';
 import { type Audience } from '@/media/types';
 import { type MediaUploadDestination, type ProfileUploadContext, type UploadCollectionOption, type UploadEventOption } from '@/media/uploadDestination';
-import { unfiledLabel, UploadDestinationPicker } from '@/media/UploadDestinationPicker';
+import { UploadDestinationPicker } from '@/media/UploadDestinationPicker';
 import { UploadIdentityChips } from '@/media/UploadIdentityChips';
 import { discardUploadReservation, UploadAttemptError, uploadMediaFile, type UploadTarget } from '@/media/uploadMediaFile';
 import { type QueuedUpload, UploadQueue } from '@/media/UploadQueue';
@@ -66,12 +67,9 @@ function duplicateCheckUrl(destination: MediaUploadDestination, chosen: boolean,
   }
 }
 
-const SKIPPED_PLACES: Record<MediaUploadDestination['kind'], string> = {
-  profile: 'uploaded',
-  event: 'shared here',
-  library: 'in your Library',
-  collection: 'in your Library',
-};
+function skippedPlace(kind: MediaUploadDestination['kind']): string {
+  return kind === 'profile' ? 'uploaded' : kind === 'event' ? 'shared here' : `in ${libraryTerms().yours}`;
+}
 
 function defaultTitleForFile(file: File): string {
   const lastDot = file.name.lastIndexOf('.');
@@ -88,8 +86,6 @@ interface MediaUploaderProps {
   eventUploadsRequireReview: boolean;
   /** The viewer's own collections; null without Library storage. */
   collections: UploadCollectionOption[] | null;
-  /** What the Library is called on this installation. */
-  libraryName: string;
   /** Files shared to the app from another app; queued once each. */
   sharedFiles?: File[] | undefined;
   /** Where Done goes once a batch has finished; without it Done starts a new batch. */
@@ -111,7 +107,6 @@ export function MediaUploader({
   events,
   eventUploadsRequireReview,
   collections,
-  libraryName,
   sharedFiles,
   doneHref,
 }: MediaUploaderProps) {
@@ -411,7 +406,7 @@ export function MediaUploader({
     </p>}
     {unverified && <p role="status" className="text-sm text-muted-foreground">Some files couldn’t be checked in advance. They’ll stay in the queue.</p>}
     {skippedCount > 0 && <p role="status" className="rounded-md bg-muted px-3 py-2 text-sm">
-      {skippedCount} {skippedCount === 1 ? 'file is' : 'files are'} already {SKIPPED_PLACES[destination.kind]} and {skippedCount === 1 ? 'was' : 'were'} skipped.
+      {skippedCount} {skippedCount === 1 ? 'file is' : 'files are'} already {skippedPlace(destination.kind)} and {skippedCount === 1 ? 'was' : 'were'} skipped.
     </p>}
     {folderNotice && <p role="status" className="text-sm text-muted-foreground">{folderNotice}</p>}
     {pending.length > 0 && <>
@@ -424,10 +419,10 @@ export function MediaUploader({
     {destination.kind === 'event' ? (
       <p className="text-sm text-muted-foreground">{eventUploadsRequireReview ? 'Uploads are shared with people who can access this event after review.' : 'Your account can publish completed Event uploads without review. Each item shows its current status.'} Event access controls who can view them.</p>
     ) : destination.kind === 'collection' && !selectedCollection ? (
-      <p className="text-sm text-muted-foreground">Choose one of your collections, or {unfiledLabel(libraryName)} to keep these out of any collection.</p>
+      <p className="text-sm text-muted-foreground">Choose one of your collections, or {libraryTerms().unfiled} to keep these out of any collection.</p>
     ) : destination.kind === 'collection' || destination.kind === 'library' ? (
       <p className="text-sm text-muted-foreground">
-        {selectedCollection?.shared ? `This collection is shared. Its recipients can view and save new uploads${skipReview ? '' : ' after review'}.` : 'Only you can see these uploads in your private Library.'}
+        {selectedCollection?.shared ? `This collection is shared. Its recipients can view and save new uploads${skipReview ? '' : ' after review'}.` : `Only you can see these uploads in ${libraryTerms().yours}.`}
       </p>
     ) : characterId === '' ? (
       <AudienceField
@@ -518,7 +513,6 @@ export function MediaUploader({
             profile={profile !== null}
             events={events}
             collections={collections}
-            libraryName={libraryName}
             disabled={locked}
             onChange={onDestinationChange}
           />

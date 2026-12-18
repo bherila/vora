@@ -26,6 +26,7 @@ use App\Services\Media\MediaResponseService;
 use App\Services\Media\MediaUploadService;
 use App\Support\MediaUploadContext;
 use App\Support\PaginationMeta;
+use App\Support\SiteFeatures;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -117,7 +118,7 @@ class LibraryController extends Controller
         DB::transaction(function () use ($request, $ulid): void {
             $collection = $request->user()->libraryCollections()->where('ulid', $ulid)->lockForUpdate()->firstOrFail();
             $ids = $request->validated('user_ids');
-            abort_unless($request->user()->canUseLibrary() || array_diff($ids, $collection->members()->pluck('users.id')->all()) === [], 403, 'Library storage is not enabled.');
+            abort_unless($request->user()->canUseLibrary() || array_diff($ids, $collection->members()->pluck('users.id')->all()) === [], 403, $this->storageOff());
             $collection->members()->sync($ids);
         });
 
@@ -179,8 +180,8 @@ class LibraryController extends Controller
     {
         $item = $request->user()->libraryItems()->where('ulid', $ulid)->firstOrFail();
         $ids = $request->validated('user_ids');
-        abort_if($item->source === 'saved' && $ids !== [], 422, 'Saved items stay private in your Library.');
-        abort_unless($request->user()->canUseLibrary() || array_diff($ids, $item->members()->pluck('users.id')->all()) === [], 403, 'Library storage is not enabled.');
+        abort_if($item->source === 'saved' && $ids !== [], 422, 'Saved items stay private in '.app(SiteFeatures::class)->yourLibrary().'.');
+        abort_unless($request->user()->canUseLibrary() || array_diff($ids, $item->members()->pluck('users.id')->all()) === [], 403, $this->storageOff());
         $item->members()->sync($ids);
 
         return response()->json(['success' => true]);
@@ -219,7 +220,7 @@ class LibraryController extends Controller
         if ($existing !== null) {
             return response()->json([
                 'success' => false,
-                'message' => 'This file is already in your library.',
+                'message' => 'This file is already in '.app(SiteFeatures::class)->yourLibrary().'.',
                 'duplicate' => ['id' => $existing->id, 'ulid' => $existing->ulid, 'title' => $existing->title],
             ], 409);
         }
@@ -312,6 +313,12 @@ class LibraryController extends Controller
         }
 
         return $data;
+    }
+
+    /** Why an account without Library storage cannot share with anyone new. */
+    private function storageOff(): string
+    {
+        return 'Storage for '.app(SiteFeatures::class)->yourLibrary().' is not enabled for this account.';
     }
 
     private function itemResponse(User $user, LibraryItem $item, int $status = 200): JsonResponse

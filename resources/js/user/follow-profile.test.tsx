@@ -327,7 +327,7 @@ describe('FollowProfilePage (/me)', () => {
     ))).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /manage on your profile/i })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Follow Vex' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /save/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /favorite/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /report/i })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Message' })).toBeNull();
 

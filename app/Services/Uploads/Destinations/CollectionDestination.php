@@ -15,6 +15,7 @@ use App\Services\Library\LibraryService;
 use App\Services\Media\GalleryPrivacy;
 use App\Services\Media\MediaDuplicateService;
 use App\Services\Uploads\UploadDestination;
+use App\Support\SiteFeatures;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -29,6 +30,7 @@ final class CollectionDestination implements UploadDestinationStrategy
         private readonly MediaDuplicateService $duplicates,
         private readonly GalleryPrivacy $privacy,
         private readonly LibraryService $library,
+        private readonly SiteFeatures $features,
     ) {}
 
     public function kind(): UploadDestinationKind
@@ -70,7 +72,7 @@ final class CollectionDestination implements UploadDestinationStrategy
 
     public function duplicateRefusal(): string
     {
-        return 'This file is already in your library.';
+        return 'This file is already in '.$this->features->yourLibrary().'.';
     }
 
     public function postsAsIdentity(): bool
@@ -84,10 +86,11 @@ final class CollectionDestination implements UploadDestinationStrategy
      */
     public function committedRefusal(Media $media, UploadDestination $destination, ?int $characterId, bool $sharedCollection): ?string
     {
+        // Called per file; a match arm runs only when chosen, so the name is read only for that refusal.
         return match (true) {
             ! in_array($media->purpose, [MediaPurpose::Gallery, MediaPurpose::Library], true) => 'Only gallery or Library media can be added to a collection here.',
             $media->purpose === MediaPurpose::Library => null,
-            $media->character instanceof Character && ! $media->character->is_linked => 'Media posted as a Separate persona cannot be added to your Library.',
+            $media->character instanceof Character && ! $media->character->is_linked => 'Media posted as a Separate persona cannot be added to '.$this->features->yourLibrary().'.',
             $media->character_id !== null && ! $media->character instanceof Character => 'This upload cannot be shared.',
             $sharedCollection => 'Media already shared cannot be added to a shared collection here.',
             default => null,

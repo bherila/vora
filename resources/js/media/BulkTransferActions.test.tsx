@@ -31,11 +31,11 @@ describe('BulkTransferActions', () => {
     const saved = jest.fn();
     jest.mocked(fetchWrapper.post).mockRejectedValueOnce('Storage limit reached.').mockResolvedValueOnce({ success: true });
     render(<BulkTransferActions source="events" ulids={['one', 'two']} downloadUlids={['one', 'two']} canSave onSaved={saved} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Save selected to my collection' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save selected to My collection' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Storage limit reached');
     expect(saved).not.toHaveBeenCalled();
     expect(screen.getByText('2 selected')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Save selected to my collection' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save selected to My collection' }));
     await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
     expect(fetchWrapper.post).toHaveBeenLastCalledWith('/api/events/media/bulk-save', { ulids: ['one', 'two'] });
   });

@@ -15,7 +15,8 @@ interface FavoriteButtonProps {
 }
 
 /**
- * Save/unsave toggle for any favoritable item. Optimistic: it flips immediately
+ * Favorite toggle for any favoritable item. Never called Save: Save keeps a
+ * private copy in the Library. Optimistic: it flips immediately
  * and rolls back on error. The server enforces that you can only favorite what
  * you can see, so a 403 simply reverts the toggle.
  */
@@ -52,7 +53,7 @@ export function FavoriteButton({ type, id, initialFavorited, className }: Favori
       className={className}
     >
       <Star className={`h-4 w-4 ${favorited ? 'fill-current' : ''}`} />
-      {type === 'media' ? (favorited ? 'Favorited' : 'Favorite') : (favorited ? 'Saved' : 'Save')}
+      {favorited ? 'Favorited' : 'Favorite'}
     </Button>
   );
 }

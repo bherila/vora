@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
-import { sitePreference } from '@/instance';
+import { libraryTerms } from '@/instance';
 import { type LibraryCollection, libraryError } from '@/library/types';
 
 type BulkAction = 'add' | 'move' | 'remove' | 'delete';
@@ -20,14 +20,14 @@ interface LibraryBulkActionsProps {
   onClear: () => void;
 }
 
-const ACTION_LABELS: Record<BulkAction, string> = {
-  add: 'Add to collection', move: 'Move to collection', remove: 'Remove from collection', delete: 'Remove from Library',
+const ACTION_LABELS: Record<Exclude<BulkAction, 'delete'>, string> = {
+  add: 'Add to collection', move: 'Move to collection', remove: 'Remove from collection',
 };
 
 export function LibraryBulkActions({ itemUlids, collections, currentCollection, enabled, onChanged, onClear }: LibraryBulkActionsProps) {
-  const myCollection = sitePreference('library_name') === 'my_collection';
-  const actionLabels = { ...ACTION_LABELS, delete: myCollection ? 'Remove items' : ACTION_LABELS.delete };
-  const homeName = myCollection ? 'My collection' : 'your Library';
+  const library = libraryTerms();
+  const actionLabels: Record<BulkAction, string> = { ...ACTION_LABELS, delete: library.removeItems };
+  const homeName = library.yours;
   const [action, setAction] = useState<BulkAction | null>(null);
   const [target, setTarget] = useState('');
   const [busy, setBusy] = useState(false);
@@ -58,7 +58,7 @@ export function LibraryBulkActions({ itemUlids, collections, currentCollection, 
     }
   };
 
-  return <div className="space-y-3 rounded-lg border p-3" aria-label={myCollection ? 'Selected items' : 'Selected Library items'}>
+  return <div className="space-y-3 rounded-lg border p-3" aria-label={`Selected ${library.name} items`}>
     <div className="flex flex-wrap items-center gap-2">
       <p className="mr-auto text-sm font-medium" role="status">{itemUlids.length} selected</p>
       {enabled && <Button variant="outline" onClick={() => chooseAction('add')}>Add to collection</Button>}

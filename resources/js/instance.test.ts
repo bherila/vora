@@ -1,5 +1,5 @@
 import { readInitialData } from '@/initialData';
-import { moduleEnabled, sitePreference } from '@/instance';
+import { libraryTerms, moduleEnabled, sitePreference } from '@/instance';
 
 jest.mock('@/initialData', () => ({ readInitialData: jest.fn() }));
 
@@ -36,5 +36,23 @@ describe('instance modules', () => {
     expect(sitePreference('guest_home')).toBe('event_welcome');
     expect(sitePreference('library_access')).toBe('per_account');
     expect(sitePreference('library_name')).toBe('library');
+  });
+});
+
+describe('libraryTerms', () => {
+  it('calls it the Library by default, in every form a page uses', () => {
+    jest.mocked(readInitialData).mockReturnValue({});
+    expect(libraryTerms()).toEqual({ name: 'Library', yours: 'your Library', unfiled: 'Library (no collection)', removeItem: 'Remove from Library', removeItems: 'Remove from Library' });
+  });
+
+  it('uses My collection as one name, and keeps collections for the groups inside it', () => {
+    jest.mocked(readInitialData).mockReturnValue({ instance: { preferences: { library_name: 'my_collection' } } });
+    const terms = libraryTerms();
+    expect(terms.name).toBe('My collection');
+    expect(terms.yours).toBe('My collection');
+    expect(terms.unfiled).toBe('My collection (no collection)');
+    // Never "Remove from My collection" beside "Remove from collection".
+    expect([terms.removeItem, terms.removeItems]).toEqual(['Remove item', 'Remove items']);
+    expect(Object.values(terms).some((text) => /\bmy collection\b|your collection/.test(text))).toBe(false);
   });
 });

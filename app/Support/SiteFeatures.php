@@ -101,6 +101,21 @@ final class SiteFeatures
         return $this->preference(SitePreference::LibraryAccess) === 'everyone';
     }
 
+    /**
+     * What pages call each person's Library, in menus, headings and buttons:
+     * "Library" or "My collection". The browser's libraryTerms() matches.
+     */
+    public function libraryName(): string
+    {
+        return SitePreference::LibraryName->optionLabel($this->preference(SitePreference::LibraryName));
+    }
+
+    /** The viewer's own Library mid-sentence: "your Library" or "My collection". */
+    public function yourLibrary(): string
+    {
+        return $this->preference(SitePreference::LibraryName) === 'my_collection' ? 'My collection' : 'your Library';
+    }
+
     /** Where a signed-in account starts; a chosen home whose feature is off falls back. */
     public function homePath(): string
     {

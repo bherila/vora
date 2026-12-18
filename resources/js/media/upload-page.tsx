@@ -6,7 +6,7 @@ import { BROWSING_PAGE_WIDTH } from '@/components/page-width';
 import { eventFormReturnPath } from '@/events/links';
 import { takeSharedFiles } from '@/events/sharedFiles';
 import { readInitialData } from '@/initialData';
-import { sitePreference } from '@/instance';
+import { libraryTerms } from '@/instance';
 import { libraryReturnPath } from '@/library/links';
 import { type ProfileSetupData, ProfileSetupStep } from '@/media/ProfileSetupStep';
 import { destinationUrl, type MediaUploadDestination, type ProfileUploadContext, type UploadCollectionOption, type UploadEventOption } from '@/media/uploadDestination';
@@ -48,7 +48,7 @@ export function MediaUploadPage() {
   const [destination, setDestination] = useState(upload?.destination);
   const [sharedFiles, setSharedFiles] = useState<File[]>();
   const from = new URLSearchParams(window.location.search).get('from');
-  const libraryName = sitePreference('library_name') === 'my_collection' ? 'My collection' : 'Library';
+  const libraryName = libraryTerms().name;
 
   // A share from another app (public/sw.js) arrives once, flagged in the URL.
   useEffect(() => {
@@ -88,7 +88,7 @@ export function MediaUploadPage() {
           events={upload.events}
           eventUploadsRequireReview={upload.event_uploads_require_review}
           collections={upload.collections}
-          libraryName={libraryName}
+          library={libraryTerms()}
           heading={title}
           back={back}
           sharedFiles={sharedFiles}

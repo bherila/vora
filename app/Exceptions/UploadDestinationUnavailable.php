@@ -4,6 +4,7 @@ namespace App\Exceptions;
 
 use App\Enums\SiteFeature;
 use App\Support\InstanceFeatures;
+use App\Support\SiteFeatures;
 use Illuminate\Http\JsonResponse;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
@@ -37,7 +38,7 @@ final class UploadDestinationUnavailable extends HttpException
         $where = match ($feature) {
             SiteFeature::Events => 'Events are turned off on this site, so files can’t be added to an Event right now.',
             SiteFeature::Galleries => 'Personal galleries are turned off on this site, so files can’t be posted to your profile right now.',
-            SiteFeature::Library => 'The Library is turned off on this site, so files can’t be added to it right now.',
+            SiteFeature::Library => ucfirst(app(SiteFeatures::class)->yourLibrary()).' is turned off on this site, so files can’t be added to it right now.',
             default => $feature->label().' is turned off on this site.',
         };
 

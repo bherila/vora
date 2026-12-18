@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { openPage } from '@/events/links';
 import { useActiveIdentityId } from '@/identity';
+import type { LibraryTerms } from '@/instance';
 import { useOnline } from '@/lib/useOnline';
 import { cn } from '@/lib/utils';
 import { DiscardUnsubmittedButton } from '@/media/DiscardUnsubmittedButton';
@@ -17,7 +18,7 @@ import { droppedFolders, type FolderSelection, pickedFolder } from '@/media/fold
 import { closeLocalBatch } from '@/media/localUploadQueue';
 import { type Audience, formatBytes } from '@/media/types';
 import { type MediaUploadDestination, type ProfileUploadContext, type UploadCollectionOption, type UploadEventOption } from '@/media/uploadDestination';
-import { unfiledLabel, UploadDestinationPicker } from '@/media/UploadDestinationPicker';
+import { UploadDestinationPicker } from '@/media/UploadDestinationPicker';
 import { destinationUnavailable, fetchBatchMedia, pageDestination, pageOwnerId, serverDestination, submitUploads, type UnsubmittedBatch } from '@/media/uploadGridApi';
 import { UploadGridTile } from '@/media/UploadGridTile';
 import { UploadIdentityChips } from '@/media/UploadIdentityChips';
@@ -58,7 +59,7 @@ function audienceReaders(audience: Audience, picked: number, owner: string): str
 }
 
 /** Where a skipped file's copy already is, and why it was skipped. */
-function skipReason(tile: GridTile, place: string, libraryName: string): { title: string; text: string; href: string | null } {
+function skipReason(tile: GridTile, place: string, yourLibrary: string): { title: string; text: string; href: string | null } {
   const noun = tile.type === 'video' ? 'video' : 'photo';
   if (tile.skip?.kind === 'in_event') return {
     title: `Already in ${place}`,
@@ -77,7 +78,7 @@ function skipReason(tile: GridTile, place: string, libraryName: string): { title
   const where = match?.where;
   const title = where === 'not_submitted' ? 'Already uploaded, not submitted'
     : where === 'event' ? 'Already in an event'
-      : where === 'library' ? `Already in your ${libraryName}`
+      : where === 'library' ? `Already in ${yourLibrary}`
         : where === 'persona' ? 'Already on one of your personas'
           : where === 'profile' ? 'Already on your profile' : `Already in ${place}`;
   const text = where === 'not_submitted'
@@ -128,7 +129,8 @@ interface UploadGridProps {
   events: UploadEventOption[] | null;
   eventUploadsRequireReview: boolean;
   collections: UploadCollectionOption[] | null;
-  libraryName: string;
+  /** What this site calls the Library: libraryTerms(). */
+  library: LibraryTerms;
   heading: string;
   back: { href: string; label: string };
   /** Files shared to the app from another app; added once. */
@@ -142,7 +144,7 @@ interface UploadGridProps {
  * and Submit, which shares the batch. Until then only the owner sees them.
  */
 export function UploadGrid({
-  destination, onDestinationChange, profile, events, eventUploadsRequireReview, collections, libraryName, heading, back, sharedFiles,
+  destination, onDestinationChange, profile, events, eventUploadsRequireReview, collections, library, heading, back, sharedFiles,
 }: UploadGridProps) {
   const compact = useCompactLayout();
   const online = useOnline();
@@ -223,8 +225,8 @@ export function UploadGrid({
   const privacyKnown = characterId === null || persona !== undefined;
   const onlyMe = privacyKnown && effectiveAudience === 'specific' && effectiveMembers.length === 0;
   const place = destination.kind === 'event' ? selectedEvent?.name ?? 'an event'
-    : destination.kind === 'collection' ? selectedCollection?.name ?? libraryName
-      : destination.kind === 'library' ? (libraryName === 'Library' ? 'your Library' : libraryName)
+    : destination.kind === 'collection' ? selectedCollection?.name ?? library.name
+      : destination.kind === 'library' ? library.yours
         : ownerName === null ? 'your profile' : `${ownerName}'s profile`;
   const doneHref = isProfile ? '/me'
     : destination.kind === 'collection' && destination.ulid ? `/library?collection=${encodeURIComponent(destination.ulid)}` : back.href;
@@ -237,7 +239,7 @@ export function UploadGrid({
       ? `${selectedEvent.visibility === 'specific' ? 'Selected attendees of' : 'Everyone at'} ${selectedEvent.name}${eventUploadsRequireReview ? ', after review' : ''}. Event access decides this.`
       : 'Only you can see these files.'
     : destination.kind === 'collection' && !selectedCollection
-      ? `Choose one of your collections, or ${unfiledLabel(libraryName)} to keep these out of any collection.`
+      ? `Choose one of your collections, or ${library.unfiled} to keep these out of any collection.`
       : selectedCollection?.shared
         ? `This collection is shared. Its members can view and save these${skipReview ? '' : ' after review'}.`
         : 'Only you. Share the collection to let others view them.';
@@ -548,7 +550,7 @@ export function UploadGrid({
   if (restriction) return <RestrictionNotice restriction={restriction} />;
 
   const reasonTile = reasonFor === null ? undefined : tiles.find((tile) => tile.id === reasonFor);
-  const reason = reasonTile ? skipReason(reasonTile, place, libraryName) : null;
+  const reason = reasonTile ? skipReason(reasonTile, place, library.yours) : null;
   const eventsOnly = grid.started && !!selectedEvent;
   const canSwitchEvent = eventsOnly && !restored?.submitted && (events?.length ?? 0) > 1;
   const locked = (grid.started && chosen && !canSwitchEvent) || submitting || submitted !== null || !!submitWarning;
@@ -700,7 +702,7 @@ export function UploadGrid({
   // Keep one picker within reach even when the first upload is many rows above.
   const destinationPicker = <div className="min-w-0">
     <UploadDestinationPicker destination={destination} profile={!eventsOnly && profile !== null} events={events}
-      collections={eventsOnly ? null : collections} libraryName={libraryName}
+      collections={eventsOnly ? null : collections}
       disabled={locked || working} onChange={onDestinationChange} />
     {chooseBeforeSubmit && <p className="mt-1.5 text-sm text-muted-foreground">
       {noEvents ? 'No events are available. Ask an organizer for access. Your files are private.'

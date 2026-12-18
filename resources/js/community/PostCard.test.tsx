@@ -63,7 +63,7 @@ describe('PostCard', () => {
     expect(screen.queryByRole('button', { name: 'Report post' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Like/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Comments/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Save/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Favorite/ })).toBeNull();
   });
 
   it('keeps comments readable while replacing creation controls for a restricted user', async () => {
@@ -131,16 +131,16 @@ describe('PostCard', () => {
     expect(screen.queryByRole('img', { name: 'Portrait' })).toBeNull();
   });
 
-  it('offers Save only when the server reports saved state and Favorites is on', () => {
+  it('offers Favorite only when the server reports favorited state and Favorites is on', () => {
     const { rerender } = render(<PostCard post={post} />);
-    expect(screen.queryByRole('button', { name: /Save/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Favorite/ })).toBeNull();
 
     rerender(<PostCard post={{ ...post, favorited: true }} />);
-    expect(screen.getByRole('button', { name: 'Saved' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Favorited' })).toHaveAttribute('aria-pressed', 'true');
 
     mockFavoritesEnabled = false;
     rerender(<PostCard post={{ ...post, id: 13, favorited: false }} />);
-    expect(screen.queryByRole('button', { name: /Save/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Favorite/ })).toBeNull();
   });
 
   it('puts the interest and a linked age in the byline', () => {

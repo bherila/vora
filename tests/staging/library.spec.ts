@@ -545,7 +545,7 @@ async function checkPhotoVersions(admin: Page, uploader: Page, viewer: Page, vie
   await expect(viewer).toHaveURL(new RegExp(`item=${heic.data.ulid}`));
   await expect(viewer.getByRole('dialog').getByRole('link', { name: 'Download', exact: true })).toHaveAttribute('href', `/api/events/media/${heic.data.ulid}/download`);
   const saving = viewer.waitForResponse((response) => response.url().endsWith('/api/library/save') && response.request().method() === 'POST');
-  await viewer.getByRole('dialog').getByRole('button', { name: 'Save to my collection', exact: true }).click();
+  await viewer.getByRole('dialog').getByRole('button', { name: 'Save to My collection', exact: true }).click();
   const saved = await saving;
   expect(saved.ok()).toBeTruthy();
   expect(saved.request().postDataJSON()).toEqual(expect.objectContaining({ media_ulid: heic.data.ulid }));
@@ -708,7 +708,7 @@ test('Event profile real media inherits restricted access, visible favorites and
     expect(await download.failure()).toBeNull();
     expect((await zipEntryNames(download)).sort()).toEqual([`media-${photo.data.ulid}.${photoExtension}`, `media-${video.data.ulid}.mp4`].sort());
     const bulkSaved = recipient.waitForResponse((response) => response.url().endsWith('/api/events/media/bulk-save') && response.request().method() === 'POST');
-    await recipient.getByRole('button', { name: 'Save selected to my collection', exact: true }).click();
+    await recipient.getByRole('button', { name: 'Save selected to My collection', exact: true }).click();
     expect((await bulkSaved).ok()).toBeTruthy();
     const savedItems = (await success<{ data: Item[] }>(recipient, 'GET', '/api/library/items')).data;
     const savedPhoto = savedItems.find((item) => item.title === photoTitle)!;

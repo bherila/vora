@@ -115,7 +115,7 @@ it('explains that uploads can start before choosing an event and keeps sharing s
   expect(screen.getByText('Submitting adds these to Party. Everyone at the event can see them after review.')).toBeInTheDocument();
 });
 
-it('opens on the Library with nothing chosen until a collection or My Library (no collection) is picked', () => {
+it('opens on the Library with nothing chosen until a collection or Library (no collection) is picked', () => {
   mockDestination = { kind: 'collection', ulid: null };
   window.history.replaceState({}, '', '/upload?to=library&from=%2Flibrary%3Fsection%3Dall');
   render(<MediaUploadPage />);
@@ -124,8 +124,8 @@ it('opens on the Library with nothing chosen until a collection or My Library (n
   expect(screen.getByRole('link', { name: /Back to Library/ })).toHaveAttribute('href', '/library?section=all');
   const picker = screen.getByLabelText('Upload to');
   expect(picker).toHaveValue('');
-  expect(screen.getByRole('option', { name: 'Choose a collection or My Library (no collection)' })).toBeInTheDocument();
-  expect(screen.getByText(/Choose one of your collections, or My Library \(no collection\)/)).toBeInTheDocument();
+  expect(screen.getByRole('option', { name: 'Choose a collection or Library (no collection)' })).toBeInTheDocument();
+  expect(screen.getByText(/Choose one of your collections, or Library \(no collection\)/)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Add 0 files to Library' })).toBeDisabled();
   expect(screen.queryByRole('group', { name: 'Post as' })).toBeNull();
 
@@ -143,12 +143,12 @@ it('opens on the Library with nothing chosen until a collection or My Library (n
   expect(screen.getByRole('group', { name: 'Post as' })).toBeInTheDocument();
 });
 
-it('opens on My Library (no collection) when that is the destination asked for', () => {
+it('opens on Library (no collection) when that is the destination asked for', () => {
   mockDestination = { kind: 'library' };
   window.history.replaceState({}, '', '/upload?to=my-library');
   render(<MediaUploadPage />);
 
   expect(screen.getByLabelText('Upload to')).toHaveValue('library');
-  expect(screen.getByRole('option', { name: 'My Library (no collection)' })).toBeInTheDocument();
+  expect(screen.getByRole('option', { name: 'Library (no collection)' })).toBeInTheDocument();
   expect(screen.getByText('Only you. Share the collection to let others view them.')).toBeInTheDocument();
 });

@@ -1,3 +1,4 @@
+import { libraryTerms } from '@/instance';
 import {
   destinationValue,
   type MediaUploadDestination,
@@ -14,7 +15,6 @@ interface UploadDestinationPickerProps {
   events: UploadEventOption[] | null;
   /** Null without Library storage. */
   collections: UploadCollectionOption[] | null;
-  libraryName: string;
   disabled: boolean;
   onChange: (destination: MediaUploadDestination) => void;
 }
@@ -25,7 +25,8 @@ interface UploadDestinationPickerProps {
  * Library with nothing chosen, it shows a placeholder until the viewer picks.
  * Hidden when the current destination is the only one there is.
  */
-export function UploadDestinationPicker({ destination, profile, events, collections, libraryName, disabled, onChange }: UploadDestinationPickerProps) {
+export function UploadDestinationPicker({ destination, profile, events, collections, disabled, onChange }: UploadDestinationPickerProps) {
+  const library = libraryTerms();
   const value = destinationValue(destination);
   const values = [
     ...(profile ? ['profile'] : []),
@@ -43,13 +44,13 @@ export function UploadDestinationPicker({ destination, profile, events, collecti
         disabled={disabled || values.length === 0}
         className="w-full rounded-md border border-input bg-background px-3 py-2 font-normal"
       >
-        {!chosen && <option value="">{destination.kind === 'collection' ? `Choose a collection or ${unfiledLabel(libraryName)}` : 'Choose an event'}</option>}
+        {!chosen && <option value="">{destination.kind === 'collection' ? `Choose a collection or ${library.unfiled}` : 'Choose an event'}</option>}
         {profile && <option value="profile">Your profile</option>}
         {events && events.length > 0 && <optgroup label="Events">
           {events.map((event) => <option key={event.ulid} value={destinationValue({ kind: 'event', ulid: event.ulid })}>{event.name}</option>)}
         </optgroup>}
-        {collections && <optgroup label={libraryName}>
-          <option value="library">{unfiledLabel(libraryName)}</option>
+        {collections && <optgroup label={library.name}>
+          <option value="library">{library.unfiled}</option>
           {collections.map((collection) => <option key={collection.ulid} value={destinationValue({ kind: 'collection', ulid: collection.ulid })}>{collection.name}</option>)}
         </optgroup>}
       </select>
@@ -57,7 +58,3 @@ export function UploadDestinationPicker({ destination, profile, events, collecti
   );
 }
 
-/** The Library outside any collection, named as this installation names its Library. */
-export function unfiledLabel(libraryName: string): string {
-  return `${libraryName === 'Library' ? 'My Library' : libraryName} (no collection)`;
-}

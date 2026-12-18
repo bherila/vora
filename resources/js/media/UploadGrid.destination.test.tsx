@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 
 import { fetchWrapper } from '@/fetchWrapper';
+import { libraryTerms } from '@/instance';
 import type { MediaUploadDestination } from '@/media/uploadDestination';
 import { UploadGrid } from '@/media/UploadGrid';
 import { UploadAttemptError, uploadMediaFile } from '@/media/uploadMediaFile';
@@ -31,8 +32,7 @@ function Harness({ initial }: { initial: MediaUploadDestination }) {
     events={[{ ulid: 'first', name: 'First', visibility: 'everyone' }]}
     eventUploadsRequireReview
     collections={[{ ulid: 'fam', name: 'Family', shared: false }]}
-    libraryName="Library"
-    heading="Upload"
+    library={libraryTerms()} heading="Upload"
     back={{ href: '/library', label: 'Library' }}
   />;
 }
