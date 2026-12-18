@@ -330,4 +330,6 @@ submit, who may see it or where it goes.
   window, DOM or localStorage, so the service worker can share them.
 
 Measurements and physical-device checks for these defaults are tracked in
-#510 and #238.
+#510 and #238. The opt-in procedure, the `?upload-debug=` readout, generated
+fixtures and the container measurement are in
+[Upload storage benchmark](upload-benchmark.md).

@@ -1,7 +1,24 @@
-import { type BatchSummary, type EntryInput, openIndexedDbBackend, UploadQueue } from '@/media/uploadQueueStore';
+import { debugQueueLimits, readUploadDebug } from '@/media/uploadDebug';
+import { type BatchSummary, type EntryInput, openIndexedDbBackend, type QueueLimits, UploadQueue } from '@/media/uploadQueueStore';
 import { QueueWriter, type SkipSet, type StageCandidate } from '@/media/uploadQueueWriter';
 
 let opened: Promise<UploadQueue | null> | undefined;
+
+function openQueue(limits: Partial<QueueLimits> | undefined): Promise<UploadQueue | null> {
+  const usable = typeof indexedDB !== 'undefined' && typeof navigator !== 'undefined' && typeof navigator.storage?.estimate === 'function';
+  if (!usable) return Promise.resolve(null);
+  return openIndexedDbBackend().then((backend) => (backend ? new UploadQueue(backend, limits ? { limits } : {}) : null), () => null);
+}
+
+/**
+ * How this page opens the queue. Always the defaults, except under the local
+ * #510 measurement flag (uploadDebug.ts): off for a baseline, or a 25, 50 or
+ * 100 MiB budget.
+ */
+export function localQueueOptions(): { enabled: boolean; limits: Partial<QueueLimits> | undefined } {
+  const debug = readUploadDebug();
+  return { enabled: debug?.persistence !== 'off', limits: debugQueueLimits(debug) };
+}
 
 /**
  * This page's handle on the device queue, or null where IndexedDB or storage
@@ -10,8 +27,8 @@ let opened: Promise<UploadQueue | null> | undefined;
  */
 export function localQueue(): Promise<UploadQueue | null> {
   if (!opened) {
-    const usable = typeof indexedDB !== 'undefined' && typeof navigator !== 'undefined' && typeof navigator.storage?.estimate === 'function';
-    opened = usable ? openIndexedDbBackend().then((backend) => (backend ? new UploadQueue(backend) : null), () => null) : Promise.resolve(null);
+    const { enabled, limits } = localQueueOptions();
+    opened = enabled ? openQueue(limits) : Promise.resolve(null);
   }
   return opened;
 }
@@ -21,10 +38,14 @@ export function setLocalQueue(queue: UploadQueue | null | undefined): void {
   opened = queue === undefined ? undefined : Promise.resolve(queue);
 }
 
-/** Sign-out: delete every account's local copies before leaving. Never throws. */
+/**
+ * Sign-out: delete every account's local copies before leaving. Never throws.
+ * A measurement with copies off still clears what an earlier run kept.
+ */
 export async function clearLocalUploadCopies(): Promise<void> {
   try {
-    await (await localQueue())?.clearAll();
+    const queue = (await localQueue()) ?? (localQueueOptions().enabled ? null : await openQueue(undefined));
+    await queue?.clearAll();
   } catch { /* Nothing to clear, or storage is unavailable. */ }
 }
 
