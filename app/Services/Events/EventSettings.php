@@ -15,7 +15,10 @@ class EventSettings
 {
     public const FEATURED_CURATOR_IDS = 'event_featured_curator_ids';
 
-    public function __construct(private readonly SettingsService $settings) {}
+    public function __construct(
+        private readonly SettingsService $settings,
+        private readonly EventAttendeeDirectory $directory,
+    ) {}
 
     /** @return list<int> */
     public function featuredCuratorIds(): array
@@ -47,8 +50,17 @@ class EventSettings
     /** @return array<string, mixed> */
     public function payload(User $viewer): array
     {
+        $curators = $this->featuredCurators($viewer);
+        // Name only curators this account can discover. Organizers see the
+        // whole list, which the curator editor saves back.
+        if (! $viewer->isAdmin() && $curators->isNotEmpty()) {
+            $named = array_flip($this->directory->discoverableBy(User::query()->whereKey($curators->pluck('id')->all()), $viewer)
+                ->pluck('users.id')->map(fn (mixed $id): int => (int) $id)->all());
+            $curators = $curators->filter(fn (User $user): bool => isset($named[$user->id]))->values();
+        }
+
         return [
-            'featured_curators' => $this->featuredCurators($viewer)->map(fn (User $user): array => ['id' => $user->id, 'display_name' => $user->display_name])->all(),
+            'featured_curators' => $curators->map(fn (User $user): array => ['id' => $user->id, 'display_name' => $user->display_name])->all(),
             'is_admin' => $viewer->isAdmin(), 'viewer_id' => $viewer->id,
             'uploads_require_review' => ! InstanceFeatures::enabled('events') || ! $viewer->event_uploads_auto_approved,
             // Organizers see how many finished uploads wait for review.

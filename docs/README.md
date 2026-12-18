@@ -63,6 +63,7 @@ User-uploaded photos and videos with admin review and privacy controls.
 - [Moderation and privacy](media/moderation-and-privacy.md)
 - [Video chapters, moments, and scene suggestions (design)](media/video-annotations.md)
 - [Private Library rollout checks](media/library-rollout.md)
+- [Upload storage benchmark](media/upload-benchmark.md) — opt-in phone procedure, readout and fixtures for local upload copies
 
 See also [s3-hls-integration.md](s3-hls-integration.md) for the infrastructure
 overview (buckets, token scopes, transcoder host).

@@ -8,6 +8,13 @@ use NotificationChannels\WebPush\PushSubscription as BasePushSubscription;
 
 class PushSubscription extends BasePushSubscription
 {
+    /** @return array<string, string> */
+    protected function casts(): array
+    {
+        // When the owner turned on upload reminders for this device; null is off.
+        return ['upload_reminders_at' => 'datetime'];
+    }
+
     /**
      * @return Attribute<string|null, string|null>
      */
