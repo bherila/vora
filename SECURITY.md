@@ -34,8 +34,10 @@ enforces are listed under "Security invariants" in [AGENTS.md](AGENTS.md).
   `SiteFeatures::CACHE_SECONDS`; a write clears the cache after it commits. A request or job
   already running finishes under the state it started with, and a reader that raced the write
   can serve the old state until its cache entry expires. Feature switches hide surfaces; data
-  access still rests on the policies. Operators with shell access can change features with
-  `ops:site-features`.
+  access still rests on the policies. Administrators change features in Admin → Features and
+  operators with shell access with `ops:site-features`; both record who changed what in
+  `site_feature_changes`. The audit trusts the session's account and records no account for
+  the command line.
 
 ## Signed URLs and storage
 

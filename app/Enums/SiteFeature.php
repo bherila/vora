@@ -100,4 +100,31 @@ enum SiteFeature: string
             default => '',
         };
     }
+
+    /**
+     * Pages and menu entries that appear or disappear with this feature, for
+     * the summary shown before saving. A key without an entry lists nothing.
+     *
+     * @return list<string>
+     */
+    public function pages(): array
+    {
+        return self::PAGES[$this->value] ?? [];
+    }
+
+    /** @var array<string, list<string>> */
+    private const PAGES = [
+        'events' => ['Events and Attendees in the menu', 'Event galleries and uploads to Events'],
+        'galleries' => ['Profile and People in the menu', 'Personal galleries and share links', 'City list in Admin'],
+        'personas' => ['Persona pages', 'The identity switcher'],
+        'stories' => ['Stories', 'Story review in Admin'],
+        'chat' => ['Messages in the menu'],
+        'discussions' => ['Comment threads'],
+        'feed' => ['Feed in the menu', 'Your activity', 'Posts review in Admin'],
+        'explore' => ['Explore in the menu'],
+        'following' => ['Follow buttons and follower lists', 'Follow requests'],
+        'interests' => ['Interest pages', 'Interests in Admin'],
+        'library' => ['The Library in the account menu', 'Save to Library'],
+        'favorites' => ['Favorite buttons', 'Featured picks'],
+    ];
 }

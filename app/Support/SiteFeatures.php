@@ -116,9 +116,19 @@ final class SiteFeatures
         };
     }
 
+    /** Whether a signed-out visitor gets the Event welcome; with Events off they get the Home page. */
     public function showsEventWelcome(): bool
     {
-        return $this->preference(SitePreference::GuestHome) === 'event_welcome';
+        return $this->preference(SitePreference::GuestHome) === 'event_welcome'
+            && $this->optionAvailable(SitePreference::GuestHome, 'event_welcome');
+    }
+
+    /** Whether a preference value can take effect now: the feature it needs, if any, is on. */
+    public function optionAvailable(SitePreference $preference, string $option): bool
+    {
+        $feature = $preference->optionRequires($option);
+
+        return $feature === null || $this->enabled($feature);
     }
 
     /**
@@ -327,11 +337,7 @@ final class SiteFeatures
 
     private function homeAvailable(string $home): bool
     {
-        return match ($home) {
-            'events' => $this->enabled(SiteFeature::Events),
-            'feed' => $this->enabled(SiteFeature::Feed),
-            default => true,
-        };
+        return $this->optionAvailable(SitePreference::SignedInHome, $home);
     }
 
     /**

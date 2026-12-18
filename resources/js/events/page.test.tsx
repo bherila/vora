@@ -94,16 +94,30 @@ describe('EventsPage', () => {
     expect(screen.getByRole('button', { name: 'Details view' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('lists by time taken and keeps Recently added in the URL', async () => {
+  it('lists by time taken and keeps Recently uploaded in the URL', async () => {
     render(<EventsPage />);
     expect(await screen.findByRole('link', { name: 'Open Welcome video' })).toBeInTheDocument();
     expect(fetchWrapper.get).toHaveBeenCalledWith('/api/events/media?page=1');
-    expect(screen.getByRole('combobox', { name: 'Sort media' })).toHaveValue('');
+    expect(screen.getByRole('combobox', { name: 'Sort media' })).toHaveValue('taken');
     fireEvent.change(screen.getByRole('combobox', { name: 'Sort media' }), { target: { value: 'recent' } });
     await waitFor(() => expect(fetchWrapper.get).toHaveBeenCalledWith('/api/events/media?page=1&sort=recent'));
     expect(window.location.search).toBe('?sort=recent');
     fireEvent.change(screen.getByLabelText('Event'), { target: { value: 'event-one' } });
     await waitFor(() => expect(fetchWrapper.get).toHaveBeenCalledWith('/api/events/media?page=1&event_ulid=event-one&sort=recent'));
+  });
+
+  it('opens in the site default order and names Time taken when chosen instead', async () => {
+    jest.mocked(readInitialData).mockReturnValue({ instance: { preferences: { gallery_sort: 'recent', library_name: 'my_collection' } } });
+    render(<EventsPage />);
+    expect(await screen.findByRole('link', { name: 'Open Welcome video' })).toBeInTheDocument();
+    expect(fetchWrapper.get).toHaveBeenCalledWith('/api/events/media?page=1');
+    expect(screen.getByRole('combobox', { name: 'Sort media' })).toHaveValue('recent');
+    expect(screen.getByRole('link', { name: 'My collection' })).toHaveAttribute('href', '/library');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Sort media' }), { target: { value: 'taken' } });
+    await waitFor(() => expect(fetchWrapper.get).toHaveBeenCalledWith('/api/events/media?page=1&sort=taken'));
+    expect(window.location.search).toBe('?sort=taken');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Sort media' }), { target: { value: 'recent' } });
+    await waitFor(() => expect(window.location.search).toBe(''));
   });
 
   it('marks restricted Events and keeps Event actions as named icons', async () => {
@@ -486,7 +500,8 @@ describe('EventsPage', () => {
     expect(await screen.findByRole('heading', { name: 'Sam’s favorites' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('link', { name: 'My uploads' }));
     await waitFor(() => expect(fetchWrapper.get).toHaveBeenCalledWith('/api/events/media?page=1&event_ulid=event-one&attendee_id=3'));
-    expect(screen.getByRole('link', { name: 'My collection' })).toHaveAttribute('href', '/library');
+    // The site's Library name (Admin → Features); "Library" unless set.
+    expect(screen.getByRole('link', { name: 'Library' })).toHaveAttribute('href', '/library');
   });
 
   it('fetches details before playing a card and exposes download and private Save', async () => {
@@ -606,7 +621,7 @@ describe('EventsPage', () => {
     render(<EventsPage />);
     await screen.findByRole('link', { name: 'Open Welcome video' });
     expect(screen.queryByRole('link', { name: 'Sam’s favorites' })).toBeNull();
-    expect(screen.queryByRole('link', { name: 'My collection' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Library' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Manage featured curators' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Favorite' })).toBeNull();
     expect(screen.queryByLabelText('Favorites by')).toBeNull();

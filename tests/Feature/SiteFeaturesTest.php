@@ -32,7 +32,7 @@ class SiteFeaturesTest extends TestCase
         $this->assertSame(array_map(fn (SiteFeature $feature): string => $feature->value, SiteFeature::cases()), array_keys($features->all()));
         config(['instance.modules.chat' => false]);
         $this->assertFalse($features->enabled('chat'));
-        $this->assertSame(['guest_home' => 'home_page', 'signed_in_home' => 'feed', 'library_access' => 'per_account', 'library_name' => 'library'], $features->preferences());
+        $this->assertSame(['guest_home' => 'home_page', 'signed_in_home' => 'feed', 'library_access' => 'per_account', 'library_name' => 'library', 'gallery_sort' => 'taken'], $features->preferences());
     }
 
     public function test_repeat_initialization_is_a_no_op_and_never_overwrites_a_saved_choice(): void

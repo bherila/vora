@@ -7,6 +7,7 @@ use App\Enums\MediaPurpose;
 use App\Enums\MediaType;
 use App\Enums\ModerationStatus;
 use App\Enums\RestrictionCapability;
+use App\Enums\SitePreference;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Events\EventMediaRequest;
 use App\Http\Requests\Events\EventOriginalDownloadRequest;
@@ -29,6 +30,7 @@ use App\Services\Media\MediaUploadService;
 use App\Services\Moderation\RestrictionGate;
 use App\Support\InstanceFeatures;
 use App\Support\PaginationMeta;
+use App\Support\SiteFeatures;
 use App\Support\VideoQuality;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -138,8 +140,10 @@ class EventMediaController extends Controller
         // Search the cards the viewer would see: a matching superseded
         // version must never promote itself into the gallery.
         $this->searchGallery($query, $request);
-        // Default to the order things happened; "recent" keeps upload order for catching up.
-        $page = ($request->validated('sort') === 'recent'
+        // Without a choice, the site's default order (Admin → Features): the
+        // order things happened, or "recent" upload order for catching up.
+        $sort = $request->validated('sort') ?? app(SiteFeatures::class)->preference(SitePreference::GallerySort);
+        $page = ($sort === 'recent'
             ? $query->latest('media.created_at')->orderByDesc('media.id')
             : $query->orderBy('media.gallery_sort_at')->orderBy('media.id'))->paginate(24);
         $counts = $this->discussions->counts($viewer, $page->getCollection());

@@ -114,6 +114,7 @@
           ['type' => 'link', 'section' => 'Moderation', 'label' => 'Deleted content', 'href' => route('admin.deleted-content', [], false)],
           ['type' => 'link', 'section' => 'Media tools', 'label' => 'Duplicate clusters', 'href' => route('admin.media-duplicates', [], false)],
           ['type' => 'link', 'section' => 'Media tools', 'label' => 'Thumbnails', 'href' => route('admin.media-thumbnails', [], false)],
+          ['type' => 'link', 'section' => 'Site settings', 'label' => 'Features', 'href' => route('admin.features', [], false)],
           ['type' => 'link', 'section' => 'Site settings', 'label' => 'Static pages', 'href' => route('admin.pages', [], false)],
           ['type' => 'link', 'section' => 'Site settings', 'label' => 'App icon & name', 'href' => route('admin.app-icon', [], false)],
           $__enabled('interests') ? ['type' => 'link', 'section' => 'Site settings', 'label' => 'Interests', 'href' => route('admin.interests', [], false)] : null,
@@ -134,7 +135,8 @@
           $__enabled('feed') ? ['type' => 'link', 'label' => 'Your activity', 'href' => route('activity.index', [], false)] : null,
           // Every instance: the owner's uploads, unsubmitted ones included.
           ['type' => 'link', 'label' => 'Your media', 'href' => route('your-media', [], false)],
-          $__enabled('library') ? ['type' => 'link', 'label' => $__enabled('events') ? 'My collection' : 'Library', 'href' => route('library', [], false)] : null,
+          // Named by the site's Library name preference, like the Library pages.
+          $__enabled('library') ? ['type' => 'link', 'label' => \App\Enums\SitePreference::LibraryName->optionLabel(app(\App\Support\SiteFeatures::class)->preference(\App\Enums\SitePreference::LibraryName)), 'href' => route('library', [], false)] : null,
           ['type' => 'link', 'label' => 'Settings', 'href' => route('user.settings', [], false)],
           // Invitations are emailed by the identity provider.
           app(\App\Services\Auth\ProviderInvitationService::class)->hasInvitesPage($__currentUser) ? ['type' => 'link', 'label' => 'Invites', 'href' => route('invitations', [], false)] : null,
