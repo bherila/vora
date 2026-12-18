@@ -514,7 +514,8 @@ describe('EventsPage', () => {
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByRole('link', { name: /^Download original/ })).toHaveAttribute('href', '/api/events/media/media-one/download');
     expect(within(dialog).getByRole('button', { name: 'Save to Library' })).toBeInTheDocument();
-    expect(within(dialog).queryByRole('button', { name: 'Delete my upload' })).toBeNull();
+    // Only an uploader has the menu that holds Delete.
+    expect(within(dialog).queryByRole('button', { name: 'More actions' })).toBeNull();
   });
 
   it('marks a Live Photo on its tile next to its versions, and names its two-file download', async () => {
@@ -701,6 +702,30 @@ describe('EventsPage', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(window.location.search).toBe('');
     await waitFor(() => expect(window.scrollTo).toHaveBeenCalledWith(0, 333));
+  });
+
+  it('returns to the tile of the last item shown when browsing moved past it', async () => {
+    const second = { ...media, id: 12, ulid: 'media-two', title: 'Second photo', type: 'photo', url: '/second' };
+    const implementation = jest.mocked(fetchWrapper.get).getMockImplementation()!;
+    jest.mocked(fetchWrapper.get).mockImplementation(async (url) => url.startsWith('/api/events/media?') ? { data: [media, second], meta: { ...meta, last_page: 1, has_more: false, total: 2 } } : url === '/api/events/media/media-two' ? { data: second } : implementation(url));
+    render(<EventsPage />);
+    fireEvent.click(await screen.findByRole('link', { name: 'Open Welcome video' }));
+    await screen.findByRole('dialog');
+    fireEvent.click(screen.getByRole('button', { name: 'Next item' }));
+    await screen.findByRole('heading', { name: 'Second photo' });
+    // Below the fold once the gallery is back where it was; the gallery may redraw its tiles on closing.
+    const revealed: string[] = [];
+    const rect = jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return (this.getAttribute('href')?.includes('item=media-two') ? { top: window.innerHeight + 200, bottom: window.innerHeight + 400 } : { top: 0, bottom: 0 }) as DOMRect;
+    });
+    Element.prototype.scrollIntoView = function (this: Element, options?: boolean | ScrollIntoViewOptions) {
+      if (typeof options === 'object' && options.block === 'center') revealed.push(this.getAttribute('href') ?? '');
+    };
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(revealed).toContain('/events?item=media-two'));
+    rect.mockRestore();
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
   });
 
   it('closes a direct media link by replacing its URL without navigating away', async () => {

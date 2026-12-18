@@ -12,6 +12,8 @@ interface FavoriteButtonProps {
   id: number;
   initialFavorited: boolean;
   className?: string;
+  /** Classes for the visible label, e.g. to show only the star on a phone; the button keeps its name. */
+  labelClassName?: string;
 }
 
 /**
@@ -20,7 +22,7 @@ interface FavoriteButtonProps {
  * and rolls back on error. The server enforces that you can only favorite what
  * you can see, so a 403 simply reverts the toggle.
  */
-export function FavoriteButton({ type, id, initialFavorited, className }: FavoriteButtonProps) {
+export function FavoriteButton({ type, id, initialFavorited, className, labelClassName }: FavoriteButtonProps) {
   const [favorited, setFavorited] = useState(initialFavorited);
   const [busy, setBusy] = useState(false);
 
@@ -52,8 +54,8 @@ export function FavoriteButton({ type, id, initialFavorited, className }: Favori
       onClick={() => void toggle()}
       className={className}
     >
-      <Star className={`h-4 w-4 ${favorited ? 'fill-current' : ''}`} />
-      {favorited ? 'Favorited' : 'Favorite'}
+      <Star aria-hidden="true" className={`h-4 w-4 ${favorited ? 'fill-current' : ''}`} />
+      <span className={labelClassName}>{favorited ? 'Favorited' : 'Favorite'}</span>
     </Button>
   );
 }
