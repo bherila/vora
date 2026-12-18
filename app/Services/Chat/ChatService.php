@@ -238,7 +238,7 @@ final class ChatService
         string $body,
         ?string $photo = null,
     ): ChatMessage {
-        if ($message->attachment_ulid !== $photo || $message->expires_at?->isPast() || $message->conversation_id !== $conversation->id || ! hash_equals($message->body, $body)) {
+        if ($message->attachment_ulid !== $photo || $message->expires_at?->lessThanOrEqualTo(now()) || $message->conversation_id !== $conversation->id || ! hash_equals($message->body, $body)) {
             throw new DomainException('That message key has already been used.');
         }
 
