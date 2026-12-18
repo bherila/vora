@@ -16,7 +16,14 @@ modules; `MODULE_COMMUNITY_ENABLED` still seeds `FEED` and `EXPLORE`, and
 return 404 from their pages and APIs; existing records remain stored.
 These are the installation's *deployment defaults*; see
 [Site features](#site-features) for what is in effect once choices are saved.
-`php artisan ops:instance-profile --expect=event` checks the deployment target.
+
+`APP_PROFILE` has one lasting job: it names the deployment target.
+`php artisan ops:instance-profile --expect=event` fails when the server's
+configured profile is not the one the release expects, so a release meant for
+one site cannot land on another. It reads only that setting: it does not read,
+compare or change the saved features, and a site whose admin has changed its
+features still passes it. Use `php artisan ops:site-features` to see what is in
+effect.
 
 ## Site features
 
@@ -53,7 +60,8 @@ hides its surfaces; it never changes an audience, membership or follow, and
 turning it back on applies the permissions in effect then. Notifications of a
 disabled feature are not sent (a queued one is checked again when it is
 delivered), and stored ones are left out of the list and the unread count until
-the feature returns.
+the feature returns. The privacy rules every combination keeps are in
+[privacy conventions](conventions/privacy-and-visibility.md#site-features-never-change-an-audience).
 
 `SiteFeature::requires()` lists what each feature needs. A save is validated as
 a whole configuration: a feature on without one it needs is refused with a
@@ -91,7 +99,8 @@ deployment defaults until someone saves a choice. To pin them earlier, run
 `php artisan ops:site-features --initialize`; it saves the current state only if
 none is saved, so repeating it is harmless.
 
-**Changing features.** Admins use **Admin → Features** (`/admin/features`). It
+**Changing features.** Admins use **Admin → Features** (`/admin/features`;
+see the [admin guide](admin/features.md) for common setups). It
 lists each feature with a plain name, a description and what it needs, shows
 the site preferences for features that are on, and summarizes what a save will
 do before it is made. A feature that would be on without one it needs is never
@@ -128,11 +137,32 @@ as before. Every save also writes `community` and `profiles` (on only when every
 key split from them is on) so a rollback to the schema 1 release keeps every
 surface an admin turned off, off.
 
-**Rollback.** Releases before this one ignore the row and follow `.env` again;
-returning to this release restores the saved choices. Rolling back the
-migration keeps the row. A row written by a newer release is read key by key:
-keys this release does not know are ignored and missing ones use the deployment
-default.
+**Rollback.** A release from before site features existed ignores the row and
+follows `.env` again, so if such a rollback will last, first copy the values
+`ops:site-features` prints into `MODULE_*`; returning to a current release
+restores the saved choices. A schema 1 release reads `community` and `profiles`
+as described above. Rolling back the migration keeps the row (its `down()` does
+nothing), and running it again changes nothing. A row written by a newer
+release is read key by key: keys this release does not know are ignored and
+missing ones use the deployment default.
+
+**Checking a deployment.** Every release runs
+`ops:instance-profile --expect=<profile>` (see [Deployment target](#deployment-target)
+and [Linux host profile](#linux-host-profile)); it checks only the deployment
+target. To see what a site offers after a release, run the
+read-only report:
+
+```bash
+php artisan ops:site-features
+# {"source":"saved","revision":3,"features":{"events":true,...},"preferences":{...},"home_path":"/events"}
+```
+
+`source` is `saved` on every installation that had accounts when it was
+upgraded, or where someone has saved a choice, and `deployment defaults` on a
+fresh one. A deployment never changes `revision`; only a save does, and each
+save is listed in Admin → Features with its author. `InstanceProfileTest`
+checks both deployment profiles, with and without `MODULE_*` overrides, through
+upgrade, repeat deployment, migration rollback and a rollback of the code.
 
 ## Attendee experience
 
@@ -452,7 +482,8 @@ removes the cron marker and puts the old release in maintenance. The hooks in
    `auth-manager:migrate --force --no-interaction` (`run-auth-manager-migrations`)
    and proves no provider migration is pending, as the cPanel path migrates the
    provider only in that mode.
-4. `post-deploy.sh`: `ops:instance-profile`,
+4. `post-deploy.sh`: `ops:instance-profile` (the deployment target only; saved
+   site features are neither read nor changed),
    `bherila-auth:provider-identity-cutover check` and `schema:assert-persona`.
 5. The candidate is renamed into place and its caches are rebuilt there.
 6. `post-activate.sh`: the application directory becomes `711`, and `.env` and

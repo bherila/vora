@@ -169,6 +169,12 @@ php artisan schema:assert-persona
 php artisan view:clear
 ```
 
+`ops:instance-profile` checks only that the server is the deployment target the
+release expects. The upgrade that introduced site features saved each existing
+site's features once; after that no deployment changes what an admin saves in
+**Admin → Features**, and `php artisan ops:site-features` prints what is in
+effect (see [Site features](docs/event-instances.md#site-features)).
+
 In embedded auth mode, deployment also runs
 `php artisan auth-manager:migrate --force --no-interaction` after vora's migrations.
 The provider has its own prefixed tables and migration repository. Its signing keys

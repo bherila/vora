@@ -7,7 +7,9 @@ use App\Enums\MediaPurpose;
 use App\Models\Character;
 use App\Models\Event;
 use App\Models\Favorite;
+use App\Models\FollowRequest;
 use App\Models\Media;
+use App\Models\Setting;
 use App\Models\Story;
 use App\Models\User;
 use App\Services\Events\EventSettings;
@@ -15,6 +17,7 @@ use App\Services\FileStorageService;
 use App\Services\Media\MediaObjectKeys;
 use App\Services\Story\StoryService;
 use App\Services\UserAccountService;
+use App\Support\SiteFeatures;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -146,6 +149,21 @@ class BrowserServerTest extends TestCase
 
             if ($input['path'] === '/__browser/fixtures') {
                 config(['instance' => $defaultInstance, 'media.photo_borders' => 'off']);
+                // A journey that saved site features leaves the next one the
+                // deployment defaults, as a fresh installation would have.
+                Setting::query()->where('key', SiteFeatures::SETTING_KEY)->delete();
+            }
+
+            if ($input['path'] === '/__browser/site-features-fixtures') {
+                // Two accounts that follow each other, so Messages is in their menu.
+                $alice = User::query()->findOrFail($input['headers']['x-browser-owner'] ?? '');
+                $bob = User::query()->findOrFail($input['headers']['x-browser-peer'] ?? '');
+                foreach ([[$alice, $bob], [$bob, $alice]] as [$requester, $recipient]) {
+                    FollowRequest::query()->create(['requester_id' => $requester->id, 'recipient_id' => $recipient->id, 'status' => FollowRequest::STATUS_ACCEPTED, 'responded_at' => now()]);
+                }
+                $this->emitJson($input['id'], ['admin' => ['id' => $admin->id, 'email' => $admin->email]]);
+
+                continue;
             }
 
             if ($input['path'] === '/__browser/border-fixtures') {

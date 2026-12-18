@@ -35,6 +35,14 @@ enforces are listed under "Security invariants" in [AGENTS.md](AGENTS.md).
   operators with shell access with `ops:site-features`; both record who changed what in
   `site_feature_changes`. The audit trusts the session's account and records no account for
   the command line.
+- **A feature switch is not an access rule.** Turning a feature off never deletes, publishes or
+  widens anything, and turning it on applies the membership, blocks and moderation in effect
+  then ([privacy conventions](docs/conventions/privacy-and-visibility.md#site-features-never-change-an-audience)).
+  Event membership is private, but site membership is not: the Attendees directory lists every
+  approved, active account the viewer has not blocked, whatever Events either belongs to. On a
+  site with several restricted Events, guests of one can see the names of guests of another,
+  never that they belong to that Event. Hiding those names would need a directory limited to
+  people who share an Event, which does not exist yet.
 
 ## Signed URLs and storage
 
