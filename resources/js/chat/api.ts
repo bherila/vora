@@ -63,6 +63,10 @@ export const chatApi = {
     return requestJson(`/api/chat/conversations/${encodedPath(id)}`);
   },
 
+  connection(id: string, action: 'ask' | 'accept' | 'decline'): Promise<ChatEnvelope<{ conversation?: string; status?: string }>> {
+    return requestJson(`/api/chat/requests/${encodedPath(id)}/${action}`, { method: 'POST' });
+  },
+
   createConversation(recipientId: string): Promise<ChatEnvelope<ChatConversation>> {
     return requestJson('/api/chat/conversations', {
       method: 'POST',
@@ -70,23 +74,45 @@ export const chatApi = {
     });
   },
 
-  messages(id: string, options: { cursor?: string; after?: string } = {}): Promise<ChatPageResponse<ChatMessage>> {
+  messages(id: string, options: { cursor?: string; after?: string; watch?: string[]; gallery?: boolean } = {}): Promise<ChatPageResponse<ChatMessage>> {
     const params = new URLSearchParams();
     if (options.cursor) params.set('cursor', options.cursor);
+    if (options.gallery) params.set('gallery', '1');
+    options.watch?.forEach((id) => params.append('watch[]', id));
     if (options.after) params.set('after', options.after);
     const query = params.toString();
 
     return requestJson(`/api/chat/conversations/${encodedPath(id)}/messages${query ? `?${query}` : ''}`);
   },
 
-  send(id: string, clientMessageId: string, body: string): Promise<ChatEnvelope<ChatMessage>> {
+  photos(page: number): Promise<{ data: { id: string; title: string; video: boolean }[]; more: boolean }> {
+    return requestJson('/api/chat/photos?page=' + page);
+  },
+
+  photoLinks(id: string): Promise<ChatEnvelope<{ links: Record<string, string>; can_save: boolean; video: boolean }>> {
+    return requestJson('/api/chat/messages/' + encodedPath(id) + '/links');
+  },
+
+  copyPhoto(id: string): Promise<ChatEnvelope<{ url: string }>> {
+    return requestJson('/api/chat/messages/' + encodedPath(id) + '/library', { method: 'POST' });
+  },
+
+  send(id: string, clientMessageId: string, body: string, photo?: string): Promise<ChatEnvelope<ChatMessage>> {
     return requestJson(`/api/chat/conversations/${encodedPath(id)}/messages`, {
       method: 'POST',
-      body: JSON.stringify({ client_message_id: clientMessageId, body }),
+      body: JSON.stringify({ client_message_id: clientMessageId, body: body || (photo ? 'Private attachment' : body), photo }),
     });
   },
 
-  markRead(id: string, messageId: string): Promise<ChatEnvelope<{ unread_count: number }>> {
+  keep(id: string, message: string, save: boolean): Promise<ChatEnvelope<ChatMessage>> {
+    return requestJson(`/api/chat/conversations/${encodedPath(id)}/messages/${encodedPath(message)}/saved`, { method: save ? 'PUT' : 'DELETE' });
+  },
+
+  unsend(id: string, message: string): Promise<void> {
+    return requestJson(`/api/chat/conversations/${encodedPath(id)}/messages/${encodedPath(message)}`, { method: 'DELETE' });
+  },
+
+  markRead(id: string, messageId: string): Promise<ChatEnvelope<{ unread_count: number; message: ChatMessage }>> {
     return requestJson(`/api/chat/conversations/${encodedPath(id)}/read`, {
       method: 'POST',
       body: JSON.stringify({ message_id: messageId }),

@@ -427,6 +427,7 @@ class MediaController extends Controller implements HasMiddleware
             return;
         }
         $feature = match ($media->purpose) {
+            MediaPurpose::Chat => SiteFeature::Chat,
             MediaPurpose::Gallery => SiteFeature::Galleries,
             MediaPurpose::Event => SiteFeature::Events,
             MediaPurpose::Library => SiteFeature::Library,
@@ -435,6 +436,19 @@ class MediaController extends Controller implements HasMiddleware
         if ($feature !== null) {
             UploadDestinationUnavailable::unless($feature);
         }
+    }
+
+    public function requestGalleryReview(Request $request, string $ulid): JsonResponse
+    {
+        DB::transaction(function () use ($request, $ulid): void {
+            $media = Media::query()->where('ulid', $ulid)->where('user_id', $request->user()->id)->lockForUpdate()->firstOrFail();
+            abort_unless($media->isGalleryHidden(), 404);
+            if ($media->moderation_status === ModerationStatus::Hidden) {
+                $media->forceFill(['moderation_status' => ModerationStatus::Requested])->save();
+            }
+        });
+
+        return response()->json(['success' => true]);
     }
 
     /**

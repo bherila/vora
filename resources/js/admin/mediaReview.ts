@@ -2,7 +2,8 @@ export type ReviewAction = 'approve' | 'reject';
 export const BULK_CONCURRENCY = 4;
 export const REVIEW_NOTE_LIMIT = 2000;
 
-type Decision = { action: ReviewAction; note: string } | { action: 'approve'; pendingEventPhoto: true };
+export type ModerationAction = ReviewAction | 'hide' | 'restore' | 'keep_hidden';
+type Decision = { action: ModerationAction; note: string } | { action: 'approve'; pendingEventPhoto: true };
 
 /** The admin queue reads conflict responses for in-place recovery. Events
  * reload the queue. Both submit the exact version the reviewer inspected. */

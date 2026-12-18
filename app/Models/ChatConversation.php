@@ -54,7 +54,7 @@ class ChatConversation extends Model
     /** @return HasOne<ChatMessage, $this> */
     public function latestMessage(): HasOne
     {
-        return $this->hasOne(ChatMessage::class, 'conversation_id')->latestOfMany();
+        return $this->hasOne(ChatMessage::class, 'conversation_id')->ofMany(['id' => 'max'], fn ($q) => $q->unexpired());
     }
 
     public function otherUserId(int $viewerId): ?int

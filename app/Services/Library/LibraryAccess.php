@@ -20,11 +20,14 @@ class LibraryAccess
 {
     public function canSaveMedia(User $viewer, Media $media): bool
     {
-        if ($media->user_id === null || ! (new MediaPolicy)->view($viewer, $media)
+        return $this->canSeeSource($viewer, $media) && app(EventAccess::class)->canDownloadOriginal($viewer, $media);
+    }
+
+    public function canSeeSource(User $viewer, Media $media): bool
+    {
+        if ($media->purpose === MediaPurpose::Chat || $media->user_id === null || ! (new MediaPolicy)->view($viewer, $media)
             || ! $this->canViewMedia($viewer, $media)
-            // A saved copy is a way to download the original, so an Event item
-            // whose original this viewer may not download cannot be saved.
-            || ! app(EventAccess::class)->canDownloadOriginal($viewer, $media)) {
+        ) {
             return false;
         }
 
@@ -53,7 +56,7 @@ class LibraryAccess
             return false;
         }
 
-        if ($item->media !== null && (! $this->canViewMedia($viewer, $item->media)
+        if ($item->media !== null && ($item->media->isGalleryHidden() || ! $this->canViewMedia($viewer, $item->media)
             || ($item->media->purpose === MediaPurpose::Event && ! $item->media->isViewableBy($viewer)))) {
             return false;
         }
@@ -68,11 +71,14 @@ class LibraryAccess
             return false;
         }
 
+        if ($media->purpose === MediaPurpose::Chat && $media->isRejected()) {
+            return false;
+        }
         if ($media->user_id === $viewer->id) {
             return true;
         }
 
-        return $media->isApprovedContent()
+        return ($media->isApprovedContent() || ($media->isGalleryHidden() && $viewer->libraryItems()->where('source', 'saved')->where('media_id', $media->id)->exists()))
             && ! app(RestrictionGate::class)->denies($viewer, RestrictionCapability::MediaView);
     }
 

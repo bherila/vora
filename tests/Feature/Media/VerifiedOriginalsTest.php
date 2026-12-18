@@ -54,6 +54,17 @@ final class VerifiedOriginalsTest extends TestCase
         $this->artisan('media:deduplicate-originals --enable')->assertSuccessful();
     }
 
+    public function test_chat_photo_uses_the_same_verified_original_and_drops_the_second_snapshot(): void
+    {
+        $gallery = $this->upload('same');
+        $chat = $this->upload('same', ['purpose' => 'chat']);
+        $worker = app(VerifiedOriginals::class);
+        $this->assertTrue($worker->verify($gallery));
+        $this->assertTrue($worker->verify($chat));
+        $this->assertSame($gallery->fresh()->original_object_id, $chat->fresh()->original_object_id);
+        $this->assertSame($gallery->fresh()->original_object_id, $chat->fresh()->reviewed_object_id);
+    }
+
     public function test_opt_in_requires_clean_reconciliation_and_sweep_is_bounded(): void
     {
         $a = $this->upload('photo');

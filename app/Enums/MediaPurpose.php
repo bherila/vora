@@ -9,6 +9,7 @@ namespace App\Enums;
  */
 enum MediaPurpose: string
 {
+    case Chat = 'chat';
     case Gallery = 'gallery';
     case ProfilePicture = 'profile_picture';
     case Library = 'library';

@@ -80,6 +80,7 @@ final class ChatService
         ChatConversation $conversation,
         string $clientMessageId,
         string $body,
+        ?string $photo = null,
     ): ChatMessage {
         $body = trim($body);
         if ($body === '' || mb_strlen($body) > 5000) {
@@ -94,7 +95,7 @@ final class ChatService
         }
 
         try {
-            return DB::transaction(function () use ($sender, $conversation, $clientMessageId, $body, $recipient): ChatMessage {
+            return DB::transaction(function () use ($sender, $conversation, $clientMessageId, $body, $recipient, $photo): ChatMessage {
                 $lockedConversation = ChatConversation::query()
                     ->whereKey($conversation->id)
                     ->lockForUpdate()
@@ -106,7 +107,7 @@ final class ChatService
                     ->first();
 
                 if ($existing instanceof ChatMessage) {
-                    return $this->resolveIdempotentMessage($existing, $lockedConversation, $body);
+                    return $this->resolveIdempotentMessage($existing, $lockedConversation, $body, $photo);
                 }
 
                 $sentAt = now();
@@ -118,6 +119,8 @@ final class ChatService
                     'sender_public_name' => $sender->display_name ?: $sender->name,
                     'client_message_id' => $clientMessageId,
                     'body' => $body,
+                    'media_id' => $photo === null ? null : app(ChatPhotos::class)->attach($sender, $photo)->id,
+                    'attachment_ulid' => $photo,
                     'created_at' => $sentAt,
                     'updated_at' => $sentAt,
                 ]);
@@ -144,7 +147,7 @@ final class ChatService
 
                 DeliverChatMessageNotification::dispatch($message->ulid)->afterCommit();
 
-                return $message;
+                return $message->refresh();
             }, 3);
         } catch (QueryException $exception) {
             $existing = ChatMessage::query()
@@ -153,44 +156,63 @@ final class ChatService
                 ->first();
 
             if ($existing instanceof ChatMessage) {
-                return $this->resolveIdempotentMessage($existing, $conversation, $body);
+                return $this->resolveIdempotentMessage($existing, $conversation, $body, $photo);
             }
 
             throw $exception;
         }
     }
 
-    public function markRead(User $reader, ChatConversation $conversation, ChatMessage $message): void
+    public function markRead(User $reader, ChatConversation $conversation, ChatMessage $message): ChatMessage
     {
-        if (! $this->gate->mayRead($reader, $conversation)
-            || $message->conversation_id !== $conversation->id) {
-            throw new DomainException('Conversation not found.');
-        }
+        abort_unless($this->gate->mayRead($reader, $conversation) && $message->conversation_id === $conversation->id && $reader->id !== $message->sender_user_id, 404);
 
-        DB::transaction(function () use ($reader, $conversation, $message): void {
-            $participant = ChatParticipant::query()
-                ->where('conversation_id', $conversation->id)
-                ->where('user_id', $reader->id)
-                ->lockForUpdate()
-                ->firstOrFail();
+        return $this->transition($conversation, $message, $reader->id, false);
+    }
 
-            if ($participant->last_read_message_id !== null
-                && $participant->last_read_message_id >= $message->id) {
-                return;
+    public function unsend(User $sender, ChatConversation $conversation, ChatMessage $message): void
+    {
+        $recipient = $conversation->otherUserId($sender->id);
+        abort_unless($recipient && $this->gate->mayRead($sender, $conversation) && $message->conversation_id === $conversation->id && $sender->id === $message->sender_user_id, 404);
+        $this->transition($conversation, $message, $recipient, true);
+    }
+
+    public function keep(User $user, ChatConversation $conversation, string $id, bool $save): ChatMessage
+    {
+        abort_unless($this->gate->mayRead($user, $conversation), 404);
+
+        return DB::transaction(function () use ($conversation, $id, $save): ChatMessage {
+            $message = ChatMessage::query()->where('conversation_id', $conversation->id)->where('ulid', $id)->unexpired()->lockForUpdate()->firstOrFail();
+            if ($message->saved !== $save) {
+                $message->forceFill(['saved' => $save, 'expires_at' => ! $save && $message->viewed_at !== null ? now()->addHours(12) : null])->save();
+                User::query()->whereKey([$conversation->lower_user_id, $conversation->higher_user_id])->increment('chat_sync_version');
             }
 
-            $remainingUnread = ChatMessage::query()
-                ->where('conversation_id', $conversation->id)
-                ->where('sender_user_id', '!=', $reader->id)
-                ->where('id', '>', $message->id)
-                ->count();
+            return $message;
+        }, 3);
+    }
 
-            $participant->forceFill([
-                'last_read_message_id' => $message->id,
-                'unread_count' => $remainingUnread,
-            ])->save();
+    private function transition(ChatConversation $conversation, ChatMessage $message, int $recipient, bool $unsend): ChatMessage
+    {
+        return DB::transaction(function () use ($recipient, $conversation, $message, $unsend): ChatMessage {
+            $locked = ChatMessage::query()->whereKey($message->id)->unexpired()->lockForUpdate()->firstOrFail();
+            abort_if($unsend && ! $locked->unopened, 409, 'Already viewed.');
+            if ($locked->viewed_at !== null) {
+                return $locked;
+            }
+            $unread = $locked->unopened;
+            $locked->forceFill(['expires_at' => $unsend ? now() : ($locked->saved ? null : now()->addHours(12)), 'viewed_at' => $unsend ? null : now(), 'unopened' => false, 'saved' => ! $unsend && $locked->saved])->save();
+            $participant = ChatParticipant::query()->where('conversation_id', $conversation->id)->where('user_id', $recipient)->lockForUpdate()->firstOrFail();
+            if ($unread) {
+                $participant->unread_count = max(0, $participant->unread_count - 1);
+            }
+            if (! $unsend) {
+                $participant->last_read_message_id = max($participant->last_read_message_id ?? 0, $locked->id);
+            }
+            $participant->save();
+            User::query()->whereKey([$locked->sender_user_id, $recipient])->increment('chat_sync_version');
 
-            User::query()->whereKey($reader->id)->increment('chat_sync_version');
+            return $locked;
         }, 3);
     }
 
@@ -214,8 +236,9 @@ final class ChatService
         ChatMessage $message,
         ChatConversation $conversation,
         string $body,
+        ?string $photo = null,
     ): ChatMessage {
-        if ($message->conversation_id !== $conversation->id || ! hash_equals($message->body, $body)) {
+        if ($message->attachment_ulid !== $photo || $message->expires_at?->lessThanOrEqualTo(now()) || $message->conversation_id !== $conversation->id || ! hash_equals($message->body, $body)) {
             throw new DomainException('That message key has already been used.');
         }
 

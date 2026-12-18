@@ -1,0 +1,63 @@
+import { useEffect, useState } from 'react';
+
+import { chatApi } from '@/chat/api';
+import { uploadAttachment } from '@/chat/Photos';
+import type { ChatConversation } from '@/chat/types';
+import { Button } from '@/components/ui/button';
+
+export function ShareTarget({ file, onUpload }: { file: File; onUpload: () => void }) {
+  const [inbox, setInbox] = useState<ChatConversation[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [selected, setSelected] = useState('');
+  const [progress, setProgress] = useState('');
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState<{ photo: string; key: string }>();
+  const recipient = inbox.find((thread) => thread.id === selected)?.other_user?.display_name;
+
+  async function load(next: string | null) {
+    try {
+      const { data, next_cursor } = await chatApi.conversations(next);
+      const available = data.filter((thread) => thread.may_send && thread.other_user);
+      setInbox((previous) => next ? [...previous, ...available] : available);
+      setCursor(next_cursor);
+    } catch {
+      setError('Could not load conversations.');
+    }
+  }
+
+  useEffect(() => { void load(null); }, []);
+
+  async function send() {
+    if (!recipient || progress) return;
+    setError('');
+    try {
+      const payload = attempt ?? { photo: await uploadAttachment(selected, file, setProgress), key: crypto.randomUUID() };
+      setAttempt(payload);
+      setProgress('Sending…');
+      await chatApi.send(selected, payload.key, 'Private attachment', payload.photo);
+      window.location.replace('/messages/' + encodeURIComponent(selected));
+    } catch {
+      setProgress('');
+      setError('Could not confirm delivery. Retry here or check Messages.');
+    }
+  }
+
+  return <section className="mx-auto max-w-md space-y-4 rounded-xl border p-5">
+    <h1 className="text-xl font-semibold">Share {file.name}</h1>
+    <p className="text-sm">Choose a conversation to send privately, or continue to your regular upload.</p>
+    <label className="block">Send privately to
+      <select className="mt-1 block w-full rounded border bg-background p-2" value={selected} disabled={!!progress || !!attempt} onChange={(e) => setSelected(e.target.value)}>
+        <option value="">Choose a conversation</option>
+        {inbox.map((thread) => <option key={thread.id} value={thread.id}>{thread.other_user?.display_name}</option>)}
+      </select>
+    </label>
+    {cursor && <Button variant="ghost" onClick={() => void load(cursor)}>More conversations</Button>}
+    {recipient && <p className="text-sm">Either person can keep a copy. Unsaved messages disappear 12 hours after viewing.</p>}
+    {error && <p role="alert">{error}</p>}
+    <div className="flex flex-wrap gap-2">
+      <Button disabled={!recipient || !!progress} onClick={() => void send()}>{progress || (recipient ? 'Send to ' + recipient : 'Send privately')}</Button>
+      <Button variant="outline" disabled={!!progress || !!attempt} onClick={onUpload}>Continue to upload</Button>
+      <Button variant="ghost" asChild><a href="/messages">{attempt ? 'Check messages' : 'Cancel'}</a></Button>
+    </div>
+  </section>;
+}

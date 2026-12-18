@@ -456,6 +456,18 @@ class HlsService
         };
     }
 
+    /** @return array{stream:resource,type:string}|null */
+    public function privateSegment(Media $video, string $path): ?array
+    {
+        if (! $video->isHlsReady() || ! $this->isSafeRelativePath($path) || ! $this->isPlayerAssetPath($path)
+            || $this->isManifestPath($path) || $this->keyId($path) !== null || $path === self::THUMBNAILS) {
+            return null;
+        }
+        $stream = $this->storage->readStream($this->disk(), $this->objectKey($video, $path));
+
+        return is_resource($stream) ? ['stream' => $stream, 'type' => self::segmentContentType($path)] : null;
+    }
+
     public function isManifestPath(string $relativePath): bool
     {
         return $relativePath === self::THUMBNAILS || Str::endsWith(strtolower($relativePath), '.m3u8');

@@ -216,6 +216,21 @@ describe('moderating in place', () => {
     error.mockRestore();
   });
 
+  it('sends the current review version when restoring a hidden upload', async () => {
+    jest.mocked(fetchWrapper.get).mockResolvedValueOnce(page([]))
+      .mockResolvedValueOnce(page([row(1, { purpose: 'event', moderation_status: 'requested', review_version: 'checked' })]));
+    jest.mocked(fetchWrapper.post).mockResolvedValueOnce({ success: true, data: row(1, { moderation_status: 'approved' }) });
+    render(<AdminMediaPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Review requested' }));
+    const restore = await screen.findByRole('button', { name: 'Restore visibility' });
+    expect(screen.getByRole('button', { name: 'Keep hidden' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    fireEvent.click(restore);
+    await waitFor(() => expect(fetchWrapper.post).toHaveBeenCalledWith('/api/admin/media/1/moderate', {
+      action: 'restore', review_version: 'checked', notes: null,
+    }));
+  });
+
   it('removes an approved row from the pending list without reloading the queue', async () => {
     jest.mocked(fetchWrapper.get).mockResolvedValueOnce(page([row(1), row(2)]));
     jest.mocked(fetchWrapper.post).mockResolvedValueOnce({ success: true, data: { ...row(1), moderation_status: 'approved' } });

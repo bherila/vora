@@ -36,7 +36,7 @@ class AdminWorkQueueController
         $counts = [
             'reports' => Report::open()->count(),
             'users' => User::query()->pendingApproval()->count(),
-            'media' => Media::query()->inReviewQueue()->pendingReview()->count(),
+            'media' => Media::query()->inReviewQueue()->whereIn('moderation_status', ['pending', 'requested'])->count(),
         ];
         if (InstanceFeatures::enabled('events')) {
             $counts['events'] = $this->events->awaitingReview($viewer)->count();

@@ -6,6 +6,7 @@ use App\Enums\ReportReason;
 use App\Jobs\DeliverChatMessageNotification;
 use App\Models\ChatMessage;
 use App\Models\FollowRequest;
+use App\Models\Media;
 use App\Models\Mute;
 use App\Models\Report;
 use App\Models\User;
@@ -39,6 +40,8 @@ class ChatSafetyTest extends TestCase
             $messages->push($service->send($alice, $conversation, (string) Str::ulid(), "Evidence {$number}"));
         }
         $reported = $messages->get(3);
+        $service->unsend($alice, $conversation, $messages->get(2));
+        $messages->get(4)->forceFill(['expires_at' => now()->subSecond()])->save();
 
         $this->actingAs($ben)->postJson('/api/reports', [
             'type' => 'chat_message',
@@ -64,6 +67,8 @@ class ChatSafetyTest extends TestCase
             ->assertJsonPath('data.0.evidence.body', 'Evidence 4')
             ->json('data.0');
         $this->assertCount(5, $adminPayload['adjacent_context']);
+        $this->assertSame(['Evidence 1', 'Evidence 2', 'Evidence 4', 'Evidence 6', 'Evidence 7'],
+            array_column($adminPayload['adjacent_context'], 'body'));
         $this->assertSame(1, collect($adminPayload['adjacent_context'])->where('reported', true)->count());
 
         // Moderators receive only report-scoped context, never ambient chat API access.
@@ -252,6 +257,29 @@ class ChatSafetyTest extends TestCase
         $this->assertDatabaseMissing('jobs', ['queue' => 'chat-notifications']);
         $this->assertDatabaseCount('notifications', 0);
         $this->assertSame('Retained report evidence', Report::query()->sole()->evidence['body']);
+    }
+
+    public function test_account_purge_respects_a_held_peer_and_releases_their_private_attachment_only_after_lift(): void
+    {
+        Queue::fake();
+        $admin = User::factory()->admin()->create();
+        [$alice, $ben] = $this->mutualUsers();
+        $chat = app(ChatService::class);
+        $thread = $chat->conversationBetween($alice, $ben);
+        $photo = Media::factory()->for($alice)->approved()->preparedForReview()->create(['purpose' => 'chat']);
+        $message = $chat->send($alice, $thread, (string) Str::ulid(), 'Private photo', $photo->ulid);
+        $message->forceFill(['expires_at' => now()->subHour()])->save();
+        $alice->forceFill(['legal_hold_at' => now()])->save();
+        $path = "/api/admin/users/{$ben->id}";
+        $this->actingAs($admin)->deleteJson($path)->assertForbidden();
+        $this->assertFalse($ben->fresh()->is_disabled);
+        $this->assertModelExists($message);
+        $this->assertModelExists($photo);
+        $alice->forceFill(['legal_hold_at' => null])->save();
+        $this->deleteJson($path)->assertOk();
+        $this->assertModelMissing($message);
+        $this->assertModelMissing($photo);
+        $this->assertModelExists($alice);
     }
 
     /** @return array{0: User, 1: User} */

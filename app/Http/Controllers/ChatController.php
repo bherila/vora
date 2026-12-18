@@ -13,6 +13,7 @@ use App\Models\ChatParticipant;
 use App\Models\User;
 use App\Services\Chat\ChatGate;
 use App\Services\Chat\ChatInbox;
+use App\Services\Chat\ChatRequests;
 use App\Services\Chat\ChatService;
 use App\Support\ChatCursor;
 use App\Support\ChatPresenter;
@@ -40,7 +41,7 @@ class ChatController extends Controller
         return view('chat.index');
     }
 
-    public function index(ListChatConversationsRequest $request): JsonResponse
+    public function index(ListChatConversationsRequest $request, ChatRequests $requests): JsonResponse
     {
         $viewer = $request->user();
         $query = $this->gate
@@ -75,6 +76,8 @@ class ChatController extends Controller
 
         return response()->json([
             'success' => true,
+            'requests' => $cursor ? [] : $requests->incoming($viewer)->orderBy('cr.created_at')->orderBy('users.id')->limit(self::PAGE_SIZE)
+                ->get(['users.public_ulid', 'users.display_name', 'users.name'])->map(fn (User $user): array => ['id' => $user->public_ulid, 'display_name' => $user->display_name ?: $user->name]),
             'data' => $page
                 ->map(fn (ChatConversation $conversation): array => $this->presenter->conversation($conversation, $viewer)),
             'next_cursor' => $hasMore && $last instanceof ChatConversation
@@ -163,7 +166,7 @@ class ChatController extends Controller
     {
         $viewer = $request->user();
         $resolved = $this->resolveVisible($viewer, $conversation);
-        $query = ChatMessage::query()
+        $query = ChatMessage::query()->unexpired()->when($request->boolean('gallery'), fn ($q) => $q->whereNotNull('media_id'))
             ->where('conversation_id', $resolved->id)
             ->with('sender');
         $after = $request->validated('after');
@@ -207,6 +210,9 @@ class ChatController extends Controller
 
         return response()->json([
             'success' => true,
+            'watched' => $request->filled('watch') ? ChatMessage::query()->unexpired()->where('conversation_id', $resolved->id)
+                ->whereIn('ulid', $request->validated('watch'))->get(['ulid', 'saved', 'expires_at', 'unopened'])
+                ->map(fn (ChatMessage $m): array => ['id' => $m->ulid, 'saved' => $m->saved, 'expires_at' => $m->expires_at?->toIso8601String(), 'unopened' => $m->unopened]) : [],
             'data' => $page->map(fn (ChatMessage $message): array => $this->presenter->message($message, $viewer)),
             'next_cursor' => $hasMore && $last instanceof ChatMessage
                 ? ($after !== null
@@ -217,7 +223,7 @@ class ChatController extends Controller
                         $last->ulid,
                     ))
                 : null,
-        ]);
+        ])->header('Cache-Control', 'private, no-store');
     }
 
     public function send(SendChatMessageRequest $request, string $conversation): JsonResponse
@@ -230,7 +236,8 @@ class ChatController extends Controller
                 $viewer,
                 $resolved,
                 $request->validated('client_message_id'),
-                $request->validated('body'),
+                $request->validated('body') ?? 'Private photo',
+                $request->validated('photo'),
             );
         } catch (DomainException) {
             return $this->unavailable();
@@ -257,7 +264,7 @@ class ChatController extends Controller
             $this->notFound();
         }
 
-        $this->chat->markRead($viewer, $resolved, $message);
+        $message = $this->chat->markRead($viewer, $resolved, $message);
         $participant = ChatParticipant::query()
             ->where('conversation_id', $resolved->id)
             ->where('user_id', $viewer->id)
@@ -265,8 +272,24 @@ class ChatController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => ['unread_count' => $participant->unread_count],
-        ]);
+            'data' => ['unread_count' => $participant->unread_count, 'message' => $this->presenter->message($message->load('sender'), $viewer)],
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function keep(Request $request, string $conversation, string $message): JsonResponse
+    {
+        $viewer = $request->user();
+        $item = $this->chat->keep($viewer, $this->resolveVisible($viewer, $conversation), $message, $request->isMethod('put'));
+
+        return response()->json(['success' => true, 'data' => $this->presenter->message($item->load('sender'), $viewer)])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function unsend(Request $request, string $conversation, string $message): JsonResponse
+    {
+        $resolved = $this->resolveVisible($request->user(), $conversation);
+        $this->chat->unsend($request->user(), $resolved, $resolved->messages()->where('ulid', $message)->firstOrFail());
+
+        return response()->json(['success' => true]);
     }
 
     private function resolveVisible(User $viewer, string $ulid): ChatConversation

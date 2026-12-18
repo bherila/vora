@@ -11,6 +11,9 @@ enum ModerationStatus: string
 {
     case Pending = 'pending';
     case Approved = 'approved';
+    // Media only. Both states exclude the upload from every approved listing.
+    case Hidden = 'hidden';
+    case Requested = 'requested';
     case Rejected = 'rejected';
 
     public function label(): string
@@ -18,6 +21,8 @@ enum ModerationStatus: string
         return match ($this) {
             self::Pending => 'Pending review',
             self::Approved => 'Approved',
+            self::Hidden => 'Hidden by admin',
+            self::Requested => 'Review requested',
             self::Rejected => 'Rejected',
         };
     }

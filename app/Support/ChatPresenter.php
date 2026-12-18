@@ -33,7 +33,7 @@ final class ChatPresenter
                 ...UserPresenter::avatar($other, $this->mediaResponder, $viewer),
             ] : null,
             'latest_message' => $conversation->latestMessage instanceof ChatMessage
-                ? $this->message($conversation->latestMessage, $viewer)
+                ? ['id' => $conversation->latestMessage->ulid]
                 : null,
             'unread_count' => $participant?->unread_count ?? 0,
             'may_send' => $other instanceof User && $this->gate->mayCreateOrSend($viewer, $other),
@@ -50,7 +50,12 @@ final class ChatPresenter
         return [
             'id' => $message->ulid,
             'sender_id' => $message->sender?->public_ulid,
-            'body' => $message->body,
+            'body' => $isMine || $message->viewed_at !== null ? $message->body : '',
+            'has_photo' => $message->attachment_ulid !== null && ($isMine || $message->viewed_at !== null),
+            'needs_view' => ! $isMine && $message->viewed_at === null,
+            'saved' => $message->saved,
+            'expires_at' => $message->expires_at?->toIso8601String(),
+            'can_unsend' => $isMine && $message->unopened && $message->expires_at === null,
             'created_at' => $message->created_at?->toIso8601String(),
             'is_mine' => $isMine,
             'client_message_id' => $isMine ? $message->client_message_id : null,

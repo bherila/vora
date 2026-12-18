@@ -211,14 +211,14 @@ class AdminSiteFeaturesTest extends TestCase
 
     public function test_a_missing_dependency_is_explained_and_nothing_is_switched_on_to_satisfy_it(): void
     {
-        config(['instance.modules.following' => false, 'instance.modules.chat' => false]);
+        config(['instance.modules.events' => false, 'instance.modules.following' => false, 'instance.modules.chat' => false]);
         $admin = User::factory()->admin()->create();
 
         $features = collect($this->actingAs($admin)->getJson('/api/admin/features')->assertOk()->json('data.features'))->keyBy('key');
         $this->assertSame(['following'], $features['chat']['requires']);
 
         $this->saveAs($admin, ['chat' => true])->assertUnprocessable()->assertJsonValidationErrors([
-            'features.chat' => 'Messaging needs Following. Only members who follow each other can message each other. Turn on Following as well, or leave Messaging off.',
+            'features.chat' => 'Messaging needs Following. Without Events, only mutual followers can message each other. Turn on Following as well, or leave Messaging off.',
         ]);
         app()->forgetScopedInstances();
         $this->assertFalse(InstanceFeatures::enabled('following'));

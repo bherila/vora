@@ -79,6 +79,39 @@ class PrivateUploadTest extends TestCase
         return Media::factory()->for($owner)->approved()->create(['file_hash' => self::HASH, ...$attributes]);
     }
 
+    public function test_private_message_photo_is_report_only_and_a_library_copy_outlives_expiry(): void
+    {
+        config(['instance.modules.chat' => true, 'instance.modules.following' => false]);
+        $a = $this->account();
+        $b = $this->account();
+        $admin = User::findOrFail(100);
+        $this->event($a, $b);
+        $this->actingAs($a)->postJson("/api/chat/requests/{$b->public_ulid}/ask")->assertOk();
+        $thread = $this->actingAs($b)->postJson("/api/chat/requests/{$a->public_ulid}/accept")->assertOk()->json('data.conversation');
+        $this->reserve($a, ['destination' => null, 'chat_conversation' => $thread])->assertSuccessful();
+        $photo = Media::sole();
+        Storage::disk($photo->disk)->put($photo->object_key, '12345678');
+        $this->postJson("/api/media/{$photo->id}/complete")->assertOk();
+        $this->assertSame('chat', $photo->fresh()->purpose->value);
+        $this->assertFalse(Media::query()->inReviewQueue()->exists());
+        $base = "/api/chat/conversations/$thread";
+        $id = $this->postJson("$base/messages", ['photo' => $photo->ulid, 'client_message_id' => (string) Str::uuid()])->assertCreated()->json('data.id');
+        $url = "/api/chat/messages/$id";
+        $this->actingAs($admin)->getJson("$url/photo")->assertNotFound();
+        $this->getJson(route('media.asset', ['ulid' => $photo->ulid, 'variant' => 'original']))->assertNotFound();
+        $this->actingAs($b)->getJson("$url/photo")->assertNotFound();
+        $this->postJson("$base/read", ['message_id' => $id])->assertOk();
+        $this->get("$url/photo")->assertOk()->assertHeader('Cache-Control', 'no-store, private')->assertStreamedContent('12345678');
+        $this->postJson("$url/library")->assertOk();
+        $this->assertDatabaseHas('library_items', ['user_id' => $b->id, 'media_id' => $photo->id, 'source' => 'saved']);
+        $this->travel(13)->hours();
+        $this->getJson("$url/photo")->assertNotFound();
+        $this->artisan('chat:purge-expired --apply')->assertSuccessful();
+        $this->assertDatabaseCount('chat_messages', 0);
+        $this->assertNull(Media::withTrashed()->findOrFail($photo->id)->user_id);
+        $this->getJson('/api/library/items/'.$b->libraryItems()->sole()->ulid)->assertOk()->assertJsonPath('data.available', true);
+    }
+
     public function test_private_reservation_retry_is_bound_to_one_owner_and_payload_and_only_while_pending(): void
     {
         $owner = $this->account();

@@ -46,7 +46,7 @@ class MediaDuplicateService
      */
     private function exactScope(User $user, MediaPurpose $purpose, ?Event $event = null): Builder
     {
-        $query = Media::query()->where('user_id', $user->id)->where('upload_status', 'ready');
+        $query = Media::query()->where('purpose', '!=', MediaPurpose::Chat->value)->where('user_id', $user->id)->where('upload_status', 'ready');
 
         return match ($purpose) {
             MediaPurpose::Gallery => $query,
