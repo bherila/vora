@@ -1,4 +1,5 @@
 import { retryAfterMs, UploadHttpError } from '@/media/uploadRequest';
+import { isPaused, watchRequest } from '@/media/uploadWatch';
 
 /**
  * PUT a file to a presigned URL using XHR so we can report progress (the fetch
@@ -155,7 +156,8 @@ export async function uploadMultipartFile(file: File, options: UploadMultipartFi
     removeMultipartSession(options.sessionKey);
     options.onProgress(1);
   } catch (err) {
-    if (isAbortError(err)) {
+    // A pause is an internal restart: confirmed parts and the session survive.
+    if (isAbortError(err) && !isPaused(options.signal)) {
       await options.abort().catch(() => {});
       removeMultipartSession(options.sessionKey);
     }
@@ -183,14 +185,19 @@ function putBlobToSignedUrl(
     }
 
     // A mobile network can disappear without an error or an offline event.
-    // Limit inactivity, not the total transfer time of a large file.
+    // Limit inactivity, not the total transfer time of a large file. The page
+    // can trip the same watchdog early after a suspension (uploadWatch.ts).
     let timer: number;
+    const stall = (): void => {
+      window.clearTimeout(timer);
+      reject(new UploadHttpError(408, 'Upload stalled.'));
+      xhr.abort();
+    };
+    const activity = watchRequest(options.signal, stall);
     const watch = (): void => {
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        reject(new UploadHttpError(408, 'Upload stalled.'));
-        xhr.abort();
-      }, 60_000);
+      activity.touch();
+      timer = window.setTimeout(stall, 60_000);
     };
     xhr.upload.onprogress = (event) => {
       watch();
@@ -213,15 +220,17 @@ function putBlobToSignedUrl(
     };
 
     if (options.signal?.aborted) {
+      activity.done();
       abort();
       return;
     }
 
     options.signal?.addEventListener('abort', abort, { once: true });
-    xhr.onerror = () => reject(new Error('Upload failed: network error.'));
+    xhr.onerror = () => reject(new UploadHttpError(0, 'Upload failed: network error.'));
     xhr.onabort = () => reject(new DOMException('Upload canceled.', 'AbortError'));
     xhr.onloadend = () => {
       window.clearTimeout(timer);
+      activity.done();
       options.signal?.removeEventListener('abort', abort);
     };
     watch();
@@ -279,17 +288,29 @@ export async function withRetries<T>(operation: () => Promise<T>, signal?: Abort
   throw lastError instanceof Error ? lastError : new Error('Upload failed.');
 }
 
+/** A suspended or restored page can miss the online event: look again on return and now and then. */
+const ONLINE_RECHECK_MS = 15_000;
+const RECHECK_EVENTS = ['online', 'visibilitychange', 'pageshow'] as const;
+
 function waitUntilOnline(signal?: AbortSignal): Promise<void> {
   signal?.throwIfAborted();
   if (navigator.onLine !== false) return Promise.resolve();
   return new Promise((resolve, reject) => {
     const cleanup = (): void => {
-      window.removeEventListener('online', online);
+      for (const name of RECHECK_EVENTS) window.removeEventListener(name, check);
+      document.removeEventListener('visibilitychange', check);
+      window.clearInterval(poll);
       signal?.removeEventListener('abort', abort);
     };
-    const online = (): void => { cleanup(); resolve(); };
+    const check = (): void => {
+      if (navigator.onLine === false) return;
+      cleanup();
+      resolve();
+    };
     const abort = (): void => { cleanup(); reject(new DOMException('Upload canceled.', 'AbortError')); };
-    window.addEventListener('online', online);
+    for (const name of RECHECK_EVENTS) window.addEventListener(name, check);
+    document.addEventListener('visibilitychange', check);
+    const poll = window.setInterval(check, ONLINE_RECHECK_MS);
     signal?.addEventListener('abort', abort, { once: true });
   });
 }
