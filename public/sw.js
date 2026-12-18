@@ -20,25 +20,45 @@ self.addEventListener('push', (event) => {
     badge: payload.badge || '/favicon.ico',
     data: payload.data || {},
   };
+  // A later notification with the same tag (an upload reminder) replaces the earlier one.
+  if (typeof payload.tag === 'string' && payload.tag) options.tag = payload.tag;
 
   event.waitUntil(self.registration.showNotification(title, options));
 });
 
+// Only this site's pages open from a notification.
+function sameOriginUrl(target) {
+  try {
+    const url = new URL(typeof target === 'string' && target ? target : '/', self.location.origin);
+    return url.origin === self.location.origin ? url : new URL('/', self.location.origin);
+  } catch {
+    return new URL('/', self.location.origin);
+  }
+}
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
-  const targetUrl = event.notification.data?.url || '/';
-  const absoluteUrl = new URL(targetUrl, self.location.origin).href;
+  const data = event.notification.data || {};
+  // An upload reminder only brings back the upload page. That page checks the
+  // signed-in account and its batch with the server before showing anything,
+  // and never submits, discards or starts an upload by itself.
+  const uploadReminder = data.type === 'upload_reminder';
+  const target = uploadReminder ? new URL('/upload', self.location.origin) : sameOriginUrl(data.url);
 
   event.waitUntil((async () => {
     const clientList = await clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const client of clientList) {
-      if (client.url === absoluteUrl && 'focus' in client) {
+      const url = new URL(client.url);
+      const match = uploadReminder
+        ? url.origin === target.origin && url.pathname === target.pathname
+        : url.href === target.href;
+      if (match && 'focus' in client) {
         return client.focus();
       }
     }
 
-    return clients.openWindow(absoluteUrl);
+    return clients.openWindow(target.href);
   })());
 });
 

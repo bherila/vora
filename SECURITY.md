@@ -150,6 +150,14 @@ An agent can propose a list but cannot consent. An authenticated browser shows a
 - **Push services are the listed hosts.** Web Push subscriptions are accepted only for the
   hosts in `config('webpush.endpoint_hosts')` (`WebPushEndpoint`), and delivery sends
   requests there.
+- **Upload reminder reports come from the owner's own page.** The opt-in transfer report
+  (`POST /api/uploads/batches/{batch}/reminder`) is trusted only about the caller's own batch on
+  the caller's own opted-in subscription. A false report can delay or cause that owner's single
+  push, and nothing else. The push names nothing, so the worst case for another person on a
+  shared browser, without database sessions, is a neutral "continue your upload" that opens
+  their own upload page. Withdrawing a stale subscription relies on the push service answering
+  404 or 410, which deletes it
+  ([docs/media/upload-draft-review.md](docs/media/upload-draft-review.md#reminders-when-a-transfer-stops)).
 
 ## Identity
 
