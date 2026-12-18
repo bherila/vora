@@ -6,10 +6,13 @@ use App\Models\Character;
 use App\Models\ChatConversation;
 use App\Models\ChatMessage;
 use App\Models\FollowRequest;
+use App\Models\Media;
+use App\Models\Report;
 use App\Models\User;
 use App\Services\Chat\ChatService;
 use App\Services\Privacy\BlockService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -194,6 +197,38 @@ class ChatApiTest extends TestCase
         $this->assertCount(24, $incremental->json('data'));
         $this->assertSame($messages->get(1)->ulid, $incremental->json('data.0.id'));
         $this->assertNotNull($incremental->json('next_cursor'));
+    }
+
+    public function test_gallery_and_private_video_follow_the_same_view_timer_and_report_grant(): void
+    {
+        Storage::fake('hls');
+        [$a,$b] = $this->mutualUsers();
+        $admin = User::factory()->admin()->create();
+        $service = app(ChatService::class);
+        $conversation = $service->conversationBetween($a, $b);
+        $video = Media::factory()->for($a)->video()->approved()->preparedForReview()->create(['purpose' => 'chat', 'hls_content_id' => 'chat-video']);
+        $disk = Storage::disk('hls');
+        $disk->put('by-id/chat-video/master.m3u8', "#EXTM3U\nstream/index.m3u8");
+        $disk->put('by-id/chat-video/stream/one.m4s', 'video');
+        $service->send($b, $conversation, (string) Str::ulid(), 'text only');
+        $message = $service->send($a, $conversation, (string) Str::ulid(), 'private video', $video->ulid);
+        $base = "/api/chat/conversations/{$conversation->ulid}";
+        $videoUrl = "/api/chat/messages/{$message->ulid}/play";
+        $this->actingAs($b)->getJson("$base/messages?gallery=1")->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.needs_view', true);
+        $this->get("$videoUrl/master.m3u8")->assertNotFound();
+        $this->postJson("$base/read", ['message_id' => $message->ulid])->assertOk();
+        $this->get("$videoUrl/master.m3u8")->assertOk()->assertSee("$videoUrl/stream/index.m3u8", false);
+        $this->get("$videoUrl/stream/one.m4s")->assertOk()->assertStreamedContent('video')->assertHeader('Cache-Control', 'no-store, private');
+        $this->get("$videoUrl/keys/example.json")->assertNotFound();
+        $this->postJson('/api/reports', ['type' => 'chat_message', 'id' => $message->ulid, 'reason' => 'harassment'])->assertCreated();
+        $report = Report::sole();
+        $this->actingAs($admin)->get("$videoUrl/master.m3u8")->assertNotFound();
+        $this->get("/api/admin/reports/{$report->id}/play/master.m3u8")->assertOk();
+        $this->travel(12)->hours();
+        $this->actingAs($b)->get("$videoUrl/stream/one.m4s")->assertNotFound();
+        $this->getJson("$base/messages?gallery=1")->assertJsonCount(0, 'data');
+        $this->artisan('chat:purge-expired --apply')->assertSuccessful();
+        $this->assertDatabaseHas('chat_messages', ['id' => $message->id]);
     }
 
     public function test_view_starts_one_timer_and_shared_save_can_be_undone_by_either_account(): void

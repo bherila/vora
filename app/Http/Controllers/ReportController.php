@@ -189,7 +189,7 @@ class ReportController extends Controller
                     'sent_at' => $message->created_at?->toIso8601String(),
                     'conversation_id' => $message->conversation->ulid,
                     'message_id' => $message->ulid,
-                    ...($message->media_id !== null ? ['has_photo' => true] : []),
+                    ...($message->media_id !== null ? ['has_photo' => true, 'video' => Media::whereKey($message->media_id)->where('type', 'video')->exists()] : []),
                     'sender' => [
                         'id' => $message->sender_public_ulid,
                         'display_name' => $message->sender_public_name,

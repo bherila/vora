@@ -242,6 +242,7 @@ Route::middleware(['auth', 'approved'])->group(function () {
     Route::prefix('api/chat')->group(function () {
         Route::post('/requests/{account}/{action}', [ChatRequestController::class, 'handle'])
             ->whereUlid('account')->whereIn('action', ['ask', 'accept', 'decline'])->middleware('throttle:10,1,chat-request');
+        Route::get('/messages/{ulid}/play/{path}', [ChatPhotoController::class, 'play'])->whereUlid('ulid')->where('path', '.*')->name('chat.attachment');
         Route::get('/photos', [ChatPhotoController::class, 'choices']);
         Route::get('/photos/{photo}', [ChatPhotoController::class, 'preview'])->whereUlid('photo');
         Route::get('/messages/{message}/photo', [ChatPhotoController::class, 'show'])->whereUlid('message');
@@ -624,6 +625,7 @@ Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('api/admin')->
     Route::post('/media/derivative-rebuilds/{rebuild}/complete', [AdminMediaDerivativeController::class, 'complete'])->middleware('throttle:admin-derivative-complete');
 
     Route::get('/reports', [AdminReportController::class, 'apiIndex']);
+    Route::get('/reports/{ulid}/play/{path}', [ChatPhotoController::class, 'play'])->whereNumber('ulid')->where('path', '.*')->name('reports.attachment');
     Route::get('/reports/{report}/photo', [ChatPhotoController::class, 'reported']);
     Route::post('/reports/{report}/act', [AdminReportController::class, 'act']);
 

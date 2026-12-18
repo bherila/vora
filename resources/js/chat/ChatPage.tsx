@@ -2,7 +2,7 @@ import { ArrowLeft, MessageCircle, RefreshCw, Send } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { chatApi, ChatApiError } from '@/chat/api';
-import { AttachPhoto, PrivatePhoto } from '@/chat/Photos';
+import { AttachPhoto, PrivatePhoto, uploadAttachment } from '@/chat/Photos';
 import type { ChatConversation, ChatMessage } from '@/chat/types';
 import { Avatar } from '@/components/avatar';
 import { BROWSING_PAGE_WIDTH } from '@/components/page-width';
@@ -16,6 +16,7 @@ import {
   INBOX_POLL_MS,
   useAdaptivePolling,
 } from '@/lib/useAdaptivePolling';
+import { WindowedTileList } from '@/media/WindowedTileList';
 import { useOnline } from '@/lib/useOnline';
 
 const CONVERSATION_PATH = /^\/messages\/([0-9A-HJKMNP-TV-Z]{26})$/i;
@@ -101,6 +102,9 @@ export function ChatPage() {
   const [requests, setRequests] = useState<{ id: string; display_name: string }[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [olderCursor, setOlderCursor] = useState<string | null>(null);
+  const [gallery, setGallery] = useState(false);
+  const galleryRef = useRef(false);
+  const [opened, setOpened] = useState<string | null>(null);
   const [progress, setProgress] = useState('');
   const [composer, setComposer] = useState('');
   const [loadingInbox, setLoadingInbox] = useState(true);
@@ -182,21 +186,25 @@ export function ChatPage() {
     };
   }, [messages]);
 
-  const loadThread = useCallback(async (conversationId: string): Promise<void> => {
+  const loadThread = useCallback(async (conversationId: string, mediaOnly = false): Promise<void> => {
+    galleryRef.current = mediaOnly;
+    setGallery(mediaOnly);
+    setOpened(null);
     setLoadingThread(true);
     setError(null);
     try {
       const [conversationResponse, messageResponse] = await Promise.all([
         chatApi.conversation(conversationId),
-        chatApi.messages(conversationId),
+        mediaOnly ? chatApi.messages(conversationId, { gallery: true }) : chatApi.messages(conversationId),
       ]);
+      if (selectedIdRef.current !== conversationId || galleryRef.current !== mediaOnly) return;
       const ordered = [...messageResponse.data].reverse();
       setConversations((current) => updateConversation(current, conversationResponse.data));
       setMessages(ordered);
       setOlderCursor(messageResponse.next_cursor);
       requestAnimationFrame(() => {
         headingRef.current?.focus();
-        endRef.current?.scrollIntoView({ block: 'end' });
+        if (!mediaOnly) endRef.current?.scrollIntoView({ block: 'end' });
       });
     } catch (caught) {
       if (caught instanceof ChatApiError && caught.status === 404) {
@@ -281,9 +289,11 @@ export function ChatPage() {
       .reverse()
       .find((message) => message.local_status !== 'pending' && message.local_status !== 'failed');
     try {
+      const mediaOnly = galleryRef.current;
       const watch = messagesRef.current.filter((item) => !item.local_status || item.local_status === 'sent').slice(-100).map((item) => item.id);
-      const response = await chatApi.messages(conversationId, latest ? { after: latest.id, watch } : {});
+      const response = await chatApi.messages(conversationId, latest ? { after: latest.id, watch, gallery: mediaOnly } : { gallery: mediaOnly });
       if (selectedIdRef.current !== conversationId) return;
+      if (galleryRef.current !== mediaOnly) return;
       if (response.watched) {
         const status = new Map(response.watched.map((item) => [item.id, item]));
         setMessages((items) => items.flatMap((item) => {
@@ -318,6 +328,7 @@ export function ChatPage() {
   useAdaptivePolling({ enabled: selectedId !== null, intervalMs: ACTIVE_THREAD_POLL_MS, onPoll: pollThread });
 
   const selectConversation = (conversationId: string): void => {
+    selectedIdRef.current = conversationId;
     setSelectedId(conversationId);
     setMessages([]);
     window.history.pushState({}, '', `/messages/${encodeURIComponent(conversationId)}`);
@@ -334,7 +345,8 @@ export function ChatPage() {
   const loadOlder = async (): Promise<void> => {
     if (!selectedId || !olderCursor) return;
     try {
-      const response = await chatApi.messages(selectedId, { cursor: olderCursor });
+      const response = await chatApi.messages(selectedId, { cursor: olderCursor, gallery });
+      if (selectedIdRef.current !== selectedId || galleryRef.current !== gallery) return;
       setMessages((current) => mergeMessages([...response.data].reverse(), current));
       setOlderCursor(response.next_cursor);
     } catch {
@@ -364,7 +376,9 @@ export function ChatPage() {
     try {
       const response = await (photo ? chatApi.send(selectedId, clientMessageId, body, photo) : chatApi.send(selectedId, clientMessageId, body));
       if (selectedIdRef.current !== selectedId) return;
+      if (galleryRef.current && !photo) return;
       setMessages((current) => mergeMessages(current, [response.data]));
+      if (photo) setOpened(response.data.id);
       setConversations((current) => current.map((conversation) => conversation.id === selectedId
         ? { ...conversation, latest_message: response.data, last_activity_at: response.data.created_at }
         : conversation));
@@ -388,22 +402,11 @@ export function ChatPage() {
     if (!selectedId || sending) return;
     setSending(true);
     try {
-      let photo = source;
-      if (source instanceof File) {
-        setProgress('Preparing photo…');
-        const { uploadMediaFile } = await import('@/media/uploadMediaFile');
-        const result = await uploadMediaFile({
-          file: source, title: 'Private photo', signal: new AbortController().signal,
-          destination: { kind: 'private', uploadBatch: crypto.randomUUID(), destination: null, chatConversation: selectedId },
-          onProgress: (phase, percent) => setProgress(phase === 'preparing' ? 'Preparing photo…' : 'Uploading ' + Math.round(percent) + '%'),
-        });
-        if (!result.ulid) throw new Error('Upload incomplete');
-        photo = result.ulid;
-      }
-      if (selectedIdRef.current !== selectedId || typeof photo !== 'string') return;
+      const photo = typeof source === 'string' ? source : await uploadAttachment(selectedId, source, setProgress);
+      if (selectedIdRef.current !== selectedId) return;
       await sendWithKey('', crypto.randomUUID(), photo);
     } catch {
-      setError('The photo could not be sent. Check your connection and try again.');
+      setError('The attachment could not be sent. Check your connection and try again.');
     } finally {
       setSending(false);
       setProgress('');
@@ -529,9 +532,27 @@ export function ChatPage() {
                   <h2 ref={headingRef} id="conversation-heading" tabIndex={-1} className="truncate font-semibold outline-none">
                     {selected?.other_user?.display_name ?? 'Conversation'}
                   </h2>
+                  <Button type="button" className="ml-auto" size="sm" variant="outline" disabled={loadingThread} onClick={() => {
+                    setMessages([]);
+                    void loadThread(selectedId, !gallery);
+                  }}>{gallery ? 'Back to chat' : 'Shared gallery'}</Button>
                 </header>
 
                 <div className="flex-1 overflow-y-auto p-4" role="log" aria-live="polite" aria-relevant="additions text">
+                  {gallery && <>
+                    <h3 className="font-medium">Your shared gallery</h3>
+                    <p className="mb-3 text-xs text-muted-foreground">You both can add photos and videos. Each person owns their uploads. Saving in chat keeps an item here for both of you.</p>
+                    <WindowedTileList layout="gallery" count={messages.length} itemKey={(index) => messages[index]!.id}>
+                      {(index) => {
+                        const message = messages[index]!;
+                        return message.needs_view ? <Reveal thread={selectedId} id={message.id} onView={reveal} /> :
+                          <button type="button" aria-pressed={message.id === opened} className="relative h-full w-full aria-pressed:ring-2 aria-pressed:ring-inset" onClick={() => setOpened(message.id === opened ? null : message.id)}>
+                            <img className="h-full w-full object-cover" alt={message.is_mine ? 'Your upload' : 'Shared with you'} loading="lazy" src={'/api/chat/messages/' + message.id + '/photo?size=tile'} />
+                            {message.saved && <span className="absolute bottom-1 left-1 rounded bg-black/75 px-1 text-xs text-white">Saved</span>}
+                          </button>;
+                      }}
+                    </WindowedTileList>
+                  </>}
                   {olderCursor && (
                     <div className="mb-4 text-center">
                       <Button variant="outline" size="sm" onClick={() => void loadOlder()}>Load older messages</Button>
@@ -540,16 +561,16 @@ export function ChatPage() {
                   {loadingThread ? (
                     <p className="text-center text-sm text-muted-foreground" role="status">Loading messages…</p>
                   ) : messages.length === 0 ? (
-                    <p className="text-center text-sm text-muted-foreground">No messages yet. Say hello when you are ready.</p>
+                    <p className="text-center text-sm text-muted-foreground">{gallery ? 'No shared photos or videos yet.' : 'No messages yet. Say hello when you are ready.'}</p>
                   ) : (
                     <ol className="space-y-3">
-                      {messages.map((message) => (
+                      {messages.filter((message) => !gallery || message.id === opened || !!message.local_status && message.local_status !== 'sent').map((message) => (
                         <li key={message.id} className={`flex ${message.is_mine ? 'justify-end' : 'justify-start'}`}>
                           <div className={`max-w-[85%] rounded-lg px-3 py-2 ${message.is_mine ? 'bg-foreground text-background' : 'bg-muted'}`}>
                             <p className="sr-only">{message.is_mine ? 'You' : selected?.other_user?.display_name ?? 'Other participant'} said:</p>
                             {message.needs_view && selectedId ? <Reveal thread={selectedId} id={message.id} onView={reveal} /> : <>
                               {message.has_photo && <PrivatePhoto id={message.id} />}
-                              {(!message.has_photo || message.body !== 'Private photo') && <p className="whitespace-pre-wrap break-words text-sm">{message.body}</p>}
+                              {(!message.has_photo || !['Private photo', 'Private attachment'].includes(message.body)) && <p className="whitespace-pre-wrap break-words text-sm">{message.body}</p>}
                               {selectedId && message.local_status !== 'pending' && message.local_status !== 'failed' && <div className="flex flex-wrap items-center gap-x-3 text-xs">
                                 <button type="button" className="py-2 underline" onClick={() => void chatApi.keep(selectedId, message.id, !message.saved)
                                   .then(({ data }) => updateMessage(message.id, data))
@@ -589,7 +610,7 @@ export function ChatPage() {
                 <form onSubmit={submit} className="border-t border-border p-4">
                   {selected?.may_send && <AttachPhoto key={selectedId} onSend={(photo) => void sendPhoto(photo)} disabled={sending} />}
                   {progress && <p role="status">{progress}</p>}
-                  {selected?.may_send ? (
+                  {gallery ? null : selected?.may_send ? (
                     <div className="flex items-end gap-2">
                       <div className="min-w-0 flex-1">
                         <label htmlFor="chat-message" className="sr-only">Message</label>

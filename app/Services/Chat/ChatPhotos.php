@@ -19,7 +19,7 @@ final class ChatPhotos
     {
         abort_if(app(RestrictionGate::class)->denies($sender, RestrictionCapability::MediaUpload), 403);
 
-        return Media::query()->where('user_id', $sender->id)->where('type', MediaType::Photo->value)
+        return Media::query()->where('user_id', $sender->id)->whereIn('type', [MediaType::Photo->value, MediaType::Video->value])
             ->whereNull('character_id')->whereNotNull('submitted_at')->where('upload_status', 'ready')
             ->whereNotNull('reviewed_object_id')->where('moderation_status', 'approved')
             ->whereIn('purpose', ['gallery', 'library', 'event', 'chat']);

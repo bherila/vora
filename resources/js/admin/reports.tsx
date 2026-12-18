@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
 
+import { PrivatePlayer } from '@/chat/PrivatePlayer';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -35,6 +36,7 @@ interface ChatEvidence {
   conversation_id: string;
   message_id: string;
   has_photo?: boolean;
+  video?: boolean;
   sender: { id: string; display_name: string };
 }
 
@@ -266,7 +268,7 @@ function AdminReportsPage() {
                       <p className="font-medium">Reported message from {report.evidence.sender.display_name}</p>
                       <p className="whitespace-pre-wrap break-words">{report.evidence.body}</p>
                       <p className="text-xs text-muted-foreground">Sent {formatDate(report.evidence.sent_at)}</p>
-                      {report.evidence.has_photo && <a className="underline" href={'/api/admin/reports/' + report.id + '/photo'} target="_blank" rel="noreferrer">View reported photo</a>}
+                      {report.evidence.video ? <PrivatePlayer src={'/api/admin/reports/' + report.id + '/play/master.m3u8'} /> : report.evidence.has_photo && <a className="underline" href={'/api/admin/reports/' + report.id + '/photo'} target="_blank" rel="noreferrer">View reported photo</a>}
                       {report.adjacent_context.length > 1 && (
                         <details>
                           <summary className="cursor-pointer text-xs text-muted-foreground">Show bounded adjacent context</summary>
