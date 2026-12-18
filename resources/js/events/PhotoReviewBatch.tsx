@@ -2,6 +2,7 @@ import { Check, Images } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import { reviewRequest, runReviewBatch } from '@/admin/mediaReview';
 import { ProtectedImage } from '@/components/protected-image';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -58,25 +59,12 @@ export function PhotoReviewBatch({ items, onFinished }: Props) {
     running.current = true;
     const total = selected.length;
     setProgress({ done: 0, total });
-    let next = 0;
-    let approved = 0;
-    let done = 0;
-    const worker = async () => {
-      while (next < total) {
-        const photo = selected[next++]!;
-        try {
-          const response: unknown = await fetchWrapper.post(`/api/admin/media/${photo.id}/moderate`, {
-            action: 'approve', pending_event_photo: true, review_version: photo.version,
-          });
-          if (typeof response === 'object' && response !== null && 'success' in response && response.success === true) approved += 1;
-        } catch {
-          // A conflict or lost response needs a fresh queue, never a blind retry.
-        }
-        done += 1;
-        setProgress({ done, total });
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(total, 4) }, worker));
+    const errors = await runReviewBatch(selected, async (photo) => {
+      const response: unknown = await fetchWrapper.post(...reviewRequest(photo.id, photo.version, { action: 'approve', pendingEventPhoto: true }));
+      return typeof response === 'object' && response !== null && 'success' in response && response.success === true
+        ? null : 'Approval was not confirmed.';
+    }, (done) => setProgress({ done, total }));
+    const approved = total - errors.length;
     running.current = false;
     setProgress(null);
     setPhotos([]);
