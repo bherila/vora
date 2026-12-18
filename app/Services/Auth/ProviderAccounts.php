@@ -2,7 +2,10 @@
 
 namespace App\Services\Auth;
 
+use App\Http\Controllers\Auth\ProviderLoginController;
+use App\Models\RefusedSignIn;
 use App\Models\User;
+use BWH\Auth\OAuth\Login\AccountNotProvisioned;
 use BWH\Auth\OAuth\Login\RelyingPartyAccounts;
 use BWH\Auth\OAuth\Login\SubjectBoundAccounts;
 use BWH\Auth\OAuth\OAuthIdentity;
@@ -30,9 +33,20 @@ class ProviderAccounts extends RelyingPartyAccounts
         return User::withTrashed();
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * Called, under the package's lock, only when no account is bound to the
+     * subject. An identity whose account an administrator purged gets none,
+     * and nothing is written: the sign-in is refused
+     * ({@see ProviderLoginController::unknownIdentityResponse()}).
+     *
+     * @return array<string, mixed>
+     */
     public function newAccountAttributes(OAuthIdentity $identity): array
     {
+        if (RefusedSignIn::refuses($identity->provider, $identity->subject)) {
+            throw new AccountNotProvisioned($identity->provider);
+        }
+
         $name = Str::limit($identity->name, 255, '');
 
         return [

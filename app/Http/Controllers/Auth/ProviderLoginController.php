@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Middleware\RequireProviderAccount;
 use App\Models\ProviderInvitation;
+use App\Models\RefusedSignIn;
 use App\Models\User;
 use App\Services\Auth\InviteLineage;
 use App\Services\Auth\ProviderAccounts;
@@ -12,6 +13,7 @@ use BWH\Auth\Http\Controllers\RelyingPartyLoginController;
 use BWH\Auth\OAuth\Login\ApplicationAccessDenied;
 use BWH\Auth\OAuth\Login\RelyingPartyAccounts;
 use BWH\Auth\OAuth\OAuthIdentity;
+use BWH\Auth\OAuth\Session\ProviderBinding;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -36,6 +38,21 @@ class ProviderLoginController extends RelyingPartyLoginController
     protected function landingUrl(Request $request, Authenticatable $account): string
     {
         return app(AuthUserPolicy::class)->redirectAfterLogin($account, $request);
+    }
+
+    /**
+     * Reached only for an identity whose account an administrator purged:
+     * every other unknown subject gets a new account. Nothing was written.
+     */
+    protected function unknownIdentityResponse(Request $request, OAuthIdentity $identity): Response
+    {
+        if (! RefusedSignIn::refuses($identity->provider, $identity->subject)) {
+            return parent::unknownIdentityResponse($request, $identity);
+        }
+
+        return app(ApplicationAccessDenied::class)->respond($request,
+            'An administrator removed your account here. Ask an administrator to allow you to sign in again.',
+            new ProviderBinding($identity->provider, $identity->subject));
     }
 
     protected function disabledAccountResponse(Request $request, Authenticatable $account): Response

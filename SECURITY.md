@@ -218,6 +218,10 @@ An agent can propose a list but cannot consent. An authenticated browser shows a
   bound by provider name and the provider's opaque subject, never by email
   ([docs/auth-modes.md](docs/auth-modes.md)). vora relies on the provider never reassigning a
   subject to another person; it decides itself whether an account may proceed.
+- **A purge refusal holds only while the subject does.** An admin purge refuses the purged
+  account's provider subject ([docs/auth-modes.md](docs/auth-modes.md#purged-accounts-are-refused-sign-in)).
+  A person the provider gives a new subject, such as after deleting their provider account and
+  registering again, is a new person to vora; keeping them out is the provider's job.
 - **Shell access on the application host is administrator access.** With sign-in links enabled,
   anyone who can run `php artisan` there can issue a break-glass link and sign in as any eligible
   administrator for up to 60 minutes, without the provider. That was already true of anyone holding

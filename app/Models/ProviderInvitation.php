@@ -19,6 +19,7 @@ use Illuminate\Support\Carbon;
  * @property string $status
  * @property Carbon $expires_at
  * @property bool $email_sent
+ * @property Carbon|null $status_checked_at when the provider was last asked how it stands
  */
 class ProviderInvitation extends Model
 {
@@ -53,6 +54,7 @@ class ProviderInvitation extends Model
             'provider_invitation_id' => 'integer',
             'expires_at' => 'datetime',
             'email_sent' => 'boolean',
+            'status_checked_at' => 'datetime',
         ];
     }
 

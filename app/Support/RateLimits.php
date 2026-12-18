@@ -78,6 +78,9 @@ final class RateLimits
      */
     public const ADMIN_SITE_FEATURES_PER_MINUTE = 10;
 
+    /** Allowing a purged identity to sign in again (Admin → Users). */
+    public const ADMIN_REFUSED_SIGN_INS_PER_MINUTE = 10;
+
     /** "Delete all not submitted" and discarding a batch, per account; each call deletes up to 500. */
     public const UPLOAD_DISCARD_PER_MINUTE = 10;
 
@@ -118,6 +121,8 @@ final class RateLimits
 
         RateLimiter::for('admin-site-features', fn (Request $request): Limit => Limit::perMinute(self::ADMIN_SITE_FEATURES_PER_MINUTE)
             ->by('admin-site-features:'.self::subject($request)));
+        RateLimiter::for('admin-refused-sign-ins', fn (Request $request): Limit => Limit::perMinute(self::ADMIN_REFUSED_SIGN_INS_PER_MINUTE)
+            ->by('admin-refused-sign-ins:'.self::subject($request)));
 
         foreach (self::ADMIN_DERIVATIVE_PER_MINUTE as $name => $perMinute) {
             RateLimiter::for($name, fn (Request $request): Limit => Limit::perMinute($perMinute)->by($name.':'.($request->user() !== null

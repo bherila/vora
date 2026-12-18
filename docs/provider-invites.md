@@ -58,6 +58,17 @@ application administration.
 To go back, turn it off. The balances moved to the provider are not moved back, so issue them
 again here if needed. Inviters already linked stay linked.
 
+## How invitations show their status
+
+Every ten minutes, while any invitation here is pending, `vora:refresh-invitation-statuses`
+asks the provider how up to 100 of them stand, least recently checked first. It asks as the
+inviter, or as a bound administrator when the inviter can no longer act. An accepted or
+revoked invitation is recorded as such, so the Invites page does not show an accepted
+invitation as expired once its link's date passes. An invitation the provider no longer has
+is closed. Invitations that lapsed more than 30 days ago are not asked about again. If the
+provider cannot answer (unreachable, rate limited or misconfigured), the command fails and the next run
+continues where it stopped.
+
 ## Restricting an inviter
 
 Banning (including keeping content visible), disabling, deactivating or deleting

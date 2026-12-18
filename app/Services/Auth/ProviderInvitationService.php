@@ -10,10 +10,13 @@ use BWH\Auth\OAuth\Invitations\ApplicationInvitationError;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationException;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationNotFound;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitations;
+use BWH\Auth\OAuth\Invitations\InvitationStatus;
 use BWH\Auth\OAuth\Invitations\InviteAuthority;
 use BWH\Auth\OAuth\Invitations\IssuedInvitation;
 use Closure;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
@@ -28,6 +31,9 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 class ProviderInvitationService
 {
     public const NO_INVITES = 'You have no invites available. An administrator can issue you more.';
+
+    /** How long after its link lapses an invitation is still worth asking about. */
+    public const STATUS_CHECK_DAYS = 30;
 
     public function __construct(
         private readonly ApplicationInvitations $provider,
@@ -240,6 +246,116 @@ class ProviderInvitationService
         }
 
         $invitation->update(['status' => ProviderInvitation::REVOKED]);
+    }
+
+    /**
+     * Ask the provider how pending invitations stand now, least recently asked first, and record
+     * what it says: accepted, revoked, or still pending with its current expiry. Without this an
+     * accepted invitation stays "pending" here and then reads as expired, because the provider
+     * only reports acceptance when it is asked. Invitations whose link lapsed more than
+     * {@see STATUS_CHECK_DAYS} days ago are left alone.
+     *
+     * @return array{checked: int, changed: int}
+     *
+     * @throws ApplicationInvitationException when the provider cannot answer; the run stops there
+     */
+    public function refreshStatuses(int $limit = 100): array
+    {
+        $pending = ProviderInvitation::query()
+            ->where('oauth_provider', SignIn::provider())
+            ->where('status', ProviderInvitation::PENDING)
+            ->where('expires_at', '>', now()->subDays(self::STATUS_CHECK_DAYS))
+            ->with('inviter')
+            ->orderByRaw('status_checked_at IS NOT NULL')->orderBy('status_checked_at')->orderBy('id')
+            ->limit($limit)->get();
+        $fallback = null;
+        $fallbackChecked = false;
+        $checked = $changed = 0;
+        foreach ($pending as $invitation) {
+            $actor = $this->statusActor($invitation->inviter);
+            if ($actor === null && ! $fallbackChecked) {
+                $fallback = User::query()->where(fn ($admins) => $admins->where('is_admin', true)->orWhere('id', 1))
+                    ->where('oauth_provider', SignIn::provider())
+                    ->where('is_disabled', false)->where('oauth_subject', '!=', '')
+                    ->orderBy('id')->value('oauth_subject');
+                $fallbackChecked = true;
+            }
+            $actor ??= $fallback;
+            if ($actor === null) {
+                Log::warning('No bound account can ask the provider about an invitation.', ['invitation_id' => $invitation->id]);
+                $this->recordCheck($invitation);
+
+                continue;
+            }
+            try {
+                $status = $this->call(fn (): InvitationStatus => $this->provider->status($actor, $invitation->provider_invitation_id));
+                $changed += $this->recordStatus($invitation, $status) ? 1 : 0;
+            } catch (ApplicationInvitationException $failure) {
+                if ($failure->error === ApplicationInvitationError::InvitationNotFound) {
+                    // The provider no longer has it to report on.
+                    $changed += $this->recordCheck($invitation, ProviderInvitation::CLOSED) ? 1 : 0;
+                    $checked++;
+
+                    continue;
+                }
+                // Only a refusal about who is asking is particular to this invitation; anything
+                // else (unavailable, rate limited, misconfigured) would refuse the rest too.
+                if (! in_array($failure->error, [ApplicationInvitationError::ActorNotEligible, ApplicationInvitationError::SubjectNotFound], true)) {
+                    throw $failure;
+                }
+                // The asking account can no longer act at the provider: ask again on a later run.
+                Log::warning('The provider did not report an invitation\'s status.', ['invitation_id' => $invitation->id, 'error' => $failure->error->value]);
+                $this->recordCheck($invitation);
+            }
+            $checked++;
+        }
+
+        return ['checked' => $checked, 'changed' => $changed];
+    }
+
+    /** Record the provider's answer. Returns whether the invitation stopped being pending. */
+    private function recordStatus(ProviderInvitation $invitation, InvitationStatus $status): bool
+    {
+        if ($status->id !== $invitation->provider_invitation_id) {
+            throw ApplicationInvitationException::for(ApplicationInvitationError::InvalidResponse);
+        }
+        $local = match ($status->status) {
+            'accepted' => ProviderInvitation::ACCEPTED,
+            'revoked' => ProviderInvitation::REVOKED,
+            // Still open, or lapsed: the expiry the provider holds says which.
+            default => ProviderInvitation::PENDING,
+        };
+
+        return $this->recordCheck($invitation, $local, Carbon::instance($status->expiresAt));
+    }
+
+    /** Record only the pending revision we asked about. A resend keeps the
+     * status pending but replaces the expiry. Never hold a lock during HTTP.
+     */
+    private function recordCheck(ProviderInvitation $invitation, string $status = ProviderInvitation::PENDING, ?Carbon $expiresAt = null): bool
+    {
+        $updated = ProviderInvitation::query()
+            ->whereKey($invitation->id)
+            ->where('status', ProviderInvitation::PENDING)
+            ->where('expires_at', $invitation->getRawOriginal('expires_at'))
+            ->update([
+                'status' => $status,
+                'status_checked_at' => now(),
+                ...($expiresAt === null ? [] : ['expires_at' => $expiresAt]),
+            ]);
+
+        return $updated === 1 && $status !== ProviderInvitation::PENDING;
+    }
+
+    /** The subject to ask as, if this account can still act at the provider. */
+    private function statusActor(?User $user): ?string
+    {
+        if ($user === null || $user->trashed() || ! $user->canLogin() || $user->oauth_provider !== SignIn::provider()
+            || ! is_string($user->oauth_subject) || $user->oauth_subject === '') {
+            return null;
+        }
+
+        return $user->oauth_subject;
     }
 
     /**
