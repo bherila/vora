@@ -201,12 +201,10 @@ class ImportEventPhotos extends Command
     private function versionOf(string $name, User $user, Event $event): ?Media
     {
         $suffix = (string) $this->option('version-suffix');
-        $extension = pathinfo($name, PATHINFO_EXTENSION);
-        $stem = $extension === '' ? $name : substr($name, 0, -strlen($extension) - 1);
-        if ($suffix === '' || ! str_ends_with($stem, $suffix) || $stem === $suffix) {
+        $original = EventPhotoVersions::originalName($name, $suffix);
+        if ($original === null) {
             return null;
         }
-        $original = substr($stem, 0, -strlen($suffix)).($extension === '' ? '' : '.'.$extension);
 
         return app(EventPhotoVersions::class)->namedOriginal($user->id, $event->id, $original);
     }

@@ -46,7 +46,7 @@ class PhotoVersionGroups
 
     public function rankOrder(): string
     {
-        return 'media.version_inherited ASC, CASE WHEN media.version_sha256 IS NULL THEN media.photo_pixel_area ELSE COALESCE(media.version_width * media.version_height, 0) END DESC, CASE WHEN media.version_sha256 IS NULL THEN media.photo_metadata_score ELSE 0 END DESC, media.id ASC';
+        return 'media.version_inherited ASC, CASE WHEN media.version_sha256 IS NULL THEN media.photo_pixel_area ELSE COALESCE(media.version_width * media.version_height, 0) END DESC, CASE WHEN media.version_sha256 IS NULL THEN media.photo_metadata_score ELSE 0 END DESC, CASE WHEN media.photo_colour_score >= 3 THEN 1 ELSE 0 END DESC, media.id ASC';
     }
 
     /**
@@ -55,7 +55,7 @@ class PhotoVersionGroups
      *
      * @param  iterable<Media>  $items
      */
-    public function queue(iterable $items): void
+    public function queue(iterable $items, bool $reassigned = false): void
     {
         // Inline drivers would decode an entire pass on a web worker.
         // These installations keep using the scheduled sweep.
@@ -64,7 +64,7 @@ class PhotoVersionGroups
         }
         $owners = [];
         foreach ($items as $media) {
-            if ($media->version_sha256 === null && $media->reviewed_object_key !== null
+            if (($reassigned || $media->version_sha256 === null) && $media->reviewed_object_key !== null
                 && $media->version_attempted_at === null && $this->shared($media)) {
                 $owners[$media->user_id] = true;
             }
