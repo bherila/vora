@@ -70,7 +70,8 @@ On a family site, guests see only the weddings they were added to. A guest of
 one wedding cannot find another's name, photos, counts or guest list. The
 Attendees directory, search, attendee pages and Library recipient choices show
 only people who share an Event with the viewer. Someone invited to both
-weddings finds the guests of both.
+weddings finds the guests of both. Add hosts to their weddings’ guest lists
+even when they are site administrators. They can still manage every Event.
 
 The same setups from the command line, for example a single wedding:
 
