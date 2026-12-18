@@ -29,6 +29,12 @@ interface NeighbourNavProps {
   label: string;
   /** Follows a link chosen with the keyboard; a full page load by default. */
   onNavigate?: ((href: string) => void) | undefined;
+  /**
+   * `compact` draws two joined arrow buttons for a page header, keeping a
+   * missing side as a disabled button so the header does not shift; the
+   * default spreads labelled Previous/Next buttons across their own row.
+   */
+  variant?: 'row' | 'compact';
 }
 
 function noun(type: string): string {
@@ -51,7 +57,7 @@ function follow(href: string): void {
  * the connection allows, the neighbours' photos are warmed into the browser
  * cache; videos are never fetched early.
  */
-export function NeighbourNav({ neighbours, settled, label, onNavigate = follow }: NeighbourNavProps) {
+export function NeighbourNav({ neighbours, settled, label, onNavigate = follow, variant = 'row' }: NeighbourNavProps) {
   const previousHref = safeInternalUrl(neighbours?.previous?.href);
   const nextHref = safeInternalUrl(neighbours?.next?.href);
   const previousImage = safeInternalUrl(neighbours?.previous?.image_url);
@@ -81,6 +87,35 @@ export function NeighbourNav({ neighbours, settled, label, onNavigate = follow }
   }, [settled, previousImage, nextImage]);
 
   if (previousHref === null && nextHref === null) return null;
+
+  if (variant === 'compact') {
+    const previous = previousHref !== null ? neighbours?.previous ?? null : null;
+    const next = nextHref !== null ? neighbours?.next ?? null : null;
+    const name = (side: 'Previous' | 'Next', neighbour: Neighbour): string =>
+      `${side} ${noun(neighbour.type)}${neighbour.submitted === false ? ' (not submitted)' : ''}`;
+    return (
+      <nav aria-label={label} className="flex items-center">
+        {previous !== null && previousHref !== null ? (
+          <Button asChild variant="outline" size="icon-sm" className="rounded-r-none">
+            <a href={previousHref} rel="prev" aria-label={name('Previous', previous)} title={`${name('Previous', previous)} (←)`} aria-keyshortcuts="ArrowLeft">
+              <ChevronLeft aria-hidden="true" />
+            </a>
+          </Button>
+        ) : (
+          <Button type="button" variant="outline" size="icon-sm" className="rounded-r-none" disabled aria-label="No previous item"><ChevronLeft aria-hidden="true" /></Button>
+        )}
+        {next !== null && nextHref !== null ? (
+          <Button asChild variant="outline" size="icon-sm" className="-ml-px rounded-l-none">
+            <a href={nextHref} rel="next" aria-label={name('Next', next)} title={`${name('Next', next)} (→)`} aria-keyshortcuts="ArrowRight">
+              <ChevronRight aria-hidden="true" />
+            </a>
+          </Button>
+        ) : (
+          <Button type="button" variant="outline" size="icon-sm" className="-ml-px rounded-l-none" disabled aria-label="No next item"><ChevronRight aria-hidden="true" /></Button>
+        )}
+      </nav>
+    );
+  }
 
   return (
     <nav aria-label={label} className="flex items-center justify-between gap-2">

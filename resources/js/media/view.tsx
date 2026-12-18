@@ -1,4 +1,4 @@
-import { ArrowLeft, ListOrdered } from 'lucide-react';
+import { ArrowLeft, Flag, ListOrdered, MoreHorizontal, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
@@ -17,6 +17,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
 import { moduleEnabled } from '@/instance';
@@ -45,14 +46,19 @@ function getErrorMessage(err: unknown): string {
 }
 
 interface MediaViewBootstrap {
-  mediaView?: MediaItem & { neighbours?: Neighbours | null };
+  mediaView?: MediaItem & { neighbours?: Neighbours | null; back_href?: string | null };
 }
 
 function getInitialMedia(): MediaItem | null {
   return readInitialData<MediaViewBootstrap>().mediaView ?? null;
 }
 
-/** Previous/Next within the owner's gallery as this viewer may list it; null without that context. */
+/** The Explore view this page was opened from, when it was; Back returns there. */
+function getInitialBackHref(): string | null {
+  return readInitialData<MediaViewBootstrap>().mediaView?.back_href ?? null;
+}
+
+/** Previous/Next within the Explore view it was opened from, or the owner's gallery; null without that context. */
 function getInitialNeighbours(): Neighbours | null {
   return readInitialData<MediaViewBootstrap>().mediaView?.neighbours ?? null;
 }
@@ -60,11 +66,13 @@ function getInitialNeighbours(): Neighbours | null {
 export function MediaViewPage() {
   const [item, setItem] = useState<MediaItem | null>(getInitialMedia);
   const [neighbours] = useState<Neighbours | null>(getInitialNeighbours);
+  const [backHrefFromServer] = useState<string | null>(getInitialBackHref);
   // Set once the photo has loaded or failed, so warming its neighbours no longer competes with it.
   const [imageSettled, setImageSettled] = useState(false);
   const [deleted, setDeleted] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [playback, setPlayback] = useState<VideoPlayback | null>(null);
   const [chapters, setChapters] = useState<VideoChapter[]>(() => item?.chapters ?? []);
@@ -185,6 +193,13 @@ export function MediaViewPage() {
   const owner = item.owner ?? null;
   const ownerHref = profiles ? safeInternalUrl(owner?.href) : null;
   const editable = item.editable;
+  // Opened from Explore, Back and Previous/Next keep to the Explore view it came from.
+  const exploreBack = safeInternalUrl(backHrefFromServer);
+  const fromExplore = exploreBack !== null;
+  const backHref = exploreBack ?? (profiles ? '/explore' : '/me/media');
+  const backLabel = profiles || fromExplore ? 'Back to Explore' : 'Back to Your media';
+  const favoriteCount = typeof item.favorite_count === 'number' ? item.favorite_count : 0;
+  const hasMenu = !!item.share_links?.available || !!item.can_report || !!editable;
 
   const deleteItem = async (): Promise<void> => {
     setDeleteBusy(true);
@@ -205,38 +220,67 @@ export function MediaViewPage() {
     // fraction of the viewport height; object-contain scales the photo/video up
     // or down to fill it while preserving the original aspect ratio.
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-6">
-      <a href={profiles ? '/explore' : '/me/media'} className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground underline-offset-4 hover:underline">
-        <ArrowLeft className="h-4 w-4" aria-hidden="true" /> {profiles ? 'Back to Explore' : 'Back to Your media'}
-      </a>
-
-      {/* Frame the item inside the uploader's profile: their identity heads the
-          page and links through to the full profile. */}
-      {owner && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3">
-          {ownerHref ? (
-            <a href={ownerHref} className="flex min-w-0 items-center gap-3">
-              <Avatar name={owner.display_name} src={owner.avatar_url} crop={owner.avatar_crop} sizeClassName="h-10 w-10" />
-              <span className="min-w-0">
-                <span className="block text-xs text-muted-foreground">{owner.is_self ? 'Your media' : 'Uploaded by'}</span>
-                <span className="block truncate font-medium">{owner.display_name}</span>
-              </span>
+      {/* One row: back, who and what on the left; moving, favoriting and
+          editing on the right, with the rarer actions in a menu. On a phone
+          it wraps to two short rows. */}
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <Button asChild variant="outline" size="icon-sm" className="shrink-0">
+            <a href={backHref} aria-label={backLabel} title={backLabel}><ArrowLeft aria-hidden="true" /></a>
+          </Button>
+          {owner && (ownerHref ? (
+            // The name below links to the same profile; this is a larger target, not a second stop.
+            <a href={ownerHref} tabIndex={-1} aria-hidden="true" className="shrink-0">
+              <Avatar name={owner.display_name} src={owner.avatar_url} crop={owner.avatar_crop} sizeClassName="h-8 w-8" />
             </a>
           ) : (
-            <div className="flex min-w-0 items-center gap-3">
-              <Avatar name={owner.display_name} src={owner.avatar_url} crop={owner.avatar_crop} sizeClassName="h-10 w-10" />
-              <span className="min-w-0">
-                <span className="block text-xs text-muted-foreground">{owner.is_self ? 'Your media' : 'Uploaded by'}</span>
-                <span className="block truncate font-medium">{owner.display_name}</span>
-              </span>
-            </div>
-          )}
-          {ownerHref && (
-            <a href={ownerHref} className="text-sm underline underline-offset-4">
-              {owner.is_self ? 'Go to your profile' : 'View profile'}
-            </a>
-          )}
+            <span className="shrink-0"><Avatar name={owner.display_name} src={owner.avatar_url} crop={owner.avatar_crop} sizeClassName="h-8 w-8" /></span>
+          ))}
+          <div className="min-w-0">
+            <h1 className="truncate text-lg font-semibold leading-tight">{item.title || item.original_filename || 'Untitled media'}</h1>
+            {(owner || favoriteCount > 0) && (
+              <p className="truncate text-xs text-muted-foreground" data-test="media-byline">
+                {owner && (
+                  <>
+                    {owner.is_self ? null : 'by '}
+                    {ownerHref
+                      ? <a href={ownerHref} className="underline underline-offset-4" title={owner.is_self ? 'Go to your profile' : 'View profile'}>{owner.display_name}</a>
+                      : owner.display_name}
+                    {owner.is_self && ' · Your media'}
+                  </>
+                )}
+                {favoriteCount > 0 && `${owner ? ' · ' : ''}${favoriteCount} ${favoriteCount === 1 ? 'favorite' : 'favorites'}`}
+              </p>
+            )}
+          </div>
         </div>
-      )}
+        <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-end">
+          <NeighbourNav neighbours={neighbours} settled={!imageSettles || imageSettled} label={fromExplore ? 'Explore' : 'Gallery'} variant="compact" />
+          <div className="ml-auto flex items-center gap-2 sm:ml-0">
+            {item.favorited !== undefined && <FavoriteButton type="media" id={item.id} initialFavorited={item.favorited} />}
+            {(item.can_save_to_library || item.library_item_ulid) && <SaveToLibraryButton mediaUlid={item.ulid} savedUlid={item.library_item_ulid ?? null} />}
+            {editable && profiles && <Button asChild size="sm" variant="outline"><a href={`/m/${encodeURIComponent(item.ulid)}/edit`}>Edit</a></Button>}
+            {hasMenu && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button type="button" variant="outline" size="icon-sm" aria-label="More actions" data-test="media-more-actions"><MoreHorizontal aria-hidden="true" /></Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  {item.share_links?.available && <DropdownMenuItem onClick={() => setShareOpen(true)} data-test="media-share-link">Public link</DropdownMenuItem>}
+                  {item.can_report && <DropdownMenuItem onClick={() => setReportOpen(true)}><Flag aria-hidden="true" /> Report</DropdownMenuItem>}
+                  {editable && (
+                    <>
+                      {(item.share_links?.available || item.can_report) && <DropdownMenuSeparator />}
+                      <DropdownMenuItem variant="destructive" onClick={() => setDeleteOpen(true)}><Trash2 aria-hidden="true" /> Delete…</DropdownMenuItem>
+                    </>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+          </div>
+        </div>
+      </header>
+      {item.can_report && <ReportButton type="media" id={item.id} showTrigger={false} open={reportOpen} onOpenChange={setReportOpen} />}
 
       {owner?.is_self && item.submitted === false && (
         <p className="rounded-md border border-sky-300/60 bg-sky-50 px-3 py-2 text-sm text-sky-900 dark:border-sky-700/50 dark:bg-sky-950/40 dark:text-sky-100" data-test="not-submitted-notice">
@@ -249,27 +293,6 @@ export function MediaViewPage() {
           Only you can see this — it’s awaiting review before others can.
         </p>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="truncate text-xl font-semibold">{item.title || item.original_filename || 'Untitled media'}</h1>
-        <div className="flex items-center gap-3">
-          {editable && (
-            <>
-              {profiles && <Button asChild size="sm" variant="outline"><a href={`/m/${encodeURIComponent(item.ulid)}/edit`}>Edit</a></Button>}
-              <Button type="button" size="sm" variant="destructive" onClick={() => setDeleteOpen(true)}>Delete</Button>
-            </>
-          )}
-          {typeof item.favorite_count === 'number' && item.favorite_count > 0 && (
-            <span className="text-sm text-muted-foreground">{item.favorite_count} {item.favorite_count === 1 ? 'favorite' : 'favorites'}</span>
-          )}
-          {item.favorited !== undefined && <FavoriteButton type="media" id={item.id} initialFavorited={item.favorited} />}
-          {(item.can_save_to_library || item.library_item_ulid) && <SaveToLibraryButton mediaUlid={item.ulid} savedUlid={item.library_item_ulid ?? null} />}
-          {item.share_links?.available && (
-            <Button type="button" size="sm" variant="outline" onClick={() => setShareOpen(true)} data-test="media-share-link">Public link</Button>
-          )}
-          {item.can_report && <ReportButton type="media" id={item.id} />}
-        </div>
-      </div>
-      <NeighbourNav neighbours={neighbours} settled={!imageSettles || imageSettled} label="Gallery" />
       {/* With chapters, a rail beside the stage on wide screens (below it on
           phones) lists them; the stage keeps its viewport-sized height. */}
       <div className={showChapterRail ? 'grid gap-3 lg:grid-cols-[minmax(0,1fr)_18rem]' : undefined}>

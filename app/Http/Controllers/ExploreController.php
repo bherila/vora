@@ -2,21 +2,18 @@
 
 namespace App\Http\Controllers;
 
-use App\Enums\MediaPurpose;
 use App\Enums\ModerationStatus;
-use App\Enums\RestrictionCapability;
 use App\Enums\StoryStatus;
 use App\Http\Requests\Media\ExplorePageRequest;
 use App\Http\Requests\Media\ListMediaRequest;
 use App\Models\Character;
-use App\Models\InterestRating;
 use App\Models\Media;
 use App\Models\Story;
 use App\Models\User;
 use App\Services\Favorites\FavoriteService;
+use App\Services\Media\ExploreMediaListing;
 use App\Services\Media\MediaResponseService;
 use App\Services\Media\PhotoVersionGroups;
-use App\Services\Moderation\RestrictionGate;
 use App\Services\SettingsService;
 use App\Support\CharacterPresenter;
 use App\Support\MediaFilter;
@@ -45,9 +42,9 @@ class ExploreController extends Controller
     public function __construct(
         private readonly MediaResponseService $responder,
         private readonly FavoriteService $favorites,
-        private readonly RestrictionGate $restrictions,
         private readonly SettingsService $settings,
         private readonly PhotoVersionGroups $versions,
+        private readonly ExploreMediaListing $listing,
     ) {}
 
     /**
@@ -62,7 +59,7 @@ class ExploreController extends Controller
         // link names a selection; `interests=` (an explicit empty selection)
         // browses everything. Seeding the request keeps the server-rendered
         // first pages on the filter the client shows.
-        $defaultInterestIds = $this->defaultInterestIds($request->user());
+        $defaultInterestIds = $this->listing->defaultInterestIds($request->user());
         $interestIds = $request->interestSelection() ?? $defaultInterestIds;
         $request->merge(['interest_ids' => $interestIds]);
 
@@ -77,29 +74,6 @@ class ExploreController extends Controller
                 'include_own' => $request->user()?->explore_include_own !== false,
             ],
         ]]);
-    }
-
-    /**
-     * The viewer's own rated interests (level > 0), used as the default Explore
-     * filter. Empty when the viewer has rated nothing — Explore then shows
-     * everything rather than a blank page.
-     *
-     * @return list<int>
-     */
-    private function defaultInterestIds(?User $user): array
-    {
-        if ($user === null) {
-            return [];
-        }
-
-        return InterestRating::query()
-            ->where('user_id', $user->id)
-            ->whereNull('character_id')
-            ->where('level', '>', 0)
-            ->pluck('interest_id')
-            ->map(fn ($id): int => (int) $id)
-            ->values()
-            ->all();
     }
 
     /**
@@ -121,43 +95,11 @@ class ExploreController extends Controller
         $viewer = $request->user();
         $showUploader = $this->settings->exploreShowsUploader();
 
-        $query = Media::query()
-            ->where('purpose', MediaPurpose::Gallery->value)
-            ->discoverable($viewer)
-            ->moderationStatus(ModerationStatus::Approved)
-            ->where('upload_status', 'ready')
-            // Hide media owned by deactivated, disabled, or deleted accounts.
-            // whereHas respects the User soft-delete scope, so trashed owners
-            // drop out too; active() covers deactivated + disabled.
-            ->whereHas('user', fn ($q) => $q->active())
+        $visible = $this->listing->visible($viewer, MediaFilter::fromRequest($request))
             ->with($showUploader
                 ? ['interests', 'user.profilePicture', 'character.profilePicture']
                 : ['interests']);
-
-        if ($viewer instanceof User) {
-            if ($this->restrictions->denies($viewer, RestrictionCapability::MediaView)) {
-                // A viewer who may not see others' media still sees their own,
-                // whatever their Explore preference says.
-                $query->where('media.user_id', $viewer->id);
-            } elseif ($viewer->explore_include_own === false) {
-                // media.user_id is the owning account, so this also hides
-                // media shared as any of the viewer's own personas.
-                $query->where('media.user_id', '!=', $viewer->id);
-            }
-            MuteGraph::excludeMutedIdentities(
-                $query,
-                $viewer->id,
-                'media.user_id',
-                'media.character_id',
-            );
-        }
-
-        $visible = MediaFilter::fromRequest($request)->applyTo($query);
-        // Versions of one photo from different uploaders share a card. Every
-        // filter above runs first, so a version this viewer cannot see never
-        // picks the card, its image or its count.
-        $paginator = $this->versions->collapseExplore($visible)
-            ->latest()
+        $paginator = $this->listing->ordered($this->listing->cards($visible))
             ->paginate((int) config('media.page_size', 24));
 
         $page = $this->responder->visitorPage($paginator);
