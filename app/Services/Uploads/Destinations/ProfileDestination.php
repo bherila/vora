@@ -100,7 +100,7 @@ final class ProfileDestination implements UploadDestinationStrategy
         return $media->purpose === MediaPurpose::Gallery;
     }
 
-    public function adoptionRefusals(User $user, array $drafts): array
+    public function adoptionRefusals(User $user, array $drafts, LockedDestination $target): array
     {
         return [];
     }

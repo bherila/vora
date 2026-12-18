@@ -163,6 +163,10 @@ class ImportEventPhotos extends Command
                 fileHash: $photo->fileHash, expectedSizeBytes: $photo->size, thumbnailSizeBytes: strlen($photo->thumbnail),
                 eventId: $event->id, photoMetadata: $photo->metadata, capturedAt: $photo->capturedAt,
                 wantsDisplay: $photo->display !== null, displaySizeBytes: $photo->display === null ? null : strlen($photo->display),
+                // An operator's import (often a photographer's delivery, with
+                // camera clocks that drift) is not held to the Event's
+                // capture-time rule, which guards attendees' uploads.
+                captureWindowExempt: true,
             );
             /** @var Media $media */
             $media = $reserved['media'];

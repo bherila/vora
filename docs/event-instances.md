@@ -283,6 +283,39 @@ Account signup invitations and Event membership are separate. A joining link or
 an email invitation does not grant selected-attendee access. Organizers manage
 those grants inside the app after account admission.
 
+## Only photos taken during the Event
+
+An administrator can tick **Only accept photos and videos taken during the
+Event** on the Event's create or edit page. It is off by default and needs both
+a start and an end. The organizer picks a margin, **Allow N hours before and
+after** (3 by default, 0 to 48), which widens the window at both ends for camera
+clocks that drift and for people arriving early or leaving late. The setting is
+`events.capture_window_hours`: null when off.
+
+- An upload to that Event whose capture time (EXIF, or a video's creation time,
+  as the browser reads it) falls outside the start–end window plus the margin is
+  refused. A direct Event upload, or a private upload meant for the Event, is
+  refused at reservation, before any upload URL is signed, with a message such as
+  "Taken Dec 12, 2026, outside this Event (Dec 18–19, 2026, with 3 hours either
+  side)." Times are shown in the Event's time zone, and a capture time without an
+  offset is read in it. Submit refuses such a file again under the Event lock,
+  including a private upload made for another destination, and the browser and
+  the upload agent's `preview_uploads` name each refused file and why.
+- Files with no capture time are always accepted. The time is reported by the
+  browser, so stripping EXIF bypasses the rule: it catches honest mistakes, not
+  someone determined to add other photos.
+- Administrators (who manage Events) are exempt, as is the operator's
+  `events:import-photos` command: a photographer's camera clock is often off.
+- Only adding media to an Event is checked. Chat attachments, profile and
+  Library uploads, and anything outside Events are unaffected.
+- It is not retroactive. Media already in the Event stay when the rule is turned
+  on or the Event's dates or margin change.
+
+The rule lives in `App\Services\Events\EventCaptureWindow`. Event payloads
+give administrators `capture_window_hours`, and give each viewer whose uploads
+are checked `capture_window` (`from`, `to`, `hours`, `description`; null when
+nothing is checked), which the upload page shows for the chosen Event.
+
 ## Phone photos and original files
 
 Still HEIC and HEIF photos preserve the original upload bytes. The browser
@@ -404,6 +437,8 @@ php artisan events:import-photos "Church service" /path/to/delivery/Ceremony-par
   group shares, fails without uploading. `--dry-run` shows each match. The
   original stays the photo shown unless the edit is larger.
 - Only JPEG and PNG are imported. Upload HEIC photos and videos in the app.
+- The Event's capture-time rule (see "Only photos taken during the Event") does
+  not apply: the operator imports what the delivery contains.
 - `--approve` (administrator accounts only) approves each photo through the
   ordinary reviewed-copy path, as the review queue would, retrying a database
   deadlock when several imports run at once. A re-run with `--approve` also

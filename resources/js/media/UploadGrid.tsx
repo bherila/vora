@@ -71,6 +71,11 @@ function skipReason(tile: GridTile, place: string, yourLibrary: string): { title
     text: `You already added this ${noun} to this event. It won’t be added again.${tile.media ? ' This upload stays private in Your media.' : ''}`,
     href: null,
   };
+  if (tile.skip?.kind === 'outside_window') return {
+    title: `Taken outside ${place}`,
+    text: `${tile.skip.message} It won’t be added.${tile.media ? ' This upload stays private in Your media.' : ''}`,
+    href: null,
+  };
   if (tile.skip?.kind === 'unsupported') {
     return {
       title: 'Not a photo or video',
@@ -208,6 +213,7 @@ export function UploadGrid({
   const eventCheck = useEventDraftCheck(grid.tiles, selectedEvent?.ulid, busy);
   const tiles = eventCheck.display;
   const inEvent = tiles.filter((tile) => tile.skip?.kind === 'in_event');
+  const outsideWindow = tiles.filter((tile) => tile.skip?.kind === 'outside_window');
   const counted = tiles.filter((tile) => tile.status !== 'skipped');
   const uploadedCount = tiles.filter((tile) => tile.status === 'uploaded').length;
   const activeCount = tiles.filter((tile) => tile.status === 'preparing' || tile.status === 'uploading').length;
@@ -219,7 +225,7 @@ export function UploadGrid({
   const unknown = tiles.filter((tile) => tile.status === 'uploaded' && tile.media && !tile.media.ulid).map((tile) => tile.media!.id);
   const expected = ulids.length + unknown.length + activeCount + waitingCount;
   const hasVideo = tiles.some((tile) => tile.type === 'video' && tile.status !== 'skipped');
-  const privateCount = uploadedCount + inEvent.filter((tile) => tile.media).length;
+  const privateCount = uploadedCount + [...inEvent, ...outsideWindow].filter((tile) => tile.media).length;
   const unsaved = submitted === null && (busy || privateCount > 0);
   const percent = counted.length === 0 ? 0 : (uploadedCount + failedCount + tiles.reduce((sum, tile) => sum + (tile.status === 'preparing' || tile.status === 'uploading' ? tile.progress / 100 : 0), 0)) / counted.length * 100;
   // Hold the screen on only while work runs in this page: transfers (including
@@ -782,6 +788,11 @@ export function UploadGrid({
       {inEvent.length > 0 && <p className="text-sm">
         {inEvent.length} already in {place} · {expected} to add.
         {inEvent.some((tile) => tile.media) && ' Skipped drafts stay private in Your media.'}
+      </p>}
+      {selectedEvent?.capture_window && <p className="text-sm text-muted-foreground">{place} only accepts photos and videos taken during it ({selectedEvent.capture_window.description}). Files without a capture time are accepted.</p>}
+      {outsideWindow.length > 0 && <p className="text-sm">
+        {plural(outsideWindow.length, 'file')} taken outside {place} won’t be added. Tap one to see when it was taken.
+        {outsideWindow.some((tile) => tile.media) && ' Skipped drafts stay private in Your media.'}
       </p>}
       {reusing && <p className="text-sm">Previously submitted files keep their existing privacy settings.</p>}
       {grid.choiceError && <p role="alert" className="text-sm">Could not save the destination for resume. You can still submit here.</p>}

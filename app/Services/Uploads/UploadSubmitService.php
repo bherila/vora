@@ -117,7 +117,7 @@ class UploadSubmitService
         $conflicts = [];
         $batch = $request->batch();
         $drafts = $rows->filter(fn (Media $item) => $item->purpose === MediaPurpose::Gallery && ! $item->isSubmitted())->values()->all();
-        $refusals = $drafts === [] ? [] : $this->adoptionRefusals($user, $drafts, $destination);
+        $refusals = $drafts === [] ? [] : $this->adoptionRefusals($user, $drafts, $target);
         $hashes = [];
         foreach ($ulids as $index => $ulid) {
             $media = $rows->get($ulid);
@@ -193,10 +193,11 @@ class UploadSubmitService
      * @param  list<Media>  $drafts
      * @return array<int,string>
      */
-    private function adoptionRefusals(User $user, array $drafts, UploadDestination $destination): array
+    private function adoptionRefusals(User $user, array $drafts, LockedDestination $target): array
     {
+        $destination = $target->destination;
         $strategy = $destination->strategy;
-        $errors = $strategy->adoptionRefusals($user, $drafts);
+        $errors = $strategy->adoptionRefusals($user, $drafts, $target);
         $hashes = array_values(array_unique(array_filter(array_column($drafts, 'file_hash'))));
         $existing = array_flip($strategy->exactDuplicateHashes($user, $hashes, $destination, array_column($drafts, 'id')));
         foreach ($drafts as $media) {

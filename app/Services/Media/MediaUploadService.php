@@ -12,6 +12,7 @@ use App\Models\Event;
 use App\Models\Media;
 use App\Models\User;
 use App\Services\Events\EventAccess;
+use App\Services\Events\EventCaptureWindow;
 use App\Services\Events\EventPhotoVersions;
 use App\Services\FileStorageService;
 use App\Services\Uploads\UploadReminders;
@@ -76,6 +77,11 @@ class MediaUploadService
      * only) a third is returned for the photo's display copy, the ≤2048px JPEG
      * viewers show instead of the original; a HEIC/HEIF photo must send one.
      *
+     * An Event upload whose capture time is outside the Event's capture
+     * window is refused with a 422 before anything is reserved or signed
+     * (EventCaptureWindow). Only the operator's import command sets
+     * $captureWindowExempt.
+     *
      * @param  list<int>  $interestIds
      * @param  array{filename: string, content_type: string, size: int, content_id: ?string}|null  $liveClip
      * @return SignedReservation
@@ -106,8 +112,9 @@ class MediaUploadService
         ?int $displaySizeBytes = null,
         bool $submitted = true,
         ?string $sourcePath = null,
+        bool $captureWindowExempt = false,
     ): array {
-        return DB::transaction(function () use ($user, $type, $filename, $mimeType, $title, $audience, $interestIds, $wantsThumbnail, $perceptualHash, $purpose, $discoverable, $characterId, $fileHash, $expectedSizeBytes, $announceOnApproval, $thumbnailSizeBytes, $eventId, $photoMetadata, $capturedAt, $uploadBatch, $liveClip, $wantsDisplay, $displaySizeBytes, $submitted, $sourcePath): array {
+        return DB::transaction(function () use ($user, $type, $filename, $mimeType, $title, $audience, $interestIds, $wantsThumbnail, $perceptualHash, $purpose, $discoverable, $characterId, $fileHash, $expectedSizeBytes, $announceOnApproval, $thumbnailSizeBytes, $eventId, $photoMetadata, $capturedAt, $uploadBatch, $liveClip, $wantsDisplay, $displaySizeBytes, $submitted, $sourcePath, $captureWindowExempt): array {
             $user = $this->quota->lock($user);
             if (! $submitted) {
                 // Private until Submit (docs/media/upload-draft-review.md):
@@ -127,6 +134,11 @@ class MediaUploadService
                 // escape. Admin membership edits lock users before this row too.
                 $event = Event::query()->whereKey($eventId)->lockForUpdate()->first();
                 abort_unless(app(EventAccess::class)->canView($user, $event), 404, 'Not found.');
+                // The Event's capture-time rule, before any key or URL exists.
+                $eventCapturedAt = CaptureTime::parse($capturedAt, $event->timezone);
+                if (! $captureWindowExempt) {
+                    app(EventCaptureWindow::class)->assertAccepts($event, $user, $eventCapturedAt);
+                }
                 $audience = Audience::Everyone;
                 $discoverable = false;
                 $announceOnApproval = false;
@@ -205,7 +217,7 @@ class MediaUploadService
                 $media->forceFill(EventPhotoVersions::metadataAttributes($photoMetadata));
             }
             if ($purpose === MediaPurpose::Event) {
-                $media->captured_at = CaptureTime::parse($capturedAt, $event->timezone);
+                $media->captured_at = $eventCapturedAt;
             }
             $media->save();
 

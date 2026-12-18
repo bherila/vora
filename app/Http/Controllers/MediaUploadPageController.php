@@ -6,6 +6,7 @@ use App\Models\Event;
 use App\Models\LibraryCollection;
 use App\Models\User;
 use App\Services\Events\EventAccess;
+use App\Services\Events\EventCaptureWindow;
 use App\Services\Media\MediaResponseService;
 use App\Support\InstanceFeatures;
 use App\Support\MediaUploadContext;
@@ -148,16 +149,20 @@ class MediaUploadPageController extends Controller
     /**
      * Events the viewer can see, and so upload to.
      *
-     * @return list<array{ulid: string, name: string, visibility: string}>
+     * @return list<array{ulid: string, name: string, visibility: string, capture_window: array{from: string, to: string, hours: int, description: string}|null}>
      */
     private function events(User $user): array
     {
+        $window = app(EventCaptureWindow::class);
+
         return $this->eventAccess->visibleTo(Event::query(), $user)
-            ->orderBy('starts_at')->orderBy('id')->get(['ulid', 'name', 'visibility'])
+            ->orderBy('starts_at')->orderBy('id')->get(['ulid', 'name', 'visibility', 'timezone', 'starts_at', 'ends_at', 'capture_window_hours'])
             ->map(fn (Event $event): array => [
                 'ulid' => (string) $event->ulid,
                 'name' => (string) $event->name,
                 'visibility' => $event->visibility->value,
+                // Uploads taken outside it are refused; null when nothing is checked.
+                'capture_window' => $window->forViewer($event, $user),
             ])->values()->all();
     }
 
