@@ -11,8 +11,8 @@
     "require": {
         "php": "^8.5",
         "aws/aws-php-sns-message-validator": "^1.10",
-        "bherila/auth-laravel": "^0.34.4",
-        "bherila/auth-manager": "0.1.42",
+        "bherila/auth-laravel": "dev-codex/provider-api#0e5aff8c69c52748e68d79b7b9f488d48ac5a93b as 0.34.6",
+        "bherila/auth-manager": "dev-codex/api-agent-consent#17a3e704244b700a6a9ba7cc39d000a99eb7fbf6 as 0.1.43",
         "erusev/parsedown": "^1.8.0",
         "laravel-notification-channels/webpush": "^13.0.1",
         "laravel/framework": "^13.46.0",
@@ -114,11 +114,12 @@
             "type": "package",
             "package": {
                 "name": "bherila/auth-manager",
-                "version": "0.1.42",
+                "version": "dev-codex/api-agent-consent",
                 "type": "project",
                 "require": {
                     "php": "^8.5",
                     "bherila/auth-laravel": "^0.34.4",
+                    "firebase/php-jwt": "^7.3",
                     "laravel/framework": "^13.46.0",
                     "laravel/passport": "^13.13",
                     "laravel/tinker": "^3.2",
@@ -143,14 +144,14 @@
                 },
                 "dist": {
                     "type": "zip",
-                    "url": "https://github.com/bherila/auth-manager/releases/download/v0.1.42/auth-manager-source-v0.1.42.zip",
-                    "reference": "8beecb1fc9251d784a985edead7f06c79f9b0633",
-                    "shasum": "1bd94c1e426a59c4dbb959af7679a635ae80cc98"
+                    "url": "https://api.github.com/repos/bherila/auth-manager/zipball/17a3e704244b700a6a9ba7cc39d000a99eb7fbf6",
+                    "reference": "17a3e704244b700a6a9ba7cc39d000a99eb7fbf6",
+                    "shasum": "177b8bdffee2b2e40b457fba0e3e810d978d67e9"
                 },
                 "source": {
                     "type": "git",
                     "url": "https://github.com/bherila/auth-manager.git",
-                    "reference": "8beecb1fc9251d784a985edead7f06c79f9b0633"
+                    "reference": "17a3e704244b700a6a9ba7cc39d000a99eb7fbf6"
                 }
             }
         }
