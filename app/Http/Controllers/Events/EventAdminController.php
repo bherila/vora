@@ -36,8 +36,9 @@ class EventAdminController extends Controller
 
     /**
      * The event form's bootstrap: the event as the events list presents it to
-     * an admin (with member_ids), and the attendees the picker may offer, as
-     * /api/events/attendees lists them without their avatars.
+     * an admin (with member_ids), and the attendees the picker may offer:
+     * every approved, active account, including people with no Event yet.
+     * /api/events/attendees lists only the attendees a viewer can discover.
      */
     private function formPage(Request $request, ?Event $event): View
     {
