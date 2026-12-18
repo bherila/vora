@@ -61,9 +61,9 @@ export interface LibraryTerms {
 }
 
 const LIBRARY_TERMS: Record<SitePreferences['library_name'], LibraryTerms> = {
-  library: { name: 'Library', yours: 'your Library', unfiled: 'Library (no collection)', removeItem: 'Remove from Library', removeItems: 'Remove from Library' },
+  library: { name: 'Library', yours: 'your Library', unfiled: 'Not in a collection', removeItem: 'Remove from Library', removeItems: 'Remove from Library' },
   // "Remove from My collection" would sit beside "Remove from collection".
-  my_collection: { name: 'My collection', yours: 'My collection', unfiled: 'My collection (no collection)', removeItem: 'Remove item', removeItems: 'Remove items' },
+  my_collection: { name: 'My collection', yours: 'My collection', unfiled: 'Not in a collection', removeItem: 'Remove item', removeItems: 'Remove items' },
 };
 
 /** The Library's name on this site, in every form a page uses. */

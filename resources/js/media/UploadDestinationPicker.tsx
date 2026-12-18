@@ -44,7 +44,7 @@ export function UploadDestinationPicker({ destination, profile, events, collecti
         disabled={disabled || values.length === 0}
         className="w-full rounded-md border border-input bg-background px-3 py-2 font-normal"
       >
-        {!chosen && <option value="">{destination.kind === 'collection' ? `Choose a collection or ${library.unfiled}` : 'Choose an event'}</option>}
+        {!chosen && <option value="">{destination.kind === 'collection' ? 'Choose a collection' : 'Choose an event'}</option>}
         {profile && <option value="profile">Your profile</option>}
         {events && events.length > 0 && <optgroup label="Events">
           {events.map((event) => <option key={event.ulid} value={destinationValue({ kind: 'event', ulid: event.ulid })}>{event.name}</option>)}

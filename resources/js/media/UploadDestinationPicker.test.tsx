@@ -13,9 +13,9 @@ describe('UploadDestinationPicker', () => {
     jest.mocked(readInitialData).mockReturnValue({ instance: { preferences: { library_name: 'my_collection' } } });
     const { container } = render(<UploadDestinationPicker destination={{ kind: 'collection', ulid: null }} profile={false} events={[wedding]} collections={[family]} disabled={false} onChange={jest.fn()} />);
     const picker = screen.getByLabelText('Upload to');
-    expect(within(picker).getAllByRole('option').map((option) => option.textContent)).toEqual(['Choose a collection or My collection (no collection)', 'Wedding', 'My collection (no collection)', 'Family']);
+    expect(within(picker).getAllByRole('option').map((option) => option.textContent)).toEqual(['Choose a collection', 'Wedding', 'Not in a collection', 'Family']);
     expect(Array.from(container.querySelectorAll('optgroup')).map((group) => [group.label, Array.from(group.querySelectorAll('option')).map((option) => option.textContent)]))
-      .toEqual([['Events', ['Wedding']], ['My collection', ['My collection (no collection)', 'Family']]]);
+      .toEqual([['Events', ['Wedding']], ['My collection', ['Not in a collection', 'Family']]]);
   });
 
   it('is not shown when the only Event is the only place to go', () => {

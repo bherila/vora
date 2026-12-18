@@ -419,7 +419,7 @@ export function MediaUploader({
     {destination.kind === 'event' ? (
       <p className="text-sm text-muted-foreground">{eventUploadsRequireReview ? 'Uploads are shared with people who can access this event after review.' : 'Your account can publish completed Event uploads without review. Each item shows its current status.'} Event access controls who can view them.</p>
     ) : destination.kind === 'collection' && !selectedCollection ? (
-      <p className="text-sm text-muted-foreground">Choose one of your collections, or {libraryTerms().unfiled} to keep these out of any collection.</p>
+      <p className="text-sm text-muted-foreground">Choose one of your collections, or “{libraryTerms().unfiled}”.</p>
     ) : destination.kind === 'collection' || destination.kind === 'library' ? (
       <p className="text-sm text-muted-foreground">
         {selectedCollection?.shared ? `This collection is shared. Its recipients can view and save new uploads${skipReview ? '' : ' after review'}.` : `Only you can see these uploads in ${libraryTerms().yours}.`}

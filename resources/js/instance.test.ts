@@ -42,7 +42,7 @@ describe('instance modules', () => {
 describe('libraryTerms', () => {
   it('calls it the Library by default, in every form a page uses', () => {
     jest.mocked(readInitialData).mockReturnValue({});
-    expect(libraryTerms()).toEqual({ name: 'Library', yours: 'your Library', unfiled: 'Library (no collection)', removeItem: 'Remove from Library', removeItems: 'Remove from Library' });
+    expect(libraryTerms()).toEqual({ name: 'Library', yours: 'your Library', unfiled: 'Not in a collection', removeItem: 'Remove from Library', removeItems: 'Remove from Library' });
   });
 
   it('uses My collection as one name, and keeps collections for the groups inside it', () => {
@@ -50,7 +50,7 @@ describe('libraryTerms', () => {
     const terms = libraryTerms();
     expect(terms.name).toBe('My collection');
     expect(terms.yours).toBe('My collection');
-    expect(terms.unfiled).toBe('My collection (no collection)');
+    expect(terms.unfiled).toBe('Not in a collection');
     // Never "Remove from My collection" beside "Remove from collection".
     expect([terms.removeItem, terms.removeItems]).toEqual(['Remove item', 'Remove items']);
     expect(Object.values(terms).some((text) => /\bmy collection\b|your collection/.test(text))).toBe(false);

@@ -239,7 +239,7 @@ export function UploadGrid({
       ? `${selectedEvent.visibility === 'specific' ? 'Selected attendees of' : 'Everyone at'} ${selectedEvent.name}${eventUploadsRequireReview ? ', after review' : ''}. Event access decides this.`
       : 'Only you can see these files.'
     : destination.kind === 'collection' && !selectedCollection
-      ? `Choose one of your collections, or ${library.unfiled} to keep these out of any collection.`
+      ? `Choose one of your collections, or “${library.unfiled}”.`
       : selectedCollection?.shared
         ? `This collection is shared. Its members can view and save these${skipReview ? '' : ' after review'}.`
         : 'Only you. Share the collection to let others view them.';

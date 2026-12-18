@@ -122,7 +122,7 @@ describe('MediaUploader identity and announcement defaults', () => {
       events={[{ ulid: 'event-one', name: 'Reception', visibility: 'specific' }]}
       collections={[{ ulid: 'family', name: 'Family', shared: true }, { ulid: 'archive', name: 'Archive', shared: false }]} />);
     const picker = screen.getByLabelText('Upload to');
-    expect(within(picker).getAllByRole('option').map((option) => option.textContent)).toEqual(['Your profile', 'Reception', 'Library (no collection)', 'Family', 'Archive']);
+    expect(within(picker).getAllByRole('option').map((option) => option.textContent)).toEqual(['Your profile', 'Reception', 'Not in a collection', 'Family', 'Archive']);
     expect(screen.getByRole('group', { name: 'Post as' })).toBeInTheDocument();
 
     fireEvent.change(picker, { target: { value: 'collection:family' } });
