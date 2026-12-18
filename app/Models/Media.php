@@ -610,6 +610,22 @@ class Media extends Model
     }
 
     /**
+     * Only completed uploads can be moderated. Pending videos and Live
+     * Photos enter the queue once their stable review copies exist.
+     *
+     * @param  Builder<Media>  $query
+     * @return Builder<Media>
+     */
+    public function scopeInReviewQueue(Builder $query): Builder
+    {
+        return $query->where('upload_status', 'ready')
+            ->where(fn (Builder $rows) => $rows->where('moderation_status', '!=', ModerationStatus::Pending->value)
+                ->orWhere(fn (Builder $copied) => $copied
+                    ->where(fn (Builder $video) => $video->where('type', '!=', MediaType::Video->value)->orWhereNotNull('reviewed_object_key'))
+                    ->where(fn (Builder $clip) => $clip->whereNull('live_object_key')->orWhereNotNull('live_reviewed_object_key'))));
+    }
+
+    /**
      * Restrict a listing to a single media type. A null type is a no-op so
      * callers can pass an optional filter straight through.
      *

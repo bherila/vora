@@ -20,6 +20,7 @@ use App\Http\Controllers\Admin\AdminStorageSettingsController;
 use App\Http\Controllers\Admin\AdminStoryController;
 use App\Http\Controllers\Admin\AdminUserController;
 use App\Http\Controllers\Admin\AdminUserRestrictionController;
+use App\Http\Controllers\Admin\AdminWorkQueueController;
 use App\Http\Controllers\Auth\AgeEligibilityController;
 use App\Http\Controllers\Auth\EmailVerificationController;
 use App\Http\Controllers\Auth\LoginController;
@@ -536,6 +537,7 @@ Route::middleware(['auth', 'approved'])->group(function () {
 |--------------------------------------------------------------------------
 */
 Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('admin')->name('admin.')->group(function () {
+    Route::get('/work-queue', AdminWorkQueueController::class)->name('work-queue');
     Route::get('/users', [AdminUserController::class, 'index'])->name('users');
     Route::get('/invites', [AdminInviteController::class, 'index'])->name('invites');
     Route::get('/audit-log', [AdminAuditController::class, 'index'])->name('audit-log');

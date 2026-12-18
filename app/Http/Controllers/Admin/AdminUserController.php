@@ -117,7 +117,7 @@ class AdminUserController extends Controller
         }
 
         return match ($status) {
-            'pending' => $query->whereNull('approved_at'),
+            'pending' => $query->pendingApproval(),
             'restricted' => $query->whereHas('restrictions', fn (Builder $restrictions) => $restrictions->active()),
             'banned' => $query->whereNotNull('banned_at'),
             // User::isAdmin() also recognizes the primary account without a flag.

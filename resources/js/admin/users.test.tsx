@@ -426,6 +426,16 @@ describe('AdminUsersPage list and detail panel', () => {
     expect(within(rowFor('rook@example.test')).getByRole('button', { name: 'Rook' })).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('opens the pending queue directly and updates its URL when the filter changes', async () => {
+    window.history.replaceState({}, '', '/admin/users?status=pending');
+    render(<AdminUsersPage />);
+    const all = await screen.findByRole('button', { name: /^All/ });
+    expect(fetchWrapper.get).toHaveBeenCalledWith('/api/admin/users?page=1&status=pending');
+    fireEvent.click(all);
+    expect(window.location.search).toBe('');
+    await waitFor(() => expect(fetchWrapper.get).toHaveBeenCalledWith('/api/admin/users?page=1&status=all'));
+  });
+
   it('approves pending accounts from the row and blocks unverified emails', async () => {
     render(<AdminUsersPage />);
     await screen.findByText('Daybright');

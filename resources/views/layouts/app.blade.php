@@ -101,10 +101,13 @@
         $__isAuthenticated && $__enabled('following') && $__requestCount > 0 ? ['label' => 'Requests', 'href' => route('users.follow-requests', [], false), 'badge' => $__requestCount] : null,
       ]));
       // Open abuse reports awaiting review, shown as a count on the admin link.
-      $__openReportCount = $__isAdmin ? \App\Models\Report::open()->count() : 0;
+      $__openReportCount = $__isAdmin
+        ? (request()->routeIs('admin.work-queue') ? ($queueCounts['reports'] ?? 0) : \App\Models\Report::open()->count())
+        : 0;
       $__adminMenu = $__isAdmin ? [
         'label' => 'Admin',
         'items' => array_values(array_filter([
+          ['type' => 'link', 'section' => 'Overview', 'label' => 'Work queue', 'href' => route('admin.work-queue', [], false)],
           ['type' => 'link', 'section' => 'People', 'label' => 'Users', 'href' => route('admin.users', [], false)],
           ['type' => 'link', 'section' => 'People', 'label' => 'Invites & signups', 'href' => route('admin.invites', [], false)],
           ['type' => 'link', 'section' => 'Moderation', 'label' => 'Abuse reports'.($__openReportCount > 0 ? " ({$__openReportCount})" : ''), 'href' => route('admin.reports', [], false)],

@@ -181,6 +181,14 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->id === 1 || $this->is_admin === true;
     }
 
+    /** @param Builder<User> $query
+     * @return Builder<User>
+     */
+    public function scopePendingApproval(Builder $query): Builder
+    {
+        return $query->whereNull('approved_at');
+    }
+
     /**
      * Approved by an admin (or grandfathered via approved_at being set).
      */
