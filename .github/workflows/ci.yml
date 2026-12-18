@@ -171,7 +171,11 @@ jobs:
             "pnpm run test"
 
   backend:
-    name: Backend checks (SQLite)
+    name: Backend (${{ matrix.task }})
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [checks, sqlite]
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-24.04-arm
@@ -189,18 +193,13 @@ jobs:
       - name: Verify PHP
         run: php --version
 
-      # Keyed per job and per architecture. The two Composer-using jobs
-      # previously shared the key `composer-<lock hash>` and run concurrently, so
-      # they raced to create it: every run logged `Cache not found for input
-      # keys` and then `Failed to save: Unable to reserve cache ... another job
-      # may be creating this cache`, and the cache never restored. Distinct keys
-      # let both save, and main's caches are then visible to every PR branch.
+      # Keep simultaneous writers on distinct vendor cache keys.
       - name: Cache Composer dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: vendor
-          key: composer-${{ runner.os }}-${{ runner.arch }}-checks-${{ hashFiles('composer.lock') }}
-          restore-keys: composer-${{ runner.os }}-${{ runner.arch }}-checks-
+          key: composer-${{ runner.os }}-${{ runner.arch }}-${{ matrix.task }}-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-${{ runner.arch }}-${{ matrix.task }}-
 
       - name: Install dependencies
         timeout-minutes: 4
@@ -209,26 +208,35 @@ jobs:
       - name: Audit locked PHP dependencies
         run: composer audit --locked --no-interaction
 
-      # No `Prepare Laravel environment` step: phpunit.xml supplies what the
-      # suite needs, which the `sql` job below has always demonstrated by running
-      # `composer test` without one.
-      - name: Backend checks
+      # Both matrix entries must succeed. Each SQLite process has its
+      # own in-memory database. The checks job also runs the Event profile.
+      - name: Backend tests (SQLite)
+        if: matrix.task == 'sqlite'
         timeout-minutes: 8
-        run: |
-          ./vendor/bin/pint --test
-          composer test
+        run: composer test:parallel
+
+      - name: Check PHP formatting
+        if: matrix.task == 'checks'
+        timeout-minutes: 8
+        run: ./vendor/bin/pint --test
 
       - name: Deployment filesystem safety
+        if: matrix.task == 'checks'
         run: python3 tests/scripts/test_deploy_instance.py
 
       - name: Event deployment profile checks
+        if: matrix.task == 'checks'
         timeout-minutes: 3
         env:
           APP_PROFILE: event
         run: php artisan test tests/Feature/InstanceProfileTest.php
 
   sql:
-    name: Backend tests (MariaDB 10.6)
+    name: Backend tests (MariaDB 10.6, shard ${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-24.04-arm
@@ -281,8 +289,8 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: vendor
-          key: composer-${{ runner.os }}-${{ runner.arch }}-sql-${{ hashFiles('composer.lock') }}
-          restore-keys: composer-${{ runner.os }}-${{ runner.arch }}-sql-
+          key: composer-${{ runner.os }}-${{ runner.arch }}-sql-${{ matrix.shard }}-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-${{ runner.arch }}-sql-${{ matrix.shard }}-
 
       - name: Install dependencies
         timeout-minutes: 4
@@ -311,14 +319,16 @@ jobs:
           echo "granted\n";
           PHP
 
-      # Pint is formatting-only and database-independent, and the `backend` job
-      # already runs it -- both jobs share the same `backend` condition, so it
-      # always runs when this job does. The MariaDB suite itself is deliberately
-      # kept: per TESTING.AGENTS.md it is additional coverage against the engine
-      # production runs, not a replacement for the SQLite pass.
+      # Each shard has its own service. ParaTest partitions all files
+      # deterministically, keeping dependent tests together. Pass flags
+      # only to the test command, never to Composer's config:clear step.
       - name: Backend tests
         timeout-minutes: 10
-        run: composer test:parallel
+        env:
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: |
+          php artisan config:clear --ansi
+          php artisan test --parallel --shard="$SHARD" --shard-test-distribution=round-robin --fail-on-empty-test-suite
 
   result:
     name: CI result
