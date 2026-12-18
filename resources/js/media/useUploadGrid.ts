@@ -1039,6 +1039,9 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   /** The owner's "Clear local copies". Uploads and drafts are untouched. */
   const clearLocal = useCallback(() => copies().clear(), [copies]);
 
+  /** The device queue's in-memory counters, for the opt-in #510 readout only. */
+  const localStats = useCallback(() => copies().stats(), [copies]);
+
   /** Undo a halt that did not end in a reset (a failed discard). */
   const resume = useCallback(() => {
     halted.current = false;
@@ -1052,6 +1055,6 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
 
   return {
     tiles, batch, started, choiceError, pairing: pairing > 0, reconciling, notice, alreadySubmitted, local, background,
-    addFiles, remove, retry, halt, discard, reset, adopt, resume, freeze, recheck, restoreLocal, closeLocal, clearLocal,
+    addFiles, remove, retry, halt, discard, reset, adopt, resume, freeze, recheck, restoreLocal, closeLocal, clearLocal, localStats,
   };
 }

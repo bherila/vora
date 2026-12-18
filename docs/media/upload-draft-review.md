@@ -409,4 +409,6 @@ uploads exactly as before.
   it missed while frozen. Nothing is submitted automatically.
 
 Measurements and physical-device checks for these defaults are tracked in
-#510 and #238.
+#510 and #238. The opt-in procedure, the `?upload-debug=` readout, generated
+fixtures and the container measurement are in
+[Upload storage benchmark](upload-benchmark.md).

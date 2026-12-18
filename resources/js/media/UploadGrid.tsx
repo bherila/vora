@@ -16,6 +16,8 @@ import { DiscardUnsubmittedButton } from '@/media/DiscardUnsubmittedButton';
 import { droppedFolders, type FolderSelection, pickedFolder } from '@/media/folderSelection';
 import { closeLocalBatch } from '@/media/localUploadQueue';
 import { type Audience, formatBytes } from '@/media/types';
+import { readUploadDebug } from '@/media/uploadDebug';
+import { UploadDebugReadout } from '@/media/UploadDebugReadout';
 import { type MediaUploadDestination, type ProfileUploadContext, type UploadCollectionOption, type UploadEventOption } from '@/media/uploadDestination';
 import { unfiledLabel, UploadDestinationPicker } from '@/media/UploadDestinationPicker';
 import { fetchBatchMedia, pageDestination, pageOwnerId, serverDestination, submitUploads, type UnsubmittedBatch } from '@/media/uploadGridApi';
@@ -156,6 +158,8 @@ export function UploadGrid({
   const chosen = destination.kind === 'event' ? selectedEvent !== undefined : destination.kind === 'collection' ? selectedCollection !== undefined : true;
   const target = chosen ? serverDestination(destination) : null;
   const grid = useUploadGrid({ destination: target, characterId });
+  // The opt-in #510 measurement readout: a local flag on this browser, the signed-in owner only.
+  const [debugMode] = useState(() => (pageOwnerId() === null ? null : readUploadDebug()));
   const { remove, retry } = grid;
 
   const [audience, setAudience] = useState<Audience>('everyone');
@@ -639,6 +643,8 @@ export function UploadGrid({
     ? <LocalCopiesNote stored={grid.local.stored} bytes={grid.local.bytes} rest={unsent > grid.local.stored} disabled={working || submitting} onClear={clearLocalCopies}
       background={grid.background.available} finishedInBackground={grid.background.finished} />
     : null;
+  const debugReadout = debugMode && <UploadDebugReadout mode={debugMode} tiles={tiles} kept={grid.local} stats={grid.localStats}
+    className={compact ? 'mx-4 mb-3' : 'mb-4'} />;
   const resumeOffer = !submitted && <>
     {tiles.length === 0 && restoreFailed && <p role="alert" className="mb-3 px-4 text-sm">
       Couldn’t check for unfinished uploads. <button type="button" className="underline" onClick={() => loadOffer()}>Try again</button>
@@ -851,6 +857,7 @@ export function UploadGrid({
           {destinationPicker}
         </div>}
         {resumeOffer}
+        {debugReadout}
         {tiles.length === 0 && !submitted ? emptyState : <>
           <div className="flex items-center justify-between px-4 pb-2 pt-2.5 text-[13px] text-muted-foreground">
             <span>{caption}</span>
@@ -904,6 +911,7 @@ export function UploadGrid({
       </div>
     </div>
     {resumeOffer}
+    {debugReadout}
     <div className="grid grid-cols-[minmax(0,1fr)_320px] items-start gap-6">
       <div className="flex min-w-0 flex-col gap-3">
         <section aria-label="Files"
