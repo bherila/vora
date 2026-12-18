@@ -41,6 +41,7 @@ const user = {
   id_verified: false,
   birth_date_verified: false,
   email_verified: true,
+  approval_blocker: null,
   name_locked: false,
   id_verified_at: null,
   approved_at: '2026-01-01T00:00:00Z',
@@ -356,7 +357,7 @@ describe('AdminUsersPage storage defaults', () => {
 describe('AdminUsersPage list and detail panel', () => {
   const active = { ...user, restrictions: [], library_enabled: false };
   const pending = { ...active, id: 20, name: 'Daybright Pending', display_name: 'Daybright', email: 'daybright@example.test', is_approved: false, approved_at: null };
-  const unverified = { ...pending, id: 21, name: 'Quinn Unverified', display_name: 'Quinn', email: 'quinn@example.test', email_verified: false };
+  const unverified = { ...pending, id: 21, name: 'Quinn Unverified', display_name: 'Quinn', email: 'quinn@example.test', email_verified: false, approval_blocker: 'email_verification' };
   const admin = { ...active, id: 22, name: 'Ada Admin', display_name: 'Ada', email: 'ada@example.test', is_admin: true };
   const banned = { ...active, id: 23, name: 'Rook Banned', display_name: 'Rook', email: 'rook@example.test', is_banned: true, ban_reason: 'Spam', ban_appeal_at: '2026-09-01T00:00:00Z', ban_appeal_message: 'It was not me' };
   const deleted = { ...active, id: 24, name: 'Gone Deleted', display_name: 'Gone', email: 'gone@example.test', is_deleted: true };
@@ -427,6 +428,23 @@ describe('AdminUsersPage list and detail panel', () => {
     expect(within(panel).getByText('It was not me')).toBeInTheDocument();
     expect(within(panel).getByRole('button', { name: 'Unban' })).toBeInTheDocument();
     expect(within(rowFor('rook@example.test')).getByRole('button', { name: 'Rook' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it.each([
+    ['minimum_age', /current age policy/],
+    ['account_unavailable', /disabled, banned or deactivated/],
+  ] as const)('explains %s in both approval controls even with a verified email', async (approval_blocker, reason) => {
+    jest.mocked(fetchWrapper.get).mockResolvedValue(directoryResponse({ success: true, data: [{ ...pending, approval_blocker }], settings: { default_storage_limit_bytes: null } }));
+    render(<AdminUsersPage />);
+    await screen.findByRole('button', { name: 'Daybright' });
+    const row = within(rowFor(pending.email));
+    const button = row.getByRole('button', { name: 'Approve' });
+    expect(button).toBeDisabled();
+    expect(button.title).toMatch(reason);
+    fireEvent.click(row.getByRole('button', { name: 'Daybright' }));
+    const panel = within(await screen.findByRole('complementary', { name: 'User details' }));
+    expect(panel.getByRole('button', { name: 'Approve' })).toBeDisabled();
+    expect(panel.getByText(reason)).toBeInTheDocument();
   });
 
   it('approves pending accounts from the row and blocks unverified emails', async () => {

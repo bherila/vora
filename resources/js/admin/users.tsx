@@ -2,7 +2,7 @@ import { Search } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { type AccountChange, applyAccountChange, ApproveAccount, EventUploadReview } from '@/admin/AccountControls';
+import { type AccountChange, applyAccountChange, ApproveAccount, blockedMessage, EventUploadReview } from '@/admin/AccountControls';
 import { formatStorageLimit, StorageLimitDialog } from '@/admin/StorageLimitDialog';
 import { todayDate } from '@/auth/age-policy';
 import { Avatar } from '@/components/avatar';
@@ -41,6 +41,7 @@ interface AdminUser {
   id_verified: boolean;
   birth_date_verified: boolean;
   email_verified: boolean;
+  approval_blocker: string | null;
   name_locked: boolean;
   id_verified_at: string | null;
   approved_at: string | null;
@@ -768,12 +769,10 @@ export function AdminUsersPage() {
           {!user.is_deleted && !user.is_approved && (
             <Callout>
               <p>
-                {user.email_verified
-                  ? `Waiting for approval since ${formatDate(user.created_at)}.`
-                  : 'Waiting for approval. They have to verify their email before you can approve them.'}
+                {blockedMessage(user.approval_blocker) ?? `Waiting for approval since ${formatDate(user.created_at)}.`}
                 {user.referrer_display_name && ` Invited by ${user.referrer_display_name}.`}
               </p>
-              <ApproveAccount busy={busy} canApprove={user.email_verified} onChange={(change) => changeAccount(user.id, change)} />
+              <ApproveAccount busy={busy} blocker={blockedMessage(user.approval_blocker)} onChange={(change) => changeAccount(user.id, change)} />
             </Callout>
           )}
           {!user.is_deleted && user.is_banned && (
@@ -1053,7 +1052,7 @@ export function AdminUsersPage() {
                         <td className="hidden whitespace-nowrap px-4 py-3 text-muted-foreground sm:table-cell">{formatDate(user.created_at)}</td>
                         <td className="px-4 py-3 text-right">
                           {!user.is_deleted && !user.is_approved && (
-                            <ApproveAccount row busy={loading || actionLoading !== null} canApprove={user.email_verified} onChange={(change) => changeAccount(user.id, change)} />
+                            <ApproveAccount row busy={loading || actionLoading !== null} blocker={blockedMessage(user.approval_blocker)} onChange={(change) => changeAccount(user.id, change)} />
                           )}
                         </td>
                       </tr>

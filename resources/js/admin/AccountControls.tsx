@@ -11,13 +11,25 @@ export async function applyAccountChange(id: number, change: AccountChange): Pro
   else await fetchWrapper.patch(url, change);
 }
 
+export function blockedMessage(reason: string | null): string | null {
+  switch (reason) {
+    case 'email_verification': return 'Waiting for email verification.';
+    case 'minimum_age': return 'Does not meet the current age policy. Check account details in Admin → Users.';
+    case 'verification_required': return 'Age confirmation is required in Admin → Users.';
+    case 'account_unavailable': return 'This account is disabled, banned or deactivated. Manage it in Admin → Users.';
+    case null: return null;
+    default: return 'This account is currently ineligible for approval.';
+  }
+}
+
 interface ControlProps {
   busy: boolean;
   onChange: (change: AccountChange) => Promise<void>;
 }
 
-export function ApproveAccount({ busy, onChange, canApprove, name, row }: ControlProps & {
-  canApprove: boolean;
+export function ApproveAccount({ busy, onChange, blocker, canApprove = true, name, row }: ControlProps & {
+  blocker: string | null;
+  canApprove?: boolean;
   name?: string;
   row?: boolean;
 }) {
@@ -25,8 +37,8 @@ export function ApproveAccount({ busy, onChange, canApprove, name, row }: Contro
     <Button
       size="sm"
       aria-label={name ? `Approve ${name}` : undefined}
-      disabled={busy || !canApprove}
-      title={row && !canApprove ? 'User must verify their email before approval.' : undefined}
+      disabled={busy || !canApprove || blocker !== null}
+      title={blocker ?? undefined}
       data-test={row ? 'admin-users-approve' : undefined}
       onClick={(event) => {
         event.stopPropagation();

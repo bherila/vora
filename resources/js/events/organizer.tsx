@@ -1,7 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { type AccountChange, applyAccountChange, ApproveAccount, EventUploadReview } from '@/admin/AccountControls';
+import { type AccountChange, applyAccountChange, ApproveAccount, blockedMessage, EventUploadReview } from '@/admin/AccountControls';
 import { BROWSING_PAGE_WIDTH } from '@/components/page-width';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -36,16 +36,6 @@ interface OrganizerResponse {
   data: OrganizerAttendee[];
   events: OrganizerEvent[];
   meta: PageMeta;
-}
-
-function blockedMessage(reason: string | null): string | null {
-  switch (reason) {
-    case 'email_verification': return 'Waiting for email verification.';
-    case 'minimum_age': return 'Does not meet the current age policy. Check account details in Admin → Users.';
-    case 'verification_required': return 'Age confirmation is required in Admin → Users.';
-    case 'account_unavailable': return 'This account is disabled, banned or deactivated. Manage it in Admin → Users.';
-    default: return null;
-  }
 }
 
 interface AttendeeAccessDialogProps {
@@ -83,11 +73,12 @@ function AttendeeAccessDialog({ attendee, events, onClose, onSaved }: AttendeeAc
         <p className="text-sm text-muted-foreground">Changes take effect immediately. Items the attendee already saved stay available to them, privately.</p>
         {attendee.is_admin && <p className="text-sm">Administrators can access every Event regardless of these selections.</p>}
         {everyone.length > 0 && <p className="text-sm">All approved attendees can access: {everyone.map((event) => event.name).join(', ')}.</p>}
+        {!attendee.can_manage_access && <p className="text-sm">You can remove existing Event access. This account cannot join additional Events.</p>}
         <fieldset disabled={busy} className="space-y-3">
           <legend className="mb-2 text-sm font-medium">Selected-attendee Events</legend>
           {specific.length === 0 && <p className="text-sm text-muted-foreground">There are no selected-attendee Events yet.</p>}
           {specific.map((event) => <label key={event.ulid} className="flex items-center gap-3 text-sm">
-            <input type="checkbox" checked={selected.includes(event.ulid)} onChange={(change) => setSelected((ids) => change.target.checked ? [...ids, event.ulid] : ids.filter((id) => id !== event.ulid))} />
+            <input type="checkbox" disabled={!attendee.can_manage_access && !attendee.event_ulids.includes(event.ulid)} checked={selected.includes(event.ulid)} onChange={(change) => setSelected((ids) => change.target.checked ? [...ids, event.ulid] : ids.filter((id) => id !== event.ulid))} />
             {event.name}
           </label>)}
         </fieldset>
@@ -189,8 +180,8 @@ export function EventOrganizerPage() {
           {blocked && <p className="text-sm">{blocked}</p>}
           <p className="text-sm">{attendee.is_admin ? 'Administrator access to every Event.' : `Selected Events: ${memberships.length ? memberships.map((event) => event.name).join(', ') : 'None'}. All-attendee Events become available after account approval and eligibility checks.`}</p>
           <div className="flex flex-wrap gap-2">
-            {!attendee.approved && <ApproveAccount busy={busy} name={attendee.display_name} canApprove={attendee.can_approve} onChange={(change) => changeAttendee(attendee, change)} />}
-            <Button size="sm" variant="outline" aria-label={`Edit Event access for ${attendee.display_name}`} disabled={busy || !attendee.can_manage_access} onClick={() => setEditing(attendee)}>Edit Event access</Button>
+            {!attendee.approved && <ApproveAccount busy={busy} name={attendee.display_name} blocker={blocked} canApprove={attendee.can_approve} onChange={(change) => changeAttendee(attendee, change)} />}
+            <Button size="sm" variant="outline" aria-label={`Edit Event access for ${attendee.display_name}`} disabled={busy || (!attendee.can_manage_access && memberships.length === 0)} onClick={() => setEditing(attendee)}>Edit Event access</Button>
           </div>
           <EventUploadReview busy={busy} name={attendee.display_name} exempt={attendee.event_uploads_auto_approved} onChange={(change) => changeAttendee(attendee, change)} />
         </CardContent></Card>;
