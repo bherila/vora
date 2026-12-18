@@ -72,10 +72,16 @@ function claimFile<T>(hash: string | null, signal: AbortSignal, run: () => Promi
 const NO_CLAIM: Claim = { token: null, release: () => {}, finished: null, reserved: null, prepared: null };
 
 /** A kept original's transfer also holds the device queue's claim, which a worker can see. */
-async function withClaim<T>(copies: LocalCopies, item: string | undefined, signal: AbortSignal, run: (claim: Claim) => Promise<T>): Promise<T> {
-  const claim = item ? await copies.claim(item, signal) : NO_CLAIM;
+async function withClaim(copies: LocalCopies, item: string | undefined, signal: AbortSignal, target: ServerUploadDestination | null, run: (claim: Claim) => Promise<UploadedMedia>): Promise<UploadedMedia> {
+  const claim = item ? await copies.claim(item, signal, target) : NO_CLAIM;
   try {
-    return await run(claim);
+    signal.throwIfAborted();
+    if (claim.finished) return { id: claim.finished.mediaId, ulid: claim.finished.mediaUlid };
+    const media = await run(claim);
+    // Commit completion while we still own the Web Lock. The worker may
+    // acquire it before React has a chance to settle the tile.
+    await claim.transfer?.finish(media);
+    return media;
   } finally {
     claim.release();
   }
@@ -389,31 +395,33 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     let lastPhase = '';
     const done = (async () => {
       try {
-        const media = await claimFile(tile.hash, controller.signal, () => withClaim(copies(), tile.item, controller.signal, (claim) => claim.finished
-          // The worker finished it while this page was away: nothing to send.
-          ? Promise.resolve<UploadedMedia>({ id: claim.finished.mediaId, ulid: claim.finished.mediaUlid })
-          : uploadMediaFile({
-          file, title: titleFor(file), liveClip: tile.liveClip, checkedHash: tile.hash,
-          // A row the worker reserved is released or found finished before a new one.
-          reservation: tile.reservation ?? (claim.reserved ? { mediaId: claim.reserved.mediaId, sessionKey: null, mediaUlid: claim.reserved.mediaUlid } : null),
-          prepared: claim.prepared,
-          // A tile's name is its folder path when it came from a folder.
-          sourcePath: folderSourcePath(tile.name),
-          destination: { kind: 'private', uploadBatch: batchRef.current, destination: target },
-          signal: controller.signal,
-          onThumbnail: (preview) => { if (generation.current === generationAtStart) patch(tile.id, { preview }); },
-          onDuration: (durationMs) => { if (generation.current === generationAtStart) patch(tile.id, { durationMs }); },
-          onReserved: (reserved) => { if (tile.item && generation.current === generationAtStart) copies().noteReservation(tile.item, reserved, claim.token); },
-          onProgress: (phase, percent) => {
-            const progress = Math.round(percent);
-            if (generation.current !== generationAtStart) return;
-            if (resuming.current && phase === 'uploading' && percent > 0) showResuming(false);
-            if (progress === lastProgress && phase === lastPhase) return;
-            lastPhase = phase;
-            lastProgress = progress;
-            patch(tile.id, { status: phase, progress });
-          },
-        })));
+        let reservedEvent: string | undefined;
+        const media = await claimFile(tile.hash, controller.signal, () => withClaim(copies(), tile.item, controller.signal, target, (claim) => {
+          const original = claim.transfer ? claim.transfer.destination : target;
+          if (tile.type === 'photo' && !tile.reservation && original?.kind === 'event') reservedEvent = original.ulid;
+          return uploadMediaFile({
+            file, title: titleFor(file), liveClip: tile.liveClip, checkedHash: tile.hash,
+            // A prepared photo resumes the worker's reservation and confirmed steps.
+            reservation: tile.reservation ?? (claim.reserved ? { mediaId: claim.reserved.mediaId, sessionKey: null, mediaUlid: claim.reserved.mediaUlid } : null),
+            prepared: claim.prepared, transfer: claim.transfer,
+            // A tile's name is its folder path when it came from a folder.
+            sourcePath: folderSourcePath(tile.name),
+            destination: { kind: 'private', uploadBatch: batchRef.current, destination: target },
+            signal: controller.signal,
+            onThumbnail: (preview) => { if (generation.current === generationAtStart) patch(tile.id, { preview }); },
+            onDuration: (durationMs) => { if (generation.current === generationAtStart) patch(tile.id, { durationMs }); },
+            onReserved: (reserved) => tile.item && generation.current === generationAtStart ? copies().noteReservation(tile.item, reserved, claim.token) : undefined,
+            onProgress: (phase, percent) => {
+              const progress = Math.round(percent);
+              if (generation.current !== generationAtStart) return;
+              if (resuming.current && phase === 'uploading' && percent > 0) showResuming(false);
+              if (progress === lastProgress && phase === lastPhase) return;
+              lastPhase = phase;
+              lastProgress = progress;
+              patch(tile.id, { status: phase, progress });
+            },
+          });
+        }));
         if (generation.current !== generationAtStart) return;
         if (!tilesRef.current.some((other) => other.id === tile.id)) {
           // Removed while it finished: it was never submitted, so delete it.
@@ -424,7 +432,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
         update((items) => items.filter((other) => other.id === tile.id || other.media?.id !== media.id).map((other) => other.id === tile.id
           ? { ...other, status: 'uploaded', progress: 100, error: null, reservation: null,
             // A video may have resumed parts reserved before switching events.
-            reservedEvent: tile.type === 'photo' && !tile.reservation && target?.kind === 'event' ? target.ulid : undefined, media, processing: other.type === 'video' }
+            reservedEvent, media, processing: other.type === 'video' }
           : other));
       } catch (error) {
         if (generation.current !== generationAtStart) return;
@@ -489,7 +497,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   // repeat after a reopen leaves the grid too.
   useEffect(() => {
     const settled = tiles.flatMap((tile) => tile.item && (tile.status === 'uploaded' || (tile.status === 'skipped' && tile.skip?.kind !== 'unsupported')) ? [tile.item] : []);
-    if (settled.length > 0) copies().forget(settled);
+    if (settled.length > 0) void copies().forget(settled);
     if (tiles.some((tile) => tile.restored && tile.status === 'skipped' && tile.skip?.kind === 'repeat')) {
       update((items) => items.filter((tile) => !(tile.restored && tile.status === 'skipped' && tile.skip?.kind === 'repeat')));
     }
@@ -856,8 +864,9 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     for (const tile of removed) uploads.current.get(tile.id)?.controller.abort();
     const items = removed.flatMap((tile) => tile.item ? [tile.item] : []);
     items.forEach((item) => removedItems.current.add(item));
-    copies().forget(items);
-    nudgeWorker();
+    const batchId = batchRef.current;
+    await copies().forget(items);
+    nudgeWorker(batchId);
     const mediaIds = removed.flatMap((tile) => tile.media && (tile.status === 'uploaded' || (tile.status === 'failed' && !tile.file)) ? [tile.media.id] : []);
     // A file the worker finished before the removal reached it is deleted too.
     if (backgroundOn.current && items.length > 0) {
@@ -870,7 +879,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
         if (!mediaIds.includes(done.mediaId)) mediaIds.push(done.mediaId);
       }
     }
-    await deleteUnsubmitted(batchRef.current, mediaIds);
+    await deleteUnsubmitted(batchId, mediaIds);
     for (const tile of removed) {
       if (!tile.media && tile.reservation) await discardUploadReservation(tile.reservation);
     }
@@ -892,14 +901,15 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     halted.current = true;
     generation.current++;
     // The owner stopped or is leaving: the worker leaves this batch alone too.
-    if (backgroundOn.current) void copies().hold(true).then(() => nudgeWorker());
+    const batchId = batchRef.current;
+    const held = copies().hold(true).then(() => nudgeWorker(batchId));
     checkJob.current?.abort();
     checkJob.current = null;
     passJob.current?.abort();
     window.clearTimeout(recheckTimer.current);
     const running = [...uploads.current.values()];
     for (const { controller } of running) controller.abort();
-    await Promise.allSettled(running.map(({ done }) => done));
+    await Promise.allSettled([held, ...running.map(({ done }) => done)]);
     uploads.current.clear();
   }, [copies, nudgeWorker]);
 
@@ -945,7 +955,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     setAlreadySubmitted(0);
     copies().bind(uploadBatch);
     // Continuing: the worker may help with this batch again.
-    if (backgroundOn.current) void copies().hold(false, uploadBatch);
+    void copies().hold(false, uploadBatch);
     removedItems.current.clear();
     batchRef.current = uploadBatch;
     setBatch(uploadBatch);
@@ -1006,7 +1016,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   /** Undo a halt that did not end in a reset (a failed discard). */
   const resume = useCallback(() => {
     halted.current = false;
-    if (backgroundOn.current) void copies().hold(false);
+    void copies().hold(false);
     // halt() invalidated the old workers, so their abort handlers cannot
     // clear an in-flight tile. Leave those files available for explicit retry.
     update((items) => items.map((tile) => tile.status === 'preparing' || tile.status === 'uploading'

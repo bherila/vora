@@ -3,7 +3,7 @@ import { pendingRequest } from '@/media/directUploadRecovery';
 import { heifMimeType, normalizeHeifFile, prepareHeifPhoto } from '@/media/heifPhoto';
 import { computeFileHash, generatePhotoDerivatives, generatePhotoThumbnail, generateVideoPoster, supportsClientDerivatives } from '@/media/imageProcessing';
 import { type PhotoMetadataSummary, readPhotoMetadata } from '@/media/photoMetadata';
-import { LIVE_CLIP_MIME, privateUploadPayload, sendDirect, type ServerUploadDestination, type SignedTargets, type TransferIo, uploadDerivatives } from '@/media/privateTransfer';
+import { LIVE_CLIP_MIME, privateUploadPayload, sendDirect, type ServerUploadDestination, type SignedTargets, type TransferIo, type TransferStep, uploadDerivatives } from '@/media/privateTransfer';
 import { type Audience, type MediaItem, mediaTypeForFile } from '@/media/types';
 import { type CompletedMultipartPart, type MultipartPartToSign, type MultipartUploadSession, putToSignedUrl, readMultipartSession, removeMultipartSession, saveMultipartSession, uploadMultipartFile, withRetries } from '@/media/upload';
 import { type DuplicateMatch, postUpload, UploadHttpError } from '@/media/uploadRequest';
@@ -212,6 +212,17 @@ export async function discardUploadReservation(reservation: UploadReservation): 
   if (reservation.sessionKey !== null) removeMultipartSession(reservation.sessionKey);
 }
 
+/** A prepared private photo has one durable request across the page and worker. */
+export interface PreparedTransfer {
+  requestId: string;
+  destination: ServerUploadDestination | null;
+  mediaId: number | null;
+  confirmed: readonly TransferStep[];
+  noteSent: (mediaId: number, step: TransferStep) => Promise<void>;
+  finish: (media: UploadedMedia) => Promise<void>;
+  abandon: () => Promise<void>;
+}
+
 interface UploadMediaFileOptions {
   file: File;
   title: string;
@@ -231,9 +242,10 @@ interface UploadMediaFileOptions {
   onDuration?: (ms: number) => void;
   onThumbnail?: (thumbnail: Blob) => void;
   /** A private reservation exists on the server (no URL or token is passed on). */
-  onReserved?: (reserved: { mediaId: number; mediaUlid: string | null; hash: string | null }) => void;
+  onReserved?: (reserved: { mediaId: number; mediaUlid: string | null; hash: string | null }) => void | Promise<void>;
   /** A photo prepared earlier (preparePhoto): its derivatives and facts are used as they are. */
   prepared?: PreparedPhoto | null;
+  transfer?: PreparedTransfer | undefined;
   onProgress: (phase: 'preparing' | 'uploading', percent: number) => void;
 }
 
@@ -243,8 +255,9 @@ export interface LiveClipUpload {
 }
 
 /** One immutable destination and file; batch state belongs to the uploader. */
-export async function uploadMediaFile({ file, title, destination, signal, reservation, checkedHash, liveClip, sourcePath, onDuration, onThumbnail, onReserved, prepared, onProgress }: UploadMediaFileOptions): Promise<UploadedMedia> {
+export async function uploadMediaFile({ file, title, destination, signal, reservation, checkedHash, liveClip, sourcePath, onDuration, onThumbnail, onReserved, prepared, transfer, onProgress }: UploadMediaFileOptions): Promise<UploadedMedia> {
   const isPrivate = destination.kind === 'private';
+  const shared = isPrivate && prepared && transfer && (!reservation || reservation.mediaId === transfer.mediaId) ? transfer : null;
   const isEvent = destination.kind === 'event';
   // Capture facts order an Event gallery. A private upload sends them for
   // every destination: the server keeps the time as read until Submit, reads
@@ -271,7 +284,7 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
   let request: ReturnType<typeof pendingRequest> | null = null;
   try {
     // A failed direct-upload cleanup must succeed before another reservation.
-    if (reservation !== undefined && reservation !== null && reservation.sessionKey === null) {
+    if (!shared && reservation !== undefined && reservation !== null && reservation.sessionKey === null) {
       try {
         await postUpload(`/api/media/${reservation.mediaId}/cancel-upload`, {});
       } catch (error) {
@@ -328,7 +341,8 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
       thumbnailSize: thumbnail?.size ?? null, displaySize: display?.size ?? null, perceptualHash, fileHash,
       photo: inspectMetadata ? { width, height, metadata: metadata === null ? null : { has_gps: metadata.has_gps, has_capture_time: metadata.has_capture_time, has_camera: metadata.has_camera } } : null,
       capturedAt: capturesMoment ? capturedAt ?? null : null,
-      uploadBatch: destination.uploadBatch, destination: destination.destination, sourcePath: sourcePath ?? null,
+      // The server binds the request id to the exact original body, including a null destination.
+      uploadBatch: destination.uploadBatch, destination: shared ? shared.destination : destination.destination, sourcePath: sourcePath ?? null,
       liveClip: liveFile ? { filename: liveFile.name, size: liveFile.size, contentId: liveClip?.contentId ?? null } : null,
     }) : null;
     const directPayload = {
@@ -396,10 +410,10 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
         throw new Error('This upload already completed with different or unverified settings. Update the existing item’s settings before trying again.');
       }
     }
-    // Only the still is hashed for a Live Photo. Keep retries of the
-    // pair within this attempt, where we have both original files.
+    // Only the still is hashed for a Live Photo. Reuse its request only
+    // when the prepared transfer also keeps the exact clip.
     if (isPrivate) {
-      request = fileHash && !liveFile && !existingSession
+      request = shared ? { id: shared.requestId, clear: () => {} } : fileHash && !liveFile && !existingSession
         ? pendingRequest(uploadPayload) : { id: crypto.randomUUID(), clear: () => {} };
     }
     let expiresAt = Infinity;
@@ -418,7 +432,12 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
       disposableUploadId = result.data.id;
       pendingMediaId = result.data.id;
       mediaUlid = typeof result.data.ulid === 'string' ? result.data.ulid : null;
-      if (isPrivate) onReserved?.({ mediaId: result.data.id, mediaUlid, hash: fileHash });
+      if (isPrivate) {
+        const recorded = onReserved?.({ mediaId: result.data.id, mediaUlid, hash: fileHash });
+        // Confirmed PUTs are recorded against this media id. Other uploads
+        // continue without waiting for the device queue.
+        if (shared) await recorded;
+      }
       return result;
     };
     if (existingSession === null && pendingMediaId !== null && reservation?.sessionKey) {
@@ -496,8 +515,12 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
       // A long offline wait may outlive a PUT URL: it is refreshed under the
       // same request id before more bytes go. Never retry a permission error.
       await sendDirect({
-        io: pageIo, created, renew: reserve, expiresAt: () => expiresAt, file: selectedFile, clip: liveFile && created.live_upload_url ? liveFile : null,
+        io: pageIo, created, renew: reserve, expiresAt: () => expiresAt, file: selectedFile, clip: liveFile,
         thumbnail, display, heif: heifMimeType(selectedFile) !== null, signal, onProgress: setProgress,
+        ...(shared ? {
+          done: new Set(shared.mediaId === created.data.id ? shared.confirmed : []),
+          onStep: (step: TransferStep) => shared.noteSent(created.data.id, step),
+        } : {}),
       });
       completedId = created.data.id;
     }
@@ -509,7 +532,12 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
     // The page paused this attempt to restart it: keep the reservation and
     // any confirmed parts. Only an explicit Stop releases them.
     const paused = canceled && isPaused(signal);
-    const cleanupId = paused ? null : disposableUploadId ?? (canceled ? pendingMediaId : null);
+    // A suspended or interrupted prepared transfer can continue from its
+    // last confirmed PUT. A canceled request id must never be replayed.
+    const keep = shared && error instanceof UploadHttpError && (error.status >= 500 || [0, 401, 408, 419, 429].includes(error.status));
+    if (shared && !paused && !keep) await shared.abandon();
+    if (shared) sessionKey = null;
+    const cleanupId = paused || keep ? null : disposableUploadId ?? (canceled ? pendingMediaId : null);
     if (cleanupId !== null) {
       try {
         await postUpload(`/api/media/${cleanupId}/cancel-upload`, {});

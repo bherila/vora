@@ -1,5 +1,5 @@
-import { BACKGROUND_UPLOAD_LIMITS } from '@/media/backgroundUpload';
-import type { PreparedPhoto } from '@/media/uploadMediaFile';
+import { asDestination, BACKGROUND_UPLOAD_LIMITS } from '@/media/backgroundUpload';
+import type { PreparedPhoto, PreparedTransfer, ServerUploadDestination } from '@/media/uploadMediaFile';
 import { type BatchSummary, type EntryInput, type FinishedUpload, openIndexedDbBackend, type PreparedBlobs, type PreparedRecord, type QueueEntry, UploadQueue } from '@/media/uploadQueueStore';
 import { QueueWriter, type SkipSet, type StageCandidate } from '@/media/uploadQueueWriter';
 
@@ -93,6 +93,8 @@ export interface Claim {
   reserved: { mediaId: number; mediaUlid: string | null } | null;
   /** Prepared earlier on this page, for the worker: no need to prepare it again. */
   prepared: PreparedPhoto | null;
+  /** The reservation and progress shared with the worker for this claim. */
+  transfer?: PreparedTransfer;
 }
 
 /** What the page prepares for the worker: facts and derivatives, no URL or token. */
@@ -346,10 +348,10 @@ export class LocalCopies {
   }
 
   /** Confirmed on the server, a definitive duplicate, removed or canceled: delete the local copy. */
-  forget(items: readonly string[]): void {
+  forget(items: readonly string[]): Promise<void> {
     const batch = this.batch;
     const fresh = items.filter((item) => !this.settled.has(item));
-    if (!batch || fresh.length === 0) return;
+    if (!batch || fresh.length === 0) return this.chain;
     let changed = false;
     for (const item of fresh) {
       this.settled.add(item);
@@ -358,14 +360,14 @@ export class LocalCopies {
       changed = this.stored.delete(item) || changed;
     }
     if (changed) this.emit();
-    void this.run((queue, owner) => queue.forget(owner, batch, fresh)).then(() => this.kick());
+    return this.run((queue, owner) => queue.forget(owner, batch, fresh)).then(() => this.kick());
   }
 
   /** Record the server's reservation, so a reopened page can match its row. */
-  noteReservation(item: string, facts: { mediaId: number; mediaUlid: string | null; hash: string | null }, claim: string | null): void {
+  noteReservation(item: string, facts: { mediaId: number; mediaUlid: string | null; hash: string | null }, claim: string | null): Promise<void> {
     const batch = this.batch;
-    if (!batch || this.settled.has(item)) return;
-    void this.run(async (queue, owner) => { await queue.noteReservation(owner, batch, item, facts, claim); });
+    if (!batch || this.settled.has(item)) return Promise.resolve();
+    return this.run(async (queue, owner) => { await queue.noteReservation(owner, batch, item, facts, claim); });
   }
 
   /**
@@ -373,17 +375,20 @@ export class LocalCopies {
    * worker) is waited out; one never renewed is taken over. Renewed while
    * the transfer runs. Files not kept here need no claim.
    */
-  async claim(item: string, signal: AbortSignal): Promise<Claim> {
+  async claim(item: string, signal: AbortSignal, destination: ServerUploadDestination | null = null): Promise<Claim> {
     const none = NO_CLAIM;
     const batch = this.batch;
     const owner = this.owner;
     const queue = await this.ready;
-    if (!queue || owner === null || !batch || this.disabled || !this.stored.has(item)) return none;
+    if (!queue || owner === null || !batch || this.disabled) return none;
     /** The worker may have finished it while this page waited. */
     const finished = async (): Promise<Claim> => {
       const found = await queue.item(owner, batch, item).catch(() => null);
       return found && 'finished' in found ? { ...none, finished: found.finished } : none;
     };
+    // An uploaded message can settle this item while we wait for the Web
+    // Lock. Its bytes are gone, but its completion still belongs to this tile.
+    if (!this.stored.has(item)) return this.settled.has(item) ? finished() : none;
     let token: string | null = null;
     try {
       for (let round = 0; round < CLAIM_ROUNDS && token === null; round++) {
@@ -411,7 +416,21 @@ export class LocalCopies {
         const { entry } = found;
         reserved = entry.mediaId === null ? null : { mediaId: entry.mediaId, mediaUlid: entry.mediaUlid };
         const blobs = entry.prepared ? await queue.openPrepared(entry) : null;
-        prepared = blobs ? preparedPhoto(entry, blobs) : null;
+        if (entry.prepared && blobs) {
+          const first = await queue.beginPrepared(owner, batch, item, held, destination);
+          const original = first ? asDestination(first.destination) : undefined;
+          if (original !== undefined) {
+            prepared = preparedPhoto(entry, blobs);
+            const transfer: PreparedTransfer = {
+              requestId: entry.prepared.requestId, destination: original, mediaId: entry.mediaId,
+              confirmed: entry.sent?.mediaId === entry.mediaId ? entry.sent.steps : [],
+              noteSent: async (mediaId, step) => { await queue.noteSent(owner, batch, item, held, mediaId, step).catch(() => false); },
+              finish: async (media) => { await queue.finish(owner, batch, item, held, { mediaId: media.id, mediaUlid: media.ulid }).catch(() => false); },
+              abandon: () => queue.unprepare(owner, batch, item).catch(() => undefined),
+            };
+            return { token: held, release, finished: null, reserved, prepared, transfer };
+          }
+        }
       }
     } catch { /* Sent as a fresh file. */ }
     return { token: held, release, finished: null, reserved, prepared };
