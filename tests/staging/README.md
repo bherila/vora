@@ -112,8 +112,10 @@ stack on relevant pull requests and supports manual dispatch. It builds the thre
 images in parallel and passes the resulting archives to isolated runners.
 The Vora moderation job waits for the scheduler alongside the Vora gallery
 and Event jobs. Each runner initializes its own SQLite volume and stops
-services afterward. Changes to image recipes warm the caches on main. Prefer CI for the full
-journey on a busy shared development machine.
+services afterward. Changes to image recipes warm the caches on main.
+MinIO uses a finished image keyed by the pinned Dockerfile. The app and
+transcoder use layer caches. Prefer CI for the full journey on a busy shared
+development machine.
 
 After testing, stop idle containers without deleting reusable volumes:
 
