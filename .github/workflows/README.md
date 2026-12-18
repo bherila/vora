@@ -128,9 +128,9 @@ through the embedded identity provider (password, then a code emailed to
 Mailpit) with seeded provider identities, real photo/video uploads, FFmpeg HLS playback, quota limits,
 bulk organization, durable saves after uploader deletion, and final-reference
 cleanup. It uses generated media, disposable accounts, isolated SQLite and
-private MinIO buckets, with no production credentials. Images build sequentially
-with layer caching; services stop after the run and reports are retained for
-seven days. See [the runner instructions](../../tests/staging/README.md).
+private MinIO buckets, with no production credentials. Images build once in parallel with layer caching. The gallery, moderation
+and Event jobs use separate stacks. Services stop after the run and reports
+are retained for seven days. See [the runner instructions](../../tests/staging/README.md).
 
 ## Migration amendments (CI guard)
 
