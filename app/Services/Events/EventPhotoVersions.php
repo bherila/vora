@@ -420,8 +420,13 @@ class EventPhotoVersions
         return $bytes === false || strlen($bytes) > $limit ? null : RecolourMatch::sample($bytes);
     }
 
-    /** @param Builder<Media> $query @return Builder<Media> */
-    public function collapse(Builder $query): Builder
+    /**
+     * Restrict to the caller's candidates before computing either the number
+     * of uploaders or the winner. Keep the two window passes narrow.
+     *
+     * @param  Builder<Media>  $query
+     */
+    private function ranked(Builder $query): \Illuminate\Database\Query\Builder
     {
         $mimeTypes = "'".implode("','", self::MIME_TYPES)."'";
         $published = "media.type = 'photo' AND media.mime_type IN (".$mimeTypes.") AND media.upload_status = 'ready' AND media.moderation_status = 'approved'";
@@ -429,9 +434,24 @@ class EventPhotoVersions
         // Versions from every uploader the query allows, never others: the
         // window ranks only rows the viewer can already see.
         $key = 'CASE WHEN '.$published.' THEN '.self::GROUP_SQL.' ELSE media.ulid END';
-        $ranked = (clone $query)->reorder()->setEagerLoads([])->select('media.id')
-            ->selectRaw('ROW_NUMBER() OVER (PARTITION BY media.event_id, '.$kind.', '.self::OWNER_SQL.', '.$key.' ORDER BY '.$this->rankOrder().') AS version_rank');
-        $ids = DB::query()->fromSub($ranked->toBase(), 'ranked_photos')->select('id')->where('version_rank', 1);
+        $group = 'media.event_id, '.$kind.', '.self::OWNER_SQL.', '.$key;
+        $rows = (clone $query)->reorder()->setEagerLoads([])->select([
+            'media.id', 'media.event_id', 'media.ulid', 'media.version_inherited', 'media.version_cover', 'media.version_sha256',
+            'media.version_width', 'media.version_height', 'media.photo_pixel_area', 'media.photo_metadata_score', 'media.photo_colour_score',
+        ])->selectRaw($kind.' AS version_kind, '.self::OWNER_SQL.' AS version_owner, '.$key.' AS photo_root')
+            ->selectRaw('MIN(media.user_id) OVER (PARTITION BY '.$group.') <> MAX(media.user_id) OVER (PARTITION BY '.$group.') AS mixed_owners')
+            ->selectRaw('COUNT(*) OVER (PARTITION BY '.$group.') AS visible_count');
+        $order = app(PhotoVersionGroups::class)->rankOrder(event: true);
+
+        return DB::query()->fromSub($rows->toBase(), 'media')
+            ->select(['id', 'ulid', 'event_id', 'version_owner', 'photo_root', 'visible_count'])
+            ->selectRaw('ROW_NUMBER() OVER (PARTITION BY event_id, version_kind, version_owner, photo_root ORDER BY '.$order.') AS version_rank');
+    }
+
+    /** @param Builder<Media> $query @return Builder<Media> */
+    public function collapse(Builder $query): Builder
+    {
+        $ids = DB::query()->fromSub($this->ranked($query), 'ranked_photos')->select('id')->where('version_rank', 1);
 
         // Select only actual Media columns, never dirty synthetic attributes
         // that a playback-status refresh might accidentally persist.
@@ -494,12 +514,9 @@ class EventPhotoVersions
     /** @param Builder<Media> $query @return Builder<Media> */
     public function preferredOrder(Builder $query): Builder
     {
-        return $query->orderByRaw($this->rankOrder());
-    }
+        $order = DB::query()->fromSub($this->ranked($query), 'ranked_photos')->selectRaw('id AS ranked_id, version_rank');
 
-    private function rankOrder(): string
-    {
-        return 'media.version_cover DESC, '.app(PhotoVersionGroups::class)->rankOrder();
+        return $query->joinSub($order, 'ordered', 'media.id', '=', 'ordered.ranked_id')->select('media.*')->orderBy('ordered.version_rank');
     }
 
     /** @param Collection<int, Media> $media @return array<int, array<string, mixed>> */
@@ -514,11 +531,7 @@ class EventPhotoVersions
                 $groups->orWhere(fn (Builder $group) => $this->inGroup($group, $photo));
             }
         });
-        $partition = 'media.event_id, '.self::OWNER_SQL.', '.self::GROUP_SQL;
-        $ranked = $query->select(['media.event_id', 'media.ulid'])->selectRaw(self::OWNER_SQL.' AS version_owner, '.self::GROUP_SQL.' AS photo_root')
-            ->selectRaw('COUNT(*) OVER (PARTITION BY '.$partition.') AS visible_count')
-            ->selectRaw('ROW_NUMBER() OVER (PARTITION BY '.$partition.' ORDER BY '.$this->rankOrder().') AS version_rank');
-        $groups = DB::query()->fromSub($ranked->toBase(), 'visible_versions')->where('version_rank', 1)->get()->keyBy(fn (object $row): string => $row->event_id.':'.$row->version_owner.':'.$row->photo_root);
+        $groups = DB::query()->fromSub($this->ranked($query), 'visible_versions')->where('version_rank', 1)->get()->keyBy(fn (object $row): string => $row->event_id.':'.$row->version_owner.':'.$row->photo_root);
         $result = [];
         foreach ($photos as $photo) {
             $group = $groups->get(self::partitionKey($photo));

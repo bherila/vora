@@ -96,6 +96,35 @@ class EventPhotoVersionsTest extends TestCase
         $this->assertSame($one->object_key, $one->fresh()->object_key);
     }
 
+    public function test_delivery_sized_folder_move_preserves_all_894_pairs_and_14_singles(): void
+    {
+        $destination = Event::create(['name' => 'Reception', 'visibility' => 'everyone', 'timezone' => 'UTC']);
+        $base = Media::factory()->for($this->owner)->approved()->make([
+            'event_id' => $this->event->id, 'purpose' => MediaPurpose::Event, 'discoverable' => false,
+            'created_at' => now(), 'updated_at' => now(), 'submitted_at' => now(),
+        ])->getAttributes();
+        $rows = [];
+        foreach (range(1, 908) as $number) {
+            $folder = $number <= 302 ? 'Reception/' : 'Details/';
+            foreach ($number <= 894 ? ['copy', ''] : [''] as $suffix) {
+                $name = sprintf('%04d%s.jpg', $number, $suffix);
+                $rows[] = [...$base, 'ulid' => (string) Str::ulid(), 'object_key' => 'delivery/'.$name, 'source_path' => $folder.$name, 'original_filename' => $name];
+            }
+        }
+        foreach (array_chunk($rows, 30) as $chunk) {
+            DB::table('media')->insert($chunk);
+        }
+        $this->artisan('events:repair-photo-versions', ['event' => $this->event->ulid, '--owner' => $this->owner->id,
+            '--version-suffix' => 'copy', '--apply' => true])->expectsOutputToContain('894 pairs to group')->assertSuccessful();
+        $this->applyEdit($this->owner, ['action' => 'move', 'event' => $this->event->ulid, 'destination' => $destination->ulid, 'folder' => 'Reception'], 604);
+        $this->assertSame(604, $destination->media()->count());
+        $this->assertSame(14, Media::whereNull('curated_group_ulid')->count());
+        $this->assertSame(894, Media::whereNotNull('curated_group_ulid')->groupBy('event_id', 'curated_group_ulid')
+            ->havingRaw('COUNT(*) = 2 AND SUM(version_cover) = 1')->get(['event_id', 'curated_group_ulid'])->count());
+        $this->assertSame(0, Media::where('version_cover', true)->where('original_filename', 'like', '%copy.jpg')->count());
+        $this->assertSame(302, app(EventPhotoVersions::class)->collapse($destination->media()->getQuery())->count());
+    }
+
     public function test_repair_is_dry_by_default_idempotent_and_prefers_the_original_even_when_it_arrived_last(): void
     {
         $grey = RecolourMatchTest::scene();
@@ -111,6 +140,24 @@ class EventPhotoVersionsTest extends TestCase
         $this->assertGreaterThan($copy->fresh()->photo_colour_score, $original->fresh()->photo_colour_score);
         $this->artisan('events:repair-photo-versions', $args)->expectsOutputToContain('0 pairs to group, 1 already grouped')->assertSuccessful();
         $this->actingAs($this->viewer)->getJson('/api/events/media')->assertJsonCount(1, 'data')->assertJsonPath('data.0.ulid', $original->ulid);
+    }
+
+    public function test_colour_can_win_after_a_grey_root_but_an_inherited_variant_cannot_displace_another_uploaders_verified_photo(): void
+    {
+        $base = ['captured_at' => '2026-10-03 21:09:33'];
+        $grey = RecolourMatchTest::scene();
+        imagefilter($grey, IMG_FILTER_GRAYSCALE);
+        $copy = $this->photo($base + ['perceptual_hash' => $this->farHash(1), 'thumbnail_key' => $this->thumbnail($grey)]);
+        $colour = $this->photo($base + ['perceptual_hash' => $this->farHash(20), 'thumbnail_key' => $this->thumbnail(RecolourMatchTest::scene())]);
+        app(PhotoVersionGroups::class)->processPending(10, $this->owner->id);
+        $this->assertTrue((bool) $colour->fresh()->version_inherited);
+        $this->actingAs($this->viewer)->getJson('/api/events/media')->assertJsonCount(1, 'data')->assertJsonPath('data.0.ulid', $colour->ulid)
+            ->assertJsonPath('data.0.photo_versions.preferred_ulid', $colour->ulid);
+        $this->getJson('/api/events/media/'.$copy->ulid.'/variants')->assertOk()->assertJsonPath('preferred_ulid', $colour->ulid);
+        $other = $this->photo(['user_id' => $this->viewer->id]);
+        DB::table('media')->where('id', $other->id)->update(['version_group_ulid' => $copy->ulid, 'version_sha256' => str_repeat('a', 64), 'version_width' => 1200, 'version_height' => 1200]);
+        $this->getJson('/api/events/media')->assertJsonCount(1, 'data')->assertJsonPath('data.0.ulid', $other->ulid);
+        $this->getJson('/api/events/media?attendee_id='.$this->owner->id)->assertJsonPath('data.0.ulid', $colour->ulid);
     }
 
     public function test_worker_checks_submitted_recolours_outside_submit_and_scores_them(): void

@@ -44,9 +44,18 @@ class PhotoVersionGroups
      */
     private const REQUIRED = ['id', 'ulid', 'user_id', 'type', 'purpose', 'mime_type', 'upload_status', 'moderation_status'];
 
-    public function rankOrder(): string
+    /** EventPhotoVersions computes mixed_owners from visible candidates only. */
+    public function rankOrder(bool $event = false): string
     {
-        return 'media.version_inherited ASC, CASE WHEN media.version_sha256 IS NULL THEN media.photo_pixel_area ELSE COALESCE(media.version_width * media.version_height, 0) END DESC, CASE WHEN media.version_sha256 IS NULL THEN media.photo_metadata_score ELSE 0 END DESC, CASE WHEN media.photo_colour_score >= 3 THEN 1 ELSE 0 END DESC, media.id ASC';
+        $quality = 'CASE WHEN media.version_sha256 IS NULL THEN media.photo_pixel_area ELSE COALESCE(media.version_width * media.version_height, 0) END DESC, CASE WHEN media.version_sha256 IS NULL THEN media.photo_metadata_score ELSE 0 END DESC';
+        if (! $event) {
+            return 'media.version_inherited ASC, '.$quality.', media.id ASC';
+        }
+
+        // An inherited variant cannot take another uploader's card.
+        // When all visible edits are one uploader's, compare their quality first.
+        return 'media.version_cover DESC, CASE WHEN media.mixed_owners THEN media.version_inherited ELSE 0 END ASC, '
+            .$quality.', CASE WHEN media.photo_colour_score >= 3 THEN 1 ELSE 0 END DESC, media.version_inherited ASC, media.id ASC';
     }
 
     /**
