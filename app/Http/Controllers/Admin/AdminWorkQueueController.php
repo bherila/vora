@@ -7,16 +7,20 @@ use App\Models\Post;
 use App\Models\Report;
 use App\Models\Story;
 use App\Models\User;
+use App\Services\Events\EventMediaQueries;
 use App\Support\InstanceFeatures;
+use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Throwable;
 
 class AdminWorkQueueController
 {
-    public function __invoke(): Response
+    public function __construct(private readonly EventMediaQueries $events) {}
+
+    public function __invoke(Request $request): Response
     {
         try {
-            $queueCounts = $this->counts();
+            $queueCounts = $this->counts($request->user());
         } catch (Throwable $failure) {
             report($failure);
             $queueCounts = null;
@@ -27,13 +31,16 @@ class AdminWorkQueueController
     }
 
     /** @return array<string, int> */
-    public function counts(): array
+    public function counts(User $viewer): array
     {
         $counts = [
             'reports' => Report::open()->count(),
             'users' => User::query()->pendingApproval()->count(),
             'media' => Media::query()->inReviewQueue()->pendingReview()->count(),
         ];
+        if (InstanceFeatures::enabled('events')) {
+            $counts['events'] = $this->events->awaitingReview($viewer)->count();
+        }
         if (InstanceFeatures::enabled('stories')) {
             $counts['stories'] = Story::query()->pendingReview()->count();
         }

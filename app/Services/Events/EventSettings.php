@@ -2,9 +2,6 @@
 
 namespace App\Services\Events;
 
-use App\Enums\MediaPurpose;
-use App\Enums\ModerationStatus;
-use App\Models\Media;
 use App\Models\User;
 use App\Services\SettingsService;
 use App\Support\BlockGraph;
@@ -18,6 +15,7 @@ class EventSettings
     public function __construct(
         private readonly SettingsService $settings,
         private readonly EventAttendeeDirectory $directory,
+        private readonly EventMediaQueries $queries,
     ) {}
 
     /** @return list<int> */
@@ -64,8 +62,7 @@ class EventSettings
             'is_admin' => $viewer->isAdmin(), 'viewer_id' => $viewer->id,
             'uploads_require_review' => ! InstanceFeatures::enabled('events') || ! $viewer->event_uploads_auto_approved,
             // Organizers see how many finished uploads wait for review.
-            'pending_review_count' => $viewer->isAdmin() ? Media::query()->where('purpose', MediaPurpose::Event->value)
-                ->where('upload_status', 'ready')->where('moderation_status', ModerationStatus::Pending->value)->count() : null,
+            'pending_review_count' => $viewer->isAdmin() ? $this->queries->awaitingReview($viewer)->count() : null,
         ];
     }
 }

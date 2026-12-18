@@ -6,7 +6,6 @@ use App\Enums\Audience;
 use App\Enums\MediaPurpose;
 use App\Enums\MediaType;
 use App\Enums\ModerationStatus;
-use App\Enums\RestrictionCapability;
 use App\Enums\SitePreference;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Events\EventMediaRequest;
@@ -15,10 +14,10 @@ use App\Http\Requests\Events\EventPhotoVariantsRequest;
 use App\Http\Requests\Events\EventUploadRequest;
 use App\Models\Event;
 use App\Models\Media;
-use App\Models\User;
 use App\Services\Events\EventAccess;
 use App\Services\Events\EventAttendeeDirectory;
 use App\Services\Events\EventDiscussions;
+use App\Services\Events\EventMediaQueries;
 use App\Services\Events\EventPhotoVersions;
 use App\Services\Events\EventPresenter;
 use App\Services\Events\EventSettings;
@@ -27,7 +26,6 @@ use App\Services\FileStorageService;
 use App\Services\Media\BulkDownloadArchive;
 use App\Services\Media\MediaDuplicateService;
 use App\Services\Media\MediaUploadService;
-use App\Services\Moderation\RestrictionGate;
 use App\Support\InstanceFeatures;
 use App\Support\PaginationMeta;
 use App\Support\SiteFeatures;
@@ -45,34 +43,12 @@ class EventMediaController extends Controller
         private readonly EventPresenter $presenter,
         private readonly FavoriteService $favorites,
         private readonly EventSettings $settings,
-        private readonly RestrictionGate $restrictions,
+        private readonly EventMediaQueries $queries,
         private readonly EventPhotoVersions $photoVersions,
         private readonly EventAccess $access,
         private readonly EventDiscussions $discussions,
         private readonly EventAttendeeDirectory $directory,
     ) {}
-
-    /** @return Builder<Media> */
-    private function visibleMedia(User $viewer): Builder
-    {
-        // Admins also reach finished uploads awaiting review, to moderate in place.
-        $reviewer = $viewer->isAdmin();
-        $query = Media::query()->where('purpose', MediaPurpose::Event->value)->viewableBy($viewer)
-            ->where(function (Builder $ready) use ($viewer, $reviewer): void {
-                $ready->where('user_id', $viewer->id)->orWhere(function (Builder $published): void {
-                    $published->where('upload_status', 'ready')->where('moderation_status', 'approved')
-                        ->whereHas('user', fn (Builder $owner) => $owner->active()->whereNotNull('approved_at'));
-                });
-                if ($reviewer) {
-                    $ready->orWhere(fn (Builder $pending) => $pending->where('upload_status', 'ready')->where('moderation_status', ModerationStatus::Pending->value));
-                }
-            });
-        if ($this->restrictions->denies($viewer, RestrictionCapability::MediaView)) {
-            $query->where('user_id', $viewer->id);
-        }
-
-        return $query->with(['event.members:id', 'user', 'interests']);
-    }
 
     /** @param Builder<Media> $query */
     private function searchGallery(Builder $query, EventMediaRequest $request): void
@@ -105,14 +81,9 @@ class EventMediaController extends Controller
     public function index(EventMediaRequest $request): JsonResponse
     {
         $viewer = $request->user();
-        $query = $this->visibleMedia($viewer);
-        // The review queue lists only finished uploads awaiting review; the
-        // ordinary gallery stays what every attendee sees.
-        if ($request->boolean('review')) {
-            $query->where('upload_status', 'ready')->where('moderation_status', ModerationStatus::Pending->value);
-        } else {
-            $query->where(fn (Builder $published) => $published->where('user_id', $viewer->id)->orWhere('moderation_status', '!=', ModerationStatus::Pending->value));
-        }
+        $query = $request->boolean('review')
+            ? $this->queries->awaitingReview($viewer)
+            : $this->queries->visibleTo($viewer)->where(fn (Builder $published) => $published->where('user_id', $viewer->id)->orWhere('moderation_status', '!=', ModerationStatus::Pending->value));
         if ($ulid = $request->validated('event_ulid')) {
             $query->whereHas('event', fn (Builder $event) => $event->where('ulid', $ulid));
         }
@@ -161,7 +132,7 @@ class EventMediaController extends Controller
 
     public function show(Request $request, string $ulid): JsonResponse
     {
-        $media = $this->visibleMedia($request->user())->where('ulid', $ulid)->first();
+        $media = $this->queries->visibleTo($request->user())->where('ulid', $ulid)->first();
         abort_unless($media instanceof Media, 404, 'Not found.');
         $favorited = InstanceFeatures::enabled('favorites')
             && $this->favorites->favoritedIdsFor($request->user(), 'media', [$media->id]) !== [];
@@ -179,7 +150,7 @@ class EventMediaController extends Controller
      */
     public function originalDownload(EventOriginalDownloadRequest $request, string $ulid): JsonResponse
     {
-        $media = $this->visibleMedia($request->user())->where('ulid', $ulid)->first();
+        $media = $this->queries->visibleTo($request->user())->where('ulid', $ulid)->first();
         abort_unless($media instanceof Media && $media->user_id === $request->user()->id, 404, 'Not found.');
         $media->forceFill(['original_download' => $request->validated('mode')])->save();
 
@@ -247,7 +218,7 @@ class EventMediaController extends Controller
 
     public function download(Request $request, string $ulid, FileStorageService $storage): StreamedResponse
     {
-        $media = $this->visibleMedia($request->user())->where('ulid', $ulid)->first();
+        $media = $this->queries->visibleTo($request->user())->where('ulid', $ulid)->first();
         abort_unless($media instanceof Media && $media->isReady(), 404, 'Not found.');
         abort_unless($this->access->canDownloadOriginal($request->user(), $media), 403, 'The uploader has not allowed downloads of this item.');
         if ($media->hasLiveClip()) {

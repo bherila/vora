@@ -2,8 +2,10 @@
 
 namespace Tests\Feature\Admin;
 
+use App\Enums\MediaPurpose;
 use App\Enums\ReportStatus;
 use App\Http\Controllers\Admin\AdminWorkQueueController;
+use App\Models\Event;
 use App\Models\Media;
 use App\Models\Post;
 use App\Models\Report;
@@ -35,6 +37,9 @@ class AdminWorkQueueTest extends TestCase
         $admin = User::factory()->admin()->create(['id' => 1]);
         User::factory()->create(['approved_at' => null]);
         User::factory()->create(['approved_at' => null])->delete();
+        User::factory()->disabled()->create(['approved_at' => null]);
+        User::factory()->banned()->create(['approved_at' => null]);
+        User::factory()->create(['approved_at' => null, 'deactivated_at' => now()]);
         $this->partialMock(FileStorageService::class)->shouldReceive('getSignedViewUrl', 'getSignedDownloadUrl')->andReturn('https://storage.example.test/review');
         $photo = Media::factory()->for($admin)->create();
         Media::factory()->for($admin)->approved()->create();
@@ -58,6 +63,27 @@ class AdminWorkQueueTest extends TestCase
         }
     }
 
+    public function test_event_review_matches_the_gallery_including_videos_still_preparing(): void
+    {
+        config(['instance.modules.events' => true]);
+        $admin = User::factory()->admin()->create();
+        $owner = User::factory()->approved()->create();
+        $event = Event::create(['name' => 'Reception', 'visibility' => 'everyone', 'timezone' => 'UTC']);
+        $attributes = ['purpose' => MediaPurpose::Event, 'event_id' => $event->id, 'discoverable' => false];
+        $this->partialMock(FileStorageService::class)->shouldReceive('getSignedViewUrl', 'getSignedDownloadUrl')->andReturn('https://storage.example.test/review');
+        Media::factory()->for($owner)->create($attributes);
+        Media::factory()->for($owner)->video()->create($attributes);
+        Media::factory()->for($owner)->pendingUpload()->create($attributes);
+        Media::factory()->for($owner)->approved()->create($attributes);
+
+        $this->actingAs($admin)->get('/admin/work-queue')->assertOk()
+            ->assertViewHas('queueCounts', fn ($counts) => $counts['events'] === 2 && $counts['media'] === 1)
+            ->assertSee('href="/events?review=1"', false)->assertDontSee('Queues hidden by feature settings');
+        $this->getJson('/api/events/media?review=1')->assertOk()->assertJsonPath('meta.total', 2);
+        $this->getJson('/api/events/settings')->assertOk()->assertJsonPath('data.pending_review_count', 2);
+        $this->getJson('/api/admin/media?status=pending')->assertOk()->assertJsonPath('meta.total', 1);
+    }
+
     public function test_clear_queues_and_disabled_features(): void
     {
         config(['instance.modules.feed' => false, 'instance.modules.stories' => false]);
@@ -66,6 +92,8 @@ class AdminWorkQueueTest extends TestCase
         Story::factory()->for($admin)->create();
         $this->actingAs($admin)->get('/admin/work-queue')->assertOk()
             ->assertViewHas('queueCounts', ['reports' => 0, 'users' => 0, 'media' => 0])
+            ->assertDontSee('Accounts awaiting approval')->assertDontSee('/events?review=1')
+            ->assertSee('Queues hidden by feature settings — Event uploads, Stories, Feed posts')
             ->assertSee('Nothing is waiting for review')->assertDontSee('Stories awaiting review')->assertDontSee('Posts awaiting review');
     }
 
