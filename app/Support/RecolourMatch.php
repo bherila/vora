@@ -72,6 +72,22 @@ final class RecolourMatch
     }
 
     /**
+     * Mean RGB channel spread on a 0–255 scale. Ignore low JPEG chroma noise
+     * when ranking, and never rank by saturation within colour photos.
+     *
+     * @param  array{width:int,height:int,rgb:list<array{float,float,float}>}  $sample
+     */
+    public static function colourScore(array $sample): int
+    {
+        $sum = 0.0;
+        foreach ($sample['rgb'] as $pixel) {
+            $sum += max($pixel) - min($pixel);
+        }
+
+        return (int) round(255 * $sum / count($sample['rgb']));
+    }
+
+    /**
      * The better of the two directions, since either photo may be the copy:
      * a black-and-white target is fitted from a colour source, never the
      * reverse. Null when the samples differ in shape or are too flat to judge.

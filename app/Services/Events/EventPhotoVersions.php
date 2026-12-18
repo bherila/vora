@@ -38,9 +38,9 @@ class EventPhotoVersions
     private const MIME_TYPES = ['image/jpeg', 'image/png', 'image/heic', 'image/heif'];
 
     /** {@see self::groupKey()} in SQL. */
-    private const OWNER_SQL = 'CASE WHEN media.version_group_ulid IS NULL THEN media.user_id ELSE 0 END';
+    private const OWNER_SQL = 'CASE WHEN media.curated_group_ulid IS NULL AND media.version_group_ulid IS NULL THEN media.user_id ELSE 0 END';
 
-    private const GROUP_SQL = 'COALESCE(media.version_group_ulid, media.photo_group_ulid, media.ulid)';
+    private const GROUP_SQL = 'COALESCE(media.curated_group_ulid, media.version_group_ulid, media.photo_group_ulid, media.ulid)';
 
     public static function supportsMime(string $mime): bool
     {
@@ -81,6 +81,17 @@ class EventPhotoVersions
             'photo_metadata' => array_intersect(array_keys($metadata), array_keys($flags)) === [] ? null : $flags,
             'photo_metadata_score' => ($flags['has_gps'] ? 4 : 0) + ($flags['has_capture_time'] ? 2 : 0) + ($flags['has_camera'] ? 1 : 0),
         ];
+    }
+
+    public static function originalName(string $name, string $suffix): ?string
+    {
+        $extension = pathinfo($name, PATHINFO_EXTENSION);
+        $stem = $extension === '' ? $name : substr($name, 0, -strlen($extension) - 1);
+        if ($suffix === '' || ! str_ends_with($stem, $suffix) || $stem === $suffix) {
+            return null;
+        }
+
+        return substr($stem, 0, -strlen($suffix)).($extension === '' ? '' : '.'.$extension);
     }
 
     /** Resolve a named import target both before upload and under the completion lock. */
@@ -232,34 +243,88 @@ class EventPhotoVersions
         if (PerceptualHash::nearest(PerceptualHash::decode($hash), $recent, self::MAX_DISTANCE, self::NEAR_CANDIDATE_LIMIT) !== null) {
             return null;
         }
-        $candidates = (clone $query)->where('captured_at', $media->captured_at)
+
+        return $this->compareThumbnails($media, $query, false)['candidate']?->id;
+    }
+
+    /**
+     * The reviewed-photo worker also sees batches adopted through Submit.
+     * Read storage before the publication lock, and compare only older photos
+     * so two workers cannot point a pair at one another.
+     *
+     * @return array{score:?int,candidate:?Media}
+     */
+    public function inspect(Media $media, bool $compare = true): array
+    {
+        if (! $this->eventPhoto($media) || ! $media->isReady() || ! $media->isApprovedContent() || ! $media->thumbnail_key) {
+            return ['score' => null, 'candidate' => null];
+        }
+        $query = $compare && $media->curated_group_ulid === null && $this->groupable($media, self::normalizeHash($media->perceptual_hash))
+            && $media->captured_at && $media->photo_width && $media->photo_height
+            ? $this->candidates($media)->where('id', '<', $media->id)->whereNull('curated_group_ulid')->where('moderation_status', ModerationStatus::Approved)
+            : null;
+
+        return $this->compareThumbnails($media, $query, true);
+    }
+
+    /** @param Builder<Media>|null $query
+     * @return array{score:?int,candidate:?Media}
+     */
+    private function compareThumbnails(Media $media, ?Builder $query, bool $measure): array
+    {
+        $result = ['score' => null, 'candidate' => null];
+        $candidates = $query?->where('captured_at', $media->captured_at)
             ->where('photo_width', $media->photo_width)->where('photo_height', $media->photo_height)
             ->whereNotNull('thumbnail_key')->orderBy('id')->limit(self::RECOLOUR_CANDIDATE_LIMIT)
-            ->get(['id', 'thumbnail_key']);
-        if ($candidates->isEmpty()) {
-            return null;
+            ->get(['id', 'ulid', 'thumbnail_key', 'photo_group_ulid']);
+        if (! $measure && ! $candidates?->count()) {
+            return $result;
         }
         try {
             $sample = $this->thumbnailSample($media->thumbnail_key);
             if ($sample === null) {
-                return null;
+                return $result;
             }
-            $best = null;
+            $result['score'] = RecolourMatch::colourScore($sample);
             $bestScore = RecolourMatch::THRESHOLD;
-            foreach ($candidates as $possible) {
+            foreach ($candidates ?? [] as $possible) {
                 $other = $this->thumbnailSample((string) $possible->thumbnail_key);
                 $score = $other === null ? null : RecolourMatch::score($sample, $other);
-                if ($score !== null && $score >= $bestScore && ($best === null || $score > $bestScore)) {
-                    $best = $possible->id;
+                if ($score !== null && $score >= $bestScore && ($result['candidate'] === null || $score > $bestScore)) {
+                    $result['candidate'] = $possible;
                     $bestScore = $score;
                 }
             }
-
-            return $best;
         } catch (\Throwable $exception) {
             report($exception);
+        }
 
-            return null;
+        return $result;
+    }
+
+    /** Recheck both inputs after the background worker takes the publication lock.
+     * @param  array{score:?int,candidate:?Media}  $inspection
+     */
+    public function applyInspection(Media $current, Media $before, array $inspection): void
+    {
+        if (! $this->eventPhoto($current) || ! $current->isApprovedContent() || $current->thumbnail_key !== $before->thumbnail_key
+            || $current->event_id !== $before->event_id || $current->user_id !== $before->user_id) {
+            return;
+        }
+        if ($inspection['score'] !== null) {
+            $current->photo_colour_score = $inspection['score'];
+        }
+        $candidate = $inspection['candidate'];
+        if ($candidate && $current->curated_group_ulid === null && $current->photo_group_ulid === null
+            && $current->captured_at !== null && $this->candidates($current)->whereKey($candidate->id)
+                ->whereNull('curated_group_ulid')->where('moderation_status', ModerationStatus::Approved)
+                ->where('thumbnail_key', $candidate->thumbnail_key)->where('photo_group_ulid', $candidate->photo_group_ulid)
+                ->where('captured_at', $current->captured_at)->where('photo_width', $current->photo_width)
+                ->where('photo_height', $current->photo_height)->lockForUpdate()->exists()) {
+            $current->photo_group_ulid = $candidate->photo_group_ulid ?? $candidate->ulid;
+        }
+        if ($current->isDirty(['photo_colour_score', 'photo_group_ulid'])) {
+            $current->saveQuietly();
         }
     }
 
@@ -355,8 +420,13 @@ class EventPhotoVersions
         return $bytes === false || strlen($bytes) > $limit ? null : RecolourMatch::sample($bytes);
     }
 
-    /** @param Builder<Media> $query @return Builder<Media> */
-    public function collapse(Builder $query): Builder
+    /**
+     * Restrict to the caller's candidates before computing either the number
+     * of uploaders or the winner. Keep the two window passes narrow.
+     *
+     * @param  Builder<Media>  $query
+     */
+    private function ranked(Builder $query): \Illuminate\Database\Query\Builder
     {
         $mimeTypes = "'".implode("','", self::MIME_TYPES)."'";
         $published = "media.type = 'photo' AND media.mime_type IN (".$mimeTypes.") AND media.upload_status = 'ready' AND media.moderation_status = 'approved'";
@@ -364,9 +434,24 @@ class EventPhotoVersions
         // Versions from every uploader the query allows, never others: the
         // window ranks only rows the viewer can already see.
         $key = 'CASE WHEN '.$published.' THEN '.self::GROUP_SQL.' ELSE media.ulid END';
-        $ranked = (clone $query)->reorder()->setEagerLoads([])->select('media.id')
-            ->selectRaw('ROW_NUMBER() OVER (PARTITION BY media.event_id, '.$kind.', '.self::OWNER_SQL.', '.$key.' ORDER BY '.$this->rankOrder().') AS version_rank');
-        $ids = DB::query()->fromSub($ranked->toBase(), 'ranked_photos')->select('id')->where('version_rank', 1);
+        $group = 'media.event_id, '.$kind.', '.self::OWNER_SQL.', '.$key;
+        $rows = (clone $query)->reorder()->setEagerLoads([])->select([
+            'media.id', 'media.event_id', 'media.ulid', 'media.version_inherited', 'media.version_cover', 'media.version_sha256',
+            'media.version_width', 'media.version_height', 'media.photo_pixel_area', 'media.photo_metadata_score', 'media.photo_colour_score',
+        ])->selectRaw($kind.' AS version_kind, '.self::OWNER_SQL.' AS version_owner, '.$key.' AS photo_root')
+            ->selectRaw('MIN(media.user_id) OVER (PARTITION BY '.$group.') <> MAX(media.user_id) OVER (PARTITION BY '.$group.') AS mixed_owners')
+            ->selectRaw('COUNT(*) OVER (PARTITION BY '.$group.') AS visible_count');
+        $order = app(PhotoVersionGroups::class)->rankOrder(event: true);
+
+        return DB::query()->fromSub($rows->toBase(), 'media')
+            ->select(['id', 'ulid', 'event_id', 'version_owner', 'photo_root', 'visible_count'])
+            ->selectRaw('ROW_NUMBER() OVER (PARTITION BY event_id, version_kind, version_owner, photo_root ORDER BY '.$order.') AS version_rank');
+    }
+
+    /** @param Builder<Media> $query @return Builder<Media> */
+    public function collapse(Builder $query): Builder
+    {
+        $ids = DB::query()->fromSub($this->ranked($query), 'ranked_photos')->select('id')->where('version_rank', 1);
 
         // Select only actual Media columns, never dirty synthetic attributes
         // that a playback-status refresh might accidentally persist.
@@ -398,13 +483,13 @@ class EventPhotoVersions
      */
     public static function groupKey(Media $media): string
     {
-        return $media->version_group_ulid ?? $media->photo_group_ulid ?? $media->ulid;
+        return $media->curated_group_ulid ?? $media->version_group_ulid ?? $media->photo_group_ulid ?? $media->ulid;
     }
 
     /** Same partition as the gallery window, including uploader for owner-only versions. */
     public static function partitionKey(Media $photo): string
     {
-        return $photo->event_id.':'.($photo->version_group_ulid === null ? $photo->user_id : 0).':'.self::groupKey($photo);
+        return $photo->event_id.':'.($photo->curated_group_ulid === null && $photo->version_group_ulid === null ? $photo->user_id : 0).':'.self::groupKey($photo);
     }
 
     /** @param Builder<Media> $query @return Builder<Media> */
@@ -413,6 +498,10 @@ class EventPhotoVersions
         $key = self::groupKey($anchor);
 
         $query->where('event_id', $anchor->event_id);
+        if ($anchor->curated_group_ulid !== null) {
+            return $query->where('curated_group_ulid', $key);
+        }
+        $query->whereNull('curated_group_ulid');
         if ($anchor->version_group_ulid !== null) {
             return $query->where('version_group_ulid', $key);
         }
@@ -425,31 +514,24 @@ class EventPhotoVersions
     /** @param Builder<Media> $query @return Builder<Media> */
     public function preferredOrder(Builder $query): Builder
     {
-        return $query->orderByRaw($this->rankOrder());
-    }
+        $order = DB::query()->fromSub($this->ranked($query), 'ranked_photos')->selectRaw('id AS ranked_id, version_rank');
 
-    private function rankOrder(): string
-    {
-        return app(PhotoVersionGroups::class)->rankOrder();
+        return $query->joinSub($order, 'ordered', 'media.id', '=', 'ordered.ranked_id')->select('media.*')->orderBy('ordered.version_rank');
     }
 
     /** @param Collection<int, Media> $media @return array<int, array<string, mixed>> */
-    public function summaries(User $viewer, Collection $media): array
+    public function summaries(User $viewer, Collection $media, bool $ownOnly = false): array
     {
         $photos = $media->filter(fn (Media $item): bool => $item->type === MediaType::Photo && self::supportsMime($item->mime_type) && $item->isReady() && $item->isApprovedContent());
         if ($photos->isEmpty()) {
             return [];
         }
-        $query = $this->visiblePhotos($viewer)->where(function (Builder $groups) use ($photos): void {
+        $query = $this->visiblePhotos($viewer)->when($ownOnly, fn ($q) => $q->where('media.user_id', $viewer->id))->where(function (Builder $groups) use ($photos): void {
             foreach ($photos as $photo) {
                 $groups->orWhere(fn (Builder $group) => $this->inGroup($group, $photo));
             }
         });
-        $partition = 'media.event_id, '.self::OWNER_SQL.', '.self::GROUP_SQL;
-        $ranked = $query->select(['media.event_id', 'media.ulid'])->selectRaw(self::OWNER_SQL.' AS version_owner, '.self::GROUP_SQL.' AS photo_root')
-            ->selectRaw('COUNT(*) OVER (PARTITION BY '.$partition.') AS visible_count')
-            ->selectRaw('ROW_NUMBER() OVER (PARTITION BY '.$partition.' ORDER BY '.$this->rankOrder().') AS version_rank');
-        $groups = DB::query()->fromSub($ranked->toBase(), 'visible_versions')->where('version_rank', 1)->get()->keyBy(fn (object $row): string => $row->event_id.':'.$row->version_owner.':'.$row->photo_root);
+        $groups = DB::query()->fromSub($this->ranked($query), 'visible_versions')->where('version_rank', 1)->get()->keyBy(fn (object $row): string => $row->event_id.':'.$row->version_owner.':'.$row->photo_root);
         $result = [];
         foreach ($photos as $photo) {
             $group = $groups->get(self::partitionKey($photo));

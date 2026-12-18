@@ -14,16 +14,166 @@ use App\Services\Events\EventPhotoVersions;
 use App\Services\FileStorageService;
 use App\Services\Library\LibraryService;
 use App\Services\Media\MediaModerationService;
+use App\Services\Media\PhotoVersionGroups;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 use Tests\Unit\Support\RecolourMatchTest;
 
 class EventPhotoVersionsTest extends TestCase
 {
     use RefreshDatabase;
+
+    private const ORGANIZE = '/api/events/media/organize';
+
+    private function applyEdit(User $actor, array $params, int $count): void
+    {
+        $token = $this->actingAs($actor)->postJson(self::ORGANIZE, $params)->assertOk()->assertJsonPath('data.count', $count)->json('data.confirmation');
+        $this->postJson(self::ORGANIZE, $params + ['confirmation' => $token])->assertOk();
+    }
+
+    public function test_a_manual_group_is_independent_of_verification_and_visibility_and_can_be_split(): void
+    {
+        $one = $this->photo();
+        $two = $this->photo();
+        $body = ['action' => 'group', 'event' => $this->event->ulid, 'files' => [$one->ulid, $two->ulid], 'cover' => $two->ulid];
+        $this->actingAs($this->viewer)->postJson(self::ORGANIZE, $body)->assertConflict();
+        $this->actingAs($this->owner)->postJson(self::ORGANIZE, [...$body, 'cover' => (string) Str::ulid()])->assertUnprocessable();
+        $this->applyEdit($this->owner, $body, 2);
+        $this->assertSame($one->object_key, $one->fresh()->object_key);
+        $this->assertNotNull($two->fresh()->curated_group_ulid);
+        $this->assertNull($two->fresh()->version_group_ulid);
+        $this->actingAs($this->viewer)->getJson('/api/events/media')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.ulid', $two->ulid)->assertJsonPath('data.0.photo_versions.visible_count', 2);
+        $two->delete();
+        $this->getJson('/api/events/media')->assertJsonPath('data.0.ulid', $one->ulid)->assertJsonPath('data.0.photo_versions', null);
+        $two->restore();
+        $this->applyEdit($this->owner, ['action' => 'separate', 'files' => [$two->ulid], 'event' => $this->event->ulid], 1);
+        $this->getJson('/api/events/media')->assertJsonCount(2, 'data');
+    }
+
+    public function test_admin_can_group_across_uploaders_but_never_across_events(): void
+    {
+        $one = $this->photo();
+        $two = $this->photo(['user_id' => $this->viewer->id]);
+        $other = Event::create(['name' => 'Dinner', 'visibility' => 'everyone', 'timezone' => 'UTC']);
+        $away = $this->photo(['event_id' => $other->id]);
+        $body = ['action' => 'group', 'event' => $this->event->ulid, 'files' => [$one->ulid, $two->ulid], 'cover' => $two->ulid];
+        $this->actingAs($this->owner)->postJson(self::ORGANIZE, $body)->assertConflict();
+        $admin = User::findOrFail(100);
+        $this->actingAs($admin)->postJson(self::ORGANIZE, [...$body, 'files' => [$one->ulid, $away->ulid]])->assertConflict();
+        $this->applyEdit($admin, $body, 2);
+        $this->actingAs($this->owner)->getJson('/api/events/media?attendee_id='.$this->owner->id.'&event_ulid='.$this->event->ulid)
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.ulid', $one->ulid);
+        $this->getJson('/api/events/media/'.$one->ulid.'/variants')->assertJsonPath('preferred_ulid', $two->ulid)->assertJsonCount(2, 'data');
+    }
+
+    public function test_a_folder_move_is_scoped_to_the_owner_and_rechecks_the_audience_and_versions(): void
+    {
+        $target = Event::create(['name' => 'Dinner', 'visibility' => 'specific', 'timezone' => 'UTC']);
+        $one = $this->photo(['source_path' => 'Reception/1.jpg']);
+        $two = $this->photo(['source_path' => 'Reception/sub/2.jpg', 'photo_group_ulid' => $one->ulid]);
+        $other = $this->photo(['source_path' => 'Reception/3.jpg', 'user_id' => $this->viewer->id]);
+        $near = $this->photo(['source_path' => 'Reception2/4.jpg']);
+        $body = ['action' => 'move', 'folder' => 'Reception', 'event' => $this->event->ulid, 'destination' => $target->ulid];
+        $this->actingAs($this->owner)->postJson(self::ORGANIZE, $body)->assertNotFound();
+        $target->members()->attach($this->owner);
+        $token = $this->postJson(self::ORGANIZE, $body)->assertOk()->assertJsonPath('data.destination.visibility', 'specific')->json('data.confirmation');
+        $target->members()->attach($this->viewer);
+        $this->postJson(self::ORGANIZE, $body + ['confirmation' => $token])->assertConflict();
+        $this->assertSame($this->event->id, $one->fresh()->event_id);
+        DB::table('media')->where('id', $two->id)->update(['version_group_ulid' => $one->ulid, 'version_inherited' => true]);
+        $this->applyEdit($this->owner, $body, 2);
+        $this->assertSame($target->id, $one->fresh()->event_id);
+        $this->assertSame($target->id, $two->fresh()->event_id);
+        $this->assertSame($one->ulid, $two->fresh()->photo_group_ulid);
+        $this->assertNull($two->fresh()->version_group_ulid);
+        $this->assertSame($this->event->id, $other->fresh()->event_id);
+        $this->assertSame($this->event->id, $near->fresh()->event_id);
+        $this->assertSame($one->object_key, $one->fresh()->object_key);
+    }
+
+    public function test_delivery_sized_folder_move_preserves_all_894_pairs_and_14_singles(): void
+    {
+        $destination = Event::create(['name' => 'Reception', 'visibility' => 'everyone', 'timezone' => 'UTC']);
+        $base = Media::factory()->for($this->owner)->approved()->make([
+            'event_id' => $this->event->id, 'purpose' => MediaPurpose::Event, 'discoverable' => false,
+            'created_at' => now(), 'updated_at' => now(), 'submitted_at' => now(),
+        ])->getAttributes();
+        $rows = [];
+        foreach (range(1, 908) as $number) {
+            $folder = $number <= 302 ? 'Reception/' : 'Details/';
+            foreach ($number <= 894 ? ['copy', ''] : [''] as $suffix) {
+                $name = sprintf('%04d%s.jpg', $number, $suffix);
+                $rows[] = [...$base, 'ulid' => (string) Str::ulid(), 'object_key' => 'delivery/'.$name, 'source_path' => $folder.$name, 'original_filename' => $name];
+            }
+        }
+        foreach (array_chunk($rows, 30) as $chunk) {
+            DB::table('media')->insert($chunk);
+        }
+        $this->artisan('events:repair-photo-versions', ['event' => $this->event->ulid, '--owner' => $this->owner->id,
+            '--version-suffix' => 'copy', '--apply' => true])->expectsOutputToContain('894 pairs to group')->assertSuccessful();
+        $this->applyEdit($this->owner, ['action' => 'move', 'event' => $this->event->ulid, 'destination' => $destination->ulid, 'folder' => 'Reception'], 604);
+        $this->assertSame(604, $destination->media()->count());
+        $this->assertSame(14, Media::whereNull('curated_group_ulid')->count());
+        $this->assertSame(894, Media::whereNotNull('curated_group_ulid')->groupBy('event_id', 'curated_group_ulid')
+            ->havingRaw('COUNT(*) = 2 AND SUM(version_cover) = 1')->get(['event_id', 'curated_group_ulid'])->count());
+        $this->assertSame(0, Media::where('version_cover', true)->where('original_filename', 'like', '%copy.jpg')->count());
+        $this->assertSame(302, app(EventPhotoVersions::class)->collapse($destination->media()->getQuery())->count());
+    }
+
+    public function test_repair_is_dry_by_default_idempotent_and_prefers_the_original_even_when_it_arrived_last(): void
+    {
+        $grey = RecolourMatchTest::scene();
+        imagefilter($grey, IMG_FILTER_GRAYSCALE);
+        $copy = $this->photo(['original_filename' => '0497copy.jpg', 'thumbnail_key' => $this->thumbnail($grey)]);
+        $original = $this->photo(['original_filename' => '0497.jpg', 'thumbnail_key' => $this->thumbnail(RecolourMatchTest::scene())]);
+        $args = ['event' => $this->event->ulid, '--owner' => $this->owner->id, '--version-suffix' => 'copy'];
+        $this->artisan('events:repair-photo-versions', $args)->expectsOutputToContain('1 pairs to group')->assertSuccessful();
+        $this->assertNull($original->fresh()->curated_group_ulid);
+        $this->assertNull($copy->fresh()->photo_colour_score);
+        $args['--apply'] = true;
+        $this->artisan('events:repair-photo-versions', $args)->assertSuccessful();
+        $this->assertGreaterThan($copy->fresh()->photo_colour_score, $original->fresh()->photo_colour_score);
+        $this->artisan('events:repair-photo-versions', $args)->expectsOutputToContain('0 pairs to group, 1 already grouped')->assertSuccessful();
+        $this->actingAs($this->viewer)->getJson('/api/events/media')->assertJsonCount(1, 'data')->assertJsonPath('data.0.ulid', $original->ulid);
+    }
+
+    public function test_colour_can_win_after_a_grey_root_but_an_inherited_variant_cannot_displace_another_uploaders_verified_photo(): void
+    {
+        $base = ['captured_at' => '2026-10-03 21:09:33'];
+        $grey = RecolourMatchTest::scene();
+        imagefilter($grey, IMG_FILTER_GRAYSCALE);
+        $copy = $this->photo($base + ['perceptual_hash' => $this->farHash(1), 'thumbnail_key' => $this->thumbnail($grey)]);
+        $colour = $this->photo($base + ['perceptual_hash' => $this->farHash(20), 'thumbnail_key' => $this->thumbnail(RecolourMatchTest::scene())]);
+        app(PhotoVersionGroups::class)->processPending(10, $this->owner->id);
+        $this->assertTrue((bool) $colour->fresh()->version_inherited);
+        $this->actingAs($this->viewer)->getJson('/api/events/media')->assertJsonCount(1, 'data')->assertJsonPath('data.0.ulid', $colour->ulid)
+            ->assertJsonPath('data.0.photo_versions.preferred_ulid', $colour->ulid);
+        $this->getJson('/api/events/media/'.$copy->ulid.'/variants')->assertOk()->assertJsonPath('preferred_ulid', $colour->ulid);
+        $other = $this->photo(['user_id' => $this->viewer->id]);
+        DB::table('media')->where('id', $other->id)->update(['version_group_ulid' => $copy->ulid, 'version_sha256' => str_repeat('a', 64), 'version_width' => 1200, 'version_height' => 1200]);
+        $this->getJson('/api/events/media')->assertJsonCount(1, 'data')->assertJsonPath('data.0.ulid', $other->ulid);
+        $this->getJson('/api/events/media?attendee_id='.$this->owner->id)->assertJsonPath('data.0.ulid', $colour->ulid);
+    }
+
+    public function test_worker_checks_submitted_recolours_outside_submit_and_scores_them(): void
+    {
+        $base = ['captured_at' => '2026-10-03 21:09:33'];
+        $colour = $this->photo($base + ['perceptual_hash' => $this->farHash(20), 'thumbnail_key' => $this->thumbnail(RecolourMatchTest::scene())]);
+        $grey = RecolourMatchTest::scene();
+        imagefilter($grey, IMG_FILTER_GRAYSCALE);
+        $copy = $this->photo($base + ['perceptual_hash' => $this->farHash(1), 'thumbnail_key' => $this->thumbnail($grey)]);
+        app(EventPhotoVersions::class)->groupSubmittedPhotos([$colour, $copy]);
+        $this->assertNull($copy->fresh()->photo_group_ulid);
+        app(PhotoVersionGroups::class)->processPending(10, $this->owner->id);
+        $this->assertSame($colour->ulid, $copy->fresh()->photo_group_ulid);
+        $this->assertGreaterThan($copy->fresh()->photo_colour_score, $colour->fresh()->photo_colour_score);
+        $this->actingAs($this->viewer)->getJson('/api/events/media')->assertJsonCount(1, 'data')->assertJsonPath('data.0.ulid', $colour->ulid);
+    }
 
     private User $owner;
 

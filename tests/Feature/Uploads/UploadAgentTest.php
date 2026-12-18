@@ -51,6 +51,24 @@ class UploadAgentTest extends TestCase
         return $matches[1];
     }
 
+    public function test_owner_audit_counts_only_my_versions_even_if_another_uploader_is_the_cover(): void
+    {
+        $event = Event::create(['name' => 'Wedding', 'visibility' => 'everyone', 'timezone' => 'UTC']);
+        $key = (string) Str::ulid();
+        $photos = [];
+        foreach ([$this->owner, $this->owner, $this->other] as $user) {
+            $photo = Media::factory()->for($user)->approved()->create(['purpose' => MediaPurpose::Event, 'event_id' => $event->id]);
+            $photo->forceFill(['curated_group_ulid' => $key, 'version_cover' => $user->is($this->other)])->saveQuietly();
+            $photos[] = $photo;
+        }
+        $rows = collect($this->tool('list_uploads')['files'])->keyBy('ulid');
+        $this->assertCount(2, $rows);
+        $this->assertSame(2, $rows[$photos[0]->ulid]['photo_versions']['visible_count']);
+        $this->assertSame($photos[0]->ulid, $rows[$photos[1]->ulid]['photo_group_ulid']);
+        $this->assertStringNotContainsString($key, $rows->toJson());
+        $this->assertStringNotContainsString($photos[2]->ulid, $rows->toJson());
+    }
+
     public function test_only_an_admin_can_propose_tagging_and_the_browser_must_review_while_connected(): void
     {
         $event = Event::create(['name' => 'Reception', 'visibility' => 'everyone', 'timezone' => 'UTC']);

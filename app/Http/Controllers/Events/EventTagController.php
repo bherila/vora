@@ -7,12 +7,11 @@ use App\Http\Requests\Events\TagEventMediaRequest;
 use App\Mcp\ProposeMediaTag;
 use App\Models\Media;
 use App\Models\MediaTag;
+use App\Services\Events\EventEditReview;
 use App\Services\Events\EventGallery;
 use App\Services\Events\EventMediaQueries;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 final class EventTagController extends Controller
 {
@@ -46,17 +45,12 @@ final class EventTagController extends Controller
             $add = $params['action'] === 'add';
             $changes = $add ? array_values(array_diff($ids, $assigned)) : $assigned;
             ksort($params);
-            $snapshot = hash('sha256', serialize([$params, $tag->id, $tag->name, $rows->map(fn (Media $m) => $m->getAttributes())->all(), $assigned]));
-            $key = 'tag-review:'.$actor->id.':';
+            $snapshot = [$params, $tag->id, $tag->name, $rows->map(fn (Media $m) => $m->getAttributes())->all(), $assigned];
             $result = ['matched' => count($ids), 'changed' => count($changes), 'label' => $tag->name,
                 'events' => $rows->pluck('event_id')->unique()->count(), 'uploaders' => $rows->pluck('user_id')->unique()->count()];
-            if ($token === null) {
-                $nonce = Str::random(48);
-                Cache::put($key.$nonce, $snapshot, now()->addMinutes(10));
-
-                return response()->json(['data' => [...$result, 'confirmation' => $nonce]])->header('Cache-Control', 'private, no-store');
+            if ($preview = EventEditReview::check($actor, 'tags', $token, $snapshot, $result)) {
+                return $preview;
             }
-            abort_unless(Cache::pull($key.$token) === $snapshot, 409, 'The selection changed or the review expired. Preview again.');
             foreach (array_chunk($changes, 400) as $chunk) {
                 $pivot = DB::table('media_tag_assignments');
                 if ($add) {
