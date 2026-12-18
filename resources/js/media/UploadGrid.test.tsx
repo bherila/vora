@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 
 import { openPage } from '@/events/links';
@@ -199,7 +199,9 @@ it('keeps Submit disabled while files upload and says why, then posts with the p
   expect(submit).toBeDisabled();
   expect(screen.getByRole('tooltip')).toHaveTextContent('Wait for uploads to finish');
   expect(screen.getByText('Available when uploading finishes (1 left).')).toBeVisible();
-  expect(screen.getByRole('status')).toHaveTextContent('Uploading 1 file');
+  const [progress, wake] = screen.getAllByRole('status');
+  expect(progress).toHaveTextContent('Uploading 1 file');
+  expect(wake).toHaveTextContent('Keep Vora open and your screen awake.');
 
   pending[0]!.resolve({ id: 7, ulid: ulidOf(7) });
   await waitFor(() => expect(submit).toBeEnabled());
@@ -382,6 +384,116 @@ describe('on a phone', () => {
     fireEvent.click(within(sheet).getByRole('button', { name: 'OK' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(uploadMediaFile).not.toHaveBeenCalled();
+  });
+});
+
+describe('screen wake status', () => {
+  const awake = 'Keeping screen awake';
+  const notAwake = /^Keep Vora open and your screen awake\. Uploads may pause if you lock your (phone|device)\.$/;
+  let release: jest.Mock;
+  let grants: (() => void)[];
+
+  /** A wake lock request that waits for the test; `granted` false refuses it. */
+  function wakeLock(granted: boolean): void {
+    grants = [];
+    release = jest.fn(async () => undefined);
+    Object.defineProperty(navigator, 'wakeLock', {
+      configurable: true,
+      value: {
+        request: jest.fn(() => new Promise((resolve, reject) => {
+          grants.push(() => granted ? resolve(Object.assign(new EventTarget(), { released: false, type: 'screen', release })) : reject(new DOMException('Denied', 'NotAllowedError')));
+        })),
+      },
+    });
+  }
+
+  function phone(): void {
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: (query: string) => ({ matches: query.includes('max-width'), media: query, addEventListener: jest.fn(), removeEventListener: jest.fn() }),
+    });
+  }
+
+  afterEach(() => { delete (navigator as { wakeLock?: unknown }).wakeLock; });
+
+  it.each([['desktop', false], ['phone', true]])('says the screen stays awake beside progress on a %s, and releases it when uploads finish', async (_layout, compact) => {
+    if (compact) phone();
+    wakeLock(true);
+    const pending = holdUploads();
+    render(<Harness />);
+    choose(photos('a.jpg'));
+    await waitFor(() => expect(pending).toHaveLength(1));
+
+    // Nothing, not a failure, while the browser decides.
+    expect(screen.queryByText(notAwake)).toBeNull();
+    await act(async () => { grants[0]!(); });
+    const status = screen.getByText(awake);
+    expect(status).toBeVisible();
+    expect(status).toHaveAttribute('role', 'status');
+    expect(status.closest('[aria-label="Upload controls"]')).not.toBeNull();
+    expect(status.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByRole('button', { name: compact ? 'Stop' : 'Stop uploading' })).toBeEnabled();
+
+    pending[0]!.resolve({ id: 1, ulid: ulidOf(1) });
+    const submit = await screen.findByRole('button', { name: compact ? 'Add 1 file' : 'Add 1 file to Family' });
+    await waitFor(() => expect(submit).toBeEnabled());
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(awake)).toBeNull();
+  });
+
+  it.each([['desktop', false, 'device'], ['phone', true, 'phone']])('explains a refused lock on a %s without a dialog or toast', async (_layout, compact, device) => {
+    if (compact) phone();
+    wakeLock(false);
+    const pending = holdUploads();
+    render(<Harness />);
+    choose(photos('a.jpg'));
+    await waitFor(() => expect(pending).toHaveLength(1));
+    await act(async () => { grants[0]!(); });
+
+    const status = screen.getByText(`Keep Vora open and your screen awake. Uploads may pause if you lock your ${device}.`);
+    expect(status).toHaveAttribute('role', 'status');
+    expect(status.closest('[aria-label="Upload controls"]')).not.toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText(awake)).toBeNull();
+    if (compact) expect(screen.getByRole('button', { name: 'Add more photos and videos' })).toBeEnabled();
+    else expect(screen.getByRole('button', { name: 'Add files' })).toBeEnabled();
+  });
+
+  it('explains the missing API on a phone and requests nothing once uploads finish', async () => {
+    phone();
+    const pending = holdUploads();
+    render(<Harness />);
+    expect(screen.queryByText(notAwake)).toBeNull();
+    choose(photos('a.jpg'));
+    expect(await screen.findByText(notAwake)).toBeVisible();
+    await waitFor(() => expect(pending).toHaveLength(1));
+    pending[0]!.resolve({ id: 1, ulid: ulidOf(1) });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add 1 file' })).toBeEnabled());
+    expect(screen.queryByText(notAwake)).toBeNull();
+  });
+
+  it('keeps the screen awake while Submit confirms files, and lets go afterwards', async () => {
+    wakeLock(true);
+    let confirm: (value: unknown) => void = () => undefined;
+    jest.mocked(fetchWrapper.post).mockImplementation((_url: string, body: { media_ulids: string[] }) => new Promise((resolve) => {
+      confirm = () => resolve({ success: true, data: { results: body.media_ulids.map((ulid) => ({ ulid, status: 'submitted' })) } });
+    }));
+    render(<Harness />);
+    choose(photos('a.jpg'));
+    await waitFor(() => expect(grants).toHaveLength(1));
+    await act(async () => { grants[0]!(); });
+    const submit = await screen.findByRole('button', { name: 'Add 1 file to Family' });
+    await waitFor(() => expect(submit).toBeEnabled());
+    expect(release).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(submit);
+    await waitFor(() => expect(grants).toHaveLength(2));
+    await act(async () => { grants[1]!(); });
+    expect(screen.getByText(awake)).toBeVisible();
+    await act(async () => { confirm(undefined); });
+    await screen.findByRole('link', { name: 'View Family' });
+    expect(release).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(awake)).toBeNull();
   });
 });
 

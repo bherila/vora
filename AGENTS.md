@@ -73,8 +73,9 @@ pnpm run build
 ./vendor/bin/pint --test
 composer test
 
-# CI runs the MariaDB job with `composer test:parallel` (same suite, one
-# database per process). Explicitly requested full local runs stay sequential.
+# CI runs the suite in parallel: SQLite with `composer test:parallel`, and
+# MariaDB in shards with one database per process. Explicitly requested full
+# local runs stay sequential.
 ```
 
 ## Database safety

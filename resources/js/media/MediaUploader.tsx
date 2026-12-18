@@ -134,7 +134,7 @@ export function MediaUploader({
   const [uploadInterestIds, setUploadInterestIds] = useState<number[]>(lastInterestIds);
   const [uploading, setUploading] = useState(false);
   // Held while the page is open: picking (iCloud downloads) and uploading.
-  const screenAwake = useScreenWakeLock(true);
+  const screenAwake = useScreenWakeLock(true) === 'held';
   const [progress, setProgress] = useState(0);
   const selectedEvent = destination.kind === 'event' ? events?.find((option) => option.ulid === destination.ulid) : undefined;
   const selectedCollection = destination.kind === 'collection' ? collections?.find((option) => option.ulid === destination.ulid) : undefined;

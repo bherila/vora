@@ -12,8 +12,15 @@ for (const [address, protocol] of [[appUrl, 'https:'], [process.env.STAGING_MAIL
   }
 }
 
+// Local runs and Event runs keep normal discovery. The two Vora jobs
+// partition the same suite by file so new specs run by default.
+const moderation = '**/admin-review.spec.ts';
+const suite = process.env.STAGING_SUITE;
 export default defineConfig({
-  testDir: '.', testMatch: '*.spec.ts', workers: 1, retries: 0, timeout: 360_000,
+  testDir: '.',
+  testMatch: suite === 'moderation' ? moderation : '*.spec.ts',
+  testIgnore: suite === 'gallery' ? [moderation] : [],
+  workers: 1, retries: 0, timeout: 360_000,
   outputDir: './artifacts/results',
   metadata: {
     profile: process.env.LOCAL_STAGING_APP_PROFILE ?? 'vora',

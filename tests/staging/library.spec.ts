@@ -419,6 +419,14 @@ test('real private upload, reviewed HLS, quotas, bulk organization and durable S
     expect(uploaderAccount.storage_limit_bytes).toBeNull();
     expect(uploaderAccount.storage_unlimited).toBe(false);
     expect((await success<{ data: { limit_bytes: number | null } }>(uploader, 'GET', '/api/account/storage')).data.limit_bytes).toBe(defaultLimit);
+    if (eventProfile) {
+      // Without personal galleries, Library recipients must share an Event with
+      // the sharer. A restricted Event links the three accounts that share here.
+      await success(admin, 'POST', '/api/admin/events', {
+        name: `Library sharing ${suffix}`, visibility: 'specific', timezone: 'UTC',
+        member_ids: [uploaderAccount.id, recipientAccount.id, account('outsider@staging.invalid').id],
+      });
+    }
     const collection = (await success<{ data: { ulid: string } }>(uploader, 'POST', '/api/library/collections', { name: `Received ${suffix}` })).data;
     await success(uploader, 'PUT', `/api/library/collections/${collection.ulid}/sharing`, { user_ids: [recipientAccount.id] });
     const photoTitle = `Staging photo ${suffix}`;

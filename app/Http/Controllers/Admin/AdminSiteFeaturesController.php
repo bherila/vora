@@ -22,11 +22,10 @@ use InvalidArgumentException;
  */
 class AdminSiteFeaturesController extends Controller
 {
-    public function __construct(
-        private readonly SiteFeatures $features,
-        private readonly SiteFeatureChanges $changes,
-        private readonly SiteFeatureDependencies $dependencies,
-    ) {}
+    // SiteFeatures is scoped to one request and memoizes what it read, and
+    // the router keeps a controller instance once built. Services are
+    // therefore resolved per call, never held by the controller, so a
+    // long-lived worker cannot answer with an earlier request's state.
 
     public function index(): View
     {
@@ -38,10 +37,10 @@ class AdminSiteFeaturesController extends Controller
         return response()->json(['success' => true, 'data' => $this->state()]);
     }
 
-    public function update(UpdateSiteFeaturesRequest $request): JsonResponse
+    public function update(UpdateSiteFeaturesRequest $request, SiteFeatureChanges $changes): JsonResponse
     {
         try {
-            $change = $this->changes->apply(
+            $change = $changes->apply(
                 $request->features(),
                 $request->preferences(),
                 $request->revision(),
@@ -72,19 +71,22 @@ class AdminSiteFeaturesController extends Controller
     /** @return array<string, mixed> */
     private function state(): array
     {
-        $enabled = $this->features->all();
-        $preferences = $this->features->preferences();
+        $features = app(SiteFeatures::class);
+        $changes = app(SiteFeatureChanges::class);
+        $dependencies = app(SiteFeatureDependencies::class);
+        $enabled = $features->all();
+        $preferences = $features->preferences();
 
         return [
-            'revision' => $this->features->revision(),
-            'saved' => $this->features->isSaved(),
+            'revision' => $features->revision(),
+            'saved' => $features->isSaved(),
             'features' => array_map(fn (SiteFeature $feature): array => [
                 'key' => $feature->value,
                 'label' => $feature->label(),
                 'description' => $feature->description(),
                 'pages' => $feature->pages(),
                 'enabled' => $enabled[$feature->value],
-                'requires' => array_map(static fn (SiteFeature $required): string => $required->value, $this->dependencies->requires($feature)),
+                'requires' => array_map(static fn (SiteFeature $required): string => $required->value, $dependencies->requires($feature)),
             ], SiteFeature::cases()),
             'preferences' => array_map(static fn (SitePreference $preference): array => [
                 'key' => $preference->value,
@@ -99,7 +101,7 @@ class AdminSiteFeaturesController extends Controller
                     'notice' => $preference->optionNotice($option),
                 ], $preference->options()),
             ], SitePreference::cases()),
-            'changes' => $this->changes->recent()->map(fn (SiteFeatureChange $change): array => SiteFeatureChanges::present($change))->values()->all(),
+            'changes' => $changes->recent()->map(fn (SiteFeatureChange $change): array => SiteFeatureChanges::present($change))->values()->all(),
         ];
     }
 }

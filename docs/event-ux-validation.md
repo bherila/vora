@@ -55,6 +55,11 @@ On an actual iPhone using Safari and an actual Android phone using Chrome:
 
 Stop any reusable local services after the check. Preserve volumes and accounts.
 
+For large selections (600 photos, about 1 GB), local recovery copies and
+interruptions, use the [upload storage benchmark](media/upload-benchmark.md)
+on the same devices and record those results in #510. Its generated fixtures
+and the `?upload-debug=` readout also suit steps 2 and 3 above.
+
 ## Unguided attendee pilot
 
 Ask a few people using their own phones to complete these tasks without coaching:
