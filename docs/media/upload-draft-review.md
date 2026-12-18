@@ -261,6 +261,65 @@ during the pass join it.
 
 Physical lock and unlock behavior is recorded separately with #238.
 
+### Reminders when a transfer stops
+
+A suspended page cannot run a timer, so the server sends at most one push
+when a transfer stops moving (#509). It is off until the owner turns it on.
+
+- **Opt-in per device.** While files upload, the page offers "Remind me on
+  this device if uploading stops" (`UploadReminderOptIn.tsx`). Checking it
+  may ask for notification permission, and nothing else does: not loading
+  the page, not dropping files. Refusing leaves the upload untouched. The
+  choice is `push_subscriptions.upload_reminders_at` for that device's
+  subscription (`PUT /api/uploads/reminders`). Unchecking it turns off only
+  upload reminders. Removing the subscription removes the choice. Browsers
+  without Web Push, including ordinary Safari on iPhone, keep the bell and
+  the recovery above.
+- **The page's report.** Only while the device is opted in, the page sends
+  `POST /api/uploads/batches/{batch}/reminder` with a state (`active`,
+  `paused`, `stopped`, `finished`), the number of files left and the sum of
+  per-file percentages (`uploadReminders.ts`). It reports a state change at
+  once and progress at most once a minute. It sends no per-file requests.
+  Stop, discard, Start over, moving to another batch and closing the page
+  report `stopped`. Sign-in, account and destination notices pause reminders
+  while work remains. Nothing left to send, including drafts kept private
+  for later, reports `finished`.
+  The server keeps one `upload_reminders` row per account and batch with
+  counts, timestamps and a keyed hash of the session. It never stores names,
+  paths, destinations or URLs. Reports carry a sequence number, so a late
+  `active` cannot undo a stop. The limiters are `upload-reminder-signal` and
+  `upload-reminder-opt-in`. Each account tracks at most 20 batches, and rows
+  expire.
+- **Progress.** Progress means the reported percentage grew or the count
+  fell. A reserve or multipart part signature also counts. The first successful
+  completion of each file reduces the outstanding count under the upload
+  lock, so a worker can finish the batch while the page sleeps (#508). Server
+  processing of finished files, such as thumbnails and transcoding, does not
+  count. Repeating the same numbers does not count.
+- **Sending.** `uploads:send-reminders` runs every minute. A batch is due when
+  it is `active`, has files left, and has shown no progress for
+  `media.upload_reminders.delay_minutes` (10 to start, `UPLOAD_REMINDER_DELAY_MINUTES`).
+  Each row is claimed with one conditional update. Overlapping runs, retries
+  and a completion that lands first therefore send nothing twice. Before
+  sending, the dispatcher checks the device, its opt-in, the account and the
+  state again. With database sessions, it also checks that the reporting
+  session is still the account's. Sign-out forgets that session's rows. When
+  another account registers the browser, the old account loses the
+  subscription. A batch is reminded once. All due batches on a device become
+  one push, and a device gets at most one per hour.
+- **The push.** It goes only to the opted-in subscription, never to the
+  account's other devices, and never to the bell. Unread counts do not change.
+  The title is the app name and the text is "Open Vora to continue your
+  upload." It names no file, place, person or count. It carries only `/upload`.
+  `public/sw.js` focuses an open upload page or opens `/upload`. The page then
+  checks the signed-in account and batch with the server, as above. The push
+  never submits, discards or starts an upload. If the device is now signed in
+  to another account, that account sees only its own uploads. Failures log
+  the error class only.
+
+Android and installed-iPhone delivery still need checks on physical devices
+(#238, #510).
+
 ### Keeping files on this device
 
 While a batch uploads, the page copies a bounded set of photo originals into

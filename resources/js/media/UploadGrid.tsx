@@ -22,6 +22,7 @@ import { destinationUnavailable, fetchBatchMedia, pageDestination, pageOwnerId, 
 import { UploadGridTile } from '@/media/UploadGridTile';
 import { UploadIdentityChips } from '@/media/UploadIdentityChips';
 import { findRecovery, forgetUpload, type LocalRecovery, type Recovery, rememberUpload } from '@/media/uploadRecovery';
+import { UploadReminderOptIn } from '@/media/UploadReminderOptIn';
 import { uploadsSkipReview } from '@/media/uploadReview';
 import { UploadWakeStatus } from '@/media/UploadWakeStatus';
 import { useCompactLayout } from '@/media/useCompactLayout';
@@ -29,6 +30,7 @@ import { useEventDraftCheck } from '@/media/useEventDraftCheck';
 import { useScreenWakeLock } from '@/media/useScreenWakeLock';
 import { useUploadEstimate } from '@/media/useUploadEstimate';
 import { type GridTile, isBusy, submittableUlids, useUploadGrid } from '@/media/useUploadGrid';
+import { useUploadReminder } from '@/media/useUploadReminder';
 import { WindowedTileList } from '@/media/WindowedTileList';
 import { activeRestriction } from '@/restrictions';
 
@@ -195,6 +197,8 @@ export function UploadGrid({
   const busy = grid.tiles.some(isBusy) || grid.pairing || scanning;
   // A suspension leaves stale samples: start the estimate again once recovery settles.
   const estimate = useUploadEstimate(grid.tiles, online && grid.reconciling === 'idle');
+  // Opt-in push if a transfer stops while the page is away (#509).
+  const reminder = useUploadReminder({ batch: grid.batch, tiles: grid.tiles, notice: grid.notice, finished: submitted !== null });
   const eventCheck = useEventDraftCheck(grid.tiles, selectedEvent?.ulid, busy);
   const tiles = eventCheck.display;
   const inEvent = tiles.filter((tile) => tile.skip?.kind === 'in_event');
@@ -876,6 +880,7 @@ export function UploadGrid({
           {tileGrid}
           {notices}
           {busy && <p className="mx-4 my-3 rounded-[10px] border border-amber-200 bg-amber-50 px-3 py-2.5 text-[13px] text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">Keep Vora open until uploading finishes. Switching apps or locking your phone pauses uploads; they pick up again when you come back.</p>}
+          {busy && <UploadReminderOptIn reminder={reminder} className="mx-4 mb-3" />}
           {localNote && <div className="mx-4 my-3">{localNote}</div>}
         </>}
       </div>
@@ -967,6 +972,7 @@ export function UploadGrid({
           {localNote}
           {!submitted && !busy && retryable > 0 && <Button type="button" variant="outline" className="min-h-10" disabled={submitting || working} onClick={() => grid.retry()}>Retry {retryable} failed</Button>}
           {!submitted && busy && <Button type="button" variant="outline" className="min-h-10" onClick={() => setConfirm({ kind: 'stop' })}>Stop uploading</Button>}
+          {!submitted && busy && <UploadReminderOptIn reminder={reminder} />}
         </div>}
         {holdScreen && <UploadWakeStatus state={screenWake} compact={false} />}
         {!needsEvent && !chooseBeforeSubmit && <section aria-label="Sharing" className="flex flex-col gap-4 rounded-[14px] border bg-card p-4.5">
