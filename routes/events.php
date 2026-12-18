@@ -6,6 +6,7 @@ use App\Http\Controllers\Events\EventController;
 use App\Http\Controllers\Events\EventJoinController;
 use App\Http\Controllers\Events\EventMediaController;
 use App\Http\Controllers\Events\EventOrganizerController;
+use App\Http\Controllers\Events\EventTagController;
 use App\Http\Controllers\MediaUploadPageController;
 use App\Http\Controllers\PostCommentController;
 use App\Http\Controllers\UploadDuplicateController;
@@ -53,6 +54,7 @@ Route::middleware(['auth', 'approved', 'module:events'])->group(function (): voi
     // Superseded by POST /api/uploads; kept for one release for cached clients and the service worker.
     Route::post('/api/events/{event:ulid}/uploads', [EventMediaController::class, 'upload'])->middleware('throttle:event-upload-reserve');
     Route::middleware('can:admin-only')->group(function (): void {
+        Route::post('/api/admin/events/media/tags', EventTagController::class)->middleware('throttle:30,1,tag-event-media');
         Route::get('/events/organizer', [EventOrganizerController::class, 'page'])->name('events.organizer');
         // The event form pages sit with the API they save through, so they
         // answer exactly as it does: 403 for a non-admin, 404 for an event the

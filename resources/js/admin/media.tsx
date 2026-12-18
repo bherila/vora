@@ -7,6 +7,7 @@ import { ExploreSettingsCard } from '@/admin/ExploreSettingsCard';
 import { HeifOriginalReview } from '@/admin/HeifOriginalReview';
 import { type ModerationAction, reviewRequest, runReviewBatch } from '@/admin/mediaReview';
 import { MediaReviewControls, RejectMediaButton } from '@/admin/MediaReviewControls';
+import { MediaTagSettings } from '@/admin/MediaTagSettings';
 import { ProtectedImage } from '@/components/protected-image';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -682,6 +683,7 @@ export function AdminMediaPage() {
         <a href="/admin/media-duplicates">Review cross-account duplicate clusters</a>
       </Button>
       <ExploreSettingsCard />
+      <MediaTagSettings />
       {preparingVideos > 0 && (
         <p role="status" className="mb-6 text-sm text-muted-foreground">
           {preparingVideos} {preparingVideos === 1 ? 'video is' : 'videos are'} being prepared for review and will appear here shortly.

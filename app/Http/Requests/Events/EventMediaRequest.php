@@ -34,6 +34,8 @@ class EventMediaRequest extends FormRequest
             'page' => ['sometimes', 'integer', 'min:1'],
             'sort' => ['sometimes', 'string', Rule::in(['taken', 'recent'])],
             'review' => ['sometimes', 'boolean'],
+            'source' => ['sometimes', Rule::in(['official', 'community'])],
+            'tag' => ['sometimes', 'string', 'max:120', 'regex:/^[a-z0-9-]+$/D'],
             'video' => ['sometimes', 'nullable', 'string', Rule::in(VideoQuality::FILTERS)],
         ];
     }

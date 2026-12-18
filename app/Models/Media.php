@@ -362,6 +362,12 @@ class Media extends Model
         return $this->belongsTo(Character::class);
     }
 
+    /** @return BelongsToMany<MediaTag, $this> */
+    public function tags(): BelongsToMany
+    {
+        return $this->belongsToMany(MediaTag::class, 'media_tag_assignments')->orderBy('name');
+    }
+
     /**
      * @return BelongsToMany<Interest, $this>
      */

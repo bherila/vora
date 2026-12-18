@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { eventError, type EventMediaItem } from '@/events/types';
 import { fetchWrapper } from '@/fetchWrapper';
 import { CroppedImage } from '@/media/CroppedImage';
+import { TagBadges } from '@/media/tags';
 import { formatBytes, type PageMeta } from '@/media/types';
 
 interface PhotoVersionsChooserProps {
@@ -96,6 +97,7 @@ export function PhotoVersionsChooser({ item, onChoose, disabled = false }: Photo
               <span className="grid min-w-0 gap-2">
                 <span className="flex flex-wrap gap-1">{variant.ulid === result.preferred_ulid && <Badge variant="outline">Preferred version</Badge>}{variant.ulid === item.ulid && <Badge variant="secondary">Viewing</Badge>}</span>
                 <span className="break-words text-sm font-medium">{variant.uploader.display_name}</span>
+                <TagBadges tags={variant.tags} />
                 <PhotoDetails item={variant} />
               </span>
             </button>
