@@ -57,11 +57,13 @@ runs the backend gate against a MariaDB 10.6 service container in the `sql` job
 defined in `.github/workflows/ci.yml`; that job matches production and is
 additional coverage, not a replacement for SQLite.
 
-That job runs `composer test:parallel`, so Laravel gives each PHPUnit process
-its own `vora_ci_test_<n>` database. Nothing changes locally: the parallel
-plumbing is skipped entirely for in-memory SQLite
-(`TestDatabases::whenNotUsingInMemoryDatabase`), and `composer test` remains the
-sequential command for explicitly requested full local runs.
+The SQLite job runs `composer test:parallel` with a separate in-memory database
+per process. The MariaDB matrix runs the same suite in two deterministic
+round-robin ParaTest shards with a fresh service and an in-memory data
+directory per runner. Each worker has a separate
+`vora_ci_test_<n>` database per process. Both shards, the SQLite suite and
+the separate formatting, deployment and Event checks must pass. Explicitly
+requested full local runs still use the sequential `composer test` command.
 
 ## Signing in from tests
 

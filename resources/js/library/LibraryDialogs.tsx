@@ -85,9 +85,11 @@ interface LibraryAttendeePickerProps {
 }
 
 function LibraryAttendeePicker({ selectedIds, onChange, disabled }: LibraryAttendeePickerProps) {
-  const [attendees, setAttendees] = useState<{ id: number; display_name: string }[]>([]);
+  const [attendees, setAttendees] = useState<{ id: number; display_name: string }[] | null>(null);
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
+  // People you already share with keep access, even when you no longer share an Event with them.
+  const unlisted = attendees === null ? 0 : selectedIds.filter((id) => !attendees.some((attendee) => attendee.id === id)).length;
   useEffect(() => {
     let active = true;
     Promise.all([
@@ -102,8 +104,9 @@ function LibraryAttendeePicker({ selectedIds, onChange, disabled }: LibraryAtten
     <legend className="text-sm font-medium">Specific attendees</legend>
     <Label htmlFor="library-attendee-search">Search attendees</Label><Input id="library-attendee-search" value={query} onChange={(event) => setQuery(event.target.value)} />
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    {unlisted > 0 && <p className="text-sm text-muted-foreground">{unlisted === 1 ? '1 person you already share with is not listed here. They keep access.' : `${unlisted} people you already share with are not listed here. They keep access.`} Stop direct sharing to remove everyone.</p>}
     <div className="grid max-h-48 gap-2 overflow-auto">
-      {attendees.filter((attendee) => attendee.display_name.toLowerCase().includes(query.trim().toLowerCase())).map((attendee) => <label key={attendee.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={selectedIds.includes(attendee.id)} onChange={(event) => onChange(event.target.checked ? [...selectedIds, attendee.id] : selectedIds.filter((id) => id !== attendee.id))} />{attendee.display_name}</label>)}
+      {(attendees ?? []).filter((attendee) => attendee.display_name.toLowerCase().includes(query.trim().toLowerCase())).map((attendee) => <label key={attendee.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={selectedIds.includes(attendee.id)} onChange={(event) => onChange(event.target.checked ? [...selectedIds, attendee.id] : selectedIds.filter((id) => id !== attendee.id))} />{attendee.display_name}</label>)}
     </div>
   </fieldset>;
 }

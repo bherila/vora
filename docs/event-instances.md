@@ -146,8 +146,32 @@ pages at `/events/new` and `/events/{ulid}/edit`. Those pages answer as the
 administrator, and the same 404 for an Event the viewer cannot see as for one
 that does not exist. Administrators
 also select featured curators; their favorites appear together in the featured
-view. Any attendee can browse another attendee's favorites within their own Event
-access. Restricted Event titles and media are omitted from unauthorized views.
+view. Any attendee can browse the favorites of an attendee they can find, within
+their own Event access. Restricted Event titles and media are omitted from unauthorized views.
+
+### Who attendees can find
+
+One installation can host several Events with different guest lists. A
+guest invited to two weddings can find guests of both. Guests invited to only
+one wedding cannot find guests who are only on the other wedding’s list.
+
+- An Event visible to everyone is shared by every approved, active attendee. With
+  one, everyone can find everyone, as before.
+- Add a host to the guest list of each restricted Event where people should
+  find them. Site administrators can view every Event, but guests only find
+  them when they share an Event. **Manage attendees** and the Event form
+  still list every account.
+- Blocking hides people from each other, even when they share an Event.
+- The rule covers the Attendees list and its search, attendee pages, the
+  **Uploaded by** and **Favorites by** filters, featured curator names, and
+  Library's **Specific attendees** picker. An attendee you cannot find answers
+  exactly like one that does not exist.
+- Library sharing keeps people you already share with, even if you can no longer
+  find them. You can only add new recipients you can find.
+- This rule decides who you can find. It does not decide who can see media,
+  which follows Event access. An uploader's name still shows on media you can see.
+- Personal galleries and the People directory keep their own rules. When
+  personal galleries are on, Library recipients come from the People directory.
 
 Favorites are public annotations within the viewer's existing access. Save adds
 a private Library reference, without copying the object. A saved item remains

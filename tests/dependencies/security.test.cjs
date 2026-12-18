@@ -18,7 +18,7 @@ for (const [entry, merge] of [
   ['CommonJS', jestConfigRequire('deepmerge')],
   ['UMD', require(join(dirname(mergePath), 'umd.js'))],
 ]) {
-  test(`deepmerge ${entry} blocks returned-prototype poisoning for all reported target shapes`, () => {
+  void test(`deepmerge ${entry} blocks returned-prototype poisoning for all reported target shapes`, () => {
     const payload = () => JSON.parse('{"__proto__":{"isAdmin":true}}');
     const results = [
       merge(Object.create(null), payload()),
@@ -35,7 +35,7 @@ for (const [entry, merge] of [
   });
 }
 
-test('the real Jest configuration merger preserves nested values, arrays and regular expressions', () => {
+void test('the real Jest configuration merger preserves nested values, arrays and regular expressions', () => {
   const pattern = /\.tsx?$/;
   const defaults = { globals: { nested: { first: true }, flags: ['first'] }, transform: { pattern } };
   const overrides = { globals: { nested: { second: true }, flags: ['second'] } };
@@ -50,7 +50,7 @@ test('the real Jest configuration merger preserves nested values, arrays and reg
   }).globals.session.isAdmin, undefined);
 });
 
-test('Jest glob dependency matches test files and ignore patterns through bundled and raw entries', async () => {
+void test('Jest glob dependency matches test files and ignore patterns through bundled and raw entries', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'vora-dependency-glob-'));
   try {
     mkdirSync(join(directory, 'src'));

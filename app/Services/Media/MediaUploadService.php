@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Services\Events\EventAccess;
 use App\Services\Events\EventPhotoVersions;
 use App\Services\FileStorageService;
+use App\Services\Uploads\UploadReminders;
 use App\Support\CaptureTime;
 use App\Support\HeifPhoto;
 use App\Support\LivePhoto;
@@ -388,6 +389,12 @@ class MediaUploadService
         $media->moderated_at = null;
         $media->moderation_notes = null;
         $media->save();
+
+        // Count the first transition to ready under the upload lock. A retry
+        // of either completion endpoint returns above without counting twice.
+        if ($media->upload_batch !== null && $media->user_id !== null) {
+            app(UploadReminders::class)->completedFile($media->user_id, $media->upload_batch);
+        }
 
         $exemption = $this->reviewExemption($media, $owner);
         if ($exemption !== null) {

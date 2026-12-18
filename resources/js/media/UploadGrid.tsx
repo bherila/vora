@@ -17,18 +17,23 @@ import { DiscardUnsubmittedButton } from '@/media/DiscardUnsubmittedButton';
 import { droppedFolders, type FolderSelection, pickedFolder } from '@/media/folderSelection';
 import { closeLocalBatch } from '@/media/localUploadQueue';
 import { type Audience, formatBytes } from '@/media/types';
+import { readUploadDebug } from '@/media/uploadDebug';
+import { UploadDebugReadout } from '@/media/UploadDebugReadout';
 import { type MediaUploadDestination, type ProfileUploadContext, type UploadCollectionOption, type UploadEventOption } from '@/media/uploadDestination';
 import { UploadDestinationPicker } from '@/media/UploadDestinationPicker';
 import { destinationUnavailable, fetchBatchMedia, pageDestination, pageOwnerId, serverDestination, submitUploads, type UnsubmittedBatch } from '@/media/uploadGridApi';
 import { UploadGridTile } from '@/media/UploadGridTile';
 import { UploadIdentityChips } from '@/media/UploadIdentityChips';
 import { findRecovery, forgetUpload, type LocalRecovery, type Recovery, rememberUpload } from '@/media/uploadRecovery';
+import { UploadReminderOptIn } from '@/media/UploadReminderOptIn';
 import { uploadsSkipReview } from '@/media/uploadReview';
+import { UploadWakeStatus } from '@/media/UploadWakeStatus';
 import { useCompactLayout } from '@/media/useCompactLayout';
 import { useEventDraftCheck } from '@/media/useEventDraftCheck';
 import { useScreenWakeLock } from '@/media/useScreenWakeLock';
 import { useUploadEstimate } from '@/media/useUploadEstimate';
 import { type GridTile, isBusy, submittableUlids, useUploadGrid } from '@/media/useUploadGrid';
+import { useUploadReminder } from '@/media/useUploadReminder';
 import { WindowedTileList } from '@/media/WindowedTileList';
 import { activeRestriction } from '@/restrictions';
 
@@ -158,6 +163,8 @@ export function UploadGrid({
   const chosen = destination.kind === 'event' ? selectedEvent !== undefined : destination.kind === 'collection' ? selectedCollection !== undefined : true;
   const target = chosen ? serverDestination(destination) : null;
   const grid = useUploadGrid({ destination: target, characterId });
+  // The opt-in #510 measurement readout: a local flag on this browser, the signed-in owner only.
+  const [debugMode] = useState(() => (pageOwnerId() === null ? null : readUploadDebug()));
   const { remove, retry } = grid;
 
   const [audience, setAudience] = useState<Audience>('everyone');
@@ -196,6 +203,8 @@ export function UploadGrid({
   const busy = grid.tiles.some(isBusy) || grid.pairing || scanning;
   // A suspension leaves stale samples: start the estimate again once recovery settles.
   const estimate = useUploadEstimate(grid.tiles, online && grid.reconciling === 'idle');
+  // Opt-in push if a transfer stops while the page is away (#509).
+  const reminder = useUploadReminder({ batch: grid.batch, tiles: grid.tiles, notice: grid.notice, finished: submitted !== null });
   const eventCheck = useEventDraftCheck(grid.tiles, selectedEvent?.ulid, busy);
   const tiles = eventCheck.display;
   const inEvent = tiles.filter((tile) => tile.skip?.kind === 'in_event');
@@ -213,7 +222,11 @@ export function UploadGrid({
   const privateCount = uploadedCount + inEvent.filter((tile) => tile.media).length;
   const unsaved = submitted === null && (busy || privateCount > 0);
   const percent = counted.length === 0 ? 0 : (uploadedCount + failedCount + tiles.reduce((sum, tile) => sum + (tile.status === 'preparing' || tile.status === 'uploading' ? tile.progress / 100 : 0), 0)) / counted.length * 100;
-  useScreenWakeLock(busy);
+  // Hold the screen on only while work runs in this page: transfers (including
+  // offline waits, which resume by themselves), folder reading, Live Photo
+  // pairing and Submit. A failed batch waiting for Retry releases it.
+  const holdScreen = busy || submitting;
+  const screenWake = useScreenWakeLock(holdScreen);
 
   // Who and where, in words.
   const persona = characterId === null ? undefined : characters.find((character) => character.id === characterId);
@@ -649,6 +662,8 @@ export function UploadGrid({
     ? <LocalCopiesNote stored={grid.local.stored} bytes={grid.local.bytes} rest={unsent > grid.local.stored} disabled={working || submitting} onClear={clearLocalCopies}
       background={grid.background.available} finishedInBackground={grid.background.finished} />
     : null;
+  const debugReadout = debugMode && <UploadDebugReadout mode={debugMode} tiles={tiles} kept={grid.local} stats={grid.localStats}
+    className={compact ? 'mx-4 mb-3' : 'mb-4'} />;
   const resumeOffer = !submitted && <>
     {tiles.length === 0 && restoreFailed && <p role="alert" className="mb-3 px-4 text-sm">
       Couldn’t check for unfinished uploads. <button type="button" className="underline" onClick={() => loadOffer()}>Try again</button>
@@ -790,7 +805,7 @@ export function UploadGrid({
         <DialogDescription className="sr-only">How to upload many photos and videos.</DialogDescription>
         <ul className="grid list-disc gap-2 pl-5 text-zinc-700 dark:text-zinc-300">
           <li><b className="text-foreground">iCloud is slow?</b> Pick a few photos at a time and add more while the first ones upload.</li>
-          <li><b className="text-foreground">Keep this page open.</b> Your screen stays awake while files upload.</li>
+          <li><b className="text-foreground">Keep this page open.</b> Vora keeps your screen awake while files upload when your browser allows it.</li>
           <li><b className="text-foreground">Retrying is safe.</b> Files that already uploaded are kept and skipped.</li>
           <li><b className="text-foreground">Reloaded the page?</b> Choose the same files again. Videos pick up where they left off.</li>
           <li><b className="text-foreground">Whole folders work.</b> Drop a folder and its subfolders come too; files that aren’t photos or videos are skipped.</li>
@@ -859,12 +874,13 @@ export function UploadGrid({
           ? <button type="button" onClick={() => { setSelecting((on) => !on); setSelected([]); }} className="h-11 min-w-16 font-semibold text-blue-600">{selecting ? 'Done' : 'Select'}</button>
           : <span className="w-16" />}
       </div>
-      <div className="flex-1 pb-72">
+      <div className="flex-1 pb-80">
         {!chooseBeforeSubmit && !canSwitchEvent && <div className={cn('border-b px-4 py-2', locked && 'opacity-80')}>
           {isProfile && <UploadIdentityChips disabled={working || submitting || submitted !== null} />}
           {destinationPicker}
         </div>}
         {resumeOffer}
+        {debugReadout}
         {tiles.length === 0 && !submitted ? emptyState : <>
           <div className="flex items-center justify-between px-4 pb-2 pt-2.5 text-[13px] text-muted-foreground">
             <span>{caption}</span>
@@ -873,10 +889,12 @@ export function UploadGrid({
           {tileGrid}
           {notices}
           {busy && <p className="mx-4 my-3 rounded-[10px] border border-amber-200 bg-amber-50 px-3 py-2.5 text-[13px] text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">Keep Vora open until uploading finishes. Switching apps or locking your phone pauses uploads; they pick up again when you come back.</p>}
+          {busy && <UploadReminderOptIn reminder={reminder} className="mx-4 mb-3" />}
           {localNote && <div className="mx-4 my-3">{localNote}</div>}
         </>}
       </div>
       {(tiles.length > 0 || submitted) && <div role="region" aria-label="Upload controls" className="fixed inset-x-0 bottom-0 z-30 flex flex-col gap-2.5 border-t bg-background/95 px-4 pb-[max(1.875rem,env(safe-area-inset-bottom))] pt-2.5 shadow-[0_-6px_20px_rgba(0,0,0,0.06)]">
+        {holdScreen && <UploadWakeStatus state={screenWake} compact />}
         {selecting ? <div className="flex items-center gap-3">
           <span className="flex-1 font-semibold">{selected.length ? `${plural(selected.length, 'file')} selected` : 'Tap files to remove'}</span>
           <Button type="button" variant="outline" disabled={selected.length === 0} className="min-h-11 border-red-300 px-4.5 font-semibold text-red-700"
@@ -918,6 +936,7 @@ export function UploadGrid({
       </div>
     </div>
     {resumeOffer}
+    {debugReadout}
     <div className="grid grid-cols-[minmax(0,1fr)_320px] items-start gap-6">
       <div className="flex min-w-0 flex-col gap-3">
         <section aria-label="Files"
@@ -963,7 +982,9 @@ export function UploadGrid({
           {localNote}
           {!submitted && !busy && retryable > 0 && <Button type="button" variant="outline" className="min-h-10" disabled={submitting || working} onClick={() => grid.retry()}>Retry {retryable} failed</Button>}
           {!submitted && busy && <Button type="button" variant="outline" className="min-h-10" onClick={() => setConfirm({ kind: 'stop' })}>Stop uploading</Button>}
+          {!submitted && busy && <UploadReminderOptIn reminder={reminder} />}
         </div>}
+        {holdScreen && <UploadWakeStatus state={screenWake} compact={false} />}
         {!needsEvent && !chooseBeforeSubmit && <section aria-label="Sharing" className="flex flex-col gap-4 rounded-[14px] border bg-card p-4.5">
           {!submitted && profileControls}
           {!submitted && (inEvent.length === 0 || expected > 0) && <p className="rounded-[10px] border border-blue-200 bg-blue-50 px-3.5 py-3 text-sm text-blue-950 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-100">{summary}</p>}

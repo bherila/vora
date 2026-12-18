@@ -45,6 +45,13 @@ account, `DEPLOY_PATH`, `DEPLOY_HEALTH_URL` and `DEPLOY_CRON_GATE_FILE`, plus th
 variables `DEPLOY_PROFILE=event` and `DEPLOY_ENABLED=true`; see
 [Linux host profile](../../docs/event-instances.md#linux-host-profile). Set
 `DEPLOY_ENABLED=false` to stop following `main`.
+
+The automatic release builds and tests one archive. After the primary succeeds,
+the Event job checks the commit against main, downloads the primary archive
+from that run, verifies its commit and SHA-256 and stores a separate Event
+artifact. Deployment credentials, preflight, health checks and concurrency
+remain separate. Manual and external releases always build and test.
+
 Instance repositories can still call `release-instance.yml` with a pinned
 `source_ref` for reviewed releases; the workflow rejects any `source_ref` (or
 selected workflow commit) that is not on `main` ancestry. The `deploy` job
@@ -128,9 +135,9 @@ through the embedded identity provider (password, then a code emailed to
 Mailpit) with seeded provider identities, real photo/video uploads, FFmpeg HLS playback, quota limits,
 bulk organization, durable saves after uploader deletion, and final-reference
 cleanup. It uses generated media, disposable accounts, isolated SQLite and
-private MinIO buckets, with no production credentials. Images build sequentially
-with layer caching; services stop after the run and reports are retained for
-seven days. See [the runner instructions](../../tests/staging/README.md).
+private MinIO buckets, with no production credentials. Images build once in parallel with layer caching. The gallery, moderation
+and Event jobs use separate stacks. Services stop after the run and reports
+are retained for seven days. See [the runner instructions](../../tests/staging/README.md).
 
 ## Migration amendments (CI guard)
 

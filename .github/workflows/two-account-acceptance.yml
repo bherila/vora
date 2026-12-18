@@ -9,16 +9,24 @@ on:
       - '*.md'
   workflow_dispatch:
 
+# A new push to a pull request supersedes the journeys still running for its
+# previous commit, so cancel them. A manual run is never cancelled by another.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
   acceptance:
-    name: Auth and two-account communication journeys
+    name: Auth and two-account communication journeys (${{ matrix.project }})
+    # Each project gets its own Laravel process and in-memory database.
+    # Keep one worker inside the runner so fixture resets cannot race.
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [desktop, mobile, iphone-webkit]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
 
@@ -44,8 +52,8 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: vendor
-          key: composer-${{ hashFiles('composer.lock') }}
-          restore-keys: composer-
+          key: composer-browser-${{ runner.arch }}-${{ matrix.project }}-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-browser-${{ runner.arch }}-${{ matrix.project }}-
 
       - name: Install dependencies
         timeout-minutes: 4
@@ -65,6 +73,7 @@ jobs:
         run: bash scripts/build-embedded-auth-assets.sh
 
       - name: Run auth, identity, and two-account backend journeys
+        if: matrix.project == 'desktop'
         run: |
           php artisan test \
             tests/Feature/Auth/AuthFlowTest.php \
@@ -77,6 +86,7 @@ jobs:
             tests/Feature/Chat/ChatApiTest.php
 
       - name: Run identity, blocking, communication, and activity Jest tests
+        if: matrix.project == 'desktop'
         run: |
           pnpm exec jest --runInBand \
             resources/js/components/navbar.test.tsx \
@@ -87,20 +97,26 @@ jobs:
             resources/js/community/StartDiscussion.test.tsx \
             resources/js/user/activity.test.tsx
 
-      - name: Install Chromium and WebKit for browser journeys
-        run: pnpm exec playwright install --with-deps chromium webkit
+      - name: Install the browser used by this project
+        env:
+          BROWSER: ${{ matrix.project == 'iphone-webkit' && 'webkit' || 'chromium-headless-shell' }}
+        run: pnpm exec playwright install --with-deps "$BROWSER"
 
-      - name: Run desktop, mobile and iPhone WebKit browser journeys
-        run: pnpm run test:browser
+      - name: Run browser journeys
+        env:
+          PROJECT: ${{ matrix.project }}
+        run: pnpm run test:browser --project="$PROJECT"
 
       - name: Run embedded identity-provider OAuth browser journey
-        run: pnpm exec playwright test --config=tests/embedded/playwright.config.mjs
+        if: matrix.project == 'desktop'
+        # Keep the desktop traces and screenshots when Playwright clears its output.
+        run: pnpm exec playwright test --config=tests/embedded/playwright.config.mjs --output=test-results/embedded
 
       - name: Upload browser failure traces and screenshots
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: browser-failures
+          name: browser-failures-${{ matrix.project }}
           path: test-results/
           if-no-files-found: ignore
           retention-days: 7
@@ -109,7 +125,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: event-ux-screenshots
+          name: event-ux-screenshots-${{ matrix.project }}
           path: test-results/**/event-*.png
           if-no-files-found: ignore
           retention-days: 7

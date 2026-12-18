@@ -6,10 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Models\Event;
 use App\Models\User;
 use App\Services\Events\EventAccess;
+use App\Services\Events\EventAttendeeDirectory;
 use App\Services\Events\EventPresenter;
 use App\Services\Events\EventSettings;
 use App\Services\Media\MediaResponseService;
-use App\Support\BlockGraph;
 use App\Support\UserPresenter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -22,6 +22,7 @@ class EventController extends Controller
         private readonly EventAccess $access,
         private readonly EventPresenter $presenter,
         private readonly EventSettings $settings,
+        private readonly EventAttendeeDirectory $directory,
     ) {}
 
     public function page(Request $request, ?User $user = null): View|RedirectResponse
@@ -31,8 +32,8 @@ class EventController extends Controller
             return redirect()->route('media.upload', ['to' => 'event', 'shared' => 1]);
         }
 
-        abort_if($user !== null && ($user->trashed() || ! $user->isActive() || ! $user->isApproved()
-            || ! BlockGraph::canViewIdentity($request->user(), $user->id)), 404, 'Not found.');
+        // An attendee this account cannot discover answers as a missing one.
+        abort_if($user !== null && ! $this->directory->canDiscover($request->user(), $user->id), 404, 'Not found.');
 
         return view('events.index', ['initialData' => ['eventApp' => $this->settings->payload($request->user())]]);
     }
@@ -52,8 +53,7 @@ class EventController extends Controller
 
     public function attendees(Request $request, MediaResponseService $media): JsonResponse
     {
-        $query = User::query()->active()->whereNotNull('approved_at')->with('profilePicture');
-        BlockGraph::visibleTo($query, $request->user(), 'users.id');
+        $query = $this->directory->discoverableBy(User::query(), $request->user())->with('profilePicture');
 
         return response()->json([
             'success' => true,

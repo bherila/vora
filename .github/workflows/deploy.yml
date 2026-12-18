@@ -33,4 +33,5 @@ jobs:
     with:
       environment: event-prod
       host_profile: linux
+      primary_archive: ${{ needs.release.outputs.tested_archive }}
     secrets: inherit
