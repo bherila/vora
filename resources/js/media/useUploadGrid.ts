@@ -485,14 +485,18 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
       const signals = new Set([...uploads.current.values()].map(({ controller: upload }) => upload.signal));
       const stall = { signals, since: returnedAt, quietMs: STALE_AFTER_MS };
       const unresolved = tilesRef.current.some((tile) => tile.status === 'failed' && tile.reservation !== null);
-      const known = tilesRef.current.some((tile) => tile.media !== null || tile.reservation !== null);
+      // An upload can finish while the read is in flight. Absence only means
+      // anything for rows we already knew about when the read began.
+      const known = new Set(tilesRef.current.flatMap((tile) => tile.media ? [tile.media.id]
+        : tile.reservation ? [tile.reservation.mediaId] : []));
       const pending = signedBackIn || (resume && (countStalledRequests(stall) > 0 || tilesRef.current.some(resumable)));
-      if (!known && !pending) return;
+      if (!known.size && !pending) return;
 
       let state: BatchState | null = null;
-      if (known) {
+      if (known.size) {
         try {
-          state = await readBatchState(batch, (summary) => unresolved || (summary?.submitted_count ?? 0) > knownSubmitted.current, controller.signal);
+          state = await readBatchState(batch, (summary) => unresolved || (summary?.submitted_count ?? 0) > knownSubmitted.current
+            || (summary !== null && summary.not_submitted_count < known.size), controller.signal);
         } catch (error) {
           if (!current()) return;
           const status = error instanceof UploadHttpError ? error.status : null;
@@ -511,21 +515,27 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
         }
         if (!current()) return;
         rechecks.current = 0;
-        settle(state);
+        settle(state, known);
       }
 
+      // Incomplete snapshots can prove a reservation is pending, never that
+      // it is safe to retry a missing one.
+      const canResume = (tile: GridTile): boolean => !tile.reservation || state?.rows?.get(tile.reservation.mediaId) === false;
       if (signedBackIn) {
         blocked.current = null;
         setNotice(null);
-        update((items) => items.map((tile) => tile.failure === 'sign-in'
-          ? { ...tile, status: tile.reservation || tile.hash !== null ? 'waiting' : 'checking', error: null, failure: undefined } : tile));
+        update((items) => items.map((tile) => {
+          if (tile.failure !== 'sign-in') return tile;
+          if (!canResume(tile)) return { ...tile, failure: 'transient', error: 'Could not confirm this upload.' };
+          return { ...tile, status: tile.reservation || tile.hash !== null ? 'waiting' : 'checking', error: null, failure: undefined };
+        }));
         resumed++;
       } else {
         setNotice((previous) => previous === 'check-failed' ? null : previous);
       }
       if (resume) {
         resumed += expediteStalledRequests(stall);
-        const ids = new Set(tilesRef.current.filter(resumable).map((tile) => tile.id));
+        const ids = new Set(tilesRef.current.filter((tile) => resumable(tile) && canResume(tile)).map((tile) => tile.id));
         if (ids.size > 0) {
           update((items) => items.map((tile) => ids.has(tile.id)
             ? { ...tile, status: 'waiting', error: null, progress: 0, failure: undefined, autoResumes: (tile.autoResumes ?? 0) + 1 } : tile));
@@ -545,33 +555,29 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     }
 
     /** Apply what the server holds, trusting only rows it returned. */
-    function settle({ summary, rows, complete }: BatchState): void {
-      if (rows) {
-        const finished: string[] = [];
-        update((items) => items.map((tile) => {
-          if (tile.status !== 'failed' || !tile.reservation) return tile;
-          const ready = rows.get(tile.reservation.mediaId);
-          if (ready === true) {
-            // The server finished it; the response was lost.
-            if (tile.reservation.sessionKey) finished.push(tile.reservation.sessionKey);
-            return { ...tile, status: 'uploaded', progress: 100, error: null, failure: undefined, reservation: null,
-              media: { id: tile.reservation.mediaId, ulid: tile.reservation.mediaUlid ?? null }, processing: tile.type === 'video' };
-          }
-          // Released elsewhere: a new attempt reserves again.
-          return ready === undefined && complete ? { ...tile, reservation: null } : tile;
-        }));
-        finished.forEach(removeMultipartSession);
-      }
-      // Submitted since this page last knew, by an interrupted Submit here or
-      // another tab: leave those out of what remains. Submit stays explicit.
-      if (summary && rows && complete && summary.submitted_count > knownSubmitted.current) {
-        const increase = summary.submitted_count - knownSubmitted.current;
+    function settle({ summary, rows, complete }: BatchState, known: ReadonlySet<number>): void {
+      if (!rows) return;
+      const finished: string[] = [];
+      let gone = 0;
+      update((items) => items.filter((tile) => {
+        // Submitted or discarded elsewhere. Never create a fresh reservation.
+        const id = tile.media?.id ?? (tile.status === 'failed' ? tile.reservation?.mediaId : undefined);
+        if (!complete || id === undefined || !known.has(id) || rows.has(id)) return true;
+        if (tile.reservation?.sessionKey) finished.push(tile.reservation.sessionKey);
+        gone++;
+        return false;
+      }).map((tile) => {
+        if (tile.status !== 'failed' || !tile.reservation || !rows.get(tile.reservation.mediaId)) return tile;
+        // The server finished it; the response was lost.
+        if (tile.reservation.sessionKey) finished.push(tile.reservation.sessionKey);
+        return { ...tile, status: 'uploaded', progress: 100, error: null, failure: undefined, reservation: null,
+          media: { id: tile.reservation.mediaId, ulid: tile.reservation.mediaUlid ?? null }, processing: tile.type === 'video' };
+      }));
+      finished.forEach(removeMultipartSession);
+      if (summary && complete && summary.submitted_count > knownSubmitted.current) {
+        const submitted = Math.min(gone, summary.submitted_count - knownSubmitted.current);
         knownSubmitted.current = summary.submitted_count;
-        const gone = new Set(tilesRef.current.filter((tile) => tile.status === 'uploaded' && tile.media && !rows.has(tile.media.id)).map((tile) => tile.id));
-        if (gone.size > 0 && gone.size <= increase) {
-          update((items) => items.filter((tile) => !gone.has(tile.id)));
-          setAlreadySubmitted((count) => count + gone.size);
-        }
+        if (submitted) setAlreadySubmitted((count) => count + submitted);
       }
     }
   }, [update, poke, block, showResuming]);
