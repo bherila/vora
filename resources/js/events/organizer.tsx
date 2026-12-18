@@ -1,6 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { type AccountChange, applyAccountChange, ApproveAccount, blockedMessage, EventUploadReview } from '@/admin/AccountControls';
 import { BROWSING_PAGE_WIDTH } from '@/components/page-width';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -35,16 +36,6 @@ interface OrganizerResponse {
   data: OrganizerAttendee[];
   events: OrganizerEvent[];
   meta: PageMeta;
-}
-
-function blockedMessage(reason: string | null): string | null {
-  switch (reason) {
-    case 'email_verification': return 'Waiting for email verification.';
-    case 'minimum_age': return 'Does not meet the current age policy. Check account details in Admin → Users.';
-    case 'verification_required': return 'Age confirmation is required in Admin → Users.';
-    case 'account_unavailable': return 'This account is disabled, banned or deactivated. Manage it in Admin → Users.';
-    default: return null;
-  }
 }
 
 interface AttendeeAccessDialogProps {
@@ -82,11 +73,12 @@ function AttendeeAccessDialog({ attendee, events, onClose, onSaved }: AttendeeAc
         <p className="text-sm text-muted-foreground">Changes take effect immediately. Items the attendee already saved stay available to them, privately.</p>
         {attendee.is_admin && <p className="text-sm">Administrators can access every Event regardless of these selections.</p>}
         {everyone.length > 0 && <p className="text-sm">All approved attendees can access: {everyone.map((event) => event.name).join(', ')}.</p>}
+        {!attendee.can_manage_access && <p className="text-sm">You can remove existing Event access. This account cannot join additional Events.</p>}
         <fieldset disabled={busy} className="space-y-3">
           <legend className="mb-2 text-sm font-medium">Selected-attendee Events</legend>
           {specific.length === 0 && <p className="text-sm text-muted-foreground">There are no selected-attendee Events yet.</p>}
           {specific.map((event) => <label key={event.ulid} className="flex items-center gap-3 text-sm">
-            <input type="checkbox" checked={selected.includes(event.ulid)} onChange={(change) => setSelected((ids) => change.target.checked ? [...ids, event.ulid] : ids.filter((id) => id !== event.ulid))} />
+            <input type="checkbox" disabled={!attendee.can_manage_access && !attendee.event_ulids.includes(event.ulid)} checked={selected.includes(event.ulid)} onChange={(change) => setSelected((ids) => change.target.checked ? [...ids, event.ulid] : ids.filter((id) => id !== event.ulid))} />
             {event.name}
           </label>)}
         </fieldset>
@@ -139,18 +131,15 @@ export function EventOrganizerPage() {
     return () => { requestVersion.current += 1; };
   }, [load]);
 
-  async function changeAttendee(attendee: OrganizerAttendee, approve: boolean): Promise<void> {
+  async function changeAttendee(attendee: OrganizerAttendee, change: AccountChange): Promise<void> {
     setBusyIds((ids) => [...ids, attendee.id]);
     setError('');
     setNotice('');
     try {
-      if (approve) {
-        await fetchWrapper.post(`/api/admin/users/${attendee.id}/approve`, {});
-        setNotice(`${attendee.display_name} is approved. You can now choose their Event access.`);
-      } else {
-        await fetchWrapper.patch(`/api/admin/users/${attendee.id}`, { event_uploads_auto_approved: !attendee.event_uploads_auto_approved });
-        setNotice(`Upload review settings updated for ${attendee.display_name}.`);
-      }
+      await applyAccountChange(attendee.id, change);
+      setNotice(change === 'approve'
+        ? `${attendee.display_name} is approved. You can now choose their Event access.`
+        : `Upload review settings updated for ${attendee.display_name}.`);
       await load();
     } catch (failure) {
       setError(eventError(failure));
@@ -190,9 +179,11 @@ export function EventOrganizerPage() {
           </div>
           {blocked && <p className="text-sm">{blocked}</p>}
           <p className="text-sm">{attendee.is_admin ? 'Administrator access to every Event.' : `Selected Events: ${memberships.length ? memberships.map((event) => event.name).join(', ') : 'None'}. All-attendee Events become available after account approval and eligibility checks.`}</p>
-          <div className="flex flex-wrap gap-2">{!attendee.approved && <Button size="sm" aria-label={`Approve ${attendee.display_name}`} disabled={busy || !attendee.can_approve} onClick={() => void changeAttendee(attendee, true)}>Approve</Button>}<Button size="sm" variant="outline" aria-label={`Edit Event access for ${attendee.display_name}`} disabled={busy || !attendee.can_manage_access} onClick={() => setEditing(attendee)}>Edit Event access</Button></div>
-          <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" aria-label={`Skip upload review for ${attendee.display_name}`} checked={attendee.event_uploads_auto_approved} disabled={busy} onChange={() => void changeAttendee(attendee, false)} /><span>Publish this attendee’s Event uploads without review.</span></label>
-          <p className="text-xs text-muted-foreground">Applies to future completed Event uploads. Account approval and Event access are still required.</p>
+          <div className="flex flex-wrap gap-2">
+            {!attendee.approved && <ApproveAccount busy={busy} name={attendee.display_name} blocker={blocked} canApprove={attendee.can_approve} onChange={(change) => changeAttendee(attendee, change)} />}
+            <Button size="sm" variant="outline" aria-label={`Edit Event access for ${attendee.display_name}`} disabled={busy || (!attendee.can_manage_access && memberships.length === 0)} onClick={() => setEditing(attendee)}>Edit Event access</Button>
+          </div>
+          <EventUploadReview busy={busy} name={attendee.display_name} exempt={attendee.event_uploads_auto_approved} onChange={(change) => changeAttendee(attendee, change)} />
         </CardContent></Card>;
       })}
     </div>}

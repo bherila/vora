@@ -111,6 +111,12 @@ class AttendeeAccessTest extends TestCase
         $this->patchJson('/api/admin/events/'.$ulid, ['member_ids' => [$guest->id]])->assertOk()
             ->assertJsonPath('data.member_ids', [$guest->id]);
 
+        $guest->forceFill(['is_disabled' => true])->save();
+        $this->patchJson('/api/admin/events/'.$ulid, ['member_ids' => [$guest->id]])->assertOk();
+        $this->patchJson('/api/admin/events/'.$ulid, ['member_ids' => []])->assertOk();
+        $this->patchJson('/api/admin/events/'.$ulid, ['member_ids' => [$guest->id]])->assertUnprocessable();
+        $guest->forceFill(['is_disabled' => false])->save();
+
         // Manage attendees applies the same rule to the same people.
         foreach ([$banned, $young, $unverified] as $ineligible) {
             $this->putJson('/api/admin/events/attendees/'.$ineligible->id.'/access', ['event_ulids' => [$ulid]])->assertUnprocessable();

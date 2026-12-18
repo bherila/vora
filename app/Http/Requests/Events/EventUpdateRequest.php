@@ -29,9 +29,9 @@ class EventUpdateRequest extends FormRequest
             'original_downloads' => ['sometimes', Rule::enum(EventOriginalDownloads::class)],
             'starts_at' => ['sometimes', 'nullable', 'date'], 'ends_at' => ['sometimes', 'nullable', 'date'],
             'member_ids' => ['sometimes', 'array', 'max:1000'],
-            'member_ids.*' => ['integer', 'distinct', Rule::exists('users', 'id')->where(fn ($query) => $query
-                ->whereNotNull('approved_at')->whereNull('deleted_at')->whereNull('deactivated_at')->where('is_disabled', false)
-                ->where(fn ($active) => $active->whereNull('banned_at')->orWhere('ban_hides_content', false)))],
+            // EventAdminController checks eligibility for additions under lock.
+            // Current members may stay even if they no longer qualify.
+            'member_ids.*' => ['integer', 'distinct', Rule::exists('users', 'id')->whereNull('deleted_at')],
         ];
     }
 
