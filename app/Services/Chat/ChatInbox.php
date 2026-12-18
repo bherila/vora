@@ -6,11 +6,12 @@ use App\Models\ChatConversation;
 use App\Models\ChatParticipant;
 use App\Models\FollowRequest;
 use App\Models\User;
+use App\Support\InstanceFeatures;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 
 final class ChatInbox
 {
-    public function __construct(private readonly ChatGate $gate) {}
+    public function __construct(private readonly ChatGate $gate, private readonly ChatRequests $requests) {}
 
     /**
      * Whether Messages has anything for the viewer: a conversation it can see,
@@ -20,7 +21,8 @@ final class ChatInbox
     public function hasAnyone(User $viewer): bool
     {
         return $this->gate->constrainVisibleConversations(ChatConversation::query(), $viewer)->exists()
-            || FollowRequest::query()
+            || $this->requests->incoming($viewer)->exists()
+            || InstanceFeatures::enabled('following') && FollowRequest::query()
                 ->where('requester_id', $viewer->id)
                 ->whereNull('recipient_character_id')
                 ->where('status', FollowRequest::STATUS_ACCEPTED)
@@ -56,7 +58,9 @@ final class ChatInbox
             })
             ->select('chat_conversations.id');
 
-        return (int) ChatParticipant::query()
+        $pending = $this->requests->incoming($viewer)->whereNotExists(fn (QueryBuilder $mutes) => $mutes->from('mutes')->where('user_id', $viewer->id)->whereColumn('muted_user_id', 'users.id')->whereNull('muted_character_id'))->count();
+
+        return $pending + (int) ChatParticipant::query()
             ->where('user_id', $viewer->id)
             ->whereIn('conversation_id', $visibleConversationIds)
             ->sum('unread_count');

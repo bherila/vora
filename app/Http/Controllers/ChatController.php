@@ -13,6 +13,7 @@ use App\Models\ChatParticipant;
 use App\Models\User;
 use App\Services\Chat\ChatGate;
 use App\Services\Chat\ChatInbox;
+use App\Services\Chat\ChatRequests;
 use App\Services\Chat\ChatService;
 use App\Support\ChatCursor;
 use App\Support\ChatPresenter;
@@ -40,7 +41,7 @@ class ChatController extends Controller
         return view('chat.index');
     }
 
-    public function index(ListChatConversationsRequest $request): JsonResponse
+    public function index(ListChatConversationsRequest $request, ChatRequests $requests): JsonResponse
     {
         $viewer = $request->user();
         $query = $this->gate
@@ -75,6 +76,8 @@ class ChatController extends Controller
 
         return response()->json([
             'success' => true,
+            'requests' => $cursor ? [] : $requests->incoming($viewer)->orderBy('cr.created_at')->orderBy('users.id')->limit(self::PAGE_SIZE)
+                ->get(['users.public_ulid', 'users.display_name', 'users.name'])->map(fn (User $user): array => ['id' => $user->public_ulid, 'display_name' => $user->display_name ?: $user->name]),
             'data' => $page
                 ->map(fn (ChatConversation $conversation): array => $this->presenter->conversation($conversation, $viewer)),
             'next_cursor' => $hasMore && $last instanceof ChatConversation

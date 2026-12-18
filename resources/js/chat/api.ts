@@ -63,6 +63,10 @@ export const chatApi = {
     return requestJson(`/api/chat/conversations/${encodedPath(id)}`);
   },
 
+  connection(id: string, action: 'ask' | 'accept' | 'decline'): Promise<ChatEnvelope<{ conversation?: string; status?: string }>> {
+    return requestJson(`/api/chat/requests/${encodedPath(id)}/${action}`, { method: 'POST' });
+  },
+
   createConversation(recipientId: string): Promise<ChatEnvelope<ChatConversation>> {
     return requestJson('/api/chat/conversations', {
       method: 'POST',

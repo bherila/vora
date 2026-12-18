@@ -76,12 +76,16 @@ export function preferenceValues(state: SiteFeaturesState): PreferenceValues {
   return Object.fromEntries(state.preferences.map((preference) => [preference.key, preference.value]));
 }
 
+export function requirements(feature: SiteFeatureRow, values: FeatureValues): string[] {
+  return feature.key === 'chat' && values.events ? [] : feature.requires;
+}
+
 /** Features that would be on without something they need. */
 export function unmetRequirements(features: SiteFeatureRow[], values: FeatureValues): UnmetRequirement[] {
   const byKey = new Map(features.map((feature) => [feature.key, feature]));
   return features.flatMap((feature) => {
     if (!values[feature.key]) return [];
-    const missing = feature.requires
+    const missing = requirements(feature, values)
       .filter((key) => !values[key])
       .map((key) => byKey.get(key))
       .filter((row): row is SiteFeatureRow => row !== undefined);
@@ -90,8 +94,8 @@ export function unmetRequirements(features: SiteFeatureRow[], values: FeatureVal
 }
 
 /** Features that need the given one. */
-export function neededBy(features: SiteFeatureRow[], key: string): SiteFeatureRow[] {
-  return features.filter((feature) => feature.requires.includes(key));
+export function neededBy(features: SiteFeatureRow[], key: string, values: FeatureValues): SiteFeatureRow[] {
+  return features.filter((feature) => requirements(feature, values).includes(key));
 }
 
 function optionAvailable(option: PreferenceOption | undefined, values: FeatureValues): boolean {

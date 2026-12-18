@@ -263,7 +263,7 @@ final class SiteFeatures
     {
         $conflicts = [];
         foreach (SiteFeature::cases() as $feature) {
-            foreach (($features[$feature->value] ?? false) ? $feature->requires() : [] as $required) {
+            foreach (($features[$feature->value] ?? false) ? $feature->requires($features['events'] ?? false) : [] as $required) {
                 if (! ($features[$required->value] ?? false)) {
                     $conflicts[] = [
                         'feature' => $feature->value,

@@ -5,6 +5,7 @@ export type OriginalDownloads = 'everyone' | 'owners_and_organizers';
 export type OriginalDownloadOverride = 'inherit' | 'allow' | 'block';
 
 export interface EventAttendee {
+  chat_id?: string;
   id: number;
   display_name: string;
   avatar_url?: string | null;

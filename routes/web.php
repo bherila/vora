@@ -34,6 +34,7 @@ use App\Http\Controllers\CanonicalDiscussionController;
 use App\Http\Controllers\CharacterController;
 use App\Http\Controllers\CharacterProfileController;
 use App\Http\Controllers\ChatController;
+use App\Http\Controllers\ChatRequestController;
 use App\Http\Controllers\ExploreController;
 use App\Http\Controllers\FavoriteController;
 use App\Http\Controllers\FeedController;
@@ -238,6 +239,8 @@ Route::middleware(['auth', 'approved'])->group(function () {
     Route::get('/api/blocks', [BlockController::class, 'index']);
     Route::delete('/api/blocks/{block}', [BlockController::class, 'destroy']);
     Route::prefix('api/chat')->group(function () {
+        Route::post('/requests/{account}/{action}', [ChatRequestController::class, 'handle'])
+            ->whereUlid('account')->whereIn('action', ['ask', 'accept', 'decline'])->middleware('throttle:10,1,chat-request');
         Route::get('/sync', [ChatController::class, 'sync']);
         Route::get('/unread-count', [ChatController::class, 'unreadCount']);
         Route::get('/conversations', [ChatController::class, 'index']);

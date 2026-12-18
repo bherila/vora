@@ -238,3 +238,12 @@ An agent can propose a list but cannot consent. An authenticated browser shows a
   request. Revocation cannot invalidate a key already delivered to a player.
   Authorized viewers can save what they play. See
   [the bucket inventory](docs/media/storage-and-buckets.md) for uncovered data.
+
+### Guest message requests
+
+With Messaging and Events enabled, guests who currently share an Event can send
+one content-free request per pair. Both must be actual attendees, including
+admins. Only the recipient can accept. A decline prevents a repeat invitation.
+Each send requires current shared attendance and acceptance, or current mutual
+account follows with Following enabled. Losing eligibility leaves existing
+participant-only history subject to the normal block rules.
