@@ -10,6 +10,7 @@ use App\Models\ChatParticipant;
 use App\Models\FollowRequest;
 use App\Models\Media;
 use App\Models\Post;
+use App\Models\RefusedSignIn;
 use App\Models\Story;
 use App\Models\StoryInvolvement;
 use App\Models\User;
@@ -41,7 +42,7 @@ class UserAccountService
      * Storage objects are removed first because force-deleting the user only
      * cascades database rows, which would otherwise orphan the R2 objects.
      */
-    public function purge(User $user): void
+    public function purge(User $user, ?User $admin = null): void
     {
         // A previously disabled account may still have links from before
         // revocation was enforced. Check before destructive storage work.
@@ -71,7 +72,7 @@ class UserAccountService
             }
         }
 
-        DB::transaction(function () use ($user): void {
+        DB::transaction(function () use ($user, $admin): void {
             $locked = User::withTrashed()->whereKey($user->id)->lockForUpdate()->firstOrFail();
             $this->checkChatHolds($locked);
             $this->chatState->touchUserAndPeers($user);
@@ -145,7 +146,14 @@ class UserAccountService
                 ->orWhere('recipient_id', $user->id)
                 ->delete();
 
-            $user->forceDelete();
+            // Until deletion, the disabled account holds the binding. A refusal
+            // must commit with the deletion, after both legal hold checks.
+            if ($admin !== null) {
+                RefusedSignIn::recordFor($locked, $admin);
+            }
+            if (! $locked->forceDelete()) {
+                throw new \RuntimeException('Account deletion was cancelled.');
+            }
         });
     }
 
