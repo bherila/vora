@@ -177,6 +177,24 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Interrupted-upload reminders (docs/media/upload-draft-review.md)
+    |--------------------------------------------------------------------------
+    |
+    | One push to an opted-in device after a transfer has shown no progress
+    | for `delay_minutes`. 10 is a starting point, to be checked on slow
+    | connections (#510). A device gets at most one per `device_cooldown_minutes`;
+    | tracking rows expire `ttl_hours` after the page last reported.
+    |
+    */
+
+    'upload_reminders' => [
+        'delay_minutes' => max(1, (int) env('UPLOAD_REMINDER_DELAY_MINUTES', 10)),
+        'device_cooldown_minutes' => 60,
+        'ttl_hours' => 6,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Browser caching of protected images (seconds)
     |--------------------------------------------------------------------------
     |
