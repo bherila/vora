@@ -38,6 +38,7 @@ use App\Services\Media\ShareLinkService;
 use App\Services\Media\VideoChapterService;
 use App\Services\Moderation\RestrictionGate;
 use App\Services\Privacy\PrivacyAuditor;
+use App\Services\Uploads\UploadReminders;
 use App\Support\MediaFilter;
 use App\Support\UserPresenter;
 use Illuminate\Database\Eloquent\Builder;
@@ -307,7 +308,7 @@ class MediaController extends Controller implements HasMiddleware
         return response()->json(['success' => true, 'data' => $session]);
     }
 
-    public function presignMultipartParts(PresignMultipartMediaPartsRequest $request, Media $media): JsonResponse
+    public function presignMultipartParts(PresignMultipartMediaPartsRequest $request, Media $media, UploadReminders $reminders): JsonResponse
     {
         $this->authorizeOr404('complete', $media);
 
@@ -325,6 +326,8 @@ class MediaController extends Controller implements HasMiddleware
         if ($parts === null) {
             return response()->json(['success' => false, 'message' => 'Multipart upload session was not found.'], 404);
         }
+        // Signing more parts shows an opted-in reminder that the transfer is alive.
+        $reminders->touch($media->user_id, $media->upload_batch);
 
         return response()->json(['success' => true, 'data' => $parts]);
     }

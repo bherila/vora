@@ -35,6 +35,11 @@ Schedule::command('media:prepare-videos-for-review')
     ->everyMinute()
     ->withoutOverlapping();
 
+// Opt-in reminders for interrupted uploads: a suspended page cannot run a
+// timer, so the scheduler sends them. Each batch is claimed once, so a run
+// that overlaps or repeats sends nothing twice.
+Schedule::command('uploads:send-reminders')->everyMinute()->withoutOverlapping(5);
+
 // Email delivery records are operational evidence, not history: keep 90 days.
 Schedule::command('model:prune', ['--model' => [MailDelivery::class]])->daily();
 
