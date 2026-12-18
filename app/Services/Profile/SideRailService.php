@@ -33,9 +33,11 @@ class SideRailService
     {
         // Each pending action links into a module's pages; a disabled module
         // contributes no row rather than a count whose link would 404.
-        $profiles = InstanceFeatures::enabled('profiles');
+        $galleries = InstanceFeatures::enabled('galleries');
+        // Follow requests and co-author invites share the requests page.
+        $requests = InstanceFeatures::enabled('following');
         $pending = [];
-        if ($profiles) {
+        if ($requests) {
             $pending[] = [
                 'label' => 'Follow requests',
                 'count' => $viewer->receivedFollowRequests()
@@ -56,14 +58,14 @@ class SideRailService
                 'href' => route('users.follow-requests', [], false),
             ];
         }
-        if ($profiles && InstanceFeatures::enabled('stories')) {
+        if ($requests && InstanceFeatures::enabled('stories')) {
             $pending[] = [
                 'label' => 'Co-author invites',
                 'count' => $viewer->storyAuthorships()->pendingForActiveOwner()->count(),
                 'href' => route('users.follow-requests', [], false),
             ];
         }
-        if ($profiles) {
+        if ($galleries) {
             $pending[] = [
                 'label' => 'Items under review',
                 'count' => $this->underReviewCount($viewer),
@@ -83,7 +85,7 @@ class SideRailService
 
         return [
             'pending_actions' => $pending,
-            'suggested_people' => $profiles ? $this->suggestedPeople($viewer) : [],
+            'suggested_people' => $galleries ? $this->suggestedPeople($viewer) : [],
             'recently_visited' => $this->trail->cards($viewer),
         ];
     }

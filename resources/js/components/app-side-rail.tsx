@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { fetchWrapper } from '@/fetchWrapper';
+import { moduleEnabled } from '@/instance';
 import type { BorderCrop } from '@/media/CroppedImage';
 import { safeInternalUrl } from '@/security/dom-url';
 import { useProfileSetupGate } from '@/user/profile-setup-gate';
@@ -88,6 +89,7 @@ export function FollowSuggestionButton({ person }: FollowSuggestionButtonProps) 
   const [state, setState] = useState<'idle' | 'busy' | 'requested'>('idle');
   const [error, setError] = useState('');
   const { gate, dialog: profileSetupDialog } = useProfileSetupGate('Send follow request');
+  const followingOn = moduleEnabled('following');
 
   const follow = async (): Promise<void> => {
     setState('busy');
@@ -100,6 +102,8 @@ export function FollowSuggestionButton({ person }: FollowSuggestionButtonProps) 
       setError(typeof err === 'string' ? err : 'Could not send the follow request.');
     }
   };
+
+  if (!followingOn) return null;
 
   return (
     <div className="flex shrink-0 flex-col items-end">

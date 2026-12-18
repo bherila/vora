@@ -426,7 +426,7 @@ Route::middleware(['auth', 'approved'])->group(function () {
 
     Route::prefix('api/media')->group(function () {
         Route::get('/', [MediaController::class, 'index']);
-        Route::post('/upload-duplicates', UploadDuplicateController::class)->middleware(['module:profiles', 'throttle:60,1,media-upload-duplicates'])->name('media.upload-duplicates');
+        Route::post('/upload-duplicates', UploadDuplicateController::class)->middleware(['module:galleries', 'throttle:60,1,media-upload-duplicates'])->name('media.upload-duplicates');
         // Each upload compares its hash with the owner's recent photos. Superseded
         // by POST /api/uploads; kept for one release for cached clients.
         Route::post('/', [MediaController::class, 'store'])->middleware('throttle:120,1,media-upload');

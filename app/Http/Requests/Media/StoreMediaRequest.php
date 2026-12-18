@@ -7,6 +7,7 @@ use App\Enums\RestrictionCapability;
 use App\Http\Requests\Concerns\ValidatesAudience;
 use App\Models\Character;
 use App\Rules\AllExist;
+use App\Rules\PersonasEnabled;
 use App\Services\Moderation\RestrictionGate;
 use App\Support\HeifPhoto;
 use App\Support\LivePhoto;
@@ -43,6 +44,7 @@ class StoreMediaRequest extends FormRequest
             'character_id' => [
                 'nullable',
                 'integer',
+                new PersonasEnabled,
                 Rule::exists('characters', 'id')->where('user_id', $this->user()?->id),
             ],
             ...$this->audienceRules(['required_without:character_id']),

@@ -5,6 +5,7 @@ namespace App\Http\Requests\Media;
 use App\Enums\Audience;
 use App\Http\Requests\Concerns\ValidatesAudience;
 use App\Models\Character;
+use App\Rules\PersonasEnabled;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -37,6 +38,7 @@ class UpdateMediaRequest extends FormRequest
                 'sometimes',
                 'nullable',
                 'integer',
+                new PersonasEnabled,
                 Rule::exists('characters', 'id')->where('user_id', $this->user()?->id),
             ],
             ...$this->audienceRules(['sometimes', 'required']),

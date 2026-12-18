@@ -112,8 +112,8 @@ class NavbarHydrationTest extends TestCase
 
     public function test_event_admin_has_one_gallery_link_and_only_enabled_admin_tools(): void
     {
-        config(['instance.modules.events' => true, 'instance.modules.community' => false,
-            'instance.modules.profiles' => false, 'instance.modules.stories' => false, 'instance.modules.interests' => false]);
+        config(['instance.modules.events' => true, 'instance.modules.feed' => false, 'instance.modules.explore' => false,
+            'instance.modules.galleries' => false, 'instance.modules.following' => false, 'instance.modules.stories' => false, 'instance.modules.interests' => false]);
         $admin = User::factory()->admin()->create();
         $navbar = $this->initialData($this->actingAs($admin)->get('/events')->assertOk()->getContent())['navbar'];
         $items = $navbar['adminMenu']['items'];

@@ -1,4 +1,4 @@
-import { findPrivateUploadDuplicates, postUpload, UploadHttpError } from '@/media/uploadRequest';
+import { DESTINATION_UNAVAILABLE, findPrivateUploadDuplicates, isDestinationUnavailable, postUpload, UploadHttpError } from '@/media/uploadRequest';
 
 const originalFetch = globalThis.fetch;
 const request = jest.fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>();
@@ -38,4 +38,16 @@ test('a duplicate reserve error carries the copy already there', async () => {
   const error = await postUpload('/api/uploads', {}).catch((caught: unknown) => caught);
   expect(error).toBeInstanceOf(UploadHttpError);
   expect(error).toMatchObject({ status: 409, duplicate: true, duplicateMatch: { ulid: '01HZOLD0000000000000000000', where: 'library', reusable: true } });
+});
+
+test('a destination turned off on the site is told apart from other refusals', async () => {
+  request.mockResolvedValue(response({ success: false, code: DESTINATION_UNAVAILABLE, feature: 'events', message: 'Events are turned off on this site.' }, 403));
+  const error = await postUpload('/api/uploads', {}).catch((caught: unknown) => caught);
+  expect(error).toMatchObject({ status: 403, code: DESTINATION_UNAVAILABLE, message: 'Events are turned off on this site.' });
+  expect(isDestinationUnavailable(error)).toBe(true);
+
+  request.mockResolvedValue(response({ success: false, message: 'Forbidden.' }, 403));
+  const other = await postUpload('/api/uploads', {}).catch((caught: unknown) => caught);
+  expect(other).toMatchObject({ status: 403, code: null });
+  expect(isDestinationUnavailable(other)).toBe(false);
 });

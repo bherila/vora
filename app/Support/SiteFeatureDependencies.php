@@ -51,6 +51,8 @@ class SiteFeatureDependencies
     {
         $names = implode(' and ', array_map(static fn (SiteFeature $required): string => $required->label(), $missing));
 
-        return $feature->label().' needs '.$names.'. Turn on '.$names.' as well, or leave '.$feature->label().' off.';
+        $reasons = implode(' ', array_filter(array_map(static fn (SiteFeature $required): string => $feature->requirementReason($required), $missing)));
+
+        return trim($feature->label().' needs '.$names.'. '.$reasons).' Turn on '.$names.' as well, or leave '.$feature->label().' off.';
     }
 }

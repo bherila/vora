@@ -9,9 +9,11 @@ account lookup.
 Set `APP_PROFILE=event` in the instance's server `.env` and give it its own
 `APP_NAME` and `APP_URL`. The default `vora` profile retains community behavior.
 Event enables Events, Library, and Favorites, and disables Personas, Stories,
-Chat, community feeds, social profiles, and Interests. Optional
-`MODULE_<NAME>_ENABLED=true|false` overrides control individual modules. Disabled
-modules return 404 from their pages and APIs; existing records remain stored.
+Chat, the activity feed, Explore, personal galleries, following, and Interests.
+Optional `MODULE_<NAME>_ENABLED=true|false` overrides control individual
+modules; `MODULE_COMMUNITY_ENABLED` still seeds `FEED` and `EXPLORE`, and
+`MODULE_PROFILES_ENABLED` seeds `GALLERIES` and `FOLLOWING`. Disabled modules
+return 404 from their pages and APIs; existing records remain stored.
 These are the installation's *deployment defaults*; see
 [Site features](#site-features) for what is in effect once choices are saved.
 `php artisan ops:instance-profile --expect=event` checks the deployment target.
@@ -19,8 +21,7 @@ These are the installation's *deployment defaults*; see
 ## Site features
 
 `App\Support\SiteFeatures` is the one place that decides which features are on
-(`App\Enums\SiteFeature`: events, personas, stories, chat, discussions,
-community, profiles, interests, library, favorites) and five site preferences
+(`App\Enums\SiteFeature`, listed below) and five site preferences
 (`App\Enums\SitePreference`): the guest home (Home page or Event welcome), the
 signed-in home (Events, Feed or Settings), Library access (accounts an admin
 enables, or everyone), the Library's name ("Library" or "My collection", used in
@@ -29,6 +30,45 @@ of Event galleries (Time taken or Recently uploaded).
 Pages, APIs, route gates, Blade, the browser's initial data (`instance.ts`), jobs
 and notifications all read it. The deployment profile does not drive any of
 them.
+
+| Key | Admin label | Needs | What turning it off closes |
+| --- | --- | --- | --- |
+| `events` | Events | | Events, attendee pages, Event uploads |
+| `galleries` | Personal galleries | | `/me`, member profiles and their content, People, city locations, share links, profile uploads |
+| `personas` | Personas | | Personas, their pages and the identity switcher; everyone writes as their account |
+| `stories` | Stories | | Stories, co-author invites, story review |
+| `chat` | Messaging | Following | Messages |
+| `discussions` | Comments | | Comments and replies |
+| `feed` | Activity feed | | Feed, posts, reactions, announcements, side rail, Your activity, post review |
+| `explore` | Explore | | Explore and its discovery APIs |
+| `following` | Following | | Follow requests, follower lists, persona follows |
+| `interests` | Interests | Personal galleries | Interests and their admin pages |
+| `library` | Library and collections | | Library, collections, Library uploads |
+| `favorites` | Favorites | | Favorites and Event featured curators |
+
+Always available whatever is off: account settings, the basic profile and
+picture, Your media (unsubmitted uploads included), privacy, blocking,
+reporting, moderation of reports, export and deletion. Turning a feature off
+hides its surfaces; it never changes an audience, membership or follow, and
+turning it back on applies the permissions in effect then. Notifications of a
+disabled feature are not sent (a queued one is checked again when it is
+delivered), and stored ones are left out of the list and the unread count until
+the feature returns.
+
+`SiteFeature::requires()` lists what each feature needs. A save is validated as
+a whole configuration: a feature on without one it needs is refused with a
+message naming both ways to resolve it (turn the requirement on, or the feature
+off). Nothing is ever turned on by itself. A state saved before a requirement
+existed keeps working as saved; `SiteFeatures::unmetRequirements()` lists what
+the next save must resolve.
+
+**Upload destinations.** When a destination's feature is off, reserving into it,
+checking duplicates for it, choosing it for an upload session and submitting to
+it are refused with `403` and `"code": "destination_unavailable"` (and the
+feature), so a transfer already under way stops. Files already uploaded stay
+private drafts in Your media; nothing is moved or shared anywhere else. The
+upload page and the background uploader pause that session and explain the
+choices: keep the files, choose another destination, or remove them.
 
 **Precedence, per key:** a saved choice wins; otherwise a
 `MODULE_<NAME>_ENABLED` override; otherwise the `APP_PROFILE` default in
@@ -80,6 +120,13 @@ forgets it before the next job. Writes clear the cached row after they commit,
 and the cache keeps it for at most a minute, so web and queue processes follow a
 change on their next request or job, and at worst within a minute. No cache
 clear, configuration rebuild or restart is needed.
+
+**Schema upgrades.** The row records its schema. Schema 2 split `community`
+into `feed` and `explore`, and `profiles` into `galleries` and `following`: a
+schema 1 row's value is copied to each key split from it, so the site behaves
+as before. Every save also writes `community` and `profiles` (on only when every
+key split from them is on) so a rollback to the schema 1 release keeps every
+surface an admin turned off, off.
 
 **Rollback.** Releases before this one ignore the row and follow `.env` again;
 returning to this release restores the saved choices. Rolling back the

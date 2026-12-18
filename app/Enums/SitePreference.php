@@ -114,7 +114,7 @@ enum SitePreference: string
     {
         return match ($this->value.'.'.$option) {
             'guest_home.event_welcome', 'signed_in_home.events' => SiteFeature::Events,
-            'signed_in_home.feed' => SiteFeature::Community,
+            'signed_in_home.feed' => SiteFeature::Feed,
             default => null,
         };
     }

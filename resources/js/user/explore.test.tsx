@@ -21,7 +21,7 @@ jest.mock('@/initialData', () => ({
   readInitialData: () => ({ explore: mockInitial }),
 }));
 let mockProfilesEnabled = true;
-jest.mock('@/instance', () => ({ moduleEnabled: (module: string) => module !== 'profiles' || mockProfilesEnabled }));
+jest.mock('@/instance', () => ({ moduleEnabled: (module: string) => !['galleries', 'following'].includes(module) || mockProfilesEnabled }));
 jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.fn(), patch: jest.fn() } }));
 jest.mock('@/media/useMediaListing', () => ({
   useMediaListing: (_endpoint: string, filters: { type: MediaTypeFilter; interestIds: number[] }) => {

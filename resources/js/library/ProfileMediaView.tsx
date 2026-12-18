@@ -66,7 +66,7 @@ interface ProfileMediaViewProps {
    * becomes summary cards widest-first with public links and Explore listing
    * split out, and each item says whether Explore lists it or a link is live.
    * `uploads` is the Your media page, on every instance: the page supplies the
-   * heading, and bulk privacy edits need the profiles module.
+   * heading, and bulk privacy edits need personal galleries.
    */
   variant?: 'library' | 'privacy' | 'uploads';
 }
@@ -80,7 +80,7 @@ interface ProfileMediaViewProps {
 export function ProfileMediaView({ characters, variant = 'library' }: ProfileMediaViewProps) {
   const privacy = variant === 'privacy';
   // Privacy edits publish to a profile; without one, owners can still filter and delete.
-  const canEdit = moduleEnabled('profiles');
+  const canEdit = moduleEnabled('galleries');
   const [audience, setAudience] = useState<VisibilityFilter | ''>('');
   const [postedAs, setPostedAs] = useState('');
   const [type, setType] = useState<MediaTypeFilter>('all');

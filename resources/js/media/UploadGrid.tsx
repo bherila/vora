@@ -18,7 +18,7 @@ import { closeLocalBatch } from '@/media/localUploadQueue';
 import { type Audience, formatBytes } from '@/media/types';
 import { type MediaUploadDestination, type ProfileUploadContext, type UploadCollectionOption, type UploadEventOption } from '@/media/uploadDestination';
 import { unfiledLabel, UploadDestinationPicker } from '@/media/UploadDestinationPicker';
-import { fetchBatchMedia, pageDestination, pageOwnerId, serverDestination, submitUploads, type UnsubmittedBatch } from '@/media/uploadGridApi';
+import { destinationUnavailable, fetchBatchMedia, pageDestination, pageOwnerId, serverDestination, submitUploads, type UnsubmittedBatch } from '@/media/uploadGridApi';
 import { UploadGridTile } from '@/media/UploadGridTile';
 import { UploadIdentityChips } from '@/media/UploadIdentityChips';
 import { findRecovery, forgetUpload, type LocalRecovery, type Recovery, rememberUpload } from '@/media/uploadRecovery';
@@ -522,6 +522,14 @@ export function UploadGrid({
       setSelecting(false);
       finished = true;
     } catch (error) {
+      // Refused because the site turned this destination off: pause and
+      // explain. Nothing more is submitted, here or anywhere else.
+      const unavailable = await destinationUnavailable(target);
+      if (unavailable !== null) {
+        grid.pauseForDestination(unavailable);
+        if (confirmed > 0) setSubmitWarning(`${plural(confirmed, 'file')} confirmed before it was turned off. The rest stay private in Your media.`);
+        return;
+      }
       if (requestIds.current.size > 0) {
         const progress = confirmed ? `${plural(confirmed, 'file')} confirmed. ` : '';
         setSubmitWarning(`${progress}Some files may already be shared. Retry with the same settings to finish. Discard only removes files still awaiting submission.`);
@@ -547,7 +555,7 @@ export function UploadGrid({
   const verb = isProfile ? `Post ${plural(expected, 'file')}` : compact ? `Add ${plural(expected, 'file')}` : `Add ${plural(expected, 'file')} to ${place}`;
   const submitLabel = eventCheck.checking ? 'Checking event…' : submitting ? `Submitting ${submitCount} of ${expected}…` : busy && compact ? 'Waiting for uploads…' : verb;
   const submitDisabled = busy || eventCheck.checking || eventCheck.failed || working || submitting || target === null || ulids.length + unknown.length === 0
-    || grid.notice === 'sign-in' || grid.notice === 'account';
+    || grid.notice === 'sign-in' || grid.notice === 'account' || grid.notice === 'destination';
   const left = activeCount + waitingCount;
   const chooseBeforeSubmit = target === null && tiles.length > 0;
   const needsEvent = target === null && destination.kind === 'event';
@@ -762,6 +770,10 @@ export function UploadGrid({
       {grid.choiceError && <p role="alert" className="text-sm">Could not save the destination for resume. You can still submit here.</p>}
       {grid.notice === 'sign-in' && <p role="alert" className="text-sm">Your sign-in expired, so uploading is paused. Files not yet sent stay on this page. <a className="underline" href="/login" target="_blank" rel="noopener noreferrer">Sign in</a> in a new tab, then come back here. <button type="button" className="underline" onClick={() => grid.recheck()}>Check again</button></p>}
       {grid.notice === 'account' && <p role="alert" className="text-sm">This browser is now signed in to a different account. Nothing more is uploaded from this page.</p>}
+      {grid.notice === 'destination' && <div role="alert" className="space-y-1 text-sm">
+        <p>{grid.destinationNotice ?? 'This destination is turned off on this site.'} Uploading here is paused, and nothing was sent anywhere else.</p>
+        <p><a className="underline" href="/me/media">Your media</a> keeps the files already uploaded. <button type="button" className="underline" onClick={() => grid.retry()}>Try again</button></p>
+      </div>}
       {grid.notice === 'check-failed' && <p role="alert" className="text-sm">Couldn’t check your uploads with the server. <button type="button" className="underline" onClick={() => grid.recheck()}>Try again</button></p>}
       {grid.alreadySubmitted > 0 && <p role="status" className="text-sm">{plural(grid.alreadySubmitted, 'file')} already submitted. Only the remaining files are shown.</p>}
       {submitWarning && <p role="alert" className="text-sm">{submitWarning}</p>}

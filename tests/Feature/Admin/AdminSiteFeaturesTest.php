@@ -8,7 +8,6 @@ use App\Models\SiteFeatureChange;
 use App\Models\User;
 use App\Support\InstanceFeatures;
 use App\Support\RateLimits;
-use App\Support\SiteFeatureDependencies;
 use App\Support\SiteFeatures;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\RateLimiter;
@@ -88,7 +87,7 @@ class AdminSiteFeaturesTest extends TestCase
         $home = collect($data['preferences'])->firstWhere('key', 'signed_in_home');
         $this->assertSame([
             ['value' => 'events', 'label' => 'Events', 'requires' => 'events', 'notice' => null],
-            ['value' => 'feed', 'label' => 'Feed', 'requires' => 'community', 'notice' => null],
+            ['value' => 'feed', 'label' => 'Feed', 'requires' => 'feed', 'notice' => null],
             ['value' => 'settings', 'label' => 'Settings', 'requires' => null, 'notice' => null],
         ], $home['options']);
         $this->assertSame(['taken', 'recent'], array_column(collect($data['preferences'])->firstWhere('key', 'gallery_sort')['options'], 'value'));
@@ -190,38 +189,30 @@ class AdminSiteFeaturesTest extends TestCase
 
     public function test_a_missing_dependency_is_explained_and_nothing_is_switched_on_to_satisfy_it(): void
     {
-        // PR 2 declares the real dependencies; this one stands in for them.
-        $this->app->instance(SiteFeatureDependencies::class, new class extends SiteFeatureDependencies
-        {
-            public function requires(SiteFeature $feature): array
-            {
-                return $feature === SiteFeature::Stories ? [SiteFeature::Profiles] : [];
-            }
-        });
-        config(['instance.modules.profiles' => false, 'instance.modules.stories' => false]);
+        config(['instance.modules.following' => false, 'instance.modules.chat' => false]);
         $admin = User::factory()->admin()->create();
 
         $features = collect($this->actingAs($admin)->getJson('/api/admin/features')->assertOk()->json('data.features'))->keyBy('key');
-        $this->assertSame(['profiles'], $features['stories']['requires']);
+        $this->assertSame(['following'], $features['chat']['requires']);
 
-        $this->saveAs($admin, ['stories' => true])->assertUnprocessable()->assertJsonValidationErrors([
-            'features.stories' => 'Stories needs Profiles and personal galleries. Turn on Profiles and personal galleries as well, or leave Stories off.',
+        $this->saveAs($admin, ['chat' => true])->assertUnprocessable()->assertJsonValidationErrors([
+            'features.chat' => 'Messaging needs Following. Only members who follow each other can message each other. Turn on Following as well, or leave Messaging off.',
         ]);
         app()->forgetScopedInstances();
-        $this->assertFalse(InstanceFeatures::enabled('profiles'));
-        $this->assertFalse(InstanceFeatures::enabled('stories'));
+        $this->assertFalse(InstanceFeatures::enabled('following'));
+        $this->assertFalse(InstanceFeatures::enabled('chat'));
         $this->assertFalse(app(SiteFeatures::class)->isSaved());
 
         // Turning off what another feature needs is refused the same way.
-        config(['instance.modules.profiles' => true, 'instance.modules.stories' => true]);
-        $this->saveAs($admin, ['profiles' => false])->assertUnprocessable()->assertJsonValidationErrorFor('features.stories');
+        config(['instance.modules.following' => true, 'instance.modules.chat' => true]);
+        $this->saveAs($admin, ['following' => false])->assertUnprocessable()->assertJsonValidationErrorFor('features.chat');
 
-        $this->saveAs($admin, ['stories' => true, 'profiles' => true, 'chat' => false])->assertOk();
+        $this->saveAs($admin, ['chat' => false, 'following' => false])->assertOk();
     }
 
     public function test_a_newly_chosen_home_must_be_available_but_a_kept_one_falls_back(): void
     {
-        config(['instance.modules.events' => false, 'instance.modules.community' => true]);
+        config(['instance.modules.events' => false, 'instance.modules.feed' => true]);
         $admin = User::factory()->admin()->create();
 
         $this->saveAs($admin, [], ['signed_in_home' => 'events'])->assertUnprocessable()

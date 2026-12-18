@@ -1,6 +1,7 @@
 import { readInitialData } from '@/initialData';
 
-export type InstanceModule = 'events' | 'personas' | 'stories' | 'chat' | 'discussions' | 'community' | 'profiles' | 'interests' | 'library' | 'favorites';
+/** App\Enums\SiteFeature values. */
+export type InstanceModule = 'events' | 'galleries' | 'personas' | 'stories' | 'chat' | 'discussions' | 'feed' | 'explore' | 'following' | 'interests' | 'library' | 'favorites';
 
 /** App\Enums\SitePreference values, resolved on the server. */
 export interface SitePreferences {

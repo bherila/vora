@@ -96,7 +96,7 @@ class PrivateUploadTest extends TestCase
 
     public function test_files_can_land_before_a_destination_and_resume_stays_private_until_submit(): void
     {
-        config(['instance.modules.profiles' => false]);
+        config(['instance.modules.galleries' => false, 'instance.modules.following' => false]);
         $owner = $this->account();
         $other = $this->account();
         $event = $this->event($owner, $other);
@@ -220,8 +220,10 @@ class PrivateUploadTest extends TestCase
         $this->reserve($owner, ['destination' => ['kind' => 'event', 'ulid' => $hidden->ulid]])->assertNotFound();
         $this->reserve($owner, ['destination' => ['kind' => 'collection', 'ulid' => $collection->ulid]])->assertNotFound();
         $this->reserve($this->account(['library_enabled' => false]), ['destination' => ['kind' => 'collection']])->assertNotFound();
-        config(['instance.modules.profiles' => false]);
-        $this->reserve($owner, ['destination' => ['kind' => 'profile']])->assertNotFound();
+        config(['instance.modules.galleries' => false, 'instance.modules.following' => false]);
+        // A turned-off feature is refused distinctly from a hidden destination.
+        $this->reserve($owner, ['destination' => ['kind' => 'profile']])->assertForbidden()
+            ->assertJsonPath('code', 'destination_unavailable')->assertJsonPath('feature', 'galleries');
         $this->assertDatabaseCount('media', 0);
     }
 
@@ -514,7 +516,7 @@ class PrivateUploadTest extends TestCase
 
     public function test_the_owner_keeps_their_uploads_on_an_event_only_instance(): void
     {
-        config(['instance.modules.profiles' => false]);
+        config(['instance.modules.galleries' => false, 'instance.modules.following' => false]);
         $owner = $this->account();
         $event = $this->event($owner);
         $ulid = $this->reserve($owner, ['destination' => ['kind' => 'event', 'ulid' => $event->ulid]])->assertCreated()->json('data.ulid');
