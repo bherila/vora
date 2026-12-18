@@ -177,7 +177,8 @@ class SiteFeatureRuntimeTest extends TestCase
         $this->get('/messages/'.$conversation->ulid)->assertNotFound();
 
         $this->adminSaves(['chat' => true]);
-        $this->actingAs($ben)->getJson("/api/chat/conversations/{$conversation->ulid}/messages")->assertOk()->assertJsonPath('data.0.body', 'Before');
+        $message = $this->actingAs($ben)->getJson("/api/chat/conversations/{$conversation->ulid}/messages")->assertOk()->assertJsonPath('data.0.needs_view', true)->json('data.0.id');
+        $this->postJson("/api/chat/conversations/{$conversation->ulid}/read", ['message_id' => $message])->assertOk()->assertJsonPath('data.message.body', 'Before');
         $send('After it returned')->assertCreated();
     }
 
