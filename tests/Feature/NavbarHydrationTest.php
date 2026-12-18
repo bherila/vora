@@ -120,7 +120,7 @@ class NavbarHydrationTest extends TestCase
 
         $this->assertContains('/events', array_column($navbar['navItems'], 'href'));
         $this->assertNotContains('/events', array_column($items, 'href'));
-        $this->assertSame(['People', 'Moderation', 'Media tools', 'Site settings', 'Operations'], array_values(array_unique(array_column($items, 'section'))));
+        $this->assertSame(['Overview', 'People', 'Moderation', 'Media tools', 'Site settings', 'Operations'], array_values(array_unique(array_column($items, 'section'))));
         $this->assertSame([], array_intersect(['Posts review', 'Story review', 'City list', 'Interests'], array_column($items, 'label')));
     }
 
@@ -134,6 +134,7 @@ class NavbarHydrationTest extends TestCase
 
         $this->assertSame('Admin', $navbar['adminMenu']['label']);
         $this->assertSame([
+            'Work queue',
             'Users',
             'Invites & signups',
             'Abuse reports',
@@ -151,7 +152,8 @@ class NavbarHydrationTest extends TestCase
             'Email delivery',
             'Audit log',
         ], array_column($navbar['adminMenu']['items'], 'label'));
-        $this->assertSame('/admin/users', $navbar['adminMenu']['items'][0]['href']);
+        $this->assertSame('/admin/work-queue', $navbar['adminMenu']['items'][0]['href']);
+        $this->assertSame('/admin/users', $navbar['adminMenu']['items'][1]['href']);
     }
 
     public function test_admin_menu_is_withheld_from_an_admin_who_cannot_log_in(): void

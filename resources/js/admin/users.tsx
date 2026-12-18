@@ -299,7 +299,10 @@ export function AdminUsersPage() {
   const [restrictionReason, setRestrictionReason] = useState('');
   const [restrictionExpiry, setRestrictionExpiry] = useState('');
   // List filtering and the detail panel's selection.
-  const [filter, setFilter] = useState<UserFilter>('all');
+  const [filter, setFilter] = useState<UserFilter>(() => {
+    const status = new URLSearchParams(window.location.search).get('status');
+    return FILTERS.find((item) => item.value === status)?.value ?? 'all';
+  });
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -308,7 +311,7 @@ export function AdminUsersPage() {
   const [selectedUser, setSelectedUser] = useState<AdminUser | null>(null);
   const [selectionError, setSelectionError] = useState('');
   const [selectionLoading, setSelectionLoading] = useState(false);
-  const criteria = useRef({ page: 1, search: '', filter: 'all' as UserFilter });
+  const criteria = useRef({ page: 1, search: '', filter });
   const requestVersion = useRef(0);
   const selectionVersion = useRef(0);
   const [selectedId, setSelectedId] = useState<number | null>(() => userIdFromHash(window.location.hash));
@@ -961,7 +964,15 @@ export function AdminUsersPage() {
                     type="button"
                     aria-pressed={active}
                     disabled={loading}
-                    onClick={() => { setFilter(item.value); setPage(1); resetSelection(); }}
+                    onClick={() => {
+                      const url = new URL(window.location.href);
+                      if (item.value === 'all') url.searchParams.delete('status');
+                      else url.searchParams.set('status', item.value);
+                      window.history.replaceState(window.history.state, '', url);
+                      setFilter(item.value);
+                      setPage(1);
+                      resetSelection();
+                    }}
                     className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm ${active ? 'bg-background font-semibold shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
                   >
                     {item.label}
