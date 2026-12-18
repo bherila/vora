@@ -140,6 +140,7 @@ export function EventMediaDialog({ item, onClose, onDeleted, onNavigate, onChoos
         screens or below it on a phone. */}
     <DialogContent
       showCloseButton={false}
+      data-immersive-media={imageSettles && !confirmDelete ? true : undefined}
       className="top-0 left-0 block h-[100dvh] max-h-none w-full max-w-none translate-x-0 translate-y-0 overflow-y-auto rounded-none border-0 p-0 shadow-none sm:max-w-none data-[open]:zoom-in-100 data-[closed]:zoom-out-100"
       onKeyDown={keyDown}
     >
@@ -208,11 +209,11 @@ export function EventMediaDialog({ item, onClose, onDeleted, onNavigate, onChoos
             <TagBadges tags={item.tags} />
             {taken && <p className="text-sm text-muted-foreground">{taken}</p>}
             {item.type === 'video' && <VideoQualityBadges quality={item.video_quality} />}
-            {item.owned && <GalleryRestriction key={item.ulid} item={item} />}
+            {item.owned && <GalleryRestriction key={'restriction-' + item.ulid} item={item} />}
             {item.review && onModerated && <ReviewPanel key={item.review.review_version} item={{ ...item, review: item.review }} onModerated={onModerated} />}
             {mediaNeedsRefresh(item) && <p className="text-xs text-muted-foreground">{refreshPaused ? 'Automatic updates have paused.' : 'Status updates automatically for a short time.'} {onRefresh && <button type="button" className="underline underline-offset-4" onClick={onRefresh}>Check for updates</button>}</p>}
             {item.type === 'photo' && <PhotoDetails item={item} />}
-            {item.owned && item.original_download && <OriginalDownloadControl key={item.ulid} item={item} disabled={busy || navigationBusy} onChanged={onRefresh} />}
+            {item.owned && item.original_download && <OriginalDownloadControl key={'download-' + item.ulid} item={item} disabled={busy || navigationBusy} onChanged={onRefresh} />}
             <p className="text-xs text-muted-foreground">Favorites are visible to attendees who can access the media. {moduleEnabled('library') ? `Items you save to ${libraryTerms().yours} stay private and retain access; downloads` : 'Downloads'} are stored on your device.</p>
             {item.type === 'photo' && onChooseVersion && <PhotoVersionsChooser item={item} onChoose={onChooseVersion} disabled={navDisabled} />}
             {item.discussion_count != null && <MediaDiscussion key={item.ulid} media={item} eventCount={item.discussion_count} />}
