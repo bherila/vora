@@ -136,7 +136,7 @@ export function EventMediaDialog({ item, onClose, onDeleted, onNavigate, onChoos
       <div className="touch-pan-y touch-pinch-zoom" onTouchStart={startSwipe} onTouchEnd={endSwipe} onTouchCancel={() => { touchStart.current = null; }} data-testid="event-media-surface">
         <MediaPlayer item={item} className="max-h-[65vh] w-full object-contain" onImageSettled={imageSettles && onSettled ? () => onSettled(item.ulid) : undefined} />
       </div>
-      {item.review && onModerated && <ReviewPanel item={{ ...item, review: item.review }} onModerated={onModerated} />}
+      {item.review && onModerated && <ReviewPanel key={item.review.review_version} item={{ ...item, review: item.review }} onModerated={onModerated} />}
       {mediaNeedsRefresh(item) && <p className="text-xs text-muted-foreground">{refreshPaused ? 'Automatic updates have paused.' : 'Status updates automatically for a short time.'} {onRefresh && <button type="button" className="underline underline-offset-4" onClick={onRefresh}>Check for updates</button>}</p>}
       {item.type === 'photo' && <PhotoDetails item={item} />}
       <div className="flex flex-wrap items-center gap-2">

@@ -1,0 +1,39 @@
+export type ReviewAction = 'approve' | 'reject';
+export const BULK_CONCURRENCY = 4;
+export const REVIEW_NOTE_LIMIT = 2000;
+
+type Decision = { action: ReviewAction; note: string } | { action: 'approve'; pendingEventPhoto: true };
+
+/** The admin queue reads conflict responses for in-place recovery. Events
+ * reload the queue. Both submit the exact version the reviewer inspected. */
+export function reviewRequest(id: number, version: string, decision: Decision) {
+  const body = 'pendingEventPhoto' in decision
+    ? { action: decision.action, review_version: version, pending_event_photo: true }
+    : { action: decision.action, review_version: version, notes: decision.note.trim() || null };
+  return [`/api/admin/media/${id}/moderate`, body] as const;
+}
+
+/** Each item keeps its own server lock. A lost response is never retried. */
+export async function runReviewBatch<T>(
+  items: readonly T[],
+  submit: (item: T) => Promise<string | null>,
+  onProgress?: (done: number) => void,
+): Promise<string[]> {
+  const errors: string[] = [];
+  let next = 0;
+  let done = 0;
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const item = items[next++]!;
+      try {
+        const error = await submit(item);
+        if (error !== null) errors.push(error);
+      } catch (error) {
+        errors.push(error instanceof Error ? error.message : typeof error === 'string' ? error : 'Review failed.');
+      }
+      onProgress?.(++done);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(BULK_CONCURRENCY, items.length) }, worker));
+  return errors;
+}

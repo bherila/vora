@@ -1,14 +1,13 @@
 import { useState } from 'react';
 
 import { HeifOriginalReview } from '@/admin/HeifOriginalReview';
+import { type ReviewAction, reviewRequest } from '@/admin/mediaReview';
+import { MediaReviewControls } from '@/admin/MediaReviewControls';
 import { ProtectedImage } from '@/components/protected-image';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { eventError, type EventMediaItem } from '@/events/types';
 import { fetchWrapper } from '@/fetchWrapper';
 
-export type ReviewAction = 'approve' | 'reject';
+export type { ReviewAction } from '@/admin/mediaReview';
 
 interface ReviewPanelProps {
   item: EventMediaItem & { review: NonNullable<EventMediaItem['review']> };
@@ -22,18 +21,17 @@ interface ReviewPanelProps {
  */
 export function ReviewPanel({ item, onModerated }: ReviewPanelProps) {
   const [originalChecked, setOriginalChecked] = useState(!item.review.requires_original_check);
-  const [noteOpen, setNoteOpen] = useState(false);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState<ReviewAction | null>(null);
   const [error, setError] = useState('');
 
   const preparing = item.review.preparing === true;
-  const moderate = async (action: ReviewAction): Promise<void> => {
+  const moderate = async (action: ReviewAction, reason: string): Promise<void> => {
     if (action === 'approve' && (!originalChecked || preparing)) return;
     setBusy(action);
     setError('');
     try {
-      await fetchWrapper.post(`/api/admin/media/${item.id}/moderate`, { action, notes: note.trim() || null, review_version: item.review.review_version });
+      await fetchWrapper.post(...reviewRequest(item.id, item.review.review_version, { action, note: reason }));
       onModerated(action);
     } catch (failure) {
       setError(eventError(failure));
@@ -53,13 +51,7 @@ export function ReviewPanel({ item, onModerated }: ReviewPanelProps) {
       <figcaption className="text-xs text-muted-foreground">Display copy attendees see in the viewer: check it too.</figcaption>
     </figure>}
     {preparing && <p className="text-xs text-muted-foreground">Preparing this video for review. Approval opens in a moment.</p>}
-    {noteOpen
-      ? <div className="grid gap-1"><Label htmlFor="review-note">Note for the review record (optional)</Label><Input id="review-note" maxLength={2000} value={note} onChange={(event) => setNote(event.target.value)} /></div>
-      : <button type="button" className="w-fit text-xs underline underline-offset-4" onClick={() => setNoteOpen(true)}>Add a note</button>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-    <div className="grid grid-cols-2 gap-2">
-      <Button variant="outline" disabled={busy !== null} onClick={() => void moderate('reject')}>{busy === 'reject' ? 'Rejecting…' : 'Reject'}</Button>
-      <Button disabled={busy !== null || !originalChecked || preparing} onClick={() => void moderate('approve')}>{busy === 'approve' ? 'Approving…' : 'Approve'}</Button>
-    </div>
+    <MediaReviewControls busy={busy !== null} canApprove={originalChecked && !preparing} note={note} onNoteChange={setNote} onReview={moderate} />
   </section>;
 }
