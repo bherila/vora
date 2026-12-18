@@ -11,7 +11,6 @@ use App\Models\Media;
 use App\Models\User;
 use App\Support\InstanceFeatures;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Query\Builder as QueryBuilder;
 
 class EventAccess
 {
@@ -35,26 +34,6 @@ class EventAccess
 
         return $query->where(fn (Builder $visible) => $visible->where('visibility', EventVisibility::Everyone->value)
             ->orWhereHas('members', fn (Builder $members) => $members->where('users.id', $viewer->id)));
-    }
-
-    /**
-     * Limit $query to Events the account in $userColumn (a column of an outer
-     * users query) may view: the rule {@see canView()} applies, written as SQL.
-     * The caller limits that account to an approved, active one. Keep the two
-     * in step.
-     *
-     * @param  Builder<Event>  $query
-     * @return Builder<Event>
-     */
-    public function viewableByUserColumn(Builder $query, string $userColumn): Builder
-    {
-        return $query->where(fn (Builder $event) => $event->where('events.visibility', EventVisibility::Everyone->value)
-            ->orWhereExists(fn (QueryBuilder $members) => $members->from('event_user')
-                ->whereColumn('event_user.event_id', 'events.id')->whereColumn('event_user.user_id', $userColumn))
-            // User::isAdmin(): user id 1, or the admin flag.
-            ->orWhereExists(fn (QueryBuilder $admins) => $admins->from('users as event_admins')
-                ->whereColumn('event_admins.id', $userColumn)
-                ->where(fn (QueryBuilder $admin) => $admin->where('event_admins.id', 1)->orWhere('event_admins.is_admin', true))));
     }
 
     public function canView(?User $viewer, ?Event $event): bool

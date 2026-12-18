@@ -92,10 +92,9 @@ class EventAttendeeDiscoverabilityTest extends TestCase
         $this->wedding('Wedding A', [$aOnly, $shared]);
         $this->wedding('Wedding B', [$bOnly, $shared]);
 
-        // Admins can view every Event, so every guest can discover them.
-        $this->assertDirectory($shared, [$aOnly, $bOnly, $shared, $this->admin]);
-        $this->assertDirectory($aOnly, [$aOnly, $shared, $this->admin]);
-        $this->assertDirectory($bOnly, [$bOnly, $shared, $this->admin]);
+        $this->assertDirectory($shared, [$aOnly, $bOnly, $shared]);
+        $this->assertDirectory($aOnly, [$aOnly, $shared]);
+        $this->assertDirectory($bOnly, [$bOnly, $shared]);
         $this->actingAs($aOnly)->get('/attendees/'.$shared->id)->assertOk();
         $this->get('/attendees/'.$bOnly->id)->assertNotFound();
         $this->actingAs($shared)->get('/attendees/'.$bOnly->id)->assertOk();
@@ -111,11 +110,24 @@ class EventAttendeeDiscoverabilityTest extends TestCase
         $this->wedding('Wedding A', [$a1, $a2]);
         $this->wedding('Wedding B', [$b1, $b2]);
 
-        $this->assertDirectory($a1, [$a1, $a2, $this->admin]);
-        $this->assertDirectory($b2, [$b1, $b2, $this->admin]);
+        $this->assertDirectory($a1, [$a1, $a2]);
+        $this->assertDirectory($b2, [$b1, $b2]);
         // An account with no Event finds only itself.
         $this->assertDirectory($nobody, [$nobody]);
         $this->actingAs($a1)->get('/attendees/'.$a1->id)->assertOk();
+    }
+
+    public function test_site_admin_is_listed_only_at_the_wedding_they_attend(): void
+    {
+        $ada = $this->guest('Ada');
+        $bea = $this->guest('Bea');
+        $this->wedding('Wedding A', [$ada, $this->admin]);
+        $this->wedding('Wedding B', [$bea]);
+        $this->assertDirectory($ada, [$ada, $this->admin]);
+        $this->assertDirectory($bea, [$bea]);
+        $this->actingAs($ada)->get('/attendees/'.$this->admin->id)->assertOk();
+        $this->actingAs($bea)->get('/attendees/'.$this->admin->id)->assertNotFound();
+        $this->assertDirectory($this->admin, [$ada, $bea, $this->admin]);
     }
 
     public function test_an_event_for_everyone_keeps_the_community_wide_directory(): void
@@ -141,8 +153,8 @@ class EventAttendeeDiscoverabilityTest extends TestCase
         $this->wedding('Wedding A', [$blocker, $blocked, $other]);
         Block::create(['blocker_id' => $blocker->id, 'blocked_user_id' => $blocked->id]);
 
-        $this->assertDirectory($blocker, [$blocker, $other, $this->admin]);
-        $this->assertDirectory($blocked, [$blocked, $other, $this->admin]);
+        $this->assertDirectory($blocker, [$blocker, $other]);
+        $this->assertDirectory($blocked, [$blocked, $other]);
         $this->actingAs($blocker)->get('/attendees/'.$blocked->id)->assertNotFound();
         $this->actingAs($blocked)->get('/attendees/'.$blocker->id)->assertNotFound();
     }
@@ -185,7 +197,7 @@ class EventAttendeeDiscoverabilityTest extends TestCase
         $this->getJson('/api/events/media')->assertOk()->assertJsonCount(1, 'data');
         $missing = User::query()->max('id') + 1;
 
-        foreach ([$former->id, $bOnly->id] as $hidden) {
+        foreach ([$former->id, $bOnly->id, $this->admin->id] as $hidden) {
             $this->assertSameResponse($this->get('/attendees/'.$hidden), $this->get('/attendees/'.$missing), 404);
             $this->assertSameResponse($this->getJson('/api/events/media?attendee_id='.$hidden), $this->getJson('/api/events/media?attendee_id='.$missing), 200);
             $this->assertSameResponse($this->getJson('/api/events/media?favorites_of='.$hidden), $this->getJson('/api/events/media?favorites_of='.$missing), 200);
@@ -200,13 +212,14 @@ class EventAttendeeDiscoverabilityTest extends TestCase
     {
         $a1 = $this->guest('Ada');
         $b1 = $this->guest('Bea');
-        $this->wedding('Wedding A', [$a1]);
+        $this->wedding('Wedding A', [$a1, $this->admin]);
         $this->wedding('Wedding B', [$b1]);
         app(EventSettings::class)->setFeaturedCuratorIds([$b1->id, $this->admin->id]);
 
         $this->actingAs($a1)->getJson('/api/events/settings')->assertOk()->assertJsonCount(1, 'data.featured_curators')
             ->assertJsonPath('data.featured_curators.0.id', $this->admin->id);
-        $this->actingAs($b1)->getJson('/api/events/settings')->assertOk()->assertJsonCount(2, 'data.featured_curators');
+        $this->actingAs($b1)->getJson('/api/events/settings')->assertOk()->assertJsonCount(1, 'data.featured_curators')
+            ->assertJsonPath('data.featured_curators.0.id', $b1->id);
         // The curator editor saves back the organizer's whole list.
         $this->actingAs($this->admin)->getJson('/api/events/settings')->assertOk()->assertJsonCount(2, 'data.featured_curators');
     }
@@ -237,6 +250,8 @@ class EventAttendeeDiscoverabilityTest extends TestCase
             $hidden = $this->actingAs($owner)->putJson('/api/library/'.$target.'/sharing', ['user_ids' => [$bOnly->id]])->assertUnprocessable();
             $unknown = $this->putJson('/api/library/'.$target.'/sharing', ['user_ids' => [$missing]])->assertUnprocessable();
             $this->assertSame($unknown->json(), $hidden->json());
+            $admin = $this->putJson('/api/library/'.$target.'/sharing', ['user_ids' => [$this->admin->id]])->assertUnprocessable();
+            $this->assertSame($unknown->json(), $admin->json());
             // Re-saving keeps Fern and adds a guest Ada can discover.
             $this->putJson('/api/library/'.$target.'/sharing', ['user_ids' => [$former->id, $shared->id]])->assertOk();
         }

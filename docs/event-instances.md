@@ -135,16 +135,16 @@ their own Event access. Restricted Event titles and media are omitted from unaut
 
 ### Who attendees can find
 
-One installation can host several Events with different guest lists. An
-attendee can find another attendee only when there is an Event both of them can
-view. Someone invited to two weddings can find the guests of both. A guest of one
-wedding cannot find guests who are only on the other wedding's list.
+One installation can host several Events with different guest lists. A
+guest invited to two weddings can find guests of both. Guests invited to only
+one wedding cannot find guests who are only on the other wedding’s list.
 
 - An Event visible to everyone is shared by every approved, active attendee. With
   one, everyone can find everyone, as before.
-- Administrators can view every Event. Attendees can find them, and they can find
-  anyone with access to at least one Event. **Manage attendees** and the Event
-  form still list every account.
+- Add a host to the guest list of each restricted Event where people should
+  find them. Site administrators can view every Event, but guests only find
+  them when they share an Event. **Manage attendees** and the Event form
+  still list every account.
 - Blocking hides people from each other, even when they share an Event.
 - The rule covers the Attendees list and its search, attendee pages, the
   **Uploaded by** and **Favorites by** filters, featured curator names, and
