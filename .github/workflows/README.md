@@ -132,6 +132,27 @@ private MinIO buckets, with no production credentials. Images build sequentially
 with layer caching; services stop after the run and reports are retained for
 seven days. See [the runner instructions](../../tests/staging/README.md).
 
+## Required CI (`ci.yml`)
+
+`CI result` is the one required check. It fails when any job it needs failed
+or was cancelled. Skipped jobs pass, because they did not apply to the change.
+
+After `Detect changes`, these jobs run side by side:
+
+- `Frontend checks`: dependency checks and the production build, plus
+  type-check, lint and Jest when frontend files change.
+- `Backend formatting (Pint)`: `pint --test`.
+- `Backend checks (SQLite)`: `composer audit`, the suite with
+  `composer test:parallel`, the deployment script tests, and
+  `InstanceProfileTest` again with `APP_PROFILE=event`.
+- `Backend tests (MariaDB 10.6, shard N)`: the same suite against MariaDB 10.6,
+  split into shards by ParaTest's `--shard`. Each shard has its own service
+  container, with its data directory on a tmpfs. Every test file runs in
+  exactly one shard. To change the number of shards, edit only the matrix.
+- `Migration amendments`, on pull requests.
+
+Run the full suite on both databases. Do not skip tests to make CI faster.
+
 ## Migration amendments (CI guard)
 
 `ci.yml` fails a pull request that **modifies** an existing file under

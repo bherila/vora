@@ -170,6 +170,39 @@ jobs:
             "pnpm run lint" \
             "pnpm run test"
 
+  # Pint checks formatting only and needs no database. It used to run for about
+  # 30s before the SQLite suite; as its own job it runs beside the suites.
+  pint:
+    name: Backend formatting (Pint)
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          coverage: none
+
+      - name: Cache Composer dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: vendor
+          key: composer-${{ runner.os }}-${{ runner.arch }}-pint-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-${{ runner.arch }}-pint-
+
+      - name: Install dependencies
+        timeout-minutes: 4
+        run: composer install --no-interaction --prefer-dist
+
+      - name: Check formatting
+        timeout-minutes: 5
+        run: ./vendor/bin/pint --test
+
   backend:
     name: Backend checks (SQLite)
     needs: changes
@@ -206,17 +239,17 @@ jobs:
         timeout-minutes: 4
         run: composer install --no-interaction --prefer-dist
 
+      # Runs once per workflow, here. The MariaDB shards install the same lock.
       - name: Audit locked PHP dependencies
         run: composer audit --locked --no-interaction
 
       # No `Prepare Laravel environment` step: phpunit.xml supplies what the
-      # suite needs, which the `sql` job below has always demonstrated by running
-      # `composer test` without one.
-      - name: Backend checks
+      # suite needs. In-memory SQLite gives each ParaTest process its own
+      # database, so `--parallel` needs no database setup here
+      # (TestDatabases::whenNotUsingInMemoryDatabase). Pint has its own job.
+      - name: Backend tests
         timeout-minutes: 8
-        run: |
-          ./vendor/bin/pint --test
-          composer test
+        run: composer test:parallel
 
       - name: Deployment filesystem safety
         run: python3 tests/scripts/test_deploy_instance.py
@@ -227,12 +260,23 @@ jobs:
           APP_PROFILE: event
         run: php artisan test tests/Feature/InstanceProfileTest.php
 
+  # The MariaDB suite is split into shards, each with its own service
+  # container. Unsharded it took about 160s, mostly waiting on MariaDB DDL:
+  # every worker migrates its database, and the embedded identity provider tests
+  # migrate afresh for each test. ParaTest splits by whole test file, the same
+  # way in every shard, so each file runs in exactly one shard. Change the
+  # matrix alone to change the count: `strategy.job-total` sets the divisor.
   sql:
-    name: Backend tests (MariaDB 10.6)
+    name: Backend tests (MariaDB 10.6, shard ${{ matrix.shard }})
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
+    strategy:
+      # Let every shard finish, so one run reports every failing test.
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     services:
       database:
         # Production runs 10.6.27-MariaDB on the cPanel host.
@@ -250,12 +294,16 @@ jobs:
         # containers" went. Poll fast after a short grace period instead. The
         # ceiling is still generous: 5s + 10 x 3s = 35s, up from 5 x 10s = 50s
         # only in the sense that it fails sooner on a genuinely broken container.
+        # The data directory is a tmpfs: the suite spends most of its time on
+        # DDL, which waits on disk syncs. The engine and its settings are
+        # unchanged, and nothing here needs to survive the job.
         options: >-
           --health-cmd="mariadb-admin ping --host=localhost --user=root --password=vora_ci_root_password"
           --health-start-period=5s
           --health-interval=3s
           --health-timeout=5s
           --health-retries=10
+          --tmpfs /var/lib/mysql
     env:
       CI: 'true'
       VORA_MARIADB_CI: 'true'
@@ -281,15 +329,12 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: vendor
-          key: composer-${{ runner.os }}-${{ runner.arch }}-sql-${{ hashFiles('composer.lock') }}
-          restore-keys: composer-${{ runner.os }}-${{ runner.arch }}-sql-
+          key: composer-${{ runner.os }}-${{ runner.arch }}-sql-${{ matrix.shard }}-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-${{ runner.arch }}-sql-${{ matrix.shard }}-
 
       - name: Install dependencies
         timeout-minutes: 4
         run: composer install --no-interaction --prefer-dist
-
-      - name: Audit locked PHP dependencies
-        run: composer audit --locked --no-interaction
 
       # `--parallel` gives each PHPUnit process its own database, which Laravel
       # names `<database>_test_<token>` and creates on the fly (see
@@ -311,36 +356,41 @@ jobs:
           echo "granted\n";
           PHP
 
-      # Pint is formatting-only and database-independent, and the `backend` job
-      # already runs it -- both jobs share the same `backend` condition, so it
-      # always runs when this job does. The MariaDB suite itself is deliberately
-      # kept: per TESTING.AGENTS.md it is additional coverage against the engine
-      # production runs, not a replacement for the SQLite pass.
+      # Pint runs in its own job, and `composer audit` in the `backend` job;
+      # all three share the same `backend` condition. The MariaDB suite itself
+      # is deliberately kept: per TESTING.AGENTS.md it is additional coverage
+      # against the engine production runs, not a replacement for the SQLite
+      # pass. This is `composer test:parallel` plus `--shard`; the config cache
+      # it clears does not exist on a fresh checkout.
       - name: Backend tests
         timeout-minutes: 10
-        run: composer test:parallel
+        env:
+          SHARD: ${{ strategy.job-index }}
+          SHARDS: ${{ strategy.job-total }}
+        run: |
+          php artisan test --parallel \
+            --shard="$((SHARD + 1))/${SHARDS}" \
+            --shard-test-distribution=round-robin
 
   result:
     name: CI result
-    needs: [changes, frontend, backend, migrations, sql]
+    needs: [changes, frontend, pint, backend, migrations, sql]
     if: always()
     runs-on: ubuntu-24.04-arm
     steps:
+      # Fails when any job in `needs` failed or was cancelled. A matrix job
+      # (`sql`) reports failure when any of its shards fails. Skipped jobs pass:
+      # they did not apply to this change.
       - name: Check result
+        env:
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          if [[ "${{ needs.changes.result }}" == "failure" || "${{ needs.changes.result }}" == "cancelled" ]]; then
-            exit 1
-          fi
-          if [[ "${{ needs.frontend.result }}" == "failure" || "${{ needs.frontend.result }}" == "cancelled" ]]; then
-            exit 1
-          fi
-          if [[ "${{ needs.backend.result }}" == "failure" || "${{ needs.backend.result }}" == "cancelled" ]]; then
-            exit 1
-          fi
-          if [[ "${{ needs.migrations.result }}" == "failure" || "${{ needs.migrations.result }}" == "cancelled" ]]; then
-            exit 1
-          fi
-          if [[ "${{ needs.sql.result }}" == "failure" || "${{ needs.sql.result }}" == "cancelled" ]]; then
+          failed=$(jq -r 'to_entries[]
+            | select(.value.result == "failure" or .value.result == "cancelled")
+            | "\(.key): \(.value.result)"' <<<"$NEEDS")
+          if [[ -n "$failed" ]]; then
+            echo "::error::Required jobs did not pass:"
+            echo "$failed"
             exit 1
           fi
           echo "Required checks passed or no code paths changed."

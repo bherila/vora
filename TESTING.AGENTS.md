@@ -34,7 +34,7 @@ CI runs these for PHP changes:
 ```bash
 composer audit --locked --no-interaction
 ./vendor/bin/pint --test
-composer test
+composer test:parallel
 ```
 
 `pint --test` checks formatting without writing; fix violations by running
@@ -57,11 +57,14 @@ runs the backend gate against a MariaDB 10.6 service container in the `sql` job
 defined in `.github/workflows/ci.yml`; that job matches production and is
 additional coverage, not a replacement for SQLite.
 
-That job runs `composer test:parallel`, so Laravel gives each PHPUnit process
-its own `vora_ci_test_<n>` database. Nothing changes locally: the parallel
-plumbing is skipped entirely for in-memory SQLite
-(`TestDatabases::whenNotUsingInMemoryDatabase`), and `composer test` remains the
-sequential command for explicitly requested full local runs.
+CI runs both suites in parallel. The SQLite job runs `composer test:parallel`;
+each process gets its own in-memory database, so Laravel skips the database
+setup (`TestDatabases::whenNotUsingInMemoryDatabase`). The `sql` job splits the
+suite into shards with ParaTest's `--shard`, each with its own MariaDB
+container. ParaTest gives every test file to exactly one shard. Within a shard,
+each PHPUnit process gets its own `vora_ci_test_<n>` database. Pint runs in its
+own job. `composer test` remains the sequential command for explicitly
+requested full local runs.
 
 ## Signing in from tests
 
