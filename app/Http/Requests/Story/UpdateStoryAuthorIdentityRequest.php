@@ -4,6 +4,7 @@ namespace App\Http\Requests\Story;
 
 use App\Models\Story;
 use App\Models\User;
+use App\Rules\PersonasEnabled;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -39,6 +40,7 @@ class UpdateStoryAuthorIdentityRequest extends FormRequest
                 'required',
                 'nullable',
                 'integer',
+                new PersonasEnabled,
                 Rule::exists('characters', 'id')->where(
                     fn (Builder $query): Builder => $query
                         ->where('user_id', $authorId)

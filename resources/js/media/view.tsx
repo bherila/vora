@@ -125,7 +125,7 @@ export function MediaViewPage() {
     previewUrls.current.forEach((url) => URL.revokeObjectURL(url));
   }, []);
 
-  const profiles = moduleEnabled('profiles');
+  const profiles = moduleEnabled('galleries');
   if (deleted) {
     return (
       <div className="mx-auto max-w-3xl space-y-3 px-4 py-8">

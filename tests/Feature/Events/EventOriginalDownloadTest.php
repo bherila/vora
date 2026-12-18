@@ -47,7 +47,7 @@ class EventOriginalDownloadTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        config(['instance.modules.events' => true, 'instance.modules.library' => true, 'instance.modules.profiles' => true, 'instance.modules.community' => true]);
+        config(['instance.modules.events' => true, 'instance.modules.library' => true, 'instance.modules.galleries' => true, 'instance.modules.following' => true, 'instance.modules.feed' => true, 'instance.modules.explore' => true]);
         Notification::fake();
         $this->admin = User::factory()->admin()->create(['id' => 100, 'library_enabled' => true]);
         Storage::fake('photos');

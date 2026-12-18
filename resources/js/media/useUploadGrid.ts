@@ -1,22 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { fetchWrapper } from '@/fetchWrapper';
+import { askWorkerToCheck, onWorkerMessage, prepareBackgroundSync, requestBackgroundSync, saveDataRequested } from '@/media/backgroundSync';
 import { folderSourcePath } from '@/media/folderSelection';
+import { heifMimeType, normalizeHeifFile } from '@/media/heifPhoto';
 import { computeFileHash } from '@/media/imageProcessing';
 import { isClipCandidate, isStillCandidate, pairLivePhotos } from '@/media/livePhoto';
+import { type Claim, LocalCopies, type LocalSnapshot, type PreparedForWorker, type QueuedFile, type RestoredFile } from '@/media/localUploadQueue';
 import { type MediaItem, mediaTypeForFile } from '@/media/types';
 import { removeMultipartSession } from '@/media/upload';
 import { type BatchState, newUuid, pageOwnerId, readBatchState, readSignedIn } from '@/media/uploadGridApi';
 import {
   discardUploadReservation,
   type LiveClipUpload,
+  preparePhoto,
   type ServerUploadDestination,
   UploadAttemptError,
   type UploadedMedia,
   uploadMediaFile,
   type UploadReservation,
 } from '@/media/uploadMediaFile';
-import { type DuplicateMatch, findPrivateUploadDuplicates, UploadHttpError } from '@/media/uploadRequest';
+import { type DuplicateMatch, findPrivateUploadDuplicates, isDestinationUnavailable, UploadHttpError } from '@/media/uploadRequest';
 import { countStalledRequests, expediteStalledRequests, isPaused, pauseReason } from '@/media/uploadWatch';
 import { useForegroundReturn } from '@/media/useForegroundReturn';
 
@@ -38,18 +42,22 @@ const MAX_RECHECKS = 3;
 /** Longest the short "Resuming" state shows. */
 const RESUMING_MS = 8_000;
 
-/** Why a file stopped: only a transient failure resumes without a click. */
-export type FailureKind = 'transient' | 'permanent' | 'stopped' | 'sign-in' | 'account';
+/** Why a file stopped: only a transient failure resumes without a click.
+ * 'destination': the site turned the destination's feature off. */
+export type FailureKind = 'transient' | 'permanent' | 'stopped' | 'sign-in' | 'account' | 'destination';
 
 export type ReconcileState = 'idle' | 'checking' | 'resuming';
 
 /** Something the owner has to know or do before uploads continue. */
-export type UploadNotice = 'sign-in' | 'account' | 'check-failed' | null;
+export type UploadNotice = 'sign-in' | 'account' | 'destination' | 'check-failed' | null;
 
-const BLOCKED_MESSAGES = {
+type BlockKind = 'sign-in' | 'account' | 'destination';
+
+const BLOCKED_MESSAGES: Record<BlockKind, string> = {
   'sign-in': 'Paused until you sign in again.',
   account: 'Not uploaded. This browser is now signed in to a different account.',
-} as const;
+  destination: 'Paused. This destination is turned off on this site.',
+};
 
 export function failureKind(status: number | null): FailureKind {
   if (status === 401 || status === 419) return 'sign-in';
@@ -63,6 +71,24 @@ function claimFile<T>(hash: string | null, signal: AbortSignal, run: () => Promi
   const locks = typeof navigator !== 'undefined' && 'locks' in navigator ? navigator.locks : undefined;
   if (!hash || !locks) return run();
   return locks.request(`vora:upload:${hash}`, { signal }, run);
+}
+
+const NO_CLAIM: Claim = { token: null, release: () => {}, finished: null, reserved: null, prepared: null };
+
+/** A kept original's transfer also holds the device queue's claim, which a worker can see. */
+async function withClaim(copies: LocalCopies, item: string | undefined, signal: AbortSignal, target: ServerUploadDestination | null, run: (claim: Claim) => Promise<UploadedMedia>): Promise<UploadedMedia> {
+  const claim = item ? await copies.claim(item, signal, target) : NO_CLAIM;
+  try {
+    signal.throwIfAborted();
+    if (claim.finished) return { id: claim.finished.mediaId, ulid: claim.finished.mediaUlid };
+    const media = await run(claim);
+    // Commit completion while we still own the Web Lock. The worker may
+    // acquire it before React has a chance to settle the tile.
+    await claim.transfer?.finish(media);
+    return media;
+  } finally {
+    claim.release();
+  }
 }
 
 function wait(ms: number, signal: AbortSignal): Promise<void> {
@@ -111,6 +137,10 @@ export interface GridTile {
   failure?: FailureKind | undefined;
   /** Automatic resumes so far. */
   autoResumes?: number | undefined;
+  /** Its identity in this device's upload queue (localUploadQueue.ts): random, never derived from the file. */
+  item?: string | undefined;
+  /** Brought back from this device after a reopen. */
+  restored?: boolean | undefined;
 }
 
 /** Some file pickers omit the type for a MOV, including an unpaired Live clip. */
@@ -124,6 +154,15 @@ function normalizeMovie(file: File): File {
 function titleFor(file: File): string {
   const lastDot = file.name.lastIndexOf('.');
   return lastDot > 0 ? file.name.slice(0, lastDot) : file.name;
+}
+
+/** A kept file back as a tile. With a server reservation it resumes that row. */
+function restoredTile(id: number, restored: RestoredFile): GridTile {
+  return {
+    id, name: restored.name, file: restored.file, liveClip: restored.clip, type: 'photo', status: 'checking', progress: 0, error: null,
+    hash: null, reservation: null, media: null, skip: null, thumbnailUrl: null, durationMs: null, live: restored.clip !== null,
+    processing: false, item: restored.item, restored: true,
+  };
 }
 
 function bestMatch(matches: DuplicateMatch[] | undefined): DuplicateMatch | null {
@@ -148,6 +187,14 @@ async function deleteUnsubmitted(uploadBatch: string, mediaIds: number[]): Promi
       ...(ids.length === 1 ? { media_id: ids[0] } : { media_ids: ids }),
     });
   }
+}
+
+/** Background uploads on this page (#508). */
+export interface BackgroundState {
+  /** The browser may continue a few uploads in the background. */
+  available: boolean;
+  /** Files the worker finished while this page was open. */
+  finished: number;
 }
 
 export function isBusy(tile: GridTile): boolean {
@@ -205,19 +252,54 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   const [alreadySubmitted, setAlreadySubmitted] = useState(0);
   const knownSubmitted = useRef(0);
   const frozen = useRef(false);
-  const blocked = useRef<'sign-in' | 'account' | null>(null);
+  const blocked = useRef<BlockKind | null>(null);
+  /** The server's explanation while a destination is unavailable. */
+  const [destinationNotice, setDestinationNotice] = useState<string | null>(null);
   const passJob = useRef<AbortController | null>(null);
   const checkAgain = useRef(false);
   const rechecks = useRef(0);
+  const resumeAfter = useRef(0);
   const recheckTimer = useRef<number | undefined>(undefined);
   const settleTimer = useRef<number | undefined>(undefined);
   const resuming = useRef(false);
   const reconcileRef = useRef<(returnedAt: number, resume?: boolean) => Promise<void>>(async () => {});
+  // Originals kept on this device for a reopen. Best effort: no upload waits for it.
+  const [local, setLocal] = useState<LocalSnapshot>({ enabled: false, stored: 0, bytes: 0 });
+  const localRef = useRef<LocalCopies | null>(null);
+  const copies = useCallback((): LocalCopies => {
+    if (localRef.current === null) {
+      localRef.current = new LocalCopies(pageOwnerId(), (skip) => {
+        // Keep the files furthest back in the queue first: they are the ones
+        // still unsent when an interruption comes. Only checked photos, never
+        // a confirmed duplicate, a video, a file already on its way or one
+        // about to start.
+        const items = tilesRef.current;
+        const front = new Set(items.filter((tile) => tile.status === 'waiting').slice(0, UPLOAD_CONCURRENCY).map((tile) => tile.id));
+        for (let index = items.length - 1; index >= 0; index--) {
+          const tile = items[index]!;
+          if (tile.item && !skip.has(tile.item) && tile.file && tile.type === 'photo' && tile.status === 'waiting' && !front.has(tile.id) && !uploads.current.has(tile.id)) {
+            return { item: tile.item, file: tile.file, clip: tile.liveClip?.file ?? null };
+          }
+        }
+        return null;
+      }, setLocal);
+      localRef.current.bind(batchRef.current);
+    }
+    return localRef.current;
+  }, []);
   // Declared first, so the effects below see the current destination.
   useEffect(() => {
     destinationRef.current = destination;
     characterRef.current = characterId;
   });
+  // Background uploads (#508): where the browser supports Background Sync, a
+  // few kept and prepared photos may continue in the service worker while
+  // this page is hidden. Best effort; the page never waits for it.
+  const [background, setBackground] = useState<BackgroundState>({ available: false, finished: 0 });
+  const backgroundOn = useRef(false);
+  const backgroundTried = useRef(false);
+  /** Items removed here: a late completion by the worker deletes its draft. */
+  const removedItems = useRef(new Set<string>());
 
   const update = useCallback((change: (items: GridTile[]) => GridTile[]) => {
     tilesRef.current = change(tilesRef.current);
@@ -235,17 +317,23 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   }, []);
 
   /** Stop transfers that cannot succeed now, keeping each reservation and
-   * confirmed part. Files not yet sent stay on the page. */
-  const block = useCallback((kind: 'sign-in' | 'account') => {
+   * confirmed part. Files not yet sent stay on the page. A destination the
+   * site turned off waits for the owner: nothing is sent anywhere else. */
+  const block = useCallback((kind: BlockKind, explanation: string | null = null) => {
     if (blocked.current === 'account') return;
     blocked.current = kind;
     setNotice(kind);
+    if (kind === 'destination') setDestinationNotice(explanation);
     checkJob.current?.abort();
     checkJob.current = null;
     for (const { controller } of uploads.current.values()) controller.abort(pauseReason());
     update((items) => items.map((tile) => tile.status === 'checking' || tile.status === 'waiting'
       ? { ...tile, status: 'failed', progress: 0, error: BLOCKED_MESSAGES[kind], failure: kind } : tile));
-  }, [update]);
+    // Another account on this device must never get this one's files.
+    if (kind === 'account') copies().forgetOwner();
+    const owner = pageOwnerId();
+    if (owner !== null) askWorkerToCheck(owner, batchRef.current);
+  }, [update, copies]);
 
   const runCheck = useCallback(async (target: ServerUploadDestination | null) => {
     const generationAtStart = generation.current;
@@ -316,23 +404,32 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     let lastPhase = '';
     const done = (async () => {
       try {
-        const media = await claimFile(tile.hash, controller.signal, () => uploadMediaFile({
-          file, title: titleFor(file), liveClip: tile.liveClip, checkedHash: tile.hash, reservation: tile.reservation,
-          // A tile's name is its folder path when it came from a folder.
-          sourcePath: folderSourcePath(tile.name),
-          destination: { kind: 'private', uploadBatch: batchRef.current, destination: target },
-          signal: controller.signal,
-          onThumbnail: (preview) => { if (generation.current === generationAtStart) patch(tile.id, { preview }); },
-          onDuration: (durationMs) => { if (generation.current === generationAtStart) patch(tile.id, { durationMs }); },
-          onProgress: (phase, percent) => {
-            const progress = Math.round(percent);
-            if (generation.current !== generationAtStart) return;
-            if (resuming.current && phase === 'uploading' && percent > 0) showResuming(false);
-            if (progress === lastProgress && phase === lastPhase) return;
-            lastPhase = phase;
-            lastProgress = progress;
-            patch(tile.id, { status: phase, progress });
-          },
+        let reservedEvent: string | undefined;
+        const media = await claimFile(tile.hash, controller.signal, () => withClaim(copies(), tile.item, controller.signal, target, (claim) => {
+          const original = claim.transfer ? claim.transfer.destination : target;
+          if (tile.type === 'photo' && !tile.reservation && original?.kind === 'event') reservedEvent = original.ulid;
+          return uploadMediaFile({
+            file, title: titleFor(file), liveClip: tile.liveClip, checkedHash: tile.hash,
+            // A prepared photo resumes the worker's reservation and confirmed steps.
+            reservation: tile.reservation ?? (claim.reserved ? { mediaId: claim.reserved.mediaId, sessionKey: null, mediaUlid: claim.reserved.mediaUlid } : null),
+            prepared: claim.prepared, transfer: claim.transfer,
+            // A tile's name is its folder path when it came from a folder.
+            sourcePath: folderSourcePath(tile.name),
+            destination: { kind: 'private', uploadBatch: batchRef.current, destination: target },
+            signal: controller.signal,
+            onThumbnail: (preview) => { if (generation.current === generationAtStart) patch(tile.id, { preview }); },
+            onDuration: (durationMs) => { if (generation.current === generationAtStart) patch(tile.id, { durationMs }); },
+            onReserved: (reserved) => tile.item && generation.current === generationAtStart ? copies().noteReservation(tile.item, reserved, claim.token) : undefined,
+            onProgress: (phase, percent) => {
+              const progress = Math.round(percent);
+              if (generation.current !== generationAtStart) return;
+              if (resuming.current && phase === 'uploading' && percent > 0) showResuming(false);
+              if (progress === lastProgress && phase === lastPhase) return;
+              lastPhase = phase;
+              lastProgress = progress;
+              patch(tile.id, { status: phase, progress });
+            },
+          });
         }));
         if (generation.current !== generationAtStart) return;
         if (!tilesRef.current.some((other) => other.id === tile.id)) {
@@ -344,7 +441,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
         update((items) => items.filter((other) => other.id === tile.id || other.media?.id !== media.id).map((other) => other.id === tile.id
           ? { ...other, status: 'uploaded', progress: 100, error: null, reservation: null,
             // A video may have resumed parts reserved before switching events.
-            reservedEvent: tile.type === 'photo' && !tile.reservation && target?.kind === 'event' ? target.ulid : undefined, media, processing: other.type === 'video' }
+            reservedEvent, media, processing: other.type === 'video' }
           : other));
       } catch (error) {
         if (generation.current !== generationAtStart) return;
@@ -361,14 +458,19 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
         // A pause (sign-in or account change) is not the owner's Stop.
         const pausedAs = isPaused(controller.signal) ? blocked.current : null;
         const status = error instanceof UploadAttemptError ? error.status : null;
-        const failure: FailureKind = pausedAs ?? (canceled ? 'stopped' : failureKind(status));
+        const unavailable = !canceled && isDestinationUnavailable(error);
+        const failure: FailureKind = pausedAs ?? (canceled ? 'stopped' : unavailable ? 'destination' : failureKind(status));
         const reservation = error instanceof UploadAttemptError ? error.reservation : null;
+        if (failure === 'transient' && error instanceof UploadAttemptError && error.retryAfter > 0) {
+          resumeAfter.current = Math.max(resumeAfter.current, Date.now() + error.retryAfter);
+        }
         patch(tile.id, {
           status: 'failed', progress: 0,
-          error: pausedAs ? BLOCKED_MESSAGES[pausedAs] : canceled ? 'Stopped before it finished.' : error instanceof Error ? error.message : 'Upload failed.',
+          error: pausedAs ? BLOCKED_MESSAGES[pausedAs] : canceled ? 'Stopped before it finished.' : unavailable ? BLOCKED_MESSAGES.destination : error instanceof Error ? error.message : 'Upload failed.',
           reservation, failure,
         });
         if (failure === 'sign-in' && !pausedAs) block('sign-in');
+        else if (unavailable && !pausedAs) block('destination', error instanceof Error ? error.message : null);
         // Completing an upload that already finished is refused: a lost
         // response. Reading the batch confirms it without sending it again.
         else if (reservation && !canceled && (status === 404 || status === 409 || status === 422)) void reconcileRef.current(Date.now(), false);
@@ -378,19 +480,28 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
       }
     })();
     uploads.current.set(tile.id, { controller, done });
-  }, [patch, update, poke, block, showResuming]);
+  }, [patch, update, poke, block, showResuming, copies]);
 
   // Switching personas can change whether a skipped upload is reusable.
   useEffect(() => {
     if (checkedIdentity.current === characterId && checkedDestination.current === destinationKey) return;
     if (checkedDestination.current !== destinationKey && started) saveChoice.current = true;
+    // The owner chose another destination for files paused by a turned-off one.
+    if (checkedDestination.current !== destinationKey && blocked.current === 'destination') {
+      blocked.current = null;
+      setNotice(null);
+      setDestinationNotice(null);
+      void copies().hold(false);
+      update((items) => items.map((tile) => tile.failure === 'destination' && tile.file
+        ? { ...tile, status: tile.reservation ? 'waiting' : 'checking', error: null, progress: 0, failure: undefined } : tile));
+    }
     checkedDestination.current = destinationKey;
     checkedIdentity.current = characterId;
     checkJob.current?.abort();
     checkJob.current = null;
     update((items) => items.map((tile) => tile.status === 'waiting' || (tile.status === 'skipped' && tile.skip?.kind !== 'unsupported')
       ? { ...tile, status: 'checking', skip: null } : tile));
-  }, [destinationKey, characterId, started, update]);
+  }, [destinationKey, characterId, started, update, copies]);
 
   // Check and upload whatever is ready, whenever the queue or destination changes.
   useEffect(() => {
@@ -401,7 +512,19 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
       if (uploads.current.size >= UPLOAD_CONCURRENCY) break;
       if (tile.status === 'waiting' && !uploads.current.has(tile.id)) startUpload(tile, target);
     }
-  }, [tiles, wake, destinationKey, runCheck, startUpload]);
+    copies().kick();
+  }, [tiles, wake, destinationKey, runCheck, startUpload, copies]);
+
+  // A local original goes as soon as its file is settled: uploaded or a
+  // definitive duplicate. A kept file that turns out to be this upload's own
+  // repeat after a reopen leaves the grid too.
+  useEffect(() => {
+    const settled = tiles.flatMap((tile) => tile.item && (tile.status === 'uploaded' || (tile.status === 'skipped' && tile.skip?.kind !== 'unsupported')) ? [tile.item] : []);
+    if (settled.length > 0) void copies().forget(settled);
+    if (tiles.some((tile) => tile.restored && tile.status === 'skipped' && tile.skip?.kind === 'repeat')) {
+      update((items) => items.filter((tile) => !(tile.restored && tile.status === 'skipped' && tile.skip?.kind === 'repeat')));
+    }
+  }, [tiles, copies, update]);
 
   // The first completed upload guarantees the batch exists, even when the
   // owner chose the destination while the reservation was still in flight.
@@ -434,6 +557,129 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     for (const { controller } of uploads.current.values()) controller.abort();
   }, []);
 
+  /** The worker finished these files privately: show them uploaded, never send them again. */
+  const applyFinished = useCallback((finished: ReadonlyMap<string, { mediaId: number; mediaUlid: string | null }>): number => {
+    let applied = 0;
+    update((items) => {
+      const ids = new Map<number, { mediaId: number; mediaUlid: string | null }>();
+      for (const tile of items) {
+        const done = tile.item ? finished.get(tile.item) : undefined;
+        if (done && !uploads.current.has(tile.id) && (tile.status === 'waiting' || tile.status === 'checking' || tile.status === 'failed')) ids.set(tile.id, done);
+      }
+      applied = ids.size;
+      if (ids.size === 0) return items;
+      const mediaIds = new Set([...ids.values()].map((done) => done.mediaId));
+      // A resumed server tile for the same media becomes this one.
+      return items.filter((tile) => ids.has(tile.id) || !tile.media || !mediaIds.has(tile.media.id)).map((tile) => {
+        const done = ids.get(tile.id);
+        return done ? { ...tile, status: 'uploaded', progress: 100, error: null, failure: undefined, reservation: null, media: { id: done.mediaId, ulid: done.mediaUlid }, processing: false } : tile;
+      });
+    });
+    for (const item of finished.keys()) copies().markFinished(item);
+    if (applied > 0) setBackground((state) => ({ ...state, finished: state.finished + applied }));
+    return applied;
+  }, [update, copies]);
+
+  // Turn background uploads on once there is something to upload, where supported.
+  const hasTiles = tiles.length > 0;
+  useEffect(() => {
+    if (!hasTiles || backgroundTried.current || pageOwnerId() === null) return;
+    backgroundTried.current = true;
+    let live = true;
+    void prepareBackgroundSync().then((ok) => {
+      if (!live) {
+        backgroundTried.current = false;
+        return;
+      }
+      if (!ok) return;
+      backgroundOn.current = true;
+      setBackground((state) => ({ ...state, available: true }));
+      copies().noteIntent(destinationRef.current);
+      copies().enableBackground({
+        // Furthest back first, never a file the page is about to start or
+        // sending, and never while the page is preparing one of its own.
+        next: (skip) => {
+          const items = tilesRef.current;
+          if (halted.current || blocked.current || frozen.current || items.some((tile) => tile.status === 'preparing')) return null;
+          const front = new Set(items.filter((tile) => tile.status === 'waiting').slice(0, UPLOAD_CONCURRENCY).map((tile) => tile.id));
+          for (let index = items.length - 1; index >= 0; index--) {
+            const tile = items[index]!;
+            if (tile.item && !skip.has(tile.item) && tile.file && tile.type === 'photo' && tile.status === 'waiting' && tile.hash
+              && !tile.reservation && !front.has(tile.id) && !uploads.current.has(tile.id)) return tile.item;
+          }
+          return null;
+        },
+        prepare: async (item, signal): Promise<PreparedForWorker | null> => {
+          const tile = tilesRef.current.find((candidate) => candidate.item === item);
+          if (!tile?.file || tile.type !== 'photo') return null;
+          const photo = await preparePhoto(tile.file, signal, tile.hash);
+          if (!photo) return null;
+          const selected = normalizeHeifFile(tile.file);
+          return {
+            record: {
+              requestId: newUuid(), fileHash: photo.fileHash, filename: selected.name, contentType: selected.type, title: titleFor(tile.file),
+              sourcePath: folderSourcePath(tile.name), heif: heifMimeType(selected) !== null, perceptualHash: photo.perceptualHash,
+              width: photo.width, height: photo.height, inspected: photo.inspected, metadata: photo.metadata,
+              thumbnailSize: photo.thumbnail?.size ?? null, displaySize: photo.display?.size ?? null,
+            },
+            blobs: { thumbnail: photo.thumbnail, display: photo.display },
+          };
+        },
+      });
+    });
+    return () => { live = false; };
+  }, [hasTiles, copies]);
+
+  // The worker reserves with the destination chosen here, and only once one is recorded.
+  useEffect(() => {
+    if (background.available) copies().noteIntent(destinationRef.current);
+  }, [background.available, destinationKey, batch, copies]);
+
+  // Hidden: ask the browser to continue the prepared files in the background
+  // (at once when online, otherwise when connectivity returns). One tag, so
+  // repeated hides coalesce. Data saver, Stop, a sign-in or account notice and
+  // Submit all keep it off.
+  useEffect(() => {
+    if (!background.available) return;
+    const hidden = (event: Event): void => {
+      if (event.type !== 'pagehide' && document.visibilityState !== 'hidden') return;
+      if (halted.current || blocked.current || frozen.current || saveDataRequested() || copies().backgroundReady() === 0) return;
+      copies().noteIntent(destinationRef.current);
+      void requestBackgroundSync().then((ok) => {
+        if (!ok) setBackground((state) => ({ ...state, available: false }));
+      });
+    };
+    document.addEventListener('visibilitychange', hidden);
+    window.addEventListener('pagehide', hidden);
+    return () => {
+      document.removeEventListener('visibilitychange', hidden);
+      window.removeEventListener('pagehide', hidden);
+    };
+  }, [background.available, copies]);
+
+  // Progress from the worker: a file it finished shows as uploaded at once.
+  useEffect(() => onWorkerMessage((message) => {
+    if (message.type !== 'uploaded' || message.owner !== pageOwnerId() || message.batch !== batchRef.current) return;
+    const tile = tilesRef.current.find((candidate) => candidate.item === message.item);
+    if (!tile && removedItems.current.has(message.item)) {
+      // Removed here while the worker finished it: it was never submitted, so
+      // delete it, once the queue confirms the worker's marker for that media.
+      const batchId = batchRef.current;
+      void copies().finishedElsewhere().then((finished) => {
+        if (finished.get(message.item)?.mediaId === message.mediaId) return deleteUnsubmitted(batchId, [message.mediaId]);
+        return undefined;
+      }).catch(() => {});
+      return;
+    }
+    applyFinished(new Map([[message.item, { mediaId: message.mediaId, mediaUlid: message.mediaUlid }]]));
+  }), [applyFinished, copies]);
+
+  /** Tell the worker this batch changed (Stop, remove, discard, leave). */
+  const nudgeWorker = useCallback((batchId = batchRef.current) => {
+    const owner = pageOwnerId();
+    if (backgroundOn.current && owner !== null) askWorkerToCheck(owner, batchId);
+  }, []);
+
   /**
    * After the page returns (visible, restored, reconnected or woken), check
    * once with the server before resuming: one bounded read of the batch, not
@@ -452,6 +698,16 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     if (halted.current || frozen.current || blocked.current === 'account' || tilesRef.current.length === 0) return;
     // Offline, the online event starts the next pass.
     if (navigator.onLine === false) return;
+    // A foreground event must not bypass the last Retry-After once a
+    // request has exhausted its own retries. Coalesce events at the deadline.
+    const deferResume = (): boolean => {
+      const waitMs = resumeAfter.current - Date.now();
+      if (waitMs <= 0) return false;
+      window.clearTimeout(recheckTimer.current);
+      recheckTimer.current = window.setTimeout(() => { void reconcileRef.current(Date.now()); }, Math.min(waitMs, 2_147_483_647));
+      return true;
+    };
+    if (resume && deferResume()) return;
     const gen = generation.current;
     const batch = batchRef.current;
     const controller = new AbortController();
@@ -470,6 +726,13 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
       if (resume) await wait(RETURN_GRACE_MS, controller.signal);
       if (!current() || document.visibilityState === 'hidden') return;
 
+      // Files the worker finished while this page was away (#508).
+      if (backgroundOn.current) {
+        const elsewhere = await copies().finishedElsewhere();
+        if (!current()) return;
+        if (elsewhere.size > 0) applyFinished(elsewhere);
+      }
+
       let signedBackIn = false;
       if (blocked.current === 'sign-in') {
         const session = await readSignedIn(controller.signal);
@@ -485,14 +748,18 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
       const signals = new Set([...uploads.current.values()].map(({ controller: upload }) => upload.signal));
       const stall = { signals, since: returnedAt, quietMs: STALE_AFTER_MS };
       const unresolved = tilesRef.current.some((tile) => tile.status === 'failed' && tile.reservation !== null);
-      const known = tilesRef.current.some((tile) => tile.media !== null || tile.reservation !== null);
+      // An upload can finish while the read is in flight. Absence only means
+      // anything for rows we already knew about when the read began.
+      const known = new Set(tilesRef.current.flatMap((tile) => tile.media ? [tile.media.id]
+        : tile.reservation ? [tile.reservation.mediaId] : []));
       const pending = signedBackIn || (resume && (countStalledRequests(stall) > 0 || tilesRef.current.some(resumable)));
-      if (!known && !pending) return;
+      if (!known.size && !pending) return;
 
       let state: BatchState | null = null;
-      if (known) {
+      if (known.size) {
         try {
-          state = await readBatchState(batch, (summary) => unresolved || (summary?.submitted_count ?? 0) > knownSubmitted.current, controller.signal);
+          state = await readBatchState(batch, (summary) => unresolved || (summary?.submitted_count ?? 0) > knownSubmitted.current
+            || (summary !== null && summary.not_submitted_count < known.size), controller.signal);
         } catch (error) {
           if (!current()) return;
           const status = error instanceof UploadHttpError ? error.status : null;
@@ -501,6 +768,9 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
           else if (status === 404) block('account');
           else {
             setNotice('check-failed');
+            if (error instanceof UploadHttpError && error.retryAfter > 0) {
+              resumeAfter.current = Math.max(resumeAfter.current, Date.now() + error.retryAfter);
+            }
             if (rechecks.current < MAX_RECHECKS) {
               rechecks.current++;
               window.clearTimeout(recheckTimer.current);
@@ -511,21 +781,28 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
         }
         if (!current()) return;
         rechecks.current = 0;
-        settle(state);
+        settle(state, known);
       }
 
+      // Incomplete snapshots can prove a reservation is pending, never that
+      // it is safe to retry a missing one.
+      const canResume = (tile: GridTile): boolean => !tile.reservation || state?.rows?.get(tile.reservation.mediaId) === false;
       if (signedBackIn) {
         blocked.current = null;
         setNotice(null);
-        update((items) => items.map((tile) => tile.failure === 'sign-in'
-          ? { ...tile, status: tile.reservation || tile.hash !== null ? 'waiting' : 'checking', error: null, failure: undefined } : tile));
+        update((items) => items.map((tile) => {
+          if (tile.failure !== 'sign-in') return tile;
+          if (!canResume(tile)) return { ...tile, failure: 'transient', error: 'Could not confirm this upload.' };
+          return { ...tile, status: tile.reservation || tile.hash !== null ? 'waiting' : 'checking', error: null, failure: undefined };
+        }));
         resumed++;
       } else {
         setNotice((previous) => previous === 'check-failed' ? null : previous);
       }
-      if (resume) {
+      // Another transfer could have been throttled while we read the batch.
+      if (resume && !deferResume()) {
         resumed += expediteStalledRequests(stall);
-        const ids = new Set(tilesRef.current.filter(resumable).map((tile) => tile.id));
+        const ids = new Set(tilesRef.current.filter((tile) => resumable(tile) && canResume(tile)).map((tile) => tile.id));
         if (ids.size > 0) {
           update((items) => items.map((tile) => ids.has(tile.id)
             ? { ...tile, status: 'waiting', error: null, progress: 0, failure: undefined, autoResumes: (tile.autoResumes ?? 0) + 1 } : tile));
@@ -545,36 +822,32 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     }
 
     /** Apply what the server holds, trusting only rows it returned. */
-    function settle({ summary, rows, complete }: BatchState): void {
-      if (rows) {
-        const finished: string[] = [];
-        update((items) => items.map((tile) => {
-          if (tile.status !== 'failed' || !tile.reservation) return tile;
-          const ready = rows.get(tile.reservation.mediaId);
-          if (ready === true) {
-            // The server finished it; the response was lost.
-            if (tile.reservation.sessionKey) finished.push(tile.reservation.sessionKey);
-            return { ...tile, status: 'uploaded', progress: 100, error: null, failure: undefined, reservation: null,
-              media: { id: tile.reservation.mediaId, ulid: tile.reservation.mediaUlid ?? null }, processing: tile.type === 'video' };
-          }
-          // Released elsewhere: a new attempt reserves again.
-          return ready === undefined && complete ? { ...tile, reservation: null } : tile;
-        }));
-        finished.forEach(removeMultipartSession);
-      }
-      // Submitted since this page last knew, by an interrupted Submit here or
-      // another tab: leave those out of what remains. Submit stays explicit.
-      if (summary && rows && complete && summary.submitted_count > knownSubmitted.current) {
-        const increase = summary.submitted_count - knownSubmitted.current;
+    function settle({ summary, rows, complete }: BatchState, known: ReadonlySet<number>): void {
+      if (!rows) return;
+      const finished: string[] = [];
+      let gone = 0;
+      update((items) => items.filter((tile) => {
+        // Submitted or discarded elsewhere. Never create a fresh reservation.
+        const id = tile.media?.id ?? (tile.status === 'failed' ? tile.reservation?.mediaId : undefined);
+        if (!complete || id === undefined || !known.has(id) || rows.has(id)) return true;
+        if (tile.reservation?.sessionKey) finished.push(tile.reservation.sessionKey);
+        gone++;
+        return false;
+      }).map((tile) => {
+        if (tile.status !== 'failed' || !tile.reservation || !rows.get(tile.reservation.mediaId)) return tile;
+        // The server finished it; the response was lost.
+        if (tile.reservation.sessionKey) finished.push(tile.reservation.sessionKey);
+        return { ...tile, status: 'uploaded', progress: 100, error: null, failure: undefined, reservation: null,
+          media: { id: tile.reservation.mediaId, ulid: tile.reservation.mediaUlid ?? null }, processing: tile.type === 'video' };
+      }));
+      finished.forEach(removeMultipartSession);
+      if (summary && complete && summary.submitted_count > knownSubmitted.current) {
+        const submitted = Math.min(gone, summary.submitted_count - knownSubmitted.current);
         knownSubmitted.current = summary.submitted_count;
-        const gone = new Set(tilesRef.current.filter((tile) => tile.status === 'uploaded' && tile.media && !rows.has(tile.media.id)).map((tile) => tile.id));
-        if (gone.size > 0 && gone.size <= increase) {
-          update((items) => items.filter((tile) => !gone.has(tile.id)));
-          setAlreadySubmitted((count) => count + gone.size);
-        }
+        if (submitted) setAlreadySubmitted((count) => count + submitted);
       }
     }
-  }, [update, poke, block, showResuming]);
+  }, [update, poke, block, showResuming, copies, applyFinished]);
   useEffect(() => {
     reconcileRef.current = reconcile;
   });
@@ -591,7 +864,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
   const recheck = useCallback((resume = true) => { void reconcile(Date.now(), resume); }, [reconcile]);
 
   const queue = useCallback((files: File[], paths: Map<File, string> | undefined, pairs: Map<File, LiveClipUpload>) => {
-    update((items) => [...items, ...files.map((original): GridTile => {
+    const added = files.map((original): GridTile => {
       const file = normalizeMovie(original);
       const type = mediaTypeForFile(file);
       const clip = pairs.get(original) ?? null;
@@ -599,9 +872,14 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
         id: nextId.current++, name: paths?.get(original) ?? original.name, file, liveClip: clip, type,
         status: type === null ? 'skipped' : 'checking', progress: 0, error: null, hash: null, reservation: null, media: null,
         skip: type === null ? { kind: 'unsupported' } : null, thumbnailUrl: null, durationMs: null, live: clip !== null, processing: false,
+        item: type === null ? undefined : newUuid(),
       };
-    })]);
-  }, [update]);
+    });
+    update((items) => [...items, ...added]);
+    // Name them on this device, so a reopen can say which to choose again.
+    copies().register(added.flatMap((tile): QueuedFile[] => tile.item && tile.file && tile.type
+      ? [{ item: tile.item, name: tile.name, file: tile.file, clip: tile.liveClip, kind: tile.type }] : []));
+  }, [update, copies]);
 
   /** Add files, keeping each Live Photo's still and clip as one tile. Pairing reads only file headers. */
   const addFiles = useCallback(async (files: File[], paths?: Map<File, string>): Promise<void> => {
@@ -627,15 +905,39 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     const removed = tilesRef.current.filter((tile) => ids.includes(tile.id));
     update((items) => items.filter((tile) => !ids.includes(tile.id)));
     for (const tile of removed) uploads.current.get(tile.id)?.controller.abort();
+    const items = removed.flatMap((tile) => tile.item ? [tile.item] : []);
+    items.forEach((item) => removedItems.current.add(item));
+    const batchId = batchRef.current;
+    await copies().forget(items);
+    nudgeWorker(batchId);
     const mediaIds = removed.flatMap((tile) => tile.media && (tile.status === 'uploaded' || (tile.status === 'failed' && !tile.file)) ? [tile.media.id] : []);
-    await deleteUnsubmitted(batchRef.current, mediaIds);
+    // A file the worker finished before the removal reached it is deleted too.
+    if (backgroundOn.current && items.length > 0) {
+      const elsewhere = await copies().finishedElsewhere();
+      for (const item of items) {
+        const done = elsewhere.get(item);
+        if (!done) continue;
+        // Deleted here; a late message from the worker deletes nothing more.
+        removedItems.current.delete(item);
+        if (!mediaIds.includes(done.mediaId)) mediaIds.push(done.mediaId);
+      }
+    }
+    await deleteUnsubmitted(batchId, mediaIds);
     for (const tile of removed) {
       if (!tile.media && tile.reservation) await discardUploadReservation(tile.reservation);
     }
-  }, [update]);
+  }, [update, copies, nudgeWorker]);
 
   const retry = useCallback((ids?: number[]) => {
     if (blocked.current === 'account') return;
+    // Try the same destination again, in case the site turned it back on;
+    // the server refuses again if not.
+    if (blocked.current === 'destination') {
+      blocked.current = null;
+      setNotice(null);
+      setDestinationNotice(null);
+      void copies().hold(false);
+    }
     // Signed out: check the sign-in first, which resumes these files.
     if (blocked.current === 'sign-in') {
       void reconcileRef.current(Date.now());
@@ -643,47 +945,62 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     }
     update((items) => items.map((tile) => tile.status === 'failed' && tile.file && (!ids || ids.includes(tile.id))
       ? { ...tile, status: 'waiting', error: null, progress: 0, failure: undefined } : tile));
-  }, [update]);
+  }, [update, copies]);
 
   /** Stop every check and upload, and wait for each to settle. */
   const halt = useCallback(async (): Promise<void> => {
     halted.current = true;
     generation.current++;
+    // The owner stopped or is leaving: the worker leaves this batch alone too.
+    const batchId = batchRef.current;
+    const held = copies().hold(true).then(() => nudgeWorker(batchId));
     checkJob.current?.abort();
     checkJob.current = null;
     passJob.current?.abort();
     window.clearTimeout(recheckTimer.current);
     const running = [...uploads.current.values()];
     for (const { controller } of running) controller.abort();
-    await Promise.allSettled(running.map(({ done }) => done));
+    await Promise.allSettled([held, ...running.map(({ done }) => done)]);
     uploads.current.clear();
-  }, []);
+  }, [copies, nudgeWorker]);
 
   const reset = useCallback((nextBatch = newUuid()) => {
     halted.current = false;
+    if (blocked.current === 'destination') {
+      blocked.current = null;
+      setNotice(null);
+      setDestinationNotice(null);
+    }
     frozen.current = false;
     generation.current++;
     passJob.current?.abort();
+    resumeAfter.current = 0;
     knownSubmitted.current = 0;
     setAlreadySubmitted(0);
+    // Starting over (after a discard or with nothing uploaded) ends the old batch here too.
+    copies().closeBatch(batchRef.current);
+    copies().bind(nextBatch);
+    removedItems.current.clear();
     batchRef.current = nextBatch;
     setBatch(nextBatch);
     setChoiceError(false);
     saveChoice.current = false;
     setStarted(false);
     update(() => []);
-  }, [update]);
+  }, [update, copies]);
 
   /** Delete this batch's files that were not submitted, then start a new batch. */
   const discard = useCallback(async (): Promise<void> => {
     await halt();
+    copies().closeBatch(batchRef.current);
+    nudgeWorker();
     for (let round = 0; round < DISCARD_ROUNDS; round++) {
       const response = await fetchWrapper.delete('/api/uploads/unsubmitted', { upload_batch: batchRef.current }) as { deleted_count?: number; remaining?: number };
       if (response?.remaining === 0) break;
       if (!response?.deleted_count || round === DISCARD_ROUNDS - 1) throw new Error('Some uploads remain private. Try discarding again.');
     }
     reset();
-  }, [halt, reset]);
+  }, [halt, reset, copies, nudgeWorker]);
 
   /** Continue a batch uploaded earlier: its files become tiles, and new files join it. */
   const adopt = useCallback((uploadBatch: string, items: MediaItem[], needsDestination = false, submitted = 0) => {
@@ -691,8 +1008,13 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     frozen.current = false;
     generation.current++;
     passJob.current?.abort();
+    resumeAfter.current = 0;
     knownSubmitted.current = submitted;
     setAlreadySubmitted(0);
+    copies().bind(uploadBatch);
+    // Continuing: the worker may help with this batch again.
+    void copies().hold(false, uploadBatch);
+    removedItems.current.clear();
     batchRef.current = uploadBatch;
     setBatch(uploadBatch);
     setChoiceError(false);
@@ -709,20 +1031,61 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
         processing: media.type === 'video' && media.video?.status === 'processing',
       };
     }));
-  }, [update]);
+  }, [update, copies]);
+
+  /**
+   * After adopt(): bring back this batch's files kept on this device. Rows
+   * are the server's unsubmitted media (id to ready), or null for a batch
+   * that never reached the server. A kept file with an unfinished row takes
+   * that row's tile and resumes it; one never reserved is checked like a
+   * new selection. Returns the names that have to be selected again.
+   */
+  const restoreLocal = useCallback(async (rows: ReadonlyMap<number, boolean> | null): Promise<string[]> => {
+    const gen = generation.current;
+    const { files, reselect } = await copies().restore(rows);
+    if (gen !== generation.current) return [];
+    if (files.length > 0) {
+      update((items) => {
+        const byMedia = new Map(files.flatMap((restored) => restored.mediaId === null ? [] : [[restored.mediaId, restored] as const]));
+        const merged = new Set<string>();
+        const next = items.map((tile): GridTile => {
+          const restored = tile.media && tile.status === 'failed' && tile.file === null ? byMedia.get(tile.media.id) : undefined;
+          if (!restored || !tile.media) return tile;
+          merged.add(restored.item);
+          return {
+            ...tile, name: restored.name, file: restored.file, liveClip: restored.clip, live: restored.clip !== null, hash: restored.hash,
+            status: 'waiting', error: null, failure: undefined, media: null, item: restored.item, restored: true,
+            // Release the unfinished row first; a finished one counts as uploaded.
+            reservation: { mediaId: tile.media.id, sessionKey: null, mediaUlid: tile.media.ulid },
+          };
+        });
+        return [...next, ...files.filter((restored) => !merged.has(restored.item)).map((restored) => restoredTile(nextId.current++, restored))];
+      });
+    }
+    return reselect;
+  }, [update, copies]);
+
+  /** Submitted: the local copies of this batch are no longer needed. */
+  const closeLocal = useCallback(() => { copies().closeBatch(batchRef.current); }, [copies]);
+
+  /** The owner's "Clear local copies". Uploads and drafts are untouched. */
+  const clearLocal = useCallback(() => copies().clear(), [copies]);
+  /** Submit was refused because the destination's feature is off. */
+  const pauseForDestination = useCallback((explanation: string | null) => block('destination', explanation), [block]);
 
   /** Undo a halt that did not end in a reset (a failed discard). */
   const resume = useCallback(() => {
     halted.current = false;
+    void copies().hold(false);
     // halt() invalidated the old workers, so their abort handlers cannot
     // clear an in-flight tile. Leave those files available for explicit retry.
     update((items) => items.map((tile) => tile.status === 'preparing' || tile.status === 'uploading'
       ? { ...tile, status: 'failed', progress: 0, error: 'Stopped before it finished.', failure: 'stopped' }
       : tile));
-  }, [update]);
+  }, [update, copies]);
 
   return {
-    tiles, batch, started, choiceError, pairing: pairing > 0, reconciling, notice, alreadySubmitted,
-    addFiles, remove, retry, halt, discard, reset, adopt, resume, freeze, recheck,
+    tiles, batch, started, choiceError, pairing: pairing > 0, reconciling, notice, destinationNotice, alreadySubmitted, local, background,
+    addFiles, remove, retry, halt, discard, reset, adopt, resume, freeze, recheck, restoreLocal, closeLocal, clearLocal, pauseForDestination,
   };
 }

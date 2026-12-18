@@ -30,6 +30,7 @@ use App\Services\Moderation\RestrictionGate;
 use App\Services\Post\AnnouncementPostService;
 use App\Services\Privacy\ViewAsContext;
 use App\Support\RateLimits;
+use App\Support\SiteFeatures;
 use Aws\Sns\MessageValidator;
 use BWH\Auth\Contracts\AuthUserPolicy;
 use BWH\Auth\OAuth\DelegatedAccess\ApplicationAccessAdapter;
@@ -71,6 +72,9 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(ApplicationAccessAdapter::class, DelegatedApplicationAccess::class);
         $this->app->scoped(ViewAsContext::class);
         $this->app->scoped(RestrictionGate::class);
+        // Read once per request or queued job; the queue worker forgets it
+        // between jobs, so long-running workers follow saved changes.
+        $this->app->scoped(SiteFeatures::class);
         // Submit and both announcement observers share only this request's drafts.
         $this->app->scoped(AnnouncementPostService::class);
         // SNS signing certificates for SES delivery reports. The validator checks

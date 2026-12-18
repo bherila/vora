@@ -36,6 +36,7 @@ describe('reminderReport', () => {
     expect(reminderReport([tile(1, 'waiting')], null, true).state).toBe('finished');
     expect(reminderReport([tile(1, 'waiting')], 'sign-in', false).state).toBe('paused');
     expect(reminderReport([tile(1, 'waiting')], 'account', false).state).toBe('paused');
+    expect(reminderReport([tile(1, 'failed', { failure: 'transient' })], 'destination', false).state).toBe('paused');
     expect(reminderReport([], null, false).state).toBe('finished');
   });
 });

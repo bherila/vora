@@ -200,7 +200,7 @@ class SideRailTest extends TestCase
         $this->assertSame(['Follow requests', 'Items under review'], $labels);
 
         // Without profile pages every row would link to a 404, so none are offered.
-        config(['instance.modules.profiles' => false]);
+        config(['instance.modules.galleries' => false, 'instance.modules.following' => false]);
         $response = $this->actingAs($this->viewer)->getJson('/api/side-rail')->assertOk();
         $this->assertSame([], $response->json('data.pending_actions'));
         $this->assertSame([], $response->json('data.suggested_people'));

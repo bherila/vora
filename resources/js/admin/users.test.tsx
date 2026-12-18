@@ -5,9 +5,9 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { AdminUsersPage } from '@/admin/users';
 import { fetchWrapper } from '@/fetchWrapper';
 
-let mockProfile: 'vora' | 'event' = 'vora';
+let mockLibraryForEveryone = false;
 let mockEventsEnabled = true;
-jest.mock('@/instance', () => ({ instanceProfile: () => mockProfile, moduleEnabled: (module: string) => module !== 'events' || mockEventsEnabled }));
+jest.mock('@/instance', () => ({ sitePreference: () => (mockLibraryForEveryone ? 'everyone' : 'per_account'), moduleEnabled: (module: string) => module !== 'events' || mockEventsEnabled }));
 
 jest.mock('@/fetchWrapper', () => ({
   fetchWrapper: {
@@ -122,7 +122,7 @@ beforeEach(() => { window.history.replaceState({}, '', '/admin/users'); });
 
 describe('AdminUsersPage restrictions', () => {
   beforeEach(() => {
-    mockProfile = 'vora';
+    mockLibraryForEveryone = false;
     mockEventsEnabled = true;
     jest.clearAllMocks();
     jest.mocked(fetchWrapper.get).mockResolvedValue(directoryResponse({ success: true, data: [user], settings: { default_storage_limit_bytes: null } }));
@@ -150,7 +150,7 @@ describe('AdminUsersPage storage defaults', () => {
   const originalFetch = globalThis.fetch;
 
   beforeEach(() => {
-    mockProfile = 'vora';
+    mockLibraryForEveryone = false;
     mockEventsEnabled = true;
     jest.clearAllMocks();
     jest.mocked(fetchWrapper.get).mockResolvedValue(directoryResponse({ success: true, data: [user], settings: { default_storage_limit_bytes: null } }));
@@ -271,7 +271,7 @@ describe('AdminUsersPage storage defaults', () => {
     expect(fetchWrapper.put).not.toHaveBeenCalled();
   });
   it('shows automatic Event Library access without exposing the ineffective premium toggle', async () => {
-    mockProfile = 'event';
+    mockLibraryForEveryone = true;
     jest.mocked(fetchWrapper.get).mockResolvedValue(directoryResponse({ success: true, data: [{ ...user, library_enabled: false }], settings: { default_storage_limit_bytes: null } }));
     render(<AdminUsersPage />);
     expect(within(await details()).getByText('Library available to all attendees')).toBeInTheDocument();
@@ -281,7 +281,7 @@ describe('AdminUsersPage storage defaults', () => {
   });
 
   it('grants and removes Event-only upload review exemptions', async () => {
-    mockProfile = 'event';
+    mockLibraryForEveryone = true;
     let exempt = false;
     jest.mocked(fetchWrapper.get).mockImplementation(async () => directoryResponse({ success: true, data: [{ ...user, event_uploads_auto_approved: exempt }], settings: { default_storage_limit_bytes: null } }));
     jest.mocked(globalThis.fetch).mockImplementation(async (_url, options) => {
@@ -299,7 +299,7 @@ describe('AdminUsersPage storage defaults', () => {
   });
 
   it('grants and removes public share links', async () => {
-    mockProfile = 'vora';
+    mockLibraryForEveryone = false;
     let enabled = false;
     jest.mocked(fetchWrapper.get).mockImplementation(async () => directoryResponse({ success: true, data: [{ ...user, share_links_enabled: enabled }], settings: { default_storage_limit_bytes: null } }));
     jest.mocked(globalThis.fetch).mockImplementation(async (_url, options) => {
@@ -359,7 +359,7 @@ describe('AdminUsersPage list and detail panel', () => {
   const deleted = { ...active, id: 24, name: 'Gone Deleted', display_name: 'Gone', email: 'gone@example.test', is_deleted: true };
 
   beforeEach(() => {
-    mockProfile = 'vora';
+    mockLibraryForEveryone = false;
     mockEventsEnabled = true;
     jest.clearAllMocks();
     jest.mocked(fetchWrapper.get).mockImplementation(async (url) => filteredResponse({ success: true, data: [active, pending, unverified, admin, banned, deleted], settings: { default_storage_limit_bytes: null } }, url));
@@ -483,7 +483,7 @@ describe('AdminUsersPage sign-in ownership', () => {
   const originalFetch = globalThis.fetch;
 
   beforeEach(() => {
-    mockProfile = 'vora';
+    mockLibraryForEveryone = false;
     mockEventsEnabled = true;
     jest.clearAllMocks();
     window.history.replaceState(null, '', '/admin/users');
@@ -551,7 +551,7 @@ describe('AdminUsersPage server directory', () => {
 
   beforeEach(() => {
     jest.resetAllMocks();
-    mockProfile = 'vora';
+    mockLibraryForEveryone = false;
     mockEventsEnabled = true;
   });
 

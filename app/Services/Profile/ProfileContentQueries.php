@@ -14,6 +14,7 @@ use App\Models\StoryAuthor;
 use App\Models\User;
 use App\Services\Moderation\RestrictionGate;
 use App\Services\Privacy\ProfileGate;
+use App\Support\InstanceFeatures;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
@@ -68,6 +69,10 @@ class ProfileContentQueries
         $query = Post::query()
             ->where('user_id', $user->id)
             ->viewableBy($viewer);
+        // Counts and the Latest strip leave out what the site turned off.
+        if (! InstanceFeatures::enabled('feed')) {
+            $query->whereRaw('1 = 0');
+        }
 
         $this->scopeToIdentity($query, $character);
         $this->hideUnapprovedFromOthers($query, $viewer, $user);
@@ -95,6 +100,10 @@ class ProfileContentQueries
                         fn (Builder $query): Builder => $query->whereNull('character_id'),
                     );
             });
+
+        if (! InstanceFeatures::enabled('stories')) {
+            $query->whereRaw('1 = 0');
+        }
 
         // Non-owners only ever see another profile's published, approved stories.
         if ($viewer->id !== $user->id && ! $viewer->isAdmin()) {

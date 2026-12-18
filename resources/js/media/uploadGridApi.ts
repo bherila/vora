@@ -4,7 +4,7 @@ import type { Audience, MediaItem } from '@/media/types';
 import { withRetries } from '@/media/upload';
 import type { MediaUploadDestination } from '@/media/uploadDestination';
 import type { ServerUploadDestination } from '@/media/uploadMediaFile';
-import { getUpload } from '@/media/uploadRequest';
+import { getUpload, isDestinationUnavailable, postUpload } from '@/media/uploadRequest';
 
 /** The server's most ulids per Submit call (SubmitUploadsRequest::MAX_MEDIA). */
 export const SUBMIT_CHUNK = 100;
@@ -116,7 +116,9 @@ export async function readBatchState(batch: string, needRows: (summary: Unsubmit
     const current = page === 1 ? first : await read(page);
     // A Submit or delete elsewhere moves rows between pages. A row can then
     // be missed, so absence proves nothing; a row that is present still counts.
-    if (current.meta.total !== first.meta.total || current.batch?.submitted_count !== summary?.submitted_count) complete = false;
+    if (current.meta.total !== first.meta.total || current.meta.last_page !== first.meta.last_page
+      || current.batch?.submitted_count !== summary?.submitted_count
+      || (current.batch && current.batch.not_submitted_count !== current.meta.total)) complete = false;
     for (const item of current.data) rows.set(item.id, item.upload_status === 'ready');
   }
   if (first.meta.total !== undefined && rows.size !== first.meta.total) complete = false;
@@ -150,6 +152,23 @@ export async function readSignedIn(signal?: AbortSignal): Promise<SignedIn> {
 /** The owner this page was rendered for. */
 export function pageOwnerId(): number | null {
   return readInitialData<{ upload?: { ownerId?: number } }>().upload?.ownerId ?? null;
+}
+
+/** Any well-formed hash: the check only needs the destination resolved. */
+const PROBE_HASH = '0'.repeat(64);
+
+/**
+ * After a refused Submit (whose transport keeps only the message): the
+ * server's explanation when this destination's site feature is off, else
+ * null. Never throws.
+ */
+export async function destinationUnavailable(destination: ServerUploadDestination): Promise<string | null> {
+  try {
+    await postUpload('/api/uploads/duplicates', { hashes: [PROBE_HASH], destination }, undefined, 15_000);
+    return null;
+  } catch (error) {
+    return isDestinationUnavailable(error) && error instanceof Error ? error.message : null;
+  }
 }
 
 /** Profile Submit settings; other destinations take their access from the destination. */

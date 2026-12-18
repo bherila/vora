@@ -26,13 +26,23 @@ export function retryAfterMs(value?: string | null): number {
   return Number.isFinite(ms) && ms > 0 ? ms : 0;
 }
 
+/** The server's `code` when a destination's site feature was turned off (App\Exceptions\UploadDestinationUnavailable). */
+export const DESTINATION_UNAVAILABLE = 'destination_unavailable';
+
 /** Upload failures retain their status so permanent errors are never retried. */
 export class UploadHttpError extends Error {
   /** A 409 duplicate's details, when the server named the copy already there. */
-  constructor(readonly status: number, message: string, readonly duplicate = false, readonly duplicateMatch: DuplicateMatch | null = null, readonly retryAfter = 0) {
+  constructor(readonly status: number, message: string, readonly duplicate = false, readonly duplicateMatch: DuplicateMatch | null = null, readonly retryAfter = 0,
+    /** The server's machine-readable reason, such as DESTINATION_UNAVAILABLE. */
+    readonly code: string | null = null) {
     super(message);
     this.name = 'UploadHttpError';
   }
+}
+
+/** Whether an upload request was refused because its destination's feature is off. */
+export function isDestinationUnavailable(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === DESTINATION_UNAVAILABLE;
 }
 
 /** JSON POST for upload endpoints, with cancellation and status-aware errors. */
@@ -80,6 +90,14 @@ async function sendUpload<T>(url: string, body: unknown, signal: AbortSignal): P
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     signal,
   });
+  return readUploadResponse<T>(response);
+}
+
+/**
+ * An upload API response as data, or an UploadHttpError with its status,
+ * duplicate details and Retry-After. Shared with the service worker.
+ */
+export async function readUploadResponse<T>(response: Response): Promise<T> {
   const text = await response.text();
   let data: unknown = null;
   try {
@@ -91,7 +109,8 @@ async function sendUpload<T>(url: string, body: unknown, signal: AbortSignal): P
     const message = typeof data === 'object' && data !== null && 'message' in data && typeof data.message === 'string'
       ? data.message : response.statusText || 'Upload request failed.';
     const duplicate = response.status === 409 && typeof data === 'object' && data !== null && 'duplicate' in data && !!data.duplicate;
-    throw new UploadHttpError(response.status, message, duplicate, duplicate ? readDuplicateMatch((data as { duplicate: unknown }).duplicate) : null, retryAfterMs(response.headers?.get('Retry-After')));
+    const code = typeof data === 'object' && data !== null && 'code' in data && typeof data.code === 'string' ? data.code : null;
+    throw new UploadHttpError(response.status, message, duplicate, duplicate ? readDuplicateMatch((data as { duplicate: unknown }).duplicate) : null, retryAfterMs(response.headers?.get('Retry-After')), code);
   }
   return data as T;
 }

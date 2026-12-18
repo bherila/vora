@@ -35,7 +35,7 @@ export function reminderReport(tiles: readonly GridTile[], notice: UploadNotice,
     if (SENDING.has(tile.status) || (tile.status === 'failed' && tile.failure === 'transient' && tile.file !== null)) remaining++;
   }
   const state: ReminderState = finished || remaining === 0 ? 'finished'
-    : notice === 'sign-in' || notice === 'account' ? 'paused' : 'active';
+    : notice === 'sign-in' || notice === 'account' || notice === 'destination' ? 'paused' : 'active';
   return { state, remaining, progress };
 }
 

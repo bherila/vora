@@ -18,6 +18,7 @@ import {
 import { fetchWrapper } from '@/fetchWrapper';
 import { type IdentityOption, switchActiveIdentity, useIdentityStore } from '@/identity';
 import type { BorderCrop } from '@/media/CroppedImage';
+import { clearLocalUploadCopies } from '@/media/localUploadQueue';
 import { safeInternalUrl } from '@/security/dom-url';
 
 type NavbarProps = {
@@ -220,9 +221,12 @@ export default function Navbar({
 
   const handleLogout = async () => {
     let destination: string | null = null;
+    // Upload originals kept on this device go with the session (shared devices).
+    const clearing = clearLocalUploadCopies();
     try {
       destination = logoutDestination(await fetchWrapper.post('/logout', {}));
     } finally {
+      await Promise.race([clearing, new Promise((resolve) => setTimeout(resolve, 1_000))]);
       window.location.href = destination ?? '/login';
     }
   };

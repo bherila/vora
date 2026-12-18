@@ -250,7 +250,7 @@ class ShareLinkService
             || $media->purpose !== MediaPurpose::Gallery
             || ! $media->isReady()
             || ! $media->isApprovedContent()
-            || ! InstanceFeatures::enabled('profiles')) {
+            || ! InstanceFeatures::enabled('galleries')) {
             return false;
         }
 

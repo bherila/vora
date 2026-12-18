@@ -2,13 +2,16 @@
 
 namespace App\Notifications;
 
+use App\Enums\SiteFeature;
 use App\Models\Media;
 use App\Models\Post;
 use App\Models\User;
 use App\Notifications\Concerns\DeliversWebPush;
 use App\Notifications\Concerns\HasDatabaseActor;
+use App\Notifications\Concerns\RequiresSiteFeatures;
 use App\Notifications\Concerns\SuppressesMutedActor;
 use App\Services\Events\EventAccess;
+use App\Support\InstanceFeatures;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Notification;
@@ -22,6 +25,7 @@ class PostCommentedOn extends Notification implements ShouldQueue
     use DeliversWebPush;
     use HasDatabaseActor;
     use Queueable;
+    use RequiresSiteFeatures;
     use SuppressesMutedActor;
 
     public function __construct(
@@ -34,6 +38,10 @@ class PostCommentedOn extends Notification implements ShouldQueue
      */
     public function via(object $notifiable): array
     {
+        if (! $this->siteFeaturesOn()) {
+            return [];
+        }
+
         if ($this->actorIsMuted($notifiable, $this->actor->id)) {
             return [];
         }
@@ -66,9 +74,15 @@ class PostCommentedOn extends Notification implements ShouldQueue
         return $this->withDatabaseActor($this->toArray($notifiable), $this->actor->id);
     }
 
+    /** Comments, and the place the post lives: an Event upload or the feed. */
+    protected function requiredSiteFeatures(): array
+    {
+        return [SiteFeature::Discussions, $this->post->event_media_id === null ? SiteFeature::Feed : SiteFeature::Events];
+    }
+
     private function eventUrl(object $recipient): ?string
     {
-        if (! $recipient instanceof User || ! config('instance.modules.discussions')) {
+        if (! $recipient instanceof User || ! InstanceFeatures::enabled('discussions')) {
             return null;
         }
         $item = Media::query()->find($this->post->event_media_id);

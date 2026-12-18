@@ -1,4 +1,5 @@
 import { fetchWrapper } from '@/fetchWrapper';
+import { registerAppWorker } from '@/serviceWorkerRegistration';
 
 interface PushSubscriptionResponse {
   success: boolean;
@@ -29,7 +30,7 @@ export async function currentBrowserPushSubscription(): Promise<PushSubscription
     return null;
   }
 
-  const registration = await navigator.serviceWorker.register('/sw.js');
+  const registration = await registerAppWorker();
 
   return registration.pushManager.getSubscription();
 }
@@ -48,7 +49,7 @@ export async function subscribeBrowserToWebPush(publicKey: string): Promise<numb
     throw new Error('Browser push permission was not granted.');
   }
 
-  const registration = await navigator.serviceWorker.register('/sw.js');
+  const registration = await registerAppWorker();
 
   // Clear any pre-existing browser subscription first. The enable flow only runs
   // when this account is not subscribed, so an existing subscription here is stale
