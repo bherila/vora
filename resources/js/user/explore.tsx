@@ -9,7 +9,7 @@ import { BROWSING_PAGE_WIDTH } from '@/components/page-width';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ExploreFilters } from '@/explore/ExploreFilters';
-import { type ExploreTab, isExploreTab, parseExploreQuery, useExploreUrlSync } from '@/explore/exploreUrlState';
+import { exploreItemHref, type ExploreTab, isExploreTab, parseExploreQuery, useExploreUrlSync } from '@/explore/exploreUrlState';
 import { type PersonaDiscoveryItem, PersonaGrid } from '@/explore/PersonaGrid';
 import { StoryGrid } from '@/explore/StoryGrid';
 import { usePersonaListing } from '@/explore/usePersonaListing';
@@ -180,6 +180,7 @@ export function ExplorePage() {
         <MediaGrid
           items={mediaListing.items}
           thumbnailSize="compact"
+          getHref={(item) => exploreItemHref(item.ulid, { type: typeFilter, interestIds }, defaultInterestIds)}
           renderActions={(item) => <FavoriteButton type="media" id={item.id} initialFavorited={item.favorited ?? false} />}
         />
       ) : tab === 'stories' ? (

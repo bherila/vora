@@ -5,6 +5,7 @@ namespace App\Http\Requests\Media;
 use App\Enums\MediaType;
 use App\Http\Requests\Concerns\CapsArrayInput;
 use App\Models\Interest;
+use App\Services\Media\ExploreMediaListing;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -97,10 +98,12 @@ class ExplorePageRequest extends FormRequest
 
     /**
      * `3,7,x,7` becomes [3, 7]: positive integers only, first occurrence kept.
+     * Also reads the Explore view a media page's `from` names
+     * ({@see ExploreMediaListing::context()}).
      *
      * @return list<int>
      */
-    private static function parseInterestIds(string $raw): array
+    public static function parseInterestIds(string $raw): array
     {
         $ids = [];
         foreach (explode(',', $raw) as $token) {

@@ -131,6 +131,31 @@ describe('NeighbourNav', () => {
   });
 });
 
+describe('NeighbourNav compact', () => {
+  it('draws joined arrow links with the same names and keyboard shortcuts', () => {
+    const navigate = jest.fn();
+    render(<NeighbourNav neighbours={both} settled={false} label="Explore" variant="compact" onNavigate={navigate} />);
+
+    expect(screen.getByRole('navigation', { name: 'Explore' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Previous photo' })).toHaveAttribute('href', '/m/NEWER');
+    expect(screen.getByRole('link', { name: 'Next video' })).toHaveAttribute('href', '/m/OLDER');
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    expect(navigate).toHaveBeenCalledWith('/m/NEWER');
+  });
+
+  it('keeps a missing side as a disabled button, and names unsubmitted neighbours', () => {
+    render(<NeighbourNav
+      neighbours={{ previous: null, next: { ...both.next!, submitted: false } }}
+      settled
+      label="Gallery"
+      variant="compact"
+    />);
+
+    expect(screen.getByRole('button', { name: 'No previous item' })).toBeDisabled();
+    expect(screen.getByRole('link', { name: 'Next video (not submitted)' })).toBeInTheDocument();
+  });
+});
+
 describe('ownsArrowKeys', () => {
   it('leaves ordinary page content to gallery navigation', () => {
     const button = document.createElement('button');
