@@ -59,6 +59,7 @@ class EventPresenter
             'taken_at' => $media->captured_at?->toIso8601String(),
             'gallery_at' => $media->gallery_sort_at?->toIso8601String(),
             'uploader' => ['id' => $media->user_id, 'display_name' => $media->user?->display_name],
+            'tags' => $media->tags->values(),
             'owned' => $owned, 'favorited' => $favorited,
             'can_save_to_library' => $viewer->canUseLibrary() && app(LibraryAccess::class)->canSaveMedia($viewer, $media),
             'library_item_ulid' => $libraryItemUlid,
