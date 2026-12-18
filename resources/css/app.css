@@ -19,14 +19,21 @@
  * screen here: the site header and footer step aside on a page that marks
  * itself immersive, and the view's own header comes back with a tap.
  */
-@custom-variant phone-landscape (@media (orientation: landscape) and (max-height: 32rem) and (pointer: coarse));
+/* Video owns the entire tap target. Only a photo can hide navigation. */
+@custom-variant phone-landscape {
+  @media (orientation: landscape) and (max-height: 32rem) and (pointer: coarse) {
+    &:where([data-immersive-media], [data-immersive-media] *) {
+      @slot;
+    }
+  }
+}
 
 @media (orientation: landscape) and (max-height: 32rem) and (pointer: coarse) {
-  body:has([data-immersive-media]) > :is(.site-header, footer) {
+  body:has(> main [data-immersive-media]) > :is(.site-header, footer) {
     display: none;
   }
 
-  body:has([data-immersive-media]) > main {
+  body:has(> main [data-immersive-media]) > main {
     padding: 0;
   }
 }

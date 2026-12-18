@@ -299,6 +299,12 @@ it('keeps deletion and a way back to Your media when profiles are disabled', asy
   expect(screen.queryByRole('link', { name: 'Edit' })).toBeNull();
 });
 
+it('keeps page navigation available when a video occupies the stage', () => {
+  mockReadInitialData.mockReturnValue({ mediaView: videoWithMoments(false) });
+  const { container } = render(<MediaViewPage />);
+  expect(container.querySelector('[data-immersive-media]')).toBeNull();
+});
+
 it('marks itself immersive and lets a tap on the media bring back the header on a phone held sideways', () => {
   mockReadInitialData.mockReturnValue({ mediaView: mediaItem(true) });
   const { container } = render(<MediaViewPage />);

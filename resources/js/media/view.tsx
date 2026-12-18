@@ -224,7 +224,7 @@ export function MediaViewPage() {
     // or down to fill it while preserving the original aspect ratio.
     // On a phone held sideways the stage takes the whole screen and the rest
     // of the page follows below it.
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-6 phone-landscape:pt-0" data-immersive-media>
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-6 phone-landscape:pt-0" data-immersive-media={imageSettles ? true : undefined}>
       <MediaViewerHeader
         revealed={revealed}
         leading={(
@@ -288,7 +288,7 @@ export function MediaViewPage() {
           Not submitted yet. Only you can see this until you submit it.
         </p>
       )}
-      {owner?.is_self && <GalleryRestriction key={item.ulid} item={item} />}
+      {owner?.is_self && <GalleryRestriction key={'restriction-' + item.ulid} item={item} />}
       {owner?.is_self && item.submitted !== false && item.under_review && (
         <p className="rounded-md border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-700/50 dark:bg-amber-950/40 dark:text-amber-200">
           Only you can see this — it’s awaiting review before others can.

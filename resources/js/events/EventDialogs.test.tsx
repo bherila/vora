@@ -86,6 +86,7 @@ describe('Event administration and media actions', () => {
     // Delete is in the header's More actions menu.
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: /Delete my upload/ }));
+    expect(screen.getByTestId('event-media-surface').closest('[data-immersive-media]')).toBeNull();
     expect(fetchWrapper.delete).not.toHaveBeenCalled();
     expect(screen.getByText(/Anyone who already saved it keeps their private copy/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Confirm delete' }));
@@ -109,6 +110,7 @@ describe('Event administration and media actions', () => {
     render(<EventMediaDialog item={item} onClose={jest.fn()} onDeleted={jest.fn()} />);
     const dialog = screen.getByRole('dialog');
     expect(dialog.className).toContain('h-[100dvh]');
+    expect(screen.getByTestId('event-media-surface').closest('[data-immersive-media]')).not.toBeNull();
     const header = dialog.querySelector('header');
     expect(header).toHaveAttribute('data-revealed', 'false');
     // The class applies only on a phone held sideways; elsewhere the header always shows.
@@ -141,6 +143,8 @@ describe('Event administration and media actions', () => {
     const navigate = jest.fn();
     render(<EventMediaDialog item={{ ...item, type: 'video' }} onClose={jest.fn()} onDeleted={jest.fn()} onNavigate={navigate} hasNext />);
     const video = screen.getByLabelText('Playback controls');
+    // A full-bleed video owns every tap, so the close button must stay reachable.
+    expect(video.closest('[data-immersive-media]')).toBeNull();
     fireEvent.keyDown(video, { key: 'ArrowRight' });
     fireEvent.touchStart(video, { touches: [{ clientX: 150, clientY: 20 }] });
     fireEvent.touchEnd(video, { changedTouches: [{ clientX: 20, clientY: 20 }] });
