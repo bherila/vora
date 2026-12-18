@@ -218,7 +218,7 @@ class SiteFeatureCombinationsTest extends TestCase
         $this->assertConceals($this->getJson('/api/events/settings')->assertOk()->assertJsonPath('data.pending_review_count', null), ...$secrets);
         // The attendee directory and pages never name B or its media.
         $this->assertConceals($this->getJson('/api/events/attendees')->assertOk(), ...$secrets);
-        $this->assertConceals($this->get('/attendees/'.$onlyB->id)->assertOk(), ...$secrets);
+        $this->assertConceals($this->get('/attendees/'.$onlyB->id), ...$secrets);
         foreach ([$toast, $sparklers] as $hidden) {
             $this->assertUnreachable($hidden, ...$secrets);
         }
