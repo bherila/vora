@@ -5,11 +5,12 @@ import { toast, Toaster } from 'sonner';
 
 import { ExploreSettingsCard } from '@/admin/ExploreSettingsCard';
 import { HeifOriginalReview } from '@/admin/HeifOriginalReview';
+import { type ReviewAction as ModerationAction, reviewRequest, runReviewBatch } from '@/admin/mediaReview';
+import { MediaReviewControls, RejectMediaButton } from '@/admin/MediaReviewControls';
 import { ProtectedImage } from '@/components/protected-image';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
 import { fetchWrapper } from '@/fetchWrapper';
 import { CroppedImage } from '@/media/CroppedImage';
 import { isHeifMimeType } from '@/media/heifPhoto';
@@ -61,13 +62,10 @@ interface ProcessingState {
   border_crop?: AdminMediaItem['border_crop'];
 }
 
-type ModerationAction = 'approve' | 'reject';
+export { BULK_CONCURRENCY } from '@/admin/mediaReview';
 
 /** The status a moderation is expected to leave, shown before the server answers. */
 const EXPECTED_STATUS: Record<ModerationAction, ModerationStatusValue> = { approve: 'approved', reject: 'rejected' };
-
-/** Moderation requests a bulk action keeps open at once. */
-export const BULK_CONCURRENCY = 4;
 
 /** How often, and how many times, to re-check rows refreshing in the background. */
 export const PROCESSING_POLL_MS = 8000;
@@ -503,13 +501,9 @@ export function AdminMediaPage() {
 
   // Sends one moderation whose expected outcome is already shown. Resolves to
   // null on success, or the error message after putting the row back.
-  const send = async (item: AdminMediaItem, action: ModerationAction, undo: () => boolean): Promise<string | null> => {
+  const send = async (item: AdminMediaItem, action: ModerationAction, undo: () => boolean, note: string): Promise<string | null> => {
     try {
-      const result = await fetchWrapper.postResponse(`/api/admin/media/${item.id}/moderate`, {
-        action,
-        notes: notes[item.id]?.trim() || null,
-        review_version: item.review_version,
-      });
+      const result = await fetchWrapper.postResponse(...reviewRequest(item.id, item.review_version, { action, note }));
       if (!result.ok) {
         const refusal = (result.data ?? {}) as ModerateRefusal;
         // The row comes back, so the action can be retried.
@@ -610,17 +604,18 @@ export function AdminMediaPage() {
     if (refreshing) watch([id]);
   };
 
-  const moderate = async (item: AdminMediaItem, action: ModerationAction): Promise<void> => {
+  const moderate = async (item: AdminMediaItem, action: ModerationAction, note: string): Promise<void> => {
     if (action === 'approve' && needsOriginalCheck(item)) {
       toast.error('Check the stored original before approving this HEIC/HEIF photo.');
       return;
     }
-    const error = await send(item, action, applyExpected(item, action));
+    const error = await send(item, action, applyExpected(item, action), note);
     if (error === null) toast.success(`Media ${action === 'approve' ? 'approved' : 'rejected'}.`);
     else toast.error(error);
   };
 
   const shownSelected = items.filter((item) => selected.has(item.id));
+  const reviewTargets = shownSelected.filter((item) => !busy[item.id]);
   const allSelected = items.length > 0 && shownSelected.length === items.length;
 
   const setRowSelected = (id: number, on: boolean): void => {
@@ -638,17 +633,7 @@ export function AdminMediaPage() {
     const run = shownSelected.filter((item) => item.border_crop != null && (item.border_ignored === true) !== showWhole && !borderBusy[item.id]);
     if (run.length === 0) return;
     setBulkRunning(true);
-    const errors: string[] = [];
-    let next = 0;
-    const worker = async (): Promise<void> => {
-      while (next < run.length) {
-        const item = run[next]!;
-        next += 1;
-        const error = await sendBorder(item, showWhole);
-        if (error !== null) errors.push(error);
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(BULK_CONCURRENCY, run.length) }, worker));
+    const errors = await runReviewBatch(run, (item) => sendBorder(item, showWhole));
     setBulkRunning(false);
 
     const done = run.length - errors.length;
@@ -661,31 +646,17 @@ export function AdminMediaPage() {
   // Every selected row is updated at once; the requests go out at most
   // BULK_CONCURRENCY at a time through the same per-row endpoint, so each keeps
   // its own lock, review-version check and error. Failed rows come back.
-  const moderateSelected = async (action: ModerationAction): Promise<void> => {
-    const targets = shownSelected.filter((item) => !busy[item.id]);
+  const moderateSelected = async (action: ModerationAction, reason = ''): Promise<void> => {
+    const targets = reviewTargets;
     const unchecked = action === 'approve' ? targets.filter(needsOriginalCheck) : [];
     const run = targets.filter((item) => !unchecked.includes(item));
     if (unchecked.length > 0) {
       toast.error(`${unchecked.length} HEIC/HEIF ${unchecked.length === 1 ? 'photo was' : 'photos were'} left selected: check the stored original before approving.`);
     }
     if (run.length === 0) return;
-    if (action === 'reject' && run.length > 1 && !window.confirm(`Reject ${run.length} items? Rejected uploads are hidden and their processing copies deleted.`)) {
-      return;
-    }
-
     setBulkRunning(true);
     const undos = new Map(run.map((item) => [item.id, applyExpected(item, action)]));
-    const errors: string[] = [];
-    let next = 0;
-    const worker = async (): Promise<void> => {
-      while (next < run.length) {
-        const item = run[next]!;
-        next += 1;
-        const error = await send(item, action, undos.get(item.id)!);
-        if (error !== null) errors.push(error);
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(BULK_CONCURRENCY, run.length) }, worker));
+    const errors = await runReviewBatch(run, (item) => send(item, action, undos.get(item.id)!, notes[item.id]?.trim() || reason));
     setBulkRunning(false);
 
     const verb = action === 'approve' ? 'Approved' : 'Rejected';
@@ -767,9 +738,12 @@ export function AdminMediaPage() {
           <Button type="button" size="sm" disabled={shownSelected.length === 0 || bulkRunning} onClick={() => void moderateSelected('approve')}>
             Approve selected
           </Button>
-          <Button type="button" size="sm" variant="destructive" disabled={shownSelected.length === 0 || bulkRunning} onClick={() => void moderateSelected('reject')}>
-            Reject selected
-          </Button>
+          <RejectMediaButton
+            key={reviewTargets.map((item) => item.id).join(',')}
+            count={reviewTargets.length}
+            busy={bulkRunning}
+            onReject={(reason) => void moderateSelected('reject', reason)}
+          />
           {items.some((item) => item.border_crop != null) && (
             <>
               <Button
@@ -937,25 +911,13 @@ export function AdminMediaPage() {
                     </a>
                   </Button>
                 )}
-                <Input
-                  value={notes[item.id] ?? ''}
-                  onChange={(event) => setNotes((current) => ({ ...current, [item.id]: event.target.value }))}
-                  placeholder="Review notes (optional)"
+                <MediaReviewControls
+                  busy={!!busy[item.id]}
+                  canApprove={!needsOriginalCheck(item)}
+                  note={notes[item.id] ?? ''}
+                  onNoteChange={(note) => setNotes((current) => ({ ...current, [item.id]: note }))}
+                  onReview={(action, note) => moderate(item, action, note)}
                 />
-                <div className="flex gap-2">
-                  <Button type="button" size="sm" disabled={busy[item.id] || needsOriginalCheck(item)} onClick={() => void moderate(item, 'approve')}>
-                    Approve
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="destructive"
-                    disabled={busy[item.id]}
-                    onClick={() => void moderate(item, 'reject')}
-                  >
-                    Reject
-                  </Button>
-                </div>
               </CardContent>
             </Card>
           ))}

@@ -68,6 +68,9 @@ test('moderation during pagination loses no rows and scheduled rejection exclude
     for (const [id, action] of [[fixture.photos[24], 'Approve'], [fixture.video, 'Reject']] as const) {
       const moderated = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/admin/media/${id}/moderate` && response.request().method() === 'POST');
       await page.locator(`#media-${id}`).getByRole('button', { name: action, exact: true }).click();
+      if (action === 'Reject') {
+        await page.getByRole('alertdialog').getByRole('button', { name: 'Confirm rejection' }).click();
+      }
       expect((await moderated).ok()).toBeTruthy();
       await expect(page.locator(`#media-${id}`)).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Loading…', exact: true })).toBeVisible();

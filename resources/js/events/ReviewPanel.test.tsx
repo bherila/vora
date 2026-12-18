@@ -30,8 +30,21 @@ describe('ReviewPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add a note' }));
     fireEvent.change(screen.getByLabelText(/Note for the review record/), { target: { value: '  Blurry  ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('same verified original');
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm rejection' }));
     await waitFor(() => expect(onModerated).toHaveBeenLastCalledWith('reject'));
     expect(fetchWrapper.post).toHaveBeenLastCalledWith('/api/admin/media/41/moderate', { action: 'reject', notes: 'Blurry', review_version: 'v1' });
+  });
+
+  it('cancels rejection without submitting or discarding the review note', () => {
+    render(<ReviewPanel item={pending()} onModerated={jest.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add a note' }));
+    fireEvent.change(screen.getByLabelText(/Note for the review record/), { target: { value: 'Check crop' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+    expect(screen.getByLabelText(/Reason for rejection/)).toHaveValue('Check crop');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(fetchWrapper.post).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(/Note for the review record/)).toHaveValue('Check crop');
   });
 
   it('shows the display copy attendees will see, unless the HEIC check already shows it', () => {
@@ -49,6 +62,8 @@ describe('ReviewPanel', () => {
     expect(screen.getByText(/Preparing this video for review/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('same verified original');
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm rejection' }));
     await waitFor(() => expect(onModerated).toHaveBeenCalledWith('reject'));
   });
 

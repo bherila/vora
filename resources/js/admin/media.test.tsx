@@ -239,6 +239,10 @@ describe('moderating in place', () => {
     await waitFor(() => expect(listCalls()).toHaveLength(2));
     await screen.findByText('Row 1');
     fireEvent.click(screen.getAllByRole('button', { name: 'Reject' })[0]!);
+    expect(fetchWrapper.post).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/Reason for rejection/), { target: { value: '  Off topic  ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm rejection' }));
+    expect(fetchWrapper.post).toHaveBeenCalledWith('/api/admin/media/1/moderate', expect.objectContaining({ action: 'reject', notes: 'Off topic' }));
 
     await screen.findByText('rejected', { selector: 'span' });
     expect(screen.getByText('Row 1')).toBeInTheDocument();
@@ -709,6 +713,7 @@ describe('moderating in place', () => {
       await waitFor(() => expect(listCalls()).toHaveLength(2));
       await screen.findByText('Row 1');
       fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm rejection' }));
 
       expect(screen.getByText('rejected', { selector: 'span' })).toBeInTheDocument();
       request.settle().reject('Server error');
@@ -830,7 +835,6 @@ describe('moderating in place', () => {
     });
 
     it('asks before rejecting several rows and sends nothing if cancelled', async () => {
-      const confirm = jest.spyOn(window, 'confirm').mockReturnValueOnce(false);
       jest.mocked(fetchWrapper.get).mockResolvedValueOnce(page([row(1), row(2)]));
 
       render(<AdminMediaPage />);
@@ -838,10 +842,26 @@ describe('moderating in place', () => {
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select all on page' }));
       fireEvent.click(screen.getByRole('button', { name: 'Reject selected' }));
 
-      expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Reject 2 items?'));
+      expect(screen.getByRole('alertdialog')).toHaveTextContent('Reject 2 items?');
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
       expect(fetchWrapper.post).not.toHaveBeenCalled();
       expect(titles()).toEqual(['Row 1', 'Row 2']);
-      confirm.mockRestore();
+    });
+
+    it('keeps individual review notes and fills only blank notes with the bulk reason', async () => {
+      jest.mocked(fetchWrapper.get).mockResolvedValueOnce(page([row(1), row(2)]));
+      jest.mocked(fetchWrapper.post).mockImplementation(async (url) => ({ success: true, data: row(url.includes('/1/') ? 1 : 2, { moderation_status: 'rejected' }) }));
+      render(<AdminMediaPage />);
+      await screen.findByText('Row 1');
+      fireEvent.click(screen.getAllByRole('button', { name: 'Add a note' })[0]!);
+      fireEvent.change(screen.getByLabelText(/Note for the review record/), { target: { value: 'Specific' } });
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all on page' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Reject selected' }));
+      fireEvent.change(screen.getByLabelText(/Reason for rejection/), { target: { value: 'General' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm rejection' }));
+      await waitFor(() => expect(fetchWrapper.post).toHaveBeenCalledTimes(2));
+      expect(fetchWrapper.post).toHaveBeenCalledWith('/api/admin/media/1/moderate', expect.objectContaining({ action: 'reject', notes: 'Specific' }));
+      expect(fetchWrapper.post).toHaveBeenCalledWith('/api/admin/media/2/moderate', expect.objectContaining({ action: 'reject', notes: 'General' }));
     });
 
     it('leaves an unchecked HEIC photo selected instead of approving it', async () => {
