@@ -22,7 +22,7 @@ import { registerShareTarget } from '@/events/sharedFiles';
 import { type EventAttendee, eventError, type EventMediaItem, type EventProfile, type EventSettings } from '@/events/types';
 import { type ListingResponse, useGalleryPages } from '@/events/useGalleryPages';
 import { fetchWrapper } from '@/fetchWrapper';
-import { moduleEnabled, sitePreference } from '@/instance';
+import { libraryTerms, moduleEnabled, sitePreference } from '@/instance';
 import { BulkTransferActions } from '@/media/BulkTransferActions';
 import { GalleryBackToTop } from '@/media/GalleryBackToTop';
 import { useGallerySentinel, warmThumbnails } from '@/media/galleryLoading';
@@ -243,7 +243,11 @@ export function EventsPage() {
   // A dialog URL can name a later page while the list underneath still starts at one.
   const page = itemUlid && firstPage !== null ? firstPage : urlPage;
   const lastLoaded = meta?.current_page ?? page;
-  const selectedEvent = events.find((event) => event.ulid === eventUlid);
+  // With one accessible Event, all media is that Event's: name it instead of
+  // offering a choice. Presentation only: the listing still asks for whatever
+  // the URL names, so the viewer's own uploads elsewhere stay listed.
+  const soleEvent = events.length === 1 ? events[0] : undefined;
+  const selectedEvent = eventUlid ? events.find((event) => event.ulid === eventUlid) : soleEvent;
   const selectedAttendee = attendees.find((attendee) => String(attendee.id) === attendeeId);
   // The review queue holds other people's unapproved uploads, which bulk Save and ZIP
   // downloads cannot include. Approval has its own selection inside the review dialog.
@@ -594,7 +598,7 @@ export function EventsPage() {
 
   const curatorNames = settings?.featured_curators.map((curator) => curator.display_name).join(' & ') ?? '';
   const featuredLabel = curatorNames ? `${curatorNames}’s favorites` : 'Featured favorites';
-  const libraryName = sitePreference('library_name') === 'my_collection' ? 'My collection' : 'Library';
+  const libraryName = libraryTerms().name;
   const filtersActive = !!title || !!from || !!to || !!attendeeId || !!favoritesOf || featured || !!videoFilter || section === 'mine';
   const filtersVisible = filtersOpen ?? filtersActive;
   const searchGallery = (values: GallerySearch): void => {
@@ -602,7 +606,7 @@ export function EventsPage() {
     // results and leave keyboard focus on the button to edit the search.
     setFiltersOpen(false);
     filterButton.current?.focus({ preventScroll: true });
-    navigate(pageUrl(params, { ...values, page: null, item: null }));
+    navigate(pageUrl(params, { ...values, event_ulid: selectedEvent?.ulid ?? null, page: null, item: null }));
   };
   const reviewUrl = pageUrl(params, { ...clearSearch, review: '1', section: null, attendee_id: null, favorites_of: null, featured: null, video: null, page: null, item: null }, '/events');
   const pendingReviewCount = settings?.pending_review_count ?? 0;
@@ -642,7 +646,7 @@ export function EventsPage() {
       </div>}
       <nav aria-label="Event navigation" className="flex w-full min-w-0 items-center justify-between gap-2 overflow-x-auto [scrollbar-width:none] sm:justify-start sm:gap-4 lg:w-auto lg:flex-1 lg:gap-5">
         <a href={allMediaUrl} aria-current={showMedia && !filtersActive && !eventUlid && !reviewMode ? 'page' : undefined} className={tabClassName} aria-label="All media">All<span className="hidden sm:inline"> media</span></a>
-        <a href={eventsUrl} aria-current={isEventIndex ? 'page' : undefined} className={tabClassName}>Events</a>
+        {(!soleEvent || isEventIndex) && <a href={eventsUrl} aria-current={isEventIndex ? 'page' : undefined} className={tabClassName}>Events</a>}
         {favoritesEnabled && curatorNames && <a href={featuredUrl} aria-current={featured ? 'page' : undefined} className={`${tabClassName} max-w-52 truncate`} title={featuredLabel} aria-label={featuredLabel}>
           <span className="sm:hidden">Favorites</span><span className="hidden sm:inline">{featuredLabel}</span>
         </a>}
@@ -663,9 +667,11 @@ export function EventsPage() {
       {!isEventIndex && <div className="flex flex-wrap items-center gap-1 sm:gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-1">
           <div className="relative min-w-0 flex-1 md:max-w-64">
+            {soleEvent && selectedEvent === soleEvent ? <p className="truncate py-2 text-sm font-medium">{soleEvent.name}</p> : <>
             <Label htmlFor="event-filter" className="sr-only">Event</Label>
             <select id="event-filter" className="h-10 w-full min-w-0 appearance-none truncate rounded-md border bg-background pl-3 pr-7 text-sm font-medium hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" value={eventUlid} onChange={(event) => navigate(pageUrl(params, { ...clearSearch, event_ulid: event.target.value, section: null, page: null, item: null }))}><option value="">All events</option>{events.map((event) => <option key={event.ulid} value={event.ulid}>{event.name}</option>)}</select>
             <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-1.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            </>}
           </div>
           {selectedEvent && <Button variant="ghost" size="icon" aria-label="Copy joining link" title="Copy joining link" onClick={() => void copyJoiningLink()}><Link2 aria-hidden="true" /></Button>}
           {selectedEvent?.can_manage && <Button asChild variant="ghost" size="icon"><a href={eventFormHref(selectedEvent.ulid, returnPath)} aria-label="Edit event" title="Edit event"><Pencil aria-hidden="true" /></a></Button>}
@@ -718,7 +724,7 @@ export function EventsPage() {
           {renderThumbnails(section.items, section.startIndex)}
         </section>)}</div>) : <MediaGrid items={items} thumbnailSize="compact" selectedIds={selectedIds} onSelectionChange={setSelectedIds} canSelect={canSelectItem} getHref={(item) => pageUrl(params, { item: item.ulid })} renderActions={(media) => {
           const item = byId.get(media.id);
-          return item && <div className="flex min-w-0 flex-wrap items-center gap-2">{favoritesEnabled && <FavoriteButton key={`${item.id}:${item.favorited}`} type="media" id={item.id} initialFavorited={item.favorited} />}<span className="min-w-0 break-words text-xs text-muted-foreground">{item.uploader.display_name}{item.event && !eventUlid ? ` · ${item.event.name}` : ''} · {eventMediaStatus(item)}</span>{!!item.discussion_count && <Badge variant="secondary">{item.discussion_count} {item.discussion_count === 1 ? 'comment' : 'comments'}</Badge>}{item.photo_versions && <Badge variant="secondary">{item.photo_versions.visible_count} versions{item.photo_versions.is_preferred ? ' · Preferred' : ''}</Badge>}</div>;
+          return item && <div className="flex min-w-0 flex-wrap items-center gap-2">{favoritesEnabled && <FavoriteButton key={`${item.id}:${item.favorited}`} type="media" id={item.id} initialFavorited={item.favorited} />}<span className="min-w-0 break-words text-xs text-muted-foreground">{item.uploader.display_name}{item.event && item.event.ulid !== selectedEvent?.ulid ? ` · ${item.event.name}` : ''} · {eventMediaStatus(item)}</span>{!!item.discussion_count && <Badge variant="secondary">{item.discussion_count} {item.discussion_count === 1 ? 'comment' : 'comments'}</Badge>}{item.photo_versions && <Badge variant="secondary">{item.photo_versions.visible_count} versions{item.photo_versions.is_preferred ? ' · Preferred' : ''}</Badge>}</div>;
         }} />}
         {/* Below the grid and pinned to the viewport, so tapping a tile never shifts the tiles. */}
         {view === 'gallery' && hasSelection && <div className="sticky bottom-2 z-20 rounded bg-background shadow-lg">{renderBulkActions(true)}</div>}

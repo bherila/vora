@@ -39,3 +39,34 @@ const PREFERENCE_DEFAULTS: DefaultedPreferences = {
 export function sitePreference<K extends keyof DefaultedPreferences>(name: K): DefaultedPreferences[K] {
   return readInitialData<InstanceBootstrap>().instance?.preferences?.[name] ?? PREFERENCE_DEFAULTS[name];
 }
+
+/**
+ * What this site calls each person's Library (Admin → Features), in the forms
+ * pages need. "Collections" always means the optional groups inside it, which
+ * the owner organizes privately; an Event is an audience, never a collection.
+ * App\Support\SiteFeatures::libraryName() and yourLibrary() say the same on
+ * the server.
+ */
+export interface LibraryTerms {
+  /** In headings, menus, links and buttons: "Library" or "My collection". */
+  name: string;
+  /** The viewer's own, mid-sentence: "your Library" or "My collection". */
+  yours: string;
+  /** As an upload destination, outside any collection. */
+  unfiled: string;
+  /** Removing one item from it, and from all its collections. */
+  removeItem: string;
+  /** Removing several. */
+  removeItems: string;
+}
+
+const LIBRARY_TERMS: Record<SitePreferences['library_name'], LibraryTerms> = {
+  library: { name: 'Library', yours: 'your Library', unfiled: 'Not in a collection', removeItem: 'Remove from Library', removeItems: 'Remove from Library' },
+  // "Remove from My collection" would sit beside "Remove from collection".
+  my_collection: { name: 'My collection', yours: 'My collection', unfiled: 'Not in a collection', removeItem: 'Remove item', removeItems: 'Remove items' },
+};
+
+/** The Library's name on this site, in every form a page uses. */
+export function libraryTerms(): LibraryTerms {
+  return LIBRARY_TERMS[sitePreference('library_name')] ?? LIBRARY_TERMS.library;
+}

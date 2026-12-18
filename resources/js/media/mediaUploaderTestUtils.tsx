@@ -20,7 +20,6 @@ export function UploaderHarness({ destination: initial = { kind: 'profile' }, on
       events={null}
       eventUploadsRequireReview
       collections={null}
-      libraryName="Library"
       {...props}
       destination={destination}
       onDestinationChange={(next) => { setDestination(next); onDestinationChange?.(next); }}

@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { fetchWrapper } from '@/fetchWrapper';
-import { sitePreference } from '@/instance';
+import { libraryTerms } from '@/instance';
 import { itemShareTarget, type ShareTarget } from '@/library/LibraryDialogs';
 import { SaveToLibraryButton } from '@/library/SaveToLibraryButton';
 import { type LibraryCollection, libraryError, type LibraryItem } from '@/library/types';
@@ -35,8 +35,8 @@ export function libraryItemTitle(item: LibraryItem): string {
 
 /** One Library item: its media or note, edits, collections, sharing, Save and removal. */
 export function LibraryItemView({ item, collections, enabled, onItemChanged, onShare, onRemoved, onImageSettled }: LibraryItemViewProps) {
-  const myCollection = sitePreference('library_name') === 'my_collection';
-  const removeLabel = myCollection ? 'Remove item' : 'Remove from Library';
+  const library = libraryTerms();
+  const removeLabel = library.removeItem;
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(item.title ?? '');
   const [body, setBody] = useState(item.body ?? '');
@@ -111,7 +111,7 @@ export function LibraryItemView({ item, collections, enabled, onItemChanged, onS
     try {
       await fetchWrapper.delete(`/api/library/items/${item.ulid}`);
       leaving.current = true;
-      toast.success(myCollection ? 'Removed from My collection.' : 'Removed from your Library.');
+      toast.success(`Removed from ${library.yours}.`);
       onRemoved();
     } catch (error) {
       setError(libraryError(error));
@@ -124,7 +124,7 @@ export function LibraryItemView({ item, collections, enabled, onItemChanged, onS
   return <article className="space-y-4">
     <header className="space-y-1">
       <h1 className="break-words text-2xl font-semibold">{libraryItemTitle(item)}</h1>
-      <p className="text-sm text-muted-foreground">{item.owned ? item.source === 'saved' ? 'Saved items are visible only to you, including in shared collections.' : `In your private ${myCollection ? 'collection' : 'Library'}. Only people you share with can view it.` : 'Shared with you.'}</p>
+      <p className="text-sm text-muted-foreground">{item.owned ? item.source === 'saved' ? 'Saved items are visible only to you, including in shared collections.' : `Private in ${library.yours}. Only people you share with can view it.` : 'Shared with you.'}</p>
     </header>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     <div className={item.media && item.available ? 'grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]' : 'grid gap-6'}>
@@ -167,14 +167,14 @@ export function LibraryItemView({ item, collections, enabled, onItemChanged, onS
               </select>
               <Button variant="outline" disabled={busy || !collection} onClick={() => void membership(collection, false)}>Add</Button>
             </div>
-            {item.source !== 'saved' && ownCollections.some((entry) => entry.ulid === collection && entry.member_ids.length > 0) && <p className="text-sm text-muted-foreground">Adding this item shares it with this collection&apos;s recipients. They can save it to their Libraries.</p>}
+            {item.source !== 'saved' && ownCollections.some((entry) => entry.ulid === collection && entry.member_ids.length > 0) && <p className="text-sm text-muted-foreground">Adding this item shares it with this collection&apos;s recipients. They can save their own copy.</p>}
           </>}
         </section>}
       </div>
     </div>
     <AlertDialog open={removeOpen} onOpenChange={(open) => { if (!busy) setRemoveOpen(open); }}>
       <AlertDialogContent>
-        <AlertDialogHeader><AlertDialogTitle>Remove this item from {myCollection ? 'My collection' : 'your Library'}?</AlertDialogTitle><AlertDialogDescription>This removes it from all your collections. Other people keep their saved items. Deleted uploads may remain in admin retention.</AlertDialogDescription></AlertDialogHeader>
+        <AlertDialogHeader><AlertDialogTitle>Remove this item from {library.yours}?</AlertDialogTitle><AlertDialogDescription>This removes it from all your collections. Other people keep their saved items. Deleted uploads may remain in admin retention.</AlertDialogDescription></AlertDialogHeader>
         <AlertDialogFooter><AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel><AlertDialogAction disabled={busy} onClick={() => void remove()}>{removeLabel}</AlertDialogAction></AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

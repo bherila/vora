@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 
 import { fetchWrapper } from '@/fetchWrapper';
+import { libraryTerms } from '@/instance';
 import type { MediaUploadDestination } from '@/media/uploadDestination';
 import { UploadGrid } from '@/media/UploadGrid';
 import { UploadAttemptError, type UploadedMedia, uploadMediaFile } from '@/media/uploadMediaFile';
@@ -24,8 +25,8 @@ const ulidOf = (id: number): string => `01HZ${String(id).padStart(22, '0')}`;
 function Harness() {
   const [destination, setDestination] = useState<MediaUploadDestination>({ kind: 'collection', ulid: 'fam' });
   return <UploadGrid destination={destination} onDestinationChange={setDestination} profile={{ characters: [], last_interest_ids: [] }}
-    events={null} eventUploadsRequireReview collections={[{ ulid: 'fam', name: 'Family', shared: false }]} libraryName="Library"
-    heading="Upload" back={{ href: '/library', label: 'Library' }} />;
+    events={null} eventUploadsRequireReview collections={[{ ulid: 'fam', name: 'Family', shared: false }]}
+    library={libraryTerms()} heading="Upload" back={{ href: '/library', label: 'Library' }} />;
 }
 
 function choose(names: string[]): void {

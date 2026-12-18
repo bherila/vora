@@ -272,7 +272,7 @@ function FavoritesTab({ userId, isSelf, viewAs }: { userId: number; isSelf: bool
       <TabEmpty
         icon={Star}
         title={isSelf
-          ? 'Tap Save on any media, story, post, or profile to keep it here.'
+          ? 'Tap Favorite on any media, story, post, or profile to keep it here.'
           : 'No favorites to show.'}
       />
     );

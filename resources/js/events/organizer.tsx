@@ -79,7 +79,7 @@ function AttendeeAccessDialog({ attendee, events, onClose, onSaved }: AttendeeAc
     <DialogContent className="max-h-[85vh] overflow-y-auto">
       <DialogHeader><DialogTitle className="break-words">Event access for {attendee.display_name}</DialogTitle></DialogHeader>
       <form onSubmit={(event) => void save(event)} className="space-y-4">
-        <p className="text-sm text-muted-foreground">Changes take effect immediately. Previously Saved items stay in the attendee’s private collection.</p>
+        <p className="text-sm text-muted-foreground">Changes take effect immediately. Items the attendee already saved stay available to them, privately.</p>
         {attendee.is_admin && <p className="text-sm">Administrators can access every Event regardless of these selections.</p>}
         {everyone.length > 0 && <p className="text-sm">All approved attendees can access: {everyone.map((event) => event.name).join(', ')}.</p>}
         <fieldset disabled={busy} className="space-y-3">

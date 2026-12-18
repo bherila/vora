@@ -122,7 +122,7 @@ describe('MediaUploader identity and announcement defaults', () => {
       events={[{ ulid: 'event-one', name: 'Reception', visibility: 'specific' }]}
       collections={[{ ulid: 'family', name: 'Family', shared: true }, { ulid: 'archive', name: 'Archive', shared: false }]} />);
     const picker = screen.getByLabelText('Upload to');
-    expect(within(picker).getAllByRole('option').map((option) => option.textContent)).toEqual(['Your profile', 'Reception', 'My Library (no collection)', 'Family', 'Archive']);
+    expect(within(picker).getAllByRole('option').map((option) => option.textContent)).toEqual(['Your profile', 'Reception', 'Not in a collection', 'Family', 'Archive']);
     expect(screen.getByRole('group', { name: 'Post as' })).toBeInTheDocument();
 
     fireEvent.change(picker, { target: { value: 'collection:family' } });
@@ -133,7 +133,7 @@ describe('MediaUploader identity and announcement defaults', () => {
 
     fireEvent.change(picker, { target: { value: 'library' } });
     expect(onDestinationChange).toHaveBeenLastCalledWith({ kind: 'library' });
-    expect(screen.getByText('Only you can see these uploads in your private Library.')).toBeInTheDocument();
+    expect(screen.getByText('Only you can see these uploads in your Library.')).toBeInTheDocument();
 
     fireEvent.change(picker, { target: { value: 'event:event-one' } });
     expect(onDestinationChange).toHaveBeenLastCalledWith({ kind: 'event', ulid: 'event-one' });

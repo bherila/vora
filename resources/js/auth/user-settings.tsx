@@ -13,7 +13,7 @@ import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
-import { moduleEnabled } from '@/instance';
+import { libraryTerms, moduleEnabled } from '@/instance';
 import { type Audience } from '@/lib/audience';
 import { StorageQuotaSummary } from '@/library/StorageQuotaSummary';
 import { type AccountStorageUsage, EMPTY_STORAGE_USAGE } from '@/library/types';
@@ -930,7 +930,7 @@ export function UserSettingsPage() {
           <Card>
             <CardHeader>
               <CardTitle>Export account data</CardTitle>
-              <CardDescription>Download your account and content data, including owned Library notes and collection organization. Original files can be downloaded separately from your Library.</CardDescription>
+              <CardDescription>Download your account and content data, including your notes in {libraryTerms().yours} and how you organize its collections. Original files can be downloaded separately from {libraryTerms().yours}.</CardDescription>
             </CardHeader>
             <CardContent>
               <Button type="button" variant="outline" onClick={handleExportAccount}>

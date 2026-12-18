@@ -116,10 +116,13 @@ class MediaUploadPageTest extends TestCase
         $this->assertNull($upload['profile']);
         $this->assertNull($upload['collections']);
 
-        // An event the viewer cannot see is ignored, as is anything else in its place.
-        foreach (['?event='.$hidden->ulid, '?event=not-a-ulid', '?event[]=x', '?to=event'] as $query) {
+        // An event the viewer cannot see is ignored, as is anything else in its
+        // place: never replaced by the one the viewer can see.
+        foreach (['?event='.$hidden->ulid, '?event=not-a-ulid', '?event[]=x'] as $query) {
             $this->assertSame(['kind' => 'event', 'ulid' => null], $this->upload($this->get('/upload'.$query))['destination'], $query);
         }
+        // With none named, the only event the viewer can see is the one to choose.
+        $this->assertSame(['kind' => 'event', 'ulid' => $event->ulid], $this->upload($this->get('/upload?to=event'))['destination']);
 
         $user->forceFill(['event_uploads_auto_approved' => false])->save();
         $this->assertTrue($this->upload($this->get('/upload?to=event'))['event_uploads_require_review']);
@@ -195,14 +198,44 @@ class MediaUploadPageTest extends TestCase
         $this->get('/library/upload?collection='.$collection->ulid.'&from=%2Flibrary%3Fsection%3Dall')
             ->assertRedirect(route('media.upload', ['collection' => $collection->ulid, 'from' => '/library?section=all']));
 
-        // Installed share-target workers still open the gallery with this flag.
+        // Installed share-target workers still open the gallery with this flag,
+        // on the viewer's only event; with two, nothing is chosen.
         $this->get('/events?shared=1')->assertRedirect(route('media.upload', ['to' => 'event', 'shared' => 1]));
+        $this->assertSame(['kind' => 'event', 'ulid' => $event->ulid], $this->upload($this->get('/upload?to=event&shared=1'))['destination']);
+        Event::create(['name' => 'Dinner', 'visibility' => 'everyone', 'timezone' => 'UTC']);
         $this->assertSame(['kind' => 'event', 'ulid' => null], $this->upload($this->get('/upload?to=event&shared=1'))['destination']);
 
         // The retired pages stay behind their modules.
         config(['instance.modules.events' => false, 'instance.modules.library' => false]);
         $this->get('/events/upload')->assertNotFound();
         $this->get('/library/upload')->assertNotFound();
+    }
+
+    public function test_the_only_visible_event_is_chosen_without_changing_who_sees_the_files(): void
+    {
+        config(['instance.modules.galleries' => false, 'instance.modules.following' => false, 'instance.modules.events' => true, 'instance.modules.library' => true]);
+        User::factory()->admin()->create(['id' => 100]);
+        $guest = User::factory()->approved()->create(['library_enabled' => true]);
+        $wedding = Event::create(['name' => 'Wedding', 'visibility' => 'specific', 'timezone' => 'UTC']);
+        $wedding->members()->attach($guest);
+        $other = Event::create(['name' => 'Another wedding', 'visibility' => 'specific', 'timezone' => 'UTC']);
+        $this->actingAs($guest);
+
+        // A site with no profiles opens on Events; one visible event needs no picker.
+        $upload = $this->upload($this->get('/upload'));
+        $this->assertSame(['kind' => 'event', 'ulid' => $wedding->ulid], $upload['destination']);
+        $this->assertSame([['ulid' => $wedding->ulid, 'name' => 'Wedding', 'visibility' => 'specific']], $upload['events']);
+        // The Library stays a choice, and opening on it never picks the event.
+        $this->assertSame([], $upload['collections']);
+        $this->assertSame(['kind' => 'collection', 'ulid' => null], $this->upload($this->get('/upload?to=library'))['destination']);
+        $this->assertSame(['kind' => 'event', 'ulid' => null], $this->upload($this->get('/upload?event='.$other->ulid))['destination']);
+        // Opening the page grants nothing.
+        $this->assertFalse($other->members()->whereKey($guest->id)->exists());
+
+        // A second visible event brings the choice back.
+        $other->members()->attach($guest);
+        $this->assertSame(['kind' => 'event', 'ulid' => null], $this->upload($this->get('/upload'))['destination']);
+        $this->assertSame(['kind' => 'event', 'ulid' => null], $this->upload($this->get('/upload?to=event'))['destination']);
     }
 
     public function test_signed_out_visitors_cannot_open_the_upload_page(): void

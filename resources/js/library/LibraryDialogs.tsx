@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { fetchWrapper } from '@/fetchWrapper';
-import { moduleEnabled } from '@/instance';
+import { libraryTerms, moduleEnabled } from '@/instance';
 import { libraryItemHref } from '@/library/links';
 import { type LibraryCollection, libraryError, type LibraryItem, type LibraryPersona } from '@/library/types';
 
@@ -202,6 +202,7 @@ interface NoteDialogProps {
 }
 
 export function LibraryNoteDialog({ collections, selectedCollection, onClose, onChanged }: NoteDialogProps) {
+  const library = libraryTerms();
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [collection, setCollection] = useState(selectedCollection);
@@ -213,7 +214,7 @@ export function LibraryNoteDialog({ collections, selectedCollection, onClose, on
     setError('');
     try {
       await fetchWrapper.post('/api/library/notes', { title: title.trim() || null, body, collection_ulid: collection || null });
-      toast.success('Note added to your Library.');
+      toast.success(`Note added to ${library.yours}.`);
       onChanged();
       onClose();
     } catch (error) {
@@ -225,7 +226,7 @@ export function LibraryNoteDialog({ collections, selectedCollection, onClose, on
 
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
     <DialogContent>
-      <DialogHeader><DialogTitle>Add a note</DialogTitle><DialogDescription>Keep text received elsewhere, or write a note for your collection.</DialogDescription></DialogHeader>
+      <DialogHeader><DialogTitle>Add a note</DialogTitle><DialogDescription>Keep text received elsewhere, or write your own note. Adding it to a collection is optional.</DialogDescription></DialogHeader>
       <form onSubmit={(event) => void save(event)} className="grid gap-3">
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <Label htmlFor="note-title">Title (optional)</Label>
@@ -234,7 +235,7 @@ export function LibraryNoteDialog({ collections, selectedCollection, onClose, on
         <Textarea id="note-body" value={body} onChange={(event) => setBody(event.target.value)} required maxLength={100000} rows={8} disabled={busy} />
         <Label htmlFor="note-collection">Collection (optional)</Label>
         <select id="note-collection" value={collection} onChange={(event) => setCollection(event.target.value)} disabled={busy} className="h-10 rounded-md border border-input bg-background px-3">
-          <option value="">Just add to Library</option>
+          <option value="">Just add to {library.name}</option>
           {collections.filter((entry) => entry.owned).map((entry) => <option key={entry.ulid} value={entry.ulid}>{entry.name}{entry.member_ids.length > 0 ? ' (shared)' : ''}</option>)}
         </select>
         {collections.some((entry) => entry.ulid === collection && entry.member_ids.length > 0) && <p className="text-sm text-muted-foreground">This note will be visible to this collection&apos;s recipients, who can save their own copy.</p>}

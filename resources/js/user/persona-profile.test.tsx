@@ -84,7 +84,7 @@ describe('PersonaProfilePage (/c/{ulid})', () => {
     const ownerLink = screen.getByRole('link', { name: 'Ben' });
     expect(ownerLink).toHaveAttribute('href', '/users/7');
     // Visitors get Save + Report, not owner management.
-    expect(screen.getByRole('button', { name: /save/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /favorite/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /report/i })).toBeInTheDocument();
   });
 
@@ -110,7 +110,7 @@ describe('PersonaProfilePage (/c/{ulid})', () => {
       '/c/01HZX5PERSONA/edit',
     );
     expect(screen.queryByRole('button', { name: /report/i })).toBeNull();
-    expect(screen.queryByRole('button', { name: /save/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /favorite/i })).toBeNull();
   });
 
   it('links the follower count to the followers page instead of opening a dialog', async () => {

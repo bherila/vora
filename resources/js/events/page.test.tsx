@@ -16,6 +16,8 @@ jest.mock('@/media/MediaPlayer', () => ({ MediaPlayer: ({ item, onImageSettled }
 jest.mock('@/events/sharedFiles', () => ({ registerShareTarget: jest.fn() }));
 
 const event = { ulid: 'event-one', name: 'Welcome', description: 'Welcome gathering', visibility: 'everyone', timezone: 'UTC', starts_at: null, ends_at: null, can_manage: true, member_ids: [] };
+// A second Event keeps the picker; a viewer with only one sees it named instead.
+const dinner = { ...event, ulid: 'event-two', name: 'Dinner', description: null };
 const attendees = [{ id: 3, display_name: 'Alex' }, { id: 7, display_name: 'Sam' }];
 const settings = { is_admin: true, viewer_id: 3, featured_curators: [attendees[1]] };
 const media = { id: 11, ulid: 'media-one', character_id: null, type: 'video', purpose: 'gallery', title: 'Welcome video', mime_type: 'video/mp4', size_bytes: 5, audience: 'specific', discoverable: false, upload_status: 'ready', url: null, thumbnail_url: null, video: null, interests: [], character: null, created_at: null, event: { ulid: event.ulid, name: event.name }, uploader: attendees[1], owned: false, download_url: null, favorited: false };
@@ -23,7 +25,7 @@ const meta = { current_page: 1, last_page: 2, per_page: 24, total: 25, has_more:
 
 function mockRequests(rows: unknown[] = [media]) {
   jest.mocked(fetchWrapper.get).mockImplementation(async (url) => {
-    if (url === '/api/events') return { data: [event] };
+    if (url === '/api/events') return { data: [event, dinner] };
     if (url === '/api/events/attendees') return { data: attendees };
     if (url === '/api/events/settings') return { data: settings };
     if (url.startsWith('/api/events/media?')) return { data: rows, meta };
@@ -122,7 +124,7 @@ describe('EventsPage', () => {
 
   it('marks restricted Events and keeps Event actions as named icons', async () => {
     const implementation = jest.mocked(fetchWrapper.get).getMockImplementation()!;
-    jest.mocked(fetchWrapper.get).mockImplementation(async (url) => url === '/api/events' ? { data: [{ ...event, visibility: 'specific' }] } : implementation(url));
+    jest.mocked(fetchWrapper.get).mockImplementation(async (url) => url === '/api/events' ? { data: [{ ...event, visibility: 'specific' }, dinner] } : implementation(url));
     window.history.replaceState({}, '', '/events?event_ulid=event-one');
     render(<EventsPage />);
     expect(await screen.findByText('Selected attendees only', { selector: '[data-slot=badge]' })).toBeInTheDocument();
@@ -607,13 +609,44 @@ describe('EventsPage', () => {
 
   it('hides management controls from attendees and lists only available event choices', async () => {
     const implementation = jest.mocked(fetchWrapper.get).getMockImplementation()!;
-    jest.mocked(fetchWrapper.get).mockImplementation(async (url) => url === '/api/events/settings' ? { data: { ...settings, is_admin: false } } : url === '/api/events' ? { data: [{ ...event, can_manage: false }] } : implementation(url));
+    jest.mocked(fetchWrapper.get).mockImplementation(async (url) => url === '/api/events/settings' ? { data: { ...settings, is_admin: false } } : url === '/api/events' ? { data: [{ ...event, can_manage: false }, { ...dinner, can_manage: false }] } : implementation(url));
     render(<EventsPage />);
     await screen.findByRole('link', { name: 'Open Welcome video' });
     expect(screen.queryByRole('button', { name: 'Manage events' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Create event' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Manage featured curators' })).toBeNull();
-    expect(within(screen.getByLabelText('Event')).getAllByRole('option')).toHaveLength(2);
+    expect(within(screen.getByLabelText('Event')).getAllByRole('option').map((option) => option.textContent)).toEqual(['All events', 'Welcome', 'Dinner']);
+  });
+  it('names the only accessible Event instead of offering a choice, without narrowing the listing', async () => {
+    localStorage.setItem('vora:events:view', 'details');
+    const elsewhere = { ...media, id: 12, ulid: 'media-two', title: 'Earlier upload', owned: true, uploader: attendees[0], event: { ulid: 'event-left', name: 'Rehearsal' } };
+    const implementation = jest.mocked(fetchWrapper.get).getMockImplementation()!;
+    jest.mocked(fetchWrapper.get).mockImplementation(async (url) => url === '/api/events/settings' ? { data: { ...settings, is_admin: false } }
+      : url === '/api/events' ? { data: [{ ...event, can_manage: false }] }
+        : url.startsWith('/api/events/media?') ? { data: [media, elsewhere], meta: { ...meta, last_page: 1, has_more: false, total: 2 } } : implementation(url));
+    render(<EventsPage />);
+    expect(await screen.findByText('Welcome video')).toBeInTheDocument();
+    // The same listing as before: the viewer's own upload from an Event they have left stays, and says where it is.
+    expect(jest.mocked(fetchWrapper.get).mock.calls.filter(([url]) => url.startsWith('/api/events/media?')).map(([url]) => url)).toEqual(['/api/events/media?page=1']);
+    expect(screen.getByText(/Alex · Rehearsal/)).toBeInTheDocument();
+    expect(screen.queryByText(/Sam · Welcome/)).toBeNull();
+    // No picker, no "All events" and no Events tab: the Event is named, with its details.
+    expect(screen.queryByLabelText('Event')).toBeNull();
+    expect(screen.queryByRole('option', { name: 'All events' })).toBeNull();
+    expect(screen.getByText('Welcome', { selector: 'p' })).toBeInTheDocument();
+    expect(screen.getByText('Welcome gathering')).toBeInTheDocument();
+    const tabs = screen.getByRole('navigation', { name: 'Event navigation' });
+    expect(within(tabs).queryByRole('link', { name: 'Events' })).toBeNull();
+    expect(within(tabs).getByRole('link', { name: 'All media' })).toHaveAttribute('aria-current', 'page');
+    // Upload starts on it; the upload page still asks for Submit before anyone sees the files.
+    expect(screen.getByRole('link', { name: 'Add photos & videos' })).toHaveAttribute('href', '/upload?event=event-one');
+    // Searching by title or date needs no choice first, and only then names the Event.
+    fireEvent.click(screen.getByRole('button', { name: 'Filter media' }));
+    expect(screen.queryByText('Select an event to search by title or date.')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Title contains'), { target: { value: 'toast' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({ title: 'toast', event_ulid: 'event-one' });
+    await waitFor(() => expect(fetchWrapper.get).toHaveBeenCalledWith('/api/events/media?page=1&event_ulid=event-one&title=toast'));
   });
   it('hides disabled Favorite and Library controls while retaining event browsing', async () => {
     localStorage.setItem('vora:events:view', 'details');

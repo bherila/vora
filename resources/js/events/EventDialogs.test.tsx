@@ -85,7 +85,7 @@ describe('Event administration and media actions', () => {
     render(<EventMediaDialog item={item} onClose={close} onDeleted={deleted} />);
     fireEvent.click(screen.getByRole('button', { name: 'Delete my upload' }));
     expect(fetchWrapper.delete).not.toHaveBeenCalled();
-    expect(screen.getByText(/Items already saved/)).toBeInTheDocument();
+    expect(screen.getByText(/Anyone who already saved it keeps their private copy/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Confirm delete' }));
     await waitFor(() => expect(fetchWrapper.delete).toHaveBeenCalledWith('/api/media/12'));
     expect(deleted).toHaveBeenCalledTimes(1);

@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { fetchWrapper } from '@/fetchWrapper';
-import { sitePreference } from '@/instance';
+import { libraryTerms } from '@/instance';
 import { libraryError } from '@/library/types';
 import { safeInternalUrl } from '@/security/dom-url';
 
@@ -31,7 +31,7 @@ export function BulkTransferActions({ source, ulids, saveUlids = ulids, download
   useEffect(() => { currentSelection.current = selectionKey; }, [selectionKey]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const base = source === 'events' ? '/api/events/media' : '/api/library/items';
-  const saveLabel = sitePreference('library_name') === 'my_collection' ? 'Save selected to my collection' : 'Save selected to Library';
+  const saveLabel = `Save selected to ${libraryTerms().name}`;
   const transfer = async (action: 'save' | 'download'): Promise<void> => {
     const selection = currentSelection.current;
     const isCurrent = (): boolean => mounted.current && currentSelection.current === selection;

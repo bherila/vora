@@ -34,9 +34,18 @@ test('attendees discover uploads, browse photos and Save privately without an or
   await login(page, accounts.bob, `Bob ${suffix}`, '/events');
   await expect(page.getByRole('link', { name: 'Add photos & videos', exact: true })).toBeVisible();
   await expectFitsViewport(page);
+  // Every run adds a Welcome party for all attendees. Seeing only this one, Bob
+  // gets it named, with no picker, and the upload starts on it.
+  const visible = (await (await page.request.get('/api/events')).json() as { data: { ulid: string }[] }).data;
+  const sole = visible.length === 1;
+  if (sole) {
+    await expect(page.getByLabel('Event', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('navigation', { name: 'Event navigation' }).getByRole('link', { name: 'Events', exact: true })).toHaveCount(0);
+  }
   await page.getByRole('link', { name: 'Add photos & videos', exact: true }).click();
   await expect(page).toHaveURL(atPath('/upload'));
-  expect(new URL(page.url()).searchParams.get('to')).toBe('event');
+  if (sole) expect(new URL(page.url()).searchParams.get('event')).toBe(fixture.event.ulid);
+  else expect(new URL(page.url()).searchParams.get('to')).toBe('event');
   const upload = page.locator('#media-upload');
   const tiles = upload.getByRole('list', { name: 'Files in this upload' });
   // Opened from Events with no event chosen: files can upload privately before selection.
@@ -49,11 +58,11 @@ test('attendees discover uploads, browse photos and Save privately without an or
     await expect.poll(async () => (await controls.boundingBox())!.x).toBeGreaterThan((await files.boundingBox())!.width);
     await page.setViewportSize(viewport);
   }
-  await expect(upload.getByLabel('Upload to')).toHaveValue('');
-  await expect(upload.getByText(/Upload now and choose an event later/)).toBeVisible();
+  await expect(upload.getByLabel('Upload to')).toHaveValue(sole ? `event:${fixture.event.ulid}` : '');
+  if (!sole) await expect(upload.getByText(/Upload now and choose an event later/)).toBeVisible();
   await expect(upload.getByRole('option', { name: fixture.event.name, exact: true })).toBeAttached();
   await expect(upload.getByRole('option', { name: 'Private shower', exact: true })).toHaveCount(0);
-  await upload.getByLabel('Upload to').selectOption(`event:${fixture.event.ulid}`);
+  if (!sole) await upload.getByLabel('Upload to').selectOption(`event:${fixture.event.ulid}`);
   const longFilename = 'a-photo-with-a-long-original-camera-filename-to-check-the-upload-layout-on-small-screens.png';
   await upload.locator('input[type="file"]:not([hidden])').first().setInputFiles(new URL(`./fixtures/${longFilename}`, import.meta.url).pathname);
   // A file uploads as soon as it is added, so its tile may be at any stage; only its name is stable.
@@ -130,8 +139,8 @@ test('attendees discover uploads, browse photos and Save privately without an or
   // The grid may already have cached these display copies, so a request for
   // one is not guaranteed; an original must never be fetched.
   expect(assetRequests.filter((path) => path.endsWith('/asset/original'))).toEqual([]);
-  await viewer.getByRole('button', { name: 'Save to my collection', exact: true }).click();
-  await expect(viewer.getByRole('link', { name: 'View in my collection', exact: true })).toBeVisible();
+  await viewer.getByRole('button', { name: 'Save to My collection', exact: true }).click();
+  await expect(viewer.getByRole('link', { name: 'Open in My collection', exact: true })).toBeVisible();
   await expect(viewer.getByRole('heading', { name: 'Organize your saved item' })).toHaveCount(0);
   const download = await viewer.getByRole('link', { name: 'Download', exact: true }).getAttribute('href');
   const downloaded = await page.request.get(download!);

@@ -53,7 +53,7 @@ describe('LibraryPage', () => {
     bootstrap.mockReturnValue({ library: { enabled: false, storage_usage: EMPTY_STORAGE_USAGE } });
     render(<LibraryPage />);
     expect(await screen.findByRole('link', { name: 'Open Received note' })).toBeInTheDocument();
-    expect(screen.getByText(/Library storage is enabled selectively/)).toBeInTheDocument();
+    expect(screen.getByText(/Storage for your Library is enabled selectively/)).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Upload media' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'New collection' })).toBeNull();
   });
@@ -211,6 +211,18 @@ describe('LibraryPage', () => {
     expect(screen.queryByRole('button', { name: 'Remove from Library' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add to collection' })).toBeNull();
     expect(screen.queryByLabelText('Selected Library items')).toBeNull();
+  });
+
+  it('uses the site name for the Library throughout, and collections only for its groups', async () => {
+    bootstrap.mockReturnValue({ instance: { preferences: { library_name: 'my_collection' } }, library: { enabled: false, storage_usage: EMPTY_STORAGE_USAGE } });
+    render(<LibraryPage />);
+    expect(await screen.findByRole('link', { name: 'Open Received note' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'My collection' })).toBeInTheDocument();
+    expect(screen.getByText('Storage for My collection is enabled selectively by an administrator. You can still view shared content and manage items already in My collection.')).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'My collection sections' })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Collections' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Search My collection items')).toBeInTheDocument();
+    expect(screen.queryByText(/\bLibrary\b/)).toBeNull();
   });
 
   it('creates collections without persona requests or fields when personas are disabled', async () => {

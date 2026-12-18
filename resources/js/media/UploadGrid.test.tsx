@@ -3,6 +3,7 @@ import { useState } from 'react';
 
 import { openPage } from '@/events/links';
 import { fetchWrapper } from '@/fetchWrapper';
+import { libraryTerms } from '@/instance';
 import type { MediaItem } from '@/media/types';
 import type { MediaUploadDestination } from '@/media/uploadDestination';
 import { UploadGrid } from '@/media/UploadGrid';
@@ -42,7 +43,7 @@ function Harness({ initial = { kind: 'collection', ulid: 'fam' }, shared = false
     ] : null}
     eventUploadsRequireReview
     collections={[{ ...family, shared }]}
-    libraryName="Library"
+    library={libraryTerms()}
     heading="Upload"
     back={{ href: '/library', label: 'Library' }}
   />;

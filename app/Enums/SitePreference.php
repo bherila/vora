@@ -63,7 +63,7 @@ enum SitePreference: string
             self::GuestHome => 'What someone sees at the site address before signing in.',
             self::SignedInHome => 'The page people land on after signing in. If its feature is off, they start at the next available page.',
             self::LibraryAccess => 'Everyone lets every account save and upload to its own Library. Otherwise, admins enable it per account on Users.',
-            self::LibraryName => 'Used in the account menu, on the Library pages and on Save buttons.',
+            self::LibraryName => 'Used everywhere pages name it: the account menu, Library pages, uploads, Save and bulk actions. Its groups are always called collections.',
             self::GallerySort => 'People can still switch the order while browsing.',
         };
     }

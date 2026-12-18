@@ -1,12 +1,12 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { fetchWrapper } from '@/fetchWrapper';
-import { sitePreference } from '@/instance';
+import { readInitialData } from '@/initialData';
 
 import { SaveToLibraryButton } from './SaveToLibraryButton';
 
 jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.fn() } }));
-jest.mock('@/instance', () => ({ sitePreference: jest.fn(() => 'library') }));
+jest.mock('@/initialData', () => ({ readInitialData: jest.fn() }));
 jest.mock('sonner', () => ({ toast: { success: jest.fn() } }));
 
 const get = jest.mocked(fetchWrapper.get);
@@ -14,7 +14,7 @@ const post = jest.mocked(fetchWrapper.post);
 
 beforeEach(() => {
   jest.clearAllMocks();
-  jest.mocked(sitePreference).mockReturnValue('library');
+  jest.mocked(readInitialData).mockReturnValue({});
   get.mockResolvedValue({ data: [
     { ulid: 'mine', name: 'My collection', owned: true, member_ids: [] },
     { ulid: 'theirs', name: 'Someone else’s collection', owned: false, member_ids: [] },
@@ -74,15 +74,15 @@ test('prevents duplicate Save requests while a click is pending', async () => {
 });
 
 test('uses consistent Event collection wording and does not re-save an existing reference', async () => {
-  jest.mocked(sitePreference).mockReturnValue('my_collection');
+  jest.mocked(readInitialData).mockReturnValue({ instance: { preferences: { library_name: 'my_collection' } } });
   const { unmount } = render(<SaveToLibraryButton mediaUlid="source-media" />);
-  fireEvent.click(screen.getByRole('button', { name: 'Save to my collection' }));
-  expect(await screen.findByRole('link', { name: 'View in my collection' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Save to My collection' }));
+  expect(await screen.findByRole('link', { name: 'Open in My collection' })).toBeInTheDocument();
   unmount();
   post.mockClear();
   render(<SaveToLibraryButton mediaUlid="source-media" savedUlid="retained-item" />);
-  expect(screen.getByRole('link', { name: 'View in my collection' })).toHaveAttribute('href', '/library/items/retained-item');
-  expect(screen.queryByRole('button', { name: 'Save to my collection' })).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Open in My collection' })).toHaveAttribute('href', '/library/items/retained-item');
+  expect(screen.queryByRole('button', { name: 'Save to My collection' })).not.toBeInTheDocument();
   expect(post).not.toHaveBeenCalled();
 });
 
