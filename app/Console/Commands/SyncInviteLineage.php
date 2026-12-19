@@ -8,8 +8,7 @@ use Illuminate\Console\Command;
 
 /**
  * Follows the identity provider's admissions onward from the last read and links each account to
- * whoever invited it (docs/provider-invites.md). Does nothing unless the provider's invite rules
- * are on.
+ * whoever invited it (docs/provider-invites.md). Does nothing unless admission synchronization is enabled.
  */
 class SyncInviteLineage extends Command
 {
@@ -20,7 +19,7 @@ class SyncInviteLineage extends Command
     public function handle(InviteLineage $lineage): int
     {
         if (! InviteLineage::enabled()) {
-            $this->components->info('The provider\'s invite rules are off (VORA_PROVIDER_INVITE_RULES).');
+            $this->components->info('Invitation history sync is off (VORA_PROVIDER_INVITE_LINEAGE).');
 
             return self::SUCCESS;
         }

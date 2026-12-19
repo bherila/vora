@@ -12,7 +12,7 @@ application. Two things change:
 | How many | Balances here (`invite_grants`) | Each person's allowance at the provider. Each invitation spends one, revoking it refunds it, and replacing your own invitation is free. |
 | Issue invites (Admin → Users, Admin → Invites & signups) | Adds a grant here | Adds to the person's allowance at the provider. The expiry covers their whole allowance. "Issue to everyone" queues one change per person, about 30 a minute. |
 | Invites left, shown in the admin pages and on Invites | From the grants here | From the provider |
-| The invite tree | Inviters recorded here (invitations, and the invite links of the removed local sign-in) | Also the provider's admissions: whoever invited each person the first time they were admitted. |
+| The invite tree (unless overridden) | Already recorded links | Also the provider's admissions: whoever invited each person the first time they were admitted. |
 | Default invites for new accounts | None | The provider's default allowance for the application. |
 
 ## Sending an invitation
@@ -38,6 +38,19 @@ and action, then have the inviter review and confirm in the browser. Recheck aut
 balance and current invitation status through the existing service at confirmation. Return
 only the review URL and status to the agent. Keep acceptance links and credentials out of
 agent results and logs.
+
+## Synchronizing the tree independently
+
+Set `VORA_PROVIDER_INVITE_LINEAGE=true` and rebuild cached configuration to read first
+admissions without changing who may invite or spending any balances. Run
+`php artisan vora:sync-invite-lineage --from-start` to catch up. False disables both
+the scheduled read and the sign-in read. When unset, this switch follows
+`VORA_PROVIDER_INVITE_RULES` for compatibility. Turning sync off preserves existing links.
+
+If the provider reports no active invite entries, both admin grant forms and the
+Invites page continue using local grants. An unavailable authority check prevents
+issuing a grant. Recheck failed or interrupted bulk transfers before retrying them.
+A queued provider credit cannot silently become a local grant.
 
 ## The invite tree
 

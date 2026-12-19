@@ -3,6 +3,7 @@
 namespace App\Services\Auth;
 
 use App\Models\User;
+use BWH\Auth\OAuth\Invitations\ApplicationInvitationError;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationException;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitations;
 use BWH\Auth\OAuth\Invitations\ApplicationInviteAllowances;
@@ -64,6 +65,20 @@ class ProviderInviteRules
         return $authority;
     }
 
+    /** A missing response must never give permission to issue a local balance. */
+    public function inForce(User $admin, bool $fresh = false): ?bool
+    {
+        return self::enabled() ? $this->authority($admin, $fresh)?->inForce : false;
+    }
+
+    public function useProviderForIssue(User $admin): bool
+    {
+        $active = $this->inForce($admin, fresh: true);
+        abort_if($active === null, 503, 'The identity provider could not confirm the invite rules.');
+
+        return $active;
+    }
+
     public function forget(User $user): void
     {
         Cache::forget(self::cacheKey($user));
@@ -81,6 +96,10 @@ class ProviderInviteRules
         $actor = self::subject($admin) ?? throw new InvalidArgumentException('The administrator is not bound to the provider.');
         $subject = self::subject($holder) ?? throw new InvalidArgumentException('The account is not bound to the provider.');
 
+        // A delayed job or migration must not credit an inactive allowance.
+        if (! $this->inForce($admin, fresh: true)) {
+            throw ApplicationInvitationException::for(ApplicationInvitationError::Unavailable);
+        }
         $allowance = $this->provider->setAllowance($actor, $subject, $quantity, $expiresAt?->toDateTimeImmutable(), add: true);
         $this->forget($holder);
         $this->allowances = null;
