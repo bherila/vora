@@ -608,11 +608,11 @@ export function ChatPage() {
                     <ol className="space-y-3">
                       {messages.filter((message) => !gallery || message.id === opened || !!message.local_status && message.local_status !== 'sent').map((message) => (
                         <MessageFrame key={message.id} expanded={gallery && message.id === opened} mine={message.is_mine} close={() => setOpened(null)}>
-                          <div className={`${gallery ? 'w-full' : 'max-w-[85%]'} rounded-lg px-3 py-2 ${message.is_mine ? 'bg-foreground text-background' : 'bg-muted'}`}>
+                          <div className={`${gallery ? 'w-full' : 'max-w-[85%]'} rounded-lg px-3 py-2 ${message.is_mine ? 'bg-foreground text-background' : 'bg-muted text-foreground'}`}>
                             <p className="sr-only">{message.is_mine ? 'You' : selected?.other_user?.display_name ?? 'Other participant'} said:</p>
                             {message.needs_view && selectedId ? <Reveal thread={selectedId} id={message.id} onView={reveal} /> : <>
                               {message.has_photo && <PrivatePhoto id={message.id} />}
-                              {(!message.has_photo || !['Private photo', 'Private attachment'].includes(message.body)) && <p className="whitespace-pre-wrap break-words text-sm">{message.body}</p>}
+                              {(!message.has_photo || !['Private photo', 'Private attachment'].includes(message.body)) && <p className="whitespace-pre-wrap wrap-anywhere text-sm text-inherit">{message.body}</p>}
                               {selectedId && message.local_status !== 'pending' && message.local_status !== 'failed' && <div className="flex flex-wrap items-center gap-x-3 text-xs">
                                 <button type="button" className="py-2 underline" onClick={() => void chatApi.keep(selectedId, message.id, !message.saved)
                                   .then(({ data }) => updateMessage(message.id, data))

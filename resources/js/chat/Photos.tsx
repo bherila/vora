@@ -102,11 +102,11 @@ export function PrivatePhoto({ id }: { id: string }) {
     return () => { active = false; };
   }, [id]);
   const name = libraryTerms().name;
-  return <div className="space-y-1 text-xs">
+  return <div className="space-y-1 text-xs [&_p]:text-inherit">
     <p><EyeOff className="mr-1 inline" size={14} />Privately shared</p>
     {missing ? <p>Attachment unavailable</p> : video === undefined ? <p>Loading…</p> : video ? <PrivatePlayer src={'/api/chat/messages/' + id + '/play/master.m3u8'} /> : <img loading="lazy" className="max-h-80 rounded object-contain" alt="Private photo" src={'/api/chat/messages/' + id + '/photo'} onError={() => setMissing(true)} />}
     <div className="flex flex-wrap gap-3">
-      {Object.entries(links).map(([label, href]) => <a className="underline" key={label} href={href}>Open {label === 'Library' ? name : label}</a>)}
+      {Object.entries(links).map(([label, href]) => <a className="text-inherit underline" key={label} href={href}>Open {label === 'Library' ? name : label}</a>)}
       {save && <button type="button" className="underline" onClick={() => {
         setSave(false);
         setError('');
