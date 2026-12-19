@@ -144,11 +144,15 @@ enforces are listed under "Security invariants" in [AGENTS.md](AGENTS.md).
 
 ## Upload organizer
 
-The [upload MCP server](docs/media/upload-agent.md) trusts the client chosen by the owner with metadata for their ready uploads, including private paths. It treats filenames, paths and destination names as data. The endpoint accepts one JSON-RPC object per request and authenticates only a dedicated bearer token. It never returns file contents, presigned URLs, share tokens or member rosters. Owner queries always constrain user_id, including for administrators.
+The [upload MCP server](docs/media/upload-agent.md) trusts the client chosen by the owner with metadata for their ready uploads, including private paths. It treats filenames, paths and destination names as data. The endpoint accepts one JSON-RPC object per request and accepts a dedicated manual bearer or an opt-in OAuth access token. It never returns file contents, presigned URLs, share tokens or member rosters. Owner queries always constrain user_id, including for administrators.
 
-The signed-in owner grants access for 30 minutes. Keep the bearer out of logs and URLs, use HTTPS and configure APP_URL to the public origin. The server stores a digest in a trusted shared cache. The credential remains independent of the browser session until expiry, replacement or revocation. Requests recheck account eligibility and the identity binding. With provider enforcement enabled they also verify the provider generation and recovery epoch.
+The signed-in owner can grant manual access for 30 minutes. Keep the bearer out of logs and URLs, use HTTPS and configure APP_URL to the public origin. The server stores a digest in a trusted shared cache. The credential remains independent of the browser session until expiry, replacement or revocation. Requests recheck account eligibility and the identity binding. With provider enforcement enabled they also verify the provider generation and recovery epoch.
+
+With OAuth enabled, Auth Manager handles registration, consent and renewal. Vora verifies the signature using the configured issuer's public keys, requires the exact upload resource and only `mcp:use`, then resolves an existing eligible account by provider and subject. It never creates a user on an MCP request. The browser and MCP credentials are independent. Disconnecting at the provider stops renewal. Issued tokens and their proposals can survive until token expiry. Disable `UPLOAD_AGENT_OAUTH` and rebuild configuration and routes to stop acceptance immediately.
 
 An agent can propose a list but cannot consent. An authenticated browser shows a freshly verified list and receives the one-time confirmation value. The POST accepts only that value and the CSRF token. The owner lock serializes confirmations. The server checks the proposal against the connection, owner, files, active links, access settings and membership before it applies the normal Submit plan, under the same transaction. Proposals expire within ten minutes. A changed snapshot requires a fresh review.
+
+An administrator with Events enabled can also have an agent suggest a site tag for one uploader in one Event. The agent gets a short-lived review link. It cannot query that person's uploads, tags or match counts. The admin's browser resolves the suggestion against the current grant and the gallery visibility rules, previews the counts and confirms a snapshot of the matching uploads and existing assignments. Tagging changes no permissions. Gallery filters only advertise labels on media the viewer can already see.
 
 ## Upload copies on this device
 
@@ -218,6 +222,10 @@ An agent can propose a list but cannot consent. An authenticated browser shows a
   bound by provider name and the provider's opaque subject, never by email
   ([docs/auth-modes.md](docs/auth-modes.md)). vora relies on the provider never reassigning a
   subject to another person; it decides itself whether an account may proceed.
+- **A purge refusal holds only while the subject does.** An admin purge refuses the purged
+  account's provider subject ([docs/auth-modes.md](docs/auth-modes.md#purged-accounts-are-refused-sign-in)).
+  A person the provider gives a new subject, such as after deleting their provider account and
+  registering again, is a new person to vora; keeping them out is the provider's job.
 - **Shell access on the application host is administrator access.** With sign-in links enabled,
   anyone who can run `php artisan` there can issue a break-glass link and sign in as any eligible
   administrator for up to 60 minutes, without the provider. That was already true of anyone holding

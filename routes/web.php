@@ -13,6 +13,7 @@ use App\Http\Controllers\Admin\AdminMediaDuplicateController;
 use App\Http\Controllers\Admin\AdminMediaSettingsController;
 use App\Http\Controllers\Admin\AdminPostCommentController;
 use App\Http\Controllers\Admin\AdminPostController;
+use App\Http\Controllers\Admin\AdminRefusedSignInController;
 use App\Http\Controllers\Admin\AdminReportController;
 use App\Http\Controllers\Admin\AdminSiteFeaturesController;
 use App\Http\Controllers\Admin\AdminStaticPageController;
@@ -21,6 +22,7 @@ use App\Http\Controllers\Admin\AdminStoryController;
 use App\Http\Controllers\Admin\AdminUserController;
 use App\Http\Controllers\Admin\AdminUserRestrictionController;
 use App\Http\Controllers\Admin\AdminWorkQueueController;
+use App\Http\Controllers\Admin\MediaTagController;
 use App\Http\Controllers\Auth\AgeEligibilityController;
 use App\Http\Controllers\Auth\EmailVerificationController;
 use App\Http\Controllers\Auth\LoginController;
@@ -78,7 +80,14 @@ use App\Services\Auth\SignIn;
 use App\Services\Branding\AppIcon;
 use App\Services\Media\AccountStorageUsage;
 use App\Support\InstanceFeatures;
+use BWH\Auth\Http\Middleware\OAuthEndpointCors;
+use BWH\Auth\OAuth\Server\OAuthProtectedResource;
 use Illuminate\Support\Facades\Route;
+
+if (config('bherila-auth.upload_agent.enabled')) {
+    Route::get('/.well-known/oauth-protected-resource/api/mcp/uploads', fn () => OAuthProtectedResource::metadataResponse())
+        ->withoutMiddleware('web')->middleware(OAuthEndpointCors::class)->name('upload-agent.metadata');
+}
 
 // Home page and static pages (public).
 Route::get('/', [StaticPageController::class, 'home'])->name('home');
@@ -572,6 +581,12 @@ Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('admin')->name
 // admin-only ability already enforces the full access model (admin + approved +
 // not disabled) and returns a clean 403 for JSON callers.
 Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('api/admin')->group(function () {
+    Route::get('/media-tags', [MediaTagController::class, 'index']);
+    Route::middleware('throttle:30,1,manage-media-tags')->group(function (): void {
+        Route::post('/media-tags', [MediaTagController::class, 'store']);
+        Route::put('/media-tags/{mediaTag}', [MediaTagController::class, 'update']);
+        Route::delete('/media-tags/{mediaTag}', [MediaTagController::class, 'destroy']);
+    });
     Route::get('/users', [AdminUserController::class, 'apiIndex']);
     Route::get('/users/{user}', [AdminUserController::class, 'show'])->withTrashed();
     Route::put('/storage-settings', AdminStorageSettingsController::class);
@@ -590,6 +605,10 @@ Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('api/admin')->
     // Purge/restore also operate on soft-deleted users, so include trashed in the binding.
     Route::delete('/users/{user}', [AdminUserController::class, 'destroy'])->withTrashed();
     Route::post('/users/{user}/restore', [AdminUserController::class, 'restore'])->withTrashed();
+    // Identities refused sign-in after an admin purge, and lifting one.
+    Route::get('/refused-sign-ins', [AdminRefusedSignInController::class, 'index']);
+    Route::delete('/refused-sign-ins/{refusedSignIn}', [AdminRefusedSignInController::class, 'destroy'])
+        ->middleware('throttle:admin-refused-sign-ins');
 
     Route::get('/invites', [AdminInviteController::class, 'apiIndex']);
     Route::put('/invites/settings', [AdminInviteController::class, 'updateSettings']);

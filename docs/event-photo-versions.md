@@ -1,7 +1,7 @@
 # Event photo versions
 
 Event galleries collect likely versions of the same still photo into one card.
-The preferred version has the largest recorded pixel area, then the richer
+A chosen cover takes priority. Automatic ranking prefers larger pixel area, then the richer
 metadata summary: location, capture time, and camera information. Format and file
 size do not establish quality. This is a useful preference, not a proof of image
 fidelity. Every version remains available for inspection, Save, and download.
@@ -34,10 +34,72 @@ dimensions:
 - Without a capture time no candidate is found, so this never pairs photos
   that merely look alike. A storage failure leaves the photo ungrouped.
 - At most eight same-second candidates are compared, and only when the hash
-  finds nothing, so ordinary uploads read no thumbnails.
+  finds nothing. For drafts, bulk Submit groups by hash immediately. The
+  reviewed-photo worker checks older, ungrouped candidates of the same uploader
+  and Event outside the Submit transaction. It also estimates colour from the
+  mean spread between the brightest and darkest RGB channels in each sampled
+  pixel. A spread of at least 3 out of 255 breaks a quality tie in favour of
+  colour before upload order. Further saturation has no effect.
 
 For a delivery whose copies have lost their capture time, the
 `events:import-photos --version-suffix` option groups them by file name instead.
+
+## Organizing existing photos
+
+In one Event, choose **Select**, select at least two approved still photos, and
+choose **Group as versions**. Pick the cover, preview the change and confirm.
+Uploaders can group their own photos. Administrators can group photos from
+different uploaders in that Event. Only the selected uploads change. To split a
+group, open the version you want and choose **Separate this version**.
+
+A manual group and its cover are display choices. They do not change ownership,
+permissions, review, original bytes or verified file matches. If the chosen cover
+is hidden or filtered out, the gallery ranks the remaining visible versions.
+A separated photo stays separate until grouped again.
+
+### Moving photos
+
+Select photos and choose **Move to Event**. Uploaders can move their own photos
+and admins can move other people's photos. You must have access to both Events.
+For an entire folder, select one of your own photos in the source Event and
+choose **Move my entire upload folder instead**. Enter the original folder path,
+such as `Reception`. This matches your approved still photos in that directory
+and its subdirectories, including unloaded pages and other versions. A move
+handles up to 1,000 photos. A selection moves only the selected uploads.
+
+Review the file count, both audiences and original-download defaults. People
+in the old Event may lose access and people in the new Event may gain it.
+Existing Library copies survive. Photos with discussions cannot be moved
+because the new audience would see the old comments. A duplicate in the target
+also stops the move. If the membership, settings or matching files change,
+preview again. Confirmation expires after ten minutes.
+
+Keep pairs together in one move. Moving clears cross-uploader assignments and
+queues grouping in the new Event. Reported capture times without offsets are
+interpreted in the new Event's timezone. Tags and ownership stay with the file.
+
+### Repairing a photographer's delivery
+
+After moving any misfiled uploads, work on one Event and uploader at a time.
+Use the Event ULID and numeric uploader ID. First run a dry run.
+
+```sh
+php artisan events:repair-photo-versions EVENT_ULID --owner=USER_ID --version-suffix=copy
+```
+
+Check the reported pairs and skipped files, then repeat with `--apply`.
+The command matches exact filenames using the importer's suffix convention.
+For example, `0497.jpg` becomes the cover of the pair with `0497copy.jpg`,
+even if the copy uploaded first. Leave out the suffix to backfill colour scores
+only. The command reads at most 10,000 ready, approved photos per scope and
+reports missing thumbnails. Missing or ambiguous names and conflicting manual
+choices are skipped and cause a nonzero exit. Other safe pairs are still applied
+when requested. Rerunning preserves already repaired pairs.
+
+The original uploader can page through MCP `list_uploads` to check the result.
+Group by Event and non-null `photo_group_ulid`, check the group counts and
+inspect each preferred filename. Count nulls separately as unpaired uploads.
+The audit is limited to the connected uploader's own visible files.
 
 ## Versions from different uploaders
 
@@ -54,7 +116,7 @@ within the importer’s decoder limits, it also computes an upright size and
 256-bit blockhash. Exact file matches qualify. Visual matches must be within
 four bits and have the same aspect ratio. The newest 512 candidates are
 compared for a near match. Indexed exact lookups cover the full pool.
-The card prefers the largest measured area, breaking ties by upload order.
+Quality ties prefer colour, then the earlier upload.
 HEIC, HEIF and unsupported sizes qualify only for byte-identical matches.
 
 - **Only shared photos are compared.** A photo joins a group once, when it is

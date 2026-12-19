@@ -14,6 +14,30 @@
 
 /* Add your global styles here */
 
+/*
+ * A phone held sideways. Full-screen media views give the photo the whole
+ * screen here: the site header and footer step aside on a page that marks
+ * itself immersive, and the view's own header comes back with a tap.
+ */
+/* Video owns the entire tap target. Only a photo can hide navigation. */
+@custom-variant phone-landscape {
+  @media (orientation: landscape) and (max-height: 32rem) and (pointer: coarse) {
+    &:where([data-immersive-media], [data-immersive-media] *) {
+      @slot;
+    }
+  }
+}
+
+@media (orientation: landscape) and (max-height: 32rem) and (pointer: coarse) {
+  body:has(> main [data-immersive-media]) > :is(.site-header, footer) {
+    display: none;
+  }
+
+  body:has(> main [data-immersive-media]) > main {
+    padding: 0;
+  }
+}
+
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 @source '../../storage/framework/views/*.php';
 @source '../**/*.blade.php';

@@ -24,6 +24,8 @@ interface MediaThumbnailGridProps {
    * row by default. A gallery split into sections passes what remains of it.
    */
   priorityCount?: number;
+  /** The tile of the item a viewer shows, kept mounted so closing it can return there. */
+  keepMountedUlid?: string | undefined;
 }
 
 /** Columns at the widest gallery breakpoint in WindowedTileList. */
@@ -43,6 +45,7 @@ export function MediaThumbnailGrid({
   canSelect = () => true,
   renderOverlay,
   priorityCount = THUMBNAIL_GRID_FIRST_ROW,
+  keepMountedUlid,
 }: MediaThumbnailGridProps) {
   const selected = new Set(selectedIds);
   const smallDay = items.length <= WINDOW_THRESHOLD && gallerySize > WINDOW_THRESHOLD;
@@ -52,6 +55,7 @@ export function MediaThumbnailGrid({
 
   return (
     <WindowedTileList layout="gallery" count={items.length} itemKey={(index) => items[index]!.id}
+      keepMounted={keepMountedUlid ? items.findIndex((item) => item.ulid === keepMountedUlid) : -1}
       canFocus={(index) => selecting ? canSelect(items[index]!) : !!safeInternalUrl(getHref(items[index]!))}>
       {(index) => {
         const item = items[index]!;

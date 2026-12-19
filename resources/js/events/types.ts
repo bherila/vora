@@ -1,5 +1,7 @@
 import type { BorderCrop } from '@/media/CroppedImage';
+import type { MediaTag } from '@/media/tags';
 import type { MediaItem } from '@/media/types';
+import type { EventCaptureWindow } from '@/media/uploadDestination';
 
 export type OriginalDownloads = 'everyone' | 'owners_and_organizers';
 export type OriginalDownloadOverride = 'inherit' | 'allow' | 'block';
@@ -26,6 +28,10 @@ export interface EventProfile {
   discussions_enabled?: boolean;
   member_ids?: number[];
   member_count?: number;
+  /** Admins only: the capture-time rule's margin in hours, or null when it is off. */
+  capture_window_hours?: number | null;
+  /** What this viewer's uploads must have been taken within; null when nothing is checked. */
+  capture_window?: EventCaptureWindow | null;
 }
 
 export interface EventSettings {
@@ -38,6 +44,7 @@ export interface EventSettings {
 }
 
 export interface EventMediaItem extends MediaItem {
+  tags?: MediaTag[];
   event: { ulid: string; name: string; timezone?: string; original_downloads?: OriginalDownloads } | null;
   /** Device capture time, when the upload reported one. */
   taken_at?: string | null;

@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { eventError, type EventMediaItem } from '@/events/types';
 import { fetchWrapper } from '@/fetchWrapper';
 import { CroppedImage } from '@/media/CroppedImage';
+import { TagBadges } from '@/media/tags';
 import { formatBytes, type PageMeta } from '@/media/types';
 
 interface PhotoVersionsChooserProps {
@@ -83,7 +84,7 @@ export function PhotoVersionsChooser({ item, onChoose, disabled = false }: Photo
       <Button type="button" variant="outline" size="sm" aria-expanded={open} aria-controls={panelId} disabled={disabled} onClick={() => setOpen((value) => !value)}>{open ? 'Hide versions' : 'Show versions'}</Button>
     </div>
     {open && <div id={panelId} className="grid gap-3">
-      <p className="text-xs text-muted-foreground">Similar photos are grouped together. We prefer higher resolution, then richer embedded metadata. All originals remain available. Saving, favoriting and downloading apply to the version you are viewing.</p>
+      <p className="text-xs text-muted-foreground">These photos share a card. The cover can be chosen manually or selected automatically. All originals remain available. Saving, favoriting and downloading apply to the version you are viewing.</p>
       {loading && <p role="status" className="text-sm">Loading versions…</p>}
       {error && <div role="alert" className="grid gap-2 text-sm text-destructive"><p>{error}</p><Button type="button" variant="outline" size="sm" onClick={() => setRevision((value) => value + 1)}>Try versions again</Button></div>}
       {result && <>
@@ -96,6 +97,7 @@ export function PhotoVersionsChooser({ item, onChoose, disabled = false }: Photo
               <span className="grid min-w-0 gap-2">
                 <span className="flex flex-wrap gap-1">{variant.ulid === result.preferred_ulid && <Badge variant="outline">Preferred version</Badge>}{variant.ulid === item.ulid && <Badge variant="secondary">Viewing</Badge>}</span>
                 <span className="break-words text-sm font-medium">{variant.uploader.display_name}</span>
+                <TagBadges tags={variant.tags} />
                 <PhotoDetails item={variant} />
               </span>
             </button>

@@ -15,6 +15,8 @@ interface WindowedTileListProps {
   count: number;
   layout: 'upload' | 'compact-upload' | 'gallery';
   expanded?: number;
+  /** A tile kept mounted outside the scroll window, e.g. the one a viewer shows, so a page can return to it. */
+  keepMounted?: number;
   itemKey: (index: number) => Key;
   canFocus?: (index: number) => boolean;
   children: (index: number) => ReactNode;
@@ -22,7 +24,7 @@ interface WindowedTileListProps {
 
 /** CSS owns the responsive columns. Reserve every square row so the page and
  * sticky sidebar don't shift as tiles mount and release their preview URLs. */
-export function WindowedTileList({ count, layout, expanded = -1, itemKey, canFocus, children }: WindowedTileListProps) {
+export function WindowedTileList({ count, layout, expanded = -1, keepMounted = -1, itemKey, canFocus, children }: WindowedTileListProps) {
   const gallery = layout === 'gallery';
   const list = useRef<HTMLUListElement>(null);
   const [range, setRange] = useState<TileWindow | null>();
@@ -85,6 +87,7 @@ export function WindowedTileList({ count, layout, expanded = -1, itemKey, canFoc
     keepControl(0, 1);
     keepControl(count - 1, -1);
     if (expanded >= 0) indices.add(expanded);
+    if (keepMounted >= 0 && keepMounted < count) indices.add(keepMounted);
     if (focused >= 0 && focused < count) {
       indices.add(focused);
       keepControl(focused - 1, -1);

@@ -29,13 +29,13 @@ final class UploadReview
     {
         return DB::transaction(function () use ($owner, $input): array {
             $user = $this->quota->lock($owner);
-            $grant = hash('sha256', (string) request()->bearerToken());
-            abort_unless($this->connection->digest($user) === $grant, 403);
+            $grant = $this->connection->reviewGrant($user);
+            abort_unless($grant !== null, 403);
             $id = (string) Str::uuid();
             $input['request_id'] = $id;
             $input['batch'] = (string) Str::uuid();
             [$preview] = $this->inspect($user, $input);
-            $expires = now()->addMinutes(10);
+            $expires = $this->connection->reviewExpiry();
             // Keep only the selection and a fingerprint. No paths, names or
             // share details are copied into the proposal store.
             Cache::put($this->key($user, $id), [
@@ -58,7 +58,7 @@ final class UploadReview
             $user = $this->quota->lock($owner);
             $key = $this->key($user, $id);
             $pending = Cache::get($key);
-            abort_unless($pending !== null && $pending['grant'] === $this->connection->digest($user), 404);
+            abort_unless($pending !== null && $this->connection->active($user, $pending['grant']), 404);
             if ($confirmation !== null) {
                 abort_unless(hash_equals($pending['confirmation'], $confirmation), 403);
             }

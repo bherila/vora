@@ -163,6 +163,10 @@ class ImportEventPhotos extends Command
                 fileHash: $photo->fileHash, expectedSizeBytes: $photo->size, thumbnailSizeBytes: strlen($photo->thumbnail),
                 eventId: $event->id, photoMetadata: $photo->metadata, capturedAt: $photo->capturedAt,
                 wantsDisplay: $photo->display !== null, displaySizeBytes: $photo->display === null ? null : strlen($photo->display),
+                // An operator's import (often a photographer's delivery, with
+                // camera clocks that drift) is not held to the Event's
+                // capture-time rule, which guards attendees' uploads.
+                captureWindowExempt: true,
             );
             /** @var Media $media */
             $media = $reserved['media'];
@@ -201,12 +205,10 @@ class ImportEventPhotos extends Command
     private function versionOf(string $name, User $user, Event $event): ?Media
     {
         $suffix = (string) $this->option('version-suffix');
-        $extension = pathinfo($name, PATHINFO_EXTENSION);
-        $stem = $extension === '' ? $name : substr($name, 0, -strlen($extension) - 1);
-        if ($suffix === '' || ! str_ends_with($stem, $suffix) || $stem === $suffix) {
+        $original = EventPhotoVersions::originalName($name, $suffix);
+        if ($original === null) {
             return null;
         }
-        $original = substr($stem, 0, -strlen($suffix)).($extension === '' ? '' : '.'.$extension);
 
         return app(EventPhotoVersions::class)->namedOriginal($user->id, $event->id, $original);
     }

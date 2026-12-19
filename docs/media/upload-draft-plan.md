@@ -1,6 +1,7 @@
 # Plan: unified upload endpoint and upload-now, share-on-Submit
 
-Status: draft for review. Nothing here is built yet.
+This historical proposal predates the [upload organizer](upload-agent.md).
+See the [upload review](upload-draft-review.md) for the implemented workflow.
 
 ## Why
 
@@ -131,9 +132,8 @@ and duplicate routes are removed once the client uses the new ones. Censuses
 
 ### C. Keep where files came from (for later AI/MCP organizing)
 
-The user wants to drop in several folders and later point an AI agent (over an
-MCP server that vora does not have yet) at them to sort photos into events and
-collections. Today `media.original_filename` keeps the file's base name, but the
+The goal was to drop in several folders and use an agent to sort photos into
+events and collections. At the time of this proposal, `media.original_filename` keeps the file's base name, but the
 folder path is dropped: the client reads `webkitRelativePath`
 (`folderSelection.ts`) but sends only `file.name`. `captured_at` is stored only
 for event photos.

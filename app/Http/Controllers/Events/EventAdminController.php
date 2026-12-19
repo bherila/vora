@@ -114,6 +114,11 @@ class EventAdminController extends Controller
             if ($event->starts_at !== null && $event->ends_at !== null && $event->ends_at->lt($event->starts_at)) {
                 throw ValidationException::withMessages(['ends_at' => 'The end must be after the start.']);
             }
+            // Rechecked under the lock: the rule needs both dates. Media
+            // already in the Event stay, whatever the dates become.
+            if ($event->capture_window_hours !== null && ($event->starts_at === null || $event->ends_at === null)) {
+                throw ValidationException::withMessages(['capture_window_hours' => EventUpdateRequest::WINDOW_NEEDS_DATES]);
+            }
             if (! $event->exists) {
                 $event->created_by = $request->user()->id;
             }

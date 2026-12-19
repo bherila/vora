@@ -111,7 +111,7 @@ class MediaUploadPageTest extends TestCase
 
         $upload = $this->upload($this->actingAs($user)->get('/upload?event='.$event->ulid));
         $this->assertSame(['kind' => 'event', 'ulid' => $event->ulid], $upload['destination']);
-        $this->assertSame([['ulid' => $event->ulid, 'name' => 'Welcome', 'visibility' => 'specific']], $upload['events']);
+        $this->assertSame([['ulid' => $event->ulid, 'name' => 'Welcome', 'visibility' => 'specific', 'capture_window' => null]], $upload['events']);
         $this->assertFalse($upload['event_uploads_require_review']);
         $this->assertNull($upload['profile']);
         $this->assertNull($upload['collections']);
@@ -224,7 +224,7 @@ class MediaUploadPageTest extends TestCase
         // A site with no profiles opens on Events; one visible event needs no picker.
         $upload = $this->upload($this->get('/upload'));
         $this->assertSame(['kind' => 'event', 'ulid' => $wedding->ulid], $upload['destination']);
-        $this->assertSame([['ulid' => $wedding->ulid, 'name' => 'Wedding', 'visibility' => 'specific']], $upload['events']);
+        $this->assertSame([['ulid' => $wedding->ulid, 'name' => 'Wedding', 'visibility' => 'specific', 'capture_window' => null]], $upload['events']);
         // The Library stays a choice, and opening on it never picks the event.
         $this->assertSame([], $upload['collections']);
         $this->assertSame(['kind' => 'collection', 'ulid' => null], $this->upload($this->get('/upload?to=library'))['destination']);

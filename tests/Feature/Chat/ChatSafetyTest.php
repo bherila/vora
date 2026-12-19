@@ -270,13 +270,16 @@ class ChatSafetyTest extends TestCase
         $message = $chat->send($alice, $thread, (string) Str::ulid(), 'Private photo', $photo->ulid);
         $message->forceFill(['expires_at' => now()->subHour()])->save();
         $alice->forceFill(['legal_hold_at' => now()])->save();
+        $ben->forceFill(['oauth_provider' => 'example', 'oauth_subject' => '42'])->save();
         $path = "/api/admin/users/{$ben->id}";
         $this->actingAs($admin)->deleteJson($path)->assertForbidden();
         $this->assertFalse($ben->fresh()->is_disabled);
+        $this->assertDatabaseCount('refused_sign_ins', 0);
         $this->assertModelExists($message);
         $this->assertModelExists($photo);
         $alice->forceFill(['legal_hold_at' => null])->save();
         $this->deleteJson($path)->assertOk();
+        $this->assertDatabaseHas('refused_sign_ins', ['purged_user_id' => $ben->id]);
         $this->assertModelMissing($message);
         $this->assertModelMissing($photo);
         $this->assertModelExists($alice);

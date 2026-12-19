@@ -1,4 +1,4 @@
-import { exploreUrl, MAX_EXPLORE_INTERESTS, parseExploreQuery, parseInterestIds, serializeExploreQuery } from './exploreUrlState';
+import { exploreItemHref, exploreUrl, MAX_EXPLORE_INTERESTS, parseExploreQuery, parseInterestIds, serializeExploreQuery } from './exploreUrlState';
 
 describe('parseExploreQuery', () => {
   it('reads the tab, type and interests', () => {
@@ -65,5 +65,17 @@ describe('exploreUrl', () => {
 
   it('drops the question mark when nothing is left', () => {
     expect(exploreUrl('', { pathname: '/explore', search: '?type=video', hash: '' })).toBe('/explore');
+  });
+});
+
+describe('exploreItemHref', () => {
+  it('carries the Explore view as `from`, defaults left out', () => {
+    expect(exploreItemHref('01ABC', { type: 'all', interestIds: [3] }, [3])).toBe('/m/01ABC?from=%2Fexplore');
+    expect(exploreItemHref('01ABC', { type: 'video', interestIds: [3, 7] }, [3]))
+      .toBe('/m/01ABC?from=%2Fexplore%3Ftype%3Dvideo%26interests%3D3%2C7');
+  });
+
+  it('keeps an explicit empty selection, which means everything', () => {
+    expect(exploreItemHref('01ABC', { type: 'all', interestIds: [] }, [3])).toBe('/m/01ABC?from=%2Fexplore%3Finterests%3D');
   });
 });

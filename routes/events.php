@@ -6,6 +6,8 @@ use App\Http\Controllers\Events\EventController;
 use App\Http\Controllers\Events\EventJoinController;
 use App\Http\Controllers\Events\EventMediaController;
 use App\Http\Controllers\Events\EventOrganizerController;
+use App\Http\Controllers\Events\EventTagController;
+use App\Http\Controllers\Events\OrganizeEventPhotosController;
 use App\Http\Controllers\MediaUploadPageController;
 use App\Http\Controllers\PostCommentController;
 use App\Http\Controllers\UploadDuplicateController;
@@ -38,6 +40,7 @@ Route::middleware(['auth', 'approved', 'module:events'])->group(function (): voi
     Route::get('/api/events/attendees', [EventController::class, 'attendees']);
     Route::get('/api/events/settings', [EventController::class, 'settings']);
     Route::get('/api/events/media', [EventMediaController::class, 'index']);
+    Route::post('/api/events/media/organize', OrganizeEventPhotosController::class)->middleware('throttle:30,1,organize-event-photos');
     Route::post('/api/events/media/bulk-save', [BulkTransferController::class, 'save'])->middleware(['module:library', 'throttle:10,1,bulk-save'])->name('bulk-transfer.events.save');
     Route::post('/api/events/media/bulk-downloads', [BulkTransferController::class, 'prepare'])->middleware('throttle:5,1,bulk-prepare')->name('bulk-transfer.events.prepare');
     Route::get('/api/events/media/{ulid}/download', [EventMediaController::class, 'download'])->middleware('throttle:120,1,event-media-download')->name('events.media.download');
@@ -53,6 +56,7 @@ Route::middleware(['auth', 'approved', 'module:events'])->group(function (): voi
     // Superseded by POST /api/uploads; kept for one release for cached clients and the service worker.
     Route::post('/api/events/{event:ulid}/uploads', [EventMediaController::class, 'upload'])->middleware('throttle:event-upload-reserve');
     Route::middleware('can:admin-only')->group(function (): void {
+        Route::post('/api/admin/events/media/tags', EventTagController::class)->middleware('throttle:30,1,tag-event-media');
         Route::get('/events/organizer', [EventOrganizerController::class, 'page'])->name('events.organizer');
         // The event form pages sit with the API they save through, so they
         // answer exactly as it does: 403 for a non-admin, 404 for an event the

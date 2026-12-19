@@ -6,6 +6,7 @@ use App\Models\Event;
 use App\Models\LibraryCollection;
 use App\Models\User;
 use App\Services\Events\EventAccess;
+use App\Services\Events\EventCaptureWindow;
 use App\Support\InstanceFeatures;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
@@ -23,7 +24,7 @@ final class ListDestinations extends Tool
         return ['page' => $schema->integer()->min(1)->max(10000)];
     }
 
-    public function handle(Request $request, EventAccess $access): Response
+    public function handle(Request $request, EventAccess $access, EventCaptureWindow $captureWindow): Response
     {
         $owner = request()->user();
         assert($owner instanceof User);
@@ -38,6 +39,8 @@ final class ListDestinations extends Tool
             'library' => $owner->canUseLibrary(),
             'events' => $events->take(25)->map(fn (Event $event) => [
                 'ulid' => $event->ulid, 'name' => $event->name, 'visibility' => $event->visibility->value, 'timezone' => $event->timezone,
+                // Files taken outside this span are refused; null when nothing is checked.
+                'capture_window' => $captureWindow->forViewer($event, $owner),
             ])->all(),
             'collections' => $collections->take(25)->map(fn (LibraryCollection $collection) => [
                 'ulid' => $collection->ulid, 'name' => $collection->name, 'shared' => $collection->members_count > 0,

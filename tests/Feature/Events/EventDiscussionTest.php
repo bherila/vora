@@ -45,6 +45,17 @@ class EventDiscussionTest extends TestCase
         ]);
     }
 
+    public function test_moving_a_photo_cannot_take_its_discussion_to_another_audience(): void
+    {
+        $photo = $this->photo();
+        $this->postJson("/api/events/media/{$photo->ulid}/comments", ['body' => 'For these guests only'])->assertCreated();
+        $target = Event::create(['name' => 'Other guests', 'visibility' => 'everyone', 'timezone' => 'UTC']);
+        $this->actingAs($this->owner)->postJson('/api/events/media/organize', [
+            'action' => 'move', 'event' => $this->event->ulid, 'destination' => $target->ulid, 'files' => [$photo->ulid],
+        ])->assertUnprocessable();
+        $this->assertSame($this->event->id, $photo->fresh()->event_id);
+    }
+
     public function test_visible_versions_share_roots_and_replies_follow_the_parent_after_a_split(): void
     {
         $a = $this->photo();

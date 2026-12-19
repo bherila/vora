@@ -113,7 +113,7 @@ it('does not render an untrusted owner profile URL as a link', () => {
 
   render(<MediaViewPage />);
 
-  expect(screen.getByText('Uploader')).toBeInTheDocument();
+  expect(screen.getByText('by Uploader')).toBeInTheDocument();
   expect(screen.queryByRole('link', { name: /Uploader|View profile/ })).not.toBeInTheDocument();
 });
 
@@ -142,7 +142,10 @@ it('uses an alert dialog with the existing recovery wording before deleting', as
 
   render(<MediaViewPage />);
 
-  fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+  // Delete is in the header's More actions menu, never a button beside Edit.
+  expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /Delete/ }));
   const alert = screen.getByRole('alertdialog', { name: 'Delete this item?' });
   expect(within(alert).getByText('It will be hidden from your profile and retained for admin recovery.')).toBeInTheDocument();
   fireEvent.click(within(alert).getByRole('button', { name: 'Delete' }));
@@ -287,10 +290,27 @@ it('does not offer to start a chapter from a moment while the chapter editor is 
   expect(within(screen.getByRole('dialog')).queryByRole('button', { name: 'Start a chapter here' })).toBeNull();
 });
 
-it('keeps deletion and a way back to Your media when profiles are disabled', () => {
+it('keeps deletion and a way back to Your media when profiles are disabled', async () => {
   mockReadInitialData.mockReturnValue({ mediaView: mediaItem(true), instance: { modules: { galleries: false } } });
   render(<MediaViewPage />);
   expect(screen.getByRole('link', { name: 'Back to Your media' })).toHaveAttribute('href', '/me/media');
-  expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  expect(await screen.findByRole('menuitem', { name: /Delete/ })).toBeInTheDocument();
   expect(screen.queryByRole('link', { name: 'Edit' })).toBeNull();
+});
+
+it('keeps page navigation available when a video occupies the stage', () => {
+  mockReadInitialData.mockReturnValue({ mediaView: videoWithMoments(false) });
+  const { container } = render(<MediaViewPage />);
+  expect(container.querySelector('[data-immersive-media]')).toBeNull();
+});
+
+it('marks itself immersive and lets a tap on the media bring back the header on a phone held sideways', () => {
+  mockReadInitialData.mockReturnValue({ mediaView: mediaItem(true) });
+  const { container } = render(<MediaViewPage />);
+  expect(container.querySelector('[data-immersive-media]')).not.toBeNull();
+  const header = container.querySelector('header');
+  expect(header).toHaveAttribute('data-revealed', 'false');
+  fireEvent.click(container.querySelector('[data-test="media-stage"]') as HTMLElement);
+  expect(header).toHaveAttribute('data-revealed', 'true');
 });
