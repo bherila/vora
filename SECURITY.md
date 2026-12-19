@@ -280,6 +280,16 @@ Only a report on the exact message authorizes moderator inspection. Viewing a
 chat attachment streams bytes with private, no-store and checks the participant
 and message deadline on every request. A recipient must first reveal the message.
 
+If an upload finishes after a conversation switch or a failed send is abandoned,
+the server allows at least 24 hours for retries after automatic approval at
+upload completion. The upload counts against the sender's quota until removed.
+An operator can count candidates with `php artisan chat:purge-unattached`.
+The command is unscheduled. Only an explicit `--apply` releases eligible
+uploads through normal reference-counted media deletion. It locks each upload,
+checks for any message (including expired messages) or independent Library save,
+and checks the uploader's legal hold under lock. Before a send there is no
+recipient reference. Pending uploads and attached messages have separate cleanup.
+
 Sharing an existing personal upload leaves that upload's audience and review
 rules intact. A Library save consumes quota and retains a private reference even
 after chat cleanup. A saved copy does not confer permission to reshare.
