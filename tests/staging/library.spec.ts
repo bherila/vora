@@ -548,8 +548,12 @@ async function checkPhotoVersions(admin: Page, uploader: Page, viewer: Page, vie
   expect(new TextDecoder().decode(await jpegDownload.body())).toContain('Exif\0\0');
   expect(JSON.stringify(versions)).not.toMatch(/GPSLatitude|GPSLongitude|latitude|longitude|2026:10:22/);
   await viewer.goto(`/events?event_ulid=${event.ulid}&item=${png.data.ulid}`);
-  await viewer.getByRole('dialog').getByRole('button', { name: 'Show versions', exact: true }).click();
-  await viewer.getByRole('region', { name: 'Photo versions', exact: true }).getByRole('button', { name: /^View version 3 · HEI[CF] · / }).click();
+  const strip = viewer.getByRole('region', { name: 'Photo versions', exact: true });
+  await expect(strip.getByRole('button', { name: /^View version / })).toHaveCount(3);
+  await expect(strip.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
+  const third = strip.getByRole('button', { name: /^View version 3 · HEI[CF] · / });
+  await third.click();
+  await expect(third).toHaveAttribute('aria-current', 'true');
   await expect(viewer).toHaveURL(new RegExp(`item=${heic.data.ulid}`));
   await expect(viewer.getByRole('dialog').getByRole('link', { name: 'Download', exact: true })).toHaveAttribute('href', `/api/events/media/${heic.data.ulid}/download`);
   const saving = viewer.waitForResponse((response) => response.url().endsWith('/api/library/save') && response.request().method() === 'POST');
