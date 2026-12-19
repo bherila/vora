@@ -170,6 +170,29 @@ describe('Event administration and media actions', () => {
   });
 
 
+  it('removes another version from the filmstrip after a preview and keeps the photo open', async () => {
+    const versions = { data: [item, { ...item, ulid: 'copy', owned: false, uploader: attendees[1]! }, { ...item, ulid: 'mine' }], preferred_ulid: item.ulid,
+      meta: { total: 3, current_page: 1, last_page: 1, per_page: 24, has_more: false } };
+    jest.mocked(fetchWrapper.get).mockResolvedValue(versions);
+    jest.mocked(fetchWrapper.post).mockResolvedValueOnce({ data: { confirmation: 'review', count: 1, uploaders: 1 } }).mockResolvedValueOnce({ data: { count: 1, uploaders: 1 } });
+    const close = jest.fn();
+    const separated = jest.fn();
+    const refresh = jest.fn();
+    render(<EventMediaDialog item={{ ...item, photo_versions: { visible_count: 3, preferred_ulid: item.ulid, is_preferred: true } }} onClose={close} onDeleted={jest.fn()}
+      onChooseVersion={jest.fn()} onSeparate={separated} canSeparate={(version) => version.owned} onRefresh={refresh} />);
+    expect(screen.queryByRole('button', { name: 'Separate this version' })).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove…' }));
+    expect(screen.queryByRole('button', { name: /version 2 from the group/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove version 3 from the group · Alex' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Preview changes' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Separate photo' }));
+    await waitFor(() => expect(separated).toHaveBeenCalled());
+    expect(fetchWrapper.post).toHaveBeenLastCalledWith('/api/events/media/organize', { action: 'separate', event: event.ulid, files: ['mine'], confirmation: 'review' });
+    expect(refresh).toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+    await waitFor(() => expect(fetchWrapper.get).toHaveBeenCalledTimes(2));
+  });
+
   describe('telling the page when what it shows has loaded', () => {
     const video: EventMediaItem = { ...item, type: 'video', mime_type: 'video/mp4', url: null, thumbnail_url: '/poster.jpg', video: { status: 'ready', master_url: '/master.m3u8' } };
 

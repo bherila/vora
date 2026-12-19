@@ -1,4 +1,4 @@
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, X } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { ProtectedImage } from '@/components/protected-image';
@@ -15,6 +15,12 @@ interface PhotoVersionsChooserProps {
   item: EventMediaItem;
   onChoose: (ulid: string) => void;
   disabled?: boolean;
+  /** Which versions this viewer may take out of the group: their own, or any for an admin. */
+  canRemove?: ((version: EventMediaItem) => boolean) | undefined;
+  /** Start taking one version out of the group. The caller confirms it. */
+  onRemove?: ((version: EventMediaItem) => void) | undefined;
+  /** Changes after a removal, so the strip reloads its versions. */
+  revision?: number;
 }
 
 interface VariantsResponse {
@@ -50,12 +56,13 @@ export function PhotoDetails({ item }: PhotoDetailsProps) {
 export function PhotoVersionsChooser(props: PhotoVersionsChooserProps) {
   const { item } = props;
   if (item.type !== 'photo' || !item.photo_versions || item.photo_versions.visible_count < 2) return null;
-  return <VersionStrip key={item.ulid} {...props} />;
+  return <VersionStrip key={`${item.ulid}:${props.revision ?? 0}`} {...props} />;
 }
 
-function VersionStrip({ item, onChoose, disabled = false }: PhotoVersionsChooserProps) {
+function VersionStrip({ item, onChoose, disabled = false, canRemove, onRemove }: PhotoVersionsChooserProps) {
   const strip = useRef<HTMLUListElement>(null);
   const [open, setOpen] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<VariantsResponse | null>(null);
@@ -102,6 +109,8 @@ function VersionStrip({ item, onChoose, disabled = false }: PhotoVersionsChooser
   if (result.meta.last_page > 1 && !versions.some(({ variant }) => variant.ulid === item.ulid)) {
     versions.unshift({ variant: item, number: null });
   }
+  const removable = (variant: EventMediaItem): boolean => !!onRemove && !!canRemove?.(variant);
+  const canEdit = versions.some(({ variant }) => removable(variant));
 
   return <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 phone-landscape:px-4" aria-label="Photo versions">
     <div className="flex items-center gap-3">
@@ -109,7 +118,7 @@ function VersionStrip({ item, onChoose, disabled = false }: PhotoVersionsChooser
         {versions.map(({ variant, number }) => {
           const current = variant.ulid === item.ulid;
           const label = `${number === null ? 'Viewing' : `View version ${number}`} · ${photoFormat(variant)} · ${variant.uploader.display_name}`;
-          return <li key={variant.ulid} className="shrink-0">
+          return <li key={variant.ulid} className="relative shrink-0">
             <button
               type="button"
               className={cn(
@@ -127,18 +136,29 @@ function VersionStrip({ item, onChoose, disabled = false }: PhotoVersionsChooser
                 : <ProtectedImage src={variant.thumbnail_url} fallbackSrc={variant.thumbnail_url_fallback} alt="" loading="lazy" className="h-16 w-16 rounded object-cover" />)
                 : <span>{photoFormat(variant)}</span>}
               {number !== null && <span aria-hidden="true" className="absolute bottom-1 left-1 rounded bg-black/75 px-1 text-[11px] text-white">{number}</span>}
-              {current && <Check aria-hidden="true" className="absolute right-1 top-1 size-5 rounded-full bg-primary p-0.5 text-primary-foreground" />}
+              {current && !(removing && removable(variant)) && <Check aria-hidden="true" className="absolute right-1 top-1 size-5 rounded-full bg-primary p-0.5 text-primary-foreground" />}
             </button>
+            {removing && removable(variant) && <button
+              type="button"
+              className="absolute right-0 top-0 grid size-8 place-items-center rounded-full bg-destructive text-white shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-60"
+              aria-label={`Remove ${number === null ? 'this version' : `version ${number}`} from the group · ${variant.uploader.display_name}`}
+              disabled={disabled}
+              onClick={() => onRemove?.(variant)}
+            ><X aria-hidden="true" className="size-4" /></button>}
           </li>;
         })}
       </ul>
       <div className="grid justify-items-center gap-1">
         <span className="text-xs font-medium">{result.meta.total} versions</span>
+        {canEdit && <Button type="button" variant={removing ? 'secondary' : 'ghost'} size="sm" aria-pressed={removing} disabled={disabled} onClick={() => setRemoving((value) => !value)}>
+          {removing ? 'Done' : 'Remove…'}
+        </Button>}
         <Button type="button" variant="ghost" size="sm" aria-expanded={open} aria-controls={panelId} disabled={disabled} onClick={() => setOpen((value) => !value)}>
           Details <ChevronDown aria-hidden="true" className={open ? 'rotate-180' : undefined} />
         </Button>
       </div>
     </div>
+    {removing && <p className="text-xs text-muted-foreground">Choose a version to take out of this group. It gets its own card, and its original is kept.</p>}
     {result.meta.last_page > 1 && <nav aria-label="Version pages" className="flex flex-wrap items-center justify-between gap-2">
       <Button type="button" variant="outline" size="sm" disabled={disabled || page <= 1} onClick={() => setPage((value) => value - 1)}>Previous versions</Button>
       <span className="text-xs text-muted-foreground">Page {result.meta.current_page} of {result.meta.last_page}</span>

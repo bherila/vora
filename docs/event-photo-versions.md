@@ -65,8 +65,11 @@ Merging applies to JPEG, PNG, HEIC and HEIF photos. The dialog asks you to
 deselect videos and other formats first. Uploaders can merge their own photos.
 A group that already holds another uploader's version needs an Event
 administrator, who can merge photos from different uploaders in that Event.
-To split a group, open the version you want and choose **Separate this
-version**.
+To split a group, open it and choose **Remove…** beside the version strip.
+Each version you may change shows a remove button; choose one, preview and
+confirm. Uploaders can remove their own versions and administrators any
+version. The removed version gets its own card, and the photo you are viewing
+stays open unless you removed it.
 
 A manual group and its cover are display choices. They do not change ownership,
 permissions, review, original bytes or verified file matches. If the chosen cover
