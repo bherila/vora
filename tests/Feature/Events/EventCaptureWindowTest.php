@@ -312,6 +312,45 @@ class EventCaptureWindowTest extends TestCase
         $this->actingAs($this->guest)->patchJson('/api/admin/events/'.$ulid, ['capture_window_hours' => 3])->assertForbidden();
     }
 
+    public function test_move_checks_the_target_window_at_preview_and_confirmation_and_exempts_the_acting_admin(): void
+    {
+        $source = $this->event(null, ['timezone' => 'UTC']);
+        $target = $this->event(0);
+        $photo = Media::factory()->for($this->guest)->approved()->create([
+            'purpose' => MediaPurpose::Event, 'event_id' => $source->id,
+            'reported_captured_at' => '2026-12-05T09:00:00', 'captured_at' => '2026-12-05T09:00:00Z',
+        ]);
+        $url = '/api/events/media/organize';
+        $body = ['action' => 'move', 'event' => $source->ulid, 'destination' => $target->ulid, 'files' => [$photo->ulid]];
+        // The reported wall time is exactly at the start in the destination's time zone.
+        $token = $this->actingAs($this->guest)->postJson($url, $body)->assertOk()->json('data.confirmation');
+        $target->update(['starts_at' => '2026-12-05T18:00:00Z']);
+        $this->postJson($url, $body + ['confirmation' => $token])->assertUnprocessable()->assertJsonPath('code', EventCaptureWindow::CODE);
+        $this->postJson($url, $body)->assertUnprocessable();
+        $this->assertSame($source->id, $photo->refresh()->event_id);
+
+        $token = $this->actingAs($this->admin)->postJson($url, $body)->assertOk()->json('data.confirmation');
+        $this->postJson($url, $body + ['confirmation' => $token])->assertOk();
+        $this->assertSame($target->id, $photo->refresh()->event_id);
+        $this->assertTrue($photo->captured_at->equalTo(self::STARTS));
+    }
+
+    public function test_folder_move_checks_legacy_capture_times_and_leaves_the_entire_folder_in_place(): void
+    {
+        $source = $this->event(null);
+        $target = $this->event();
+        foreach ([null, '2026-11-20T17:00:00Z'] as $index => $capturedAt) {
+            Media::factory()->for($this->guest)->approved()->create([
+                'purpose' => MediaPurpose::Event, 'event_id' => $source->id, 'source_path' => "Folder/$index.jpg",
+                'reported_captured_at' => null, 'captured_at' => $capturedAt,
+            ]);
+        }
+        $this->actingAs($this->guest)->postJson('/api/events/media/organize', [
+            'action' => 'move', 'event' => $source->ulid, 'destination' => $target->ulid, 'folder' => 'Folder',
+        ])->assertUnprocessable()->assertJsonPath('code', EventCaptureWindow::CODE);
+        $this->assertSame(2, Media::where('event_id', $source->id)->count());
+    }
+
     public function test_it_is_not_retroactive(): void
     {
         $event = $this->event(null);

@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\Media\MediaDuplicateService;
 use App\Services\Media\PhotoVersionGroups;
 use App\Support\CaptureTime;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -33,8 +34,15 @@ final class EventPhotoEdits
     }
 
     /** @param Collection<int, Media> $photos */
-    public function checkMove(Collection $photos, Event $destination): void
+    public function checkMove(User $actor, Collection $photos, Event $destination): void
     {
+        $window = app(EventCaptureWindow::class);
+        if ($window->appliesTo($destination, $actor)) {
+            foreach ($photos as $photo) {
+                $window->assertAccepts($destination, $actor, $this->destinationCaptureTime($photo, $destination));
+            }
+        }
+
         abort_if(Post::withTrashed()->whereIntegerInRaw('event_media_id', $photos->modelKeys())->exists(), 422,
             'A selected photo has a discussion. Moving it would share comments with another Event. Leave that photo out.');
         $owners = $photos->groupBy('user_id');
@@ -46,6 +54,12 @@ final class EventPhotoEdits
             abort_if(app(MediaDuplicateService::class)->exactDuplicateHashes($user, $hashes, MediaPurpose::Event, $destination) !== [],
                 422, 'A selected upload already exists in the destination Event.');
         }
+    }
+
+    /** Older Event uploads may only have a resolved capture time. */
+    private function destinationCaptureTime(Media $photo, Event $destination): ?CarbonInterface
+    {
+        return CaptureTime::parse($photo->reported_captured_at, $destination->timezone) ?? $photo->captured_at;
     }
 
     /** @param Collection<int, Media> $photos */
@@ -65,7 +79,7 @@ final class EventPhotoEdits
             if ($manual !== null) {
                 $curated[$manual] ??= (string) Str::ulid();
             }
-            $captured = CaptureTime::parse($photo->reported_captured_at, $destination->timezone) ?? $photo->captured_at;
+            $captured = $this->destinationCaptureTime($photo, $destination);
             $photo->forceFill([
                 'event_id' => $destination->id, 'photo_group_ulid' => $root,
                 'curated_group_ulid' => $manual === null ? null : $curated[$manual],

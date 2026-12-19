@@ -51,7 +51,7 @@ final class OrganizeEventPhotosController extends Controller
             $cover = $photos->firstWhere('ulid', $params['cover'] ?? '');
             abort_if($action === 'group' && (! $cover || $photos->count() < 2), 422, 'Select at least two photos and choose one as the cover.');
             if ($moving) {
-                $edits->checkMove($photos, $destination);
+                $edits->checkMove($actor, $photos, $destination);
             }
 
             $summary = ['count' => $photos->count(), 'uploaders' => $photos->pluck('user_id')->unique()->count(),

@@ -301,6 +301,9 @@ clocks that drift and for people arriving early or leaving late. The setting is
   offset is read in it. Submit refuses such a file again under the Event lock,
   including a private upload made for another destination, and the browser and
   the upload agent's `preview_uploads` name each refused file and why.
+- Moving photos or a folder into another Event checks the destination's rule
+  at both preview and confirmation. If any photo falls outside the window,
+  the whole selection stays in the original Event. Admins can still move photos.
 - Files with no capture time are always accepted. The time is reported by the
   browser, so stripping EXIF bypasses the rule: it catches honest mistakes, not
   someone determined to add other photos.
