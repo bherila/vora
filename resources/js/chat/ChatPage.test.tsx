@@ -1,8 +1,14 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { chatApi } from '@/chat/api';
 import { ChatPage, watchedIds } from '@/chat/ChatPage';
+import { uploadAttachment } from '@/chat/Photos';
 import type { ChatConversation, ChatMessage } from '@/chat/types';
+
+jest.mock('@/chat/Photos', () => ({
+  ...jest.requireActual<typeof import('@/chat/Photos')>('@/chat/Photos'),
+  uploadAttachment: jest.fn(),
+}));
 
 jest.mock('@/chat/api', () => ({
   ChatApiError: class ChatApiError extends Error {
@@ -88,6 +94,43 @@ describe('ChatPage', () => {
     fireEvent.keyDown(dialog, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(chatApi.markRead).not.toHaveBeenCalled();
+  });
+
+  async function attachFromDevice(): Promise<void> {
+    fireEvent.click(await screen.findByRole('button', { name: /Aria/ }));
+    await screen.findByText('See you later');
+    fireEvent.click(screen.getByText('Share a photo or video'));
+    fireEvent.change(screen.getByLabelText('From device'), { target: { files: [new File(['photo'], 'photo.jpg')] } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Send privately' }));
+    });
+    expect(uploadAttachment).toHaveBeenCalledTimes(1);
+  }
+
+  it('leaves the finished upload unsent when the user changes conversations', async () => {
+    const other = { ...conversation, id: 'other', other_user: { id: 'ben', display_name: 'Ben', avatar_url: null } };
+    jest.mocked(chatApi.conversations).mockResolvedValueOnce({ success: true, data: [conversation, other], next_cursor: null });
+    let finish!: (id: string) => void;
+    jest.mocked(uploadAttachment).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    render(<ChatPage />);
+    await attachFromDevice();
+    fireEvent.click(screen.getByRole('button', { name: /Ben/ }));
+    await act(async () => { finish('finished-upload'); });
+    expect(chatApi.send).not.toHaveBeenCalled();
+  });
+
+  it('offers retry after a failed send and does not send the upload automatically on reload', async () => {
+    jest.mocked(uploadAttachment).mockResolvedValueOnce('finished-upload');
+    jest.mocked(chatApi.send).mockRejectedValueOnce(new Error('offline'));
+    const page = render(<ChatPage />);
+    await attachFromDevice();
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeEnabled();
+    expect(chatApi.send).toHaveBeenCalledWith(conversation.id, expect.any(String), '', 'finished-upload');
+    page.unmount();
+    render(<ChatPage />);
+    expect(await screen.findByText('See you later')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(chatApi.send).toHaveBeenCalledTimes(1);
   });
 
   it('reconciles an optimistic send by one idempotency key and labels it Sent', async () => {
