@@ -387,7 +387,8 @@ submit, who may see it or where it goes.
   even across repeated interruptions. Removing the final draft leaves any
   unreserved files available through Continue. A whole-batch discard marks
   the batch under the account lock, as does deleting all drafts in the
-  batches it touches. An empty batch predating that marker has unknown
+  batches it touches. A late reservation cannot reopen a discarded batch,
+  even if a stop arrived first. An empty batch predating that marker has unknown
   history and keeps the earlier behavior of ending recovery.
   Only the files not kept are named for selecting again; their names are then
   handed to the page and no longer stored. Each kept file is checked first: a

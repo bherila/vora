@@ -454,9 +454,21 @@ class PrivateUploadTest extends TestCase
         $this->getJson($url)->assertOk()->assertJsonPath('batch.not_submitted_count', 0)->assertJsonPath('batch.discarded', false);
         $this->deleteJson('/api/uploads/unsubmitted', ['upload_batch' => $batch])->assertOk();
         $this->getJson($url)->assertOk()->assertJsonPath('batch.discarded', true);
+        $this->reserve($owner, ['upload_batch' => $batch])->assertConflict();
         $this->actingAs($other)->getJson($url)->assertOk()->assertJsonPath('batch.discarded', false);
         $this->deleteJson('/api/uploads/unsubmitted')->assertOk();
         $this->getJson($url)->assertOk()->assertJsonPath('batch.discarded', true);
+    }
+
+    public function test_a_discard_arriving_before_the_first_reservation_stops_that_batch_only(): void
+    {
+        $owner = $this->account();
+        $payload = ['upload_batch' => (string) Str::uuid()];
+        $this->actingAs($owner)->deleteJson('/api/uploads/unsubmitted', $payload)->assertOk()->assertJsonPath('deleted_count', 0);
+        $this->reserve($owner, $payload)->assertConflict();
+        $this->assertDatabaseCount('media', 0);
+        $this->reserve($owner)->assertCreated();
+        $this->reserve($this->account(), $payload)->assertCreated();
     }
 
     public function test_discard_removes_only_unsubmitted_uploads_of_the_chosen_batch(): void

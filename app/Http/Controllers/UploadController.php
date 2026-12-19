@@ -355,7 +355,7 @@ class UploadController extends Controller
         $whole = ! $request->has('media_id') && ! $request->has('media_ids');
         $batch = $request->batch();
         $deleted = DB::transaction(function () use ($scope, $media, $user, $whole, $batch): int {
-            $this->quota->lock($user);
+            $locked = $this->quota->lock($user);
             $rows = $scope()->orderBy('id')->limit(self::DISCARD_LIMIT)->lockForUpdate()->get();
             foreach ($rows as $row) {
                 $media->softDelete($row);
@@ -363,9 +363,11 @@ class UploadController extends Controller
 
             // An empty batch alone cannot tell a reopened device whether to
             // discard photos it kept before their first reservation.
-            if ($whole) {
-                $batches = $batch === null ? $rows->pluck('upload_batch')->filter()->unique() : [$batch];
-                UploadBatch::query()->where('user_id', $user->id)->whereIn('batch', $batches)->update(['discarded' => true]);
+            if ($whole && $batch !== null) {
+                $this->batches->discard($locked, $batch);
+            } elseif ($whole) {
+                $batches = $rows->pluck('upload_batch')->filter()->unique();
+                UploadBatch::query()->where('user_id', $locked->id)->whereIn('batch', $batches)->update(['discarded' => true]);
             }
 
             return $rows->count();

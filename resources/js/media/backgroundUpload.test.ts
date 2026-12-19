@@ -178,6 +178,19 @@ describe('delayed events and transfer limits', () => {
     expect(server.reserves()).toBe(0);
   });
 
+  it('defers an empty batch to the page and keeps its unreserved original', async () => {
+    await keepPrepared(backend, clock, 'photo', { destination: null });
+    server.hooks.push((url) => url.includes('/batches/') ? Response.json({
+      data: [], batch: { not_submitted_count: 0, discarded: false }, meta: { total: 0, last_page: 1 },
+    }) : undefined);
+    expect((await run()).outcome).toBe('done');
+    expect(server.reserves()).toBe(0);
+    expect(entryValue('photo')).toMatchObject({ state: 'stored', prepared: null });
+    const queue = new UploadQueue(backend, { now: () => clock.now });
+    const [entry] = await queue.entries(1, BATCH);
+    expect((await queue.open(entry!))?.file.name).toBe('photo.jpg');
+  });
+
   it('does not start another transfer during a multi-request discard', async () => {
     await keepPrepared(backend, clock, 'photo', { destination: null });
     server.hooks.push((url) => url.includes('/batches/') ? Response.json({
