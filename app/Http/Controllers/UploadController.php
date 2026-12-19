@@ -352,18 +352,27 @@ class UploadController extends Controller
 
         // A stale tab may be discarding a batch or removing a tile another
         // tab has just submitted. Select and delete under Submit's locks.
-        $deleted = DB::transaction(function () use ($scope, $media, $user): int {
+        $whole = ! $request->has('media_id') && ! $request->has('media_ids');
+        $batch = $request->batch();
+        $deleted = DB::transaction(function () use ($scope, $media, $user, $whole, $batch): int {
             $this->quota->lock($user);
             $rows = $scope()->orderBy('id')->limit(self::DISCARD_LIMIT)->lockForUpdate()->get();
             foreach ($rows as $row) {
                 $media->softDelete($row);
             }
 
+            // An empty batch alone cannot tell a reopened device whether to
+            // discard photos it kept before their first reservation.
+            if ($whole) {
+                $batches = $batch === null ? $rows->pluck('upload_batch')->filter()->unique() : [$batch];
+                UploadBatch::query()->where('user_id', $user->id)->whereIn('batch', $batches)->update(['discarded' => true]);
+            }
+
             return $rows->count();
         });
         // Discarding a whole batch is a deliberate stop: no reminder for it.
-        if ($request->batch() !== null && ! $request->has('media_id') && ! $request->has('media_ids')) {
-            $this->reminders->stop($user->id, $request->batch());
+        if ($whole && $batch !== null) {
+            $this->reminders->stop($user->id, $batch);
         }
 
         return response()->json([
@@ -373,7 +382,7 @@ class UploadController extends Controller
         ]);
     }
 
-    /** @return array{upload_batch: string, destination: array{kind: string, ulid: ?string, name: ?string}, updated_at: ?string} */
+    /** @return array{upload_batch: string, discarded: ?bool, destination: array{kind: string, ulid: ?string, name: ?string}, updated_at: ?string} */
     private function batchPayload(UploadBatch $batch, User $user): array
     {
         // An event the owner can no longer see is not named.
@@ -381,6 +390,7 @@ class UploadController extends Controller
 
         return [
             'upload_batch' => $batch->batch,
+            'discarded' => $batch->discarded,
             'destination' => [
                 'kind' => $batch->destination_kind?->value ?? 'unassigned',
                 'ulid' => $event?->ulid ?? $batch->collection?->ulid,

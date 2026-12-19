@@ -178,6 +178,15 @@ describe('delayed events and transfer limits', () => {
     expect(server.reserves()).toBe(0);
   });
 
+  it('does not start another transfer during a multi-request discard', async () => {
+    await keepPrepared(backend, clock, 'photo', { destination: null });
+    server.hooks.push((url) => url.includes('/batches/') ? Response.json({
+      data: [{ id: 1, upload_status: 'pending' }], batch: { not_submitted_count: 1, discarded: true }, meta: { total: 1, last_page: 1 },
+    }) : undefined);
+    expect((await run()).outcome).toBe('done');
+    expect(server.reserves()).toBe(0);
+  });
+
   it('cancels a reservation that returns after a removal, before any PUT', async () => {
     await keepPrepared(backend, clock, 'photo', { destination: null });
     const harness = workerEnv(backend, clock, server, locks);

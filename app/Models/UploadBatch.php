@@ -13,12 +13,15 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class UploadBatch extends Model
 {
+    protected $attributes = ['discarded' => false];
+
     protected $fillable = ['batch', 'destination_kind', 'event_id', 'library_collection_id'];
 
     /** @return array<string, string> */
     protected function casts(): array
     {
         return [
+            'discarded' => 'boolean',
             'destination_kind' => UploadDestinationKind::class,
             'event_id' => 'integer',
             'library_collection_id' => 'integer',

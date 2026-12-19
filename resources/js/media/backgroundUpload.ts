@@ -345,9 +345,9 @@ export class BackgroundUploader {
             });
             if (response.status === 404) return { rows, complete: true, missing: true, ended: false };
             if (response.type === 'opaqueredirect') return null;
-            const data = await readUploadResponse<{ batch?: { not_submitted_count: number }; data?: { id: number; upload_status?: string }[]; meta?: { last_page: number; total?: number } }>(response);
+            const data = await readUploadResponse<{ batch?: { not_submitted_count: number; discarded?: boolean | null }; data?: { id: number; upload_status?: string }[]; meta?: { last_page: number; total?: number } }>(response);
             if (!Array.isArray(data?.data) || !data.meta) return null;
-            if (data.batch?.not_submitted_count === 0) return { rows: new Map(), complete: true, missing: false, ended: true };
+            if (data.batch?.discarded || data.batch?.not_submitted_count === 0) return { rows: new Map(), complete: true, missing: false, ended: true };
             if (data.batch?.not_submitted_count !== data.meta.total) return null;
             if (total !== undefined && data.meta.total !== total) complete = false;
             total = data.meta.total;

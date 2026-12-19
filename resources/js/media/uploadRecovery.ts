@@ -58,8 +58,10 @@ export function rememberUpload(batch: string, selected: number, recorded: boolea
 
 /** Files this device kept or named for one of this account's batches. */
 export interface LocalRecovery extends BatchSummary {
-  /** False when the batch never reached the server (closed before the first reservation). */
+  /** True while the server has drafts to offer. */
   onServer: boolean;
+  /** The final draft was removed but this device still has unreserved files. */
+  emptyBatch?: UnsubmittedBatch;
 }
 
 export interface Recovery {
@@ -67,7 +69,7 @@ export interface Recovery {
   /** Files selected before the browser closed, possibly still awaiting duplicate checks. */
   unreserved: number;
   finished: number;
-  /** Kept on this device: for the offered batch, or a batch the server never saw. */
+  /** Files kept here, with or without remaining server drafts. */
   local: LocalRecovery | null;
 }
 
@@ -81,12 +83,14 @@ async function checkLocal(owner: number, batches: UnsubmittedBatch[]): Promise<{
   const kept = await latestLocalBatch(owner);
   if (!kept) return null;
   let server = batches.find((item) => item.upload_batch === kept.batch) ?? null;
-  let ended = false;
+  let ended = server?.discarded === true;
   if (!server) {
     try {
-      const state = await readBatchState(kept.batch, () => false);
-      if (state.summary?.not_submitted_count) server = state.summary;
-      else ended = true;
+      const { summary } = await readBatchState(kept.batch, () => false);
+      if (summary?.not_submitted_count && !summary.discarded) server = summary;
+      else if (summary && canContinueEmptyBatch(summary) && kept.unreserved > 0) {
+        return { local: { ...kept, onServer: false, emptyBatch: summary }, server: null };
+      } else ended = true;
     } catch (error) {
       if (!(error instanceof UploadHttpError) || error.status !== 404) throw error;
       // Unknown here: it never reached the server, unless it once did.
@@ -100,6 +104,11 @@ async function checkLocal(owner: number, batches: UnsubmittedBatch[]): Promise<{
   return { local: { ...kept, onServer: server !== null }, server };
 }
 
+/** Older servers report the same counts for a discarded batch. Require an explicit signal. */
+export function canContinueEmptyBatch(batch: UnsubmittedBatch): boolean {
+  return batch.discarded === false && batch.not_submitted_count === 0 && batch.submitted_count === 0;
+}
+
 export async function findRecovery(): Promise<Recovery> {
   const saved = readCheckpoint();
   const owner = ownerId();
@@ -107,7 +116,9 @@ export async function findRecovery(): Promise<Recovery> {
   const found = owner === null ? null : await checkLocal(owner, batches);
   let previous = batches.find((item) => item.upload_batch === saved?.batch);
   let finished = 0;
-  if (saved && !previous && saved.recorded) {
+  // The device check already resolved this batch, including an expected
+  // pre-reservation 404. Older clients could mark a local-only resume recorded.
+  if (saved && !previous && saved.recorded && saved.batch !== found?.local.batch) {
     // A completed or discarded batch drops out of the drafts list. Another
     // tab may have finished it, or the last response may have been lost.
     const result = await fetchBatchPage(saved.batch);

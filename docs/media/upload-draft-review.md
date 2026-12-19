@@ -383,7 +383,12 @@ submit, who may see it or where it goes.
   revived. Continue rebuilds ready tiles from the server, resumes a kept file
   with an unfinished row on that row (a finished one counts as uploaded), and
   checks a kept file that was never reserved like a new selection. A batch
-  that closed before its first reservation is offered from the device alone.
+  that closed before its first reservation is offered from the device alone,
+  even across repeated interruptions. Removing the final draft leaves any
+  unreserved files available through Continue. A whole-batch discard marks
+  the batch under the account lock, as does deleting all drafts in the
+  batches it touches. An empty batch predating that marker has unknown
+  history and keeps the earlier behavior of ending recovery.
   Only the files not kept are named for selecting again; their names are then
   handed to the page and no longer stored. Each kept file is checked first: a
   size mismatch or an unreadable first byte means it is named instead. Nothing

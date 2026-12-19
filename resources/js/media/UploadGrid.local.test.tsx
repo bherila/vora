@@ -295,9 +295,55 @@ it('continues a batch that closed before its first reservation from the copies o
   expect(fetchWrapper.post).not.toHaveBeenCalledWith('/api/uploads/commit', expect.anything());
 });
 
-it('never brings back a batch the server says was discarded elsewhere', async () => {
+it('offers only unreserved photos after the final server draft is removed', async () => {
   await earlierPage(7, SERVER_BATCH, [photo('a', 'a.jpg'), photo('b', 'b.jpg')], ['a', 'b'], { a: 1 });
-  server.mockImplementation(async () => respond({ batch: summary(SERVER_BATCH, 0, 0), data: [], meta: { last_page: 1, total: 0 } }));
+  await (await localQueue())!.forget(7, SERVER_BATCH, ['a']);
+  localStorage.setItem('vora:uploads:7', JSON.stringify({ batch: SERVER_BATCH, selected: 1, recorded: true, savedAt: Date.now() }));
+  const empty = { batch: { ...summary(SERVER_BATCH, 0, 0), discarded: false }, data: [], meta: { last_page: 1, total: 0 } };
+  server.mockImplementation(async () => respond(empty));
+  jest.mocked(fetchWrapper.get).mockImplementation(async (url) => url === '/api/uploads/batches' ? { data: [] } : empty);
+  const held = heldUploads();
+  render(<Harness />);
+  const offer = await screen.findByRole('region', { name: 'Saved on this device' });
+  expect(uploadMediaFile).not.toHaveBeenCalled();
+  expect(backend.data.get('blobs')!.size).toBe(1);
+  fireEvent.click(within(offer).getByRole('button', { name: 'Continue' }));
+  await finish(held, 'b.jpg');
+  await screen.findByRole('button', { name: 'b.jpg, uploaded' });
+  expect(uploadMediaFile).toHaveBeenCalledTimes(1);
+  expect(uploadMediaFile).toHaveBeenCalledWith(expect.objectContaining({
+    destination: { kind: 'private', uploadBatch: SERVER_BATCH, destination: { kind: 'collection', ulid: 'fam' } },
+    reservation: null,
+  }));
+  expect(fetchWrapper.post).not.toHaveBeenCalled();
+});
+
+it('keeps a device-only batch recoverable through a second interruption before reserve', async () => {
+  await earlierPage(7, LOCAL_BATCH, [photo('b', 'b.jpg')], ['b']);
+  jest.mocked(uploadMediaFile).mockImplementationOnce(() => new Promise<UploadedMedia>(() => {}));
+  const first = render(<Harness />);
+  const offer = await screen.findByRole('region', { name: 'Saved on this device' });
+  fireEvent.click(within(offer).getByRole('button', { name: 'Continue' }));
+  await waitFor(() => expect(uploadMediaFile).toHaveBeenCalledTimes(1));
+  expect(JSON.parse(localStorage.getItem('vora:uploads:7')!)).toMatchObject({ batch: LOCAL_BATCH, recorded: false });
+  first.unmount();
+
+  // Also tolerate a checkpoint written by an older client that marked this batch recorded too soon.
+  localStorage.setItem('vora:uploads:7', JSON.stringify({ batch: LOCAL_BATCH, selected: 1, recorded: true, savedAt: Date.now() }));
+  render(<Harness />);
+  await screen.findByRole('region', { name: 'Saved on this device' });
+  expect(fetchWrapper.get).not.toHaveBeenCalledWith('/api/uploads/batches/' + LOCAL_BATCH + '?page=1');
+  expect(uploadMediaFile).toHaveBeenCalledTimes(1);
+  expect(backend.data.get('blobs')!.size).toBe(1);
+});
+
+it.each([
+  { discarded: true, submitted_count: 0 },
+  { discarded: false, submitted_count: 1 },
+  { submitted_count: 0 }, // Older server cannot distinguish remote discard.
+])('never brings back a batch that ended elsewhere (%j)', async (status) => {
+  await earlierPage(7, SERVER_BATCH, [photo('a', 'a.jpg'), photo('b', 'b.jpg')], ['a', 'b'], { a: 1 });
+  server.mockImplementation(async () => respond({ batch: { ...summary(SERVER_BATCH, 0, 0), ...status }, data: [], meta: { last_page: 1, total: 0 } }));
   render(<Harness />);
   await waitFor(() => expect(liveEntries()).toEqual([]));
   expect(backend.data.get('blobs')!.size).toBe(0);

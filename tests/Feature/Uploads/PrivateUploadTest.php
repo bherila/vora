@@ -441,6 +441,24 @@ class PrivateUploadTest extends TestCase
             ->assertJsonPath('data.0.destination', ['kind' => 'event', 'ulid' => null, 'name' => null]);
     }
 
+    public function test_batch_distinguishes_a_removed_tile_from_an_explicit_discard(): void
+    {
+        $owner = $this->account();
+        $other = $this->account();
+        $batch = (string) Str::uuid();
+        $url = '/api/uploads/batches/'.$batch;
+        $this->reserve($other, ['upload_batch' => $batch])->assertCreated();
+        $this->reserve($owner, ['upload_batch' => $batch])->assertCreated();
+        $id = Media::where('user_id', $owner->id)->sole()->id;
+        $this->deleteJson('/api/uploads/unsubmitted', ['upload_batch' => $batch, 'media_ids' => [$id]])->assertOk();
+        $this->getJson($url)->assertOk()->assertJsonPath('batch.not_submitted_count', 0)->assertJsonPath('batch.discarded', false);
+        $this->deleteJson('/api/uploads/unsubmitted', ['upload_batch' => $batch])->assertOk();
+        $this->getJson($url)->assertOk()->assertJsonPath('batch.discarded', true);
+        $this->actingAs($other)->getJson($url)->assertOk()->assertJsonPath('batch.discarded', false);
+        $this->deleteJson('/api/uploads/unsubmitted')->assertOk();
+        $this->getJson($url)->assertOk()->assertJsonPath('batch.discarded', true);
+    }
+
     public function test_discard_removes_only_unsubmitted_uploads_of_the_chosen_batch(): void
     {
         $owner = $this->account();
