@@ -11,7 +11,6 @@ use App\Services\Media\MediaDerivativeRebuildService;
 use App\Services\Media\MediaObjectService;
 use App\Services\Media\MediaService;
 use App\Services\Media\VideoMomentService;
-use Aws\S3\Exception\S3Exception;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
@@ -83,14 +82,7 @@ class PruneOrphanMedia extends Command
                         return null;
                     }
                     if ($media->multipart_upload_id !== null) {
-                        try {
-                            $storage->abortMultipartUpload($media->disk, $media->object_key, $media->multipart_upload_id);
-                        } catch (S3Exception $error) {
-                            // A previous abort survives rollback of a failed object deletion.
-                            if ($error->getAwsErrorCode() !== 'NoSuchUpload') {
-                                throw $error;
-                            }
-                        }
+                        $storage->abortMultipartUpload($media->disk, $media->object_key, $media->multipart_upload_id);
                     }
 
                     return app(MediaObjectService::class)->abandon($media);
