@@ -167,10 +167,15 @@ lists every way this photo reaches people:
 - **What the original includes:** shown when the original carries location,
   capture time or camera details (the stored metadata flags): anyone who
   downloads the original gets these too.
-- **Sent in Messages:** each chat this version was sent in, newest first,
-  with **Unsend**. Unsend asks first ("Unsend removes it from your chat with
-  {name}. If they saved it to their Library, they keep that copy.") and then
-  calls the existing `DELETE /api/chat/conversations/{c}/messages/{m}`.
+- **Sent in Messages:** each chat where this version is still in the
+  conversation, newest first. Chat's own rules apply: you can unsend until the
+  recipient opens it, and an unsaved message disappears for both of you 12
+  hours after they first view it (see `ChatPrivacy`). So a row shows
+  **Unsend** while it is unopened, then "Opened" and, unless either of you
+  saved it in chat, when it expires. Unsend asks first ("Unsend removes it
+  from your chat with {name}. If they saved it to their Library, they keep
+  that copy.") and then calls the existing
+  `DELETE /api/chat/conversations/{c}/messages/{m}`.
 - **Send privately…** opens the chat picker.
 - The closed section summarises it, for example "Follows the Event: everyone
   can download · sent to 1 person".
@@ -195,8 +200,10 @@ outside the Event (decided).
   - the download consequence: with downloads blocked, they see the display
     copy and the original stays with you and the organizers; otherwise they
     can download the original;
+  - "You can unsend it until {Name} opens it. After they view it, it
+    disappears from the chat in 12 hours unless one of you saves it there."
   - "{Name} can save it to their Library. A saved copy stays with them, even
-    after you unsend."
+    after it leaves the chat."
   - "It sends the version on screen ({version})."
 - Sending shows "Sent to {name} in Messages." and adds the chat to the list.
 - **It is the same photo.** A chat attachment stores this photo's `media_id`
@@ -207,11 +214,13 @@ outside the Event (decided).
 - Eligibility is unchanged (`ChatPhotos::owned`): your own photo or video, not
   a persona's, upload ready and reviewed (approved and submitted, or hidden by
   an admin). Otherwise Send privately is disabled and says why.
-- **New endpoint.** The Sent in Messages list needs a sender-only read: the
-  sender's own unsent, unexpired messages that carry this media, with the
-  conversation, recipient and time. It authorizes on the relationship (the
-  sender of the message), returns nothing about anyone else's messages, and
-  gets its own named throttle.
+- **Endpoint.** `GET /api/chat/media/{ulid}/sends` lists the sender's own
+  unexpired messages that carry this media, newest first and at most 50, in
+  threads the sender can still read. Each row has the message and
+  conversation ulids that Unsend takes, the other person as the conversation
+  list shows them, `can_unsend` and the time. It reads only the caller's own
+  messages, so unknown media, someone else's media and media never sent all
+  answer an empty list. It has its own named throttle.
 
 ### Attendees who did not upload it
 
@@ -257,7 +266,7 @@ Shortcuts are ignored while typing, as the arrow keys are today.
 | 3 | Save as a toggle with unsave (viewer payload: saved state and collection count) | 2 |
 | 4 | Version picker; Ungroup in the sidebar and details region, with `separate` taking several files | 2 |
 | 5 | Click to zoom: fit and full size, panning, swipe rules while zoomed | 2 |
-| 6a | Server: the sender-only Sent in Messages endpoint | — |
+| 6a | Server: the sender-only Sent in Messages endpoint (`GET /api/chat/media/{ulid}/sends`) | — |
 | 6b | Sharing section and sheet: download radios, Sent in Messages with Unsend, Send privately, Copy link | 2, 6a |
 
 PRs 3, 4 and 5 can run in parallel once 2 lands, and 6a can start at once.
