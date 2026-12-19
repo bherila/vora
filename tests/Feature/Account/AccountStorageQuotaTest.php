@@ -7,6 +7,7 @@ use App\Enums\MediaPurpose;
 use App\Enums\MediaType;
 use App\Models\LibraryItem;
 use App\Models\Media;
+use App\Models\UploadBatch;
 use App\Models\User;
 use App\Services\FileStorageService;
 use App\Services\Media\AccountStorageUsage;
@@ -318,6 +319,9 @@ class AccountStorageQuotaTest extends TestCase
     {
         $owner = $this->account();
         $batch = (string) Str::uuid();
+        $record = new UploadBatch(['batch' => $batch]);
+        $record->user()->associate($owner);
+        $record->save();
         $draft = fn (string $id): Media => Media::factory()->for($owner)->video()->pendingUpload()->unsubmitted()->create([
             'disk' => 's3', 'upload_batch' => $batch, 'multipart_upload_id' => $id, 'multipart_expected_size_bytes' => 50,
         ]);
@@ -338,6 +342,9 @@ class AccountStorageQuotaTest extends TestCase
 
         $this->actingAs($owner)->deleteJson('/api/uploads/unsubmitted', ['upload_batch' => $batch])->assertStatus(500);
         $this->assertSame(['first', 'second'], $aborts);
+        // A failed discard must not tell the device to erase unreserved originals.
+        $this->assertFalse($record->refresh()->discarded);
+        $this->assertSame(100, $this->usage($owner)['reserved_bytes']);
         $this->assertNotSoftDeleted($first);
         $this->assertNotSoftDeleted($second);
         $this->assertSame('first', $first->refresh()->multipart_upload_id);
@@ -346,6 +353,7 @@ class AccountStorageQuotaTest extends TestCase
         $this->deleteJson('/api/uploads/unsubmitted', ['upload_batch' => $batch])->assertOk()
             ->assertJsonPath('deleted_count', 2)->assertJsonPath('remaining', 0);
         $this->assertSame(['first', 'second', 'first', 'second'], $aborts);
+        $this->assertTrue($record->refresh()->discarded);
         foreach ([$first, $second] as $media) {
             $this->assertSoftDeleted($media);
             $this->assertNull($media->refresh()->multipart_upload_id);
