@@ -298,7 +298,12 @@ class BrowserServerTest extends TestCase
                         'audience' => Audience::Everyone, 'discoverable' => false, 'size_bytes' => strlen($image),
                     ]);
                     // The Event viewer shows (and prefetches) display copies.
-                    $item->forceFill(['display_key' => MediaObjectKeys::display($item->ulid)])->save();
+                    $item->forceFill([
+                        'display_key' => MediaObjectKeys::display($item->ulid),
+                        'thumbnail_key' => MediaObjectKeys::thumbnail($item->ulid),
+                        // Photos two and three share a card with two originals.
+                        'photo_group_ulid' => $index === 3 ? $media[1]['ulid'] : null,
+                    ])->save();
                     $media[] = ['id' => $item->id, 'ulid' => $item->ulid, 'title' => $item->title];
                 }
                 Favorite::create(['user_id' => $saver->id, 'favoritable_type' => (new Media)->getMorphClass(), 'favoritable_id' => $media[0]['id']]);

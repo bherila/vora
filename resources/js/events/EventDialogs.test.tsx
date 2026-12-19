@@ -154,10 +154,18 @@ describe('Event administration and media actions', () => {
     expect(screen.getByRole('button', { name: 'Previous item' })).toBeDisabled();
   });
 
-  it('leaves arrow keys in the versions chooser alone instead of navigating the gallery', () => {
+  it('leaves arrow keys in the versions chooser alone instead of navigating the gallery', async () => {
     const navigate = jest.fn();
+    jest.mocked(fetchWrapper.get).mockResolvedValue({
+      data: [item, { ...item, ulid: 'copy' }], preferred_ulid: item.ulid,
+      meta: { total: 2, current_page: 1, last_page: 1, per_page: 24, has_more: false },
+    });
     render(<EventMediaDialog item={{ ...item, photo_versions: { visible_count: 2, preferred_ulid: item.ulid, is_preferred: true } }} onClose={jest.fn()} onDeleted={jest.fn()} onNavigate={navigate} onChooseVersion={jest.fn()} hasNext />);
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Show versions' }), { key: 'ArrowRight' });
+    const thumbnail = await screen.findByRole('button', { name: 'View version 2 · PNG · Alex' });
+    expect(thumbnail).toHaveTextContent('PNG');
+    fireEvent.keyDown(thumbnail, { key: 'ArrowRight' });
+    fireEvent.touchStart(thumbnail, { touches: [{ clientX: 150, clientY: 20 }] });
+    fireEvent.touchEnd(thumbnail, { changedTouches: [{ clientX: 40, clientY: 30 }] });
     expect(navigate).not.toHaveBeenCalled();
   });
 

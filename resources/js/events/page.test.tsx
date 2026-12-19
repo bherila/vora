@@ -629,16 +629,16 @@ describe('EventsPage', () => {
       if (url === '/api/events/media/media-one') return { data: preferred };
       if (url === '/api/events/media/heic-original') return { data: original };
       if (url === '/api/events/media/next-photo') return { data: next };
-      if (url === '/api/events/media/media-one/variants?page=1') return { data: [preferred, original], meta: { ...meta, total: 2, last_page: 1, has_more: false }, preferred_ulid: preferred.ulid };
+      if (url === '/api/events/media/media-one/variants?page=1' || url === '/api/events/media/heic-original/variants?page=1') return { data: [preferred, original], meta: { ...meta, total: 2, last_page: 1, has_more: false }, preferred_ulid: preferred.ulid };
       return implementation(url);
     });
     render(<EventsPage />);
     expect(await screen.findByText('2 versions · Preferred')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('link', { name: 'Open Preferred photo' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Show versions' }));
     fireEvent.click(await screen.findByRole('button', { name: 'View version 2 · HEIC · Sam' }));
     const dialog = await screen.findByRole('dialog', { name: 'Original HEIC' });
     expect(window.location.search).toContain('item=heic-original');
+    expect(await within(dialog).findByRole('button', { name: 'View version 2 · HEIC · Sam' })).toHaveAttribute('aria-current', 'true');
     expect(within(dialog).getByRole('button', { name: 'Favorite' })).toHaveAttribute('data-media-id', '12');
     expect(within(dialog).getByRole('button', { name: 'Save to Library' })).toHaveAttribute('data-media-ulid', 'heic-original');
     expect(within(dialog).getByRole('link', { name: 'Download' })).toHaveAttribute('href', '/api/events/media/heic-original/download');
