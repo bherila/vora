@@ -35,7 +35,15 @@ final class MediaTagController extends Controller
         DB::transaction(function () use ($mediaTag): void {
             $locked = MediaTag::query()->lockForUpdate()->findOrFail($mediaTag->id);
             abort_if($locked->slug === MediaTag::OFFICIAL, 403);
-            abort_if(DB::table('media_tag_assignments')->where('media_tag_id', $locked->id)->exists(), 409, 'Remove this tag from its uploads before deleting it.');
+            // Only uploads someone can still reach count: a deleted upload
+            // cannot be untagged, and the foreign key's cascade clears its
+            // assignment when the tag goes.
+            $inUse = DB::table('media_tag_assignments')
+                ->join('media', 'media.id', '=', 'media_tag_assignments.media_id')
+                ->where('media_tag_assignments.media_tag_id', $locked->id)
+                ->whereNull('media.deleted_at')
+                ->exists();
+            abort_if($inUse, 409, 'Remove this tag from its uploads before deleting it.');
             $locked->delete();
         });
 
