@@ -11,7 +11,9 @@ use App\Models\Media;
 use App\Models\Post;
 use App\Models\PrivacyAuditLog;
 use App\Models\User;
+use App\Services\Chat\ChatService;
 use App\Services\FileStorageService;
+use App\Services\Media\AccountStorageUsage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
@@ -79,15 +81,23 @@ class PrivateUploadTest extends TestCase
         return Media::factory()->for($owner)->approved()->create(['file_hash' => self::HASH, ...$attributes]);
     }
 
-    public function test_private_message_photo_is_report_only_and_a_library_copy_outlives_expiry(): void
+    /** @return array{User, User, string} */
+    private function chatParticipants(): array
     {
         config(['instance.modules.chat' => true, 'instance.modules.following' => false]);
         $a = $this->account();
         $b = $this->account();
-        $admin = User::findOrFail(100);
         $this->event($a, $b);
         $this->actingAs($a)->postJson("/api/chat/requests/{$b->public_ulid}/ask")->assertOk();
         $thread = $this->actingAs($b)->postJson("/api/chat/requests/{$a->public_ulid}/accept")->assertOk()->json('data.conversation');
+
+        return [$a, $b, $thread];
+    }
+
+    public function test_private_message_photo_is_report_only_and_a_library_copy_outlives_expiry(): void
+    {
+        [$a, $b, $thread] = $this->chatParticipants();
+        $admin = User::findOrFail(100);
         $this->reserve($a, ['destination' => null, 'chat_conversation' => $thread])->assertSuccessful();
         $photo = Media::sole();
         Storage::disk($photo->disk)->put($photo->object_key, '12345678');
@@ -110,6 +120,88 @@ class PrivateUploadTest extends TestCase
         $this->assertDatabaseCount('chat_messages', 0);
         $this->assertNull(Media::withTrashed()->findOrFail($photo->id)->user_id);
         $this->getJson('/api/library/items/'.$b->libraryItems()->sole()->ulid)->assertOk()->assertJsonPath('data.available', true);
+    }
+
+    public function test_unsent_chat_uploads_release_storage_only_after_the_completion_retry_window_and_explicit_apply(): void
+    {
+        [$a, , $thread] = $this->chatParticipants();
+        $base = "/api/chat/conversations/$thread/messages";
+        $key = (string) Str::uuid();
+        $this->actingAs($a)->postJson($base, ['client_message_id' => $key, 'body' => 'Earlier message'])->assertCreated();
+
+        // One picker finishes after a conversation switch, so there is no
+        // send. The second send fails and its in-memory retry is lost on reload.
+        $photos = [];
+        foreach (['switched', 'failed'] as $case) {
+            $id = $this->reserve($a, ['destination' => null, 'chat_conversation' => $thread])->assertCreated()->json('data.id');
+            $photo = Media::findOrFail($id);
+            $photo->forceFill(['created_at' => now()->subDays(2)])->save();
+            Storage::disk($photo->disk)->put($photo->object_key, '12345678');
+            $this->postJson("/api/media/$id/complete")->assertOk();
+            $photos[$case] = $photo->refresh();
+        }
+        $this->postJson($base, ['client_message_id' => $key, 'photo' => $photos['failed']->ulid])->assertUnprocessable();
+        $usage = app(AccountStorageUsage::class);
+        $this->travel(23)->hours();
+        $this->artisan('chat:purge-unattached --apply')->expectsOutput('Purged 0 unattached chat uploads.')->assertSuccessful();
+        $this->assertSame(16, $usage->forUser($a)['used_bytes']);
+
+        $this->travel(2)->hours();
+        $this->artisan('chat:purge-unattached')->expectsOutput('2 unattached chat uploads eligible. Use --apply to purge.')->assertSuccessful();
+        $this->assertSame(16, $usage->forUser($a)['used_bytes']);
+        foreach ($photos as $photo) {
+            Storage::disk($photo->disk)->assertExists([$photo->object_key, $photo->reviewed_object_key]);
+        }
+        $this->artisan('chat:purge-unattached --apply')->expectsOutput('Purged 2 unattached chat uploads.')->assertSuccessful();
+        $this->assertSame(0, $usage->forUser($a)['total_bytes']);
+        $this->assertSame(0, $usage->forUser($a)['used_bytes']);
+        $this->assertDatabaseCount('chat_messages', 1);
+        foreach ($photos as $photo) {
+            $this->assertDatabaseMissing('media', ['id' => $photo->id]);
+            Storage::disk($photo->disk)->assertMissing([$photo->object_key, $photo->reviewed_object_key]);
+        }
+        $this->postJson($base, ['client_message_id' => (string) Str::uuid(), 'photo' => $photos['failed']->ulid])->assertNotFound();
+        $this->artisan('chat:purge-unattached --apply')->expectsOutput('Purged 0 unattached chat uploads.')->assertSuccessful();
+    }
+
+    public function test_send_hold_and_library_save_after_candidate_selection_all_prevent_cleanup(): void
+    {
+        [$sender, $recipient] = $this->chatParticipants();
+        $chat = app(ChatService::class);
+        $thread = $chat->conversationBetween($sender, $recipient);
+        $heldOwner = $this->account();
+        $ready = ['purpose' => MediaPurpose::Chat, 'moderated_at' => now()->subDays(2), 'size_bytes' => 8];
+        $sent = Media::factory()->for($sender)->approved()->preparedForReview()->create($ready);
+        $held = Media::factory()->for($heldOwner)->approved()->create($ready);
+        $saved = Media::factory()->for($sender)->approved()->create($ready);
+        Media::factory()->for($sender)->approved()->create(['purpose' => MediaPurpose::Gallery] + $ready);
+        Media::factory()->for($sender)->pendingUpload()->create($ready);
+
+        // Interleave changes between the unlocked scan and its per-item
+        // transactions. The send takes the same media lock as cleanup.
+        $raced = false;
+        Media::retrieved(function (Media $row) use (&$raced, $sent, $chat, $sender, $thread, $heldOwner, $recipient, $saved): void {
+            if ($raced || ! $row->is($sent)) {
+                return;
+            }
+            $raced = true;
+            $chat->send($sender, $thread, (string) Str::uuid(), 'Sent', $sent->ulid);
+            $heldOwner->forceFill(['legal_hold_at' => now()])->save();
+            $recipient->libraryItems()->create(['media_id' => $saved->id, 'source' => 'saved']);
+        });
+        $this->artisan('chat:purge-unattached --apply')->expectsOutput('Purged 0 unattached chat uploads.')->assertSuccessful();
+        $this->assertTrue($raced);
+        $this->assertDatabaseHas('chat_messages', ['media_id' => $sent->id]);
+        $this->assertDatabaseHas('library_items', ['media_id' => $saved->id]);
+        $this->assertSame(8, app(AccountStorageUsage::class)->forUser($recipient)['saved_bytes']);
+        $this->assertDatabaseCount('media', 5);
+        // Even after its timer expires, the message owns the attachment
+        // until the separate message purge checks both accounts and reports.
+        DB::table('chat_messages')->where('media_id', $sent->id)->update(['expires_at' => now()->subHour()]);
+        $heldOwner->forceFill(['legal_hold_at' => null])->save();
+        $this->artisan('chat:purge-unattached --apply')->expectsOutput('Purged 1 unattached chat uploads.')->assertSuccessful();
+        $this->assertDatabaseMissing('media', ['id' => $held->id]);
+        $this->assertDatabaseCount('media', 4);
     }
 
     public function test_private_reservation_retry_is_bound_to_one_owner_and_payload_and_only_while_pending(): void
