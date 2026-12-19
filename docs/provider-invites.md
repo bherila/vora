@@ -15,6 +15,30 @@ application. Two things change:
 | The invite tree | Inviters recorded here (invitations, and the invite links of the removed local sign-in) | Also the provider's admissions: whoever invited each person the first time they were admitted. |
 | Default invites for new accounts | None | The provider's default allowance for the application. |
 
+## Sending an invitation
+
+Open `/invitations` to invite someone by email, check status, resend or revoke a pending
+invitation. Issuing a balance in the admin pages gives someone permission to invite others.
+It does not send an invitation to a recipient. A site invitation also differs from a story
+co-author invitation.
+
+Both [authentication modes](auth-modes.md) use `ProviderInvitationService`. The provider
+handles delivery, address verification and admission to the site's sign-in client. Embedding
+the provider keeps that flow in place. Configure the invitation client and signing key in
+either mode. Admission alone does not confer administrator privileges.
+
+### Agent access
+
+Neither [upload MCP nor Code Mode](media/upload-agent.md) exposes invitation management.
+Admin photo consent does not include sending mail. Use the signed-in browser today.
+The acceptance link can sign someone into the invitation flow and must stay private.
+
+For a future agent integration, require separate consent. Let the agent propose a recipient
+and action, then have the inviter review and confirm in the browser. Recheck authority,
+balance and current invitation status through the existing service at confirmation. Return
+only the review URL and status to the agent. Keep acceptance links and credentials out of
+agent results and logs.
+
 ## The invite tree
 
 Each account has at most one inviter, `users.invited_by_user_id`. It is set from the provider's
