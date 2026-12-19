@@ -14,3 +14,4 @@ database/*.sqlite*
 **/__pycache__
 tests/staging/.fixtures
 tests/staging/artifacts
+bootstrap/mcp
