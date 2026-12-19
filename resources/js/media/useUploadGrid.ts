@@ -517,14 +517,21 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
 
   // Check and upload whatever is ready, whenever the queue or destination changes.
   useEffect(() => {
-    const target = destinationRef.current;
-    if (halted.current || blocked.current) return;
-    if (checkJob.current === null && tilesRef.current.some((tile) => tile.status === 'checking')) void runCheck(target);
-    for (const tile of tilesRef.current) {
-      if (uploads.current.size >= UPLOAD_CONCURRENCY) break;
-      if (tile.status === 'waiting' && !uploads.current.has(tile.id)) startUpload(tile, target);
-    }
-    copies().kick();
+    // A fast completion can immediately free a slot. Start the next pair
+    // outside the effect so marking tiles as preparing doesn't chain a
+    // synchronous React update for every pair in a large batch.
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (cancelled || halted.current || blocked.current) return;
+      const target = destinationRef.current;
+      if (checkJob.current === null && tilesRef.current.some((tile) => tile.status === 'checking')) void runCheck(target);
+      for (const tile of tilesRef.current) {
+        if (uploads.current.size >= UPLOAD_CONCURRENCY) break;
+        if (tile.status === 'waiting' && !uploads.current.has(tile.id)) startUpload(tile, target);
+      }
+      copies().kick();
+    });
+    return () => { cancelled = true; };
   }, [tiles, wake, destinationKey, runCheck, startUpload, copies]);
 
   // A local original goes as soon as its file is settled: uploaded or a
