@@ -146,6 +146,11 @@ test('attendees discover uploads, browse photos and Save privately without an or
   // The grid may already have cached these display copies, so a request for
   // one is not guaranteed; an original must never be fetched.
   expect(assetRequests.filter((path) => path.endsWith('/asset/original'))).toEqual([]);
+  // Wide screens show Save and Download in the sidebar. A phone keeps them in
+  // its details region, which starts hidden and stays open once opened.
+  const details = viewer.getByRole('button', { name: 'Photo details', exact: true });
+  if (await details.getAttribute('aria-expanded') === 'false') await details.click();
+  await expectFitsViewport(page);
   await viewer.getByRole('button', { name: 'Save to My collection', exact: true }).click();
   await expect(viewer.getByRole('link', { name: 'Open in My collection', exact: true })).toBeVisible();
   await expect(viewer.getByRole('heading', { name: 'Organize your saved item' })).toHaveCount(0);

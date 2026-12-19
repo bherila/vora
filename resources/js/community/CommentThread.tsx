@@ -160,15 +160,16 @@ export function CommentThread({ postId, initialCount, enabled = true }: CommentT
 
   return (
     <div className="space-y-4 border-t border-border pt-4">
+      {/* An empty thread needs no notice: the composer invites the first comment. */}
       {loading ? <p className="text-sm text-muted-foreground">Loading comments...</p> : comments.length === 0
-        ? <p className="text-sm text-muted-foreground">{initialCount === 0 ? 'No comments yet.' : 'No visible comments.'}</p>
+        ? initialCount > 0 && <p className="text-sm text-muted-foreground">No visible comments.</p>
         : <div className="space-y-3">{roots.map((comment) => row(comment))}</div>}
       {commentRestriction ? (
         <RestrictionNotice restriction={commentRestriction} />
       ) : (
         <form className="space-y-2" onSubmit={submit}>
           {replyTo && <div className="flex items-center justify-between rounded-md bg-muted px-3 py-2 text-sm"><span>Replying to {replyTo.author?.display_name ?? 'comment'}</span><Button type="button" size="sm" variant="ghost" onClick={() => { draftRevisionRef.current += 1; setReplyTo(null); }}>Cancel</Button></div>}
-          <Textarea value={body} onChange={(event) => { draftRevisionRef.current += 1; setBody(event.target.value); }} placeholder="Write a comment" rows={3} />
+          <Textarea value={body} onChange={(event) => { draftRevisionRef.current += 1; setBody(event.target.value); }} placeholder={comments.length === 0 ? 'Be the first to comment…' : 'Add a comment…'} aria-label="Comment" rows={3} />
           <Button type="submit" disabled={saving || body.trim().length === 0}>{saving ? 'Posting...' : 'Post comment'}</Button>
         </form>
       )}

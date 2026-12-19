@@ -209,9 +209,12 @@ available privately after an Event grant is removed or its uploader is deleted.
 It cannot grant someone else access through a shared collection. Moderation
 removal still takes precedence. Download explicitly transfers the original file;
 video playback continues to use HLS. A browser/OS decides whether a download can
-be moved directly into the device's camera roll. The planned viewer redesign
-explains Favorite and Save in tooltips and makes both toggles; see [Event photo
-viewer](event-photo-viewer.md).
+be moved directly into the device's camera roll. In the viewer, tooltips on
+Favorite, Save and Download say this. Wide screens show the three in a
+sidebar that the toggle beside the title (or **I**) hides; phones show
+Favorite under the photo and Save and Download under **Photo details**. Each
+browser remembers whether the sidebar or details are shown. See [Event photo
+viewer](event-photo-viewer.md) for the rest of the redesign.
 
 Provider sign-in and the existing verified-email, account approval, eligibility,
 quota, and media review policies apply. New uploads await media

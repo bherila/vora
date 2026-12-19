@@ -16,7 +16,7 @@ const event: EventProfile = { ulid: 'event-one', name: 'Welcome', description: '
 const item: EventMediaItem = { id: 12, ulid: 'media-one', character_id: null, type: 'photo', purpose: 'gallery', title: 'Gathering photo', mime_type: 'image/png', size_bytes: 5, audience: 'specific', discoverable: false, upload_status: 'ready', url: '/asset', thumbnail_url: null, video: null, interests: [], character: null, created_at: null, event: { ulid: event.ulid, name: event.name }, uploader: attendees[0]!, owned: true, download_url: '/api/events/media/media-one/download', favorited: false };
 
 describe('Event administration and media actions', () => {
-  beforeEach(() => { jest.resetAllMocks(); });
+  beforeEach(() => { jest.resetAllMocks(); localStorage.clear(); });
 
   it('loads a shared discussion and posts using the selected version', async () => {
     const originalFetch = global.fetch;
@@ -24,9 +24,9 @@ describe('Event administration and media actions', () => {
     try {
       jest.mocked(fetchWrapper.post).mockResolvedValue({ data: { id: 1, body: 'Lovely', parent_id: null, created_at: null } });
       render(<EventMediaDialog item={{ ...item, discussion_count: 0 }} onClose={jest.fn()} onDeleted={jest.fn()} />);
-      await screen.findByText('No comments yet.');
+      await screen.findByPlaceholderText('Be the first to comment…');
       expect(global.fetch).toHaveBeenCalledWith('/api/events/media/media-one/comments', expect.anything());
-      fireEvent.change(screen.getByPlaceholderText('Write a comment'), { target: { value: 'Lovely' } });
+      fireEvent.change(screen.getByPlaceholderText(/^(Be the first to comment|Add a comment)…$/), { target: { value: 'Lovely' } });
       fireEvent.click(screen.getByRole('button', { name: 'Post comment' }));
       await waitFor(() => expect(fetchWrapper.post).toHaveBeenCalledWith('/api/events/media/media-one/comments', { body: 'Lovely', parent_id: null }));
     } finally {
@@ -83,13 +83,14 @@ describe('Event administration and media actions', () => {
     const deleted = jest.fn();
     const close = jest.fn();
     render(<EventMediaDialog item={item} onClose={close} onDeleted={deleted} />);
-    // Delete is in the header's More actions menu.
-    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: /Delete my upload/ }));
+    // Delete is a quiet link at the bottom of the sidebar, and asks first.
+    expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete…' }));
+    expect(await screen.findByRole('heading', { name: 'Delete this upload?' })).toBeInTheDocument();
     expect(screen.getByTestId('event-media-surface').closest('[data-immersive-media]')).toBeNull();
     expect(fetchWrapper.delete).not.toHaveBeenCalled();
     expect(screen.getByText(/Anyone who already saved it keeps their private copy/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm delete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete upload' }));
     await waitFor(() => expect(fetchWrapper.delete).toHaveBeenCalledWith('/api/media/12'));
     expect(deleted).toHaveBeenCalledTimes(1);
     expect(close).toHaveBeenCalledTimes(1);
@@ -99,12 +100,10 @@ describe('Event administration and media actions', () => {
     jest.mocked(fetchWrapper.delete).mockRejectedValue('Unable to delete.');
     render(<EventMediaDialog item={{ ...item, download_url: 'https://outside.example/file' }} onClose={jest.fn()} onDeleted={jest.fn()} />);
     expect(screen.queryByRole('link', { name: 'Download' })).toBeNull();
-    // Delete is in the header's More actions menu.
-    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: /Delete my upload/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm delete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete…' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete upload' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Unable to delete.');
-    expect(screen.getByRole('button', { name: 'Confirm delete' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Delete upload' })).toBeEnabled();
   });
   it('fills the screen and lets a tap on the photo bring back the header on a phone held sideways', () => {
     render(<EventMediaDialog item={item} onClose={jest.fn()} onDeleted={jest.fn()} />);
@@ -119,10 +118,63 @@ describe('Event administration and media actions', () => {
     expect(header).toHaveAttribute('data-revealed', 'true');
     expect(header?.className).not.toContain('phone-landscape:hidden');
     // Using the header's controls leaves it shown.
-    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Photo details' }));
     expect(header).toHaveAttribute('data-revealed', 'true');
     fireEvent.click(screen.getByTestId('event-media-surface'));
     expect(header).toHaveAttribute('data-revealed', 'false');
+  });
+
+  it('keeps the sidebar per browser and moves navigation into the top bar when it is hidden', () => {
+    const props = { item: { ...item, can_save_to_library: true }, onClose: jest.fn(), onDeleted: jest.fn(), onNavigate: jest.fn(), hasPrevious: true, hasNext: true, position: 'Item 2 of 3' };
+    const { unmount } = render(<EventMediaDialog {...props} />);
+    const sidebar = screen.getByRole('complementary', { name: 'Photo details' });
+    expect(sidebar).toHaveTextContent('Item 2 of 3');
+    expect(sidebar).toContainElement(screen.getByRole('button', { name: 'Next item' }));
+    expect(sidebar).toContainElement(screen.getByRole('button', { name: 'Save to Library' }));
+    const toggle = screen.getByRole('button', { name: 'Photo details' });
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(toggle);
+    expect(screen.queryByRole('complementary', { name: 'Photo details' })).toBeNull();
+    expect(screen.getByRole('banner')).toContainElement(screen.getByRole('button', { name: 'Next item' }));
+    expect(screen.getByRole('banner')).toContainElement(screen.getByRole('button', { name: 'Save to Library' }));
+    expect(localStorage.getItem('vora.eventViewer.sidebar')).toBe('hidden');
+    unmount();
+    // The next photo opens the way this browser left it; I brings the sidebar back.
+    render(<EventMediaDialog {...props} />);
+    expect(screen.queryByRole('complementary', { name: 'Photo details' })).toBeNull();
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'i' });
+    expect(screen.getByRole('complementary', { name: 'Photo details' })).toBeInTheDocument();
+    expect(localStorage.getItem('vora.eventViewer.sidebar')).toBe('shown');
+  });
+
+  it('puts Favorite and a details toggle in one row on a phone, with the rest in details', () => {
+    const { matchMedia } = window;
+    Object.defineProperty(window, 'matchMedia', { configurable: true, value: jest.fn(() => ({ matches: false, addEventListener: jest.fn(), removeEventListener: jest.fn() })) });
+    try {
+      render(<EventMediaDialog item={{ ...item, can_save_to_library: true }} onClose={jest.fn()} onDeleted={jest.fn()} />);
+      expect(screen.queryByRole('complementary')).toBeNull();
+      const toggle = screen.getByRole('button', { name: 'Photo details' });
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.getByRole('group', { name: 'Photo actions' })).toContainElement(screen.getByRole('button', { name: 'Favorite' }));
+      expect(screen.queryByRole('button', { name: 'Save to Library' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Delete…' })).toBeNull();
+      fireEvent.click(toggle);
+      const details = screen.getByRole('region', { name: 'Photo details' });
+      expect(details).toContainElement(screen.getByRole('button', { name: 'Save to Library' }));
+      expect(details).toContainElement(screen.getByRole('link', { name: 'Download' }));
+      expect(details).toContainElement(screen.getByRole('button', { name: 'Delete…' }));
+      expect(localStorage.getItem('vora.eventViewer.details')).toBe('shown');
+      // The phone's choice is its own: the wide sidebar keeps its default.
+      expect(localStorage.getItem('vora.eventViewer.sidebar')).toBeNull();
+    } finally {
+      Object.defineProperty(window, 'matchMedia', { configurable: true, value: matchMedia });
+    }
+  });
+
+  it('offers Report for someone else\u2019s upload and Delete only for your own', () => {
+    render(<EventMediaDialog item={{ ...item, owned: false, original_download: null }} onClose={jest.fn()} onDeleted={jest.fn()} />);
+    expect(screen.getByRole('button', { name: 'Report…' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete…' })).toBeNull();
   });
 
   it('navigates with buttons, arrow keys and horizontal photo swipes, preserving vertical gestures', () => {

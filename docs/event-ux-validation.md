@@ -53,8 +53,8 @@ On an actual iPhone using Safari and an actual Android phone using Chrome:
 6. Browse photos, use previous/next and swipe on a photo. Video controls should
    remain usable. Close the viewer and check gallery scroll position. Use Back
    and Forward, and open a direct media link from another tab.
-7. Favorite a photo, Save it in one tap, optionally organize it, then download
-   it. Confirm the phone's actual download/share/camera-roll workflow; this
+7. Favorite a photo (the heart under the photo), open **Photo details**, Save
+   it in one tap, optionally organize it, then download it. Confirm the phone's actual download/share/camera-roll workflow; this
    depends on browser and OS. Check that the three actions are distinguishable.
 8. Remove the attendee's restricted Event membership. New gallery/download
    access must disappear, while previously Saved items remain privately

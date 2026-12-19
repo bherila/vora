@@ -1,9 +1,10 @@
-import { Star } from 'lucide-react';
+import { Heart } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { fetchWrapper } from '@/fetchWrapper';
+import { cn } from '@/lib/utils';
 
 type FavoritableType = 'media' | 'story' | 'post' | 'user' | 'character';
 
@@ -12,7 +13,7 @@ interface FavoriteButtonProps {
   id: number;
   initialFavorited: boolean;
   className?: string;
-  /** Classes for the visible label, e.g. to show only the star on a phone; the button keeps its name. */
+  /** Classes for the visible label, e.g. to show only the heart on a phone; the button keeps its name. */
   labelClassName?: string;
 }
 
@@ -38,7 +39,7 @@ export function FavoriteButton({ type, id, initialFavorited, className, labelCla
       }
     } catch (err) {
       setFavorited(!next);
-      toast.error(typeof err === 'string' ? err : 'Could not update favorite.');
+      toast.error(typeof err === 'string' ? err : next ? 'Couldn’t add the favorite. Try again.' : 'Couldn’t remove the favorite. Try again.');
     } finally {
       setBusy(false);
     }
@@ -47,14 +48,14 @@ export function FavoriteButton({ type, id, initialFavorited, className, labelCla
   return (
     <Button
       type="button"
-      variant={favorited ? 'default' : 'outline'}
+      variant="outline"
       size="sm"
       disabled={busy}
       aria-pressed={favorited}
       onClick={() => void toggle()}
-      className={className}
+      className={cn(favorited && 'border-rose-300 dark:border-rose-800', className)}
     >
-      <Star aria-hidden="true" className={`h-4 w-4 ${favorited ? 'fill-current' : ''}`} />
+      <Heart aria-hidden="true" className={cn('h-4 w-4', favorited && 'fill-current text-rose-600 dark:text-rose-400')} />
       <span className={labelClassName}>{favorited ? 'Favorited' : 'Favorite'}</span>
     </Button>
   );
