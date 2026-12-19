@@ -56,7 +56,11 @@ In one Event, choose **Select**, select at least two approved still photos, and
 choose **Group as versions**. Pick the cover, preview the change and confirm.
 Uploaders can group their own photos. Administrators can group photos from
 different uploaders in that Event. Only the selected uploads change. To split a
-group, open the version you want and choose **Separate this version**.
+group, open it and choose **Remove…** beside the version strip. Each version
+you may change shows a remove button; choose one, preview and confirm. Uploaders
+can remove their own versions and administrators any version. The removed
+version gets its own card, and the photo you are viewing stays open unless you
+removed it.
 
 A manual group and its cover are display choices. They do not change ownership,
 permissions, review, original bytes or verified file matches. If the chosen cover

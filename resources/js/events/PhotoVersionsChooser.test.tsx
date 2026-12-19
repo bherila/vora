@@ -51,6 +51,34 @@ describe('Event photo versions', () => {
     expect(fetchWrapper.get).toHaveBeenCalledTimes(1);
   });
 
+  it('offers a remove mode only for versions the viewer may change', async () => {
+    const remove = jest.fn();
+    render(<PhotoVersionsChooser item={item} onChoose={jest.fn()} canRemove={(version) => version.ulid === 'jpeg-original'} onRemove={remove} />);
+    const toggle = await screen.findByRole('button', { name: 'Remove…' });
+    expect(screen.queryByRole('button', { name: /from the group/ })).toBeNull();
+    fireEvent.click(toggle);
+    expect(screen.getByRole('button', { name: 'Done' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('button', { name: 'Remove version 2 from the group · Alex' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove version 1 from the group · Sam' }));
+    expect(remove).toHaveBeenCalledWith(preferred);
+    expect(screen.getByText(/Choose a version to take out of this group/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByRole('button', { name: /from the group/ })).toBeNull();
+  });
+
+  it('shows no remove mode when the viewer may change no version', async () => {
+    render(<PhotoVersionsChooser item={item} onChoose={jest.fn()} canRemove={() => false} onRemove={jest.fn()} />);
+    await screen.findByRole('button', { name: 'View version 1 · JPEG · Sam' });
+    expect(screen.queryByRole('button', { name: 'Remove…' })).toBeNull();
+  });
+
+  it('reloads the versions after a removal', async () => {
+    const { rerender } = render(<PhotoVersionsChooser item={item} onChoose={jest.fn()} revision={0} />);
+    await screen.findByRole('button', { name: 'View version 1 · JPEG · Sam' });
+    rerender(<PhotoVersionsChooser item={item} onChoose={jest.fn()} revision={1} />);
+    await waitFor(() => expect(fetchWrapper.get).toHaveBeenCalledTimes(2));
+  });
+
   it('paginates without retaining earlier result pages and provides previous navigation', async () => {
     jest.mocked(fetchWrapper.get).mockResolvedValueOnce({ ...response, meta: { ...meta, last_page: 2, has_more: true, total: 25 } })
       .mockResolvedValueOnce({ data: [{ ...preferred, ulid: 'last-original' }], preferred_ulid: preferred.ulid, meta: { ...meta, current_page: 2, last_page: 2, total: 25 } });

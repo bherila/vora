@@ -61,6 +61,8 @@ interface EventMediaDialogProps {
   onClose: () => void;
   onDeleted: () => void;
   onSeparate?: (() => void) | undefined;
+  /** Which versions this viewer may take out of a group. */
+  canSeparate?: ((version: EventMediaItem) => boolean) | undefined;
   onNavigate?: (direction: -1 | 1) => void;
   onChooseVersion?: (ulid: string) => void;
   hasPrevious?: boolean;
@@ -78,8 +80,9 @@ interface EventMediaDialogProps {
   onSettled?: (ulid: string) => void;
 }
 
-export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, onNavigate, onChooseVersion, hasPrevious = false, hasNext = false, navigationBusy = false, position, onRefresh, refreshPaused = false, onModerated, onSettled }: EventMediaDialogProps) {
-  const [separating, setSeparating] = useState(false);
+export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSeparate, onNavigate, onChooseVersion, hasPrevious = false, hasNext = false, navigationBusy = false, position, onRefresh, refreshPaused = false, onModerated, onSettled }: EventMediaDialogProps) {
+  const [separating, setSeparating] = useState<EventMediaItem | null>(null);
+  const [stripRevision, setStripRevision] = useState(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -211,7 +214,8 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, onNavig
             >
               <MediaPlayer item={item} className="mx-auto h-full w-full object-contain" onImageSettled={imageSettles && onSettled ? () => onSettled(item.ulid) : undefined} />
             </div>
-            {chooseVersion && <PhotoVersionsChooser item={item} onChoose={chooseVersion} disabled={navDisabled} />}
+            {chooseVersion && <PhotoVersionsChooser item={item} onChoose={chooseVersion} disabled={navDisabled} revision={stripRevision}
+              canRemove={onSeparate ? canSeparate : undefined} onRemove={onSeparate ? setSeparating : undefined} />}
           </div>
           <aside className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-3 lg:max-h-[78svh] lg:overflow-y-auto phone-landscape:px-4">
             <TagBadges tags={item.tags} />
@@ -223,12 +227,16 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, onNavig
             {item.type === 'photo' && <PhotoDetails item={item} />}
             {item.owned && item.original_download && <OriginalDownloadControl key={'download-' + item.ulid} item={item} disabled={busy || navigationBusy} onChanged={onRefresh} />}
             <p className="text-xs text-muted-foreground">Favorites are visible to attendees who can access the media. {moduleEnabled('library') ? `Items you save to ${libraryTerms().yours} stay private and retain access; downloads` : 'Downloads'} are stored on your device.</p>
-            {onSeparate && item.photo_versions && item.photo_versions.visible_count > 1 && <Button size="sm" variant="outline" disabled={navDisabled} onClick={() => setSeparating(true)}>Separate this version</Button>}
-            {separating && <EventPhotoEditor action="separate" photos={[item]} destinations={[]} onClose={(changed) => {
-              setSeparating(false);
-              if (changed) {
-                onSeparate?.();
-                onClose();
+            {separating && <EventPhotoEditor action="separate" photos={[separating]} destinations={[]} onClose={(changed) => {
+              const version = separating;
+              setSeparating(null);
+              if (!changed) return;
+              onSeparate?.();
+              // The photo on screen left the group: its card is elsewhere now.
+              if (version.ulid === item.ulid) onClose();
+              else {
+                setStripRevision((value) => value + 1);
+                onRefresh?.();
               }
             }} />}
             {item.discussion_count != null && <MediaDiscussion key={item.ulid} media={item} eventCount={item.discussion_count} />}
