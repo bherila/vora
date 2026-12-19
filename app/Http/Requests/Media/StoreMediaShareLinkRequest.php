@@ -17,6 +17,7 @@ class StoreMediaShareLinkRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'include_preview' => ['sometimes', 'boolean'],
             'include_live' => ['sometimes', 'boolean'],
             'expires_in_days' => ['required', 'integer', Rule::in(ShareLinkService::EXPIRY_DAYS)],
         ];

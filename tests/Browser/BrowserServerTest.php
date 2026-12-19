@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Services\Events\EventSettings;
 use App\Services\FileStorageService;
 use App\Services\Media\MediaObjectKeys;
+use App\Services\Media\ShareLinkService;
 use App\Services\Story\StoryService;
 use App\Services\UserAccountService;
 use App\Support\SiteFeatures;
@@ -174,6 +175,7 @@ class BrowserServerTest extends TestCase
                 config(['media.photo_borders' => 'on']);
                 $owner = User::query()->findOrFail($input['headers']['x-browser-owner'] ?? '');
                 $photo = Media::factory()->for($owner)->approved()->create([
+                    'thumbnail_key' => 'border/'.str()->ulid().'.jpg',
                     'title' => 'Letterboxed screenshot', 'mime_type' => 'image/png', 'size_bytes' => strlen($bordered),
                     'photo_border' => [
                         'crop' => ['x' => 0.125, 'y' => 0.133333, 'width' => 0.75, 'height' => 0.733333],
@@ -181,11 +183,14 @@ class BrowserServerTest extends TestCase
                     ],
                     'photo_border_kept' => 0.55,
                 ]);
+                $owner->forceFill(['share_links_enabled' => true])->save();
+                $share = app(ShareLinkService::class)->create($owner, $photo, 1, includePreview: true);
                 array_push($borderedKeys, ...array_values(array_filter([
                     $photo->object_key, $photo->reviewed_object_key, $photo->thumbnail_key, $photo->reviewed_thumbnail_key,
                 ])));
                 $this->emitJson($input['id'], [
                     'admin' => ['id' => $admin->id, 'email' => $admin->email],
+                    'sharePath' => '/s/'.$share['token'],
                     'photo' => ['id' => $photo->id, 'ulid' => $photo->ulid, 'title' => $photo->title],
                 ]);
 

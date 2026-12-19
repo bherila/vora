@@ -159,6 +159,19 @@ never a video's original file. The account may link anything it uploaded, and
 someone else's item only while that item is shared with Everyone and the account
 can see it. Every link expires after 1, 7 (default) or 30 days.
 
+The uploader can opt in to a preview for each new link. Existing links and
+new links default to off. Messaging apps may retain the title and image even
+after revocation or expiry. Preview tags omit the byline. Without a thumbnail
+or video poster, only the title is offered. Signed-in pages and unavailable
+links publish no media preview tags.
+
+The preview URL rechecks the link and uploader on every fetch. It uses GD
+to re-encode a bounded thumbnail or poster as a JPEG, applying the current
+reader crop and admin override. It never reads the original or writes a new
+storage object. The image shares the existing image rate limit. Recognized
+link preview requests and HEAD requests do not increment the view count.
+User-agent matching is approximate and has no effect on permissions.
+
 Each request to the page, image or HLS proxy re-checks the link
 (`ShareLinkService::isUsable`). A link stops working when it expires or is
 revoked, when the item is rejected, deleted or narrowed from Everyone (for a link

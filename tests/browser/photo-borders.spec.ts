@@ -4,6 +4,7 @@ import { login, peerContext, type TestAccount, type TestAccounts } from './helpe
 
 interface BorderFixtures {
   admin: TestAccount;
+  sharePath: string;
   photo: { id: number; ulid: string; title: string };
 }
 
@@ -13,12 +14,15 @@ interface BorderFixtures {
  * content security policy, rather than in vora's.
  */
 async function magentaPixels(context: BrowserContext, target: Locator): Promise<{ total: number; magenta: number }> {
-  const shot = (await target.screenshot()).toString('base64');
+  return countMagenta(context, `data:image/png;base64,${(await target.screenshot()).toString('base64')}`);
+}
+
+async function countMagenta(context: BrowserContext, src: string): Promise<{ total: number; magenta: number }> {
   const scratch = await context.newPage();
   try {
     return await scratch.evaluate(async (data) => {
       const image = new Image();
-      image.src = `data:image/png;base64,${data}`;
+      image.src = data;
       await image.decode();
       const canvas = document.createElement('canvas');
       canvas.width = image.naturalWidth;
@@ -33,7 +37,7 @@ async function magentaPixels(context: BrowserContext, target: Locator): Promise<
         if (pixels[i]! > 120 && pixels[i + 2]! > 120 && pixels[i + 1]! < 120) magenta++;
       }
       return { total: pixels.length / 4, magenta };
-    }, shot);
+    }, src);
   } finally {
     await scratch.close();
   }
@@ -61,7 +65,18 @@ test('a photo with a solid border is shown without it, and an admin can show it 
   const accounts = await (await request.get('/__browser/fixtures')).json() as TestAccounts;
   const response = await page.request.get('/__browser/border-fixtures', { headers: { 'x-browser-owner': String(accounts.alice.id) } });
   expect(response.ok()).toBeTruthy();
-  const { admin, photo } = await response.json() as BorderFixtures;
+  const { admin, photo, sharePath } = await response.json() as BorderFixtures;
+  // A messaging app sees the server-rendered metadata and the actual image
+  // bytes, without running the gallery's JavaScript or CSS.
+  const share = await request.get(sharePath);
+  expect(share.ok()).toBeTruthy();
+  const imageUrl = (await share.text()).match(/<meta property="og:image" content="([^"]+)"/)?.[1];
+  expect(imageUrl).toBe(new URL(sharePath + '/image/preview', response.url()).href);
+  const jpeg = await request.get(imageUrl!);
+  expect(jpeg.headers()['content-type']).toBe('image/jpeg');
+  const pixels = await countMagenta(page.context(), `data:image/jpeg;base64,${(await jpeg.body()).toString('base64')}`);
+  expect(pixels).toEqual({ total: 300 * 220, magenta: 0 });
+
   const violations = trackPolicyViolations(page);
 
   await login(page, accounts.alice, 'Alice');
