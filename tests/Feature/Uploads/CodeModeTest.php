@@ -5,7 +5,10 @@ namespace Tests\Feature\Uploads;
 use App\Models\Event;
 use App\Models\Media;
 use App\Models\User;
+use App\Services\FileStorageService;
+use BWH\Auth\Models\AuthAuditLog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -75,6 +78,15 @@ final class CodeModeTest extends TestCase
         $this->actingAs($this->other);
         $this->assertSame([$mine->ulid], $this->program('async () => (await vora.call("list_uploads")).files.map(f => f.ulid)'));
         $this->assertSame(['undefined', 'undefined', 'undefined'], $this->program('() => [typeof fetch,typeof process,typeof require]'));
+    }
+
+    public function test_overlapping_programs_are_refused_until_the_actor_lock_is_released(): void
+    {
+        $lock = Cache::lock('mcp-code:'.$this->owner->id, 60);
+        $this->assertTrue($lock->get());
+        $this->requestCode('() => 1')->assertJsonPath('result.isError', true);
+        $lock->release();
+        $this->assertSame(1, $this->program('() => 1'));
     }
 
     public function test_runtime_limits_and_generic_failures(): void
@@ -158,5 +170,107 @@ final class CodeModeTest extends TestCase
         $this->assertStringNotContainsString($photo->reviewed_object_key, json_encode($active));
         Storage::disk($photo->disk)->delete($photo->reviewed_object_key);
         $this->assertSame(1, $this->tool('photo_storage', ['mode' => 'active'])['missing']);
+    }
+
+    private function proposal(array $args): array
+    {
+        $data = $this->tool('preview_event_photos', $args);
+        $this->assertArrayNotHasKey('confirmation', $data);
+        $view = $this->actingAs($this->other)->get($data['review_url'])->assertOk();
+
+        return [$data['review_url'], ['confirmation' => $view->viewData('confirmation'), 'step' => 0]];
+    }
+
+    public function test_only_the_admin_browser_can_confirm_the_frozen_tag_selection_once(): void
+    {
+        $this->adminConnection();
+        $photo = $this->eventPhoto('Set&Sample.jpg');
+        $other = $this->eventPhoto('Other.jpg');
+        [$url, $body] = $this->proposal(['action' => 'add', 'label' => 'official', 'prefix' => 'set&']);
+        $late = $this->eventPhoto('Set&Late.jpg');
+        $this->assertDatabaseCount('media_tag_assignments', 0);
+        $this->actingAs($this->owner)->postJson($url, $body)->assertForbidden();
+        $this->actingAs($this->other)->postJson($url, [...$body, 'files' => [$other->ulid]])->assertUnprocessable();
+        $this->postJson($url, $body)->assertOk()->assertJsonPath('changed', 1);
+        $this->postJson($url, $body)->assertConflict();
+        $this->assertTrue($photo->tags()->where('slug', 'official')->exists());
+        $this->assertFalse($late->tags()->exists());
+        $this->assertDatabaseCount('media_tag_assignments', 1);
+        [$remove, $confirm] = $this->proposal(['action' => 'remove', 'label' => 'official', 'prefix' => 'set&']);
+        $this->postJson($remove, $confirm)->assertOk()->assertJsonPath('changed', 1);
+        $this->assertDatabaseCount('media_tag_assignments', 0);
+        $this->assertTrue(AuthAuditLog::where('event', 'agent_photo_applied')->where('acting_user_id', $this->other->id)->exists());
+    }
+
+    public function test_changed_revoked_and_expired_proposals_do_nothing(): void
+    {
+        $this->adminConnection();
+        $item = $this->eventPhoto('Photo.jpg');
+        $args = ['action' => 'add', 'label' => 'official', 'files' => [$item->ulid]];
+        [$url, $body] = $this->proposal($args);
+        $item->forceFill(['original_filename' => 'different.jpg'])->save();
+        $this->postJson($url, $body)->assertConflict();
+        [$url, $body] = $this->proposal($args);
+        $this->travel(11)->minutes();
+        $this->postJson($url, $body)->assertConflict();
+        [$url, $body] = $this->proposal($args);
+        $this->post('/uploads/agent/revoke')->assertOk();
+        $this->postJson($url, $body)->assertConflict();
+        $this->assertDatabaseCount('media_tag_assignments', 0);
+    }
+
+    public function test_browser_approval_requires_full_review_and_rechecks_pending_status(): void
+    {
+        $this->adminConnection();
+        $a = $this->eventPhoto('one.jpg', 'pending');
+        $b = $this->eventPhoto('two.jpg', 'pending');
+        $this->partialMock(FileStorageService::class, function ($mock) {
+            $mock->shouldReceive('getSignedViewUrl')->andReturn('https://media.example.test/preview');
+        });
+        foreach ([$a, $b] as $m) {
+            Storage::disk($m->disk)->put($m->object_key, 'image');
+        }
+        [$url, $body] = $this->proposal(['action' => 'approve', 'files' => [$a->ulid, $b->ulid]]);
+        $this->assertTrue($a->fresh()->isPendingReview());
+        $this->postJson($url, $body)->assertOk();
+        $this->assertSame('approved', $a->fresh()->moderation_status->value);
+        $b->forceFill(['moderation_status' => 'rejected'])->save();
+        $this->postJson($url, ['step' => 1, ...['confirmation' => $body['confirmation']]])->assertConflict();
+        $this->assertTrue($b->fresh()->isRejected());
+    }
+
+    public function test_grouping_a_verified_image_requires_browser_confirmation(): void
+    {
+        $this->adminConnection();
+        $m = $this->pair();
+        $m->forceFill(['version_group_ulid' => null, 'version_sha256' => hash('sha256', 'first'), 'mime_type' => 'image/jpeg'])->saveQuietly();
+        [$url, $body] = $this->proposal(['action' => 'group', 'files' => [$m->ulid]]);
+        $this->assertNull($m->fresh()->version_group_ulid);
+        $this->postJson($url, $body)->assertOk();
+        $this->assertNotNull($m->fresh()->version_group_ulid);
+        Storage::disk('photos')->assertExists($m->object_key);
+    }
+
+    public function test_changed_storage_bytes_block_cleanup_even_after_preview(): void
+    {
+        $this->adminConnection();
+        $m = $this->pair();
+        [$url, $body] = $this->proposal(['action' => 'consolidate', 'files' => [$m->ulid]]);
+        Storage::disk('photos')->put($m->object_key, 'other');
+        $this->postJson($url, $body)->assertConflict();
+        Storage::disk('photos')->assertExists($m->object_key);
+        Storage::disk('photos')->assertExists($m->reviewed_object_key);
+    }
+
+    public function test_cleanup_only_releases_matching_bytes_after_confirmation(): void
+    {
+        $this->adminConnection();
+        $m = $this->pair();
+        [$url, $body] = $this->proposal(['action' => 'consolidate', 'files' => [$m->ulid]]);
+        Storage::disk('photos')->assertExists($m->object_key);
+        $this->postJson($url, $body)->assertOk();
+        Storage::disk('photos')->assertMissing($m->object_key);
+        Storage::disk('photos')->assertExists($m->reviewed_object_key);
+        $this->assertSame(1, $this->tool('photo_storage', ['mode' => 'retired'])['missing']);
     }
 }

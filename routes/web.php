@@ -22,6 +22,7 @@ use App\Http\Controllers\Admin\AdminStoryController;
 use App\Http\Controllers\Admin\AdminUserController;
 use App\Http\Controllers\Admin\AdminUserRestrictionController;
 use App\Http\Controllers\Admin\AdminWorkQueueController;
+use App\Http\Controllers\Admin\AgentPhotoController;
 use App\Http\Controllers\Admin\MediaTagController;
 use App\Http\Controllers\Auth\AgeEligibilityController;
 use App\Http\Controllers\Auth\EmailVerificationController;
@@ -430,6 +431,10 @@ Route::middleware(['auth', 'approved'])->group(function () {
         Route::get('/', 'show')->name('show');
         Route::post('/connect', 'connect')->middleware('throttle:upload-agent-connect')->name('connect');
         Route::post('/revoke', 'revoke')->middleware('throttle:upload-agent-revoke')->name('revoke');
+        Route::get('/photos/{id}', [AgentPhotoController::class, 'show'])
+            ->whereUuid('id')->middleware(['can:admin-only', 'throttle:upload-agent-review'])->name('photos');
+        Route::post('/photos/{id}', [AgentPhotoController::class, 'apply'])
+            ->whereUuid('id')->middleware(['can:admin-only', 'throttle:agent-photo-apply'])->name('photos.apply');
         Route::get('/review/{id}', 'review')->whereUuid('id')->middleware('throttle:upload-agent-review')->name('review');
         Route::post('/review/{id}', 'confirm')->whereUuid('id')->middleware('throttle:upload-submit')->name('confirm');
     });

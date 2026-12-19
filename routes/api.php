@@ -26,7 +26,8 @@ Route::middleware('throttle:1200,1,mail-webhooks')->prefix('webhooks/mail')->gro
 // Apply the outer limit to the SDK's GET and DELETE responses as well.
 Route::middleware('throttle:upload-agent-ip')->group(function (): void {
     Mcp::web('/mcp/code', CodeServer::class)
-        ->middleware([AuthenticateUploadAgent::class, 'throttle:upload-agent']);
+        ->middleware([AuthenticateUploadAgent::class.':code', 'throttle:upload-agent'])
+        ->withoutMiddleware(AddWwwAuthenticateHeader::class);
 
     $route = Mcp::web('/mcp/uploads', UploadServer::class)
         ->middleware([AuthenticateUploadAgent::class, 'throttle:upload-agent']);

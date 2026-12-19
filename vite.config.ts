@@ -53,6 +53,7 @@ const appConfig = defineConfig({
                 'resources/js/user/your-media.tsx',
                 'resources/js/user/profile-edit.tsx',
                 'resources/js/admin/users.tsx',
+                'resources/js/admin/agent-photos.ts',
                 'resources/js/admin/invites.tsx',
                 'resources/js/admin/audit-log.tsx',
                 'resources/js/admin/mail-deliveries.tsx',

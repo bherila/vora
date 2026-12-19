@@ -21,6 +21,9 @@ final class PhotoConsolidation
         }
         // No database lock during remote reads. Never trust client hashes.
         if ($this->verifier->digest($photo, $photo->object_key) !== $this->verifier->digest($photo, $photo->reviewed_object_key)) {
+            if ($guard !== null) {
+                return false;
+            }
             throw new \RuntimeException('Original differs from review.');
         }
 

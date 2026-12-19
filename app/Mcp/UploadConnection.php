@@ -108,9 +108,9 @@ final class UploadConnection
     }
 
     /** @return array{User, string} */
-    public function authenticate(#[\SensitiveParameter] ?string $token): array
+    public function authenticate(#[\SensitiveParameter] ?string $token, bool $allowOAuth = true): array
     {
-        if (config('bherila-auth.upload_agent.enabled') && is_string($token) && substr_count($token, '.') === 2) {
+        if ($allowOAuth && config('bherila-auth.upload_agent.enabled') && is_string($token) && substr_count($token, '.') === 2) {
             return $this->oauth($token);
         }
 

@@ -117,6 +117,8 @@ class UploadAgentOAuthTest extends TestCase
     {
         $this->signingKeys();
         $token = $this->token();
+        $this->postJson('/api/mcp/code', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'],
+            ['Authorization' => 'Bearer '.$token])->assertUnauthorized();
         $this->rpc($token)->assertOk()->assertJsonPath('result.tools.0.name', 'list_uploads');
         foreach ([
             ['aud' => self::ISSUER], ['iss' => 'https://other.example.test'], ['sub' => 'unknown'],

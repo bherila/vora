@@ -11,13 +11,13 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
-/** Read only the immutable reviewed original, outside all requests and locks. */
+/** Read only the immutable reviewed original, outside the publication lock. */
 final class ReviewedPhotoFingerprint
 {
     public function __construct(private readonly FileStorageService $storage) {}
 
     /** Whether this pass grouped the photo. Already verified rows need no storage access. */
-    public function verify(Media $media): bool
+    public function verify(Media $media, ?\Closure $guard = null): bool
     {
         $key = $media->reviewed_object_key;
         if ($media->version_sha256 === null && $key === null) {
@@ -31,11 +31,14 @@ final class ReviewedPhotoFingerprint
         // Two workers publishing matching photos for different uploaders
         // must see each other's committed group. Serialize just publication,
         // never the storage read or image decode.
-        return Cache::lock('media:publish-photo-version', 30)->block(5, fn () => DB::transaction(function () use ($media, $key, $facts, $versions, $inspection): bool {
+        return Cache::lock('media:publish-photo-version', 30)->block(5, fn () => DB::transaction(function () use ($media, $key, $facts, $versions, $inspection, $guard): bool {
             $current = Media::query()->whereKey($media->id)->lockForUpdate()->first();
             if ($current === null || $current->reviewed_object_key !== $key || $current->disk !== $media->disk
                 || $current->version_sha256 !== $media->version_sha256 || $current->version_group_ulid !== null) {
                 return false;
+            }
+            if ($guard !== null) {
+                $guard();
             }
             if ($current->version_sha256 === null) {
                 // Publishing the server's measurement has no effect on announcements.
@@ -43,6 +46,7 @@ final class ReviewedPhotoFingerprint
             }
             $versions->applyInspection($current, $media, $inspection);
             app(PhotoVersionGroups::class)->assign($current);
+            abort_if($guard !== null && $current->version_group_ulid === null, 409);
 
             return $current->version_group_ulid !== null;
         }));
