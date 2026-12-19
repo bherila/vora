@@ -165,3 +165,28 @@ Restore a coherent reviewed auth configuration (local sign-in no longer exists t
 fall back to). Preserve nonce/receipt tables, provider
 generation enforcement and historical attribution. Rehearse break-glass access
 through rollback; `php artisan bherila-auth:sign-in-link <account> --revoke` cancels unused links.
+
+## Checkpoints for older installations
+
+The former local sign-in mode and its migration command were removed in
+[#363](https://github.com/bherila/vora/pull/363). Do not use an old
+`ops:local-identities` command or assume the shared import command recognizes
+an old checkpoint. See [the upgrade notes](auth-modes.md#local-sign-in-was-removed).
+A site with legacy rows needs a separate rehearsal on synthetic data matching
+its source schema before any account import.
+
+- Record the application, provider and client revisions, sign-in mode, issuer,
+  relying party ID and feature switches privately. Verify the original provider
+  and subject pair against the ownership ledger. Stop on a mismatch or an
+  unrecognized checkpoint. Email equality alone cannot establish ownership.
+- Compare row counts and binding state before and after preview. Rehearse an
+  interruption, resume and unchanged rerun. Verify account eligibility,
+  privileges and assurance settings independently of a successful import.
+- For the same relying party ID, compare synthetic credential IDs, public keys,
+  counters, user handles, ownership and the preserved source. Test interactive
+  sign-in separately. A new relying party ID requires fresh enrollment.
+- Rehearse restore in isolation. Verify the directory, account bindings,
+  replay records, receipts, attribution, emergency access and revocation state
+  together before allowing traffic. Include the upload organizer's manual and
+  provider-issued access paths when checking account status. A browser sign-in
+  check alone does not cover them.

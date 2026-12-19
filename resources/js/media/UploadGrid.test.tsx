@@ -115,6 +115,7 @@ it('accepts a late collection choice during upload, remembers it and submits onl
 });
 
 it('submits a shared collection in calls of at most 100, each with its own request id and the same batch', async () => {
+  const errors = jest.spyOn(console, 'error');
   render(<Harness shared />);
   choose(photos(...Array.from({ length: 101 }, (_, index) => `p${index}.jpg`)));
 
@@ -133,6 +134,9 @@ it('submits a shared collection in calls of at most 100, each with its own reque
   finish();
 
   expect(await screen.findByText('Added 101 files to Family')).toBeVisible();
+  const messages = errors.mock.calls.map(([message]) => String(message));
+  errors.mockRestore();
+  expect(messages).not.toContainEqual(expect.stringContaining('Maximum update depth exceeded'));
   const calls = jest.mocked(fetchWrapper.post).mock.calls.filter(([url]) => url === '/api/uploads/commit').map(([, body]) => body);
   expect(calls).toHaveLength(2);
   expect(calls.map((body) => body.media_ulids.length)).toEqual([100, 1]);
