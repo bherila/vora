@@ -27,11 +27,28 @@ export type MediaUploadDestination =
   | { kind: 'collection'; ulid: string | null }
   | { kind: 'library' };
 
+/**
+ * What the viewer's uploads to an Event must have been taken within
+ * (App\Services\Events\EventCaptureWindow::forViewer), margin included.
+ */
+export interface EventCaptureWindow {
+  from: string;
+  to: string;
+  hours: number;
+  /** The Event's dates and margin in its time zone, e.g. "Dec 18–19, 2026, with 3 hours either side". */
+  description: string;
+}
+
+/** The server's `code` when an Event refuses a file taken outside its capture window. */
+export const OUTSIDE_CAPTURE_WINDOW = 'outside_capture_window';
+
 /** An Event the viewer can see, and so upload to. */
 export interface UploadEventOption {
   ulid: string;
   name: string;
   visibility: 'everyone' | 'specific';
+  /** Null when the viewer's capture times are not checked. */
+  capture_window?: EventCaptureWindow | null;
 }
 
 /** One of the viewer's own Library collections. */

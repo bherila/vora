@@ -9,6 +9,7 @@ import { isClipCandidate, isStillCandidate, pairLivePhotos } from '@/media/liveP
 import { type Claim, LocalCopies, type LocalSnapshot, type PreparedForWorker, type QueuedFile, type RestoredFile } from '@/media/localUploadQueue';
 import { type MediaItem, mediaTypeForFile } from '@/media/types';
 import { removeMultipartSession } from '@/media/upload';
+import { OUTSIDE_CAPTURE_WINDOW } from '@/media/uploadDestination';
 import { type BatchState, newUuid, pageOwnerId, readBatchState, readSignedIn } from '@/media/uploadGridApi';
 import {
   discardUploadReservation,
@@ -107,6 +108,8 @@ export type SkipReason =
   /** The same file twice in this upload. */
   | { kind: 'repeat' }
   | { kind: 'in_event' }
+  /** The Event's capture-time rule refuses it; the server's message says when it was taken. */
+  | { kind: 'outside_window'; message: string }
   | { kind: 'unsupported' };
 
 export interface GridTile {
@@ -451,6 +454,15 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
             patch(tile.id, { status: 'checking', reservation: null, skip: null });
           } else {
             patch(tile.id, { status: 'skipped', reservation: null, skip: { kind: 'duplicate', match: error.duplicateMatch } });
+          }
+          return;
+        }
+        if (error instanceof UploadAttemptError && error.code === OUTSIDE_CAPTURE_WINDOW) {
+          // Refused before any bytes were sent. Another destination checks it again.
+          if (JSON.stringify(target) !== JSON.stringify(destinationRef.current)) {
+            patch(tile.id, { status: 'checking', reservation: null, skip: null });
+          } else {
+            patch(tile.id, { status: 'skipped', reservation: null, skip: { kind: 'outside_window', message: error.message } });
           }
           return;
         }

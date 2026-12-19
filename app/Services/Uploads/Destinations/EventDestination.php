@@ -16,6 +16,7 @@ use App\Models\Media;
 use App\Models\PostAttachment;
 use App\Models\User;
 use App\Services\Events\EventAccess;
+use App\Services\Events\EventCaptureWindow;
 use App\Services\Events\EventPhotoVersions;
 use App\Services\Media\GalleryPrivacy;
 use App\Services\Media\MediaDuplicateService;
@@ -38,6 +39,7 @@ final class EventDestination implements UploadDestinationStrategy
         private readonly GalleryPrivacy $privacy,
         private readonly MediaUploadService $uploads,
         private readonly EventAccess $events,
+        private readonly EventCaptureWindow $captureWindow,
     ) {}
 
     public function kind(): UploadDestinationKind
@@ -107,9 +109,14 @@ final class EventDestination implements UploadDestinationStrategy
         return $media->purpose === MediaPurpose::Event && $media->event_id === $destination->event?->id;
     }
 
-    /** A discussion, a feed update or someone else's Library reference that Event privacy would change. */
-    public function adoptionRefusals(User $user, array $drafts): array
+    /**
+     * A discussion, a feed update or someone else's Library reference that
+     * Event privacy would change, or a capture time outside the Event's
+     * capture-time rule (read under the Event lock, as adopt() stores it).
+     */
+    public function adoptionRefusals(User $user, array $drafts, LockedDestination $target): array
     {
+        $event = $target->event ?? throw new \LogicException('Missing event.');
         $ids = array_column($drafts, 'id');
         $attached = PostAttachment::query()->where('attachable_type', (new Media)->getMorphClass())
             ->whereIn('attachable_id', $ids)->pluck('attachable_id')->flip();
@@ -120,6 +127,8 @@ final class EventDestination implements UploadDestinationStrategy
                 $errors[$media->id] = 'This file has a post or discussion, so it cannot become Event media.';
             } elseif ($saved->has($media->id)) {
                 $errors[$media->id] = 'Someone has saved this file privately, so it cannot become Event media.';
+            } elseif (($outside = $this->captureWindow->refusalForReported($event, $user, $media->reported_captured_at)) !== null) {
+                $errors[$media->id] = $outside;
             }
         }
 

@@ -372,7 +372,7 @@ class PrivateUploadTest extends TestCase
         $body = ['destination' => ['kind' => 'event', 'ulid' => $event->ulid],
             'draft_ulids' => [$draft->ulid, $new->ulid, $foreign->ulid]];
         $path = '/api/uploads/duplicates';
-        $this->actingAs($owner)->postJson($path, $body)->assertOk()->assertExactJson(['already_in_event' => [$draft->ulid]]);
+        $this->actingAs($owner)->postJson($path, $body)->assertOk()->assertExactJson(['already_in_event' => [$draft->ulid], 'outside_window' => []]);
         $this->postJson($path, $body + ['hashes' => [self::HASH]])->assertUnprocessable();
         $this->postJson($path, ['draft_ulids' => array_fill(0, 101, $draft->ulid)] + $body)->assertUnprocessable();
         $this->postJson($path, ['destination' => ['kind' => 'profile']] + $body)->assertUnprocessable();

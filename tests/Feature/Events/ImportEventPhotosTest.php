@@ -245,6 +245,18 @@ class ImportEventPhotosTest extends TestCase
         $this->assertSame(0, Media::query()->count());
     }
 
+    public function test_the_import_is_not_held_to_the_events_capture_time_rule(): void
+    {
+        // An operator's tool: a photographer's camera clock may be off.
+        $this->event->update(['starts_at' => '2026-12-05T16:00:00Z', 'ends_at' => '2026-12-06T06:00:00Z', 'capture_window_hours' => 0]);
+        User::factory()->approved()->create(['email' => 'guest@example.test']);
+        $this->jpeg('early.jpg', 200, 200, exif: ['taken' => '2026:10:03 13:09:33', 'offset' => '-07:00']);
+
+        $this->artisan('events:import-photos', ['event' => 'Ceremony', 'paths' => [$this->dir], '--as' => 'guest@example.test'])->assertExitCode(0);
+
+        $this->assertSame('2026-10-03 20:09:33', Media::query()->sole()->captured_at?->utc()->format('Y-m-d H:i:s'));
+    }
+
     public function test_a_failed_upload_is_reported_and_left_for_cleanup(): void
     {
         $this->jpeg('one.jpg', 200, 200);

@@ -125,7 +125,7 @@ final class CollectionDestination implements UploadDestinationStrategy
             ))->exists();
     }
 
-    public function adoptionRefusals(User $user, array $drafts): array
+    public function adoptionRefusals(User $user, array $drafts, LockedDestination $target): array
     {
         return [];
     }

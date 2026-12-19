@@ -28,10 +28,14 @@ class EventPresenter
             'discussions_enabled' => $event->discussions_enabled ?? true,
             'can_manage' => $viewer->isAdmin(),
             'original_downloads' => app(EventAccess::class)->eventDefault($event)->value,
+            // What this viewer's uploads must have been taken within; null when nothing is checked.
+            'capture_window' => app(EventCaptureWindow::class)->forViewer($event, $viewer),
         ];
         if ($viewer->isAdmin()) {
             $data['member_ids'] = $event->members->modelKeys();
             $data['member_count'] = $event->members->count();
+            // The Event form's setting: null when the capture-time rule is off.
+            $data['capture_window_hours'] = $event->capture_window_hours;
         }
 
         return $data;

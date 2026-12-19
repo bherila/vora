@@ -112,6 +112,12 @@ review of that plan. Where the two documents disagree, this one wins.
     auto-approval exemption.
   - Refuse the transition if the row has a discussion or announcement post, or
     is referenced by someone else's library.
+  - Refuse a file whose reported capture time is outside the Event's capture
+    window, unless the owner is an administrator
+    (`EventCaptureWindow`; docs/event-instances.md, "Only photos taken during
+    the Event"). A private reserve for the Event refuses it before signing.
+    The draft check (`POST /api/uploads/duplicates` with `draft_ulids`) lists
+    such drafts as `outside_window`, so the page skips them before Submit.
   - Event media never transitions back to gallery.
 
 ### Destination strategies

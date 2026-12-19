@@ -83,12 +83,13 @@ interface UploadDestinationStrategy
 
     /**
      * Why an unsubmitted upload cannot become this destination's media, beyond
-     * an exact duplicate (which Submit checks for every destination).
+     * an exact duplicate (which Submit checks for every destination). $target
+     * is what Submit's locks read, such as the Event and its capture-time rule.
      *
      * @param  list<Media>  $drafts
      * @return array<int,string> keyed by media id
      */
-    public function adoptionRefusals(User $user, array $drafts): array;
+    public function adoptionRefusals(User $user, array $drafts, LockedDestination $target): array;
 
     /**
      * What Submit does with committed media: `unchanged`, `update` (then

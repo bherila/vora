@@ -17,6 +17,8 @@ final class PreviewUploads extends Tool
 {
     public const LIMIT = 25;
 
+    private const UNAVAILABLE = 'The files or destination are unavailable for this change. Refresh the lists and check the access settings.';
+
     protected string $name = 'preview_uploads';
 
     protected string $description = 'Propose up to 25 files for one destination. Use one proposal per group. Pass the review URL to the owner for confirmation. No change is made here. A profile proposal sets privacy, including on existing posts, and retains existing public links and Library access.';
@@ -54,8 +56,33 @@ final class PreviewUploads extends Tool
 
         try {
             return Response::json($review->propose($owner, $input));
-        } catch (AuthorizationException|ModelNotFoundException|ValidationException|HttpExceptionInterface|HttpResponseException) {
-            return Response::error('The files or destination are unavailable for this change. Refresh the lists and check the access settings.');
+        } catch (ValidationException $exception) {
+            $refused = $this->refusedFiles($exception, $input['files']);
+
+            return Response::error($refused === [] ? self::UNAVAILABLE
+                : 'Nothing was proposed. Leave out these files, or choose another destination: '.implode(' ', $refused));
+        } catch (AuthorizationException|ModelNotFoundException|HttpExceptionInterface|HttpResponseException) {
+            return Response::error(self::UNAVAILABLE);
         }
+    }
+
+    /**
+     * Submit's per-file refusals, which the owner's browser shows for the same
+     * files (such as a capture time outside the Event's capture-time rule),
+     * each named by the ULID it was asked about.
+     *
+     * @param  list<string>  $files
+     * @return list<string>
+     */
+    private function refusedFiles(ValidationException $exception, array $files): array
+    {
+        $refused = [];
+        foreach ($exception->errors() as $key => $messages) {
+            if (preg_match('/\Amedia_ulids\.(\d+)\z/', $key, $match) === 1 && isset($files[(int) $match[1]])) {
+                $refused[] = $files[(int) $match[1]].': '.implode(' ', $messages);
+            }
+        }
+
+        return $refused;
     }
 }

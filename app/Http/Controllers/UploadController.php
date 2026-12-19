@@ -16,6 +16,7 @@ use App\Models\UploadBatch;
 use App\Models\User;
 use App\Services\Chat\ChatGate;
 use App\Services\Events\EventAccess;
+use App\Services\Events\EventCaptureWindow;
 use App\Services\Media\AccountStorageQuota;
 use App\Services\Media\MediaDuplicateService;
 use App\Services\Media\MediaResponseService;
@@ -26,6 +27,7 @@ use App\Services\Uploads\UploadBatches;
 use App\Services\Uploads\UploadReminders;
 use App\Services\Uploads\UploadReuse;
 use App\Services\Uploads\UploadSubmitService;
+use App\Support\CaptureTime;
 use App\Support\InstanceFeatures;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -52,6 +54,7 @@ class UploadController extends Controller
         private readonly UploadBatches $batches,
         private readonly UploadReuse $reuse,
         private readonly UploadReminders $reminders,
+        private readonly EventCaptureWindow $captureWindow,
     ) {}
 
     /**
@@ -105,6 +108,13 @@ class UploadController extends Controller
                         $request->displaySize(),
                     );
                 }
+            }
+
+            // An Event's capture-time rule, before any URL is signed. Submit
+            // checks again, so a later change of Event is held to it too.
+            $event = $destination?->event;
+            if ($event !== null) {
+                $this->captureWindow->assertAccepts($event, $locked, CaptureTime::parse($request->validated('captured_at'), $event->timezone));
             }
 
             $result = $this->uploads->createPendingUpload(
@@ -184,9 +194,24 @@ class UploadController extends Controller
             $event = $destination?->event;
             abort_unless($event instanceof Event, 422);
 
-            return response()->json(['already_in_event' => $this->duplicates->draftsAlreadyInEvent(
-                $user, $event, $request->validated('draft_ulids'),
-            )]);
+            $ulids = $request->validated('draft_ulids');
+            $outside = [];
+            if ($this->captureWindow->appliesTo($event, $user)) {
+                $drafts = Media::query()->where('user_id', $user->id)->where('purpose', MediaPurpose::Gallery->value)
+                    ->whereNull('submitted_at')->whereIn('ulid', $ulids)->orderBy('id')->get(['ulid', 'reported_captured_at']);
+                foreach ($drafts as $draft) {
+                    $refusal = $this->captureWindow->refusalForReported($event, $user, $draft->reported_captured_at);
+                    if ($refusal !== null) {
+                        $outside[] = ['ulid' => $draft->ulid, 'message' => $refusal];
+                    }
+                }
+            }
+
+            return response()->json([
+                'already_in_event' => $this->duplicates->draftsAlreadyInEvent($user, $event, $ulids),
+                // Drafts this Event's capture-time rule would refuse at Submit.
+                'outside_window' => $outside,
+            ]);
         }
         $shared = $destination?->isSharedCollection() ?? false;
         $hashes = $request->hashes();

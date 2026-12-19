@@ -5,6 +5,7 @@ namespace App\Http\Requests\Events;
 use App\Enums\EventOriginalDownloads;
 use App\Enums\EventVisibility;
 use App\Models\Event;
+use App\Services\Events\EventCaptureWindow;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -12,6 +13,8 @@ use Illuminate\Validation\Validator;
 
 class EventUpdateRequest extends FormRequest
 {
+    public const WINDOW_NEEDS_DATES = 'Set both a start and an end to accept only photos and videos taken during the Event.';
+
     public function authorize(): bool
     {
         return $this->user()?->isAdmin() === true;
@@ -27,7 +30,10 @@ class EventUpdateRequest extends FormRequest
             'timezone' => ['sometimes', 'timezone:all'],
             'discussions_enabled' => ['sometimes', 'boolean'],
             'original_downloads' => ['sometimes', Rule::enum(EventOriginalDownloads::class)],
-            'starts_at' => ['sometimes', 'nullable', 'date'], 'ends_at' => ['sometimes', 'nullable', 'date'],
+            'starts_at' => ['sometimes', 'nullable', 'date', 'after_or_equal:1990-01-01', 'before_or_equal:2100-12-31'],
+            'ends_at' => ['sometimes', 'nullable', 'date', 'after_or_equal:1990-01-01', 'before_or_equal:2100-12-31'],
+            // Null turns the capture-time rule off (EventCaptureWindow).
+            'capture_window_hours' => ['sometimes', 'nullable', 'integer', 'between:0,'.EventCaptureWindow::MAX_HOURS],
             'member_ids' => ['sometimes', 'array', 'max:1000'],
             // EventAdminController checks eligibility for additions under lock.
             // Current members may stay even if they no longer qualify.
@@ -39,7 +45,7 @@ class EventUpdateRequest extends FormRequest
     public function after(): array
     {
         return [function (Validator $validator): void {
-            if ($validator->errors()->hasAny(['starts_at', 'ends_at'])) {
+            if ($validator->errors()->hasAny(['starts_at', 'ends_at', 'capture_window_hours'])) {
                 return;
             }
             $event = $this->route('event');
@@ -47,6 +53,10 @@ class EventUpdateRequest extends FormRequest
             $end = $this->input('ends_at', $event instanceof Event ? $event->ends_at : null);
             if ($start !== null && $end !== null && CarbonImmutable::parse($end)->lt(CarbonImmutable::parse($start))) {
                 $validator->errors()->add('ends_at', 'The end must be after the start.');
+            }
+            $window = $this->input('capture_window_hours', $event instanceof Event ? $event->capture_window_hours : null);
+            if ($window !== null && ($start === null || $end === null)) {
+                $validator->errors()->add('capture_window_hours', self::WINDOW_NEEDS_DATES);
             }
         }];
     }
