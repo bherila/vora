@@ -1,0 +1,4 @@
+Headless Chromium 159.0.8154.6 isolated UploadGrid, HTTP requests intercepted, mobile viewport
+{"mode":"granted","order":["request","open","granted","release"],"statusWhileWaiting":true,"clearedOnSyntheticCancel":true}
+{"mode":"default","order":["request","open","NotAllowedError"],"statusWhileWaiting":true,"clearedOnSyntheticCancel":true}
+{"mode":"unsupported","order":["open"],"statusWhileWaiting":true,"clearedOnSyntheticCancel":true}

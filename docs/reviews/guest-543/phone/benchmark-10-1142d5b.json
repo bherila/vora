@@ -1,0 +1,482 @@
+{
+  "browserVersion": "159.0.8154.6",
+  "fileCount": 10,
+  "fileBytes": 1666667,
+  "rate": "200",
+  "results": [
+    {
+      "rep": 1,
+      "budget": null,
+      "point": null,
+      "cleanup": {
+        "usage": 3379,
+        "blobs": 0
+      },
+      "run": {
+        "confirmed": 10,
+        "elapsedMs": 192.5999999642372,
+        "firstUploadStartMs": 19.5,
+        "firstStoredMs": null,
+        "lastStoredMs": null,
+        "peakKeptBytes": 0,
+        "peakKeptFiles": 0,
+        "keptAtEnd": {
+          "files": 0,
+          "bytes": 0
+        },
+        "stats": null,
+        "timerLateMs": {
+          "max": 7.233330035762776,
+          "mean": 1.453331998807903
+        },
+        "pickerToChangeMs": 66.20000004768372,
+        "usageBefore": 0,
+        "peakUsage": 0,
+        "frames": {
+          "count": 11,
+          "stalls": 0,
+          "longestMs": 16.80000000000001
+        }
+      }
+    },
+    {
+      "rep": 1,
+      "budget": 25,
+      "point": null,
+      "cleanup": {
+        "usage": 73874,
+        "blobs": 0
+      },
+      "run": {
+        "confirmed": 10,
+        "elapsedMs": 179,
+        "firstUploadStartMs": 18.799999952316284,
+        "firstStoredMs": 62.799999952316284,
+        "lastStoredMs": 93.89999997615814,
+        "peakKeptBytes": 3333334,
+        "peakKeptFiles": 2,
+        "keptAtEnd": {
+          "files": 0,
+          "bytes": 0
+        },
+        "stats": {
+          "attemptedBytes": 3333334,
+          "storedBytes": 3333334,
+          "peakStagedBytes": 3333334,
+          "quotaErrors": 0,
+          "refused": {}
+        },
+        "timerLateMs": {
+          "max": 4.933330023841847,
+          "mean": 1.0899980154972013
+        },
+        "pickerToChangeMs": 58.69999998807907,
+        "usageBefore": 0,
+        "peakUsage": 3373017,
+        "frames": {
+          "count": 10,
+          "stalls": 0,
+          "longestMs": 16.700000000000045
+        }
+      }
+    },
+    {
+      "rep": 1,
+      "budget": 50,
+      "point": null,
+      "cleanup": {
+        "usage": 73868,
+        "blobs": 0
+      },
+      "run": {
+        "confirmed": 10,
+        "elapsedMs": 184.60000002384186,
+        "firstUploadStartMs": 15.699999988079071,
+        "firstStoredMs": 83.69999998807907,
+        "lastStoredMs": 121.30000001192093,
+        "peakKeptBytes": 3333334,
+        "peakKeptFiles": 2,
+        "keptAtEnd": {
+          "files": 0,
+          "bytes": 0
+        },
+        "stats": {
+          "attemptedBytes": 3333334,
+          "storedBytes": 3333334,
+          "peakStagedBytes": 3333334,
+          "quotaErrors": 0,
+          "refused": {}
+        },
+        "timerLateMs": {
+          "max": 6.933330023841847,
+          "mean": 1.909997996423715
+        },
+        "pickerToChangeMs": 54.10000002384186,
+        "usageBefore": 0,
+        "peakUsage": 1700593,
+        "frames": {
+          "count": 11,
+          "stalls": 0,
+          "longestMs": 16.80000000000001
+        }
+      }
+    },
+    {
+      "rep": 1,
+      "budget": 100,
+      "point": null,
+      "cleanup": {
+        "usage": 73868,
+        "blobs": 0
+      },
+      "run": {
+        "confirmed": 10,
+        "elapsedMs": 164.5,
+        "firstUploadStartMs": 18.900000035762787,
+        "firstStoredMs": 46.5,
+        "lastStoredMs": 79.80000001192093,
+        "peakKeptBytes": 3333334,
+        "peakKeptFiles": 2,
+        "keptAtEnd": {
+          "files": 0,
+          "bytes": 0
+        },
+        "stats": {
+          "attemptedBytes": 3333334,
+          "storedBytes": 3333334,
+          "peakStagedBytes": 3333334,
+          "quotaErrors": 0,
+          "refused": {}
+        },
+        "timerLateMs": {
+          "max": 4.233330035762776,
+          "mean": 0.5666660059604623
+        },
+        "pickerToChangeMs": 52,
+        "usageBefore": 0,
+        "peakUsage": 3375795,
+        "frames": {
+          "count": 10,
+          "stalls": 0,
+          "longestMs": 16.80000000000001
+        }
+      }
+    },
+    {
+      "rep": 2,
+      "budget": null,
+      "point": null,
+      "cleanup": {
+        "usage": 3379,
+        "blobs": 0
+      },
+      "run": {
+        "confirmed": 10,
+        "elapsedMs": 210.5,
+        "firstUploadStartMs": 28.30000001192093,
+        "firstStoredMs": null,
+        "lastStoredMs": null,
+        "peakKeptBytes": 0,
+        "peakKeptFiles": 0,
+        "keptAtEnd": {
+          "files": 0,
+          "bytes": 0
+        },
+        "stats": null,
+        "timerLateMs": {
+          "max": 3.7333299761581316,
+          "mean": 0.7799990011920898
+        },
+        "pickerToChangeMs": 75.60000002384186,
+        "usageBefore": 0,
+        "peakUsage": 0,
+        "frames": {
+          "count": 12,
+          "stalls": 0,
+          "longestMs": 16.80000000000001
+        }
+      }
+    },
+    {
+      "rep": 2,
+      "budget": 25,
+      "point": null,
+      "cleanup": {
+        "usage": 64710,
+        "blobs": 0
+      },
+      "run": {
+        "confirmed": 10,
+        "elapsedMs": 199,
+        "firstUploadStartMs": 24.80000001192093,
+        "firstStoredMs": 155.20000004768372,
+        "lastStoredMs": 155.20000004768372,
+        "peakKeptBytes": 1666667,
+        "peakKeptFiles": 1,
+        "keptAtEnd": {
+          "files": 0,
+          "bytes": 0
+        },
+        "stats": {
+          "attemptedBytes": 1666667,
+          "storedBytes": 1666667,
+          "peakStagedBytes": 1666667,
+          "quotaErrors": 0,
+          "refused": {}
+        },
+        "timerLateMs": {
+          "max": 7.633330011920918,
+          "mean": 1.289998997615811
+        },
+        "pickerToChangeMs": 79.80000001192093,
+        "usageBefore": 0,
+        "peakUsage": 1715833,
+        "frames": {
+          "count": 11,
+          "stalls": 0,
+          "longestMs": 16.799999999999983
+        }
+      }
+    },
+    {
+      "rep": 2,
+      "budget": 50,
+      "point": null,
+      "cleanup": {
+        "usage": 64710,
+        "blobs": 0
+      },
+      "run": {
+        "confirmed": 10,
+        "elapsedMs": 346.5,
+        "firstUploadStartMs": 77.5,
+        "firstStoredMs": 338.0999999642372,
+        "lastStoredMs": 338.0999999642372,
+        "peakKeptBytes": 1666667,
+        "peakKeptFiles": 1,
+        "keptAtEnd": {
+          "files": 0,
+          "bytes": 0
+        },
+        "stats": {
+          "attemptedBytes": 1666667,
+          "storedBytes": 1666667,
+          "peakStagedBytes": 1666667,
+          "quotaErrors": 0,
+          "refused": {}
+        },
+        "timerLateMs": {
+          "max": 16.53332998807906,
+          "mean": 4.469996998807903
+        },
+        "pickerToChangeMs": 77.30000001192093,
+        "usageBefore": 0,
+        "peakUsage": 53883,
+        "frames": {
+          "count": 16,
+          "stalls": 0,
+          "longestMs": 50
+        }
+      }
+    },
+    {
+      "rep": 2,
+      "budget": 100,
+      "point": null,
+      "cleanup": {
+        "usage": 64710,
+        "blobs": 0
+      },
+      "run": {
+        "confirmed": 10,
+        "elapsedMs": 421.60000002384186,
+        "firstUploadStartMs": 87.5,
+        "firstStoredMs": 414.80000001192093,
+        "lastStoredMs": 414.80000001192093,
+        "peakKeptBytes": 1666667,
+        "peakKeptFiles": 1,
+        "keptAtEnd": {
+          "files": 0,
+          "bytes": 0
+        },
+        "stats": {
+          "attemptedBytes": 1666667,
+          "storedBytes": 1666667,
+          "peakStagedBytes": 1666667,
+          "quotaErrors": 0,
+          "refused": {}
+        },
+        "timerLateMs": {
+          "max": 63.03332998807912,
+          "mean": 13.51332998927121
+        },
+        "pickerToChangeMs": 269.7999999523163,
+        "usageBefore": 0,
+        "peakUsage": 53883,
+        "frames": {
+          "count": 18,
+          "stalls": 1,
+          "longestMs": 50.00200000000001
+        }
+      }
+    },
+    {
+      "rep": 3,
+      "budget": null,
+      "point": null,
+      "cleanup": {
+        "usage": 3379,
+        "blobs": 0
+      },
+      "run": {
+        "confirmed": 10,
+        "elapsedMs": 209.5,
+        "firstUploadStartMs": 23.80000001192093,
+        "firstStoredMs": null,
+        "lastStoredMs": null,
+        "peakKeptBytes": 0,
+        "peakKeptFiles": 0,
+        "keptAtEnd": {
+          "files": 0,
+          "bytes": 0
+        },
+        "stats": null,
+        "timerLateMs": {
+          "max": 6.733330035762833,
+          "mean": 2.629997007152599
+        },
+        "pickerToChangeMs": 334.30000001192093,
+        "usageBefore": 0,
+        "peakUsage": 0,
+        "frames": {
+          "count": 12,
+          "stalls": 0,
+          "longestMs": 16.800000000000068
+        }
+      }
+    },
+    {
+      "rep": 3,
+      "budget": 25,
+      "point": null,
+      "cleanup": {
+        "usage": 73868,
+        "blobs": 0
+      },
+      "run": {
+        "confirmed": 10,
+        "elapsedMs": 184,
+        "firstUploadStartMs": 29.30000001192093,
+        "firstStoredMs": 62,
+        "lastStoredMs": 113.5,
+        "peakKeptBytes": 3333334,
+        "peakKeptFiles": 2,
+        "keptAtEnd": {
+          "files": 0,
+          "bytes": 0
+        },
+        "stats": {
+          "attemptedBytes": 3333334,
+          "storedBytes": 3333334,
+          "peakStagedBytes": 3333334,
+          "quotaErrors": 0,
+          "refused": {}
+        },
+        "timerLateMs": {
+          "max": 8.533330047683705,
+          "mean": 1.4133320071525532
+        },
+        "pickerToChangeMs": 62.80000001192093,
+        "usageBefore": 0,
+        "peakUsage": 1696844,
+        "frames": {
+          "count": 11,
+          "stalls": 0,
+          "longestMs": 16.799999999999983
+        }
+      }
+    },
+    {
+      "rep": 3,
+      "budget": 50,
+      "point": null,
+      "cleanup": {
+        "usage": 64710,
+        "blobs": 0
+      },
+      "run": {
+        "confirmed": 10,
+        "elapsedMs": 196.19999998807907,
+        "firstUploadStartMs": 20.19999998807907,
+        "firstStoredMs": 180.0999999642372,
+        "lastStoredMs": 180.0999999642372,
+        "peakKeptBytes": 1666667,
+        "peakKeptFiles": 1,
+        "keptAtEnd": {
+          "files": 0,
+          "bytes": 0
+        },
+        "stats": {
+          "attemptedBytes": 1666667,
+          "storedBytes": 1666667,
+          "peakStagedBytes": 1666667,
+          "quotaErrors": 0,
+          "refused": {}
+        },
+        "timerLateMs": {
+          "max": 7.033330047683705,
+          "mean": 2.3199979988079007
+        },
+        "pickerToChangeMs": 61.10000002384186,
+        "usageBefore": 0,
+        "peakUsage": 1715833,
+        "frames": {
+          "count": 11,
+          "stalls": 0,
+          "longestMs": 16.700000000000045
+        }
+      }
+    },
+    {
+      "rep": 3,
+      "budget": 100,
+      "point": null,
+      "cleanup": {
+        "usage": 64710,
+        "blobs": 0
+      },
+      "run": {
+        "confirmed": 10,
+        "elapsedMs": 204,
+        "firstUploadStartMs": 26.100000023841858,
+        "firstStoredMs": 193.69999998807907,
+        "lastStoredMs": 193.69999998807907,
+        "peakKeptBytes": 1666667,
+        "peakKeptFiles": 1,
+        "keptAtEnd": {
+          "files": 0,
+          "bytes": 0
+        },
+        "stats": {
+          "attemptedBytes": 1666667,
+          "storedBytes": 1666667,
+          "peakStagedBytes": 1666667,
+          "quotaErrors": 0,
+          "refused": {}
+        },
+        "timerLateMs": {
+          "max": 10.633330011920918,
+          "mean": 2.669996992847433
+        },
+        "pickerToChangeMs": 76.30000001192093,
+        "usageBefore": 0,
+        "peakUsage": 53883,
+        "frames": {
+          "count": 12,
+          "stalls": 0,
+          "longestMs": 16.799999999999983
+        }
+      }
+    }
+  ]
+}

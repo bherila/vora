@@ -1,0 +1,488 @@
+{
+  "browserVersion": "159.0.8154.6",
+  "fileCount": 100,
+  "fileBytes": 1666667,
+  "rate": "200",
+  "results": [
+    {
+      "rep": 1,
+      "budget": null,
+      "point": null,
+      "cleanup": {
+        "usage": 3379,
+        "blobs": 0
+      },
+      "run": {
+        "confirmed": 100,
+        "elapsedMs": 1842.7000000476837,
+        "firstUploadStartMs": 57.10000002384186,
+        "firstStoredMs": null,
+        "lastStoredMs": null,
+        "peakKeptBytes": 0,
+        "peakKeptFiles": 0,
+        "keptAtEnd": {
+          "files": 0,
+          "bytes": 0
+        },
+        "stats": null,
+        "timerLateMs": {
+          "max": 10.833329999999933,
+          "mean": 1.530997899642358
+        },
+        "pickerToChangeMs": 93.19999998807907,
+        "usageBefore": 0,
+        "peakUsage": 0,
+        "frames": {
+          "count": 109,
+          "stalls": 0,
+          "longestMs": 33.400000000000006
+        }
+      }
+    },
+    {
+      "rep": 1,
+      "budget": 25,
+      "point": null,
+      "cleanup": {
+        "usage": 642927,
+        "blobs": 0
+      },
+      "run": {
+        "confirmed": 100,
+        "elapsedMs": 1821.6000000238419,
+        "firstUploadStartMs": 52,
+        "firstStoredMs": 204.60000002384186,
+        "lastStoredMs": 980.6999999880791,
+        "peakKeptBytes": 25000005,
+        "peakKeptFiles": 15,
+        "keptAtEnd": {
+          "files": 0,
+          "bytes": 0
+        },
+        "stats": {
+          "attemptedBytes": 25000005,
+          "storedBytes": 25000005,
+          "peakStagedBytes": 25000005,
+          "quotaErrors": 0,
+          "refused": {
+            "too-large": 1
+          }
+        },
+        "timerLateMs": {
+          "max": 21.63333001192086,
+          "mean": 2.177331197377382
+        },
+        "pickerToChangeMs": 102.90000003576279,
+        "usageBefore": 0,
+        "peakUsage": 25432316,
+        "frames": {
+          "count": 113,
+          "stalls": 0,
+          "longestMs": 33.40000000000009
+        }
+      }
+    },
+    {
+      "rep": 1,
+      "budget": 50,
+      "point": null,
+      "cleanup": {
+        "usage": 605721,
+        "blobs": 0
+      },
+      "run": {
+        "confirmed": 100,
+        "elapsedMs": 1901.5999999642372,
+        "firstUploadStartMs": 52.5,
+        "firstStoredMs": 538.6999999880791,
+        "lastStoredMs": 1648.8999999761581,
+        "peakKeptBytes": 18333337,
+        "peakKeptFiles": 11,
+        "keptAtEnd": {
+          "files": 0,
+          "bytes": 0
+        },
+        "stats": {
+          "attemptedBytes": 18333337,
+          "storedBytes": 18333337,
+          "peakStagedBytes": 18333337,
+          "quotaErrors": 0,
+          "refused": {}
+        },
+        "timerLateMs": {
+          "max": 13.33332999999999,
+          "mean": 2.8759970002383914
+        },
+        "pickerToChangeMs": 107.5,
+        "usageBefore": 0,
+        "peakUsage": 18733717,
+        "frames": {
+          "count": 123,
+          "stalls": 0,
+          "longestMs": 16.800000000000182
+        }
+      }
+    },
+    {
+      "rep": 1,
+      "budget": 100,
+      "point": null,
+      "cleanup": {
+        "usage": 716678,
+        "blobs": 0
+      },
+      "run": {
+        "confirmed": 100,
+        "elapsedMs": 1837,
+        "firstUploadStartMs": 58.19999998807907,
+        "firstStoredMs": 301.39999997615814,
+        "lastStoredMs": 1398.699999988079,
+        "peakKeptBytes": 38333341,
+        "peakKeptFiles": 23,
+        "keptAtEnd": {
+          "files": 0,
+          "bytes": 0
+        },
+        "stats": {
+          "attemptedBytes": 38333341,
+          "storedBytes": 38333341,
+          "peakStagedBytes": 38333341,
+          "quotaErrors": 0,
+          "refused": {}
+        },
+        "timerLateMs": {
+          "max": 9.233329976158075,
+          "mean": 2.0049978017881216
+        },
+        "pickerToChangeMs": 162.39999997615814,
+        "usageBefore": 0,
+        "peakUsage": 38837068,
+        "frames": {
+          "count": 116,
+          "stalls": 0,
+          "longestMs": 16.800000000000182
+        }
+      }
+    },
+    {
+      "rep": 2,
+      "budget": null,
+      "point": null,
+      "cleanup": {
+        "usage": 3379,
+        "blobs": 0
+      },
+      "run": {
+        "confirmed": 100,
+        "elapsedMs": 1731.800000011921,
+        "firstUploadStartMs": 48.10000002384186,
+        "firstStoredMs": null,
+        "lastStoredMs": null,
+        "peakKeptBytes": 0,
+        "peakKeptFiles": 0,
+        "keptAtEnd": {
+          "files": 0,
+          "bytes": 0
+        },
+        "stats": null,
+        "timerLateMs": {
+          "max": 26.033329988079004,
+          "mean": 1.1726654014304996
+        },
+        "pickerToChangeMs": 80.89999997615814,
+        "usageBefore": 0,
+        "peakUsage": 0,
+        "frames": {
+          "count": 103,
+          "stalls": 0,
+          "longestMs": 16.799999999999955
+        }
+      }
+    },
+    {
+      "rep": 2,
+      "budget": 25,
+      "point": null,
+      "cleanup": {
+        "usage": 642927,
+        "blobs": 0
+      },
+      "run": {
+        "confirmed": 100,
+        "elapsedMs": 1718.699999988079,
+        "firstUploadStartMs": 37.5,
+        "firstStoredMs": 151.69999998807907,
+        "lastStoredMs": 763.6999999880791,
+        "peakKeptBytes": 25000005,
+        "peakKeptFiles": 15,
+        "keptAtEnd": {
+          "files": 0,
+          "bytes": 0
+        },
+        "stats": {
+          "attemptedBytes": 25000005,
+          "storedBytes": 25000005,
+          "peakStagedBytes": 25000005,
+          "quotaErrors": 0,
+          "refused": {
+            "too-large": 1
+          }
+        },
+        "timerLateMs": {
+          "max": 13.433329964237146,
+          "mean": 1.5836649974965957
+        },
+        "pickerToChangeMs": 81.89999997615814,
+        "usageBefore": 0,
+        "peakUsage": 25474098,
+        "frames": {
+          "count": 102,
+          "stalls": 0,
+          "longestMs": 16.799999999999955
+        }
+      }
+    },
+    {
+      "rep": 2,
+      "budget": 50,
+      "point": null,
+      "cleanup": {
+        "usage": 781214,
+        "blobs": 0
+      },
+      "run": {
+        "confirmed": 100,
+        "elapsedMs": 1670.8999999761581,
+        "firstUploadStartMs": 35.69999998807907,
+        "firstStoredMs": 139.5,
+        "lastStoredMs": 1087.699999988079,
+        "peakKeptBytes": 50000010,
+        "peakKeptFiles": 30,
+        "keptAtEnd": {
+          "files": 0,
+          "bytes": 0
+        },
+        "stats": {
+          "attemptedBytes": 50000010,
+          "storedBytes": 50000010,
+          "peakStagedBytes": 50000010,
+          "quotaErrors": 0,
+          "refused": {}
+        },
+        "timerLateMs": {
+          "max": 14.833329999999933,
+          "mean": 1.350665102145755
+        },
+        "pickerToChangeMs": 82,
+        "usageBefore": 0,
+        "peakUsage": 50515540,
+        "frames": {
+          "count": 100,
+          "stalls": 0,
+          "longestMs": 16.800000000000068
+        }
+      }
+    },
+    {
+      "rep": 2,
+      "budget": 100,
+      "point": null,
+      "cleanup": {
+        "usage": 614876,
+        "blobs": 0
+      },
+      "run": {
+        "confirmed": 100,
+        "elapsedMs": 1883.5,
+        "firstUploadStartMs": 49.5,
+        "firstStoredMs": 285.69999998807907,
+        "lastStoredMs": 1661.5,
+        "peakKeptBytes": 20000004,
+        "peakKeptFiles": 12,
+        "keptAtEnd": {
+          "files": 0,
+          "bytes": 0
+        },
+        "stats": {
+          "attemptedBytes": 20000004,
+          "storedBytes": 20000004,
+          "peakStagedBytes": 20000004,
+          "quotaErrors": 0,
+          "refused": {}
+        },
+        "timerLateMs": {
+          "max": 13.233329976158132,
+          "mean": 2.6539970057220206
+        },
+        "pickerToChangeMs": 114,
+        "usageBefore": 0,
+        "peakUsage": 20407869,
+        "frames": {
+          "count": 126,
+          "stalls": 0,
+          "longestMs": 16.80000000000001
+        }
+      }
+    },
+    {
+      "rep": 3,
+      "budget": null,
+      "point": null,
+      "cleanup": {
+        "usage": 3379,
+        "blobs": 0
+      },
+      "run": {
+        "confirmed": 100,
+        "elapsedMs": 2088.300000011921,
+        "firstUploadStartMs": 44.60000002384186,
+        "firstStoredMs": null,
+        "lastStoredMs": null,
+        "peakKeptBytes": 0,
+        "peakKeptFiles": 0,
+        "keptAtEnd": {
+          "files": 0,
+          "bytes": 0
+        },
+        "stats": null,
+        "timerLateMs": {
+          "max": 66.13333001192086,
+          "mean": 2.806331298331055
+        },
+        "pickerToChangeMs": 105.69999998807907,
+        "usageBefore": 0,
+        "peakUsage": 0,
+        "frames": {
+          "count": 121,
+          "stalls": 1,
+          "longestMs": 66.70000000000005
+        }
+      }
+    },
+    {
+      "rep": 3,
+      "budget": 25,
+      "point": null,
+      "cleanup": {
+        "usage": 642927,
+        "blobs": 0
+      },
+      "run": {
+        "confirmed": 100,
+        "elapsedMs": 1755.7999999523163,
+        "firstUploadStartMs": 42,
+        "firstStoredMs": 463.5999999642372,
+        "lastStoredMs": 952.1999999880791,
+        "peakKeptBytes": 25000005,
+        "peakKeptFiles": 15,
+        "keptAtEnd": {
+          "files": 0,
+          "bytes": 0
+        },
+        "stats": {
+          "attemptedBytes": 25000005,
+          "storedBytes": 25000005,
+          "peakStagedBytes": 25000005,
+          "quotaErrors": 0,
+          "refused": {
+            "too-large": 1
+          }
+        },
+        "timerLateMs": {
+          "max": 9.733330035762776,
+          "mean": 1.3966651023841752
+        },
+        "pickerToChangeMs": 99.80000001192093,
+        "usageBefore": 0,
+        "peakUsage": 25474098,
+        "frames": {
+          "count": 105,
+          "stalls": 0,
+          "longestMs": 16.80000000000001
+        }
+      }
+    },
+    {
+      "rep": 3,
+      "budget": 50,
+      "point": null,
+      "cleanup": {
+        "usage": 762780,
+        "blobs": 0
+      },
+      "run": {
+        "confirmed": 100,
+        "elapsedMs": 1673,
+        "firstUploadStartMs": 38.10000002384186,
+        "firstStoredMs": 209.9000000357628,
+        "lastStoredMs": 1181.9000000357628,
+        "peakKeptBytes": 46666676,
+        "peakKeptFiles": 28,
+        "keptAtEnd": {
+          "files": 0,
+          "bytes": 0
+        },
+        "stats": {
+          "attemptedBytes": 46666676,
+          "storedBytes": 46666676,
+          "peakStagedBytes": 46666676,
+          "quotaErrors": 0,
+          "refused": {}
+        },
+        "timerLateMs": {
+          "max": 10.033329988079117,
+          "mean": 1.2503317022649645
+        },
+        "pickerToChangeMs": 91.70000004768372,
+        "usageBefore": 0,
+        "peakUsage": 47192842,
+        "frames": {
+          "count": 100,
+          "stalls": 0,
+          "longestMs": 16.80000000000001
+        }
+      }
+    },
+    {
+      "rep": 3,
+      "budget": 100,
+      "point": null,
+      "cleanup": {
+        "usage": 753557,
+        "blobs": 0
+      },
+      "run": {
+        "confirmed": 100,
+        "elapsedMs": 1749,
+        "firstUploadStartMs": 46,
+        "firstStoredMs": 174.5,
+        "lastStoredMs": 1291.3999999761581,
+        "peakKeptBytes": 45000009,
+        "peakKeptFiles": 27,
+        "keptAtEnd": {
+          "files": 0,
+          "bytes": 0
+        },
+        "stats": {
+          "attemptedBytes": 45000009,
+          "storedBytes": 45000009,
+          "peakStagedBytes": 45000009,
+          "quotaErrors": 0,
+          "refused": {}
+        },
+        "timerLateMs": {
+          "max": 18.93332996423726,
+          "mean": 1.442664900238408
+        },
+        "pickerToChangeMs": 68.10000002384186,
+        "usageBefore": 0,
+        "peakUsage": 45507810,
+        "frames": {
+          "count": 106,
+          "stalls": 0,
+          "longestMs": 16.799999999999955
+        }
+      }
+    }
+  ]
+}

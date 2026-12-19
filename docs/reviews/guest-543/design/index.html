@@ -1,0 +1,505 @@
+<!doctype html>
+<html lang="en">
+<!-- Icons from Lucide
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+-->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Vora · Private sharing walkthrough</title>
+<style>
+*{box-sizing:border-box}
+:root{font:100%/1.45 'Instrument Sans',system-ui,sans-serif;color:#19191c;background:#fafafa;--rule:#d4d4d8;--muted:#52525b}
+body,h1,h2,h3,p{margin:0}body{overflow-wrap:anywhere}h1{font-size:1.45rem;line-height:1.25;letter-spacing:-.025em}h2{font-size:1.1rem}h3{font-size:1rem}
+button,select{font:inherit;background:white;color:inherit;border:1px solid #c7c7ce;border-radius:.55rem;cursor:pointer;padding:.6rem .88rem;max-width:100%;min-width:44px;min-height:46px;font-weight:570;font-size:.94rem;line-height:1.3;overflow-wrap:anywhere}
+button:hover,select:hover{background:#efeff1}button:active{box-shadow:inset 0 1px 4px #0002}
+button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #3455d1;outline-offset:3px}h1:focus{outline:none}
+button,.line{display:inline-flex;gap:.5rem;align-items:center;justify-content:center}
+svg{display:block;width:1.17rem;height:1.17rem;flex:none}.solid{background:#19191c;color:#fff;border-color:#19191c}.solid:hover{background:#39393d}
+.red{color:#9b2434;border-color:#d9acb4}.ghost{border-color:transparent;background:transparent}.wide{width:100%}
+.row,.spread{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}.spread{justify-content:space-between}
+.stack{display:grid;grid-template-columns:minmax(0,1fr);gap:.86rem;align-content:start}.tight{gap:.3rem}
+.small,.note,aside p{font-size:.91rem;color:var(--muted)}
+.lab{background:#f1f1f3;border-bottom:1px solid var(--rule);padding:.5rem 1rem}
+.lab>div,.layout{max-width:61rem;margin:auto}
+.lab label{flex:1;min-width:min(100%,10rem)}select{width:100%;background:#fff;padding-inline:.56rem}
+.layout{padding:1.5rem .85rem;display:grid;grid-template-columns:minmax(0,1fr);gap:1.25rem;align-items:start}
+main{min-width:0;background:#fff;border:1px solid var(--rule);border-radius:1rem;box-shadow:0 3px 12px #00000006}
+.mast{border-bottom:1px solid var(--rule);padding:.44rem .95rem;background:#f4f4f5;border-radius:1rem 1rem 0 0}
+.logo{font-size:1.23rem;font-weight:760;letter-spacing:-.035em}.area{padding:1.15rem}
+.tag,.eyebrow{font-weight:630;line-height:1.4;font-size:.84rem}
+.eyebrow{color:#575760;letter-spacing:.06em;text-transform:uppercase;font-size:.77rem}
+.tag{display:inline-flex;align-items:center;gap:.42rem;background:#f3f3f5;border-radius:.5rem;padding:.45rem .66rem}
+.tag svg{width:1rem;height:1rem}.green{background:#e4f3ec;color:#10563c}.amber{background:#fcf0de;color:#73410f}
+.face{display:grid;place-items:center;border-radius:50%;width:2.75rem;height:2.75rem;background:#f2e0da;color:#6f3834;font-weight:650}.face.b{background:#ddece7;color:#225247}
+.grow{flex:1;min-width:min(100%,7rem)}
+.tile,.box,.note{border-radius:.75rem;border:1px solid var(--rule);padding:1rem}.note{background:#f6f6f7;border:0}
+.tile{text-align:left;justify-content:flex-start;gap:.9rem;padding:.6rem}.tile .art{width:4.2rem;height:4.2rem}
+.art{display:block;width:100%;height:auto;max-height:18rem;border-radius:.6rem;background:#f5e5d1}.cover{max-height:11.4rem}.art.mini{max-height:9rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));gap:.65rem}
+hr{border:none;border-top:1px solid var(--rule);width:100%;margin:0}
+aside{padding:.8rem .4rem}aside section{padding-block:.7rem}aside h2{font-size:1.15rem}aside button{font-size:.88rem}
+progress{width:100%;height:1.1rem;accent-color:#1a1a1b}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(100%)}
+@media(min-width:53rem){.layout{grid-template-columns:minmax(0,1fr) minmax(16rem,19rem);gap:2rem}.area{padding:1.55rem}.cover{max-height:17rem}.lab label{max-width:29rem}aside{position:sticky;top:1rem}}
+@media(max-width:35rem){.lab{padding:.38rem .72rem}.lab b{display:none}.layout{padding:.6rem}.area{padding:.9rem}.mast{padding:.4rem .8rem}.tile{flex-wrap:wrap}.tile .art{width:3.55rem;height:3.55rem}.box{padding:.78rem}.mast .ghost{padding-inline:.35rem}.grid{grid-template-columns:1fr}}
+
+.line{flex-wrap:wrap}.logo{white-space:nowrap}
+@media(max-width:355px){
+ .layout{padding:6px}.mast,.lab,.box,.note,.area{padding:10px}
+ .mast .line{gap:5px}.row,.spread{gap:8px}
+ button,select{padding-inline:10px}.lab label{min-width:min(100%,120px)}
+ .lab>div{gap:4px}button svg{max-width:23px;max-height:23px}.tag{padding:8px}
+ .tile .art{width:52px;height:52px}
+}
+
+.lab label{position:relative;display:flex;align-items:center}
+#summary{display:block;flex:1;border-radius:.55rem;background:#fff;border:1px solid #c7c7ce;padding:.67rem 2rem .67rem .64rem;font-size:.94rem;font-weight:570;line-height:1.35;min-height:46px}
+#summary::after{content:'';position:absolute;width:8px;height:8px;top:calc(50% - 6px);right:14px;border-bottom:2px solid;border-right:2px solid;transform:rotate(45deg)}
+.lab select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.lab label:focus-within{outline:3px solid #3455d1;outline-offset:3px;border-radius:.55rem}
+</style>
+<body>
+<svg width="0" height="0" style="position:absolute;width:0;height:0" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="sun" x1="0" x2="0.2" y1="0" y2="1"><stop stop-color="#f4be9f"/><stop offset="1" stop-color="#fff3c3"/></linearGradient>
+<g id="bloom"><circle fill="#fff9dc" cy="-7" r="6"/><circle fill="#fff9dc" cx="7" r="6"/><circle fill="#fff9dc" cy="7" r="6"/><circle fill="#fff9dc" cx="-7" r="6"/><circle fill="#ed9861" r="4"/></g>
+<g id="sprig"><path d="M0 0Q-27-27-16-67M-10-14Q30-36 20-70" stroke="#214d3c" fill="none" stroke-width="4"/>
+<path fill="#628262" d="M-16-38Q-49-46-48-70Q-20-60-16-38M10-32Q43-34 48-59Q18-50 10-32"/><use href="#bloom" x="-16" y="-69"/><use href="#bloom" x="20" y="-70"/></g>
+<symbol id="lake" viewBox="0 0 600 320">
+<rect width="600" height="320" fill="url(#sun)"/><circle cx="330" cy="123" r="61" fill="#fff6c9"/>
+<path d="M0 70Q100 60 260 174L368 184Q490 80 600 65V216H0Z" fill="#b8a18e"/>
+<path d="M0 86Q100 96 286 203H333Q480 117 600 111V239H0Z" fill="#637f70"/>
+<path d="M0 204H600V320H0Z" fill="#90b3ab"/><path d="M285 217h90m-71 19h35m-52 19h102m-90 14h52" stroke="#ffefba" stroke-width="5" stroke-linecap="round"/>
+<path d="M0 240Q148 196 261 320H0ZM370 320Q520 203 600 238V320" fill="#265c51"/>
+<path d="M176 307V145a126 114 0 0 1 252 0v162" stroke="#fffdf2" fill="none" stroke-width="11"/>
+<use href="#sprig" transform="translate(235 59) rotate(-94) scale(1.3)"/><use href="#sprig" transform="translate(187 145) rotate(14) scale(1.3)"/>
+<use href="#sprig" transform="translate(409 112) rotate(-25)"/><use href="#sprig" transform="translate(431 176) rotate(20)"/>
+<path d="M0 2Q313 183 600 4" stroke="#423332" fill="none" stroke-width="3"/>
+<path d="M30 29L101 60L180 83L262 94L350 93L431 81L517 52L578 20" fill="none" stroke="#fffad2" stroke-dasharray="1 79" stroke-width="12" stroke-linecap="round"/>
+<use href="#sprig" transform="translate(40 350) rotate(22) scale(2.5)"/><use href="#sprig" transform="translate(545 360) rotate(-22) scale(2.2)"/>
+</symbol>
+<symbol id="selfie" viewBox="0 0 600 320">
+<use href="#lake" width="600" height="320"/>
+<g transform="rotate(10 200 150)">
+<rect x="100" y="38" width="192" height="272" rx="98" fill="#51332d"/>
+<path fill="#9a4633" d="M76 363Q108 223 198 229T330 358Z"/>
+<rect x="181" y="190" width="49" height="77" rx="24" fill="#c78357"/>
+<rect x="137" y="80" width="135" height="153" rx="68" fill="#e5a979"/>
+<path d="M120 174Q96 6 227 53Q290 62 279 141Q244 119 220 84Q182 155 120 174" fill="#51332d"/>
+<use href="#bloom" transform="translate(137 125) scale(1.65)"/>
+<path d="M169 161q11-14 22 0m36 0q11-14 22 0m-56 32q18 18 36-1" stroke="#543128" fill="none" stroke-width="6" stroke-linecap="round"/>
+</g>
+<g transform="rotate(-13 392 150)">
+<path fill="#173f41" d="M272 342Q274 214 397 219Q492 209 540 366Z"/>
+<rect x="358" y="179" width="52" height="82" rx="23" fill="#81432f"/>
+<rect x="318" y="60" width="137" height="158" rx="66" fill="#a85c43"/>
+<path d="M318 148Q282 131 303 107Q287 71 316 58Q314 28 348 34Q371 6 397 32Q434 10 445 49Q482 48 474 89Q493 115 455 144Q454 94 422 89Q397 117 376 98Q361 123 331 103Z" fill="#30262c"/>
+<path d="M338 145q11-12 22 0m38 0q11-12 22 0m-61 33q20 20 40-1" stroke="#352228" fill="none" stroke-width="6" stroke-linecap="round"/>
+<use href="#sprig" transform="translate(466 310) scale(.74)"/>
+</g></symbol>
+</defs></svg>
+<header class="lab"><div class="spread">
+<b class="small">Vora · Design review</b>
+<label><span class="sr">Choose a prototype scenario</span><span id="summary" aria-hidden="true"></span><select id="scenario"></select></label>
+<button data-go="reset" aria-label="Restart this scenario" id="reset"></button>
+</div></header>
+<div class="layout"><main id="screen"></main><aside id="notes" class="stack" aria-label="Design notes and simulation controls"></aside></div>
+<div class="sr" role="status" aria-live="polite" id="live"></div>
+<script>
+'use strict'
+const icons={"ChevronRight":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-chevron-right\" aria-hidden=\"true\"><path d=\"m9 18 6-6-6-6\"></path></svg>","RotateCcw":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-rotate-ccw\" aria-hidden=\"true\"><path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"></path><path d=\"M3 3v5h5\"></path></svg>","ArrowRight":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-arrow-right\" aria-hidden=\"true\"><path d=\"M5 12h14\"></path><path d=\"m12 5 7 7-7 7\"></path></svg>","ArrowLeft":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-arrow-left\" aria-hidden=\"true\"><path d=\"m12 19-7-7 7-7\"></path><path d=\"M19 12H5\"></path></svg>","MessageCircle":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-message-circle\" aria-hidden=\"true\"><path d=\"M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719\"></path></svg>","Check":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-check\" aria-hidden=\"true\"><path d=\"M20 6 9 17l-5-5\"></path></svg>","Inbox":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-inbox\" aria-hidden=\"true\"><polyline points=\"22 12 16 12 14 15 10 15 8 12 2 12\"></polyline><path d=\"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11\"></path></svg>","UserRound":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-user-round lucide-user-2\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"8\" r=\"5\"></circle><path d=\"M20 21a8 8 0 0 0-16 0\"></path></svg>","ImagePlus":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-image-plus\" aria-hidden=\"true\"><path d=\"M16 5h6\"></path><path d=\"M19 2v6\"></path><path d=\"M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5\"></path><path d=\"m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21\"></path><circle cx=\"9\" cy=\"9\" r=\"2\"></circle></svg>","Smartphone":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-smartphone\" aria-hidden=\"true\"><rect x=\"6\" y=\"2\" width=\"12\" height=\"20\" rx=\"2\" ry=\"2\"></rect><path d=\"M12 18h.01\"></path></svg>","Images":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-images\" aria-hidden=\"true\"><path d=\"m22 11-1.296-1.296a2.4 2.4 0 0 0-3.408 0L11 16\"></path><path d=\"M4 8a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2\"></path><circle cx=\"13\" cy=\"7\" r=\"1\" fill=\"currentColor\"></circle><rect x=\"8\" y=\"2\" width=\"14\" height=\"14\" rx=\"2\"></rect></svg>","Upload":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-upload\" aria-hidden=\"true\"><path d=\"M12 3v12\"></path><path d=\"m17 8-5-5-5 5\"></path><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"></path></svg>","Send":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-send\" aria-hidden=\"true\"><path d=\"M10.03 15.76a3 3 0 0 0-1.8-1.8l-5.71-2.08a1 1 0 0 1 .1-1.8l17-7a1 1 0 0 1 1.3 1.3l-7 17a1 1 0 0 1-1.86-.04z\"></path><path d=\"M20.7 3.3 9.34 14.66\"></path></svg>","X":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-x\" aria-hidden=\"true\"><path d=\"M18 6 6 18\"></path><path d=\"m6 6 12 12\"></path></svg>","RefreshCw":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-refresh-cw\" aria-hidden=\"true\"><path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\"></path><path d=\"M21 3v5h-5\"></path><path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\"></path><path d=\"M8 16H3v5\"></path></svg>","BookmarkCheck":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-bookmark-check\" aria-hidden=\"true\"><path d=\"M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z\"></path><path d=\"m9 10 2 2 4-4\"></path></svg>","Clock3":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-clock-3\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"10\"></circle><path d=\"M12 6v6h4\"></path></svg>","Mail":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-mail\" aria-hidden=\"true\"><path d=\"m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7\"></path><rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\"></rect></svg>","LockKeyhole":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-lock-keyhole\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"16\" r=\"1\"></circle><rect x=\"3\" y=\"10\" width=\"18\" height=\"12\" rx=\"2\"></rect><path d=\"M7 10V7a5 5 0 0 1 10 0v3\"></path></svg>","BookmarkMinus":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-bookmark-minus\" aria-hidden=\"true\"><path d=\"M15 10H9\"></path><path d=\"M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z\"></path></svg>","Bookmark":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-bookmark\" aria-hidden=\"true\"><path d=\"M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z\"></path></svg>","Undo2":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-undo-2\" aria-hidden=\"true\"><path d=\"M9 14 4 9l5-5\"></path><path d=\"M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11\"></path></svg>","Library":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-library\" aria-hidden=\"true\"><path d=\"m16 6 4 14\"></path><path d=\"M12 6v14\"></path><path d=\"M8 8v12\"></path><path d=\"M4 4v16\"></path></svg>","ExternalLink":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-external-link\" aria-hidden=\"true\"><path d=\"M15 3h6v6\"></path><path d=\"M10 14 21 3\"></path><path d=\"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6\"></path></svg>","Users":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-users\" aria-hidden=\"true\"><path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"></path><path d=\"M16 3.128a4 4 0 0 1 0 7.744\"></path><path d=\"M22 21v-2a4 4 0 0 0-3-3.87\"></path><circle cx=\"9\" cy=\"7\" r=\"4\"></circle></svg>","EyeOff":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-eye-off\" aria-hidden=\"true\"><path d=\"M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.8 10.8 0 0 1-1.444 2.49\"></path><path d=\"M14.084 14.158a3 3 0 0 1-4.242-4.242\"></path><path d=\"M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143\"></path><path d=\"m2 2 20 20\"></path></svg>","Trash2":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-trash lucide-trash-2\" aria-hidden=\"true\"><path d=\"M10 11v6\"></path><path d=\"M14 11v6\"></path><path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\"></path><path d=\"M3 6h18\"></path><path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\"></path></svg>","Ban":"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-ban\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"10\"></circle><path d=\"M4.929 4.929 19.07 19.071\"></path></svg>"}
+const $=id=>document.getElementById(id)
+const A='Remy Cole', B='Jules Park', C='Dara Moon', first='Iris & Robin', second='Luca & Val'
+const avatar=name=>'<span aria-hidden="true" class="face '+(name===A?'':'b')+'">'+name.split(' ').map(x=>x[0]).join('')+'</span>'
+const art=(type='lake',size='')=>'<svg class="art '+size+'" role="img" aria-label="'+(type==='lake'?'Flower arch by the lake at dusk':'Selfie of two guests by the flower arch')+'" viewBox="0 0 600 320" preserveAspectRatio="xMidYMid slice"><use href="#'+type+'"/></svg>'
+const btn=(go,label,icon='',css='',name='')=>'<button data-go="'+go+'" class="'+css+'"'+(name?' aria-label="'+name+'"':'')+'>'+(icons[icon]||'')+label+'</button>'
+const primary=(go,label,icon='',name='')=>btn(go,label,icon,'solid',name)
+const tag=(icon,label,css='')=>'<span class="tag '+css+'">'+icons[icon]+label+'</span>'
+const line=(...xs)=>'<div class="row">'+xs.join('')+'</div>'
+const note=x=>'<div class="note">'+x+'</div>'
+const box=(...xs)=>'<div class="stack box">'+xs.join('')+'</div>'
+const sub=x=>'<p class="small">'+x+'</p>'
+const person=(who,description)=>line(avatar(who),'<div class="grow"><strong>'+who+'</strong>'+sub(description)+'</div>')
+const tile=(go,label,detail,img='lake')=>btn(go,art(img)+'<span class="stack tight grow">'+label+'<span class="small">'+detail+'</span></span>'+icons.ChevronRight,'','tile wide')
+const scenes=[
+ ['Guest requests a chat','guest',{invite:'none'}],
+ ['Incoming invitation','inbox',{invite:'pending',user:B}],
+ ['Share from a device','attach',{}],
+ ['Share an existing upload','uploads',{}],
+ ['Android share sheet','android',{source:'android'}],
+ ['Transfer interrupted','failed',{}],
+ ['Delivery uncertain','unknown',{source:'android'}],
+ ['Unopened photo','photo',{}],
+ ['Viewed photo','photo',{viewed:true,user:B}],
+ ['Saved for both','photo',{viewed:true,saved:true,user:B}],
+ ['Private copy after expiry','expired',{viewed:true,user:B,copies:[B]}],
+ ['Offline return','offline',{viewed:true,user:B}],
+ ['Attachment unavailable','unavailable',{}],
+ ['Library disabled','photo',{viewed:true,user:B,library:false}],
+ ['Messaging disabled','disabled',{messaging:false}],
+ ['Another wedding','blocked',{user:'Sam Day'}],
+ ['Only me','owner',{hidden:false}],
+ ['Hidden by admin','owner',{}],
+ ['Review requested','admin',{requested:true}],
+ ['Hard takedown','removed',{removed:true}],
+ ['Notification & return','notification',{user:B}],
+ ['Blocked or ineligible','blocked',{user:'Sam Day',unavailable:true}],
+]
+$('scenario').innerHTML=scenes.map(([label],i)=>'<option value="'+i+'">'+(i+1)+' · '+label+'</option>').join('')
+$('reset').innerHTML=icons.RotateCcw
+let s
+function reset(i=Number($('scenario').value)){
+ $('scenario').value=String(i)
+ const [,page,o]=scenes[i]
+ s={page, user:A,invite:'accepted',peer:B,source:'device',library:true,messaging:true,viewed:false,saved:false,fresh:false,hidden:true,requested:false,removed:false,sender:A,sent:['photo','offline','notification'].includes(page),expired:page==='expired',copies:[],...o}
+ render()
+}
+function render(){
+ const p=s.page, owner=s.user===A, other=owner?s.peer:A, ready=s.invite==='accepted', pending=s.invite==='pending'
+ const admin=['admin','reject'].includes(p)
+ const guest=s.user==='Sam Day', wedding=guest?second:first
+ const title=s.source==='event'?'The ceremony arch':['hidden','only'].includes(s.source)?'After the vows':'Lakeside selfie'
+ const image=s.source==='event'?'lake':'selfie'
+ const source=s.source==='event'?'Event gallery · '+first:s.source==='hidden'?'My uploads · Hidden by admin':s.source==='only'?'My uploads · Only me':s.source==='android'?'Android Photos · selfie.jpg':'From device · selfie.heic'
+ const copied=s.copies.includes(s.user)
+ const action=(go,label)=>btn(go,label,'ArrowRight','wide')
+ let heading='',body='',why='',demo='',check='',kicker=wedding
+ function view(h,b,r,d='',c=''){heading=h;body=b;why=r;demo=d;check=c}
+ const back=btn('inbox','Messages','ArrowLeft','ghost')
+ const cancel=btn('cancel','Cancel')
+ const copyHint=s.library?'Either of you can keep a private Library copy.':'Library copies are unavailable on this site.'
+ const reviewCard=()=>person(other,'Private conversation')+art(image,'mini')+sub(title+' · '+source)
+ const visible=s.hidden?'You and the admins can see this upload. Other guests can’t browse it.':'Your gallery setting keeps this upload private.'
+ switch(p){
+ case 'guest':
+ view(other,art('lake','cover')+person(other,'Wedding guest · '+first)+
+ (ready?line(primary('thread','Open chat','MessageCircle')):pending||s.invite==='declined'?note('Chat request sent. You can chat once '+other+' accepts.'):box('<h2>Private chat</h2>',sub('The invitation shares your name only. Text and photos wait until you both agree. Your profile and follows stay the same.'),line(primary('ask','Request chat','MessageCircle')))),
+ 'Keep the wedding and attendee together. This is a restricted guest page with Following off. A request carries no photo, message or composer.',
+ pending?action('switch','See Jules’s inbox'):!ready?'':action('switch','Switch guest'),
+ 'Can a guest predict what the other person receives?')
+ break
+ case 'inbox': {
+ const incoming=pending&&!owner
+ view('Messages', (s.status&&!s.sent?note(s.status):'')+(incoming?box('<h2>Message requests · 1</h2>',person(A,'Would like to chat and share photos.'),sub('Accept to start a private chat. This leaves your profile and follows unchanged.'),line(primary('accept','Accept','Check','Accept chat request from '+A),btn('decline','Decline','','','Decline chat request from '+A))):s.invite==='declined'&&!owner?note('Request declined. Remy won’t be notified.'):!ready?sub('No conversations yet.'):'')+
+ (ready?btn('thread',avatar(other)+'<span class="grow">'+other+sub(s.sent?'Private message':'Conversation started')+'</span>'+icons.ChevronRight,'','tile wide'):'')+
+ (owner&&!ready?line(btn('guest','View attendee','UserRound')):''),
+ 'Requests sit above conversations. Accessible button names include the sender. Declining removes the invitation and leaves the sender’s response unchanged.',
+ s.invite!=='none'?action('switch',owner?'See Jules’s inbox':'See Remy’s view'):'','Can the recipient find the invitation without opening a profile?')
+ break}
+ case 'thread':
+ view(other,person(other,'Private conversation')+note(s.status||'Unsaved messages disappear 12 hours after viewing.')+(s.sent?tile('photo','Private photo','Open attachment',image):'')+line(primary('attach','Share a photo or video','ImagePlus'),back),
+ 'Only accepted contacts get a composer. Inbox and notification previews stay content-free. This study focuses on attachments.',action('android','Try Android share sheet'))
+ break
+ case 'attach':
+ view('Share privately',person(other,'Recipient')+sub('Only you and '+other+' see the message unless reported. '+copyHint)+
+ '<div class="grid">'+btn('device','From device','Smartphone')+btn('uploads','My uploads','Images')+'</div>'+note('Choosing from iCloud? Start with one photo and wait for the original to download. Keep Vora open during upload.')+line(cancel),
+ 'Show the recipient before selection. Native picker delay and Vora transfer time are distinct. The device picker here returns one synthetic HEIC sample.',action('android','Try Android share sheet'))
+ break
+ case 'uploads':
+ view('My uploads',person(other,'Recipient')+tile('event','The ceremony arch',first+' · Wedding guests')+(owner&&!s.removed&&s.hidden?tile('hidden','After the vows','Only me · Hidden by admin','selfie'):'')+line(cancel),
+ 'The sender chooses a reviewed upload. A gallery restriction and a private share can coexist. No new access to the source is granted.')
+ break
+ case 'android':
+ kicker='Android · Share to Vora'
+ view('Choose a destination',art('selfie','mini')+sub('selfie.jpg · Nothing uploaded yet.')+'<h2>Send privately</h2>'+
+ (owner? [B,C]:[A]).map(w=>btn(w===C?'dara':'jules',avatar(w)+'<span class="grow">'+w+'</span>'+icons.ChevronRight,'','tile wide')).join('')+
+ '<hr>'+line(btn('normal','Continue to upload','Upload'),cancel),
+ 'Only eligible conversations appear. Cancel discards the selection. A normal upload is an explicit alternative with its own audience check. This simulates a share received from Android Photos.','',
+ 'Does the guest check the name before sending?')
+ break
+ case 'normal':
+ view('Regular upload',art('selfie','mini')+sub('selfie.jpg')+note('You chose a regular upload. Choose a destination and audience before submitting. No private message was sent.')+line(btn('android','Back to destinations','ArrowLeft'),cancel),
+ 'End of the regular upload branch. No Event is selected by the private flow.')
+ break
+ case 'confirm':
+ view('Send privately?',reviewCard()+note('Sharing leaves the gallery audience unchanged. '+copyHint)+line(primary('send','Send to '+other,'Send'),cancel)+(s.source==='android'?line(btn('android','Change recipient')):''),
+ 'Put the full name directly on Send, adjacent to a final preview. No upload starts before confirmation. Changing recipients requires another confirmation.')
+ break
+ case 'upload':
+ view('Sending to '+other,sub(source)+'<label for="transfer">Uploading · 62%</label><progress id="transfer" max="100" value="62"></progress>'+note('Keep Vora open until delivery is confirmed.')+line(btn('stop','Cancel upload','X')),
+ 'The progress indicator names the phase. This fixture pauses so you can try cancellation or interruption before delivery.',action('deliver','Complete transfer')+action('failed','Interrupt upload')+action('unknown','Lose delivery confirmation'))
+ break
+ case 'failed':
+ view('Upload interrupted',reviewCard()+note('The upload stopped before sending. Check your connection, keep this screen open and retry.')+line(primary('send','Retry upload','RefreshCw'),cancel),
+ 'A known pre-send failure can offer the same selection again if it is still available. After a reload, ask for reselection.',action('attach','Simulate lost selection'))
+ break
+ case 'unknown':
+ view('Delivery unconfirmed',person(other,'Recipient')+note('The upload finished, but we couldn’t confirm delivery. Check Messages or retry this send once connected.')+line(primary('deliver','Retry send','RefreshCw'),btn('check','Check Messages','Inbox')),
+ 'The app retains the original send key and recipient for retry. No recipient change, second upload or regular draft while confirmation is uncertain. The sample inbox assumes the send succeeded.')
+ break
+
+ case 'photo': {
+ const stamp=new Date(Date.UTC(2026,5,14,9,15+15*((s.unsaves||1)-1)))
+ const time=s.fresh?new Intl.DateTimeFormat('en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZone:'UTC'}).format(stamp).replace('AM','am').replace('PM','pm'):'Sun, Jun 14 at 7:40 am'
+ const status=(s.saved?tag('BookmarkCheck','Saved for both','green'):s.viewed?tag('Clock3','Expires '+time):'')+(!s.viewed?tag('Mail','Unopened'):'')
+ const shared=s.saved?'Either of you can undo this. '+(s.viewed?'Unsaving starts a new 12-hour period.':'The timer won’t start until this message is viewed and unsaved.'):!s.viewed?'You can unsend until '+other+' views this. Unsaved messages expire 12 hours after viewing.':(s.fresh?'Unsaved for both. A new 12-hour period has started.':'Viewed at 7:40 pm. Opening again won’t extend the deadline.')
+ const sender=s.user===s.sender
+ const origin=s.source==='event'?btn('origin','Open Event gallery','ExternalLink'):''
+ view(other,line(tag('LockKeyhole','Privately shared'),status)+
+ art(image,'cover')+sub((sender?'You sent':'From '+other)+' · Sat, Jun 13 at 7:35 pm')+
+ '<div class="stack tight"><h2>In this chat</h2>'+sub(shared)+line(primary(s.saved?'unsave':'save',s.saved?'Unsave for both':'Save in chat for both',s.saved?'BookmarkMinus':'Bookmark'),!s.viewed?btn('withdraw','Unsend','Undo2'):'')+'</div><hr>'+
+ '<div class="stack tight"><h2>Your Library</h2>'+(!s.library?sub('Library is disabled on this site. You can still save this message for both of you.'):copied?sub('Your private copy stays after chat expiry.')+line(btn('library','Open my copy','Library')):sub('Only you see your copy. It uses your storage, survives chat expiry and leaves the timer unchanged.')+line(btn('copy','Keep a private copy','Library')))+'</div>'+line(back,origin),
+ 'One fixed deadline replaces a ticking counter. In the app, format the server time locally. Use only returned source links. The sample uses a fixed clock and a fresh 12 hours from each unsave of a viewed message.',
+ (!s.viewed?action('view','Show recipient viewing it'):action('switch','Switch to '+other))+
+ (s.viewed&&!s.saved?action('expire','Advance past expiry'):'')+(s.viewed&&!s.saved?action('offline','Go offline'):'')+
+ (['only','hidden'].includes(s.source)&&owner?action('owner','Check gallery privacy'):''),
+ 'Ask each guest to keep a photo, then undo a shared save. Who can still open each copy?')
+ break}
+ case 'origin':
+ view('Event gallery',art('lake')+'<h2>The ceremony arch</h2>'+line(tag('Users','Wedding guests'),btn('photo','Back to chat','ArrowLeft')),
+ 'This approved Event source already belongs to both guests’ visible gallery. Device photos and the hidden sample omit the source link.')
+ break
+ case 'library':
+ kicker='My Library'
+ view('Private copy',art(image)+line(tag('LockKeyhole','Only me','green'))+sub('This is your independent copy. Chat expiry leaves it here.')+line(btn(s.expired?'expired':'photo','Back to chat','ArrowLeft')),
+ 'A Library copy belongs to the current user. No shared save is implied. Downloading to the phone is a separate task.')
+ break
+ case 'expired':
+ view(other,note('This message has expired for both of you.')+(copied?line(btn('library','Open my private copy','Library')):'')+line(back),
+ 'Show a generic notice on return from an expired attachment. Remove the tile, image, name of the file and source links. Each person keeps any copy they made.',
+ action('switch','Check '+other+'’s view'))
+ break
+ case 'offline':
+ view('You’re offline',note('Reconnect to refresh your messages. Existing deadlines continue while you’re away.')+line(btn('reconnect','Try again','RefreshCw')),
+ 'Hide private content until access and expiry are checked on restoration. This is a proposed stale-screen treatment. No send is queued.',
+ action('expire','Reconnect after expiry'))
+ break
+ case 'unavailable':
+ view('Attachment unavailable',note('This photo can’t be opened. Return to Messages to check the conversation.')+line(back),
+ 'Omit the preview, identifying details, links and copy actions when access is lost. Connection failures need a distinct retry path.')
+ break
+ case 'notification':
+ kicker='Lock screen · 7:38 pm'
+ view('New message',note('Open Vora to check Messages.')+line(primary('resume','Open Vora','Inbox')),
+ 'Simulated notification only. No sender name, wedding, thumbnail or message body. A phone may require permission or installation. Verify on a real locked device.',action('signout','Simulate account change'))
+ break
+ case 'resume':
+ view('Messages',person(A,'Private message')+note('Conversation opened. A new message is below the current view.'),
+ 'This fixture pauses just before the unread card enters the viewport. A notification tap, background tab or offscreen item should leave it unopened.',
+ action('reveal','Bring message into view')+action('background','Hide the tab'))
+ break
+ case 'background':
+ kicker='App in background'
+ view('Vora',note('Private content hidden.'),
+ 'A hidden tab or background app should not start the timer. Recheck account access and message expiry on return.',action('resume','Return to conversation')+action('signout','Simulate logout'))
+ break
+ case 'signout':
+ kicker='Vora'
+ view('Session ended',note('Sign in again to open Messages.'),
+ 'On logout or account switch, discard cached thread data, media and pending selections. The next account must see none of them.',action('reset','Restart notification example'))
+ break
+ case 'disabled':
+ kicker='Vora'
+ view('Messaging unavailable',note('Messaging is turned off on this site. No photo was sent.')+line(btn('directory','Return to attendees','Users')),
+ 'A stale link gets a neutral explanation. Remove chat from navigation, guest actions and share choices. Leave uploads and gallery visibility unchanged.')
+ break
+ case 'directory':
+ view('Attendees',person(B,'Wedding guest')+person(A,'Wedding guest')+art('lake','mini'),
+ 'With Messaging off, the accessible attendee directory stays usable without chat controls.')
+ break
+ case 'blocked':
+ view(s.unavailable?'Messaging unavailable':'Page unavailable',note('This page isn’t available to your account.')+line(btn('wedding','Return to my wedding','ArrowLeft')),
+ s.unavailable?'Blocking or a missing membership must leave no chat action or explanation that reveals the other account. Admin privileges alone do not count as shared attendance.':'Sam belongs only to Luca & Val. A link into the other restricted wedding reveals no event name, guest identity, media or counts. The guest picker and share flow must also respect this boundary.')
+ break
+ case 'wedding':
+ view(second,art('lake','cover')+person('Sam Day','Wedding guest')+person('Alex Brook','Wedding guest'),
+ 'The second guest list has no overlap with the first. The sample shows Sam’s permitted wedding only.',action('blocked','Try restricted guest link'))
+ break
+ case 'owner':
+ kicker='My uploads'
+ view('After the vows',art('selfie','cover')+line(tag('LockKeyhole','Only me'),s.hidden?tag('EyeOff','Hidden by admin','amber'):s.cleared?tag('Check','Cleared by admin','green'):'')+
+ sub(visible+(s.cleared?' Admin clearance left “Only me” in place. Old public links stay revoked.':s.kept?' Review complete. The gallery restriction stays in place.':''))+
+ (s.shared?note('Privately shared with '+B+'. The gallery audience stays the same.'):'')+
+ (s.hidden?box('<h2>Gallery review</h2>',sub('You can send a private copy. Only an admin can lift the gallery restriction.'),s.requested?line(tag('Clock3','Review requested')):s.kept?line(tag('EyeOff','Kept hidden')):line(btn('request','Request review','Send'))):'')+
+ line(primary('private','Share privately','MessageCircle'),btn('delete','Delete upload','Trash2','red')),
+ 'Separate the owner’s audience, the admin restriction and any private send. A message does not publish the source. This example has no active public link.',
+ s.hidden?action('admin','Switch to admin'):action('hide','Simulate admin hide'),
+ 'Ask the owner who can browse this photo before and after clearance.')
+ break
+ case 'private':
+ view('Send privately',sub('Choose an accepted conversation for “After the vows”.')+btn('choose',avatar(B)+B,'','wide')+line(btn('owner','Cancel')),
+ 'Offer a direct path to the same conversation chooser from an owner’s eligible upload. The original remains restricted.')
+ break
+ case 'admin':
+ kicker='Admin · Gallery moderation'
+ view('Review upload',art('selfie','mini')+person(A,'Uploader')+line(tag('LockKeyhole','Only me'),tag('EyeOff','Hidden by admin','amber'))+
+ (s.requested?sub('The owner requested a review.'):'')+
+ note('Clearing this restriction makes the upload eligible for its chosen audience. “Only me” will still apply.')+
+ line(primary('clear','Clear restriction','Check'),s.requested?btn('keep','Keep hidden','EyeOff'):'',btn('reject','Hard takedown','Ban','red')),
+ 'An admin sees the moderated upload and its audience. Do not show private thread history or recipients here. Decisions below return to the owner view.',action('owner','Return as owner'))
+ break
+ case 'reject':
+ kicker='Admin · Gallery moderation'
+ view('Take down this upload?',note('The owner will lose access to this upload and can’t share it again or request gallery review.')+
+ line(btn('remove','Confirm takedown','Ban','red'),btn('admin','Cancel')),
+ 'Require a distinct confirmation for hard rejection. Do not promise that every previously retained copy will be erased.')
+ break
+ case 'delete':
+ view('Delete this upload?',note('This removes the original from My uploads. Copies already kept by other people may remain.')+
+ line(btn('destroy','Delete upload','Trash2','red'),btn('owner','Cancel')),
+ 'Keep owner deletion available during review. Avoid implying deletion retracts an independent copy.')
+ break
+ case 'removed':
+ view('My uploads',note(s.deleted?'Upload deleted.':'An admin took down this upload. It’s no longer available to view, share or submit for review.'),
+ 'Hard takedown removes the source preview and share controls. Previously retained independent copies are outside this illustration.',action('reset','Restart scenario'))
+ break
+ }
+ const concealed=guest||(!ready&&owner)||['notification','signout','background','offline','resume','upload','unknown'].includes(p)
+ const bar=admin?'Admin':!concealed&&s.messaging?btn('inbox','Messages'+(pending&&!owner?' (1)':''),'Inbox','ghost'):''
+ $('screen').innerHTML='<div class="mast spread"><div class="line"><span class="logo">Vora</span>'+(admin||['notification','signout','background','offline'].includes(p)?'':'<span class="small">· '+s.user+'</span>')+'</div>'+bar+'</div><div class="area stack"><div class="stack tight"><div class="eyebrow">'+kicker+'</div><h1 tabindex="-1">'+heading+'</h1></div>'+body+'</div>'
+ const index=Number($('scenario').value)
+ $('summary').textContent=$('scenario').selectedOptions[0].textContent
+ const role=admin?'gallery admin':['notification','signout','background','offline'].includes(p)?'device preview':s.user
+ $('notes').innerHTML='<div class="stack tight"><span class="eyebrow">Offline prototype · '+(index+1)+' / '+scenes.length+'</span><h2>'+scenes[index][0]+'</h2><p>Viewing as <strong>'+role+'</strong></p></div>'+
+ (demo?'<section class="stack"><h3>Simulate</h3>'+demo+'</section>':'')+
+ '<hr><section class="stack tight"><h3>Design note</h3><p>'+why+'</p></section>'+
+ (check?'<section class="stack tight"><h3>Observe in the pilot</h3><p>'+check+'</p></section>':'')+
+ '<hr><p>All people, weddings and media are fictional. Pick a scenario above to start over. No file access, network or storage.</p>'+
+ line(btn('next',index+1===scenes.length?'First scenario':'Next scenario','ArrowRight'))
+ document.title=heading+' · Vora prototype'
+ if(document.activeElement!==$('scenario'))document.querySelector('h1').focus({preventScroll:true})
+ window.scrollTo(0,0)
+ $('live').textContent=role+' · '+heading+'. '+(p==='photo'?s.saved?'Saved for both.':s.viewed?'Viewed. '+(s.fresh?'New deadline starts now.':''):'Unopened.':'')+(copied&&p==='photo'?' Private Library copy kept.':'')
+}
+$('scenario').onchange=()=>reset()
+document.addEventListener('click',event=>{
+ const go=event.target.closest('button')?.dataset.go
+ if(!go)return
+ let page=go
+ // A canceled picker must leave any previously sent attachment with its original contact.
+ if(['attach','private','android','device','event','hidden','jules','dara'].includes(go)&&!s.draft){
+   s.draft={source:s.source,peer:s.peer}
+ }
+ switch(go){
+ case 'next':return reset((Number($('scenario').value)+1)%scenes.length)
+ case 'reset':return reset()
+ case 'thread':if(s.sent&&s.user!==s.sender)s.viewed=true;break
+ case 'ask':s.invite='pending';page='guest';break
+ case 'accept':s.invite='accepted';page='thread';break
+ case 'decline':s.invite='declined';page='inbox';break
+ case 'switch':s.user=s.user===A?s.peer:A;s.status='';page=s.page==='photo'||s.page==='expired'?s.page:s.user===A&&!s.sent?'guest':'inbox';break
+ case 'view':s.user=s.sender===A?s.peer:A;
+ case 'reveal':s.viewed=true;page='photo';break
+ case 'device':case 'event':case 'hidden':s.source=go;page='confirm';break
+ case 'android':s.source='android';s.ownerFlow=false;break
+ case 'jules':case 'dara':s.peer=go==='dara'?C:B;page='confirm';break
+ case 'cancel':case 'stop':s.status=go==='stop'?'Upload canceled. No message sent.':'Selection canceled. No message sent.';page=s.ownerFlow?'owner':s.source==='android'?'inbox':'thread';break
+ case 'attach':s.ownerFlow=false;break
+ case 'choose':s.peer=B;s.ownerFlow=true;s.source=s.hidden?'hidden':'only';page='confirm';break
+ case 'send':page=['event','hidden','only'].includes(s.source)?'photo':'upload';if(page!=='photo')break
+ case 'deliver':case 'check':
+   s.draft=null;s.sent=true;s.sender=s.user;s.unsaves=0;s.copies=[];s.saved=false;s.fresh=false;s.viewed=false;s.expired=false;s.status='Photo sent privately.'
+   if(['hidden','only'].includes(s.source))s.shared=true
+   page=go==='check'?'inbox':'photo';break
+ case 'save':case 'unsave':s.saved=go==='save';s.fresh=s.viewed&&!s.saved;if(s.fresh)s.unsaves=(s.unsaves||0)+1;page='photo';break
+ case 'copy':s.copies=[...s.copies,s.user];page='photo';break
+ case 'withdraw':s.sent=false;s.shared=false;s.status='Message withdrawn before viewing.';page='thread';break
+ case 'expire':s.status='';s.expired=true;s.sent=false;page='expired';break
+ case 'reconnect':page='photo';break
+ case 'hide':s.hidden=true;s.cleared=false;page='owner';break
+ case 'request':s.requested=true;page='owner';break
+ case 'keep':s.kept=true;s.requested=false;page='owner';break
+ case 'clear':s.kept=false;s.hidden=false;s.requested=false;s.cleared=true;page='owner';break
+ case 'destroy':case 'remove':if(go==='remove'&&['hidden','only'].includes(s.source)){s.sent=false;s.copies=[];s.status='Attachment unavailable.'}s.removed=true;s.deleted=go==='destroy';page='removed';break
+ }
+ if(s.draft&&['cancel','stop','inbox'].includes(go)){
+   Object.assign(s,s.draft)
+   s.draft=null
+   s.ownerFlow=false
+ }
+ s.page=page
+ render()
+})
+reset()
+</script>
+<!-- Lucide SVG icons
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+***
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+</body>
+</html>
