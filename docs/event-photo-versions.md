@@ -6,6 +6,12 @@ metadata summary: location, capture time, and camera information. Format and fil
 size do not establish quality. This is a useful preference, not a proof of image
 fidelity. Every version remains available for inspection, Save, and download.
 
+Open a grouped photo to see a horizontal strip of its visible versions below
+the image. Tap a thumbnail to switch. A check mark and outline identify the
+current photo. **Details** shows the uploader, preferred version, tags and
+metadata for comparison. Save, Favorite and Download act on the selected
+original. Photos with one visible version have no strip.
+
 Grouping applies to JPEG, PNG, HEIC and HEIF photos in the same Event: an
 uploader's own versions (below), and copies from different attendees, such as
 one AirDropped photo that several of them upload (see "Versions from different

@@ -165,6 +165,21 @@ test('attendees discover uploads, browse photos and Save privately without an or
   await expect(page.getByText('Private shower', { exact: true })).toHaveCount(0);
   await expectFitsViewport(page);
   await page.screenshot({ path: testInfo.outputPath('event-gallery.png'), fullPage: true });
+
+  await page.goto(`/events?event_ulid=${fixture.event.ulid}&item=${fixture.media[1].ulid}`);
+  const strip = viewer.getByRole('region', { name: 'Photo versions' });
+  const versions = strip.getByRole('button', { name: /^View version / });
+  await expect(versions).toHaveCount(2);
+  await expect(versions.first()).toHaveAttribute('aria-current', 'true');
+  await expect(versions.last()).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => strip.locator('img').evaluateAll((images: HTMLImageElement[]) => images.filter((image) => image.naturalWidth > 0).length)).toBe(2);
+  await expect(strip.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
+  await page.screenshot({ path: testInfo.outputPath('event-versions.png') });
+  await versions.last().click();
+  await expect(viewer.getByRole('heading')).toHaveText(fixture.media[2].title);
+  await expect(versions.last()).toHaveAttribute('aria-current', 'true');
+  await expect(viewer.getByRole('link', { name: 'Download', exact: true })).toHaveAttribute('href', `/api/events/media/${fixture.media[2].ulid}/download`);
+  await expectFitsViewport(page);
 });
 
 test('organizers create and edit an Event on its own page, and return to the Event', async ({ page, request }, testInfo) => {
