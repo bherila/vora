@@ -209,6 +209,20 @@ jobs:
         if: matrix.task == 'checks'
         run: composer audit --locked --no-interaction
 
+      - uses: pnpm/action-setup@v6
+        if: matrix.task == 'sqlite'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: matrix.task == 'sqlite'
+        with:
+          node-version: '24'
+          cache: pnpm
+      - name: Build the isolated MCP runtime for integration tests
+        if: matrix.task == 'sqlite'
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run build:mcp
+          test -s bootstrap/mcp/runner.cjs
+
       # Both matrix entries must succeed. Each SQLite process has its
       # own in-memory database. The checks job also runs the Event profile.
       - name: Backend tests (SQLite)

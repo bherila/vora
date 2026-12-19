@@ -35,6 +35,8 @@ final class AuthenticateUploadAgent
             return OAuthProtectedResource::unauthorizedResponse($request->bearerToken() ? 'invalid_token' : null, scopes: config('bherila-auth.oauth_server.scopes'))
                 ->header('Access-Control-Expose-Headers', 'WWW-Authenticate');
         }
+        // OAuth access tokens are audience-bound to the original resource.
+        abort_if($request->is('api/mcp/code') && str_starts_with($grant, 'oauth:'), 401);
         $request->attributes->set('upload_agent_grant', $grant);
         $request->setUserResolver(static fn () => $owner);
         $response = $next($request);
