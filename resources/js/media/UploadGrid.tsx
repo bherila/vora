@@ -931,7 +931,7 @@ export function UploadGrid({
           </div>
           {tileGrid}
           {notices}
-          {busy && <p className="mx-4 my-3 rounded-[10px] border border-amber-200 bg-amber-50 px-3 py-2.5 text-[13px] text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">Keep Vora open until uploading finishes. Switching apps or locking your phone pauses uploads; they pick up again when you come back.</p>}
+          {busy && <p className="mx-4 my-3 rounded-[10px] border border-amber-200 bg-amber-50 px-3 py-2.5 text-[13px] text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">Keep Vora open until uploading finishes. Switching apps may pause uploads. Check for files to retry or reselect when you return.</p>}
           {busy && <UploadReminderOptIn reminder={reminder} className="mx-4 mb-3" />}
           {localNote && <div className="mx-4 my-3">{localNote}</div>}
         </>}

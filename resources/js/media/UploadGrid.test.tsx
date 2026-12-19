@@ -343,7 +343,9 @@ describe('on a phone', () => {
 
     expect(await screen.findByRole('button', { name: 'Waiting for uploads…' })).toBeDisabled();
     expect(screen.getByText(/You can submit when uploading finishes \(2 left\)\./)).toBeVisible();
-    expect(screen.getByText(/Keep Vora open until uploading finishes/)).toBeVisible();
+    const reminder = screen.getByText(/Keep Vora open until uploading finishes/);
+    expect(reminder).toBeVisible();
+    expect(reminder).toHaveTextContent('Switching apps may pause uploads. Check for files to retry or reselect when you return.');
     expect(screen.queryByRole('button', { name: /^Remove / })).toBeNull();
 
     await waitFor(() => expect(pending).toHaveLength(2));
