@@ -2,6 +2,7 @@ import { EyeOff, ImagePlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { chatApi } from '@/chat/api';
+import { AttachmentPrivacy } from '@/chat/ChatPrivacy';
 import { PrivatePlayer } from '@/chat/PrivatePlayer';
 import { Button } from '@/components/ui/button';
 import { libraryTerms } from '@/instance';
@@ -20,11 +21,16 @@ export async function uploadAttachment(thread: string, file: File, progress: (te
   return result.ulid;
 }
 
-export function AttachPhoto({ onSend, disabled }: { onSend: (photo: string | File) => void; disabled: boolean }) {
+export function AttachPhoto({ recipient, onSend, disabled }: { recipient: string; onSend: (photo: string | File) => Promise<boolean>; disabled: boolean }) {
   const [choices, setChoices] = useState<Choice[]>([]);
   const [more, setMore] = useState(false);
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<File | Choice | null>(null);
+  const [uploadFailed, setUploadFailed] = useState(false);
+  function choose(photo: File | Choice | null) {
+    setUploadFailed(false);
+    setSelected(photo);
+  }
   const [error, setError] = useState('');
   async function load(next: number) {
     setError('');
@@ -39,18 +45,18 @@ export function AttachPhoto({ onSend, disabled }: { onSend: (photo: string | Fil
   }
   return <details className="mb-2 text-sm">
     <summary className="w-fit cursor-pointer font-medium"><ImagePlus size={16} className="mr-1 inline" />Share a photo or video</summary>
-    <p className="my-2 text-xs text-muted-foreground">Only you and the recipient see this message unless reported. Either of you can keep a private copy in {libraryTerms().name}. Sharing here leaves gallery settings unchanged.</p>
+    <div className="my-2"><AttachmentPrivacy /></div>
     <div className="flex flex-wrap items-center gap-2">
       <label className="cursor-pointer rounded-md border p-2 has-focus-visible:ring">
         From device
         <input type="file" className="sr-only" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,video/*" disabled={disabled}
-          onChange={(e) => { setSelected(e.currentTarget.files?.[0] ?? null); e.currentTarget.value = ''; }} />
+          onChange={(e) => { choose(e.currentTarget.files?.[0] ?? null); e.currentTarget.value = ''; }} />
       </label>
       <Button size="sm" type="button" variant="outline" onClick={() => void load(1)}>My uploads</Button>
     </div>
     {page > 0 && <>
       <div className="my-2 grid max-h-48 grid-cols-4 gap-1 overflow-auto sm:grid-cols-6">
-        {choices.map((choice) => <button key={choice.id} type="button" aria-pressed={choice === selected} onClick={() => setSelected(choice)}
+        {choices.map((choice) => <button key={choice.id} type="button" aria-pressed={choice === selected} disabled={disabled} onClick={() => choose(choice)}
           className="rounded border-2 border-transparent aria-pressed:border-primary">
           {choice.video && <span className="text-xs">Video</span>}
           <img src={'/api/chat/photos/' + choice.id} alt={choice.title || 'Uploaded photo'} loading="lazy" className="aspect-square w-full object-cover" />
@@ -60,14 +66,19 @@ export function AttachPhoto({ onSend, disabled }: { onSend: (photo: string | Fil
       {page > 1 && <Button size="sm" type="button" variant="ghost" onClick={() => void load(page - 1)}>Previous</Button>}
       {more && <Button size="sm" type="button" variant="ghost" onClick={() => void load(page + 1)}>Next</Button>}
     </>}
-    {selected && <div className="my-2 flex items-center gap-2">
-      <span className="truncate">{selected instanceof File ? selected.name : selected.title}</span>
-      <Button type="button" size="sm" disabled={disabled} onClick={() => {
-        onSend(selected instanceof File ? selected : selected.id);
-        setSelected(null);
-        setPage(0);
-      }}>Send privately</Button>
-      <Button type="button" size="sm" variant="ghost" onClick={() => setSelected(null)}>Cancel</Button>
+    {selected && <div className="my-2 flex flex-wrap items-center gap-2">
+      <span className="w-full wrap-anywhere">{selected instanceof File ? selected.name : selected.title || 'Selected upload'}</span>
+      {uploadFailed && <p role="alert">Upload failed. Check your connection and try again.</p>}
+      <Button type="button" className="h-auto min-h-11 max-w-full whitespace-normal wrap-anywhere" disabled={disabled} onClick={async () => {
+        setUploadFailed(false);
+        if (await onSend(selected instanceof File ? selected : selected.id)) {
+          choose(null);
+          setPage(0);
+        } else {
+          setUploadFailed(true);
+        }
+      }}>{uploadFailed ? 'Retry sending to ' : 'Send to '}{recipient}</Button>
+      <Button type="button" disabled={disabled} variant="ghost" onClick={() => choose(null)}>Cancel</Button>
     </div>}
     {error && <p role="alert">{error}</p>}
   </details>;
@@ -91,11 +102,11 @@ export function PrivatePhoto({ id }: { id: string }) {
     return () => { active = false; };
   }, [id]);
   const name = libraryTerms().name;
-  return <div className="space-y-1 text-xs">
+  return <div className="space-y-1 text-xs [&_p]:text-inherit">
     <p><EyeOff className="mr-1 inline" size={14} />Privately shared</p>
     {missing ? <p>Attachment unavailable</p> : video === undefined ? <p>Loading…</p> : video ? <PrivatePlayer src={'/api/chat/messages/' + id + '/play/master.m3u8'} /> : <img loading="lazy" className="max-h-80 rounded object-contain" alt="Private photo" src={'/api/chat/messages/' + id + '/photo'} onError={() => setMissing(true)} />}
     <div className="flex flex-wrap gap-3">
-      {Object.entries(links).map(([label, href]) => <a className="underline" key={label} href={href}>Open {label === 'Library' ? name : label}</a>)}
+      {Object.entries(links).map(([label, href]) => <a className="text-inherit underline" key={label} href={href}>Open {label === 'Library' ? name : label}</a>)}
       {save && <button type="button" className="underline" onClick={() => {
         setSave(false);
         setError('');

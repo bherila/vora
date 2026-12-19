@@ -771,6 +771,7 @@ export function UploadGrid({
         {picker ? 'Waiting for your selection. Your phone may still be downloading photos.'
           : 'Photos in iCloud or other cloud storage may need to download first. Start with a few, then tap Add more.'}
       </p>
+      {holdScreen && <UploadWakeStatus state={screenWake} compact />}
     </div>
     : <div className="flex flex-1 flex-col items-center justify-center gap-1.5 px-6 py-12 text-center">
       <Grid2x2Plus aria-hidden="true" className="size-10 text-zinc-500" strokeWidth={1.5} />
@@ -930,7 +931,7 @@ export function UploadGrid({
           </div>
           {tileGrid}
           {notices}
-          {busy && <p className="mx-4 my-3 rounded-[10px] border border-amber-200 bg-amber-50 px-3 py-2.5 text-[13px] text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">Keep Vora open until uploading finishes. Switching apps or locking your phone pauses uploads; they pick up again when you come back.</p>}
+          {busy && <p className="mx-4 my-3 rounded-[10px] border border-amber-200 bg-amber-50 px-3 py-2.5 text-[13px] text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">Keep Vora open until uploading finishes. Switching apps may pause uploads. Check for files to retry or reselect when you return.</p>}
           {busy && <UploadReminderOptIn reminder={reminder} className="mx-4 mb-3" />}
           {localNote && <div className="mx-4 my-3">{localNote}</div>}
         </>}

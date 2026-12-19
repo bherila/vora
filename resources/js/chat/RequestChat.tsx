@@ -9,7 +9,7 @@ export function RequestChat({ id, name }: { id: string; name: string }) {
   if (status === 'pending') return <span role="status" className="text-sm">Message request sent</span>;
 
   return <div className="flex flex-wrap items-center gap-2">
-    <Button variant="outline" size="sm" disabled={status === 'busy'} onClick={async () => {
+    <Button variant="outline" className="h-auto min-h-11 max-w-full whitespace-normal wrap-anywhere" disabled={status === 'busy'} onClick={async () => {
       setStatus('busy');
       try {
         const { data } = await chatApi.connection(id, 'ask');
@@ -18,7 +18,7 @@ export function RequestChat({ id, name }: { id: string; name: string }) {
       } catch {
         setStatus('error');
       }
-    }}>Connect with {name}</Button>
-    <span className="text-xs text-muted-foreground" role="status">{status === 'error' ? 'Messaging unavailable.' : 'Opens chat or sends a request without a message.'}</span>
+    }}>Chat with {name}</Button>
+    <span className="text-xs text-muted-foreground" role="status">{status === 'error' ? 'Messaging unavailable.' : 'Opens chat or sends a request without text or photos.'}</span>
   </div>;
 }
