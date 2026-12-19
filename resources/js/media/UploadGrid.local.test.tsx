@@ -340,13 +340,17 @@ it('keeps a device-only batch recoverable through a second interruption before r
 it.each([
   { discarded: true, submitted_count: 0 },
   { discarded: false, submitted_count: 1 },
+  { discarded: null, submitted_count: 0 }, // A batch created before discard tracking.
   { submitted_count: 0 }, // Older server cannot distinguish remote discard.
 ])('never brings back a batch that ended elsewhere (%j)', async (status) => {
   await earlierPage(7, SERVER_BATCH, [photo('a', 'a.jpg'), photo('b', 'b.jpg')], ['a', 'b'], { a: 1 });
+  localStorage.setItem('vora:uploads:7', JSON.stringify({ batch: SERVER_BATCH, selected: 1, recorded: status.submitted_count > 0, savedAt: Date.now() }));
   server.mockImplementation(async () => respond({ batch: { ...summary(SERVER_BATCH, 0, 0), ...status }, data: [], meta: { last_page: 1, total: 0 } }));
   render(<Harness />);
-  await waitFor(() => expect(liveEntries()).toEqual([]));
+  await waitFor(() => expect(localStorage.getItem('vora:uploads:7')).toBeNull());
+  expect(liveEntries()).toEqual([]);
   expect(backend.data.get('blobs')!.size).toBe(0);
+  expect(screen.queryByRole('button', { name: 'Reselect files' })).toBeNull();
   expect(screen.queryByRole('region', { name: 'Saved on this device' })).toBeNull();
   expect(screen.queryByRole('region', { name: 'Not submitted' })).toBeNull();
 });
