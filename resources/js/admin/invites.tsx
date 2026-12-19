@@ -1,3 +1,4 @@
+import { InvitationTree } from 'bwh-auth';
 import { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
@@ -27,37 +28,6 @@ interface TreeUser {
 interface InvitesData {
   settings: SignupSettings;
   users: TreeUser[];
-}
-
-interface TreeNodeProps {
-  user: TreeUser;
-  childrenByParent: Map<number, TreeUser[]>;
-}
-
-function TreeNode({ user, childrenByParent }: TreeNodeProps) {
-  const children = childrenByParent.get(user.id) ?? [];
-  return (
-    <li>
-      <div className="flex items-center gap-2 py-1">
-        <span className="font-medium">{user.display_name ?? `User #${user.id}`}</span>
-        {user.trusted_inviter && <Badge>Trusted</Badge>}
-        {user.is_banned && <Badge variant="destructive">Banned</Badge>}
-        <span className="text-xs text-muted-foreground">{user.balance} invite(s)</span>
-        {children.length > 0 && (
-          <span className="text-xs text-muted-foreground">· {children.length} invited</span>
-        )}
-      </div>
-      {children.length > 0 && (
-        // Static class-based indentation per nesting level keeps the tree readable
-        // without inline styles, which the app's CSP (style-src 'self') would block.
-        <ul className="ml-5 border-l border-border pl-2">
-          {children.map((child) => (
-            <TreeNode key={child.id} user={child} childrenByParent={childrenByParent} />
-          ))}
-        </ul>
-      )}
-    </li>
-  );
 }
 
 export function AdminInvitesPage() {
@@ -138,24 +108,11 @@ export function AdminInvitesPage() {
     }
   };
 
-  const { roots, childrenByParent } = useMemo(() => {
-    const users = data?.users ?? [];
-    const byParent = new Map<number, TreeUser[]>();
-    const ids = new Set(users.map((u) => u.id));
-    const rootNodes: TreeUser[] = [];
-
-    for (const user of users) {
-      if (user.referrer_user_id !== null && ids.has(user.referrer_user_id)) {
-        const list = byParent.get(user.referrer_user_id) ?? [];
-        list.push(user);
-        byParent.set(user.referrer_user_id, list);
-      } else {
-        rootNodes.push(user);
-      }
-    }
-
-    return { roots: rootNodes, childrenByParent: byParent };
-  }, [data]);
+  const members = useMemo(() => (data?.users ?? []).map((user) => ({
+    ...user,
+    label: user.display_name ?? `User #${user.id}`,
+    parent: user.referrer_user_id,
+  })), [data]);
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-8">
@@ -250,14 +207,16 @@ export function AdminInvitesPage() {
           <CardDescription>Who invited whom, rooted at users who joined without an invite.</CardDescription>
         </CardHeader>
         <CardContent>
-          {roots.length === 0 ? (
+          {members.length === 0 ? (
             <p className="text-sm text-muted-foreground">No users yet.</p>
           ) : (
-            <ul className="text-sm">
-              {roots.map((user) => (
-                <TreeNode key={user.id} user={user} childrenByParent={childrenByParent} />
-              ))}
-            </ul>
+            <InvitationTree members={members} details={(user) => (
+              <span className="inline-flex items-center gap-2">
+                {user.trusted_inviter && <Badge>Trusted</Badge>}
+                {user.is_banned && <Badge variant="destructive">Banned</Badge>}
+                <span className="text-xs text-muted-foreground">{user.balance} invite(s)</span>
+              </span>
+            )} />
           )}
         </CardContent>
       </Card>

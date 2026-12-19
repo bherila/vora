@@ -81,3 +81,19 @@ it('does not overwrite an unknown policy after settings fail to load', async () 
   expect(screen.getByRole('button', { name: 'Save age settings' })).toBeDisabled();
   expect(put).not.toHaveBeenCalled();
 });
+
+it('shows searchable referrals with local balances and account status', async () => {
+  const page = response();
+  get.mockResolvedValueOnce({ success: true, data: { ...page.data, users: [
+    { id: 1, display_name: 'First', referrer_user_id: null, trusted_inviter: true, balance: 3 },
+    { id: 2, display_name: 'Second', referrer_user_id: 1, is_banned: true, balance: 0 },
+  ] } });
+  render(<AdminInvitesPage />);
+  expect(await screen.findByText('First')).toBeInTheDocument();
+  expect(screen.getByText(/1 invited directly/)).toBeInTheDocument();
+  expect(screen.getByText('Trusted')).toBeInTheDocument();
+  expect(screen.getByText('Banned')).toBeInTheDocument();
+  expect(screen.getByText('3 invite(s)')).toBeInTheDocument();
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'first' } });
+  expect(screen.queryByText('Second')).not.toBeInTheDocument();
+});
