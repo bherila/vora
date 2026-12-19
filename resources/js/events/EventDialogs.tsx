@@ -137,6 +137,7 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, onNavig
   const status = eventMediaStatus(item);
   const taken = takenLabel(item);
   const navDisabled = busy || navigationBusy || confirmDelete;
+  const chooseVersion = item.type === 'photo' && (item.photo_versions?.visible_count ?? 0) > 1 && onChooseVersion;
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
     {/* The whole screen, like a media page: a one-row header, the media as
         large as the viewport allows, and the details beside it on wide
@@ -198,15 +199,19 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, onNavig
           <div className="flex gap-2"><Button variant="outline" disabled={busy} onClick={() => setConfirmDelete(false)}>Keep upload</Button><Button variant="destructive" disabled={busy} onClick={() => void remove()}>{busy ? 'Deleting…' : 'Confirm delete'}</Button></div>
         </div>}
         <div className="grid grid-cols-[minmax(0,1fr)] gap-4 phone-landscape:order-first phone-landscape:-mx-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
-          <div
-            className={cn(MEDIA_STAGE_CLASS, 'touch-pan-y touch-pinch-zoom')}
-            onTouchStart={startSwipe}
-            onTouchEnd={endSwipe}
-            onTouchCancel={() => { touchStart.current = null; }}
-            onClick={toggleFromStage}
-            data-testid="event-media-surface"
-          >
-            <MediaPlayer item={item} className="mx-auto h-full w-full object-contain" onImageSettled={imageSettles && onSettled ? () => onSettled(item.ulid) : undefined} />
+          <div className="min-w-0 space-y-2">
+            <div
+              className={cn(MEDIA_STAGE_CLASS, 'touch-pan-y touch-pinch-zoom',
+                chooseVersion && 'max-h-[calc(100svh-13rem)] sm:max-h-[calc(100svh-10rem)] phone-landscape:max-h-none')}
+              onTouchStart={startSwipe}
+              onTouchEnd={endSwipe}
+              onTouchCancel={() => { touchStart.current = null; }}
+              onClick={toggleFromStage}
+              data-testid="event-media-surface"
+            >
+              <MediaPlayer item={item} className="mx-auto h-full w-full object-contain" onImageSettled={imageSettles && onSettled ? () => onSettled(item.ulid) : undefined} />
+            </div>
+            {chooseVersion && <PhotoVersionsChooser item={item} onChoose={chooseVersion} disabled={navDisabled} />}
           </div>
           <aside className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-3 lg:max-h-[78svh] lg:overflow-y-auto phone-landscape:px-4">
             <TagBadges tags={item.tags} />
@@ -218,7 +223,6 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, onNavig
             {item.type === 'photo' && <PhotoDetails item={item} />}
             {item.owned && item.original_download && <OriginalDownloadControl key={'download-' + item.ulid} item={item} disabled={busy || navigationBusy} onChanged={onRefresh} />}
             <p className="text-xs text-muted-foreground">Favorites are visible to attendees who can access the media. {moduleEnabled('library') ? `Items you save to ${libraryTerms().yours} stay private and retain access; downloads` : 'Downloads'} are stored on your device.</p>
-            {item.type === 'photo' && onChooseVersion && <PhotoVersionsChooser item={item} onChoose={onChooseVersion} disabled={navDisabled} />}
             {onSeparate && item.photo_versions && item.photo_versions.visible_count > 1 && <Button size="sm" variant="outline" disabled={navDisabled} onClick={() => setSeparating(true)}>Separate this version</Button>}
             {separating && <EventPhotoEditor action="separate" photos={[item]} destinations={[]} onClose={(changed) => {
               setSeparating(false);
