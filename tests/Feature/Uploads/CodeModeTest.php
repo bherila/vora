@@ -9,6 +9,8 @@ use App\Models\ProviderInvitation;
 use App\Models\User;
 use App\Services\FileStorageService;
 use BWH\Auth\Models\AuthAuditLog;
+use BWH\Auth\OAuth\Invitations\ApplicationInvitationError;
+use BWH\Auth\OAuth\Invitations\IssuedInvitation;
 use BWH\Auth\Testing\FakeApplicationInvitations;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -149,6 +151,27 @@ final class CodeModeTest extends TestCase
         $this->post($url, $body)->assertOk()->assertViewHas('completed', 1);
         $provider->assertRequestCount(1, 'resend');
         $provider->assertRequestCount(1, 'revoke');
+    }
+
+    public function test_a_batch_shares_the_individual_invitation_limit_and_reserves_every_action_before_sending(): void
+    {
+        $provider = $this->invitationConnection($this->other);
+        $this->postJson('/api/invitations', ['email' => 'first@example.test'])->assertCreated();
+        [$url, $body] = $this->invitationPreview('send', array_map(fn ($i) => "member{$i}@example.test", range(1, 20)));
+        $this->post($url, $body)->assertTooManyRequests();
+        $provider->assertRequestCount(1, 'create');
+    }
+
+    public function test_an_interrupted_batch_stops_and_cannot_be_retried(): void
+    {
+        $provider = $this->invitationConnection($this->other);
+        $provider->respondNext('create', new IssuedInvitation(101, 'pending', now()->addDays(7)->toDateTimeImmutable(), FakeApplicationInvitations::LINK_BASE.'first', true));
+        $provider->refuseNext('create', ApplicationInvitationError::Unavailable);
+        [$url, $body] = $this->invitationPreview('send', ['first@example.test', 'second@example.test', 'third@example.test']);
+        $this->post($url, $body)->assertOk()->assertViewHas('completed', 1)->assertSee('Processing stopped')->assertDontSee(FakeApplicationInvitations::LINK_BASE);
+        $this->post($url, $body)->assertConflict();
+        $provider->assertRequestCount(2, 'create');
+        $this->assertSame('first@example.test', ProviderInvitation::sole()->email);
     }
 
     public function test_preview_does_not_authorize_a_changed_or_revoked_invitation(): void

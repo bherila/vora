@@ -53,6 +53,7 @@ final class AgentInvitationController
                 $this->invitations->target($actor, $action, $entry);
             }
 
+            $this->service->reserveBrowserActions($actor, $count);
             $completed = 0;
             $deadline = microtime(true) + 15;
             foreach ($plan['recipients'] as $entry) {
