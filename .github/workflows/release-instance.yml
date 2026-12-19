@@ -438,16 +438,19 @@ jobs:
             for attempt in 1 2 3 4 5; do
               code=0
               result=$(curl --fail --silent --location --max-redirs 3 --max-time 15 \
-                --output /dev/null --write-out '%{http_code} %{num_redirects}' \
+                --output /dev/null --write-out '%{http_code} %{num_redirects} %header{cf-mitigated}' \
                 "${DEPLOY_HEALTH_URL%/}${path}") || code=$?
-              status=${result%% *}
-              redirects=${result##* }
+              # Only a fixed classification may leave the runner. A marker on
+              # an earlier redirect cannot identify the final response.
+              read -r status redirects marker <<< "$result"
+              challenge=unconfirmed
+              if [[ "$marker" == challenge ]]; then challenge=detected; fi
               if [[ "$code" == 0 && "$status" == 200 ]]; then
                 echo "Health check passed: $path"
                 break
               fi
-              # Redirect URLs may include sign-in state. Report only counts and codes.
-              echo "Health check failed for $path on attempt $attempt/5 (HTTP ${status:-000}, redirects ${redirects:-0}, curl $code)" >&2
+              # Redirect URLs may include sign-in state. Never print raw curl output.
+              echo "Health check failed for $path on attempt $attempt/5 (HTTP ${status:-000}, redirects ${redirects:-0}, curl $code) edge_challenge=$challenge" >&2
               if [[ "$code" == 0 || "$attempt" == 5 ]]; then exit 1; fi
               sleep 3
             done

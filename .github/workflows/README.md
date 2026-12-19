@@ -89,7 +89,18 @@ public Cloudflare path, following up to three redirects and requiring a final
 HTTP 200. Each GET has a 15-second timeout. A curl failure retries the original
 path up to four times, three seconds apart. Logs include the path, attempt,
 status, redirect count and curl exit code without exposing sign-in URLs or
-response bodies.
+response bodies. On a failure, `edge_challenge=detected` means the final
+response carried the [Cloudflare challenge marker](https://developers.cloudflare.com/cloudflare-challenges/challenge-types/challenge-pages/detect-response/).
+`unconfirmed` leaves the cause open. An edge block can lack this marker.
+Neither result changes the pass criteria or retries.
+
+For a recurring 403, the release operator should record the UTC attempt times
+and redirect counts. Ask the identity zone operator to compare security events
+for the final GET with the application and identity origin status counts,
+including a successful control window. Check browser traffic separately.
+Keep request details and event exports private. A missing origin entry alone
+cannot identify the denying rule. Change policy only after identifying it.
+
 The normal web pages are checked because `/up` can succeed while user-facing
 pages return a LiteSpeed 503.
 
