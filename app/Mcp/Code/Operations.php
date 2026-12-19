@@ -23,6 +23,12 @@ final class Operations
     /** @return array<string,string> */
     public function catalog(): array
     {
+        if (request()->attributes->get('invitation_only')) {
+            $actor = request()->user()->fresh();
+            abort_unless($actor && ($grant = $this->connection->invitationGrant($actor)) && $grant === $this->connection->reviewGrant($actor), 403);
+
+            return Invitations::catalog($actor);
+        }
         $catalog = [];
         foreach (self::OWNER as $name => [$class, $signature]) {
             $tool = new $class;
@@ -45,6 +51,9 @@ final class Operations
         $actor = request()->user()->fresh();
         abort_unless($actor && $this->connection->eligible($actor) && $this->connection->reviewGrant($actor)
             && isset($this->catalog()[$name]), 403);
+        if (request()->attributes->get('invitation_only')) {
+            return app(Invitations::class)->run($actor, $name, $args);
+        }
         if (isset(AdminPhotos::CATALOG[$name])) {
             abort_unless($this->connection->adminPhotos($actor, $this->connection->reviewGrant($actor)), 403);
 

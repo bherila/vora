@@ -156,6 +156,15 @@ On the original endpoint, an administrator with Events enabled can also have an 
 
 The separate [Code Mode endpoint](docs/media/upload-agent.md#code-mode) accepts manual connections only. Guest JavaScript runs in a disposable QuickJS WebAssembly runtime with memory, stack, interrupt and message limits. The Node host exposes a JSON bridge only during execution. PHP authorizes each operation against the connection. Keep Node and the bundled runtime patched. Never evaluate guest source directly in the host.
 
+An [invitation-only manual connection](docs/provider-invites.md#agent-access) can query
+invite permissions, invitation IDs and statuses, and propose batches of up to 20 changes.
+Administrator access includes the site's history and inviter IDs. The site stores proposed
+recipients in the trusted application cache for up to ten minutes. The browser displays
+recipient addresses and claims a session-bound review once before any delivery. A change
+of grant or administrator status invalidates the plan. The server rechecks balances and
+pending invitation snapshots. Never include addresses or acceptance links in tool responses
+or audit metadata. Identity-provider throttles and invitation policy still apply.
+
 Cross-uploader metadata and photo-disk checks require explicit admin photo consent and current administrator access. Browser confirmation binds a short-lived, frozen selection to the proposing administrator, connection and session. Each step can be claimed once. The server rechecks the selection under lock and audits changes. Only byte-verified, unreferenced redundant uploads qualify for release. Similarity reports cannot remove files.
 
 ## Upload copies on this device

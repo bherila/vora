@@ -26,7 +26,7 @@ final class AuthenticateUploadAgent
             ]], 400);
         }
         try {
-            [$owner, $grant] = $this->connection->authenticate($request->bearerToken(), allowOAuth: $mode === 'uploads');
+            [$owner, $grant] = $this->connection->authenticate($request->bearerToken(), allowOAuth: $mode === 'uploads', code: $mode === 'code');
         } catch (HttpExceptionInterface $error) {
             if ($mode === 'code' || $error->getStatusCode() !== 401 || ! config('bherila-auth.upload_agent.enabled')) {
                 throw $error;

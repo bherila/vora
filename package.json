@@ -59,6 +59,7 @@
         "@hookform/resolvers": "^7.0.16",
         "@noble/hashes": "^2.5.0",
         "blockhash-core": "^0.1.0",
+        "bwh-auth": "https://github.com/bherila/auth-react/releases/download/bwh-auth-v0.10.0/bwh-auth-0.10.0.tgz",
         "class-variance-authority": "^0.7.1",
         "classnames": "^2.5.1",
         "clsx": "^2.1.1",

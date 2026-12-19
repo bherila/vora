@@ -3,10 +3,15 @@
 namespace Tests\Feature\Uploads;
 
 use App\Models\Event;
+use App\Models\InviteGrant;
 use App\Models\Media;
+use App\Models\ProviderInvitation;
 use App\Models\User;
 use App\Services\FileStorageService;
 use BWH\Auth\Models\AuthAuditLog;
+use BWH\Auth\OAuth\Invitations\ApplicationInvitationError;
+use BWH\Auth\OAuth\Invitations\IssuedInvitation;
+use BWH\Auth\Testing\FakeApplicationInvitations;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Notification;
@@ -40,9 +45,9 @@ final class CodeModeTest extends TestCase
         $this->token = $this->connect($this->owner);
     }
 
-    private function connect(User $user, bool $admin = false): string
+    private function connect(User $user, bool $admin = false, bool $invitations = false): string
     {
-        $html = $this->actingAs($user)->post('/uploads/agent/connect', $admin ? ['admin_photos' => '1'] : [])->assertOk()->getContent();
+        $html = $this->actingAs($user)->post('/uploads/agent/connect', $admin ? ['admin_photos' => '1'] : ($invitations ? ['invitations' => '1'] : []))->assertOk()->getContent();
         $this->assertSame(1, preg_match('/id="agent-token"[^>]+value="([^"]+)"/', $html, $matches));
 
         return $matches[1];
@@ -96,6 +101,120 @@ final class CodeModeTest extends TestCase
             $this->requestCode($code)->assertOk()->assertJsonPath('result.isError', true)->assertDontSee('private-marker');
         }
         $this->requestCode('() => vora.call("list_uploads")', 'search')->assertJsonPath('result.isError', true);
+    }
+
+    private function invitationConnection(User $actor): FakeApplicationInvitations
+    {
+        $actor->forceFill(['oauth_provider' => config('bherila-auth.oauth_client.provider'), 'oauth_subject' => 'member'.$actor->id])->save();
+        $this->token = $this->connect($actor, invitations: true);
+
+        return FakeApplicationInvitations::swap();
+    }
+
+    private function invitationPreview(string $action, array $recipients): array
+    {
+        $proposal = $this->tool('preview_invites', compact('action', 'recipients'));
+        $this->assertSame(['action', 'count', 'review_url'], array_keys($proposal));
+        $this->assertStringNotContainsString('@', json_encode($proposal));
+        $url = $proposal['review_url'];
+        $view = $this->get($url)->assertOk();
+
+        return [$url, ['confirmation' => $view->viewData('confirmation')]];
+    }
+
+    public function test_invitation_grant_is_separate_and_requires_confirmed_browser_actions(): void
+    {
+        $names = fn () => $this->program('() => Object.keys(operations)', 'search');
+        $this->assertNotContains('invite_history', $names());
+        $this->adminConnection();
+        $this->assertNotContains('preview_invites', $names());
+        $provider = $this->invitationConnection($this->other);
+        $this->assertSame(['invite_permissions', 'invite_history', 'preview_invites', 'invite_tree'], $names());
+        $this->postJson('/api/mcp/uploads', ['jsonrpc' => '2.0', 'method' => 'tools/list', 'id' => 1],
+            ['Authorization' => 'Bearer '.$this->token])->assertUnauthorized();
+        $this->requestCode('() => vora.call("list_uploads")')->assertJsonPath('result.isError', true);
+        $this->assertTrue($this->tool('invite_permissions')['allowed']);
+        $this->assertStringNotContainsString('@', json_encode($this->tool('invite_tree')));
+        [$url, $body] = $this->invitationPreview('send', ['guest@example.test', 'another@example.test']);
+        $provider->assertNothingRequested();
+        $this->post($url, [...$body, 'recipients' => ['wrong@example.test']])->assertUnprocessable();
+        $this->post($url, $body)->assertOk()->assertViewHas('completed', 2);
+        $this->post($url, $body)->assertConflict();
+        $provider->assertRequestCount(2, 'create');
+        $items = $this->tool('invite_history')['items'];
+        $this->assertCount(2, $items);
+        $this->assertStringNotContainsString('@', json_encode($items));
+        $this->assertStringNotContainsString('http', json_encode($items));
+        [$url, $body] = $this->invitationPreview('resend', [$items[0]['id']]);
+        $this->post($url, $body)->assertOk()->assertViewHas('completed', 1);
+        [$url, $body] = $this->invitationPreview('revoke', [$items[0]['id']]);
+        $this->post($url, $body)->assertOk()->assertViewHas('completed', 1);
+        $provider->assertRequestCount(1, 'resend');
+        $provider->assertRequestCount(1, 'revoke');
+    }
+
+    public function test_a_batch_shares_the_individual_invitation_limit_and_reserves_every_action_before_sending(): void
+    {
+        $provider = $this->invitationConnection($this->other);
+        $this->postJson('/api/invitations', ['email' => 'first@example.test'])->assertCreated();
+        [$url, $body] = $this->invitationPreview('send', array_map(fn ($i) => "member{$i}@example.test", range(1, 20)));
+        $this->post($url, $body)->assertTooManyRequests();
+        $provider->assertRequestCount(1, 'create');
+    }
+
+    public function test_an_interrupted_batch_stops_and_cannot_be_retried(): void
+    {
+        $provider = $this->invitationConnection($this->other);
+        $provider->respondNext('create', new IssuedInvitation(101, 'pending', now()->addDays(7)->toDateTimeImmutable(), FakeApplicationInvitations::LINK_BASE.'first', true));
+        $provider->refuseNext('create', ApplicationInvitationError::Unavailable);
+        [$url, $body] = $this->invitationPreview('send', ['first@example.test', 'second@example.test', 'third@example.test']);
+        $this->post($url, $body)->assertOk()->assertViewHas('completed', 1)->assertSee('Processing stopped')->assertDontSee(FakeApplicationInvitations::LINK_BASE);
+        $this->post($url, $body)->assertConflict();
+        $provider->assertRequestCount(2, 'create');
+        $this->assertSame('first@example.test', ProviderInvitation::sole()->email);
+    }
+
+    public function test_preview_does_not_authorize_a_changed_or_revoked_invitation(): void
+    {
+        $provider = $this->invitationConnection($this->other);
+        [$url, $body] = $this->invitationPreview('send', ['guest@example.test']);
+        $this->post($url, $body)->assertOk()->assertViewHas('completed', 1);
+        $row = ProviderInvitation::sole();
+        [$url, $body] = $this->invitationPreview('revoke', [(string) $row->id]);
+        $row->update(['email' => 'changed@example.test']);
+        $this->post($url, $body)->assertConflict();
+        $provider->assertRequestCount(0, 'revoke');
+        [$url, $body] = $this->invitationPreview('send', ['new@example.test']);
+        $this->post('/uploads/agent/revoke')->assertOk();
+        $this->post($url, $body)->assertConflict();
+        $provider->assertRequestCount(1, 'create');
+    }
+
+    public function test_member_history_and_balance_are_checked_at_confirmation(): void
+    {
+        $provider = $this->invitationConnection($this->owner);
+        $grant = InviteGrant::create(['user_id' => $this->owner->id, 'quantity' => 1, 'remaining' => 1]);
+        $this->assertSame(1, $this->tool('invite_permissions')['remaining']);
+        $this->requestCode('() => vora.call("invite_tree")')->assertJsonPath('result.isError', true);
+        $this->requestCode('() => vora.call("preview_invites",{action:"send",recipients:["a@example.test","b@example.test"]})')->assertJsonPath('result.isError', true);
+        [$url, $body] = $this->invitationPreview('send', ['guest@example.test']);
+        $grant->update(['remaining' => 0]);
+        $this->post($url, $body)->assertConflict();
+        $provider->assertNothingRequested();
+        $this->assertSame([], $this->tool('invite_history')['items']);
+    }
+
+    public function test_invitation_grant_cannot_follow_a_promotion_or_change_of_browser_session(): void
+    {
+        $provider = $this->invitationConnection($this->owner);
+        InviteGrant::create(['user_id' => $this->owner->id, 'quantity' => 1, 'remaining' => 1]);
+        [$url, $body] = $this->invitationPreview('send', ['first@example.test']);
+        $this->withSession(['_token' => 'another-session'])->post($url, $body)->assertConflict();
+        [$url, $body] = $this->invitationPreview('send', ['second@example.test']);
+        $this->owner->forceFill(['is_admin' => true])->save();
+        $this->post($url, $body)->assertConflict();
+        $this->requestCode('() => vora.call("invite_tree")')->assertUnauthorized();
+        $provider->assertNothingRequested();
     }
 
     private function adminConnection(): void

@@ -17,6 +17,7 @@ use Closure;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\RateLimiter;
 use InvalidArgumentException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
@@ -40,6 +41,14 @@ class ProviderInvitationService
         private readonly InviteService $invites,
         private readonly ProviderInviteRules $rules,
     ) {}
+
+    /** The route throttle counts submissions. A confirmed batch also spends one action per recipient. */
+    public function reserveBrowserActions(User $actor, int $count = 1): void
+    {
+        $key = 'provider-invitation-actions:'.$actor->id;
+        abort_if(RateLimiter::remaining($key, 20) < $count || RateLimiter::increment($key, 60, $count) > 20,
+            429, 'Limit of 20 invitation actions per minute. Wait a minute before requesting a new review.');
+    }
 
     /**
      * Under the provider's invite rules, whatever the provider says; otherwise administrators,
