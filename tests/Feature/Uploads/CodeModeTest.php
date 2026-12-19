@@ -131,4 +131,32 @@ final class CodeModeTest extends TestCase
         $this->assertSame(2, $report['visual_pairs']);
         $this->assertStringNotContainsString(hash('sha256', 'a'), json_encode($report));
     }
+
+    private function pair(): Media
+    {
+        $photo = $this->eventPhoto('file.jpg');
+        $photo->forceFill(['size_bytes' => 5, 'reviewed_object_key' => 'approved/sample.jpg'])->save();
+        foreach ([$photo->object_key, $photo->reviewed_object_key] as $key) {
+            Storage::disk($photo->disk)->put($key, 'first');
+        }
+
+        return $photo;
+    }
+
+    public function test_storage_readback_compares_bytes_and_never_returns_storage_keys_or_mutates(): void
+    {
+        $this->adminConnection();
+        $photo = $this->pair();
+        $args = ['mode' => 'verify_pair', 'file' => $photo->ulid];
+        $this->assertTrue($this->tool('photo_storage', $args)['eligible']);
+        $this->assertSame($photo->object_key, $photo->fresh()->object_key);
+        Storage::disk($photo->disk)->put($photo->object_key, 'other');
+        $this->assertFalse($this->tool('photo_storage', $args)['eligible']);
+        $this->assertSame(1, $this->tool('photo_storage', ['mode' => 'summary'])['candidates']);
+        $active = $this->tool('photo_storage', ['mode' => 'active']);
+        $this->assertSame(1, $active['present']);
+        $this->assertStringNotContainsString($photo->reviewed_object_key, json_encode($active));
+        Storage::disk($photo->disk)->delete($photo->reviewed_object_key);
+        $this->assertSame(1, $this->tool('photo_storage', ['mode' => 'active'])['missing']);
+    }
 }

@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Validator;
 final class AdminPhotos
 {
     public const CATALOG = [
+        'photo_storage' => '{mode: summary|active|retired|verify_pair, file?: ULID, after?: number}. Summary of visible Event stills and site photo-disk retirements. Check active reviewed objects or retired uploads in pages of 10, pass next_after as after. verify_pair streams both copies of one eligible file without changing it.',
         'admin_event_photos' => '{prefix?: literal filename prefix, event_ulid?: ULID, attendee_id?: number, status?: pending|approved, tag?: slug, after?: ULID}. Across uploaders, 50 ready submitted photos per page. Returns photos (file, filename, event, attendee_id, status, tags, bytes, consolidated, batch_eligible), next_after.',
         'compare_event_photos' => '{prefix: string, other_prefix?: string, event_ulid?: ULID}. Compare at most 1000 approved photos per disjoint prefix, or within one prefix. Reports exact and visual pairs, unknowns and examples. Never deletes.',
     ];
@@ -24,6 +25,7 @@ final class AdminPhotos
     public function run(User $actor, string $name, array $args): array
     {
         return match ($name) {
+            'photo_storage' => app(PhotoStorage::class)->report($this, $actor, $args),
             'admin_event_photos' => $this->listing($actor, $args),
             'compare_event_photos' => $this->compare($actor, $args),
         };
