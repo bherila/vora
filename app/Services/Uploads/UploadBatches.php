@@ -25,6 +25,7 @@ class UploadBatches
         if ($existing === null) {
             return $this->create($lockedUser, $batch, $destination);
         }
+        abort_if($existing->discarded === true, 409, 'This upload was discarded. Start a new batch.');
         // A reserve already in flight must not erase a choice made meanwhile.
         if ($destination === null) {
             return $existing;
@@ -44,6 +45,13 @@ class UploadBatches
         }
 
         return $existing;
+    }
+
+    /** A stop can reach the account lock before the first reservation. */
+    public function discard(User $lockedUser, string $batch): void
+    {
+        $record = $this->find($lockedUser, $batch) ?? new UploadBatch(['batch' => strtolower($batch)]);
+        $record->forceFill(['user_id' => $lockedUser->id, 'discarded' => true])->save();
     }
 
     /** Called after authorizing and locking the new destination under the account lock. */
