@@ -2,6 +2,7 @@ import { ArrowLeft, MessageCircle, RefreshCw, Send } from 'lucide-react';
 import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { chatApi, ChatApiError } from '@/chat/api';
+import { ChatPrivacy } from '@/chat/ChatPrivacy';
 import { AttachPhoto, PrivatePhoto, uploadAttachment } from '@/chat/Photos';
 import type { ChatConversation, ChatMessage } from '@/chat/types';
 import { Avatar } from '@/components/avatar';
@@ -12,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
+import { moduleEnabled } from '@/instance';
 import {
   ACTIVE_THREAD_POLL_MS,
   INBOX_POLL_MS,
@@ -432,14 +434,17 @@ export function ChatPage() {
   };
 
   const sendPhoto = async (source: File | string) => {
-    if (!selectedId || sending) return;
+    if (!selectedId || sending) return false;
     setSending(true);
     try {
       const photo = typeof source === 'string' ? source : await uploadAttachment(selectedId, source, setProgress);
-      if (selectedIdRef.current !== selectedId) return;
+      if (selectedIdRef.current !== selectedId) return false;
+      // Once uploaded, the message's Retry action owns the attachment and its idempotency key.
+      setProgress('Sending…');
       await sendWithKey('', crypto.randomUUID(), photo);
+      return true;
     } catch {
-      setError('The attachment could not be sent. Check your connection and try again.');
+      return false;
     } finally {
       setSending(false);
       setProgress('');
@@ -461,7 +466,7 @@ export function ChatPage() {
     <div className={`${BROWSING_PAGE_WIDTH} px-0 sm:px-4`}>
       <div className="mb-5 px-4 sm:px-0">
         <h1 className="text-2xl font-bold">Messages</h1>
-        <p className="text-sm text-muted-foreground">Messages disappear 12 hours after viewing. Either person can save or unsave them in chat.</p>
+        <ChatPrivacy />
       </div>
       {!online && (
         <Alert className="mb-4"><AlertDescription>You are offline. Messages will refresh when you reconnect.</AlertDescription></Alert>
@@ -475,7 +480,7 @@ export function ChatPage() {
         </Alert>
       )}
       <Card className="min-h-[36rem] overflow-hidden p-0">
-        <div className="grid min-h-[36rem] lg:grid-cols-[22rem_minmax(0,1fr)]">
+        <div className="grid min-h-[36rem] grid-cols-1 lg:grid-cols-[22rem_minmax(0,1fr)]">
           <aside
             aria-label="Conversations"
             className={`border-r border-border ${selectedId ? 'hidden lg:block' : 'block'}`}
@@ -484,7 +489,7 @@ export function ChatPage() {
               <h2 className="text-sm font-semibold">Message requests</h2>
               {requests.map((person) => <div className="mt-3 space-y-2" key={person.id}>
                 <p className="text-sm">{person.display_name} would like to chat and share photos.</p>
-                {(['accept', 'decline'] as const).map((action) => <Button key={action} size="sm" variant={action === 'accept' ? 'default' : 'ghost'} onClick={async () => {
+                {(['accept', 'decline'] as const).map((action) => <Button key={action} aria-label={`${action === 'accept' ? 'Accept' : 'Decline'} request from ${person.display_name}`} size="sm" className="min-h-11" variant={action === 'accept' ? 'default' : 'ghost'} onClick={async () => {
                   try {
                     const { data } = await chatApi.connection(person.id, action);
                     await loadInbox();
@@ -501,7 +506,7 @@ export function ChatPage() {
               <div className="p-8 text-center">
                 <MessageCircle className="mx-auto mb-3 h-8 w-8 text-muted-foreground" aria-hidden="true" />
                 <p className="font-medium">No conversations yet</p>
-                <p className="mt-1 text-sm text-muted-foreground">Start a conversation from an attendee page or a mutual follower’s profile.</p>
+                <p className="mt-1 text-sm text-muted-foreground">{moduleEnabled('events') && 'Request a chat from an attendee page.'} {moduleEnabled('following') && 'You can message mutual followers from their profiles.'}</p>
               </div>
             ) : (
               <div>
@@ -556,7 +561,7 @@ export function ChatPage() {
               </div>
             ) : (
               <>
-                <header className="flex items-center gap-3 border-b border-border px-4 py-3">
+                <header className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-3">
                   <Button variant="ghost" size="icon" className="lg:hidden" onClick={closeConversation} aria-label="Back to conversations">
                     <ArrowLeft className="h-4 w-4" />
                   </Button>
@@ -565,7 +570,7 @@ export function ChatPage() {
                     src={selected?.other_user?.avatar_url} crop={selected?.other_user?.avatar_crop}
                     sizeClassName="h-9 w-9"
                   />
-                  <h2 ref={headingRef} id="conversation-heading" tabIndex={-1} className="truncate font-semibold outline-none">
+                  <h2 ref={headingRef} id="conversation-heading" tabIndex={-1} className="min-w-0 flex-1 basis-24 wrap-anywhere font-semibold outline-none">
                     {selected?.other_user?.display_name ?? 'Conversation'}
                   </h2>
                   <Button type="button" className="ml-auto" size="sm" variant="outline" disabled={loadingThread} onClick={() => {
@@ -603,16 +608,16 @@ export function ChatPage() {
                     <ol className="space-y-3">
                       {messages.filter((message) => !gallery || message.id === opened || !!message.local_status && message.local_status !== 'sent').map((message) => (
                         <MessageFrame key={message.id} expanded={gallery && message.id === opened} mine={message.is_mine} close={() => setOpened(null)}>
-                          <div className={`${gallery ? 'w-full' : 'max-w-[85%]'} rounded-lg px-3 py-2 ${message.is_mine ? 'bg-foreground text-background' : 'bg-muted'}`}>
+                          <div className={`${gallery ? 'w-full' : 'max-w-[85%]'} rounded-lg px-3 py-2 ${message.is_mine ? 'bg-foreground text-background' : 'bg-muted text-foreground'}`}>
                             <p className="sr-only">{message.is_mine ? 'You' : selected?.other_user?.display_name ?? 'Other participant'} said:</p>
                             {message.needs_view && selectedId ? <Reveal thread={selectedId} id={message.id} onView={reveal} /> : <>
                               {message.has_photo && <PrivatePhoto id={message.id} />}
-                              {(!message.has_photo || !['Private photo', 'Private attachment'].includes(message.body)) && <p className="whitespace-pre-wrap break-words text-sm">{message.body}</p>}
+                              {(!message.has_photo || !['Private photo', 'Private attachment'].includes(message.body)) && <p className="whitespace-pre-wrap wrap-anywhere text-sm text-inherit">{message.body}</p>}
                               {selectedId && message.local_status !== 'pending' && message.local_status !== 'failed' && <div className="flex flex-wrap items-center gap-x-3 text-xs">
                                 <button type="button" className="py-2 underline" onClick={() => void chatApi.keep(selectedId, message.id, !message.saved)
                                   .then(({ data }) => updateMessage(message.id, data))
                                   .catch(() => setError('Could not update this message. Refresh to check its status.'))}>
-                                  {message.saved ? 'Unsave for both' : 'Save in chat'}
+                                  {message.saved ? 'Unsave for both' : 'Save in chat for both'}
                                 </button>
                                 {message.saved ? 'Saved for both' : message.expires_at ? 'Expires ' + displayTime(message.expires_at) : null}
                                 {message.can_unsend && <button type="button" className="py-2 underline" onClick={() => void chatApi.unsend(selectedId, message.id)
@@ -621,7 +626,7 @@ export function ChatPage() {
                               </div>}
                             </>}
                             <p className={`mt-1 text-[11px] ${message.is_mine ? 'text-background/70' : 'text-muted-foreground'}`}>
-                              {displayTime(message.created_at)}{message.is_mine ? ` · ${message.local_status === 'pending' ? 'Sending' : message.local_status === 'failed' ? 'Failed' : 'Sent'}` : ''}
+                              {displayTime(message.created_at)}{message.is_mine ? ` · ${message.local_status === 'pending' ? 'Sending' : message.local_status === 'failed' ? 'Failed' : message.can_unsend ? 'Unopened' : 'Sent'}` : ''}
                             </p>
                             {!message.is_mine && !message.needs_view && message.local_status !== 'pending' && (
                               <ReportButton type="chat_message" id={message.id} label="Report message" variant="ghost" />
@@ -645,7 +650,7 @@ export function ChatPage() {
                 </div>
 
                 <form onSubmit={submit} className="border-t border-border p-4">
-                  {selected?.may_send && <AttachPhoto key={selectedId} onSend={(photo) => void sendPhoto(photo)} disabled={sending} />}
+                  {selected?.may_send && selected.other_user && <AttachPhoto key={selectedId} recipient={selected.other_user.display_name} onSend={sendPhoto} disabled={sending} />}
                   {progress && <p role="status">{progress}</p>}
                   {gallery ? null : selected?.may_send ? (
                     <div className="flex items-end gap-2">

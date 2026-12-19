@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 
 import { fetchWrapper } from '@/fetchWrapper';
+import { moduleEnabled } from '@/instance';
 import type { MediaItem } from '@/media/types';
 
 export function GalleryRestriction({ item }: { item: MediaItem }) {
@@ -24,7 +25,7 @@ export function GalleryRestriction({ item }: { item: MediaItem }) {
   return (
     <div className="space-y-1 text-sm" role="status">
       <p className="font-medium"><EyeOff aria-hidden className="mr-1 inline" size={15} />Hidden by admin</p>
-      <p className="text-xs">You and the admins can see this upload. You can still share it privately.</p>
+      <p className="text-xs">You and admins can see this upload.{moduleEnabled('chat') && ' You can still share it in a private chat.'} If an admin clears it, your audience settings still apply.</p>
       {requested || item.review_requested
         ? <span>Review requested</span>
         : <button type="button" disabled={busy} className="underline" onClick={() => void requestReview()}>Request review</button>}

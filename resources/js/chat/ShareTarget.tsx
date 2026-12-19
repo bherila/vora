@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { chatApi } from '@/chat/api';
+import { ChatPrivacy } from '@/chat/ChatPrivacy';
 import { uploadAttachment } from '@/chat/Photos';
 import type { ChatConversation } from '@/chat/types';
 import { Button } from '@/components/ui/button';
@@ -43,7 +44,7 @@ export function ShareTarget({ file, onUpload }: { file: File; onUpload: () => vo
   }
 
   return <section className="mx-auto max-w-md space-y-4 rounded-xl border p-5">
-    <h1 className="text-xl font-semibold">Share {file.name}</h1>
+    <h1 className="text-xl font-semibold wrap-anywhere">Share {file.name}</h1>
     <p className="text-sm">Choose a conversation to send privately, or continue to your regular upload.</p>
     <label className="block">Send privately to
       <select className="mt-1 block w-full rounded border bg-background p-2" value={selected} disabled={!!progress || !!attempt} onChange={(e) => setSelected(e.target.value)}>
@@ -52,12 +53,13 @@ export function ShareTarget({ file, onUpload }: { file: File; onUpload: () => vo
       </select>
     </label>
     {cursor && <Button variant="ghost" onClick={() => void load(cursor)}>More conversations</Button>}
-    {recipient && <p className="text-sm">Either person can keep a copy. Unsaved messages disappear 12 hours after viewing.</p>}
+    {recipient && <ChatPrivacy />}
+    {progress && <p role="status">{progress}</p>}
     {error && <p role="alert">{error}</p>}
     <div className="flex flex-wrap gap-2">
-      <Button disabled={!recipient || !!progress} onClick={() => void send()}>{progress || (recipient ? 'Send to ' + recipient : 'Send privately')}</Button>
+      <Button className="h-auto min-h-11 max-w-full whitespace-normal wrap-anywhere" disabled={!recipient || !!progress} onClick={() => void send()}>{recipient ? 'Send to ' + recipient : 'Send privately'}</Button>
       <Button variant="outline" disabled={!!progress || !!attempt} onClick={onUpload}>Continue to upload</Button>
-      <Button variant="ghost" asChild><a href="/messages">{attempt ? 'Check messages' : 'Cancel'}</a></Button>
+      {!progress && <Button variant="ghost" asChild><a href="/messages">{attempt ? 'Check messages' : 'Cancel'}</a></Button>}
     </div>
   </section>;
 }

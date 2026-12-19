@@ -20,7 +20,9 @@ jest.mock('@/chat/api', () => ({
     conversation: jest.fn(),
     messages: jest.fn(),
     photoLinks: jest.fn(),
+    photos: jest.fn(),
     send: jest.fn(),
+    keep: jest.fn(),
     markRead: jest.fn(),
   },
 }));
@@ -102,10 +104,64 @@ describe('ChatPage', () => {
     fireEvent.click(screen.getByText('Share a photo or video'));
     fireEvent.change(screen.getByLabelText('From device'), { target: { files: [new File(['photo'], 'photo.jpg')] } });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Send privately' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Send to Aria' }));
     });
     expect(uploadAttachment).toHaveBeenCalledTimes(1);
   }
+
+  it('can cancel an existing upload without sending or starting another upload', async () => {
+    jest.mocked(chatApi.photos).mockResolvedValueOnce({ data: [{ id: 'photo', title: 'Flowers', video: false }], more: false });
+    render(<ChatPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /Aria/ }));
+    await screen.findByText('See you later');
+    fireEvent.click(screen.getByText('Share a photo or video'));
+    fireEvent.click(screen.getByRole('button', { name: 'My uploads' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Flowers' }));
+    expect(screen.getByRole('button', { name: 'Send to Aria' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('button', { name: 'Send to Aria' })).toBeNull();
+    expect(uploadAttachment).not.toHaveBeenCalled();
+    expect(chatApi.send).not.toHaveBeenCalled();
+  });
+
+  it('keeps a failed selection for retry and hands off to message retry only after upload', async () => {
+    jest.mocked(uploadAttachment).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce('finished-upload');
+    jest.mocked(chatApi.send).mockRejectedValueOnce(new Error('lost response'));
+    render(<ChatPage />);
+    await attachFromDevice();
+    expect(screen.getByText('photo.jpg')).toBeInTheDocument();
+    expect(chatApi.send).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry sending to Aria' }));
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeEnabled();
+    expect(screen.queryByText('photo.jpg')).toBeNull();
+    expect(uploadAttachment).toHaveBeenCalledTimes(2);
+    expect(jest.mocked(uploadAttachment).mock.calls[1]?.[1]).toBe(jest.mocked(uploadAttachment).mock.calls[0]?.[1]);
+    expect(chatApi.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the invitation and explains who can see or keep a copy', async () => {
+    jest.mocked(chatApi.conversations).mockResolvedValueOnce({
+      success: true, data: [], requests: [{ id: 'request', display_name: 'Avery' }], next_cursor: null,
+    });
+    render(<ChatPage />);
+    expect(await screen.findByRole('button', { name: 'Accept request from Avery' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Decline request from Avery' })).toBeEnabled();
+    fireEvent.click(screen.getByText('Saving, copies and privacy'));
+    expect(screen.getByText(/Unsaving a viewed message restarts the 12 hours/)).toBeVisible();
+    expect(screen.getByText(/moderators can review/)).toHaveTextContent(/attachment and nearby text.*original audience unchanged.*Screenshots and downloads.*private copy in Library/);
+  });
+
+  it('shows withdrawable messages as unopened and labels shared saves', async () => {
+    const sent = { ...incoming, is_mine: true, can_unsend: true };
+    jest.mocked(chatApi.messages).mockResolvedValueOnce({ success: true, data: [sent], next_cursor: null });
+    jest.mocked(chatApi.keep).mockResolvedValueOnce({ success: true, data: { ...sent, saved: true } });
+    render(<ChatPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /Aria/ }));
+    expect(await screen.findByText(/Unopened$/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Save in chat for both' }));
+    expect(await screen.findByRole('button', { name: 'Unsave for both' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Unsend' })).toBeEnabled();
+  });
 
   it('leaves the finished upload unsent when the user changes conversations', async () => {
     const other = { ...conversation, id: 'other', other_user: { id: 'ben', display_name: 'Ben', avatar_url: null } };

@@ -343,7 +343,9 @@ describe('on a phone', () => {
 
     expect(await screen.findByRole('button', { name: 'Waiting for uploads…' })).toBeDisabled();
     expect(screen.getByText(/You can submit when uploading finishes \(2 left\)\./)).toBeVisible();
-    expect(screen.getByText(/Keep Vora open until uploading finishes/)).toBeVisible();
+    const reminder = screen.getByText(/Keep Vora open until uploading finishes/);
+    expect(reminder).toBeVisible();
+    expect(reminder).toHaveTextContent('Switching apps may pause uploads. Check for files to retry or reselect when you return.');
     expect(screen.queryByRole('button', { name: /^Remove / })).toBeNull();
 
     await waitFor(() => expect(pending).toHaveLength(2));
@@ -429,9 +431,11 @@ describe('screen wake status', () => {
     expect(screen.getByText(/Waiting for your selection/)).toBeVisible();
     expect(uploadMediaFile).not.toHaveBeenCalled();
     await act(async () => { grants[0]!(); });
+    expect(screen.getByText(awake)).toBeVisible();
     choose(photos('cloud.jpg'));
     await waitFor(() => expect(pending).toHaveLength(1));
     expect(screen.queryByText(/Waiting for your selection/)).toBeNull();
+    expect(screen.getByText(awake)).toBeVisible();
     expect(release).not.toHaveBeenCalled();
     expect(grants).toHaveLength(1);
 
@@ -442,6 +446,18 @@ describe('screen wake status', () => {
     pending[0]!.resolve({ id: 1, ulid: ulidOf(1) });
     await waitFor(() => expect(release).toHaveBeenCalledTimes(1));
     expect(uploadMediaFile).toHaveBeenCalledTimes(1);
+  });
+
+  it('warns about a denied lock before the first phone selection arrives and clears the warning on cancel', async () => {
+    phone();
+    wakeLock(false);
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Choose photos & videos' }));
+    await act(async () => { grants[0]!(); });
+    expect(screen.getByText(notAwake)).toBeVisible();
+    fireEvent(document.querySelector('input[type="file"]')!, new Event('cancel'));
+    expect(screen.queryByText(notAwake)).toBeNull();
+    expect(uploadMediaFile).not.toHaveBeenCalled();
   });
 
   it('releases a late grant after picker cancellation and can pick again', async () => {

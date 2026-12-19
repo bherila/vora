@@ -3,9 +3,11 @@
 namespace Tests\Feature\Media;
 
 use App\Enums\Audience;
+use App\Models\FollowRequest;
 use App\Models\Media;
 use App\Models\MediaObject;
 use App\Models\User;
+use App\Services\Chat\ChatService;
 use App\Services\FileStorageService;
 use App\Services\Media\AccountStorageUsage;
 use App\Services\Media\MediaModerationService;
@@ -16,6 +18,7 @@ use App\Services\Media\VerifiedOriginals;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 final class VerifiedOriginalsTest extends TestCase
@@ -63,6 +66,56 @@ final class VerifiedOriginalsTest extends TestCase
         $this->assertTrue($worker->verify($chat));
         $this->assertSame($gallery->fresh()->original_object_id, $chat->fresh()->original_object_id);
         $this->assertSame($gallery->fresh()->original_object_id, $chat->fresh()->reviewed_object_id);
+    }
+
+    public function test_sharing_storage_with_a_chat_attachment_preserves_gallery_access_rules_and_independent_quota(): void
+    {
+        config(['instance.modules.chat' => true, 'instance.modules.galleries' => true]);
+        User::factory()->admin()->create();
+        $sender = User::factory()->approved()->create();
+        $recipient = User::factory()->approved()->create();
+        $owner = User::factory()->approved()->create();
+        foreach ([[$sender, $recipient], [$recipient, $sender]] as [$a, $b]) {
+            FollowRequest::create([
+                'requester_id' => $a->id, 'recipient_id' => $b->id,
+                'status' => FollowRequest::STATUS_ACCEPTED, 'responded_at' => now(),
+            ]);
+        }
+        $gallery = $this->upload('same', ['user_id' => $owner->id, 'audience' => Audience::SpecificPeople]);
+        $chat = $this->upload('same', ['user_id' => $sender->id, 'purpose' => 'chat']);
+        foreach ([$gallery, $chat] as $row) {
+            app(MediaObjectService::class)->signed($row, 10);
+        }
+
+        $this->enable();
+        $this->artisan('media:deduplicate-originals')->expectsOutputToContain('Verified 0')->assertSuccessful();
+        $this->assertNotSame($gallery->fresh()->original_object_id, $chat->fresh()->original_object_id);
+        $this->travel(12)->minutes();
+        $this->artisan('media:deduplicate-originals')->expectsOutputToContain('Verified 2')->assertSuccessful();
+        $gallery->refresh();
+        $chat->refresh();
+        $this->assertSame($gallery->original_object_id, $chat->original_object_id);
+        $this->assertSame($gallery->original_object_id, $chat->reviewed_object_id);
+
+        $service = app(ChatService::class);
+        $thread = $service->conversationBetween($sender, $recipient);
+        $message = $service->send($sender, $thread, (string) Str::ulid(), 'Private photo', $chat->ulid);
+        $service->markRead($recipient, $thread, $message);
+        $url = "/api/chat/messages/{$message->ulid}";
+        $this->actingAs($recipient)->getJson("$url/links")->assertOk()->assertJsonCount(0, 'data.links');
+        $this->get("$url/photo")->assertOk()->assertStreamedContent('same');
+        $this->actingAs($owner)->getJson("$url/links")->assertNotFound();
+        foreach ([$owner, $sender] as $account) {
+            $this->assertSame(4, app(AccountStorageUsage::class)->forUser($account)['used_bytes']);
+        }
+
+        $this->travel(13)->hours();
+        $this->artisan('chat:purge-expired --apply')->expectsOutput('Purged 1 expired messages.')->assertSuccessful();
+        $this->assertModelMissing($chat);
+        $this->assertSame('same', Storage::disk('photos')->get($gallery->fresh()->object_key));
+        $this->assertSame(4, app(AccountStorageUsage::class)->forUser($owner)['used_bytes']);
+        $this->assertSame(0, app(AccountStorageUsage::class)->forUser($sender)['used_bytes']);
+        $this->artisan('media:reconcile-objects')->assertSuccessful();
     }
 
     public function test_opt_in_requires_clean_reconciliation_and_sweep_is_bounded(): void
