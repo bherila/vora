@@ -89,6 +89,23 @@ class EventTagsTest extends TestCase
         $this->getJson('/api/events/media/'.$photo->ulid)->assertOk()->assertJsonPath('data.tags.0.slug', 'ceremony');
     }
 
+    public function test_a_tag_only_on_deleted_uploads_can_be_deleted(): void
+    {
+        $photo = $this->photo();
+        $this->actingAs($this->admin)->postJson('/api/admin/media-tags', ['name' => 'Ceremony', 'promoted' => false])->assertCreated();
+        $tag = MediaTag::whereSlug('ceremony')->firstOrFail();
+        $this->edit(['action' => 'add', 'scope' => 'selected', 'label' => 'ceremony', 'files' => [$photo->ulid]], 1);
+
+        $this->deleteJson('/api/admin/media-tags/'.$tag->id)->assertConflict();
+
+        // Deleted uploads stay in the table, but nobody can reach them to untag them.
+        $photo->delete();
+        $this->assertSoftDeleted($photo);
+        $this->deleteJson('/api/admin/media-tags/'.$tag->id)->assertOk();
+        $this->assertDatabaseMissing('media_tags', ['id' => $tag->id]);
+        $this->assertDatabaseMissing('media_tag_assignments', ['media_tag_id' => $tag->id]);
+    }
+
     public function test_source_filter_runs_before_versions_and_does_not_relabel_a_guest_copy(): void
     {
         $official = $this->photo();
