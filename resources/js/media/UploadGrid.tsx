@@ -25,7 +25,7 @@ import { UploadDestinationPicker } from '@/media/UploadDestinationPicker';
 import { destinationUnavailable, fetchBatchMedia, pageDestination, pageOwnerId, serverDestination, submitUploads, type UnsubmittedBatch } from '@/media/uploadGridApi';
 import { UploadGridTile } from '@/media/UploadGridTile';
 import { UploadIdentityChips } from '@/media/UploadIdentityChips';
-import { findRecovery, forgetUpload, type LocalRecovery, type Recovery, rememberUpload } from '@/media/uploadRecovery';
+import { canContinueEmptyBatch, findRecovery, forgetUpload, type LocalRecovery, type Recovery, rememberUpload } from '@/media/uploadRecovery';
 import { UploadReminderOptIn } from '@/media/UploadReminderOptIn';
 import { uploadsSkipReview } from '@/media/uploadReview';
 import { UploadWakeStatus } from '@/media/UploadWakeStatus';
@@ -301,7 +301,8 @@ export function UploadGrid({
   const selectedCount = grid.tiles.filter((tile) => tile.status !== 'skipped').length;
   const remainingSelection = Math.max(selectedCount, restored?.selected ?? 0);
   const planned = remainingSelection + (restored?.submitted ?? 0) + grid.alreadySubmitted;
-  const recorded = privateCount > 0 || !!restored;
+  // Continuing from device storage alone does not create a server batch.
+  const recorded = grid.tiles.some((tile) => tile.media || tile.reservation) || !!restored?.submitted || grid.alreadySubmitted > 0;
   useEffect(() => {
     if (submitted || !selectedCount) forgetUpload(grid.batch);
     else rememberUpload(grid.batch, planned, recorded);
@@ -467,7 +468,11 @@ export function UploadGrid({
     try {
       const { items, summary } = await fetchBatchMedia(batch.upload_batch);
       const already = summary?.submitted_count ?? batch.submitted_count ?? 0;
-      if (items.length === 0) {
+      const kept = recovery?.local?.batch === batch.upload_batch ? recovery.local : null;
+      const localRemainder = kept && summary && canContinueEmptyBatch(summary) && kept.unreserved > 0;
+      if (items.length === 0 && !localRemainder) {
+        const owner = pageOwnerId();
+        if (kept && owner !== null) await closeLocalBatch(owner, batch.upload_batch);
         forgetUpload(batch.upload_batch);
         setRecovery({ batch: null, finished: already, unreserved: 0, local: null });
         if (!already) toast.info('No files remain in this upload.');
@@ -485,12 +490,12 @@ export function UploadGrid({
         setAnnounce(false);
         setDiscoverable(false);
       }
-      setResumed({ batch: batch.upload_batch, submitted: already, selected: batch.not_submitted_count + (recovery?.unreserved ?? 0), reselectNames: [] });
+      const selected = localRemainder ? kept.unreserved : batch.not_submitted_count + (recovery?.unreserved ?? 0);
+      setResumed({ batch: batch.upload_batch, submitted: already, selected, reselectNames: [] });
       onDestinationChange(next);
       grid.adopt(batch.upload_batch, items, unassigned, already);
-      const kept = recovery?.local?.batch === batch.upload_batch;
       setRecovery(null);
-      if (kept) {
+      if (kept && !summary?.discarded) {
         // Files kept on this device continue without the picker.
         const names = await grid.restoreLocal(new Map(items.map((item) => [item.id, item.upload_status === 'ready'])));
         setResumed((previous) => previous?.batch === batch.upload_batch ? { ...previous, reselectNames: names } : previous);
@@ -502,8 +507,9 @@ export function UploadGrid({
     }
   };
 
-  /** A batch that never reached the server: its kept files start uploading again. */
+  /** Recheck any known batch and its original destination before restoring local files. */
   const continueLocal = async (local: LocalRecovery): Promise<void> => {
+    if (local.emptyBatch) return continueBatch(local.emptyBatch);
     setWorking(true);
     try {
       setResumed({ batch: local.batch, submitted: 0, selected: local.stored + local.named, reselectNames: [] });
@@ -718,8 +724,10 @@ export function UploadGrid({
     </section>}
     {localOnly && <section aria-label="Saved on this device" className={cn('flex flex-wrap items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100', compact ? 'mx-4 mb-3' : 'mb-4')}>
       <div className="min-w-0 flex-[1_1_16rem]">
-        <p className="font-semibold">{localOnly.stored ? `${plural(localOnly.stored, 'file')} saved on this device didn’t finish uploading` : 'An upload on this device didn’t start'}</p>
-        <p>{localOnly.stored ? 'Continue to upload them privately without choosing them again. ' : ''}{localOnly.named ? `${plural(localOnly.named, 'other file')} will need to be chosen again.` : ''}</p>
+        {localOnly.emptyBatch ? <p>Continue to recover {plural(localOnly.unreserved, 'file')} from this device. You may need to choose some files again.</p> : <>
+          <p className="font-semibold">{localOnly.stored ? `${plural(localOnly.stored, 'file')} saved on this device didn’t finish uploading` : 'An upload on this device didn’t start'}</p>
+          <p>{localOnly.stored ? 'Continue to upload them privately without choosing them again. ' : ''}{localOnly.named ? `${plural(localOnly.named, 'other file')} will need to be chosen again.` : ''}</p>
+        </>}
       </div>
       <div className="flex flex-wrap gap-2">
         <Button type="button" size="sm" disabled={working} onClick={() => void continueLocal(localOnly)}>Continue</Button>

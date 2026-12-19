@@ -42,6 +42,7 @@ export function newUuid(): string {
 /** A session that still has files not submitted (GET /api/uploads/batches). */
 export interface UnsubmittedBatch {
   upload_batch: string;
+  discarded?: boolean | null;
   destination: { kind: string; ulid: string | null; name: string | null };
   updated_at: string | null;
   not_submitted_count: number;
