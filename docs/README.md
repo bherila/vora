@@ -47,6 +47,8 @@ new surface.
 - [Event instances](event-instances.md) — the `event` profile, attendee
   admission, and deploying additional instances
 - [Event photo versions](event-photo-versions.md)
+- [Event photo viewer (planned redesign)](event-photo-viewer.md) — layout,
+  actions, versions, Ungroup and sharing for the redesigned viewer
 - [Event attendee UX validation](event-ux-validation.md)
 
 ## Social
