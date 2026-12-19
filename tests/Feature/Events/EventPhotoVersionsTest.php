@@ -71,6 +71,62 @@ class EventPhotoVersionsTest extends TestCase
         $this->getJson('/api/events/media/'.$one->ulid.'/variants')->assertJsonPath('preferred_ulid', $two->ulid)->assertJsonCount(2, 'data');
     }
 
+    public function test_merging_a_group_with_another_photo_takes_every_version_of_the_group(): void
+    {
+        $one = $this->photo();
+        $two = $this->photo();
+        $three = $this->photo();
+        $this->applyEdit($this->owner, ['action' => 'group', 'event' => $this->event->ulid, 'files' => [$one->ulid, $two->ulid], 'cover' => $two->ulid], 2);
+        $body = ['action' => 'group', 'event' => $this->event->ulid, 'files' => [$two->ulid, $three->ulid], 'cover' => $three->ulid];
+        $this->actingAs($this->owner)->postJson(self::ORGANIZE, $body)->assertOk()->assertJsonPath('data.cards', 2)->assertJsonPath('data.count', 3);
+        $this->applyEdit($this->owner, $body, 3);
+        $groups = Media::whereKey([$one->id, $two->id, $three->id])->pluck('curated_group_ulid')->unique();
+        $this->assertCount(1, $groups);
+        $this->assertTrue((bool) $three->fresh()->version_cover);
+        $this->assertFalse((bool) $two->fresh()->version_cover);
+        $this->actingAs($this->viewer)->getJson('/api/events/media')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.ulid', $three->ulid)->assertJsonPath('data.0.photo_versions.visible_count', 3);
+    }
+
+    public function test_merging_several_automatic_groups_keeps_every_version_and_refuses_a_single_group(): void
+    {
+        $first = $this->photo();
+        $firstCopy = $this->photo(['photo_group_ulid' => $first->ulid]);
+        $second = $this->photo();
+        $secondCopy = $this->photo(['photo_group_ulid' => $second->ulid]);
+        $this->actingAs($this->owner)->postJson(self::ORGANIZE, ['action' => 'group', 'event' => $this->event->ulid,
+            'files' => [$first->ulid, $firstCopy->ulid], 'cover' => $first->ulid])->assertUnprocessable()
+            ->assertJsonPath('message', 'These photos are already in one group. Select another photo or group to merge with it.');
+        $this->applyEdit($this->owner, ['action' => 'group', 'event' => $this->event->ulid, 'files' => [$first->ulid, $second->ulid], 'cover' => $second->ulid], 4);
+        $this->assertCount(1, Media::whereKey([$first->id, $firstCopy->id, $second->id, $secondCopy->id])->pluck('curated_group_ulid')->unique());
+        $this->actingAs($this->viewer)->getJson('/api/events/media')->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.ulid', $second->ulid)->assertJsonPath('data.0.photo_versions.visible_count', 4);
+    }
+
+    public function test_only_an_admin_merges_a_group_that_holds_another_uploaders_version(): void
+    {
+        $mine = $this->photo();
+        $theirs = $this->photo(['user_id' => $this->viewer->id]);
+        $other = $this->photo();
+        DB::table('media')->whereIn('id', [$mine->id, $theirs->id])->update(['version_group_ulid' => $mine->ulid]);
+        $body = ['action' => 'group', 'event' => $this->event->ulid, 'files' => [$mine->ulid, $other->ulid], 'cover' => $other->ulid];
+        $this->actingAs($this->owner)->postJson(self::ORGANIZE, $body)->assertConflict()
+            ->assertJsonPath('message', "A selected group includes other people's versions. Ask an Event admin to merge it.");
+        $this->assertNull($mine->fresh()->curated_group_ulid);
+        $this->applyEdit(User::findOrFail(100), $body, 3);
+        $this->assertSame($theirs->fresh()->curated_group_ulid, $other->fresh()->curated_group_ulid);
+    }
+
+    public function test_a_merge_leaves_versions_the_actor_cannot_see_where_they_are(): void
+    {
+        $one = $this->photo();
+        $hidden = $this->photo(['photo_group_ulid' => $one->ulid]);
+        $two = $this->photo();
+        DB::table('media')->where('id', $hidden->id)->update(['moderation_status' => 'hidden']);
+        $this->applyEdit($this->owner, ['action' => 'group', 'event' => $this->event->ulid, 'files' => [$one->ulid, $two->ulid], 'cover' => $one->ulid], 2);
+        $this->assertNull($hidden->fresh()->curated_group_ulid);
+    }
+
     public function test_a_folder_move_is_scoped_to_the_owner_and_rechecks_the_audience_and_versions(): void
     {
         $target = Event::create(['name' => 'Dinner', 'visibility' => 'specific', 'timezone' => 'UTC']);

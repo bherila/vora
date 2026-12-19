@@ -69,16 +69,29 @@ describe('EventsPage', () => {
     render(<EventsPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Select' }));
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Select all loaded items' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Group as versions' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Merge into group' }));
     fireEvent.click(screen.getByRole('radio', { name: /Colour/ }));
-    jest.mocked(fetchWrapper.post).mockResolvedValue({ data: { confirmation: 'review', count: 2, uploaders: 2 } });
+    jest.mocked(fetchWrapper.post).mockResolvedValue({ data: { confirmation: 'review', count: 2, uploaders: 2, cards: 2 } });
     fireEvent.click(screen.getByRole('button', { name: 'Preview changes' }));
-    expect(await screen.findByText('2 photos · 2 uploaders')).toBeInTheDocument();
+    expect(await screen.findByText('2 cards into 1 · 2 photos · 2 uploaders')).toBeInTheDocument();
     const body = { action: 'group', event: event.ulid, files: [media.ulid, 'media-two'], cover: 'media-two' };
     expect(fetchWrapper.post).toHaveBeenCalledWith('/api/events/media/organize', body);
-    fireEvent.click(screen.getByRole('button', { name: 'Group photos' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Merge photos' }));
     expect(fetchWrapper.post).toHaveBeenCalledWith('/api/events/media/organize', { ...body, confirmation: 'review' });
     expect(await screen.findByRole('button', { name: 'Select' })).toBeInTheDocument();
+  });
+
+  it('merges whole groups, names their versions and refuses videos before any request', async () => {
+    const grouped = { ...media, type: 'photo', mime_type: 'image/jpeg', title: 'Portrait', url: '/portrait.jpg', photo_versions: { visible_count: 3, preferred_ulid: media.ulid, is_preferred: true } };
+    const clip = { ...media, id: 13, ulid: 'media-clip', type: 'video', mime_type: 'video/mp4', title: 'Toast', url: '/toast.mp4' };
+    mockRequests([grouped, { ...grouped, id: 12, ulid: 'media-two', title: 'Colour', photo_versions: null }, clip]);
+    render(<EventsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Select' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select all loaded items' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Merge into group' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Videos, GIF and AVIF images cannot be merged. Deselect it to continue.');
+    expect(screen.getByRole('button', { name: 'Preview changes' })).toBeDisabled();
+    expect(fetchWrapper.post).not.toHaveBeenCalled();
   });
 
   it('previews a folder move with the destination audience before any confirmation', async () => {

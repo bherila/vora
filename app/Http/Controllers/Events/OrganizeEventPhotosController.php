@@ -11,7 +11,9 @@ use App\Services\Events\EventAccess;
 use App\Services\Events\EventEditReview;
 use App\Services\Events\EventPhotoEdits;
 use App\Services\Events\EventPhotoVersions;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 final class OrganizeEventPhotosController extends Controller
@@ -47,6 +49,10 @@ final class OrganizeEventPhotosController extends Controller
             $photos = $query->orderBy('media.id')->limit(1001)->lockForUpdate()->get();
             abort_if($photos->isEmpty() || (isset($params['files']) && $photos->count() !== count($params['files'])), 409,
                 'No matching photos or the selection changed. Select approved photos from one Event.');
+            $cards = null;
+            if ($action === 'group') {
+                [$photos, $cards] = $this->wholeGroups($actor, $versions, $source, $photos);
+            }
             abort_if($photos->count() > 1000, 422, 'Choose up to 1,000 photos at a time.');
             $cover = $photos->firstWhere('ulid', $params['cover'] ?? '');
             abort_if($action === 'group' && (! $cover || $photos->count() < 2), 422, 'Select at least two photos and choose one as the cover.');
@@ -55,7 +61,8 @@ final class OrganizeEventPhotosController extends Controller
             }
 
             $summary = ['count' => $photos->count(), 'uploaders' => $photos->pluck('user_id')->unique()->count(),
-                'source' => $this->audience($source), 'destination' => $moving ? $this->audience($destination) : null];
+                'source' => $this->audience($source), 'destination' => $moving ? $this->audience($destination) : null,
+                ...($cards === null ? [] : ['cards' => $cards])];
             $snapshot = [$params, $summary, $events->map(fn (Event $event) => [
                 $event->getAttributes(), $event->members()->orderBy('users.id')->pluck('users.id')->all(),
             ])->all(), $photos->map(fn (Media $media) => $media->getAttributes())->all()];
@@ -70,6 +77,30 @@ final class OrganizeEventPhotosController extends Controller
 
             return response()->json(['data' => $summary]);
         });
+    }
+
+    /**
+     * Merging takes every version of each selected card, so grouping a card with another
+     * photo or card never leaves the card's other versions behind as a separate group.
+     * Versions the actor cannot see stay where they are.
+     *
+     * @param  Collection<int, Media>  $selected
+     * @return array{0: Collection<int, Media>, 1: int}
+     */
+    private function wholeGroups(User $actor, EventPhotoVersions $versions, Event $source, Collection $selected): array
+    {
+        $anchors = $selected->unique(fn (Media $photo): string => EventPhotoVersions::partitionKey($photo));
+        abort_if($anchors->count() < 2, 422, 'These photos are already in one group. Select another photo or group to merge with it.');
+        $photos = $versions->visiblePhotos($actor)->where('media.event_id', $source->id)
+            ->where(function (Builder $groups) use ($versions, $anchors): void {
+                foreach ($anchors as $anchor) {
+                    $groups->orWhere(fn (Builder $group) => $versions->inGroup($group, $anchor));
+                }
+            })->orderBy('media.id')->limit(1001)->lockForUpdate()->get();
+        abort_if(! $actor->isAdmin() && $photos->contains(fn (Media $photo): bool => $photo->user_id !== $actor->id), 409,
+            'A selected group includes other people\'s versions. Ask an Event admin to merge it.');
+
+        return [$photos, $anchors->count()];
     }
 
     /** @return array<string,mixed> */
