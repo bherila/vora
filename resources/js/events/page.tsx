@@ -15,7 +15,7 @@ import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { gallerySections } from '@/events/capture-time';
 import { CuratorEditor, EventMediaDialog } from '@/events/EventDialogs';
-import { EventPhotoEditor } from '@/events/EventPhotoEditor';
+import { EventPhotoEditor, mergeable } from '@/events/EventPhotoEditor';
 import { EventTagEditor, TagFilters } from '@/events/EventTags';
 import { eventFormHref } from '@/events/links';
 import { EVENT_REFRESH_LIMIT, eventMediaStatus, eventRefreshDelay, mediaNeedsRefresh } from '@/events/media-status';
@@ -659,10 +659,11 @@ export function EventsPage() {
   const hasSelection = !loading && selectedItems.length > 0;
   const sourceEvent = selectedItems[0]?.event?.ulid;
   const destinations = events.filter((event) => event.ulid !== sourceEvent);
-  const canOrganize = hasSelection && !!sourceEvent && !reviewMode && !itemUlid
+  // One Event, editable by this viewer. Merging then explains any video or other format it cannot hold.
+  const canEditSelection = hasSelection && !!sourceEvent && !reviewMode && !itemUlid
     && selectedItems.every((item) => item.event?.ulid === sourceEvent && (item.owned || settings?.is_admin)
-      && item.type === 'photo' && ['image/jpeg', 'image/png', 'image/heic', 'image/heif'].includes(item.mime_type)
       && !item.under_review && !item.gallery_hidden);
+  const canOrganize = canEditSelection && selectedItems.every(mergeable);
   const finishEdit = (): void => {
     setSelecting(false);
     setSelectedIds([]);
@@ -695,7 +696,7 @@ export function EventsPage() {
     </>;
   }} />;
   const renderBulkActions = (compact: boolean): ReactNode => <div className="flex flex-wrap items-center gap-1">{tagButton}
-    {canOrganize && selectedItems.length > 1 && <Button size="sm" variant="outline" onClick={() => setEditPhotos('group')}><span>Group<span className="max-sm:sr-only"> as versions</span></span></Button>}
+    {canEditSelection && selectedItems.length > 1 && selectedItems.some(mergeable) && <Button size="sm" variant="outline" onClick={() => setEditPhotos('group')}><span>Merge<span className="max-sm:sr-only"> into group</span></span></Button>}
     {canOrganize && destinations.length > 0 && <Button size="sm" variant="outline" onClick={() => setEditPhotos('move')}><span>Move<span className="max-sm:sr-only"> to Event</span></span></Button>}
     <BulkTransferActions compact={compact} source="events" ulids={selectedItems.map((item) => item.ulid)} saveUlids={selectedItems.filter((item) => item.can_save_to_library).map((item) => item.ulid)} downloadUlids={selectedItems.filter((item) => item.download_url !== null).map((item) => item.ulid)} canSave={moduleEnabled('library') && selectedItems.some((item) => item.can_save_to_library)} onSaved={() => { setSelectedIds([]); refresh(); }} onClear={() => setSelectedIds([])} /></div>;
 
@@ -780,7 +781,7 @@ export function EventsPage() {
         {attendees.map((attendee) => <Card key={attendee.id}><CardContent className="grid gap-3 p-4"><h2 className="font-semibold">{attendee.display_name}</h2><a className="text-sm underline" href={pageUrl(params, { section: null, favorites_of: null, page: null, item: null }, `/attendees/${attendee.id}`)}>View uploads by {attendee.display_name}</a>{favoritesEnabled && <a className="text-sm underline" href={pageUrl(params, { section: null, favorites_of: String(attendee.id), page: null, item: null }, '/events')}>View favorites by {attendee.display_name}</a>}</CardContent></Card>)}
       </section> : !isEventIndex && <section className="space-y-2" aria-label="Event media">
         {!reviewMode && <TagFilters tags={pages.get(page)?.tags ?? []} source={source} tag={tag} onChange={(filter, value) => navigate(pageUrl(params, { [filter]: value, page: null, item: null }))} />}
-        {canOrganize && editPhotos && <EventPhotoEditor action={editPhotos} photos={selectedItems} destinations={destinations} onClose={(changed) => {
+        {canEditSelection && editPhotos && <EventPhotoEditor action={editPhotos} photos={selectedItems} destinations={destinations} onClose={(changed) => {
           setEditPhotos(null);
           if (changed) finishEdit();
         }} />}
