@@ -3,7 +3,7 @@ import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef
 
 import { chatApi, ChatApiError } from '@/chat/api';
 import { ChatPrivacy } from '@/chat/ChatPrivacy';
-import { AttachPhoto, PrivatePhoto, uploadAttachment } from '@/chat/Photos';
+import { AttachPhoto, PrivatePhoto, type SendOutcome, uploadAttachment } from '@/chat/Photos';
 import type { ChatConversation, ChatMessage } from '@/chat/types';
 import { Avatar } from '@/components/avatar';
 import { BROWSING_PAGE_WIDTH } from '@/components/page-width';
@@ -130,6 +130,7 @@ export function ChatPage() {
   const galleryRef = useRef(false);
   const [opened, setOpened] = useState<string | null>(null);
   const [progress, setProgress] = useState('');
+  const [uploadCanceled, setUploadCanceled] = useState(false);
   const [composer, setComposer] = useState('');
   const [loadingInbox, setLoadingInbox] = useState(true);
   const [loadingThread, setLoadingThread] = useState(false);
@@ -142,6 +143,7 @@ export function ChatPage() {
   const messagesRef = useRef<ChatMessage[]>([]);
   const selectedIdRef = useRef<string | null>(selectedId);
   const endRef = useRef<HTMLDivElement | null>(null);
+  const uploadRef = useRef<AbortController | null>(null);
   const headingRef = useRef<HTMLHeadingElement | null>(null);
 
   useEffect(() => {
@@ -151,6 +153,7 @@ export function ChatPage() {
   useEffect(() => {
     selectedIdRef.current = selectedId;
     setComposer('');
+    setUploadCanceled(false);
     watchOffset.current = 0;
   }, [selectedId]);
 
@@ -252,32 +255,63 @@ export function ChatPage() {
     }
   }, [clearPrivateState]);
 
+  const loadEverything = useCallback(async (cancelled: () => boolean): Promise<void> => {
+    try {
+      const sync = await chatApi.sync(null);
+      if (cancelled()) return;
+      syncEtagRef.current = sync.etag;
+      await loadInbox();
+      if (cancelled()) return;
+      const initialId = initialConversationId();
+      if (initialId) await loadThread(initialId);
+    } catch (caught) {
+      if (!cancelled() && caught instanceof ChatApiError && (caught.status === 401 || caught.status === 403)) {
+        clearPrivateState('Your messaging session is no longer available.');
+      } else if (!cancelled()) {
+        setError('Could not load messages.');
+      }
+    } finally {
+      if (!cancelled()) setLoadingInbox(false);
+    }
+  }, [clearPrivateState, loadInbox, loadThread]);
+
   useEffect(() => {
     let cancelled = false;
-    void (async (): Promise<void> => {
-      try {
-        const sync = await chatApi.sync(null);
-        if (cancelled) return;
-        syncEtagRef.current = sync.etag;
-        await loadInbox();
-        if (cancelled) return;
-        const initialId = initialConversationId();
-        if (initialId) await loadThread(initialId);
-      } catch (caught) {
-        if (!cancelled && caught instanceof ChatApiError && (caught.status === 401 || caught.status === 403)) {
-          clearPrivateState('Your messaging session is no longer available.');
-        } else if (!cancelled) {
-          setError('Could not load messages.');
-        }
-      } finally {
-        if (!cancelled) setLoadingInbox(false);
-      }
-    })();
+    void loadEverything(() => cancelled);
 
     return () => {
       cancelled = true;
     };
-  }, [clearPrivateState, loadInbox, loadThread]);
+  }, [loadEverything]);
+
+  useEffect(() => {
+    let cancelled = false;
+    // Back/Forward can restore this page from memory after sign-out, an account switch, an expiry or a block.
+    // Hide every conversation and attachment until the server confirms what this session may still see.
+    const restore = (event: PageTransitionEvent): void => {
+      if (!event.persisted) return;
+      cancelled = false;
+      selectedIdRef.current = initialConversationId();
+      setSelectedId(selectedIdRef.current);
+      setConversations([]);
+      setRequests([]);
+      setMessages([]);
+      setOlderCursor(null);
+      setOpened(null);
+      setError(null);
+      setLoadingInbox(true);
+      void loadEverything(() => cancelled);
+    };
+    const leave = (): void => { cancelled = true; };
+
+    window.addEventListener('pageshow', restore);
+    window.addEventListener('pagehide', leave);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('pageshow', restore);
+      window.removeEventListener('pagehide', leave);
+    };
+  }, [loadEverything]);
 
   useEffect(() => {
     const restoreConversation = (): void => {
@@ -433,19 +467,32 @@ export function ChatPage() {
     }
   };
 
-  const sendPhoto = async (source: File | string) => {
-    if (!selectedId || sending) return false;
+  const sendPhoto = async (source: File | string): Promise<SendOutcome> => {
+    if (!selectedId || sending) return 'failed';
     setSending(true);
+    setUploadCanceled(false);
+    const upload = new AbortController();
+    uploadRef.current = typeof source === 'string' ? null : upload;
+    let uploaded = typeof source === 'string';
     try {
-      const photo = typeof source === 'string' ? source : await uploadAttachment(selectedId, source, setProgress);
-      if (selectedIdRef.current !== selectedId) return false;
+      const photo = typeof source === 'string' ? source : await uploadAttachment(selectedId, source, setProgress, upload.signal);
+      // Past this point the transfer is complete, so cancelling could no longer stop delivery.
+      uploadRef.current = null;
+      uploaded = true;
+      if (selectedIdRef.current !== selectedId) return 'failed';
       // Once uploaded, the message's Retry action owns the attachment and its idempotency key.
       setProgress('Sending…');
       await sendWithKey('', crypto.randomUUID(), photo);
-      return true;
+      return 'sent';
     } catch {
-      return false;
+      if (!uploaded && upload.signal.aborted) {
+        setUploadCanceled(true);
+        setAnnouncement('Upload canceled. No message sent.');
+        return 'canceled';
+      }
+      return 'failed';
     } finally {
+      uploadRef.current = null;
       setSending(false);
       setProgress('');
     }
@@ -651,7 +698,11 @@ export function ChatPage() {
 
                 <form onSubmit={submit} className="border-t border-border p-4">
                   {selected?.may_send && selected.other_user && <AttachPhoto key={selectedId} recipient={selected.other_user.display_name} onSend={sendPhoto} disabled={sending} />}
-                  {progress && <p role="status">{progress}</p>}
+                  {progress && <div className="flex flex-wrap items-center gap-2">
+                    <p role="status">{progress}</p>
+                    {progress !== 'Sending…' && <Button type="button" variant="outline" className="min-h-11" onClick={() => uploadRef.current?.abort()}>Cancel upload</Button>}
+                  </div>}
+                  {!progress && uploadCanceled && <p aria-hidden="true" className="text-sm text-muted-foreground">Upload canceled. No message sent.</p>}
                   {gallery ? null : selected?.may_send ? (
                     <div className="flex items-end gap-2">
                       <div className="min-w-0 flex-1">
