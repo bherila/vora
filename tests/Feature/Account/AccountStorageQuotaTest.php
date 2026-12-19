@@ -12,9 +12,12 @@ use App\Services\FileStorageService;
 use App\Services\Media\AccountStorageUsage;
 use App\Services\Media\MediaUploadService;
 use Aws\Command;
+use Aws\MockHandler;
+use Aws\Result;
 use Aws\S3\Exception\S3Exception;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Mockery\MockInterface;
 use Tests\TestCase;
@@ -298,17 +301,94 @@ class AccountStorageQuotaTest extends TestCase
         $this->assertSame(100, $this->usage($user)['reserved_bytes']);
     }
 
+    /** Exercise the storage adapter too, with no network requests. */
+    private function multipartStorage(): MockHandler
+    {
+        $handler = new MockHandler;
+        config(['filesystems.disks.s3' => [
+            'driver' => 's3', 'bucket' => 'test-uploads', 'region' => 'us-east-1',
+            'credentials' => false, 'retries' => 0, 'handler' => $handler,
+        ]]);
+        Storage::forgetDisk('s3');
+
+        return $handler;
+    }
+
+    public function test_discard_retries_a_partial_abort_without_releasing_quota_early(): void
+    {
+        $owner = $this->account();
+        $batch = (string) Str::uuid();
+        $draft = fn (string $id): Media => Media::factory()->for($owner)->video()->pendingUpload()->unsubmitted()->create([
+            'disk' => 's3', 'upload_batch' => $batch, 'multipart_upload_id' => $id, 'multipart_expected_size_bytes' => 50,
+        ]);
+        $first = $draft('first');
+        $second = $draft('second');
+        $storage = $this->multipartStorage();
+        $aborts = [];
+        $abort = function (Command $command) use (&$aborts): Result|S3Exception {
+            $aborts[] = $command['UploadId'];
+
+            return match (count($aborts)) {
+                2 => new S3Exception('Unavailable', $command, ['code' => 'ServiceUnavailable']),
+                3 => new S3Exception('Gone', $command, ['code' => 'NoSuchUpload']),
+                default => new Result,
+            };
+        };
+        $storage->append($abort, $abort, $abort, $abort);
+
+        $this->actingAs($owner)->deleteJson('/api/uploads/unsubmitted', ['upload_batch' => $batch])->assertStatus(500);
+        $this->assertSame(['first', 'second'], $aborts);
+        $this->assertNotSoftDeleted($first);
+        $this->assertNotSoftDeleted($second);
+        $this->assertSame('first', $first->refresh()->multipart_upload_id);
+        $this->assertSame('second', $second->refresh()->multipart_upload_id);
+
+        $this->deleteJson('/api/uploads/unsubmitted', ['upload_batch' => $batch])->assertOk()
+            ->assertJsonPath('deleted_count', 2)->assertJsonPath('remaining', 0);
+        $this->assertSame(['first', 'second', 'first', 'second'], $aborts);
+        foreach ([$first, $second] as $media) {
+            $this->assertSoftDeleted($media);
+            $this->assertNull($media->refresh()->multipart_upload_id);
+        }
+        // Late direct PUTs are possible until pruning.
+        $this->assertSame(100, $this->usage($owner)['reserved_bytes']);
+    }
+
+    public function test_multipart_restart_can_retry_after_abort_succeeded_but_create_failed(): void
+    {
+        $owner = $this->account();
+        $media = Media::factory()->for($owner)->video()->pendingUpload()->unsubmitted()->create([
+            'disk' => 's3', 'multipart_upload_id' => 'old', 'multipart_expected_size_bytes' => 50,
+        ]);
+        $storage = $this->multipartStorage();
+        $storage->append(
+            new Result,
+            new S3Exception('Unavailable', new Command('CreateMultipartUpload'), ['code' => 'ServiceUnavailable']),
+            new S3Exception('Gone', new Command('AbortMultipartUpload'), ['code' => 'NoSuchUpload']),
+            new Result(['UploadId' => 'replacement']),
+        );
+        $url = "/api/media/{$media->id}/multipart/init";
+        $this->actingAs($owner)->postJson($url)->assertStatus(500);
+        $this->assertSame('old', $media->refresh()->multipart_upload_id);
+        $this->postJson($url)->assertOk()->assertJsonPath('data.upload_id', 'replacement');
+        $this->assertSame('replacement', $media->refresh()->multipart_upload_id);
+        $this->assertSame(50, $this->usage($owner)['reserved_bytes']);
+    }
+
     public function test_prune_retries_deletion_after_the_multipart_abort_already_succeeded(): void
     {
         $user = $this->account();
         $media = Media::factory()->for($user)->video()->pendingUpload()->create([
-            'created_at' => now()->subHours(25), 'multipart_expected_size_bytes' => 100, 'multipart_upload_id' => 'upload-123',
+            'disk' => 's3', 'created_at' => now()->subHours(25), 'multipart_expected_size_bytes' => 100, 'multipart_upload_id' => 'upload-123',
         ]);
-        $this->mock(FileStorageService::class, function (MockInterface $mock): void {
-            $command = new Command('AbortMultipartUpload');
-            $mock->shouldReceive('abortMultipartUpload')->once()->andReturn(true);
-            $mock->shouldReceive('abortMultipartUpload')->once()->andThrow(new S3Exception('Unavailable', $command, ['code' => 'ServiceUnavailable']));
-            $mock->shouldReceive('abortMultipartUpload')->once()->andThrow(new S3Exception('Gone', $command, ['code' => 'NoSuchUpload']));
+        $command = new Command('AbortMultipartUpload');
+        $storage = $this->multipartStorage();
+        $storage->append(
+            new Result,
+            new S3Exception('Unavailable', $command, ['code' => 'ServiceUnavailable']),
+            new S3Exception('Gone', $command, ['code' => 'NoSuchUpload']),
+        );
+        $this->partialMock(FileStorageService::class, function (MockInterface $mock): void {
             $mock->shouldReceive('fileExists')->twice()->andReturn(true);
             $mock->shouldReceive('deleteFile')->twice()->andReturn(false, true);
         });
@@ -316,6 +396,7 @@ class AccountStorageQuotaTest extends TestCase
         $this->artisan('media:prune-orphans')->assertFailed();
         $this->assertSame(100, $this->usage($user)['reserved_bytes']);
         $this->artisan('media:prune-orphans')->assertSuccessful();
+        $this->assertCount(0, $storage);
         $this->assertDatabaseMissing('media', ['id' => $media->id]);
         $this->assertSame(0, $this->usage($user)['reserved_bytes']);
     }

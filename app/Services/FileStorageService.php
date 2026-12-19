@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\MediaObject;
 use App\Support\LengthBoundS3Signature;
 use App\Support\SignedUrlWindow;
+use Aws\S3\Exception\S3Exception;
 use Aws\S3\S3Client;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Filesystem\AwsS3V3Adapter;
@@ -173,11 +174,19 @@ class FileStorageService
 
     public function abortMultipartUpload(string $disk, string $key, string $uploadId): bool
     {
-        $this->s3Client($disk)->abortMultipartUpload([
-            'Bucket' => $this->bucket($disk),
-            'Key' => $key,
-            'UploadId' => $uploadId,
-        ]);
+        try {
+            $this->s3Client($disk)->abortMultipartUpload([
+                'Bucket' => $this->bucket($disk),
+                'Key' => $key,
+                'UploadId' => $uploadId,
+            ]);
+        } catch (S3Exception $error) {
+            // An earlier abort survives a database rollback, for example when
+            // discarding the next draft or starting a replacement session fails.
+            if ($error->getAwsErrorCode() !== 'NoSuchUpload') {
+                throw $error;
+            }
+        }
 
         return true;
     }
