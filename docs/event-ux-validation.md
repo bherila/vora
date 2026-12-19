@@ -29,6 +29,13 @@ On an actual iPhone using Safari and an actual Android phone using Chrome:
    /upload: it offers to continue the files you haven't submitted. Record
    whether the physical phone continues network work while its picker is open;
    automated selection cannot establish this.
+   In Safari and the installed Home Screen app, try a selection that needs
+   iCloud downloads with Optimize iPhone Storage on. Time the wait from
+   confirming the selection to seeing the first tile separately from transfer
+   time. Record iOS version, Auto-Lock interval, whether it is managed, Low
+   Power Mode, any sleep and what resumes after unlock. Cancel an initial
+   selection, then cancel Add more during an upload. Verify the first batch
+   survives and the screen can sleep normally once work ends.
    Vora retains the original bytes supplied by the device, with previews kept
    separately; a picker export does not establish byte-identical iCloud originals.
    Confirm the file picker accepts the device's actual formats. Unsupported

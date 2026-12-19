@@ -1,5 +1,6 @@
 import { ChevronLeft, CircleHelp, Eye, Grid2x2Plus, Plus, Upload } from 'lucide-react';
 import { type DragEvent, type MouseEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { toast } from 'sonner';
 
 import { AudienceField } from '@/community/AudienceField';
@@ -228,11 +229,23 @@ export function UploadGrid({
   const privateCount = uploadedCount + [...inEvent, ...outsideWindow].filter((tile) => tile.media).length;
   const unsaved = submitted === null && (busy || privateCount > 0);
   const percent = counted.length === 0 ? 0 : (uploadedCount + failedCount + tiles.reduce((sum, tile) => sum + (tile.status === 'preparing' || tile.status === 'uploading' ? tile.progress / 100 : 0), 0)) / counted.length * 100;
-  // Hold the screen on only while work runs in this page: transfers (including
-  // offline waits, which resume by themselves), folder reading, Live Photo
-  // pairing and Submit. A failed batch waiting for Retry releases it.
-  const holdScreen = busy || submitting;
+  // The system picker may spend minutes fetching iCloud originals before
+  // change fires. Keep this separate from busy: no files have arrived yet.
+  const [picker, setPicker] = useState<HTMLInputElement | null>(null);
+  const holdScreen = picker !== null || busy || submitting;
   const screenWake = useScreenWakeLock(holdScreen);
+  useEffect(() => {
+    if (!picker) return;
+    const finish = (): void => setPicker(null);
+    picker.addEventListener('cancel', finish);
+    // Some pickers close silently. Bound only the idle screen request, never
+    // the selection itself. A later change still starts a normal upload.
+    const timeout = window.setTimeout(finish, 10 * 60_000);
+    return () => {
+      picker.removeEventListener('cancel', finish);
+      window.clearTimeout(timeout);
+    };
+  }, [picker]);
 
   // Who and where, in words.
   const persona = characterId === null ? undefined : characters.find((character) => character.id === characterId);
@@ -647,13 +660,20 @@ export function UploadGrid({
 
   const fileInputs = <>
     <input ref={filesRef} type="file" accept={ACCEPT} multiple className="sr-only" tabIndex={-1} aria-hidden="true"
-      onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ''; addFiles(files); }} />
+      onChange={(event) => { setPicker(null); const files = Array.from(event.target.files ?? []); event.target.value = ''; addFiles(files); }} />
     {!compact && 'webkitdirectory' in HTMLInputElement.prototype && <input type="file" hidden multiple
       ref={(input) => { folderRef.current = input; if (input) input.webkitdirectory = true; }}
-      onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ''; if (files.length) void addFolders(Promise.resolve(pickedFolder(files))); }} />}
+      onChange={(event) => { setPicker(null); const files = Array.from(event.target.files ?? []); event.target.value = ''; if (files.length) void addFolders(Promise.resolve(pickedFolder(files))); }} />}
   </>;
-  const chooseFiles = (): void => filesRef.current?.click();
-  const chooseFolder = (): void => folderRef.current?.click();
+  const openPicker = (input: HTMLInputElement | null): void => {
+    if (!input) return;
+    // Start the wake request before opening the picker. Never await permission:
+    // the browser must still see the user's tap when click() runs.
+    flushSync(() => setPicker(input));
+    input.click();
+  };
+  const chooseFiles = (): void => openPicker(filesRef.current);
+  const chooseFolder = (): void => openPicker(folderRef.current);
   const folderPicker = !compact && 'webkitdirectory' in HTMLInputElement.prototype;
   const tipsLink = <><button type="button" onClick={() => setTipsOpen(true)} aria-haspopup="dialog" className="inline-flex items-center gap-1 align-baseline text-blue-600 hover:text-blue-800 dark:text-blue-400">
     <CircleHelp aria-hidden="true" className="size-3.5 self-center" strokeWidth={2.2} /><span className="underline underline-offset-[3px]">Tips</span>
@@ -745,9 +765,12 @@ export function UploadGrid({
     ? <div className="flex flex-col items-center gap-2 px-7 py-16 text-center">
       <Grid2x2Plus aria-hidden="true" className="size-11 text-zinc-500" strokeWidth={1.5} />
       <div className="mt-1 text-lg font-semibold">Add photos &amp; videos</div>
-      <p className="text-sm text-muted-foreground">{needsEvent ? eventIntro : `They upload as soon as you pick them. Nothing is shared until you tap ${isProfile ? 'Post' : 'Add'}.`} {tipsLink}</p>
+      <p className="text-sm text-muted-foreground">{needsEvent ? eventIntro : `Uploads start when your phone finishes preparing the files. Nothing is shared until you tap ${isProfile ? 'Post' : 'Add'}.`} {tipsLink}</p>
       <Button type="button" className="mt-3.5 h-12 w-full rounded-xl text-base" onClick={chooseFiles}>Choose photos &amp; videos</Button>
-      <p className="text-xs text-muted-foreground">Opens your photo library, camera or Files</p>
+      <p className="text-sm text-muted-foreground" role="status">
+        {picker ? 'Waiting for your selection. Your phone may still be downloading photos.'
+          : 'Photos in iCloud or other cloud storage may need to download first. Start with a few, then tap Add more.'}
+      </p>
     </div>
     : <div className="flex flex-1 flex-col items-center justify-center gap-1.5 px-6 py-12 text-center">
       <Grid2x2Plus aria-hidden="true" className="size-10 text-zinc-500" strokeWidth={1.5} />
@@ -823,7 +846,7 @@ export function UploadGrid({
         <DialogTitle className="pr-9 text-xl leading-tight">Tips for large batches and iCloud photos</DialogTitle>
         <DialogDescription className="sr-only">How to upload many photos and videos.</DialogDescription>
         <ul className="grid list-disc gap-2 pl-5 text-zinc-700 dark:text-zinc-300">
-          <li><b className="text-foreground">iCloud is slow?</b> Pick a few photos at a time and add more while the first ones upload.</li>
+          <li><b className="text-foreground">iCloud is slow?</b> Your device may need to download originals before Vora receives them. Start with a few photos, then use Add more. You can leave Optimize iPhone Storage on.</li>
           <li><b className="text-foreground">Keep this page open.</b> Vora keeps your screen awake while files upload when your browser allows it.</li>
           <li><b className="text-foreground">Retrying is safe.</b> Files that already uploaded are kept and skipped.</li>
           <li><b className="text-foreground">Reloaded the page?</b> Choose the same files again. Videos pick up where they left off.</li>

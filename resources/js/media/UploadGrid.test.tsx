@@ -416,6 +416,77 @@ describe('screen wake status', () => {
 
   afterEach(() => { delete (navigator as { wakeLock?: unknown }).wakeLock; });
 
+  it('requests the lock before the phone picker opens and keeps it through iCloud preparation and upload', async () => {
+    phone();
+    wakeLock(true);
+    const pending = holdUploads();
+    render(<Harness />);
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const click = jest.spyOn(input, 'click').mockImplementation(() => undefined);
+    fireEvent.click(screen.getByRole('button', { name: 'Choose photos & videos' }));
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(navigator.wakeLock.request).mock.invocationCallOrder[0]).toBeLessThan(click.mock.invocationCallOrder[0]!);
+    expect(screen.getByText(/Waiting for your selection/)).toBeVisible();
+    expect(uploadMediaFile).not.toHaveBeenCalled();
+    await act(async () => { grants[0]!(); });
+    choose(photos('cloud.jpg'));
+    await waitFor(() => expect(pending).toHaveLength(1));
+    expect(screen.queryByText(/Waiting for your selection/)).toBeNull();
+    expect(release).not.toHaveBeenCalled();
+    expect(grants).toHaveLength(1);
+
+    // Cancel a second picker while the first transfer is still running.
+    fireEvent.click(screen.getByRole('button', { name: 'Add more photos and videos' }));
+    fireEvent(input, new Event('cancel'));
+    expect(release).not.toHaveBeenCalled();
+    pending[0]!.resolve({ id: 1, ulid: ulidOf(1) });
+    await waitFor(() => expect(release).toHaveBeenCalledTimes(1));
+    expect(uploadMediaFile).toHaveBeenCalledTimes(1);
+  });
+
+  it('releases a late grant after picker cancellation and can pick again', async () => {
+    phone();
+    wakeLock(true);
+    render(<Harness />);
+    const button = screen.getByRole('button', { name: 'Choose photos & videos' });
+    expect(screen.getByText(/iCloud.*few/i)).toBeVisible();
+    fireEvent.click(button);
+    fireEvent(document.querySelector('input[type="file"]')!, new Event('cancel'));
+    await act(async () => { grants[0]!(); });
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/Waiting for your selection/)).toBeNull();
+    fireEvent.click(button);
+    await act(async () => { grants[1]!(); });
+    choose([]);
+    expect(release).toHaveBeenCalledTimes(2);
+    expect(uploadMediaFile).not.toHaveBeenCalled();
+  });
+
+  it('bounds a silent picker but still accepts a late selection even if the new request is denied', async () => {
+    jest.useFakeTimers();
+    try {
+      phone();
+      wakeLock(true);
+      const pending = holdUploads();
+      render(<Harness />);
+      fireEvent.click(screen.getByRole('button', { name: 'Choose photos & videos' }));
+      await act(async () => { grants[0]!(); });
+      act(() => jest.advanceTimersByTime(61_000));
+      expect(release).not.toHaveBeenCalled();
+      act(() => jest.advanceTimersByTime(10 * 60_000));
+      expect(release).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText(/Waiting for your selection/)).toBeNull();
+
+      wakeLock(false);
+      choose(photos('slow.jpg'));
+      await waitFor(() => expect(pending).toHaveLength(1));
+      await act(async () => { grants[0]!(); });
+      expect(screen.getByText(notAwake)).toBeVisible();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it.each([['desktop', false], ['phone', true]])('says the screen stays awake beside progress on a %s, and releases it when uploads finish', async (_layout, compact) => {
     if (compact) phone();
     wakeLock(true);
