@@ -570,7 +570,7 @@ export function ChatPage() {
                     src={selected?.other_user?.avatar_url} crop={selected?.other_user?.avatar_crop}
                     sizeClassName="h-9 w-9"
                   />
-                  <h2 ref={headingRef} id="conversation-heading" tabIndex={-1} className="min-w-0 flex-1 break-words font-semibold outline-none">
+                  <h2 ref={headingRef} id="conversation-heading" tabIndex={-1} className="min-w-0 flex-1 basis-24 wrap-anywhere font-semibold outline-none">
                     {selected?.other_user?.display_name ?? 'Conversation'}
                   </h2>
                   <Button type="button" className="ml-auto" size="sm" variant="outline" disabled={loadingThread} onClick={() => {

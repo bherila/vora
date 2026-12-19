@@ -2,7 +2,7 @@ import { libraryTerms, moduleEnabled } from '@/instance';
 
 export function AttachmentPrivacy() {
   return <p className="text-sm text-muted-foreground">
-    If someone reports a message, moderators can review it, its attachment and nearby text.
+    This chat is private. If someone reports a message, moderators can review it, its attachment and nearby text.
     Sharing an existing upload leaves its original audience unchanged. Screenshots and downloads can outlast the chat.
     {moduleEnabled('library') && <> Where available, a private copy in {libraryTerms().name} also stays after the message expires.</>}
   </p>;

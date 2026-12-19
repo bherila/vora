@@ -20,6 +20,7 @@ jest.mock('@/chat/api', () => ({
     conversation: jest.fn(),
     messages: jest.fn(),
     photoLinks: jest.fn(),
+    photos: jest.fn(),
     send: jest.fn(),
     keep: jest.fn(),
     markRead: jest.fn(),
@@ -107,6 +108,21 @@ describe('ChatPage', () => {
     });
     expect(uploadAttachment).toHaveBeenCalledTimes(1);
   }
+
+  it('can cancel an existing upload without sending or starting another upload', async () => {
+    jest.mocked(chatApi.photos).mockResolvedValueOnce({ data: [{ id: 'photo', title: 'Flowers', video: false }], more: false });
+    render(<ChatPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /Aria/ }));
+    await screen.findByText('See you later');
+    fireEvent.click(screen.getByText('Share a photo or video'));
+    fireEvent.click(screen.getByRole('button', { name: 'My uploads' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Flowers' }));
+    expect(screen.getByRole('button', { name: 'Send to Aria' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('button', { name: 'Send to Aria' })).toBeNull();
+    expect(uploadAttachment).not.toHaveBeenCalled();
+    expect(chatApi.send).not.toHaveBeenCalled();
+  });
 
   it('keeps a failed selection for retry and hands off to message retry only after upload', async () => {
     jest.mocked(uploadAttachment).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce('finished-upload');
