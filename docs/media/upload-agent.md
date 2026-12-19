@@ -40,6 +40,11 @@ In **Admin → Media → Media tags**, create labels for the whole site and choo
 
 In Events, filter by Event and uploader, then choose **Tag media**. You can also select specific tiles. Preview the change before applying it. A selection applies to the exact uploads selected (up to 1,000). Matching includes every ready upload matching the filters, across pages and versions (up to 10,000). For larger sets, narrow the date range. Matching applies title and date filters to individual uploads, including versions hidden by grouping. Another copy of the same photo keeps its own labels. Remove a tag the same way. An unused custom tag can be deleted in Admin.
 
+## Invitations
+
+To invite a person to the site, use [Invitations](../provider-invites.md#sending-an-invitation).
+The upload tools and Code Mode have no invitation operations, including on admin photo connections.
+
 ## Code Mode
 
 For multi-step work, select a manual connection on `/uploads/agent` and use the Streamable HTTP URL ending in `/api/mcp/code`. OAuth tokens for `/api/mcp/uploads` work only on that original endpoint. The two Code Mode tools each accept one `code` string containing a JavaScript function.
