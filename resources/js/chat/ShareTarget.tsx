@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { chatApi } from '@/chat/api';
 import { ChatPrivacy } from '@/chat/ChatPrivacy';
@@ -13,6 +13,8 @@ export function ShareTarget({ file, onUpload }: { file: File; onUpload: () => vo
   const [progress, setProgress] = useState('');
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState<{ photo: string; key: string }>();
+  const [canceled, setCanceled] = useState(false);
+  const upload = useRef<AbortController | null>(null);
   const recipient = inbox.find((thread) => thread.id === selected)?.other_user?.display_name;
 
   async function load(next: string | null) {
@@ -31,15 +33,24 @@ export function ShareTarget({ file, onUpload }: { file: File; onUpload: () => vo
   async function send() {
     if (!recipient || progress) return;
     setError('');
+    setCanceled(false);
+    const controller = new AbortController();
+    upload.current = attempt ? null : controller;
+    let uploaded = !!attempt;
     try {
-      const payload = attempt ?? { photo: await uploadAttachment(selected, file, setProgress), key: crypto.randomUUID() };
+      const payload = attempt ?? { photo: await uploadAttachment(selected, file, setProgress, controller.signal), key: crypto.randomUUID() };
+      // The file is uploaded: from here the same key must be retried, and cancelling could no longer stop delivery.
+      upload.current = null;
+      uploaded = true;
       setAttempt(payload);
       setProgress('Sending…');
       await chatApi.send(selected, payload.key, 'Private attachment', payload.photo);
       window.location.replace('/messages/' + encodeURIComponent(selected));
     } catch {
+      upload.current = null;
       setProgress('');
-      setError('Could not confirm delivery. Retry here or check Messages.');
+      if (!uploaded && controller.signal.aborted) setCanceled(true);
+      else setError(uploaded ? 'Could not confirm delivery. Retry here or check Messages.' : 'The upload stopped before sending. Check your connection and retry.');
     }
   }
 
@@ -55,10 +66,12 @@ export function ShareTarget({ file, onUpload }: { file: File; onUpload: () => vo
     {cursor && <Button variant="ghost" onClick={() => void load(cursor)}>More conversations</Button>}
     {recipient && <ChatPrivacy />}
     {progress && <p role="status">{progress}</p>}
+    {canceled && <p role="status">Upload canceled. No message sent.</p>}
     {error && <p role="alert">{error}</p>}
     <div className="flex flex-wrap gap-2">
       <Button className="h-auto min-h-11 max-w-full whitespace-normal wrap-anywhere" disabled={!recipient || !!progress} onClick={() => void send()}>{recipient ? 'Send to ' + recipient : 'Send privately'}</Button>
       <Button variant="outline" disabled={!!progress || !!attempt} onClick={onUpload}>Continue to upload</Button>
+      {progress && progress !== 'Sending…' && <Button variant="outline" className="min-h-11" onClick={() => upload.current?.abort()}>Cancel upload</Button>}
       {!progress && <Button variant="ghost" asChild><a href="/messages">{attempt ? 'Check messages' : 'Cancel'}</a></Button>}
     </div>
   </section>;

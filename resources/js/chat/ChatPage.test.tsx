@@ -124,6 +124,34 @@ describe('ChatPage', () => {
     expect(chatApi.send).not.toHaveBeenCalled();
   });
 
+  it('cancels a device upload in progress without sending a message', async () => {
+    jest.mocked(uploadAttachment).mockImplementationOnce((_thread, _file, progress, signal) => {
+      progress('Uploading 40%');
+      return new Promise((_resolve, reject) => signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))));
+    });
+    render(<ChatPage />);
+    await attachFromDevice();
+    expect(screen.getByRole('status')).toHaveTextContent('Uploading 40%');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel upload' }));
+    });
+    expect(await screen.findByText('Upload canceled. No message sent.', { selector: '[aria-hidden]' })).toBeVisible();
+    expect(screen.getByText('Upload canceled. No message sent.', { selector: '[aria-live]' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText('photo.jpg')).toBeNull();
+    expect(jest.mocked(uploadAttachment).mock.calls[0]?.[3]?.aborted).toBe(true);
+    expect(chatApi.send).not.toHaveBeenCalled();
+  });
+
+  it('offers no upload cancel once the message itself is being sent', async () => {
+    jest.mocked(uploadAttachment).mockResolvedValueOnce('finished-upload');
+    jest.mocked(chatApi.send).mockReturnValueOnce(new Promise(() => {}));
+    render(<ChatPage />);
+    await attachFromDevice();
+    await waitFor(() => expect(chatApi.send).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('button', { name: 'Cancel upload' })).toBeNull();
+  });
+
   it('keeps a failed selection for retry and hands off to message retry only after upload', async () => {
     jest.mocked(uploadAttachment).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce('finished-upload');
     jest.mocked(chatApi.send).mockRejectedValueOnce(new Error('lost response'));
@@ -228,6 +256,34 @@ describe('ChatPage', () => {
     expect(await screen.findByText('See you later')).toBeInTheDocument();
     expect(screen.getByText('Messaging is unavailable. Your existing history remains here.')).toBeInTheDocument();
     expect(screen.queryByLabelText('Message')).toBeNull();
+  });
+
+  it('hides a page restored from memory until the server confirms access again', async () => {
+    window.history.replaceState({}, '', `/messages/${conversation.id}`);
+    render(<ChatPage />);
+    expect(await screen.findByText('See you later')).toBeInTheDocument();
+
+    let refuse!: (reason: unknown) => void;
+    jest.mocked(chatApi.sync).mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject; }));
+    const restored = new Event('pageshow');
+    Object.defineProperty(restored, 'persisted', { value: true });
+    act(() => { window.dispatchEvent(restored); });
+    expect(screen.queryByText('See you later')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Aria/ })).toBeNull();
+
+    const { ChatApiError } = jest.requireMock<{ ChatApiError: new (message: string, status: number) => Error }>('@/chat/api');
+    await act(async () => { refuse(new ChatApiError('Signed out', 401)); });
+    expect(await screen.findByText('Your messaging session is no longer available.')).toBeInTheDocument();
+    expect(screen.queryByText('See you later')).toBeNull();
+  });
+
+  it('ignores an ordinary page show', async () => {
+    window.history.replaceState({}, '', `/messages/${conversation.id}`);
+    render(<ChatPage />);
+    expect(await screen.findByText('See you later')).toBeInTheDocument();
+    act(() => { window.dispatchEvent(new Event('pageshow')); });
+    expect(screen.getByText('See you later')).toBeInTheDocument();
+    expect(chatApi.sync).toHaveBeenCalledTimes(1);
   });
 
   it('restores the inbox and selected thread when browser history changes', async () => {

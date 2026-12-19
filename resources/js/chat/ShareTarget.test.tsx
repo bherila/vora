@@ -35,3 +35,22 @@ it('requires an eligible recipient and confirmation before uploading, then retri
   expect(uploadAttachment).toHaveBeenCalledTimes(1);
   expect((chatApi.send as jest.Mock).mock.calls[0]).toEqual((chatApi.send as jest.Mock).mock.calls[1]);
 });
+
+it('cancels the upload before any message is sent', async () => {
+  jest.mocked(readInitialData).mockReturnValue({ instance: { modules: { library: false } } });
+  (chatApi.conversations as jest.Mock).mockResolvedValue({ data: [{ id: 'a', may_send: true, other_user: { display_name: 'Alex' } }], next_cursor: null });
+  (chatApi.send as jest.Mock).mockReset();
+  (uploadAttachment as jest.Mock).mockReset().mockImplementationOnce((_thread: string, _file: File, progress: (text: string) => void, signal: AbortSignal) => {
+    progress('Uploading 10%');
+    return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))));
+  });
+  render(<ShareTarget file={new File(['test'], 'pic.jpg', { type: 'image/jpeg' })} onUpload={jest.fn()} />);
+  await screen.findByText('Alex');
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'a' } });
+  fireEvent.click(screen.getByText('Send to Alex'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel upload' }));
+  expect(await screen.findByText('Upload canceled. No message sent.')).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(chatApi.send).not.toHaveBeenCalled();
+  expect(screen.getByRole('combobox')).toBeEnabled();
+});
