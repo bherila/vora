@@ -52,11 +52,21 @@ For a delivery whose copies have lost their capture time, the
 
 ## Organizing existing photos
 
-In one Event, choose **Select**, select at least two approved still photos, and
-choose **Group as versions**. Pick the cover, preview the change and confirm.
-Uploaders can group their own photos. Administrators can group photos from
-different uploaders in that Event. Only the selected uploads change. To split a
-group, open the version you want and choose **Separate this version**.
+In one Event, choose **Select**, select at least two cards, and choose
+**Merge into group**. A card can be a single photo or a group. Pick the cover,
+preview the change and confirm. Each selected card brings every version you
+can see, so merging a group with one more photo, or several groups together,
+leaves one card and never strands a group's other versions. The preview counts
+the cards and versions that will merge. Selecting versions that are already one
+group is refused. Versions you cannot see, such as one an admin has hidden,
+stay where they are.
+
+Merging applies to JPEG, PNG, HEIC and HEIF photos. The dialog asks you to
+deselect videos and other formats first. Uploaders can merge their own photos.
+A group that already holds another uploader's version needs an Event
+administrator, who can merge photos from different uploaders in that Event.
+To split a group, open the version you want and choose **Separate this
+version**.
 
 A manual group and its cover are display choices. They do not change ownership,
 permissions, review, original bytes or verified file matches. If the chosen cover
