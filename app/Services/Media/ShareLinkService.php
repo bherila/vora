@@ -55,6 +55,12 @@ class ShareLinkService
         return $this->creatorMayShare($user, $media) && $this->publiclyShowable($media);
     }
 
+    public function canIncludePreview(User $creator, Media $media): bool
+    {
+        // Previews can outlive the link in someone else's messaging app.
+        return $media->user_id === $creator->id;
+    }
+
     public function canIncludeLive(User $creator, Media $media): bool
     {
         return $media->user_id === $creator->id && $media->hasLiveClip() && $media->live_reviewed_object_key !== null;
@@ -83,7 +89,7 @@ class ShareLinkService
     /**
      * @return array{link: MediaShareLink, token: string}
      */
-    public function create(User $creator, Media $media, int $days, bool $includeLive = false): array
+    public function create(User $creator, Media $media, int $days, bool $includeLive = false, bool $includePreview = false): array
     {
         if (! in_array($days, self::EXPIRY_DAYS, true)) {
             throw new \InvalidArgumentException('Share links last 1, 7 or 30 days.');
@@ -92,9 +98,10 @@ class ShareLinkService
         abort_if($includeLive && ! $this->canIncludeLive($creator, $media), 403);
         $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
         $link = new MediaShareLink;
-        DB::transaction(function () use ($link, $creator, $media, $includeLive, $token, $days): void {
+        DB::transaction(function () use ($link, $creator, $media, $includeLive, $includePreview, $token, $days): void {
             $media = Media::query()->lockForUpdate()->findOrFail($media->id);
             abort_if($media->isGalleryHidden(), 403);
+            abort_if($includePreview && ! $this->canIncludePreview($creator, $media), 403);
             if (! $media->isSubmitted()) {
                 abort_unless($this->canCreate($creator, $media), 403);
             }
@@ -103,6 +110,7 @@ class ShareLinkService
                 'media_id' => $media->id,
                 'created_by_user_id' => $creator->id,
                 'include_live' => $includeLive,
+                'include_preview' => $includePreview,
                 'token_hash' => MediaShareLink::hashToken($token),
                 'token' => $token,
                 'expires_at' => now()->addDays($days),

@@ -46,6 +46,19 @@ describe('ShareLinksDialog', () => {
     expect(screen.getByDisplayValue('https://vora.example/s/new')).toBeInTheDocument();
   });
 
+  it('explains preview retention and resets the choice for each new link', async () => {
+    jest.mocked(fetchWrapper.get).mockResolvedValue({ data: [], meta: { can_create: true, can_include_preview: true, expiry_days: [7], default_expiry_days: 7 } });
+    jest.mocked(fetchWrapper.post).mockResolvedValue({ data: link({ include_preview: true }) });
+    render(<ShareLinksDialog mediaUlid="M1" open onOpenChange={jest.fn()} />);
+    const toggle = await screen.findByRole('checkbox', { name: /Show a link preview.*keep the title and thumbnail/ });
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole('button', { name: 'Create and copy link' }));
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    expect(fetchWrapper.post).toHaveBeenCalledWith('/api/media/by-ulid/M1/share-links', { expires_in_days: 7, include_preview: true });
+    expect(screen.getByText(/Link preview · Expires/)).toBeInTheDocument();
+  });
+
   it('requires a fresh opt-in for each Live Photo link', async () => {
     jest.mocked(fetchWrapper.get).mockResolvedValue({ data: [], meta: { can_create: true, can_include_live: true, expiry_days: [7], default_expiry_days: 7 } });
     jest.mocked(fetchWrapper.post).mockResolvedValue({ data: link({ include_live: true }) });

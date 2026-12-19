@@ -20,6 +20,7 @@ export interface ShareLink {
   revoked_at: string | null;
   active: boolean;
   include_live?: boolean;
+  include_preview?: boolean;
   view_count: number;
   last_viewed_at: string | null;
   created_at: string | null;
@@ -29,6 +30,7 @@ export interface ShareLink {
 interface ShareLinksMeta {
   can_create: boolean;
   can_include_live?: boolean;
+  can_include_preview?: boolean;
   expiry_days: number[];
   default_expiry_days: number;
 }
@@ -64,6 +66,7 @@ function linkStatus(link: ShareLink): string {
 export function ShareLinksDialog({ mediaUlid, open, onOpenChange }: ShareLinksDialogProps) {
   const [links, setLinks] = useState<ShareLink[]>([]);
   const [meta, setMeta] = useState<ShareLinksMeta | null>(null);
+  const [includePreview, setIncludePreview] = useState(false);
   const [includeLive, setIncludeLive] = useState(false);
   const [days, setDays] = useState(7);
   const [loading, setLoading] = useState(false);
@@ -73,6 +76,7 @@ export function ShareLinksDialog({ mediaUlid, open, onOpenChange }: ShareLinksDi
 
   const load = useCallback(async (): Promise<void> => {
     setIncludeLive(false);
+    setIncludePreview(false);
     setLoading(true);
     setError('');
     try {
@@ -104,8 +108,13 @@ export function ShareLinksDialog({ mediaUlid, open, onOpenChange }: ShareLinksDi
     setBusy(true);
     setError('');
     try {
-      const response = await fetchWrapper.post(base, { expires_in_days: days, ...(meta?.can_include_live && includeLive ? { include_live: true } : {}) }) as { data: ShareLink };
+      const response = await fetchWrapper.post(base, {
+        expires_in_days: days,
+        ...(meta?.can_include_live && includeLive ? { include_live: true } : {}),
+        ...(meta?.can_include_preview && includePreview ? { include_preview: true } : {}),
+      }) as { data: ShareLink };
       setIncludeLive(false);
+      setIncludePreview(false);
       setLinks((current) => [response.data, ...current]);
       if (response.data.url) await copy(response.data.url);
     } catch (err) {
@@ -158,6 +167,17 @@ export function ShareLinksDialog({ mediaUlid, open, onOpenChange }: ShareLinksDi
                 </Button>
               ))}
             </div>
+            {meta.can_include_preview && (
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" className="mt-1" checked={includePreview} disabled={busy || loading} onChange={(event) => setIncludePreview(event.target.checked)} />
+                <span>
+                  Show a link preview
+                  <span className="block text-muted-foreground">
+                    Messaging apps may keep the title and thumbnail after the link expires or you revoke it.
+                  </span>
+                </span>
+              </label>
+            )}
             {meta.can_include_live && (
               <label className="flex items-start gap-2 text-sm">
                 <input type="checkbox" className="mt-1" checked={includeLive} disabled={busy || loading} onChange={(event) => setIncludeLive(event.target.checked)} />
@@ -178,7 +198,7 @@ export function ShareLinksDialog({ mediaUlid, open, onOpenChange }: ShareLinksDi
               <li key={link.ulid} className="space-y-1 rounded-md border p-2 text-sm" data-test="share-link-row">
                 {link.url && <Input value={link.url} readOnly aria-label="Public link" onFocus={(event) => event.currentTarget.select()} />}
                 <p className="text-muted-foreground">
-                  {link.include_live && 'Live Photo · '}{linkStatus(link)} · {link.view_count === 1 ? '1 view' : `${link.view_count} views`}
+                  {link.include_preview && 'Link preview · '}{link.include_live && 'Live Photo · '}{linkStatus(link)} · {link.view_count === 1 ? '1 view' : `${link.view_count} views`}
                   {!link.created_by.is_self && ` · Created by ${link.created_by.display_name}`}
                 </p>
                 {link.active && (

@@ -12,6 +12,7 @@ use App\Services\FileStorageService;
 use App\Services\Media\HlsService;
 use App\Services\Media\PdqImageService;
 use App\Services\Media\ShareLinkService;
+use App\Services\Media\SharePreview;
 use App\Services\Moderation\RestrictionGate;
 use App\Support\HeifPhoto;
 use Illuminate\Http\RedirectResponse;
@@ -59,7 +60,9 @@ class PublicShareController extends Controller
             return $this->unavailable($request);
         }
 
-        $this->links->recordView($link);
+        if (! $request->isMethod('HEAD') && ! SharePreview::isUnfurler($request->userAgent())) {
+            $this->links->recordView($link);
+        }
         $isVideo = $media->type->isVideo();
         $live = null;
         if ($this->includesLive($link, $media)) {
@@ -69,7 +72,12 @@ class PublicShareController extends Controller
             }
         }
 
-        return response()->view('share.show', ['initialData' => ['share' => [
+        $preview = $this->includesPreview($link, $media) ? [
+            'title' => trim((string) $media->title) ?: ($isVideo ? 'Shared video' : 'Shared photo'),
+            'image' => $media->playbackThumbnailKey() !== null ? route('share.preview', ['token' => $token]) : null,
+        ] : null;
+
+        return response()->view('share.show', ['preview' => $preview, 'initialData' => ['share' => [
             'title' => $media->title,
             'byline' => $this->links->byline($media),
             'type' => $media->type->value,
@@ -82,6 +90,25 @@ class PublicShareController extends Controller
             'hls_url' => $isVideo ? route('share.hls', ['token' => $token, 'path' => 'master.m3u8'], false) : null,
             'expires_at' => $link->expires_at->toIso8601String(),
         ]]], 200, self::PRIVATE_HEADERS);
+    }
+
+    private function includesPreview(MediaShareLink $link, Media $media): bool
+    {
+        return $link->include_preview && $link->creator instanceof User && $this->links->canIncludePreview($link->creator, $media);
+    }
+
+    public function preview(string $token, SharePreview $preview): Response
+    {
+        $link = $this->usableLink($token);
+        $media = $link->media;
+        abort_unless($media instanceof Media && $this->includesPreview($link, $media), 404);
+        $jpeg = $preview->jpeg($media);
+        abort_if($jpeg === null, 404);
+
+        return response($jpeg, 200, self::PRIVATE_HEADERS + [
+            'Content-Type' => 'image/jpeg',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     public function image(string $token, string $variant): StreamedResponse

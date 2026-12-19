@@ -104,6 +104,8 @@ Route::get('/page/{slug}', [StaticPageController::class, 'show'])->name('pages.s
 Route::prefix('s/{token}')->where(['token' => '[A-Za-z0-9_-]{43}'])->group(function () {
     Route::get('/', [PublicShareController::class, 'show'])
         ->middleware('throttle:120,1,share-link-view')->name('share.show');
+    Route::get('/image/preview', [PublicShareController::class, 'preview'])
+        ->middleware('throttle:240,1,share-link-image')->name('share.preview');
     Route::get('/image/{variant}', [PublicShareController::class, 'image'])
         ->where('variant', 'display|poster')
         ->middleware('throttle:240,1,share-link-image')->name('share.image');

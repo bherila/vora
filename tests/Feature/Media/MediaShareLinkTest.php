@@ -363,6 +363,91 @@ class MediaShareLinkTest extends TestCase
         $this->assertUnavailable($this->visitAsGuest($link['token']));
     }
 
+    public function test_only_the_owner_can_opt_in_and_unfurling_does_not_count_as_a_view(): void
+    {
+        $owner = $this->sharer();
+        $other = $this->sharer();
+        $this->follow($other, $owner);
+        $media = Media::factory()->for($owner)->approved()->create([
+            'title' => 'Trees & "sky"', 'thumbnail_key' => 'thumb.jpg', 'reviewed_thumbnail_key' => 'approved.jpg',
+        ]);
+        $endpoint = "/api/media/by-ulid/{$media->ulid}/share-links";
+        $options = ['expires_in_days' => 1, 'include_preview' => true];
+        $this->actingAs($other)->getJson($endpoint)->assertOk()->assertJsonPath('meta.can_include_preview', false);
+        $this->postJson($endpoint, $options)->assertForbidden();
+        $this->actingAs($owner)->postJson($endpoint, ['include_preview' => 'wrong'] + $options)->assertUnprocessable();
+
+        $plain = $this->createLink($owner, $media);
+        $this->visitAsGuest($plain['token'])->assertOk()->assertDontSee('og:')->assertDontSee('twitter:');
+        $this->get($plain['url'].'/image/preview')->assertNotFound();
+
+        $this->actingAs($owner)->getJson($endpoint)->assertOk()->assertJsonPath('meta.can_include_preview', true);
+        $created = $this->postJson($endpoint, $options)->assertCreated()->assertJsonPath('data.include_preview', true);
+        $url = $created->json('data.url');
+        $image = $url.'/image/preview';
+        $link = MediaShareLink::where('ulid', $created->json('data.ulid'))->firstOrFail();
+        $this->app['auth']->forgetGuards();
+        $this->flushSession();
+        $this->get($url, ['User-Agent' => 'Slackbot-LinkExpanding 1.0'])->assertOk()
+            ->assertSee('<meta property="og:title" content="Trees &amp; &quot;sky&quot;">', false)
+            ->assertSee('<meta property="og:image" content="'.$image.'">', false)
+            ->assertSee('<meta name="twitter:card" content="summary_large_image">', false)
+            ->assertDontSee('og:description')->assertDontSee('approved.jpg');
+        $this->head($url)->assertOk();
+        $this->assertSame(0, $link->refresh()->view_count);
+        $this->assertNull($link->last_viewed_at);
+        $this->get($url)->assertOk();
+        $this->assertSame(1, $link->refresh()->view_count);
+
+        $this->travel(2)->days();
+        $this->get($url)->assertNotFound()->assertDontSee('og:')->assertDontSee('twitter:');
+        $this->get($image)->assertNotFound();
+    }
+
+    public function test_preview_uses_the_reviewed_thumbnail_and_respects_crop_override_and_revocation(): void
+    {
+        config(['media.thumbnail_disk' => 'photos', 'media.photo_borders' => 'on']);
+        Storage::fake('photos');
+        $owner = $this->sharer();
+        $media = Media::factory()->for($owner)->approved()->create([
+            'thumbnail_key' => 'working.jpg', 'reviewed_thumbnail_key' => 'approved.jpg',
+            'photo_border' => ['crop' => ['x' => 0.125, 'y' => 0.1, 'width' => 0.75, 'height' => 0.8], 'aspect_ratio' => 1.5],
+        ]);
+        $created = app(ShareLinkService::class)->create($owner, $media, 7, includePreview: true);
+        $url = '/s/'.$created['token'].'/image/preview';
+        Storage::disk('photos')->put('approved.jpg', 'invalid');
+        $this->get($url)->assertNotFound();
+        $source = imagecreatetruecolor(80, 50);
+        ob_start();
+        imagepng($source);
+        Storage::disk('photos')->put('approved.jpg', ob_get_clean().'private-metadata');
+        $response = $this->get($url)->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+        $this->assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
+        $this->assertStringNotContainsString('private-metadata', $response->getContent());
+        $this->assertSame([60, 40], array_slice(getimagesizefromstring($response->getContent()), 0, 2));
+        config(['media.photo_borders' => 'detect']);
+        $this->assertSame([80, 50], array_slice(getimagesizefromstring($this->get($url)->assertOk()->getContent()), 0, 2));
+        config(['media.photo_borders' => 'on']);
+        $media->forceFill(['photo_border_ignored_at' => now()])->save();
+        $this->assertSame([80, 50], array_slice(getimagesizefromstring($this->get($url)->assertOk()->getContent()), 0, 2));
+
+        app(ShareLinkService::class)->revoke($created['link'], $owner);
+        $this->get($url)->assertNotFound();
+        $this->visitAsGuest($created['token'])->assertNotFound()->assertDontSee('og:');
+    }
+
+    public function test_missing_poster_gives_only_a_neutral_title_and_never_the_original(): void
+    {
+        $owner = $this->sharer();
+        Storage::fake('hls');
+        $video = Media::factory()->for($owner)->approved()->video()->create(['title' => null]);
+        $created = app(ShareLinkService::class)->create($owner, $video, 7, includePreview: true);
+        $this->visitAsGuest($created['token'])->assertOk()
+            ->assertSee('<meta property="og:title" content="Shared video">', false)
+            ->assertDontSee('og:image')->assertDontSee('twitter:image');
+        $this->get('/s/'.$created['token'].'/image/preview')->assertNotFound();
+    }
+
     public function test_image_is_streamed_only_while_the_link_works(): void
     {
         $owner = $this->sharer();
