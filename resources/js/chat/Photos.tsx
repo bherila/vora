@@ -9,11 +9,16 @@ import { libraryTerms } from '@/instance';
 
 type Choice = { id: string; title: string; video: boolean };
 
-export async function uploadAttachment(thread: string, file: File, progress: (text: string) => void): Promise<string> {
+/** The outcome of an attachment send. `canceled` means the guest stopped the upload, so no message was sent. */
+export type SendOutcome = 'sent' | 'failed' | 'canceled';
+
+/** Upload a file for a private message. Aborting `signal` stops the transfer before any message is sent. */
+export async function uploadAttachment(thread: string, file: File, progress: (text: string) => void, signal: AbortSignal = new AbortController().signal): Promise<string> {
   progress('Preparing…');
   const { uploadMediaFile } = await import('@/media/uploadMediaFile');
+  signal.throwIfAborted();
   const result = await uploadMediaFile({
-    file, title: 'Private attachment', signal: new AbortController().signal,
+    file, title: 'Private attachment', signal,
     destination: { kind: 'private', uploadBatch: crypto.randomUUID(), destination: null, chatConversation: thread },
     onProgress: (phase, percent) => progress(phase === 'preparing' ? 'Preparing…' : 'Uploading ' + Math.round(percent) + '%'),
   });
@@ -21,7 +26,7 @@ export async function uploadAttachment(thread: string, file: File, progress: (te
   return result.ulid;
 }
 
-export function AttachPhoto({ recipient, onSend, disabled }: { recipient: string; onSend: (photo: string | File) => Promise<boolean>; disabled: boolean }) {
+export function AttachPhoto({ recipient, onSend, disabled }: { recipient: string; onSend: (photo: string | File) => Promise<SendOutcome>; disabled: boolean }) {
   const [choices, setChoices] = useState<Choice[]>([]);
   const [more, setMore] = useState(false);
   const [page, setPage] = useState(0);
@@ -71,11 +76,12 @@ export function AttachPhoto({ recipient, onSend, disabled }: { recipient: string
       {uploadFailed && <p role="alert">Upload failed. Check your connection and try again.</p>}
       <Button type="button" className="h-auto min-h-11 max-w-full whitespace-normal wrap-anywhere" disabled={disabled} onClick={async () => {
         setUploadFailed(false);
-        if (await onSend(selected instanceof File ? selected : selected.id)) {
+        const outcome = await onSend(selected instanceof File ? selected : selected.id);
+        if (outcome === 'failed') {
+          setUploadFailed(true);
+        } else {
           choose(null);
           setPage(0);
-        } else {
-          setUploadFailed(true);
         }
       }}>{uploadFailed ? 'Retry sending to ' : 'Send to '}{recipient}</Button>
       <Button type="button" disabled={disabled} variant="ghost" onClick={() => choose(null)}>Cancel</Button>
