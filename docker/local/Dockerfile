@@ -17,6 +17,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches patches
 COPY scripts/spotlight-noindex.mjs scripts/spotlight-noindex.mjs
 RUN pnpm install --frozen-lockfile
+COPY scripts/mcp-runner.cjs scripts/build-mcp.mjs scripts/
 COPY resources resources
 COPY public public
 COPY vite.config.ts tsconfig.json postcss.config.js ./
@@ -26,6 +27,10 @@ COPY scripts/build-embedded-auth-assets.sh scripts/build-embedded-auth-assets.sh
 RUN bash scripts/build-embedded-auth-assets.sh
 
 FROM dependencies AS app
+COPY --from=assets /usr/local/bin/node /usr/local/bin/node
+COPY --from=assets /app/bootstrap/mcp bootstrap/mcp
+# Exercise the packed runtime in the PHP image without the build dependencies.
+RUN test "$(echo '{"code":"() => 42","catalog":{}}' | node bootstrap/mcp/runner.cjs)" = '{"result":"42"}'
 COPY --from=assets /app/public/build public/build
 COPY --from=assets /app/vendor/bherila/auth-manager/public/build vendor/bherila/auth-manager/public/build
 RUN printf 'memory_limit=512M\n' > /usr/local/etc/php/conf.d/local-staging.ini

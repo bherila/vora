@@ -13,7 +13,7 @@ final class AuthenticateUploadAgent
 {
     public function __construct(private UploadConnection $connection) {}
 
-    public function handle(Request $request, Closure $next): Response
+    public function handle(Request $request, Closure $next, string $mode = 'uploads'): Response
     {
         // One JSON-RPC object per request. Reject batches before MCP dispatch,
         // including one-item arrays, so one throttle charge buys one operation.
@@ -26,9 +26,9 @@ final class AuthenticateUploadAgent
             ]], 400);
         }
         try {
-            [$owner, $grant] = $this->connection->authenticate($request->bearerToken());
+            [$owner, $grant] = $this->connection->authenticate($request->bearerToken(), allowOAuth: $mode === 'uploads');
         } catch (HttpExceptionInterface $error) {
-            if ($error->getStatusCode() !== 401 || ! config('bherila-auth.upload_agent.enabled')) {
+            if ($mode === 'code' || $error->getStatusCode() !== 401 || ! config('bherila-auth.upload_agent.enabled')) {
                 throw $error;
             }
 

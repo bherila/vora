@@ -633,3 +633,5 @@ is under the same output prefix and is reclaimed by the transcoder with that
 tree. Manifests, IVs, metadata, scenes, frames, thumbnails, mappings and
 fingerprints remain readable. This feature leaves video sources, review
 copies and the photo bucket unchanged. See [playback and rollout](s3-hls-integration.md#encrypted-outputs).
+
+For bounded, key-free storage verification and browser-confirmed cleanup, see [Admin Event photos](upload-agent.md#admin-event-photos).

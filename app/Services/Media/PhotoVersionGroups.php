@@ -91,7 +91,7 @@ class PhotoVersionGroups
     }
 
     /** @return Builder<Media> */
-    private function pending(): Builder
+    public function pending(): Builder
     {
         return Media::query()->whereNull('version_group_ulid')->where('type', MediaType::Photo->value)
             ->whereIn('mime_type', self::MIME_TYPES)->whereNotNull('user_id')

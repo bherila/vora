@@ -31,3 +31,5 @@ training_data
 # Python bytecode
 __pycache__/
 *.pyc
+
+/bootstrap/mcp/

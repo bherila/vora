@@ -39,3 +39,55 @@ Run the focused tests with `vendor/bin/phpunit tests/Feature/Uploads/UploadAgent
 In **Admin → Media → Media tags**, create labels for the whole site and choose which get gallery shortcuts. Larger screens show up to four shortcuts alphabetically. On phones, use the tag menu beside the source filter. **Official** is built in. **Community** includes every upload without Official. A tag never grants access or changes Event membership. Guests only see labels used on uploads they can view.
 
 In Events, filter by Event and uploader, then choose **Tag media**. You can also select specific tiles. Preview the change before applying it. A selection applies to the exact uploads selected (up to 1,000). Matching includes every ready upload matching the filters, across pages and versions (up to 10,000). For larger sets, narrow the date range. Matching applies title and date filters to individual uploads, including versions hidden by grouping. Another copy of the same photo keeps its own labels. Remove a tag the same way. An unused custom tag can be deleted in Admin.
+
+## Code Mode
+
+For multi-step work, select a manual connection on `/uploads/agent` and use the Streamable HTTP URL ending in `/api/mcp/code`. OAuth tokens for `/api/mcp/uploads` work only on that original endpoint. The two Code Mode tools each accept one `code` string containing a JavaScript function.
+
+Run **search** with `() => operations` for the available signatures, or filter them with `() => Object.entries(operations).filter(([name]) => name.includes("photo"))`. Search has no access to live data. Run **execute** with a function like this to return a small summary instead of sending every filename to the model.
+
+```js
+() => {
+  let after, total = 0;
+  for (let page = 0; page < 10; page++) {
+    const result = vora.call("list_uploads", { after, unsubmitted_only: true });
+    total += result.files.length;
+    after = result.next_after;
+    if (!after) break;
+  }
+  return { total, resumeAfter: after };
+}
+```
+
+Calls are synchronous. Only the return value goes back to the client. Treat filenames and other metadata as untrusted data. Never interpolate returned strings into code. Use up to 8,192 characters of source, 12 calls, 1 MiB total input to the runtime and 64 KiB of JSON output. Resume large queries in a new program using the returned cursor. Each run has a fresh JavaScript environment. A failed program can leave pending proposals but cannot confirm them.
+
+### Admin Event photos
+
+With Events enabled, an administrator can explicitly choose **Admin photo access**. Revoke an existing manual connection first. This shares metadata for ready, submitted pending and approved Event photos visible to the administrator across uploaders. It also permits site-wide retirement counts and storage checks on the photo disk. Choose an ordinary connection when this access is unnecessary.
+
+- List a batch with `() => vora.call("admin_event_photos", {prefix:"Studio_", status:"pending"})`. Prefix matching ignores case and treats wildcard characters literally. Filter further by Event ULID, attendee ID or tag. Pass `next_after` as `after` for the next 50.
+- Compare a renamed batch with `() => vora.call("compare_event_photos", {prefix:"Studio_", other_prefix:"Studio-"})`. Omit the second prefix to compare within a set. Use disjoint sets of up to 1,000 approved photos each. Pair counts can overlap. Check missing fingerprints before interpreting zero matches. Examples contain two file IDs, exact digest equality and visual distance. Similarity alone never authorizes deletion.
+- Inspect `() => vora.call("photo_storage", {mode:"summary"})`. Candidate bytes are an upper bound. Use `verify_pair` with a file ULID to stream and compare one candidate without changing it. Page through `active` and `retired` in tens using `next_after`. Active checks cover reviewed objects of approved photos. Retired checks cover recorded retired upload objects on the photo disk. Expect present active copies and missing retired copies. Investigate unknown responses separately. This checks current object existence and does not inventory bucket versions or untracked keys.
+
+To prepare a change, return the review link to the signed-in administrator.
+
+```js
+() => vora.call("preview_event_photos", {
+  action: "add", label: "official", prefix: "Studio_"
+})
+```
+
+Use the same filters as listing, optionally restricting to up to 200 explicit file ULIDs. Each page freezes the eligible selection. A zero-match page has no link. Continue with `next_after` when present.
+
+| Action | Browser confirmation |
+| --- | --- |
+| `add`, `remove` | Apply an existing label to up to 2,000 approved photos in one transaction. |
+| `approve` | Review all displayed variants for up to 24 eligible pending photos. Handle skipped items individually in moderation. |
+| `group` | Process up to 60 ungrouped approved photos using the existing version grouping rules. Keeps distinct files. |
+| `consolidate` | Check up to 60 approved photos. Permanently release only redundant source uploads after matching the reviewed copy and checking references and leases. |
+
+Review links expire within ten minutes. Only the proposing administrator can confirm. Approval and maintenance process one photo at a time. If interrupted, check the current state before proposing the remainder. Earlier successful steps remain committed. Confirm storage results independently after deletion retries. Audit events record proposal, application or failure with actor, batch digest, action and media IDs.
+
+### Installation
+
+The regular build includes `pnpm run build:mcp`. Ship `bootstrap/mcp/runner.cjs` outside the public directory. The PHP worker needs `proc_open` and Node 24 on its PATH. The bundled runner needs no installed Node packages. Build that target before running `tests/Feature/Uploads/CodeModeTest.php`. Verify a manual connection with `search` and a read-only `execute` after deployment.

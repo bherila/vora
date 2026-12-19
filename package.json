@@ -4,7 +4,8 @@
     "type": "module",
     "packageManager": "pnpm@12.29.0",
     "scripts": {
-        "build": "vite build && vite build --mode sw",
+        "build": "vite build && vite build --mode sw && pnpm run build:mcp",
+        "build:mcp": "node scripts/build-mcp.mjs",
         "dev": "vite",
         "test": "jest --passWithNoTests",
         "test:dependencies": "node --test tests/dependencies/*.test.cjs",
@@ -21,6 +22,7 @@
     "devDependencies": {
         "@biomejs/biome": "2.6.11",
         "@jest/types": "^30.5.1",
+        "@jitl/quickjs-singlefile-cjs-release-sync": "0.32.0",
         "@playwright/test": "1.66.0",
         "@swc/core": "^1.16.30",
         "@swc/jest": "^0.2.39",
@@ -46,6 +48,7 @@
         "oxlint-tsgolint": "^7.0.2009",
         "path": "^0.12.7",
         "postcss": "^8.5.35",
+        "quickjs-emscripten-core": "0.32.0",
         "tailwindcss": "^4.3.5",
         "tailwindcss-animate": "^1.0.7",
         "typescript": "^7.0.2",

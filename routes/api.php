@@ -9,6 +9,7 @@
 use App\Http\Controllers\Webhooks\BrevoMailWebhookController;
 use App\Http\Controllers\Webhooks\SesMailWebhookController;
 use App\Http\Middleware\AuthenticateUploadAgent;
+use App\Mcp\Code\CodeServer;
 use App\Mcp\UploadServer;
 use Illuminate\Support\Facades\Route;
 use Laravel\Mcp\Facades\Mcp;
@@ -24,6 +25,10 @@ Route::middleware('throttle:1200,1,mail-webhooks')->prefix('webhooks/mail')->gro
 
 // Apply the outer limit to the SDK's GET and DELETE responses as well.
 Route::middleware('throttle:upload-agent-ip')->group(function (): void {
+    Mcp::web('/mcp/code', CodeServer::class)
+        ->middleware([AuthenticateUploadAgent::class.':code', 'throttle:upload-agent'])
+        ->withoutMiddleware(AddWwwAuthenticateHeader::class);
+
     $route = Mcp::web('/mcp/uploads', UploadServer::class)
         ->middleware([AuthenticateUploadAgent::class, 'throttle:upload-agent']);
     if (config('bherila-auth.upload_agent.enabled')) {
