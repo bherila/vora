@@ -4,6 +4,7 @@ namespace App\Services\Media;
 
 use App\Enums\MediaType;
 use App\Models\Media;
+use App\Services\Events\EventPhotoVersions;
 use App\Services\Events\LocalPhoto;
 use App\Services\FileStorageService;
 use Illuminate\Support\Facades\Cache;
@@ -24,10 +25,13 @@ final class ReviewedPhotoFingerprint
         }
         $facts = $media->version_sha256 === null ? $this->measure($media, $key) : [];
 
+        $versions = app(EventPhotoVersions::class);
+        $inspection = $versions->inspect($media);
+
         // Two workers publishing matching photos for different uploaders
         // must see each other's committed group. Serialize just publication,
         // never the storage read or image decode.
-        return Cache::lock('media:publish-photo-version', 30)->block(5, fn () => DB::transaction(function () use ($media, $key, $facts): bool {
+        return Cache::lock('media:publish-photo-version', 30)->block(5, fn () => DB::transaction(function () use ($media, $key, $facts, $versions, $inspection): bool {
             $current = Media::query()->whereKey($media->id)->lockForUpdate()->first();
             if ($current === null || $current->reviewed_object_key !== $key || $current->disk !== $media->disk
                 || $current->version_sha256 !== $media->version_sha256 || $current->version_group_ulid !== null) {
@@ -37,6 +41,7 @@ final class ReviewedPhotoFingerprint
                 // Publishing the server's measurement has no effect on announcements.
                 $current->forceFill(['version_attempted_at' => now(), ...$facts])->saveQuietly();
             }
+            $versions->applyInspection($current, $media, $inspection);
             app(PhotoVersionGroups::class)->assign($current);
 
             return $current->version_group_ulid !== null;

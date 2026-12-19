@@ -3,9 +3,11 @@
 namespace App\Http\Middleware;
 
 use App\Mcp\UploadConnection;
+use BWH\Auth\OAuth\Server\OAuthProtectedResource;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 final class AuthenticateUploadAgent
 {
@@ -23,7 +25,17 @@ final class AuthenticateUploadAgent
                 'code' => -32600, 'message' => 'Send one JSON-RPC object per request.',
             ]], 400);
         }
-        $owner = $this->connection->authenticate($request->bearerToken());
+        try {
+            [$owner, $grant] = $this->connection->authenticate($request->bearerToken());
+        } catch (HttpExceptionInterface $error) {
+            if ($error->getStatusCode() !== 401 || ! config('bherila-auth.upload_agent.enabled')) {
+                throw $error;
+            }
+
+            return OAuthProtectedResource::unauthorizedResponse($request->bearerToken() ? 'invalid_token' : null, scopes: config('bherila-auth.oauth_server.scopes'))
+                ->header('Access-Control-Expose-Headers', 'WWW-Authenticate');
+        }
+        $request->attributes->set('upload_agent_grant', $grant);
         $request->setUserResolver(static fn () => $owner);
         $response = $next($request);
         $response->headers->set('Cache-Control', 'private, no-store');

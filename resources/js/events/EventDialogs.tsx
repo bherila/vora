@@ -8,6 +8,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Label } from '@/components/ui/label';
 import { takenLabel } from '@/events/capture-time';
 import { AttendeePicker } from '@/events/EventForm';
+import { EventPhotoEditor } from '@/events/EventPhotoEditor';
 import { eventMediaStatus, mediaNeedsRefresh } from '@/events/media-status';
 import { PhotoDetails, PhotoVersionsChooser } from '@/events/PhotoVersionsChooser';
 import { type ReviewAction, ReviewPanel } from '@/events/ReviewPanel';
@@ -59,6 +60,7 @@ interface EventMediaDialogProps {
   item: EventMediaItem;
   onClose: () => void;
   onDeleted: () => void;
+  onSeparate?: (() => void) | undefined;
   onNavigate?: (direction: -1 | 1) => void;
   onChooseVersion?: (ulid: string) => void;
   hasPrevious?: boolean;
@@ -76,7 +78,8 @@ interface EventMediaDialogProps {
   onSettled?: (ulid: string) => void;
 }
 
-export function EventMediaDialog({ item, onClose, onDeleted, onNavigate, onChooseVersion, hasPrevious = false, hasNext = false, navigationBusy = false, position, onRefresh, refreshPaused = false, onModerated, onSettled }: EventMediaDialogProps) {
+export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, onNavigate, onChooseVersion, hasPrevious = false, hasNext = false, navigationBusy = false, position, onRefresh, refreshPaused = false, onModerated, onSettled }: EventMediaDialogProps) {
+  const [separating, setSeparating] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -216,6 +219,14 @@ export function EventMediaDialog({ item, onClose, onDeleted, onNavigate, onChoos
             {item.owned && item.original_download && <OriginalDownloadControl key={'download-' + item.ulid} item={item} disabled={busy || navigationBusy} onChanged={onRefresh} />}
             <p className="text-xs text-muted-foreground">Favorites are visible to attendees who can access the media. {moduleEnabled('library') ? `Items you save to ${libraryTerms().yours} stay private and retain access; downloads` : 'Downloads'} are stored on your device.</p>
             {item.type === 'photo' && onChooseVersion && <PhotoVersionsChooser item={item} onChoose={onChooseVersion} disabled={navDisabled} />}
+            {onSeparate && item.photo_versions && item.photo_versions.visible_count > 1 && <Button size="sm" variant="outline" disabled={navDisabled} onClick={() => setSeparating(true)}>Separate this version</Button>}
+            {separating && <EventPhotoEditor action="separate" photos={[item]} destinations={[]} onClose={(changed) => {
+              setSeparating(false);
+              if (changed) {
+                onSeparate?.();
+                onClose();
+              }
+            }} />}
             {item.discussion_count != null && <MediaDiscussion key={item.ulid} media={item} eventCount={item.discussion_count} />}
           </aside>
         </div>

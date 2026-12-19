@@ -78,7 +78,7 @@ final class EventDiscussions
                 }
             }
         })->whereIn('media.id', Post::query()->select('event_media_id')->whereNotNull('event_media_id'))
-            ->get(['id', 'type', 'mime_type', 'event_id', 'user_id', 'ulid', 'version_group_ulid', 'photo_group_ulid'])->keyBy('id');
+            ->get(['id', 'type', 'mime_type', 'event_id', 'user_id', 'ulid', 'version_group_ulid', 'photo_group_ulid', 'curated_group_ulid'])->keyBy('id');
         $totals = [];
         if ($sources->isNotEmpty()) {
             $posts = Post::query()->whereIn('event_media_id', $sources->keys())->where('moderation_status', ModerationStatus::Approved)

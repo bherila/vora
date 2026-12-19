@@ -17,7 +17,7 @@ cutover are separate steps. None of the defaults below activates a live change.
 | Name and display name | Application-owned names are retained for existing accounts; sign-in refreshes the provider email projection subject to local uniqueness. |
 | Approval, ages, local disable/ban/deactivation, storage and invitations | Continue to use Vora's local policies. Provider identity and grants do not override them. |
 | Existing browser sessions and application JSON APIs | Same Vora web/session lane, with optional configured provider status enforcement and fresh checks before administrator writes. |
-| Host API/MCP bearer credentials | Vora currently has no host OAuth authorization server, API-token model or MCP endpoint. Shared-package bearer tests do not establish a Vora credential lane. |
+| Host API/MCP bearer credentials | The [upload organizer](media/upload-agent.md) accepts a 30-minute manual bearer and optionally an Auth Manager access token scoped to this endpoint. Only a signed-in browser can confirm proposals. Vora runs no separate OAuth issuer. |
 | Account retirement and historical attribution | Existing Vora deletion service and provider tombstone handler; held and protected accounts remain pending without a false acknowledgement. |
 | Delegated access | Only the application-administrator projection described below. No copied provider directory or fabricated workspace permissions. |
 

@@ -107,6 +107,7 @@ class Media extends Model
         'file_hash',
         'duplicate_of_media_id',
         // Names a row that may belong to another uploader or be hidden now.
+        'curated_group_ulid', 'version_cover', 'photo_colour_score',
         'version_group_ulid',
         'version_sha256', 'version_hash', 'version_width', 'version_height', 'version_attempted_at', 'version_inherited',
         'pdq_hash',
@@ -247,6 +248,9 @@ class Media extends Model
         // A version group belongs to one place: a photo moved into an Event
         // compares again with that Event's photos, never with its old group.
         static::updating(function (Media $media): void {
+            if ($media->isDirty(['thumbnail_key', 'disk', 'reviewed_object_key'])) {
+                $media->photo_colour_score = null;
+            }
             if ($media->isDirty(['disk', 'reviewed_object_key'])) {
                 $media->forceFill(['version_sha256' => null, 'version_hash' => null, 'version_width' => null, 'version_height' => null, 'version_attempted_at' => null]);
             }

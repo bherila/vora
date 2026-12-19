@@ -15,6 +15,7 @@ import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { gallerySections } from '@/events/capture-time';
 import { CuratorEditor, EventMediaDialog } from '@/events/EventDialogs';
+import { EventPhotoEditor } from '@/events/EventPhotoEditor';
 import { EventTagEditor, TagFilters } from '@/events/EventTags';
 import { eventFormHref } from '@/events/links';
 import { EVENT_REFRESH_LIMIT, eventMediaStatus, eventRefreshDelay, mediaNeedsRefresh } from '@/events/media-status';
@@ -267,6 +268,7 @@ export function EventsPage() {
     const fragment = new URLSearchParams(window.location.hash.slice(1));
     return fragment.has('proposal') ? fragment : null;
   });
+  const [editPhotos, setEditPhotos] = useState<'group' | 'move' | null>(null);
   const [tagging, setTagging] = useState(!!proposal);
   const itemUlid = params.get('item') ?? params.get('media') ?? '';
   const urlPage = Math.max(1, Number.parseInt(params.get('page') ?? '1', 10) || 1);
@@ -293,7 +295,7 @@ export function EventsPage() {
   };
   const refresh = (): void => { dropPrefetched(); setRevision((value) => value + 1); };
   const reloadDetail = (): void => { dropPrefetched(); setDetailRevision((value) => value + 1); };
-  useEffect(() => { setSelectedIds([]); }, [location]);
+  useEffect(() => { setSelectedIds([]); setEditPhotos(null); }, [location]);
   const changeView = (next: GalleryView): void => {
     setView(next);
     setSelecting(false);
@@ -655,9 +657,21 @@ export function EventsPage() {
   const tabClassName = 'shrink-0 whitespace-nowrap border-b-2 border-transparent py-2.5 text-sm max-[360px]:text-xs sm:px-1 font-medium text-muted-foreground hover:text-foreground aria-[current=page]:border-primary aria-[current=page]:text-foreground';
   const showEventHeading = !!selectedEvent && mediaHeading === selectedEvent.name;
   const hasSelection = !loading && selectedItems.length > 0;
+  const sourceEvent = selectedItems[0]?.event?.ulid;
+  const destinations = events.filter((event) => event.ulid !== sourceEvent);
+  const canOrganize = hasSelection && !!sourceEvent && !reviewMode && !itemUlid
+    && selectedItems.every((item) => item.event?.ulid === sourceEvent && (item.owned || settings?.is_admin)
+      && item.type === 'photo' && ['image/jpeg', 'image/png', 'image/heic', 'image/heif'].includes(item.mime_type)
+      && !item.under_review && !item.gallery_hidden);
+  const finishEdit = (): void => {
+    setSelecting(false);
+    setSelectedIds([]);
+    previousListing.current = '';
+    refresh();
+  };
   const canTag = showMedia && settings?.is_admin && !reviewMode && !itemUlid;
   const tagButton = canTag && !loading && selectableItems.length > 0 && <Button size="sm" variant="outline" title={hasSelection ? 'Tag selected' : 'Tag media'} onClick={() => setTagging(true)}>
-    {hasSelection ? 'Tag selected' : <><Tags aria-hidden="true" /><span className="sr-only sm:not-sr-only">Tag media</span></>}
+    {hasSelection ? <span>Tag<span className="max-sm:sr-only"> selected</span></span> : <><Tags aria-hidden="true" /><span className="sr-only sm:not-sr-only">Tag media</span></>}
   </Button>;
   const tagContext = [
     eventUlid ? selectedEvent?.name ?? eventUlid : 'All Events',
@@ -680,7 +694,10 @@ export function EventsPage() {
       {item.favorited && <span className="pointer-events-none absolute bottom-1 right-1 text-yellow-300 drop-shadow"><Star aria-hidden="true" className="size-4 fill-current" /><span className="sr-only">Favorited</span></span>}
     </>;
   }} />;
-  const renderBulkActions = (compact: boolean): ReactNode => <div className="flex flex-wrap items-center gap-1">{tagButton}<BulkTransferActions compact={compact} source="events" ulids={selectedItems.map((item) => item.ulid)} saveUlids={selectedItems.filter((item) => item.can_save_to_library).map((item) => item.ulid)} downloadUlids={selectedItems.filter((item) => item.download_url !== null).map((item) => item.ulid)} canSave={moduleEnabled('library') && selectedItems.some((item) => item.can_save_to_library)} onSaved={() => { setSelectedIds([]); refresh(); }} onClear={() => setSelectedIds([])} /></div>;
+  const renderBulkActions = (compact: boolean): ReactNode => <div className="flex flex-wrap items-center gap-1">{tagButton}
+    {canOrganize && selectedItems.length > 1 && <Button size="sm" variant="outline" onClick={() => setEditPhotos('group')}><span>Group<span className="max-sm:sr-only"> as versions</span></span></Button>}
+    {canOrganize && destinations.length > 0 && <Button size="sm" variant="outline" onClick={() => setEditPhotos('move')}><span>Move<span className="max-sm:sr-only"> to Event</span></span></Button>}
+    <BulkTransferActions compact={compact} source="events" ulids={selectedItems.map((item) => item.ulid)} saveUlids={selectedItems.filter((item) => item.can_save_to_library).map((item) => item.ulid)} downloadUlids={selectedItems.filter((item) => item.download_url !== null).map((item) => item.ulid)} canSave={moduleEnabled('library') && selectedItems.some((item) => item.can_save_to_library)} onSaved={() => { setSelectedIds([]); refresh(); }} onClear={() => setSelectedIds([])} /></div>;
 
   return <div className={`mx-auto w-full ${BROWSING_PAGE_WIDTH} space-y-3 sm:px-4 sm:py-4`} onPointerDownCapture={captureGalleryPointer} onClick={followInternalLink}>
     <Toaster />
@@ -763,18 +780,17 @@ export function EventsPage() {
         {attendees.map((attendee) => <Card key={attendee.id}><CardContent className="grid gap-3 p-4"><h2 className="font-semibold">{attendee.display_name}</h2><a className="text-sm underline" href={pageUrl(params, { section: null, favorites_of: null, page: null, item: null }, `/attendees/${attendee.id}`)}>View uploads by {attendee.display_name}</a>{favoritesEnabled && <a className="text-sm underline" href={pageUrl(params, { section: null, favorites_of: String(attendee.id), page: null, item: null }, '/events')}>View favorites by {attendee.display_name}</a>}</CardContent></Card>)}
       </section> : !isEventIndex && <section className="space-y-2" aria-label="Event media">
         {!reviewMode && <TagFilters tags={pages.get(page)?.tags ?? []} source={source} tag={tag} onChange={(filter, value) => navigate(pageUrl(params, { [filter]: value, page: null, item: null }))} />}
+        {canOrganize && editPhotos && <EventPhotoEditor action={editPhotos} photos={selectedItems} destinations={destinations} onClose={(changed) => {
+          setEditPhotos(null);
+          if (changed) finishEdit();
+        }} />}
         {canTag && tagging && <EventTagEditor key={filters} selected={selectedItems.map((item) => item.ulid)} context={tagContext} filters={filters} proposal={proposal} onClose={(changed) => {
           setTagging(false);
           if (proposal) {
             setProposal(null);
             replaceLocation(window.location.pathname + window.location.search);
           }
-          if (changed) {
-            setSelecting(false);
-            setSelectedIds([]);
-            previousListing.current = '';
-            refresh();
-          }
+          if (changed) finishEdit();
         }} />}
         {selectedAttendee?.chat_id && selectedAttendee.id !== viewerId && <RequestChat key={selectedAttendee.chat_id} id={selectedAttendee.chat_id} name={selectedAttendee.display_name} />}
         {!showEventHeading && <h2 className={reviewMode || filtersActive ? 'truncate text-base font-semibold' : 'sr-only'}>{mediaHeading}</h2>}
@@ -803,7 +819,7 @@ export function EventsPage() {
     {showMedia && !reviewMode && !loading && items.length > 0 && !selecting && !hasSelection && !itemUlid && !curatorsOpen && <GalleryBackToTop heading={heading} />}
     {detailLoading && <p role="status">Loading media details…</p>}
     {detailError && <div role="alert" className="flex items-center gap-3 text-sm text-destructive"><p>{detailError}</p><Button variant="outline" onClick={reloadDetail}>Try again</Button><Button variant="outline" onClick={closeItem}>Dismiss</Button></div>}
-    {activeItem && <EventMediaDialog key={activeItem.ulid} item={activeItem} onClose={closeItem} onDeleted={refresh} onNavigate={browse} onChooseVersion={(ulid) => replaceLocation(pageUrl(params, { item: ulid }))} hasPrevious={activeIndex >= 0 && (activeIndex > 0 || page > 1)} hasNext={activeIndex >= 0 && (activeIndex < items.length - 1 || !!meta?.has_more)} navigationBusy={loading || detailLoading || appending} position={activeIndex >= 0 ? `Item ${(page - 1) * (meta?.per_page ?? items.length) + activeIndex + 1}${meta ? ` of ${meta.total}` : ''}` : 'Shared media'} refreshPaused={detailRefreshPaused} onRefresh={reloadDetail} onModerated={moderated} onSettled={setSettledUlid} />}
+    {activeItem && <EventMediaDialog key={activeItem.ulid} item={activeItem} onClose={closeItem} onDeleted={refresh} onSeparate={activeItem.owned || settings?.is_admin ? finishEdit : undefined} onNavigate={browse} onChooseVersion={(ulid) => replaceLocation(pageUrl(params, { item: ulid }))} hasPrevious={activeIndex >= 0 && (activeIndex > 0 || page > 1)} hasNext={activeIndex >= 0 && (activeIndex < items.length - 1 || !!meta?.has_more)} navigationBusy={loading || detailLoading || appending} position={activeIndex >= 0 ? `Item ${(page - 1) * (meta?.per_page ?? items.length) + activeIndex + 1}${meta ? ` of ${meta.total}` : ''}` : 'Shared media'} refreshPaused={detailRefreshPaused} onRefresh={reloadDetail} onModerated={moderated} onSettled={setSettledUlid} />}
     {curatorsOpen && settings && <CuratorEditor settings={settings} attendees={attendees} onClose={() => setCuratorsOpen(false)} onSaved={refresh} />}
   </div>;
 }

@@ -63,6 +63,41 @@ describe('EventsPage', () => {
     await waitFor(() => expect(fetchWrapper.get).toHaveBeenCalledWith('/api/events/media?page=1&source=community&tag=ceremony&attendee_id=7'));
   });
 
+  it('lets an admin review photos from different uploaders and choose a cover', async () => {
+    const first = { ...media, type: 'photo', mime_type: 'image/jpeg', title: 'Portrait', url: '/portrait.jpg' };
+    mockRequests([first, { ...first, id: 12, ulid: 'media-two', title: 'Colour', uploader: attendees[0], owned: true }]);
+    render(<EventsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Select' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select all loaded items' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Group as versions' }));
+    fireEvent.click(screen.getByRole('radio', { name: /Colour/ }));
+    jest.mocked(fetchWrapper.post).mockResolvedValue({ data: { confirmation: 'review', count: 2, uploaders: 2 } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview changes' }));
+    expect(await screen.findByText('2 photos · 2 uploaders')).toBeInTheDocument();
+    const body = { action: 'group', event: event.ulid, files: [media.ulid, 'media-two'], cover: 'media-two' };
+    expect(fetchWrapper.post).toHaveBeenCalledWith('/api/events/media/organize', body);
+    fireEvent.click(screen.getByRole('button', { name: 'Group photos' }));
+    expect(fetchWrapper.post).toHaveBeenCalledWith('/api/events/media/organize', { ...body, confirmation: 'review' });
+    expect(await screen.findByRole('button', { name: 'Select' })).toBeInTheDocument();
+  });
+
+  it('previews a folder move with the destination audience before any confirmation', async () => {
+    mockRequests([{ ...media, type: 'photo', mime_type: 'image/jpeg', owned: true, url: '/a.jpg' }]);
+    render(<EventsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Select' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select all loaded items' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move to Event' }));
+    fireEvent.change(screen.getByLabelText('Move from Welcome to'), { target: { value: dinner.ulid } });
+    fireEvent.click(screen.getByLabelText('Move my entire upload folder instead'));
+    fireEvent.change(screen.getByPlaceholderText('Reception'), { target: { value: 'Reception/' } });
+    jest.mocked(fetchWrapper.post).mockResolvedValue({ data: { confirmation: 'review', count: 604, uploaders: 1, source: event, destination: { ...dinner, visibility: 'specific' } } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview changes' }));
+    expect(await screen.findByText(/To Dinner · Selected attendees/)).toBeInTheDocument();
+    expect(fetchWrapper.post).toHaveBeenCalledWith('/api/events/media/organize', { action: 'move', event: event.ulid, destination: dinner.ulid, folder: 'Reception' });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(fetchWrapper.post).toHaveBeenCalledTimes(1);
+  });
+
   it('reviews the selected uploads before tagging and reloads the gallery', async () => {
     render(<EventsPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Select' }));

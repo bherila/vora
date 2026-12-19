@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "30e899d0dae0d6c8571fe27fc52863f5",
+    "content-hash": "2ece0aded6000928144e784a54cd237a",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -221,19 +221,20 @@
         },
         {
             "name": "bherila/auth-laravel",
-            "version": "v0.34.4",
+            "version": "v0.34.6",
             "source": {
                 "type": "git",
                 "url": "https://github.com/bherila/auth-laravel.git",
-                "reference": "0ebc843a5405449e821cf33c997fcb8c122813ca"
+                "reference": "dff73a02c45ac2c4d9639992256e8dc286d48a70"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/bherila/auth-laravel/zipball/0ebc843a5405449e821cf33c997fcb8c122813ca",
-                "reference": "0ebc843a5405449e821cf33c997fcb8c122813ca",
+                "url": "https://api.github.com/repos/bherila/auth-laravel/zipball/dff73a02c45ac2c4d9639992256e8dc286d48a70",
+                "reference": "dff73a02c45ac2c4d9639992256e8dc286d48a70",
                 "shasum": ""
             },
             "require": {
+                "firebase/php-jwt": "^7.3",
                 "illuminate/auth": "^13.0",
                 "illuminate/contracts": "^13.0",
                 "illuminate/database": "^13.0",
@@ -281,25 +282,25 @@
                 "issues": "https://github.com/bherila/auth-laravel/issues",
                 "source": "https://github.com/bherila/auth-laravel"
             },
-            "time": "2026-12-16T23:27:59+00:00",
-            "published-time": "2026-12-16T23:28:03+00:00"
+            "time": "2026-12-18T22:28:08+00:00"
         },
         {
             "name": "bherila/auth-manager",
-            "version": "0.1.42",
+            "version": "0.1.43",
             "source": {
                 "type": "git",
                 "url": "https://github.com/bherila/auth-manager.git",
-                "reference": "8beecb1fc9251d784a985edead7f06c79f9b0633"
+                "reference": "32418baff8c330bd82ffee515a2b6ef125465a95"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://github.com/bherila/auth-manager/releases/download/v0.1.42/auth-manager-source-v0.1.42.zip",
-                "reference": "8beecb1fc9251d784a985edead7f06c79f9b0633",
-                "shasum": "1bd94c1e426a59c4dbb959af7679a635ae80cc98"
+                "url": "https://github.com/bherila/auth-manager/releases/download/v0.1.43/auth-manager-source-v0.1.43.zip",
+                "reference": "32418baff8c330bd82ffee515a2b6ef125465a95",
+                "shasum": "a12c489c9c099fb652ee1ce3c3dac1e789db29a0"
             },
             "require": {
                 "bherila/auth-laravel": "^0.34.4",
+                "firebase/php-jwt": "^7.3",
                 "laravel/framework": "^13.46.0",
                 "laravel/passport": "^13.13",
                 "laravel/tinker": "^3.2",
