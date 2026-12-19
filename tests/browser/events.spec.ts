@@ -64,7 +64,14 @@ test('attendees discover uploads, browse photos and Save privately without an or
   await expect(upload.getByRole('option', { name: 'Private shower', exact: true })).toHaveCount(0);
   if (!sole) await upload.getByLabel('Upload to').selectOption(`event:${fixture.event.ulid}`);
   const longFilename = 'a-photo-with-a-long-original-camera-filename-to-check-the-upload-layout-on-small-screens.png';
-  await upload.locator('input[type="file"]:not([hidden])').first().setInputFiles(new URL(`./fixtures/${longFilename}`, import.meta.url).pathname);
+  // Exercise the actual tap. Setting the input directly would miss a picker
+  // that no longer opens after a wake lock request.
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    upload.getByRole('button', { name: /^(Choose files|Choose photos & videos)$/ }).click(),
+  ]);
+  if (testInfo.project.name !== 'desktop') await expect(upload.getByText(/Waiting for your selection/)).toBeVisible();
+  await chooser.setFiles(new URL(`./fixtures/${longFilename}`, import.meta.url).pathname);
   // A file uploads as soon as it is added, so its tile may be at any stage; only its name is stable.
   await expect(tiles.getByRole('button', { name: new RegExp(`^${longFilename.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}, `) })).toBeVisible();
   await expect(upload.getByText(`Everyone at ${fixture.event.name}`, { exact: false }).first()).toBeVisible();
