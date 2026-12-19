@@ -3,11 +3,15 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { chatApi } from '@/chat/api';
 import { uploadAttachment } from '@/chat/Photos';
 import { ShareTarget } from '@/chat/ShareTarget';
+import { readInitialData } from '@/initialData';
+
+jest.mock('@/initialData', () => ({ readInitialData: jest.fn() }));
 
 jest.mock('@/chat/api', () => ({ chatApi: { conversations: jest.fn(), send: jest.fn() } }));
 jest.mock('@/chat/Photos', () => ({ uploadAttachment: jest.fn() }));
 
 it('requires an eligible recipient and confirmation before uploading, then retries the same message', async () => {
+  jest.mocked(readInitialData).mockReturnValue({ instance: { modules: { library: false } } });
   const file = new File(['test'], 'pic.jpg', { type: 'image/jpeg' });
   (chatApi.conversations as jest.Mock).mockResolvedValue({ data: [
     { id: 'a', may_send: true, other_user: { display_name: 'Alex' } },
@@ -21,6 +25,8 @@ it('requires an eligible recipient and confirmation before uploading, then retri
   expect(screen.queryByText('Blair')).not.toBeInTheDocument();
   expect(screen.getByText('Send privately')).toBeDisabled();
   fireEvent.change(screen.getByRole('combobox'), { target: { value: 'a' } });
+  expect(screen.queryByText(/Library/)).toBeNull();
+  expect(screen.getByText(/Screenshots and downloads/)).toBeInTheDocument();
   expect(uploadAttachment).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('Send to Alex'));
   await screen.findByRole('alert');

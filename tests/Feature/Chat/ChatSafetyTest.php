@@ -259,30 +259,91 @@ class ChatSafetyTest extends TestCase
         $this->assertSame('Retained report evidence', Report::query()->sole()->evidence['body']);
     }
 
+    public function test_expiry_dry_run_and_apply_agree_on_a_mixed_thread(): void
+    {
+        Queue::fake();
+        User::factory()->admin()->create();
+        [$sender, $recipient] = $this->mutualUsers();
+        $chat = app(ChatService::class);
+        $thread = $chat->conversationBetween($sender, $recipient);
+        $send = fn () => $chat->send($sender, $thread, (string) Str::ulid(), 'Test message');
+        $withdrawn = $send();
+        $chat->unsend($sender, $thread, $withdrawn);
+        $saved = $send();
+        $chat->markRead($recipient, $thread, $saved);
+        $chat->keep($sender, $thread, $saved->ulid, true);
+        $expired = $send();
+        $chat->markRead($recipient, $thread, $expired);
+        $reported = $send();
+        $chat->markRead($recipient, $thread, $reported);
+        $this->actingAs($recipient)->postJson('/api/reports', [
+            'type' => 'chat_message',
+            'id' => $reported->ulid,
+            'reason' => ReportReason::Harassment->value,
+        ])->assertCreated();
+        $this->travel(13)->hours();
+
+        foreach ([$sender, $recipient] as $held) {
+            $held->forceFill(['legal_hold_at' => now()])->save();
+            $this->artisan('chat:purge-expired')->expectsOutput('0 expired messages eligible. Use --apply to purge.')->assertSuccessful();
+            $this->artisan('chat:purge-expired --apply')->expectsOutput('Purged 0 expired messages.')->assertSuccessful();
+            $this->assertDatabaseCount('chat_messages', 4);
+            $held->forceFill(['legal_hold_at' => null])->save();
+        }
+        $this->artisan('chat:purge-expired')->expectsOutput('2 expired messages eligible. Use --apply to purge.')->assertSuccessful();
+        $this->assertDatabaseCount('chat_messages', 4);
+        $this->artisan('chat:purge-expired --apply')->expectsOutput('Purged 2 expired messages.')->assertSuccessful();
+        $this->assertModelMissing($withdrawn);
+        $this->assertModelMissing($expired);
+        $this->assertModelExists($saved);
+        $this->assertModelExists($reported);
+        $this->artisan('chat:purge-expired --apply')->expectsOutput('Purged 0 expired messages.')->assertSuccessful();
+    }
+
     public function test_account_purge_respects_a_held_peer_and_releases_their_private_attachment_only_after_lift(): void
     {
         Queue::fake();
         $admin = User::factory()->admin()->create();
         [$alice, $ben] = $this->mutualUsers();
+        $alice->forceFill(['library_enabled' => true])->save();
+        $ben->forceFill(['oauth_provider' => 'example', 'oauth_subject' => '42'])->save();
         $chat = app(ChatService::class);
         $thread = $chat->conversationBetween($alice, $ben);
         $photo = Media::factory()->for($alice)->approved()->preparedForReview()->create(['purpose' => 'chat']);
         $message = $chat->send($alice, $thread, (string) Str::ulid(), 'Private photo', $photo->ulid);
-        $message->forceFill(['expires_at' => now()->subHour()])->save();
-        $alice->forceFill(['legal_hold_at' => now()])->save();
-        $ben->forceFill(['oauth_provider' => 'example', 'oauth_subject' => '42'])->save();
-        $path = "/api/admin/users/{$ben->id}";
-        $this->actingAs($admin)->deleteJson($path)->assertForbidden();
-        $this->assertFalse($ben->fresh()->is_disabled);
-        $this->assertDatabaseCount('refused_sign_ins', 0);
-        $this->assertModelExists($message);
-        $this->assertModelExists($photo);
-        $alice->forceFill(['legal_hold_at' => null])->save();
-        $this->deleteJson($path)->assertOk();
+        $chat->markRead($ben, $thread, $message);
+        $copy = Media::factory()->for($ben)->approved()->preparedForReview()->create(['purpose' => 'chat']);
+        $shared = $chat->send($ben, $thread, (string) Str::ulid(), 'Private photo', $copy->ulid);
+        $chat->markRead($alice, $thread, $shared);
+        $this->actingAs($alice)->postJson("/api/chat/messages/{$shared->ulid}/library")->assertOk();
+        $item = $alice->libraryItems()->sole();
+        $unrelated = Media::factory()->for($alice)->approved()->create();
+        $upload = Media::factory()->for($ben)->approved()->create();
+        $this->travel(13)->hours();
+
+        $this->actingAs($admin);
+        foreach ([[$alice, $ben], [$ben, $alice]] as [$held, $target]) {
+            $held->forceFill(['legal_hold_at' => now()])->save();
+            $this->deleteJson("/api/admin/users/{$target->id}")->assertForbidden()
+                ->assertJsonPath('message', 'A legal hold protects data that would be deleted.');
+            $this->assertFalse($target->fresh()->is_disabled);
+            $this->assertDatabaseCount('refused_sign_ins', 0);
+            $this->assertModelExists($message);
+            $this->assertModelExists($shared);
+            $this->assertModelExists($photo);
+            $this->assertModelExists($copy);
+            $this->assertModelExists($unrelated);
+            $this->assertModelExists($upload);
+            $held->forceFill(['legal_hold_at' => null])->save();
+        }
+        $this->deleteJson("/api/admin/users/{$ben->id}")->assertOk();
         $this->assertDatabaseHas('refused_sign_ins', ['purged_user_id' => $ben->id]);
         $this->assertModelMissing($message);
         $this->assertModelMissing($photo);
+        $this->assertModelMissing($upload);
         $this->assertModelExists($alice);
+        $this->assertModelExists($unrelated);
+        $this->actingAs($alice)->getJson('/api/library/items/'.$item->ulid)->assertOk()->assertJsonPath('data.available', true);
     }
 
     /** @return array{0: User, 1: User} */
