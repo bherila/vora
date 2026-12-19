@@ -771,6 +771,7 @@ export function UploadGrid({
         {picker ? 'Waiting for your selection. Your phone may still be downloading photos.'
           : 'Photos in iCloud or other cloud storage may need to download first. Start with a few, then tap Add more.'}
       </p>
+      {holdScreen && <UploadWakeStatus state={screenWake} compact />}
     </div>
     : <div className="flex flex-1 flex-col items-center justify-center gap-1.5 px-6 py-12 text-center">
       <Grid2x2Plus aria-hidden="true" className="size-10 text-zinc-500" strokeWidth={1.5} />
