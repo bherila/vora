@@ -31,6 +31,11 @@ final class Operations
             }
         }
 
+        $actor = request()->user();
+        if ($this->connection->adminPhotos($actor, $this->connection->reviewGrant($actor))) {
+            $catalog += AdminPhotos::CATALOG;
+        }
+
         return $catalog;
     }
 
@@ -40,6 +45,11 @@ final class Operations
         $actor = request()->user()->fresh();
         abort_unless($actor && $this->connection->eligible($actor) && $this->connection->reviewGrant($actor)
             && isset($this->catalog()[$name]), 403);
+        if (isset(AdminPhotos::CATALOG[$name])) {
+            abort_unless($this->connection->adminPhotos($actor, $this->connection->reviewGrant($actor)), 403);
+
+            return app(AdminPhotos::class)->run($actor, $name, $args);
+        }
         $tool = new (self::OWNER[$name][0]);
         $reply = app()->call([$tool, 'handle'], ['request' => new Request($args)]);
         abort_if($reply->isError(), 422);

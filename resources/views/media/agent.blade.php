@@ -42,6 +42,12 @@
                     <p class="text-sm">Disconnecting stops renewal. Existing access lasts until the current token expires.</p>
                 @endif
             </div>
+            <h2 class="font-semibold">Code Mode · manual connections</h2>
+            <code class="block break-all">{{ url('/api/mcp/code') }}</code>
+            <p>Use search and execute to work with your uploads in a JavaScript sandbox. Review proposals in this browser.</p>
+            @if($adminPhotos ?? false)
+                <p role="status">Admin photo access is active for this connection.</p>
+            @endif
             <h2 class="font-semibold">Manual connection · 30 minutes</h2>
             @isset($token)
                 <div class="space-y-3 rounded-xl border bg-card p-4">
@@ -58,6 +64,14 @@
                 <form method="post" action="/uploads/agent/connect">@csrf
                     <button class="rounded-lg bg-primary px-4 py-3 font-semibold text-primary-foreground">Create 30-minute connection</button>
                 </form>
+                @if(auth()->user()->isAdmin() && \App\Support\InstanceFeatures::enabled('events'))
+                    <form method="post" action="/uploads/agent/connect" class="space-y-3 rounded-xl border p-4">
+                        @csrf
+                        <h3 class="font-semibold">Admin photo access</h3>
+                        <p>This also shares submitted Event photo metadata across uploaders, including pending photos, filenames, tags, uploader IDs and storage status. The agent can compare photos, check storage and propose edits. Only a signed-in administrator can confirm changes.</p>
+                        <button name="admin_photos" value="1" class="rounded-lg border px-4 py-3 font-semibold">Create 30-minute admin connection</button>
+                    </form>
+                @endif
             @endif
         @else
             <a class="block underline" href="/uploads/agent">Manage agent access</a>

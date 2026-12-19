@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Uploads;
 
+use App\Models\Event;
 use App\Models\Media;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -83,5 +84,51 @@ final class CodeModeTest extends TestCase
             $this->requestCode($code)->assertOk()->assertJsonPath('result.isError', true)->assertDontSee('private-marker');
         }
         $this->requestCode('() => vora.call("list_uploads")', 'search')->assertJsonPath('result.isError', true);
+    }
+
+    private function adminConnection(): void
+    {
+        $this->token = $this->connect($this->other, true);
+    }
+
+    private function eventPhoto(string $filename, string $status = 'approved'): Media
+    {
+        $event = Event::first() ?? Event::create(['name' => 'Reception', 'visibility' => 'everyone', 'timezone' => 'UTC']);
+
+        return Media::factory()->for($this->owner)->create(['purpose' => 'event', 'event_id' => $event->id,
+            'original_filename' => $filename, 'moderation_status' => $status]);
+    }
+
+    public function test_cross_owner_search_requires_separate_consent_and_limits_results_to_submitted_event_photos(): void
+    {
+        $this->actingAs($this->owner)->post('/uploads/agent/connect', ['admin_photos' => '1'])->assertForbidden();
+        $this->token = $this->connect($this->other);
+        $names = fn () => $this->program('() => Object.keys(operations)', 'search');
+        $this->assertNotContains('admin_event_photos', $names());
+        $this->adminConnection();
+        $this->assertContains('admin_event_photos', $names());
+        $one = $this->eventPhoto('Set_100%.jpg');
+        $this->eventPhoto('Set-1000.jpg');
+        $this->eventPhoto('Set_100%private.jpg')->forceFill(['submitted_at' => null])->save();
+        $this->eventPhoto('Set_100%hidden.jpg', 'hidden');
+
+        $result = $this->tool('admin_event_photos', ['prefix' => 'set_100%']);
+        $this->assertSame([$one->ulid], array_column($result['photos'], 'file'));
+        $this->assertStringNotContainsString($one->object_key, json_encode($result));
+        $this->other->forceFill(['is_admin' => false])->save();
+        $this->assertNotContains('admin_event_photos', $names());
+    }
+
+    public function test_comparison_distinguishes_renamed_bytes_from_visual_matches(): void
+    {
+        $this->adminConnection();
+        foreach (['old-a', 'new-a', 'new-b'] as $file) {
+            $this->eventPhoto($file)->forceFill(['version_sha256' => hash('sha256', substr($file, -1)),
+                'version_hash' => base64_encode(str_repeat('a', 32))])->saveQuietly();
+        }
+        $report = $this->tool('compare_event_photos', ['prefix' => 'old-', 'other_prefix' => 'new-']);
+        $this->assertSame(1, $report['exact_pairs']);
+        $this->assertSame(2, $report['visual_pairs']);
+        $this->assertStringNotContainsString(hash('sha256', 'a'), json_encode($report));
     }
 }

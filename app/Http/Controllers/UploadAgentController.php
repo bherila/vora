@@ -31,7 +31,9 @@ final class UploadAgentController
 
     public function connect(Request $request): Response
     {
-        return $this->page(['connected' => true, 'token' => $this->connection->connect($request->user())]);
+        $admin = $request->post('admin_photos') === '1';
+
+        return $this->page(['connected' => true, 'adminPhotos' => $admin, 'token' => $this->connection->connect($request->user(), $admin)]);
     }
 
     public function revoke(Request $request): Response

@@ -5,6 +5,7 @@ namespace App\Mcp;
 use App\Models\User;
 use App\Services\Auth\AgeEligibility;
 use App\Services\Auth\SignIn;
+use App\Support\InstanceFeatures;
 use BWH\Auth\OAuth\Api\ApiKeySet;
 use BWH\Auth\OAuth\Api\ApiKeysUnavailable;
 use BWH\Auth\OAuth\Api\ApiTokenVerifier;
@@ -34,9 +35,10 @@ final class UploadConnection
         return hash('sha256', serialize([$user->oauth_provider, $user->oauth_subject, $user->getAuthPassword(), $this->enforcement->enabled()]));
     }
 
-    public function connect(User $user): string
+    public function connect(User $user, bool $adminPhotos = false): string
     {
         abort_unless($this->eligible($user), 403);
+        abort_if($adminPhotos && (! $user->isAdmin() || ! InstanceFeatures::enabled('events')), 403);
         $token = $user->id.'.'.Str::random(64);
         try {
             $status = $this->enforcement->enabled() ? $this->provider->current((string) $user->oauth_subject) : null;
@@ -46,7 +48,7 @@ final class UploadConnection
             abort(503);
         }
         Cache::put("upload-agent:{$user->id}", [
-            'digest' => hash('sha256', $token), 'binding' => $this->binding($user), 'status' => $status,
+            'admin_photos' => $adminPhotos, 'digest' => hash('sha256', $token), 'binding' => $this->binding($user), 'status' => $status,
         ], now()->addMinutes(30));
 
         return $token;
@@ -77,6 +79,18 @@ final class UploadConnection
 
         return config('bherila-auth.upload_agent.enabled') && $this->eligible($user)
             && Cache::get("upload-agent:{$user->id}:{$id}") === $this->oauthBinding($user);
+    }
+
+    public function adminPhotos(User $user, ?string $id): bool
+    {
+        if (! $id || str_starts_with($id, 'oauth:') || ! $this->eligible($user) || ! $user->isAdmin()
+            || ! InstanceFeatures::enabled('events')) {
+            return false;
+        }
+        $grant = Cache::get("upload-agent:{$user->id}");
+
+        return ($grant['admin_photos'] ?? false) === true && $grant['digest'] === $id
+            && $grant['binding'] === $this->binding($user);
     }
 
     public function reviewGrant(User $user): ?string
