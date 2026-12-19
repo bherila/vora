@@ -28,10 +28,10 @@
             <a class="underline" href="/uploads/agent">Leave without applying</a>
         </form>
     @else
-        <h1 class="text-2xl font-semibold">Organize uploads with an agent</h1>
+        <h1 class="text-2xl font-semibold">Connect an agent</h1>
         @isset($message)<p role="status" class="rounded-lg border p-4">{{ $message }}</p>@endisset
         @isset($connected)
-            <p>A connected agent can read metadata for your ready uploads, including private folder paths, filenames, capture times, destinations and privacy settings. It can list events and collections and propose changes.</p>
+            <p>An upload connection can read metadata for your ready uploads, including private folder paths, filenames, capture times, destinations and privacy settings. It can list events and collections and propose changes.</p>
             <p>Use a trusted MCP client. Review and confirm changes here yourself. The agent cannot download files or approve changes.</p>
             <div class="space-y-2 rounded-xl border bg-card p-4">
                 <h2 class="font-semibold">Streamable HTTP server URL</h2>
@@ -44,7 +44,10 @@
             </div>
             <h2 class="font-semibold">Code Mode · manual connections</h2>
             <code class="block break-all">{{ url('/api/mcp/code') }}</code>
-            <p>Use search and execute to work with your uploads in a JavaScript sandbox. Review proposals in this browser.</p>
+            <p>Use search and execute in a JavaScript sandbox for your selected connection. Review proposals in this browser.</p>
+            @if($invitations ?? false)
+                <p role="status">Invitation access only. Use the Code Mode URL above.</p>
+            @endif
             @if($adminPhotos ?? false)
                 <p role="status">Admin photo access is active for this connection.</p>
             @endif
@@ -63,6 +66,14 @@
             @else
                 <form method="post" action="/uploads/agent/connect">@csrf
                     <button class="rounded-lg bg-primary px-4 py-3 font-semibold text-primary-foreground">Create 30-minute connection</button>
+                </form>
+                <form method="post" action="/uploads/agent/connect" class="space-y-3 rounded-xl border p-4">
+                    @csrf
+                    <h3 class="font-semibold">Invitation access only</h3>
+                    <p>Share your invite permissions, remaining balance and invitation status history.
+                        @if(auth()->user()->isAdmin()) This includes all site invitation statuses and the referral tree by user ID. @endif
+                        History excludes recipient addresses. Only share new addresses with a trusted agent. You must confirm any send, resend or revocation in this browser.</p>
+                    <button name="invitations" value="1" class="rounded-lg border px-4 py-3 font-semibold">Create 30-minute invitation connection</button>
                 </form>
                 @if(auth()->user()->isAdmin() && \App\Support\InstanceFeatures::enabled('events'))
                     <form method="post" action="/uploads/agent/connect" class="space-y-3 rounded-xl border p-4">

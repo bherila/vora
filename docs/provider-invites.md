@@ -29,15 +29,24 @@ either mode. Admission alone does not confer administrator privileges.
 
 ### Agent access
 
-Neither [upload MCP nor Code Mode](media/upload-agent.md) exposes invitation management.
-Admin photo consent does not include sending mail. Use the signed-in browser today.
-The acceptance link can sign someone into the invitation flow and must stay private.
+Choose **Invitation access only** on `/uploads/agent`. Revoke any current manual
+connection first. Use the resulting 30-minute bearer in the trusted client's private
+token field for [Code Mode](media/upload-agent.md#code-mode). This grant excludes
+upload operations. Ordinary upload, OAuth and admin photo connections cannot use it.
 
-For a future agent integration, require separate consent. Let the agent propose a recipient
-and action, then have the inviter review and confirm in the browser. Recheck authority,
-balance and current invitation status through the existing service at confirmation. Return
-only the review URL and status to the agent. Keep acceptance links and credentials out of
-agent results and logs.
+Run `search` with `() => operations`. In `execute`, these operations are available:
+
+- `() => vora.call("invite_permissions")` returns the current policy, permission and remaining balance. Null remaining means no quota.
+- `() => vora.call("invite_history")` returns the sender's invitation IDs and statuses. An administrator sees the site's history. Recipient addresses and acceptance links stay private.
+- `() => vora.call("invite_tree")` returns local account IDs and their inviter IDs for administrators. Both lists support pages of 50 by passing `next_after` as `after`.
+- `() => vora.call("preview_invites", {action: "send", recipients: ["guest@example.test"]})` proposes up to 20 new invitations. For `resend` or `revoke`, supply pending invitation IDs as strings instead. New sends cannot replace an existing pending invitation through this flow.
+
+Only share addresses with a trusted agent. Addresses supplied in programs may also be sent
+to its model provider. Review the action and every recipient in your signed-in browser before
+confirming. Reviews are single-use and last up to ten minutes, subject to the original grant.
+Revocation and changes to administrator status prevent confirmation. Recheck **Invites**
+after any interruption or partial result. Earlier sends may have succeeded. Do not
+automatically retry a batch, and never send an acceptance link to an agent.
 
 ## Synchronizing the tree independently
 
