@@ -33,6 +33,8 @@ COPY --from=assets /app/bootstrap/mcp bootstrap/mcp
 RUN test "$(echo '{"code":"() => 42","catalog":{}}' | node bootstrap/mcp/runner.cjs)" = '{"result":"42"}'
 COPY --from=assets /app/public/build public/build
 COPY --from=assets /app/vendor/bherila/auth-manager/public/build vendor/bherila/auth-manager/public/build
+COPY --from=assets /app/vendor/bherila/auth-manager/bootstrap/invitation-agent vendor/bherila/auth-manager/bootstrap/invitation-agent
+RUN test "$(echo '{"code":"() => 42","catalog":{}}' | node vendor/bherila/auth-manager/bootstrap/invitation-agent/runner.cjs)" = '{"result":"42"}'
 RUN printf 'memory_limit=512M\n' > /usr/local/etc/php/conf.d/local-staging.ini
 CMD ["sh", "docker/local/start.sh"]
 

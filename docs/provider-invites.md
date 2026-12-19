@@ -4,7 +4,7 @@ Invitations are sent through the identity provider (external or embedded), but b
 decides who may send them. Administrators may always send them.
 Anyone else needs invites left from a balance an administrator issued here (`invite_grants`).
 `VORA_PROVIDER_INVITE_RULES=true` hands that decision to the provider's access list for this
-application. Two things change:
+application. The table assumes active provider invite rules in the On column.
 
 | | Off | On |
 |---|---|---|
@@ -41,12 +41,28 @@ Run `search` with `() => operations`. In `execute`, these operations are availab
 - `() => vora.call("invite_tree")` returns local account IDs and their inviter IDs for administrators. Both lists support pages of 50 by passing `next_after` as `after`.
 - `() => vora.call("preview_invites", {action: "send", recipients: ["guest@example.test"]})` proposes up to 20 new invitations. For `resend` or `revoke`, supply pending invitation IDs as strings instead. New sends cannot replace an existing pending invitation through this flow.
 
-Only share addresses with a trusted agent. Addresses supplied in programs may also be sent
+The site allows 20 invitation actions per minute across individual and batch requests.
+Each confirmed recipient counts separately. Only share addresses with a trusted agent. Addresses supplied in programs may also be sent
 to its model provider. Review the action and every recipient in your signed-in browser before
 confirming. Reviews are single-use and last up to ten minutes, subject to the original grant.
 Revocation and changes to administrator status prevent confirmation. Recheck **Invites**
 after any interruption or partial result. Earlier sends may have succeeded. Do not
 automatically retry a batch, and never send an acceptance link to an agent.
+
+### Embedded provider reports
+
+A **provider administrator** can separately connect a client for ten minutes from
+**Applications → Who may invite** after recent authentication. This grants read-only
+access to one application's provider reports, including member names and relationships.
+Use the endpoint shown there (`POST /auth/api/mcp/invitations` for the default mount).
+Site administrator access and site invitation tokens do not authorize these reports.
+Use the site connection above for proposals. Only a signed-in person can confirm them.
+
+The provider release includes its own report runner. PHP workers need `proc_open` and
+Node 24 on PATH. If needed, set `AUTH_MANAGER_INVITATION_NODE` to the absolute Node
+executable and rebuild cached configuration. Creating a report connection checks the
+worker runtime. Verify `search` with `() => operations`, then revoke the connection.
+See the [provider report guide](https://github.com/bherila/auth-manager/blob/v0.1.45/docs/invitation-agent.md).
 
 ## Synchronizing the tree independently
 
@@ -79,7 +95,11 @@ outage never stops a sign-in.
 ## Switching it on (once)
 
 This needs auth-manager and auth-laravel versions with invite rules, allowances, admissions and
-application administration.
+application administration. Pause invitation changes and drain outstanding grant jobs.
+Save both sets of balances, their expiry dates, the provider rules and configuration.
+Record administrators with unlimited access separately. A finite allowance could cap
+their access. Review the preview carefully, as the move command includes administrators
+with unused grants and combines mixed expiries into the latest expiry.
 
 1. Set up email invitations first (`BHERILA_AUTH_INVITATION_KEY_ID`,
    `BHERILA_AUTH_INVITATION_PRIVATE_KEY_PATH`, and the provider's side in auth-manager's
@@ -101,8 +121,16 @@ application administration.
 6. `php artisan vora:sync-invite-lineage --from-start` links everyone the provider admitted
    before.
 
-To go back, turn it off. The balances moved to the provider are not moved back, so issue them
-again here if needed. Inviters already linked stay linked.
+Check each resulting allowance, the effective permissions of an administrator and
+a member, and pending invitation counts before resuming. If interrupted, compare the
+provider and local balances first. A credit may have succeeded before a local write failed.
+Do not repeat an additive transfer without reconciling it.
+
+To roll back while changes are paused, restore provider invite rules and allowances
+and restore corresponding local grants, accounting for any intervening use. Restore the
+original flags and rebuild cached configuration. Restart long-running workers. Turning
+off the host switch alone does not restore balances or disable provider enforcement.
+Already linked inviters stay linked.
 
 ## How invitations show their status
 

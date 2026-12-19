@@ -4,9 +4,8 @@
 | The identity provider's invite rules (docs/provider-invites.md). Off:
 | this installation decides who may invite and keeps invite balances (invite_grants). On: the
 | provider's access list for this application decides, and keeps each person's allowance;
-| issuing invites gives allowances there, and the invite tree also follows the provider's
-| admissions. Turn it on once the provider's access list for this application is active and
-| vora:move-invite-balances-to-provider has moved the balances.
+| issuing invites gives allowances there once provider invite rules are active. Enable this
+| before applying the balance migration. Reading admission history can be set independently.
 */
 
 return [
