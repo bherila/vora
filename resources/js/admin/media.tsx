@@ -8,6 +8,7 @@ import { HeifOriginalReview } from '@/admin/HeifOriginalReview';
 import { type ModerationAction, reviewRequest, runReviewBatch } from '@/admin/mediaReview';
 import { MediaReviewControls, RejectMediaButton } from '@/admin/MediaReviewControls';
 import { MediaTagSettings } from '@/admin/MediaTagSettings';
+import { readUrlFilter, writeUrlFilter } from '@/admin/url-filters';
 import { ProtectedImage } from '@/components/protected-image';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -24,6 +25,16 @@ import { type AdminMediaItem, formatBytes, type ModerationStatusValue, type Page
 type StatusFilter = ModerationStatusValue | 'all' | 'borders';
 
 const FILTERS: StatusFilter[] = ['pending', 'requested', 'hidden', 'approved', 'rejected', 'all', 'borders'];
+
+const FILTER_LABELS: Record<StatusFilter, string> = {
+  pending: 'Pending',
+  requested: 'Review requested',
+  hidden: 'Hidden',
+  approved: 'Approved',
+  rejected: 'Rejected',
+  all: 'All',
+  borders: 'Borders',
+};
 
 interface DuplicateScanStatus {
   truncated: boolean;
@@ -126,7 +137,7 @@ export function AdminMediaPage() {
   const [items, setItems] = useState<AdminMediaItem[]>([]);
   const [borderBusy, setBorderBusy] = useState<Record<number, boolean>>({});
   const [borderMode, setBorderMode] = useState<'off' | 'detect' | 'on' | null>(null);
-  const [filter, setFilter] = useState<StatusFilter>('pending');
+  const [filter, setFilter] = useState<StatusFilter>(() => readUrlFilter('status', FILTERS, 'pending'));
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
@@ -702,10 +713,14 @@ export function AdminMediaPage() {
             key={value}
             type="button"
             size="sm"
+            aria-pressed={filter === value}
             variant={filter === value ? 'default' : 'outline'}
-            onClick={() => setFilter(value)}
+            onClick={() => {
+              writeUrlFilter('status', value, 'pending');
+              setFilter(value);
+            }}
           >
-            {value === 'requested' ? 'Review requested' : value}
+            {FILTER_LABELS[value]}
           </Button>
         ))}
       </div>

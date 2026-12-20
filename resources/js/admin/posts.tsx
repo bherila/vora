@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
 
+import { readUrlFilter, writeUrlFilter } from '@/admin/url-filters';
 import type { CommunityPost, PostComment } from '@/community/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -36,6 +37,9 @@ interface PagedResponse<T> {
 }
 
 const FILTERS: StatusFilter[] = ['pending', 'approved', 'rejected', 'all'];
+const TABS: ReviewTab[] = ['posts', 'comments'];
+
+const FILTER_LABELS: Record<StatusFilter, string> = { pending: 'Pending', approved: 'Approved', rejected: 'Rejected', all: 'All' };
 
 function badgeVariant(status: ModerationStatusValue): 'secondary' | 'outline' | 'destructive' {
   if (status === 'approved') return 'secondary';
@@ -43,9 +47,9 @@ function badgeVariant(status: ModerationStatusValue): 'secondary' | 'outline' | 
   return 'outline';
 }
 
-function AdminPostsPage() {
-  const [tab, setTab] = useState<ReviewTab>('posts');
-  const [filter, setFilter] = useState<StatusFilter>('pending');
+export function AdminPostsPage() {
+  const [tab, setTab] = useState<ReviewTab>(() => readUrlFilter('tab', TABS, 'posts'));
+  const [filter, setFilter] = useState<StatusFilter>(() => readUrlFilter('status', FILTERS, 'pending'));
   const [posts, setPosts] = useState<AdminPost[]>([]);
   const [comments, setComments] = useState<AdminComment[]>([]);
   const [loading, setLoading] = useState(true);
@@ -88,6 +92,16 @@ function AdminPostsPage() {
     void load();
   }, [load]);
 
+  const chooseTab = (value: ReviewTab): void => {
+    writeUrlFilter('tab', value, 'posts');
+    setTab(value);
+  };
+
+  const chooseFilter = (value: StatusFilter): void => {
+    writeUrlFilter('status', value, 'pending');
+    setFilter(value);
+  };
+
   const moderate = async (type: ReviewTab, id: number, action: 'approve' | 'reject'): Promise<void> => {
     const key = `${type}-${id}`;
     setBusy((current) => ({ ...current, [key]: true }));
@@ -110,13 +124,13 @@ function AdminPostsPage() {
         <p className="text-sm text-muted-foreground">Review live community posts and comments.</p>
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button type="button" size="sm" variant={tab === 'posts' ? 'default' : 'outline'} onClick={() => setTab('posts')}>Posts</Button>
-        <Button type="button" size="sm" variant={tab === 'comments' ? 'default' : 'outline'} onClick={() => setTab('comments')}>Comments</Button>
+        <Button type="button" size="sm" aria-pressed={tab === 'posts'} variant={tab === 'posts' ? 'default' : 'outline'} onClick={() => chooseTab('posts')}>Posts</Button>
+        <Button type="button" size="sm" aria-pressed={tab === 'comments'} variant={tab === 'comments' ? 'default' : 'outline'} onClick={() => chooseTab('comments')}>Comments</Button>
       </div>
       <div className="flex flex-wrap gap-2">
         {FILTERS.map((value) => (
-          <Button key={value} type="button" size="sm" variant={filter === value ? 'default' : 'outline'} onClick={() => setFilter(value)}>
-            {value}
+          <Button key={value} type="button" size="sm" aria-pressed={filter === value} variant={filter === value ? 'default' : 'outline'} onClick={() => chooseFilter(value)}>
+            {FILTER_LABELS[value]}
           </Button>
         ))}
       </div>
