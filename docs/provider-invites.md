@@ -10,10 +10,16 @@ application. The table assumes active provider invite rules in the On column.
 |---|---|---|
 | Who may invite | Administrators, and anyone with a balance here | Whoever the provider's access list allows to invite: its `invite` entries, deny wins. While the list sets no invite rules, it is as if this were off. |
 | How many | Balances here (`invite_grants`) | Each person's allowance at the provider. Each invitation spends one, revoking it refunds it, and replacing your own invitation is free. |
-| Issue invites (Admin → Users, Admin → Invites & signups) | Adds a grant here | Adds to the person's allowance at the provider. The expiry covers their whole allowance. "Issue to everyone" queues one change per person, about 30 a minute. |
+| Issue invites (Admin → Users, Admin → Invites & signups) | Adds a grant here | Adds to the person's allowance at the provider. The expiry covers their whole allowance. "Issue to all users" queues one change per person, about 30 a minute. |
 | Invites left, shown in the admin pages and on Invites | From the grants here | From the provider |
 | The invite tree (unless overridden) | Already recorded links | Also the provider's admissions: whoever invited each person the first time they were admitted. |
 | Default invites for new accounts | None | The provider's default allowance for the application. |
+
+"Issue to all users" first asks for confirmation, naming how many invites each person gets, how
+many people that is, and how the expiry applies. It reaches everyone who may receive invites and
+is not deactivated, disabled or banned; under the provider's rules, only those who have signed in
+through it. Each administrator can use it 3 times an hour (`admin-invites-issue-all`), and can
+issue to one person 20 times a minute (`admin-user-invites`).
 
 ## Sending an invitation
 

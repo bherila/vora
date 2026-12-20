@@ -81,6 +81,22 @@ final class RateLimits
     /** Allowing a purged identity to sign in again (Admin → Users). */
     public const ADMIN_REFUSED_SIGN_INS_PER_MINUTE = 10;
 
+    /**
+     * "Issue to all users" on Admin → Invites & signups (POST
+     * /api/admin/invites/issue), per administrator. Each call gives invites
+     * to every eligible account and, under the provider's invite rules,
+     * queues one identity provider change per account, so a few an hour is
+     * enough for a person and bounds a mistake or a script.
+     */
+    public const ADMIN_INVITES_ISSUE_ALL_PER_HOUR = 3;
+
+    /**
+     * Issuing invites to one person (POST /api/admin/users/{user}/invites),
+     * per administrator. Under the provider's invite rules each call is a
+     * request to the identity provider, which limits this application too.
+     */
+    public const ADMIN_USER_INVITES_PER_MINUTE = 20;
+
     /** "Delete all not submitted" and discarding a batch, per account; each call deletes up to 500. */
     public const UPLOAD_DISCARD_PER_MINUTE = 10;
 
@@ -123,6 +139,14 @@ final class RateLimits
             ->by('admin-site-features:'.self::subject($request)));
         RateLimiter::for('admin-refused-sign-ins', fn (Request $request): Limit => Limit::perMinute(self::ADMIN_REFUSED_SIGN_INS_PER_MINUTE)
             ->by('admin-refused-sign-ins:'.self::subject($request)));
+        RateLimiter::for('admin-invites-issue-all', fn (Request $request): Limit => Limit::perHour(self::ADMIN_INVITES_ISSUE_ALL_PER_HOUR)
+            ->by('admin-invites-issue-all:'.self::subject($request))
+            ->response(fn (Request $request, array $headers) => response()->json([
+                'success' => false,
+                'message' => 'Invites can be issued to everyone '.self::ADMIN_INVITES_ISSUE_ALL_PER_HOUR.' times an hour. Try again later.',
+            ], 429, $headers)));
+        RateLimiter::for('admin-user-invites', fn (Request $request): Limit => Limit::perMinute(self::ADMIN_USER_INVITES_PER_MINUTE)
+            ->by('admin-user-invites:'.self::subject($request)));
 
         foreach (self::ADMIN_DERIVATIVE_PER_MINUTE as $name => $perMinute) {
             RateLimiter::for($name, fn (Request $request): Limit => Limit::perMinute($perMinute)->by($name.':'.($request->user() !== null
