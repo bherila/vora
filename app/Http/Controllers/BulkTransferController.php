@@ -9,6 +9,8 @@ use App\Services\FileStorageService;
 use App\Services\Library\LibraryBulkSave;
 use App\Services\Media\BulkDownloadArchive;
 use App\Services\Media\BulkTransferSelection;
+use App\Services\Media\CountedStream;
+use App\Services\Media\MediaAccessLog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -57,26 +59,17 @@ class BulkTransferController extends Controller
         abort_unless($size !== null && $size > 0, 404, 'Not found.');
         $stream = $storage->readStream($media->disk, $media->playbackObjectKey());
         abort_unless(is_resource($stream), 404, 'Not found.');
+        $finished = app(MediaAccessLog::class)->downloadStarted($request->user(), $media);
 
-        return response()->streamDownload(static function () use ($stream): void {
+        return response()->streamDownload(static function () use ($stream, $finished, $size): void {
+            $sent = 0;
             try {
-                while (! feof($stream) && ! connection_aborted()) {
-                    $chunk = fread($stream, 65536);
-                    if ($chunk === false || ($chunk === '' && ! feof($stream))) {
-                        break;
-                    }
-                    echo $chunk;
-                    if (! app()->runningUnitTests()) {
-                        if (ob_get_level() > 0) {
-                            ob_flush();
-                        }
-                        flush();
-                    }
-                }
+                $sent = CountedStream::send($stream);
             } catch (Throwable) {
                 Log::warning('Original media download interrupted.');
             } finally {
                 fclose($stream);
+                $finished($sent, $sent >= $size);
             }
         }, 'media-'.$media->ulid.'.'.$media->downloadExtension(), [
             'Content-Type' => $media->mime_type, 'Content-Length' => (string) $size, 'Cache-Control' => 'private, no-store',

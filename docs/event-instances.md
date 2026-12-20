@@ -231,7 +231,9 @@ someone outside the Event, after a confirmation that says so and explains that
 the chat shows the same photo, under the same download setting. Settings are
 per version. Other attendees get **Copy link**, which works for people who can
 see the Event. See [Event photo
-viewer](event-photo-viewer.md) for the rest of the redesign.
+viewer](event-photo-viewer.md) for the rest of the redesign. The viewer also
+shows how many times an item was viewed and downloaded; only admins see by
+whom (see [Views and downloads](media/moderation-and-privacy.md#views-and-downloads)).
 
 Provider sign-in and the existing verified-email, account approval, eligibility,
 quota, and media review policies apply. New uploads await media
