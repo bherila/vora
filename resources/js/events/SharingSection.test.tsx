@@ -5,6 +5,7 @@ import { chatApi, ChatApiError } from '@/chat/api';
 import type { ChatConversation, ChatMediaSend } from '@/chat/types';
 import { SharingSection } from '@/events/SharingSection';
 import type { EventMediaItem } from '@/events/types';
+import { fetchWrapper } from '@/fetchWrapper';
 
 jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { put: jest.fn() } }));
 jest.mock('@/instance', () => ({ ...jest.requireActual('@/instance'), moduleEnabled: () => true }));
@@ -37,6 +38,30 @@ describe('SharingSection', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     jest.mocked(chatApi.mediaSends).mockResolvedValue({ data: sends, next_cursor: null });
+  });
+
+  it('waits for the download setting even if sharing is closed and reopened', async () => {
+    let fail!: (reason: string) => void;
+    jest.mocked(fetchWrapper.put).mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+    render(<SharingSection item={item} wide />);
+    const toggle = await screen.findByRole('button', { name: /sent in 2 chats/ });
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole('radio', { name: /Only me and the organizers/ }));
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+    expect(screen.getByRole('button', { name: 'Send privately…' })).toBeDisabled();
+    fail('Offline');
+    await screen.findByRole('alert');
+    expect(screen.getByRole('radio', { name: /Follow the Event/ })).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Send privately…' })).toBeEnabled();
+  });
+
+  it('offers retry instead of reporting no sends when the list fails', async () => {
+    jest.mocked(chatApi.mediaSends).mockRejectedValueOnce(new Error('Offline'));
+    render(<SharingSection item={item} wide />);
+    fireEvent.click(screen.getByRole('button', { name: /Sharing/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Sam Rivera')).toBeInTheDocument();
   });
 
   it('summarises and lists where the photo was sent, and unsends after asking', async () => {

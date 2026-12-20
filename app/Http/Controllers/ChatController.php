@@ -84,8 +84,11 @@ class ChatController extends Controller
 
         $upload = $this->ownEventUpload($viewer, $request->validated('media'));
         $event = $upload?->event;
+        if (! $this->events->canView($viewer, $event)) {
+            $event = null;
+        }
         // Which of these chats already hold this upload, however long ago it was sent.
-        $holding = $upload instanceof Media
+        $holding = $upload instanceof Media && $event instanceof Event
             ? $this->ownMediaSends($viewer, [$upload->id])->whereIn('conversation_id', $page->pluck('id'))->distinct()->pluck('conversation_id')->flip()
             : collect();
 

@@ -68,17 +68,32 @@ function OwnerSharing({ item, wide, disabled, onChanged }: Required<Pick<Sharing
   const panelId = useId();
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<OriginalDownloadOverride>(item.original_download ?? 'inherit');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [sendsFailed, setSendsFailed] = useState(false);
   const [sends, setSends] = useState<ChatMediaSend[] | null>(null);
   const [olderSends, setOlderSends] = useState<string | null>(null);
   const eventDefault = item.event?.original_downloads ?? 'everyone';
   const chat = sendable(item);
   const ulid = item.ulid;
+  const choose = async (next: OriginalDownloadOverride): Promise<void> => {
+    if (saving || next === mode) return;
+    const previous = mode;
+    setMode(next); setSaving(true); setError('');
+    try {
+      await fetchWrapper.put(`/api/events/media/${encodeURIComponent(item.ulid)}/original-download`, { mode: next });
+      onChanged?.();
+    } catch (caught) { setMode(previous); setError(eventError(caught)); }
+    finally { setSaving(false); }
+  };
+
   const loadSends = useCallback(async (): Promise<void> => {
     try {
       const page = await chatApi.mediaSends(ulid);
+      setSendsFailed(false);
       setSends(page.data);
       setOlderSends(page.next_cursor);
-    } catch { setSends([]); setOlderSends(null); }
+    } catch { setSendsFailed(true); setSends(null); setOlderSends(null); }
   }, [ulid]);
   const loadOlderSends = useCallback(async (): Promise<void> => {
     if (!olderSends) return;
@@ -94,8 +109,8 @@ function OwnerSharing({ item, wide, disabled, onChanged }: Required<Pick<Sharing
   const title = several ? 'Sharing · this version' : 'Sharing';
   const sentCount = sends ? `${sends.length}${olderSends ? '+' : ''}` : '';
   const summary = downloadSummary(mode, eventDefault) + (sends && sends.length > 0 ? ` · sent in ${sentCount} ${sends.length === 1 && !olderSends ? 'chat' : 'chats'}` : '');
-  const body = <SharingBody item={item} mode={mode} setMode={setMode} eventDefault={eventDefault} sends={sends} onSendsChanged={loadSends}
-    onOlderSends={olderSends ? loadOlderSends : undefined} chat={chat} disabled={disabled} onChanged={onChanged} />;
+  const body = <SharingBody item={item} mode={mode} choose={choose} error={error} sendsFailed={sendsFailed} eventDefault={eventDefault} sends={sends} onSendsChanged={loadSends}
+    onOlderSends={olderSends ? loadOlderSends : undefined} chat={chat} disabled={disabled || saving} />;
 
   if (wide) {
     return <section aria-label={title} className="grid gap-3 border-t pt-3">
@@ -128,7 +143,9 @@ function OwnerSharing({ item, wide, disabled, onChanged }: Required<Pick<Sharing
 interface SharingBodyProps {
   item: EventMediaItem;
   mode: OriginalDownloadOverride;
-  setMode: (mode: OriginalDownloadOverride) => void;
+  choose: (mode: OriginalDownloadOverride) => Promise<void>;
+  error: string;
+  sendsFailed: boolean;
   eventDefault: OriginalDownloads;
   sends: ChatMediaSend[] | null;
   onSendsChanged: () => Promise<void>;
@@ -136,13 +153,10 @@ interface SharingBodyProps {
   onOlderSends?: (() => Promise<void>) | undefined;
   chat: boolean;
   disabled: boolean;
-  onChanged?: (() => void) | undefined;
 }
 
-function SharingBody({ item, mode, setMode, eventDefault, sends, onSendsChanged, onOlderSends, chat, disabled, onChanged }: SharingBodyProps) {
+function SharingBody({ item, mode, choose, error, sendsFailed, eventDefault, sends, onSendsChanged, onOlderSends, chat, disabled }: SharingBodyProps) {
   const name = useId();
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
   const details = item.photo_details;
   const includes = details?.metadata_known ? [
     details.has_capture_time && 'capture time',
@@ -150,20 +164,9 @@ function SharingBody({ item, mode, setMode, eventDefault, sends, onSendsChanged,
     details.has_gps && 'location',
   ].filter((entry): entry is string => typeof entry === 'string') : [];
 
-  const choose = async (next: OriginalDownloadOverride): Promise<void> => {
-    if (saving || next === mode) return;
-    const previous = mode;
-    setMode(next); setSaving(true); setError('');
-    try {
-      await fetchWrapper.put(`/api/events/media/${encodeURIComponent(item.ulid)}/original-download`, { mode: next });
-      onChanged?.();
-    } catch (caught) { setMode(previous); setError(eventError(caught)); }
-    finally { setSaving(false); }
-  };
-
   return <>
     <p className="text-sm"><span className="font-medium">Who can see it:</span> <span className="text-muted-foreground">everyone with access to {item.event?.name ?? 'the Event'}. The Event decides this.</span></p>
-    <fieldset className="grid gap-2" disabled={disabled || saving}>
+    <fieldset className="grid gap-2" disabled={disabled}>
       <legend className="mb-2 text-sm font-medium">Who can download the original</legend>
       {DOWNLOAD_CHOICES.map((choice) => <label key={choice.mode} className={cn('flex cursor-pointer items-start gap-3 rounded-md border bg-background px-3 py-2', mode === choice.mode && 'border-foreground')}>
         <input type="radio" name={name} className="mt-1 accent-foreground" checked={mode === choice.mode} onChange={() => void choose(choice.mode)} />
@@ -176,11 +179,14 @@ function SharingBody({ item, mode, setMode, eventDefault, sends, onSendsChanged,
       <h3 className="text-sm font-medium">What the original includes</h3>
       <p className="text-xs text-muted-foreground">Its {includes.join(', ').replace(/, ([^,]*)$/, ' and $1')}. Anyone who downloads the original gets these too.</p>
     </section>}
-    {chat && <SentInMessages item={item} sends={sends} onChanged={onSendsChanged} onOlder={onOlderSends} downloads={canDownload(mode, eventDefault)} />}
+    {chat && (sendsFailed ? <div role="status">
+      Couldn’t load sent messages. <Button variant="outline" type="button" onClick={() => void onSendsChanged()}>Retry</Button>
+    </div> : <SentInMessages disabled={disabled} item={item} sends={sends} onChanged={onSendsChanged} onOlder={onOlderSends} downloads={canDownload(mode, eventDefault)} />)}
   </>;
 }
 
 interface SentInMessagesProps {
+  disabled: boolean;
   item: EventMediaItem;
   sends: ChatMediaSend[] | null;
   onChanged: () => Promise<void>;
@@ -195,7 +201,7 @@ function openedState(send: ChatMediaSend): string {
   return 'Opened';
 }
 
-function SentInMessages({ item, sends, onChanged, onOlder, downloads }: SentInMessagesProps) {
+function SentInMessages({ disabled, item, sends, onChanged, onOlder, downloads }: SentInMessagesProps) {
   const [asking, setAsking] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -240,7 +246,7 @@ function SentInMessages({ item, sends, onChanged, onOlder, downloads }: SentInMe
           })}
         </ul>}
     {onOlder && <Button type="button" variant="ghost" size="sm" className="justify-self-start" onClick={() => void onOlder()}>Show older sends</Button>}
-    <Button type="button" variant="outline" size="sm" className="justify-self-start" aria-haspopup="dialog" onClick={() => setPicking(true)}>
+    <Button type="button" variant="outline" size="sm" className="justify-self-start" aria-haspopup="dialog" disabled={disabled} onClick={() => setPicking(true)}>
       <MessageCircle aria-hidden="true" />Send privately…
     </Button>
     {picking && <SendPrivatelyDialog item={item} downloads={downloads} sentTo={new Set((sends ?? []).map((send) => send.conversation_id))}

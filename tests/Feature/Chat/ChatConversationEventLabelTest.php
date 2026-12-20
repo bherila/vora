@@ -28,6 +28,7 @@ class ChatConversationEventLabelTest extends TestCase
 
     public function test_each_conversation_says_whether_the_other_person_can_see_the_photos_event(): void
     {
+        User::factory()->admin()->create(); // Account 1 always retains organizer access.
         [$alice, $guest, $outsider] = User::factory()->approved()->count(3)->create()->all();
         $this->mutual($alice, $guest);
         $this->mutual($alice, $outsider);
@@ -46,6 +47,14 @@ class ChatConversationEventLabelTest extends TestCase
         $this->assertFalse($rows[$withOutsider->ulid]['in_event']);
         // Marked however long ago it was sent, not only within the first page of sends.
         $this->assertTrue($rows[$withOutsider->ulid]['media_sent']);
+
+        // Keeping an upload does not preserve access to the attendee directory.
+        $event->members()->detach($alice->id);
+        $afterLeaving = $this->getJson('/api/chat/conversations?media='.$photo->ulid)->assertOk()->json('data');
+        $this->assertCount(2, $afterLeaving);
+        foreach ($afterLeaving as $row) {
+            $this->assertArrayNotHasKey('in_event', $row);
+        }
 
         // Without the parameter the list is unchanged.
         $plain = $this->getJson('/api/chat/conversations')->assertOk()->json('data');
