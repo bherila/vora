@@ -1,7 +1,7 @@
 import { ArrowLeft, ChevronLeft, ChevronRight, Download, PanelBottom, PanelRight } from 'lucide-react';
 import { type KeyboardEvent, type ReactNode, type TouchEvent, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 
-import { FavoriteButton } from '@/components/favorite-button';
+import { FavoriteButton, useFavoriteToggle } from '@/components/favorite-button';
 import { ReportButton } from '@/components/report-button';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -18,7 +18,7 @@ import { usePhotoZoom, ZoomStage } from '@/events/ZoomStage';
 import { fetchWrapper } from '@/fetchWrapper';
 import { libraryTerms, moduleEnabled } from '@/instance';
 import { cn } from '@/lib/utils';
-import { SaveToggle } from '@/library/SaveToggle';
+import { SaveToggle, useSaveToggle } from '@/library/SaveToggle';
 import { GalleryRestriction } from '@/media/GalleryRestriction';
 import { MediaDiscussion } from '@/media/MediaDiscussion';
 import { MediaPlayer } from '@/media/MediaPlayer';
@@ -222,14 +222,18 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
     </nav>
   );
   // Labelled where there is room for words; icons with the same tooltips elsewhere.
+  // One state per toggle, so the sidebar's buttons and the top bar's agree.
+  const favoriteState = useFavoriteToggle('media', item.id, item.favorited);
+  const saveState = useSaveToggle(item.ulid, item.library_item_ulid ?? null);
+  const saveShown = moduleEnabled('library') && (item.can_save_to_library || !!item.library_item_ulid);
   const favorite = (labelled: boolean): ReactNode => moduleEnabled('favorites') && (
     <ActionTip title="Favorite · public" body={`Attendees who can see ${what} see that you favorited it.`}>
-      <FavoriteButton type="media" id={item.id} initialFavorited={item.favorited} {...(labelled ? {} : { labelClassName: 'sr-only' })} />
+      <FavoriteButton type="media" id={item.id} initialFavorited={item.favorited} state={favoriteState} {...(labelled ? {} : { labelClassName: 'sr-only' })} />
     </ActionTip>
   );
-  const save = (labelled: boolean): ReactNode => moduleEnabled('library') && (item.can_save_to_library || item.library_item_ulid) && (
+  const save = (labelled: boolean): ReactNode => saveShown && (
     <ActionTip title="Save · private" body={`Adds it to ${library.yours}. Only you see it, and you keep it if you leave the Event.`}>
-      <SaveToggle key={item.ulid} mediaUlid={item.ulid} savedUlid={item.library_item_ulid ?? null} labelled={labelled} />
+      <SaveToggle mediaUlid={item.ulid} savedUlid={item.library_item_ulid ?? null} labelled={labelled} state={saveState} />
     </ActionTip>
   );
   const download = (labelled: boolean): ReactNode => downloadUrl && (
@@ -240,8 +244,8 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
     </ActionTip>
   );
   const detailsToggle = wide
-    ? <Button type="button" variant="outline" size="icon-sm" className="aria-pressed:bg-muted" aria-label="Photo details" title={sidebar ? 'Hide details (I)' : 'Show details (I)'} aria-keyshortcuts="I" aria-pressed={sidebar} aria-controls={sidebar ? detailsId : undefined} onClick={() => setSidebar(!sidebar)}><PanelRight aria-hidden="true" /></Button>
-    : <Button type="button" variant="outline" size="icon-sm" className="aria-expanded:bg-muted" aria-label="Photo details" aria-expanded={details} aria-controls={details ? detailsId : undefined} onClick={() => setDetails(!details)}><PanelBottom aria-hidden="true" /></Button>;
+    ? <Button type="button" variant="outline" size="icon-sm" className="aria-pressed:bg-muted" aria-label="Photo details" title={sidebar ? 'Hide details (I)' : 'Show details (I)'} aria-keyshortcuts="I" aria-pressed={sidebar} aria-controls={detailsId} onClick={() => setSidebar(!sidebar)}><PanelRight aria-hidden="true" /></Button>
+    : <Button type="button" variant="outline" size="icon-sm" className="aria-expanded:bg-muted" aria-label="Photo details" aria-expanded={details} aria-controls={detailsId} onClick={() => setDetails(!details)}><PanelBottom aria-hidden="true" /></Button>;
 
   const header = <MediaViewerHeader
     revealed={revealed}
@@ -287,18 +291,6 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
       {item.type === 'video' && <VideoQualityBadges quality={item.video_quality} />}
     </section>}
     <SharingSection item={item} wide={wide} disabled={busy || navigationBusy} onChanged={onRefresh} />
-    {separating && <EventPhotoEditor action="separate" photos={[separating]} destinations={[]} onClose={(changed) => {
-      const version = separating;
-      setSeparating(null);
-      if (!changed) return;
-      onSeparate?.();
-      // The photo on screen left the group: its card is elsewhere now.
-      if (version.ulid === item.ulid) onClose();
-      else {
-        setStripRevision((value) => value + 1);
-        onRefresh?.();
-      }
-    }} />}
     {item.discussion_count != null && <MediaDiscussion key={item.ulid} media={item} eventCount={item.discussion_count} />}
     {(item.owned || !item.review) && <div role="group" aria-label="More actions" className="-ml-2 mt-auto flex flex-wrap gap-1 border-t pt-2">
       {!item.owned && !item.review && <ReportButton type="media" id={item.id} label="Report…" variant="ghost" />}
@@ -326,23 +318,38 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
             {header}
             {stage}
           </div>
-          {sidebar && <aside id={detailsId} aria-label="Photo details" className="flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto border-l bg-muted/30 px-5 py-4">
+          {/* Hidden, not removed, so a comment draft and the like survive hiding it. */}
+          <aside id={detailsId} aria-label="Photo details" hidden={!sidebar} className={cn('flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto border-l bg-muted/30 px-5 py-4', !sidebar && 'hidden')}>
             {nav}
             <div role="group" aria-label="Photo actions" className="grid grid-cols-3 gap-2 [&_a]:w-full [&_button]:w-full [&_button]:px-2">{favorite(true)}{save(true)}{download(true)}</div>
             {body}
-          </aside>}
+          </aside>
         </div>
       ) : (
         <div className="mx-auto flex h-full w-full max-w-3xl flex-col gap-3 px-3 py-3 phone-landscape:h-auto phone-landscape:pt-0">
           {header}
           {stage}
           <div role="group" aria-label="Photo actions" className="flex shrink-0 items-center justify-end gap-2">{favorite(false)}{detailsToggle}</div>
-          {details && <section id={detailsId} aria-label="Photo details" className="grid max-h-[50svh] min-h-0 shrink-0 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto pb-2 phone-landscape:max-h-none">
+          <section id={detailsId} aria-label="Photo details" hidden={!details} className={cn('grid max-h-[50svh] min-h-0 shrink-0 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto pb-2 phone-landscape:max-h-none', !details && 'hidden')}>
             <div className="flex flex-wrap items-start gap-2">{save(true)}{download(true)}</div>
             {body}
-          </section>}
+          </section>
         </div>
       )}
+      {/* Dialogs live here, not in the sidebar or details, which may be hidden. */}
+      {separating && <EventPhotoEditor action="separate" photos={[separating]} destinations={[]} onClose={(changed) => {
+        const version = separating;
+        setSeparating(null);
+        if (!changed) return;
+        onSeparate?.();
+        // The photo on screen left the group: its card is elsewhere now.
+        if (version.ulid === item.ulid) onClose();
+        else {
+          setStripRevision((value) => value + 1);
+          onRefresh?.();
+        }
+      }} />}
+      {saveShown && saveState.dialogs}
       <Dialog open={confirmDelete} onOpenChange={(open) => { if (!open && !busy) setConfirmDelete(false); }}>
         <DialogContent>
           <DialogHeader>

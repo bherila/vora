@@ -11,7 +11,7 @@ jest.mock('@/media/MediaPlayer', () => ({
     : <img src="/asset/display" alt={item.title} className={className} />,
 }));
 jest.mock('@/media/prefetch', () => ({ preloadImage: jest.fn(() => Promise.resolve()) }));
-jest.mock('@/components/favorite-button', () => ({ FavoriteButton: () => <button>Favorite</button> }));
+jest.mock('@/components/favorite-button', () => ({ FavoriteButton: () => <button>Favorite</button>, useFavoriteToggle: () => ({ favorited: false, busy: false, toggle: jest.fn() }) }));
 jest.mock('@/library/SaveToLibraryButton', () => ({ SaveToLibraryButton: () => <button>Save to Library</button> }));
 
 const item: EventMediaItem = { id: 12, ulid: 'media-one', character_id: null, type: 'photo', purpose: 'gallery', title: 'Gathering photo', mime_type: 'image/png', size_bytes: 5, audience: 'specific', discoverable: false, upload_status: 'ready', url: '/asset', thumbnail_url: null, video: null, interests: [], character: null, created_at: null, event: { ulid: 'event-one', name: 'Welcome' }, uploader: { id: 3, display_name: 'Alex' }, owned: false, download_url: null, favorited: false };
