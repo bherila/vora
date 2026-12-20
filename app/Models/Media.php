@@ -515,11 +515,16 @@ class Media extends Model
     }
 
     /** Item eligibility only. The caller must authorize the administrator separately. */
+    public function isPendingEventUpload(): bool
+    {
+        return $this->purpose === MediaPurpose::Event && $this->isReady() && $this->isSubmitted()
+            && $this->isPendingReview() && ! $this->trashed();
+    }
+
     public function canBatchApproveEventPhoto(): bool
     {
-        return $this->purpose === MediaPurpose::Event && $this->type === MediaType::Photo
-            && $this->isReady() && $this->isSubmitted() && $this->isPendingReview()
-            && ! $this->trashed() && ! $this->requiresPhotoPreview() && ! $this->hasLiveClip();
+        return $this->isPendingEventUpload() && $this->type === MediaType::Photo
+            && ! $this->requiresPhotoPreview() && ! $this->hasLiveClip();
     }
 
     /**

@@ -2,7 +2,6 @@
 
 namespace App\Services\Events;
 
-use App\Enums\ModerationStatus;
 use App\Enums\OriginalDownloadOverride;
 use App\Models\Event;
 use App\Models\Media;
@@ -96,7 +95,7 @@ class EventPresenter
      */
     private function review(Media $media, User $viewer, bool $owned, bool $resolveHls, array &$data): ?array
     {
-        if (! $viewer->isAdmin() || ! $media->isReady() || $media->moderation_status !== ModerationStatus::Pending) {
+        if (! $viewer->isAdmin() || ! $media->isPendingEventUpload()) {
             return null;
         }
         // Cached HLS state: the visitor payload above already resolved it when asked.

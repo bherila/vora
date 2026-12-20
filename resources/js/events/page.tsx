@@ -17,9 +17,9 @@ import { gallerySections } from '@/events/capture-time';
 import { CuratorEditor, EventMediaDialog } from '@/events/EventDialogs';
 import { EventPhotoEditor, mergeable } from '@/events/EventPhotoEditor';
 import { EventTagEditor, TagFilters } from '@/events/EventTags';
+import { pendingUpload, useGridReview } from '@/events/GridReview';
 import { eventFormHref } from '@/events/links';
 import { EVENT_REFRESH_LIMIT, eventMediaStatus, eventRefreshDelay, mediaNeedsRefresh } from '@/events/media-status';
-import { PhotoReviewBatch } from '@/events/PhotoReviewBatch';
 import type { ReviewAction } from '@/events/ReviewPanel';
 import { registerShareTarget } from '@/events/sharedFiles';
 import { type EventAttendee, eventError, type EventMediaItem, type EventProfile, type EventSettings } from '@/events/types';
@@ -281,9 +281,8 @@ export function EventsPage() {
   const soleEvent = events.length === 1 ? events[0] : undefined;
   const selectedEvent = eventUlid ? events.find((event) => event.ulid === eventUlid) : soleEvent;
   const selectedAttendee = attendees.find((attendee) => String(attendee.id) === attendeeId);
-  // The review queue holds other people's unapproved uploads, which bulk Save and ZIP
-  // downloads cannot include. Approval has its own selection inside the review dialog.
-  const canSelectItem = (item: { upload_status: string }): boolean => !reviewMode && item.upload_status === 'ready';
+  const canSelectItem = (item: { id: number; upload_status: string }): boolean => item.upload_status === 'ready'
+    && (!reviewMode || (!!settings?.is_admin && !!byId.get(item.id)?.review?.pending));
   const selectableItems = items.filter(canSelectItem);
   const selectedItems = selectableItems.filter((item) => selectedIds.includes(item.id));
   const isEventIndex = section === 'events' && !attendeeIndex && !attendeeId;
@@ -670,6 +669,12 @@ export function EventsPage() {
     previousListing.current = '';
     refresh();
   };
+  const gridReview = useGridReview(!!settings?.is_admin && !itemUlid, () => {
+    setSelectedIds([]);
+    setSelecting(false);
+    refresh();
+  });
+  const reviewingSelection = reviewMode || (!!settings?.is_admin && selectedItems.some(pendingUpload));
   const canTag = showMedia && settings?.is_admin && !reviewMode && !itemUlid;
   const tagButton = canTag && !loading && selectableItems.length > 0 && <Button size="sm" variant="outline" title={hasSelection ? 'Tag selected' : 'Tag media'} onClick={() => setTagging(true)}>
     {hasSelection ? <span>Tag<span className="max-sm:sr-only"> selected</span></span> : <><Tags aria-hidden="true" /><span className="sr-only sm:not-sr-only">Tag media</span></>}
@@ -682,6 +687,7 @@ export function EventsPage() {
     const item = byId.get(media.id);
     if (!item) return null;
     const status = eventMediaStatus(item);
+    const controls = !selecting && gridReview.actions([item], 'tile');
     const official = item.tags?.some((entry) => entry.slug === 'official');
     return <>
       {status === 'Shared' && !!item.discussion_count && <span className="pointer-events-none absolute bottom-1 left-1 rounded bg-black/75 px-1.5 py-0.5 text-xs text-white">{item.discussion_count} {item.discussion_count === 1 ? 'comment' : 'comments'}</span>}
@@ -690,15 +696,17 @@ export function EventsPage() {
         {item.live && <LiveBadge overlay />}
         {item.photo_versions && <VersionsBadge count={item.photo_versions.visible_count} preferred={item.photo_versions.is_preferred} />}
       </span>}
-      {status !== 'Shared' && <span className="pointer-events-none absolute bottom-1 left-1 max-w-[calc(100%-2rem)] truncate rounded bg-black/65 px-1.5 py-0.5 text-[11px] text-white">{status}</span>}
+      {controls || (status !== 'Shared' && <span className="pointer-events-none absolute bottom-1 left-1 max-w-[calc(100%-2rem)] truncate rounded bg-black/65 px-1.5 py-0.5 text-[11px] text-white">{status}</span>)}
       {item.type === 'video' && <VideoQualityBadges quality={item.video_quality} overlay />}
-      {item.favorited && <span className="pointer-events-none absolute bottom-1 right-1 text-yellow-300 drop-shadow"><Star aria-hidden="true" className="size-4 fill-current" /><span className="sr-only">Favorited</span></span>}
+      {!controls && item.favorited && <span className="pointer-events-none absolute bottom-1 right-1 text-yellow-300 drop-shadow"><Star aria-hidden="true" className="size-4 fill-current" /><span className="sr-only">Favorited</span></span>}
     </>;
   }} />;
-  const renderBulkActions = (compact: boolean): ReactNode => <div className="flex flex-wrap items-center gap-1">{tagButton}
+  const renderBulkActions = (compact: boolean): ReactNode => <div className="flex flex-wrap items-center gap-1">
+    {gridReview.actions(selectedItems, 'selection')}
+    {reviewingSelection ? <Button size="sm" variant="outline" onClick={() => setSelectedIds([])}>Clear selection</Button> : <>{tagButton}
     {canEditSelection && selectedItems.length > 1 && selectedItems.some(mergeable) && <Button size="sm" variant="outline" onClick={() => setEditPhotos('group')}><span>Merge<span className="max-sm:sr-only"> into group</span></span></Button>}
     {canOrganize && destinations.length > 0 && <Button size="sm" variant="outline" onClick={() => setEditPhotos('move')}><span>Move<span className="max-sm:sr-only"> to Event</span></span></Button>}
-    <BulkTransferActions compact={compact} source="events" ulids={selectedItems.map((item) => item.ulid)} saveUlids={selectedItems.filter((item) => item.can_save_to_library).map((item) => item.ulid)} downloadUlids={selectedItems.filter((item) => item.download_url !== null).map((item) => item.ulid)} canSave={moduleEnabled('library') && selectedItems.some((item) => item.can_save_to_library)} onSaved={() => { setSelectedIds([]); refresh(); }} onClear={() => setSelectedIds([])} /></div>;
+    <BulkTransferActions compact={compact} source="events" ulids={selectedItems.map((item) => item.ulid)} saveUlids={selectedItems.filter((item) => item.can_save_to_library).map((item) => item.ulid)} downloadUlids={selectedItems.filter((item) => item.download_url !== null).map((item) => item.ulid)} canSave={moduleEnabled('library') && selectedItems.some((item) => item.can_save_to_library)} onSaved={() => { setSelectedIds([]); refresh(); }} onClear={() => setSelectedIds([])} /></>}</div>;
 
   return <div className={`mx-auto w-full ${BROWSING_PAGE_WIDTH} space-y-3 sm:px-4 sm:py-4`} onPointerDownCapture={captureGalleryPointer} onClick={followInternalLink}>
     <Toaster />
@@ -796,16 +804,15 @@ export function EventsPage() {
         {selectedAttendee?.chat_id && selectedAttendee.id !== viewerId && <RequestChat key={selectedAttendee.chat_id} id={selectedAttendee.chat_id} name={selectedAttendee.display_name} />}
         {!showEventHeading && <h2 className={reviewMode || filtersActive ? 'truncate text-base font-semibold' : 'sr-only'}>{mediaHeading}</h2>}
         {!loading && selectableItems.length > 0 && (view === 'details' || selecting) && <Label className="flex w-fit items-center gap-2 text-sm text-muted-foreground"><Checkbox checked={selectedItems.length === selectableItems.length} indeterminate={selectedItems.length > 0 && selectedItems.length < selectableItems.length} onCheckedChange={(checked) => setSelectedIds(checked ? selectableItems.map((item) => item.id) : [])} />Select all loaded items</Label>}
-        {reviewMode && settings?.is_admin && !itemUlid && (
-          <PhotoReviewBatch items={loading || mediaError ? [] : items} onFinished={refresh} />
-        )}
+        {reviewMode && !loading && !mediaError && !hasSelection && gridReview.actions(items, 'page')}
+        {gridReview.dialog}
         {view === 'details' && hasSelection && renderBulkActions(false)}
         {mediaError ? <div role="alert" className="space-y-2 text-sm text-destructive"><p>{mediaError}</p><Button variant="outline" onClick={refresh}>Try again</Button></div> : loading ? <p role="status">Loading media…</p> : items.length === 0 && reviewMode ? <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">{filtersActive ? 'No pending uploads match these filters.' : 'Nothing is waiting for review.'}</p> : items.length === 0 ? <div className="space-y-3 rounded-lg border border-dashed p-6 text-center"><p className="font-medium">{filtersActive ? 'No moments match these filters.' : events.length === 0 ? 'No events are available yet.' : 'Be the first to share a moment.'}</p><p className="text-sm text-muted-foreground">{filtersActive ? 'Change or clear the filters to see more.' : events.length === 0 ? 'An organizer will make events available here.' : 'Choose Add photos & videos to contribute.'}</p>{events.length === 0 && settings?.is_admin && <Button asChild><a href={eventFormHref(null, returnPath)}>Create event</a></Button>}{filtersActive && <a href={clearFiltersUrl} className="inline-block text-sm underline underline-offset-4">Show all media</a>}</div> : view === 'gallery' ? (recent ? renderThumbnails(items) : <div className="space-y-4">{gallerySections(items, selectedEvent?.timezone).map((section) => <section key={section.key} aria-label={section.label} className="space-y-1">
           <h3 className="sticky top-0 z-10 -mx-4 flex items-baseline justify-between gap-2 bg-background/95 px-4 py-1.5 text-sm font-semibold backdrop-blur sm:mx-0 sm:px-0"><span>{section.label}</span>{section.span && <span className="text-xs font-normal text-muted-foreground">{section.span}</span>}</h3>
           {renderThumbnails(section.items, section.startIndex)}
         </section>)}</div>) : <MediaGrid items={items} thumbnailSize="compact" selectedIds={selectedIds} onSelectionChange={setSelectedIds} canSelect={canSelectItem} getHref={(item) => pageUrl(params, { item: item.ulid })} renderActions={(media) => {
           const item = byId.get(media.id);
-          return item && <div className="flex min-w-0 flex-wrap items-center gap-2"><TagBadges tags={item.tags} />{favoritesEnabled && <FavoriteButton key={`${item.id}:${item.favorited}`} type="media" id={item.id} initialFavorited={item.favorited} />}<span className="min-w-0 break-words text-xs text-muted-foreground">{item.uploader.display_name}{item.event && item.event.ulid !== selectedEvent?.ulid ? ` · ${item.event.name}` : ''} · {eventMediaStatus(item)}</span>{!!item.discussion_count && <Badge variant="secondary">{item.discussion_count} {item.discussion_count === 1 ? 'comment' : 'comments'}</Badge>}{item.photo_versions && <Badge variant="secondary">{item.photo_versions.visible_count} versions{item.photo_versions.is_preferred ? ' · Preferred' : ''}</Badge>}</div>;
+          return item && <div className="flex min-w-0 flex-wrap items-center gap-2">{gridReview.actions([item], 'details')}<TagBadges tags={item.tags} />{favoritesEnabled && <FavoriteButton key={`${item.id}:${item.favorited}`} type="media" id={item.id} initialFavorited={item.favorited} />}<span className="min-w-0 break-words text-xs text-muted-foreground">{item.uploader.display_name}{item.event && item.event.ulid !== selectedEvent?.ulid ? ` · ${item.event.name}` : ''} · {eventMediaStatus(item)}</span>{!!item.discussion_count && <Badge variant="secondary">{item.discussion_count} {item.discussion_count === 1 ? 'comment' : 'comments'}</Badge>}{item.photo_versions && <Badge variant="secondary">{item.photo_versions.visible_count} versions{item.photo_versions.is_preferred ? ' · Preferred' : ''}</Badge>}</div>;
         }} />}
         {/* Below the grid and pinned to the viewport, so tapping a tile never shifts the tiles. */}
         {view === 'gallery' && hasSelection && <div className="sticky bottom-2 z-20 rounded bg-background shadow-lg">{renderBulkActions(true)}</div>}
@@ -820,7 +827,7 @@ export function EventsPage() {
     {showMedia && !reviewMode && !loading && items.length > 0 && !selecting && !hasSelection && !itemUlid && !curatorsOpen && <GalleryBackToTop heading={heading} />}
     {detailLoading && <p role="status">Loading media details…</p>}
     {detailError && <div role="alert" className="flex items-center gap-3 text-sm text-destructive"><p>{detailError}</p><Button variant="outline" onClick={reloadDetail}>Try again</Button><Button variant="outline" onClick={closeItem}>Dismiss</Button></div>}
-    {activeItem && <EventMediaDialog key={activeItem.ulid} item={activeItem} onClose={closeItem} onDeleted={refresh} onSeparate={finishEdit} canSeparate={(version) => version.owned || !!settings?.is_admin} onNavigate={browse} onChooseVersion={(ulid) => replaceLocation(pageUrl(params, { item: ulid }))} hasPrevious={activeIndex >= 0 && (activeIndex > 0 || page > 1)} hasNext={activeIndex >= 0 && (activeIndex < items.length - 1 || !!meta?.has_more)} navigationBusy={loading || detailLoading || appending} position={activeIndex >= 0 ? `Item ${(page - 1) * (meta?.per_page ?? items.length) + activeIndex + 1}${meta ? ` of ${meta.total}` : ''}` : 'Shared media'} refreshPaused={detailRefreshPaused} onRefresh={reloadDetail} onModerated={moderated} onSettled={setSettledUlid} />}
+    {activeItem && <EventMediaDialog key={activeItem.ulid} item={activeItem} isAdmin={!!settings?.is_admin} onClose={closeItem} onDeleted={refresh} onSeparate={finishEdit} canSeparate={(version) => version.owned || !!settings?.is_admin} onNavigate={browse} onChooseVersion={(ulid) => replaceLocation(pageUrl(params, { item: ulid }))} hasPrevious={activeIndex >= 0 && (activeIndex > 0 || page > 1)} hasNext={activeIndex >= 0 && (activeIndex < items.length - 1 || !!meta?.has_more)} navigationBusy={loading || detailLoading || appending} position={activeIndex >= 0 ? `Item ${(page - 1) * (meta?.per_page ?? items.length) + activeIndex + 1}${meta ? ` of ${meta.total}` : ''}` : 'Shared media'} refreshPaused={detailRefreshPaused} onRefresh={reloadDetail} onModerated={moderated} onSettled={setSettledUlid} />}
     {curatorsOpen && settings && <CuratorEditor settings={settings} attendees={attendees} onClose={() => setCuratorsOpen(false)} onSaved={refresh} />}
   </div>;
 }

@@ -11,6 +11,7 @@ use App\Http\Controllers\Admin\AdminMediaController;
 use App\Http\Controllers\Admin\AdminMediaDerivativeController;
 use App\Http\Controllers\Admin\AdminMediaDuplicateController;
 use App\Http\Controllers\Admin\AdminMediaSettingsController;
+use App\Http\Controllers\Admin\AdminMediaStatsController;
 use App\Http\Controllers\Admin\AdminPostCommentController;
 use App\Http\Controllers\Admin\AdminPostController;
 use App\Http\Controllers\Admin\AdminRefusedSignInController;
@@ -577,6 +578,7 @@ Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('admin')->name
     Route::get('/invites', [AdminInviteController::class, 'index'])->name('invites');
     Route::get('/audit-log', [AdminAuditController::class, 'index'])->name('audit-log');
     Route::get('/mail-deliveries', [AdminMailDeliveryController::class, 'index'])->name('mail-deliveries');
+    Route::get('/media-stats', [AdminMediaStatsController::class, 'index'])->name('media-stats');
     Route::get('/app-icon', [AdminAppIconController::class, 'index'])->name('app-icon');
     Route::get('/interests', [AdminInterestController::class, 'index'])->name('interests');
     Route::get('/media', [AdminMediaController::class, 'index'])->name('media');
@@ -628,6 +630,9 @@ Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('api/admin')->
     Route::post('/invites/issue', [AdminInviteController::class, 'issueToAll']);
 
     Route::get('/mail-deliveries', [AdminMailDeliveryController::class, 'apiIndex']);
+    Route::get('/media-stats/events', [AdminMediaStatsController::class, 'events']);
+    Route::get('/media-stats/events/{ulid}/items', [AdminMediaStatsController::class, 'eventItems'])->where('ulid', '[0-9A-Za-z]{26}|none');
+    Route::get('/media/{ulid}/access', [AdminMediaStatsController::class, 'mediaAccess'])->whereUlid('ulid');
     Route::get('/app-icon', [AdminAppIconController::class, 'show']);
     Route::post('/app-icon', [AdminAppIconController::class, 'store']);
     Route::delete('/app-icon', [AdminAppIconController::class, 'destroy']);
