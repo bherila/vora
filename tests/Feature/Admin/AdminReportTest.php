@@ -186,6 +186,60 @@ class AdminReportTest extends TestCase
         $this->assertSoftDeleted('media', ['id' => $media->id]);
     }
 
+    public function test_suspend_owner_keeps_the_note_for_admins_and_shows_only_the_reason_to_the_person(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $owner = User::factory()->approved()->create();
+        $media = Media::factory()->for($owner)->approved()->create();
+        $report = Report::factory()->targeting($media)->create(['reporter_user_id' => User::factory()->approved()->create()->id]);
+
+        $this->actingAs($admin)->postJson("/api/admin/reports/{$report->id}/act", [
+            'action' => 'suspend_owner',
+            'notes' => 'Third report this week; see ticket 42',
+            'reason_for_person' => '  Posting other people\'s photos without consent.  ',
+        ])->assertOk();
+
+        $owner->refresh();
+        $this->assertSame('Posting other people\'s photos without consent.', $owner->ban_reason);
+        $this->assertStringContainsString('Third report this week', (string) $report->fresh()->resolution);
+
+        // The person's ban notice shows the reason, never the admin's note.
+        $this->actingAs($owner)->get(route('account.banned'))
+            ->assertOk()
+            ->assertViewHas('initialData', fn (array $data): bool => $data['banned']['reason'] === 'Posting other people\'s photos without consent.')
+            ->assertDontSee('Third report this week');
+    }
+
+    public function test_suspend_owner_without_a_reason_leaves_the_ban_reason_empty(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $owner = User::factory()->approved()->create();
+        $media = Media::factory()->for($owner)->approved()->create();
+        $report = Report::factory()->targeting($media)->create(['reporter_user_id' => User::factory()->approved()->create()->id]);
+
+        $this->actingAs($admin)->postJson("/api/admin/reports/{$report->id}/act", [
+            'action' => 'suspend_owner',
+            'notes' => 'Internal only',
+        ])->assertOk();
+
+        $this->assertNull($owner->fresh()->ban_reason);
+    }
+
+    public function test_reason_for_person_is_refused_on_other_actions(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $owner = User::factory()->approved()->create();
+        $media = Media::factory()->for($owner)->approved()->create();
+        $report = Report::factory()->targeting($media)->create(['reporter_user_id' => User::factory()->approved()->create()->id]);
+
+        $this->actingAs($admin)->postJson("/api/admin/reports/{$report->id}/act", [
+            'action' => 'legal_hold_owner',
+            'reason_for_person' => 'Shown to nobody',
+        ])->assertUnprocessable()->assertJsonValidationErrors('reason_for_person');
+
+        $this->assertFalse($owner->fresh()->isOnLegalHold());
+    }
+
     public function test_legal_hold_owner_sets_hold_and_removes_item(): void
     {
         $admin = User::factory()->admin()->create();
@@ -193,10 +247,17 @@ class AdminReportTest extends TestCase
         $media = Media::factory()->for($owner)->approved()->create();
         $report = Report::factory()->targeting($media)->create(['reporter_user_id' => User::factory()->approved()->create()->id]);
 
-        $this->actingAs($admin)->postJson("/api/admin/reports/{$report->id}/act", ['action' => 'legal_hold_owner'])
-            ->assertOk();
+        $this->actingAs($admin)->postJson("/api/admin/reports/{$report->id}/act", [
+            'action' => 'legal_hold_owner',
+            'notes' => 'Preserve for counsel',
+        ])->assertOk();
 
-        $this->assertTrue($owner->fresh()->isOnLegalHold());
+        $owner->refresh();
+        $this->assertTrue($owner->isOnLegalHold());
+        // A legal hold neither suspends the account nor tells the person.
+        $this->assertFalse($owner->isBanned());
+        $this->assertSame('Preserve for counsel', $owner->legal_hold_note);
+        $this->assertNull($owner->ban_reason);
         $this->assertSoftDeleted('media', ['id' => $media->id]);
     }
 
