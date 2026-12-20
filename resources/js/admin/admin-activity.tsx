@@ -14,6 +14,7 @@ export const ADMIN_EVENT_LABELS: Record<string, string> = {
   admin_restriction_added: 'Restriction added',
   admin_restriction_lifted: 'Restriction lifted',
   admin_invites_issued: 'Invites given',
+  admin_invites_issued_to_all: 'Invites given to everyone',
   admin_account_purged: 'Account permanently deleted',
   admin_account_restored: 'Deleted account restored',
   admin_refused_sign_in_lifted: 'Refused sign-in allowed again',
@@ -22,6 +23,7 @@ export const ADMIN_EVENT_LABELS: Record<string, string> = {
   admin_content_restored: 'Deleted content restored',
   admin_content_deleted: 'Content permanently deleted',
   admin_static_page_saved: 'Page saved',
+  admin_default_pages_added: 'Default pages added',
   admin_app_icon_changed: 'App icon or name changed',
   admin_storage_default_changed: 'Default storage limit changed',
   application_admin_changed: 'Administrator role changed',
@@ -139,6 +141,12 @@ export function adminDetailLines(event: string, details: Details | null): Detail
       push('Expire', typeof details.expires_in_days === 'number' ? `In ${details.expires_in_days} days` : 'Never');
       push('At the identity provider', yesNo(details.at_provider));
       break;
+    case 'admin_invites_issued_to_all':
+      push('Invites each', typeof details.quantity === 'number' ? String(details.quantity) : null);
+      push('People', typeof details.recipients === 'number' ? String(details.recipients) : null);
+      push('Expire', typeof details.expires_in_days === 'number' ? `In ${details.expires_in_days} days` : 'Never');
+      push('At the identity provider', yesNo(details.at_provider));
+      break;
     case 'admin_account_purged':
       push('Account', id(details.purged_user_id));
       push('Sign-in refused', yesNo(details.sign_in_refused));
@@ -174,6 +182,11 @@ export function adminDetailLines(event: string, details: Details | null): Detail
         push('Fields', details.fields.filter((field): field is string => typeof field === 'string').join(', '));
       }
       break;
+    case 'admin_default_pages_added': {
+      const slugs = Array.isArray(details.slugs) ? details.slugs.filter((slug): slug is string => typeof slug === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) : [];
+      if (slugs.length > 0) push('Pages', slugs.map((slug) => `/${slug}`).join(', '));
+      break;
+    }
     case 'admin_app_icon_changed':
       push('Change', text(details.change, ICON_CHANGES));
       break;

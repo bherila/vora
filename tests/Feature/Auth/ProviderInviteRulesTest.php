@@ -7,8 +7,10 @@ use App\Jobs\IssueProviderInviteAllowance;
 use App\Models\InviteGrant;
 use App\Models\ProviderInvitation;
 use App\Models\User;
+use App\Services\Admin\AdminActivityLog;
 use App\Services\Auth\InviteLineage;
 use App\Services\Auth\ProviderInviteRules;
+use BWH\Auth\Models\AuthAuditLog;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationError;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationException;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitations;
@@ -279,6 +281,28 @@ class ProviderInviteRulesTest extends TestCase
         // The administrator and the 32 members; not the one barred from receiving invites.
         Queue::assertPushed(IssueProviderInviteAllowance::class, 33);
         Queue::assertPushed(IssueProviderInviteAllowance::class, fn (IssueProviderInviteAllowance $job): bool => $job->delay !== null);
+        $record = AuthAuditLog::query()->where('event', AdminActivityLog::INVITES_ISSUED_TO_ALL)->sole();
+        $this->assertSame($admin->id, $record->acting_user_id);
+        $this->assertSame(['quantity' => 2, 'expires_in_days' => null, 'recipients' => 33, 'at_provider' => true], $record->metadata['admin']);
+    }
+
+    public function test_nothing_is_queued_for_everyone_when_it_cannot_be_recorded(): void
+    {
+        Queue::fake();
+        $admin = $this->bound('5', admin: true);
+        $this->bound('8');
+        AuthAuditLog::creating(static fn (): bool => false);
+        $this->withoutExceptionHandling();
+        try {
+            $this->signedIn($admin)->postJson('/api/admin/invites/issue', ['quantity' => 2]);
+            $this->fail('Unrecorded invites must not be queued.');
+        } catch (\RuntimeException $failure) {
+            $this->assertSame('Admin activity was not recorded.', $failure->getMessage());
+        } finally {
+            AuthAuditLog::flushEventListeners();
+        }
+
+        Queue::assertNotPushed(IssueProviderInviteAllowance::class);
     }
 
     public function test_an_issue_job_adds_to_the_allowance(): void
