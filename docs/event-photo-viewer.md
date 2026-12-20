@@ -233,12 +233,19 @@ outside the Event (decided).
   an admin). The server refuses anything else, and the confirm step then says
   the upload can be sent once it passes review.
 - **Endpoint.** `GET /api/chat/media/{ulid}/sends` lists the sender's own
-  unexpired messages that carry this media, newest first and at most 50, in
-  threads the sender can still read. Each row has the message and
-  conversation ulids that Unsend takes, the other person as the conversation
-  list shows them, `can_unsend` and the time. It reads only the caller's own
-  messages, so unknown media, someone else's media and media never sent all
-  answer an empty list. It has its own named throttle.
+  unexpired messages that carry this media, newest first, 50 at a time with a
+  `next_cursor` for older ones ("Show older sends"), in threads the sender can
+  still read. Each row has the message and conversation ulids that Unsend
+  takes, the other person as the conversation list shows them, `can_unsend`,
+  `saved` (kept in chat by either person), `expires_at` (when an opened,
+  unsaved send leaves the chat) and the time. A row that can no longer be
+  unsent reads "Opened · saved in chat" or "Opened · leaves the chat {time}".
+  It reads only the caller's own messages, so unknown media, someone else's
+  media and media never sent all answer an empty list. It has its own named
+  throttle.
+- "Already sent" in the picker comes from `media_sent` on each conversation
+  (`GET /api/chat/conversations?media={ulid}`), so a chat is marked even when
+  its send is older than the loaded page.
 
 ### Attendees who did not upload it
 

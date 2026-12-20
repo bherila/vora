@@ -26,30 +26,30 @@ const item: EventMediaItem = {
 const sam = { id: 'sam', display_name: 'Sam Rivera', avatar_url: null };
 const alex = { id: 'alex', display_name: 'Alex Kim', avatar_url: null };
 const sends: ChatMediaSend[] = [
-  { id: 'm1', conversation_id: 'c-sam', other_user: sam, can_unsend: true, sent_at: '2026-12-18T10:00:00Z' },
-  { id: 'm2', conversation_id: 'c-jordan', other_user: { id: 'jordan', display_name: 'Jordan Lee', avatar_url: null }, can_unsend: false, sent_at: '2026-12-17T10:00:00Z' },
+  { id: 'm1', conversation_id: 'c-sam', other_user: sam, can_unsend: true, saved: false, expires_at: null, sent_at: '2026-12-18T10:00:00Z' },
+  { id: 'm2', conversation_id: 'c-jordan', other_user: { id: 'jordan', display_name: 'Jordan Lee', avatar_url: null }, can_unsend: false, saved: false, expires_at: '2026-12-18T22:00:00Z', sent_at: '2026-12-17T10:00:00Z' },
 ];
-function thread(id: string, other: typeof sam, inEvent: boolean): ChatConversation {
-  return { id, other_user: other, latest_message: null, unread_count: 0, may_send: true, last_activity_at: '2026-12-18T10:00:00Z', in_event: inEvent };
+function thread(id: string, other: typeof sam, inEvent: boolean, sent = false): ChatConversation {
+  return { id, other_user: other, latest_message: null, unread_count: 0, may_send: true, last_activity_at: '2026-12-18T10:00:00Z', in_event: inEvent, media_sent: sent };
 }
 
 describe('SharingSection', () => {
   beforeEach(() => {
     jest.resetAllMocks();
-    jest.mocked(chatApi.mediaSends).mockResolvedValue({ data: sends });
+    jest.mocked(chatApi.mediaSends).mockResolvedValue({ data: sends, next_cursor: null });
   });
 
   it('summarises and lists where the photo was sent, and unsends after asking', async () => {
     jest.mocked(chatApi.unsend).mockResolvedValue(undefined);
     render(<SharingSection item={item} wide />);
-    const toggle = await screen.findByRole('button', { name: /sent to 2 people/ });
+    const toggle = await screen.findByRole('button', { name: /sent in 2 chats/ });
     fireEvent.click(toggle);
     expect(screen.getByText(/Its capture time and location/)).toBeInTheDocument();
     const list = screen.getByRole('region', { name: 'Sent in Messages' });
-    expect(within(list).getByText('Opened')).toBeInTheDocument();
+    expect(within(list).getByText(/^Opened · leaves the chat /)).toBeInTheDocument();
     fireEvent.click(within(list).getByRole('button', { name: 'Unsend from your chat with Sam Rivera' }));
     expect(within(list).getByText(/If they saved it to their Library, they keep that copy/)).toBeInTheDocument();
-    jest.mocked(chatApi.mediaSends).mockResolvedValue({ data: [sends[1]!] });
+    jest.mocked(chatApi.mediaSends).mockResolvedValue({ data: [sends[1]!], next_cursor: null });
     fireEvent.click(within(list).getByRole('button', { name: 'Unsend' }));
     await waitFor(() => expect(chatApi.unsend).toHaveBeenCalledWith('c-sam', 'm1'));
     await waitFor(() => expect(within(list).queryByText(/Sam Rivera/)).toBeNull());
@@ -65,7 +65,7 @@ describe('SharingSection', () => {
   });
 
   it('sends privately after a confirm step that says who is outside the Event and what follows', async () => {
-    jest.mocked(chatApi.conversations).mockResolvedValue({ success: true, data: [thread('c-sam', sam, true), thread('c-alex', alex, false)], next_cursor: null });
+    jest.mocked(chatApi.conversations).mockResolvedValue({ success: true, data: [thread('c-sam', sam, true, true), thread('c-alex', alex, false)], next_cursor: null });
     jest.mocked(chatApi.send).mockResolvedValue({} as never);
     render(<SharingSection item={{ ...item, photo_versions: { visible_count: 2, preferred_ulid: 'photo', is_preferred: true } }} wide />);
     fireEvent.click(await screen.findByRole('button', { name: /^Sharing · this version/ }));
@@ -85,6 +85,27 @@ describe('SharingSection', () => {
     expect(toast.success).toHaveBeenCalledWith('Sent to Alex Kim in Messages.');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(chatApi.mediaSends).toHaveBeenCalledTimes(2);
+  });
+
+  it('pages through older sends and says when a send was saved in chat', async () => {
+    jest.mocked(chatApi.mediaSends)
+      .mockResolvedValueOnce({ data: [sends[0]!], next_cursor: 'older' })
+      .mockResolvedValueOnce({ data: [{ ...sends[1]!, saved: true, expires_at: null }], next_cursor: null });
+    render(<SharingSection item={item} wide />);
+    fireEvent.click(await screen.findByRole('button', { name: /sent in 1\+ chats/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show older sends' }));
+    expect(await screen.findByText('Opened · saved in chat')).toBeInTheDocument();
+    expect(chatApi.mediaSends).toHaveBeenLastCalledWith('photo', 'older');
+    expect(screen.queryByRole('button', { name: 'Show older sends' })).toBeNull();
+  });
+
+  it('marks a chat as already sent from the server, beyond the loaded sends', async () => {
+    jest.mocked(chatApi.mediaSends).mockResolvedValue({ data: [], next_cursor: null });
+    jest.mocked(chatApi.conversations).mockResolvedValue({ success: true, data: [thread('c-alex', alex, true, true)], next_cursor: null });
+    render(<SharingSection item={item} wide />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Sharing/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send privately…' }));
+    expect(await screen.findByRole('button', { name: /Alex Kim.*Already sent/ })).toBeDisabled();
   });
 
   it('opens as a sheet on a phone and keeps the setting per version', async () => {

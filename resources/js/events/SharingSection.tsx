@@ -69,18 +69,33 @@ function OwnerSharing({ item, wide, disabled, onChanged }: Required<Pick<Sharing
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<OriginalDownloadOverride>(item.original_download ?? 'inherit');
   const [sends, setSends] = useState<ChatMediaSend[] | null>(null);
+  const [olderSends, setOlderSends] = useState<string | null>(null);
   const eventDefault = item.event?.original_downloads ?? 'everyone';
   const chat = sendable(item);
   const ulid = item.ulid;
   const loadSends = useCallback(async (): Promise<void> => {
-    try { setSends((await chatApi.mediaSends(ulid)).data); } catch { setSends([]); }
+    try {
+      const page = await chatApi.mediaSends(ulid);
+      setSends(page.data);
+      setOlderSends(page.next_cursor);
+    } catch { setSends([]); setOlderSends(null); }
   }, [ulid]);
+  const loadOlderSends = useCallback(async (): Promise<void> => {
+    if (!olderSends) return;
+    try {
+      const page = await chatApi.mediaSends(ulid, olderSends);
+      setSends((current) => [...(current ?? []), ...page.data]);
+      setOlderSends(page.next_cursor);
+    } catch { toast.error('Couldn’t load older sends.'); }
+  }, [ulid, olderSends]);
   useEffect(() => { if (chat) void loadSends(); }, [chat, loadSends]);
 
   const several = (item.photo_versions?.visible_count ?? 0) > 1;
   const title = several ? 'Sharing · this version' : 'Sharing';
-  const summary = downloadSummary(mode, eventDefault) + (sends && sends.length > 0 ? ` · sent to ${sends.length} ${sends.length === 1 ? 'person' : 'people'}` : '');
-  const body = <SharingBody item={item} mode={mode} setMode={setMode} eventDefault={eventDefault} sends={sends} onSendsChanged={loadSends} chat={chat} disabled={disabled} onChanged={onChanged} />;
+  const sentCount = sends ? `${sends.length}${olderSends ? '+' : ''}` : '';
+  const summary = downloadSummary(mode, eventDefault) + (sends && sends.length > 0 ? ` · sent in ${sentCount} ${sends.length === 1 && !olderSends ? 'chat' : 'chats'}` : '');
+  const body = <SharingBody item={item} mode={mode} setMode={setMode} eventDefault={eventDefault} sends={sends} onSendsChanged={loadSends}
+    onOlderSends={olderSends ? loadOlderSends : undefined} chat={chat} disabled={disabled} onChanged={onChanged} />;
 
   if (wide) {
     return <section aria-label={title} className="grid gap-3 border-t pt-3">
@@ -117,12 +132,14 @@ interface SharingBodyProps {
   eventDefault: OriginalDownloads;
   sends: ChatMediaSend[] | null;
   onSendsChanged: () => Promise<void>;
+  /** Loads the next page of older sends, when there is one. */
+  onOlderSends?: (() => Promise<void>) | undefined;
   chat: boolean;
   disabled: boolean;
   onChanged?: (() => void) | undefined;
 }
 
-function SharingBody({ item, mode, setMode, eventDefault, sends, onSendsChanged, chat, disabled, onChanged }: SharingBodyProps) {
+function SharingBody({ item, mode, setMode, eventDefault, sends, onSendsChanged, onOlderSends, chat, disabled, onChanged }: SharingBodyProps) {
   const name = useId();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -159,7 +176,7 @@ function SharingBody({ item, mode, setMode, eventDefault, sends, onSendsChanged,
       <h3 className="text-sm font-medium">What the original includes</h3>
       <p className="text-xs text-muted-foreground">Its {includes.join(', ').replace(/, ([^,]*)$/, ' and $1')}. Anyone who downloads the original gets these too.</p>
     </section>}
-    {chat && <SentInMessages item={item} sends={sends} onChanged={onSendsChanged} downloads={canDownload(mode, eventDefault)} />}
+    {chat && <SentInMessages item={item} sends={sends} onChanged={onSendsChanged} onOlder={onOlderSends} downloads={canDownload(mode, eventDefault)} />}
   </>;
 }
 
@@ -167,10 +184,18 @@ interface SentInMessagesProps {
   item: EventMediaItem;
   sends: ChatMediaSend[] | null;
   onChanged: () => Promise<void>;
+  onOlder?: (() => Promise<void>) | undefined;
   downloads: boolean;
 }
 
-function SentInMessages({ item, sends, onChanged, downloads }: SentInMessagesProps) {
+/** Where an opened send stands: chat keeps it if either person saved it, otherwise it leaves at expires_at. */
+function openedState(send: ChatMediaSend): string {
+  if (send.saved) return 'Opened · saved in chat';
+  if (send.expires_at) return `Opened · leaves the chat ${sentWhen(send.expires_at)}`;
+  return 'Opened';
+}
+
+function SentInMessages({ item, sends, onChanged, onOlder, downloads }: SentInMessagesProps) {
   const [asking, setAsking] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -202,7 +227,7 @@ function SentInMessages({ item, sends, onChanged, downloads }: SentInMessagesPro
                 <span className="min-w-0 flex-1 text-sm">{person} <span className="text-muted-foreground">· {sentWhen(send.sent_at)}</span></span>
                 {send.can_unsend
                   ? asking !== send.id && <Button type="button" variant="outline" size="sm" disabled={busy} aria-label={`Unsend from your chat with ${person}`} onClick={() => setAsking(send.id)}>Unsend</Button>
-                  : <span className="text-xs text-muted-foreground">Opened</span>}
+                  : <span className="shrink-0 text-right text-xs text-muted-foreground">{openedState(send)}</span>}
               </div>
               {asking === send.id && <div className="grid gap-2">
                 <p className="text-xs">Unsend removes it from your chat with {firstName(person)}. If they saved it to their Library, they keep that copy.</p>
@@ -214,6 +239,7 @@ function SentInMessages({ item, sends, onChanged, downloads }: SentInMessagesPro
             </li>;
           })}
         </ul>}
+    {onOlder && <Button type="button" variant="ghost" size="sm" className="justify-self-start" onClick={() => void onOlder()}>Show older sends</Button>}
     <Button type="button" variant="outline" size="sm" className="justify-self-start" aria-haspopup="dialog" onClick={() => setPicking(true)}>
       <MessageCircle aria-hidden="true" />Send privately…
     </Button>
@@ -314,7 +340,8 @@ function SendPrivatelyDialog({ item, downloads, sentTo, onClose, onSent }: SendP
         <ul className="grid gap-1">
           {shown.map((thread) => {
             const person = thread.other_user?.display_name ?? '';
-            const already = sentTo.has(thread.id);
+            // The server knows every chat holding it; the loaded list may be only the newest page.
+            const already = thread.media_sent ?? sentTo.has(thread.id);
             return <li key={thread.id}>
               <button type="button" disabled={already} className="flex min-h-12 w-full items-center gap-3 rounded-md px-2 py-1 text-left hover:bg-muted disabled:cursor-default disabled:opacity-70"
                 onClick={() => setStage({ step: 'confirm', thread, key: crypto.randomUUID() })}>

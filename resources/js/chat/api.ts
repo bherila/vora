@@ -111,8 +111,9 @@ export const chatApi = {
   },
 
   /** Where you sent one of your photos or videos that is still in the chat, newest first. */
-  mediaSends(media: string): Promise<{ data: ChatMediaSend[] }> {
-    return requestJson(`/api/chat/media/${encodedPath(media)}/sends`);
+  mediaSends(media: string, cursor?: string | null): Promise<{ data: ChatMediaSend[]; next_cursor: string | null }> {
+    const query = cursor ? `?${new URLSearchParams({ cursor }).toString()}` : '';
+    return requestJson(`/api/chat/media/${encodedPath(media)}/sends${query}`);
   },
 
   unsend(id: string, message: string): Promise<void> {

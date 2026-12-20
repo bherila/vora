@@ -9,6 +9,7 @@ use App\Models\Media;
 use App\Models\User;
 use App\Services\Chat\ChatService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 /**
@@ -37,9 +38,14 @@ class ChatConversationEventLabelTest extends TestCase
         $event->members()->attach([$alice->id, $guest->id]);
         $photo = $this->eventPhoto($alice, $event);
 
+        $chat->send($alice, $withOutsider, (string) Str::ulid(), 'Private photo', $photo->ulid);
+
         $rows = collect($this->actingAs($alice)->getJson('/api/chat/conversations?media='.$photo->ulid)->assertOk()->json('data'))->keyBy('id');
         $this->assertTrue($rows[$withGuest->ulid]['in_event']);
+        $this->assertFalse($rows[$withGuest->ulid]['media_sent']);
         $this->assertFalse($rows[$withOutsider->ulid]['in_event']);
+        // Marked however long ago it was sent, not only within the first page of sends.
+        $this->assertTrue($rows[$withOutsider->ulid]['media_sent']);
 
         // Without the parameter the list is unchanged.
         $plain = $this->getJson('/api/chat/conversations')->assertOk()->json('data');
@@ -77,7 +83,7 @@ class ChatConversationEventLabelTest extends TestCase
 
     private function eventPhoto(User $owner, Event $event): Media
     {
-        return Media::factory()->for($owner)->approved()->create(['purpose' => MediaPurpose::Event, 'event_id' => $event->id]);
+        return Media::factory()->for($owner)->approved()->preparedForReview()->create(['purpose' => MediaPurpose::Event, 'event_id' => $event->id]);
     }
 
     private function mutual(User $first, User $second): void
