@@ -1,5 +1,5 @@
 import { ChevronDown } from 'lucide-react';
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { fetchWrapper } from '@/fetchWrapper';
@@ -58,23 +58,34 @@ export function MediaActivity({ ulid }: { ulid: string }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  const latest = useRef(0);
   const load = useCallback(async (page: number): Promise<void> => {
+    const request = ++latest.current;
+    if (page === 1) {
+      setEvents([]);
+      setResponse(null);
+    }
     setLoading(true);
     setError('');
     try {
       const params = new URLSearchParams({ page: String(page) });
       if (kind) params.set('kind', kind);
       const result = await fetchWrapper.get(`/api/admin/media/${encodeURIComponent(ulid)}/access?${params}`) as AccessResponse;
+      if (request !== latest.current) return;
       setResponse(result);
       setEvents((current) => page === 1 ? result.data : [...current, ...result.data]);
     } catch (caught) {
+      if (request !== latest.current) return;
       setError(typeof caught === 'string' ? caught : 'Couldn’t load the activity.');
     } finally {
-      setLoading(false);
+      if (request === latest.current) setLoading(false);
     }
   }, [ulid, kind]);
 
-  useEffect(() => { if (open) void load(1); }, [open, load]);
+  useEffect(() => {
+    if (open) void load(1);
+    else latest.current++; // Ignore a response that arrives after closing the panel.
+  }, [open, load]);
 
   const totals = response?.totals;
   return <section aria-label="Activity" className="grid gap-2 border-t pt-3">

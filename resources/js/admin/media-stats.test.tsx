@@ -50,6 +50,16 @@ describe('MediaStatsPage', () => {
     expect((to.getTime() - from.getTime()) / 86_400_000).toBe(6);
   });
 
+  it('clears previous totals when the new range fails', async () => {
+    render(<MediaStatsPage />);
+    await screen.findByText('41');
+    jest.mocked(fetchWrapper.get).mockRejectedValueOnce('Offline');
+    fireEvent.click(screen.getByRole('button', { name: '7 days' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Offline');
+    expect(screen.queryByText('41')).toBeNull();
+    expect(screen.queryByText('Shower')).toBeNull();
+  });
+
   it('says when nothing happened in the range', async () => {
     jest.mocked(fetchWrapper.get).mockResolvedValue({ ...events, totals: { views: 0, plays: 0, downloads: 0, bytes_sent: 0, items: 0 }, data: [] });
     render(<MediaStatsPage />);
