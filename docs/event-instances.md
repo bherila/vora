@@ -221,7 +221,16 @@ a photo larger than the screen shows it at full size (the display copy at one
 image pixel per CSS pixel, never the original), with the clicked point under
 the pointer; drag, scroll or swipe to look around, and click again, press
 **Z** or Esc, or choose **Fit** to return. Phones held sideways keep the tap
-for the header and use pinch to zoom. See [Event photo
+for the header and use pinch to zoom.
+
+The uploader's **Sharing** section (a sheet on phones) lists every way a photo
+reaches people: who can see it (the Event decides), who can download the
+original, and the chats it was sent in, each with **Unsend** until the
+recipient opens it. **Send privately…** sends it in one of your chats, even to
+someone outside the Event, after a confirmation that says so and explains that
+the chat shows the same photo, under the same download setting. Settings are
+per version. Other attendees get **Copy link**, which works for people who can
+see the Event. See [Event photo
 viewer](event-photo-viewer.md) for the rest of the redesign.
 
 Provider sign-in and the existing verified-email, account approval, eligibility,

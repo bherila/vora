@@ -55,6 +55,15 @@ describe('SaveToggle', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('keeps the save when collection membership cannot be checked', async () => {
+    jest.mocked(fetchWrapper.get).mockRejectedValueOnce(new Error('Offline'));
+    render(<SaveToggle mediaUlid="photo" savedUlid="item" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Saved' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('check collections')));
+    expect(fetchWrapper.delete).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Saved' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('asks before removing an item from a collection, and keeps it if you say so', async () => {
     jest.mocked(fetchWrapper.get).mockResolvedValue({ data: { collection_ulids: ['a', 'b'] } });
     jest.mocked(fetchWrapper.delete).mockResolvedValue({ success: true });

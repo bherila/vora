@@ -1,4 +1,4 @@
-import type { ChatConversation, ChatEnvelope, ChatMessage, ChatPageResponse } from '@/chat/types';
+import type { ChatConversation, ChatEnvelope, ChatMediaSend, ChatMessage, ChatPageResponse } from '@/chat/types';
 
 export class ChatApiError extends Error {
   constructor(
@@ -51,9 +51,11 @@ function encodedPath(value: string): string {
 }
 
 export const chatApi = {
-  conversations(cursor?: string | null): Promise<ChatPageResponse<ChatConversation>> {
+  /** With `media`, one of your Event uploads, each conversation says whether the other person can see its Event. */
+  conversations(cursor?: string | null, media?: string): Promise<ChatPageResponse<ChatConversation>> {
     const params = new URLSearchParams();
     if (cursor) params.set('cursor', cursor);
+    if (media) params.set('media', media);
     const query = params.toString();
 
     return requestJson(`/api/chat/conversations${query ? `?${query}` : ''}`);
@@ -106,6 +108,12 @@ export const chatApi = {
 
   keep(id: string, message: string, save: boolean): Promise<ChatEnvelope<ChatMessage>> {
     return requestJson(`/api/chat/conversations/${encodedPath(id)}/messages/${encodedPath(message)}/saved`, { method: save ? 'PUT' : 'DELETE' });
+  },
+
+  /** Where you sent one of your photos or videos that is still in the chat, newest first. */
+  mediaSends(media: string, cursor?: string | null): Promise<{ data: ChatMediaSend[]; next_cursor: string | null }> {
+    const query = cursor ? `?${new URLSearchParams({ cursor }).toString()}` : '';
+    return requestJson(`/api/chat/media/${encodedPath(media)}/sends${query}`);
   },
 
   unsend(id: string, message: string): Promise<void> {

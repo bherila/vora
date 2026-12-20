@@ -50,7 +50,7 @@ class ChatMediaSendsTest extends TestCase
             ->assertJsonPath('data.1.other_user.id', $ben->public_ulid);
 
         $this->assertSame(
-            ['id', 'conversation_id', 'other_user', 'can_unsend', 'sent_at'],
+            ['id', 'conversation_id', 'other_user', 'can_unsend', 'saved', 'expires_at', 'sent_at'],
             array_keys($response->json('data.0')),
         );
         $this->assertSame(
@@ -78,7 +78,7 @@ class ChatMediaSendsTest extends TestCase
         $bensPhoto = $this->photo($ben);
         $unsentPhoto = $this->photo($alice);
 
-        $empty = ['success' => true, 'data' => []];
+        $empty = ['success' => true, 'data' => [], 'next_cursor' => null];
         $responses = [
             $this->actingAs($ben)->getJson("/api/chat/media/{$photo->ulid}/sends"),
             $this->actingAs($outsider)->getJson("/api/chat/media/{$photo->ulid}/sends"),
@@ -110,13 +110,23 @@ class ChatMediaSendsTest extends TestCase
         $service->markRead($cara, $withCara, $viewed);
 
         $url = "/api/chat/media/{$photo->ulid}/sends";
+        $viewedAt = now();
         $this->actingAs($alice)->getJson($url)
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $viewed->ulid)
-            ->assertJsonPath('data.0.can_unsend', false);
+            ->assertJsonPath('data.0.can_unsend', false)
+            ->assertJsonPath('data.0.saved', false)
+            ->assertJsonPath('data.0.expires_at', $viewedAt->copy()->addHours(12)->toIso8601String());
+
+        // Saved in chat by the recipient: it no longer expires.
+        $this->actingAs($cara)->putJson("/api/chat/conversations/{$withCara->ulid}/messages/{$viewed->ulid}/saved")->assertOk();
+        $this->actingAs($alice)->getJson($url)
+            ->assertJsonPath('data.0.saved', true)
+            ->assertJsonPath('data.0.expires_at', null);
+        $this->actingAs($cara)->deleteJson("/api/chat/conversations/{$withCara->ulid}/messages/{$viewed->ulid}/saved")->assertOk();
 
         $this->travel(12)->hours();
-        $this->getJson($url)->assertExactJson(['success' => true, 'data' => []]);
+        $this->actingAs($alice)->getJson($url)->assertExactJson(['success' => true, 'data' => [], 'next_cursor' => null]);
     }
 
     public function test_threads_hidden_or_denied_by_a_block_are_left_out(): void
@@ -139,11 +149,11 @@ class ChatMediaSendsTest extends TestCase
         // Cara blocks Alice: Alice is denied the thread.
         app(BlockService::class)->block($cara, $alice);
 
-        $this->actingAs($alice)->getJson($url)->assertExactJson(['success' => true, 'data' => []]);
+        $this->actingAs($alice)->getJson($url)->assertExactJson(['success' => true, 'data' => [], 'next_cursor' => null]);
         $this->assertSame(2, ChatMessage::query()->count());
     }
 
-    public function test_the_list_is_bounded_to_the_newest_fifty_sends(): void
+    public function test_the_list_pages_fifty_sends_at_a_time(): void
     {
         [$alice, $ben] = $this->users(2);
         $this->mutual($alice, $ben);
@@ -156,12 +166,20 @@ class ChatMediaSendsTest extends TestCase
             $this->travel(1)->seconds();
         }
 
-        $ids = $this->actingAs($alice)->getJson("/api/chat/media/{$photo->ulid}/sends")
+        $first = $this->actingAs($alice)->getJson("/api/chat/media/{$photo->ulid}/sends")
             ->assertOk()
-            ->assertJsonCount(50, 'data')
-            ->json('data.*.id');
+            ->assertJsonCount(50, 'data');
+        $this->assertSame(array_reverse(array_slice($sent, 1)), $first->json('data.*.id'));
+        $cursor = $first->json('next_cursor');
+        $this->assertIsString($cursor);
 
-        $this->assertSame(array_reverse(array_slice($sent, 1)), $ids);
+        // The oldest send is on the next page, which is the last.
+        $this->getJson("/api/chat/media/{$photo->ulid}/sends?cursor=".urlencode($cursor))
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $sent[0])
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('next_cursor', null);
+        $this->getJson("/api/chat/media/{$photo->ulid}/sends?cursor=not-a-cursor")->assertUnprocessable();
         $this->assertSame(1, ChatConversation::query()->count());
     }
 

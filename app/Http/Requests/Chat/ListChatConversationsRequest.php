@@ -14,6 +14,11 @@ class ListChatConversationsRequest extends FormRequest
     /** @return array<string, mixed> */
     public function rules(): array
     {
-        return ['cursor' => ['nullable', 'string', 'max:2048']];
+        return [
+            'cursor' => ['nullable', 'string', 'max:2048'],
+            // One of the viewer's own Event uploads: each conversation then says
+            // whether the other person can see that Event (see ChatController::index).
+            'media' => ['nullable', 'string', 'ulid'],
+        ];
     }
 }

@@ -18,6 +18,6 @@ class ListChatMediaSendsRequest extends FormRequest
     /** @return array<string, mixed> */
     public function rules(): array
     {
-        return [];
+        return ['cursor' => ['nullable', 'string', 'max:2048']];
     }
 }

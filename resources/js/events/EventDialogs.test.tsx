@@ -34,30 +34,38 @@ describe('Event administration and media actions', () => {
     }
   });
 
-  it('lets the uploader allow or block downloads of their own item, and shows nothing to others', async () => {
+  it('lets the uploader choose who downloads the original in the Sharing section, and shows nothing to others', async () => {
     jest.mocked(fetchWrapper.put).mockResolvedValue({ success: true });
     const refresh = jest.fn();
     const owned: EventMediaItem = { ...item, original_download: 'inherit', event: { ulid: event.ulid, name: event.name, original_downloads: 'owners_and_organizers' } };
     const { unmount } = render(<EventMediaDialog item={owned} onClose={jest.fn()} onDeleted={jest.fn()} onRefresh={refresh} />);
-    const control = screen.getByLabelText('Downloads of the original');
-    expect(control).toHaveValue('inherit');
-    expect(screen.getByRole('option', { name: /Follow the event \(only you and the organizers can download\)/ })).toBeInTheDocument();
-    fireEvent.change(control, { target: { value: 'allow' } });
+    const toggle = screen.getByRole('button', { name: /^Sharing/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveTextContent('Follows the Event: only you and the organizers can download');
+    fireEvent.click(toggle);
+    expect(screen.getByRole('radio', { name: /^Follow the Event/ })).toBeChecked();
+    expect(screen.getByText('Right now: only you and the organizers')).toBeInTheDocument();
+    expect(screen.getByText(/everyone with access to Welcome/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: /^Everyone who can see it/ }));
+    expect(screen.getByRole('radio', { name: /^Everyone who can see it/ })).toBeChecked();
     await waitFor(() => expect(fetchWrapper.put).toHaveBeenCalledWith('/api/events/media/media-one/original-download', { mode: 'allow' }));
-    expect(refresh).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
     unmount();
 
     jest.mocked(fetchWrapper.put).mockRejectedValue('Could not save.');
     render(<EventMediaDialog item={owned} onClose={jest.fn()} onDeleted={jest.fn()} />);
-    fireEvent.change(screen.getByLabelText('Downloads of the original'), { target: { value: 'block' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Sharing/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /^Only me and the organizers/ }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not save.');
-    expect(screen.getByLabelText('Downloads of the original')).toHaveValue('inherit');
+    expect(screen.getByRole('radio', { name: /^Follow the Event/ })).toBeChecked();
   });
 
-  it('hides the download link and the uploader control from other attendees when downloads are off', () => {
+  it('hides the download link and the uploader\u2019s settings from other attendees when downloads are off', () => {
     render(<EventMediaDialog item={{ ...item, owned: false, original_download: null, download_url: null }} onClose={jest.fn()} onDeleted={jest.fn()} />);
     expect(screen.queryByRole('link', { name: 'Download' })).toBeNull();
-    expect(screen.queryByLabelText('Downloads of the original')).toBeNull();
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Sharing' })).toHaveTextContent('Link works for people in Welcome');
+    expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument();
   });
 
   it('updates featured curators without hardcoded identities', async () => {

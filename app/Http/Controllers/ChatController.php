@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\MediaPurpose;
 use App\Http\Requests\Chat\CreateConversationRequest;
 use App\Http\Requests\Chat\ListChatConversationsRequest;
 use App\Http\Requests\Chat\ListChatMediaSendsRequest;
@@ -11,12 +12,14 @@ use App\Http\Requests\Chat\SendChatMessageRequest;
 use App\Models\ChatConversation;
 use App\Models\ChatMessage;
 use App\Models\ChatParticipant;
+use App\Models\Event;
 use App\Models\Media;
 use App\Models\User;
 use App\Services\Chat\ChatGate;
 use App\Services\Chat\ChatInbox;
 use App\Services\Chat\ChatRequests;
 use App\Services\Chat\ChatService;
+use App\Services\Events\EventAccess;
 use App\Support\ChatCursor;
 use App\Support\ChatPresenter;
 use DomainException;
@@ -38,6 +41,7 @@ class ChatController extends Controller
         private readonly ChatInbox $inbox,
         private readonly ChatService $chat,
         private readonly ChatPresenter $presenter,
+        private readonly EventAccess $events,
     ) {}
 
     public function page(): View
@@ -78,12 +82,26 @@ class ChatController extends Controller
         $page = $items->take(self::PAGE_SIZE)->values();
         $last = $page->last();
 
+        $upload = $this->ownEventUpload($viewer, $request->validated('media'));
+        $event = $upload?->event;
+        if (! $this->events->canView($viewer, $event)) {
+            $event = null;
+        }
+        // Which of these chats already hold this upload, however long ago it was sent.
+        $holding = $upload instanceof Media && $event instanceof Event
+            ? $this->ownMediaSends($viewer, [$upload->id])->whereIn('conversation_id', $page->pluck('id'))->distinct()->pluck('conversation_id')->flip()
+            : collect();
+
         return response()->json([
             'success' => true,
             'requests' => $cursor ? [] : $requests->incoming($viewer)->orderBy('cr.created_at')->orderBy('users.id')->limit(self::PAGE_SIZE)
                 ->get(['users.public_ulid', 'users.display_name', 'users.name'])->map(fn (User $user): array => ['id' => $user->public_ulid, 'display_name' => $user->display_name ?: $user->name]),
             'data' => $page
-                ->map(fn (ChatConversation $conversation): array => $this->presenter->conversation($conversation, $viewer)),
+                ->map(fn (ChatConversation $conversation): array => $this->presenter->conversation($conversation, $viewer)
+                    + ($event instanceof Event ? [
+                        'in_event' => $this->events->canView($this->presenter->otherParticipant($conversation, $viewer), $event),
+                        'media_sent' => $holding->has($conversation->id),
+                    ] : [])),
             'next_cursor' => $hasMore && $last instanceof ChatConversation
                 ? ChatCursor::encode(
                     'conversation',
@@ -306,26 +324,69 @@ class ChatController extends Controller
     public function mediaSends(ListChatMediaSendsRequest $request, string $ulid): JsonResponse
     {
         $viewer = $request->user();
-        $sends = ChatMessage::query()
-            ->unexpired()
-            ->where('sender_user_id', $viewer->id)
-            ->whereIn('media_id', Media::query()
-                ->where('ulid', $ulid)
-                ->where('user_id', $viewer->id)
-                ->select('id'))
-            ->whereIn('conversation_id', $this->gate
-                ->constrainVisibleConversations(ChatConversation::query(), $viewer)
-                ->select('chat_conversations.id'))
-            ->with('conversation.participants.user.profilePicture')
-            ->orderByDesc('created_at')
-            ->orderByDesc('ulid')
-            ->limit(self::MEDIA_SENDS_LIMIT)
-            ->get();
+        $query = $this->ownMediaSends($viewer, Media::query()->where('ulid', $ulid)->where('user_id', $viewer->id)->select('id'))
+            ->with('conversation.participants.user.profilePicture');
+        $cursor = $request->validated('cursor');
+        if (is_string($cursor) && $cursor !== '') {
+            $decoded = ChatCursor::decode($cursor, 'media-send');
+            $query->where(function (Builder $older) use ($decoded): void {
+                $older->where('created_at', '<', $decoded['timestamp'])
+                    ->orWhere(function (Builder $tie) use ($decoded): void {
+                        $tie->where('created_at', $decoded['timestamp'])
+                            ->where('ulid', '<', $decoded['ulid']);
+                    });
+            });
+        }
+        $items = $query->orderByDesc('created_at')->orderByDesc('ulid')->limit(self::MEDIA_SENDS_LIMIT + 1)->get();
+        $page = $items->take(self::MEDIA_SENDS_LIMIT)->values();
+        $last = $page->last();
 
         return response()->json([
             'success' => true,
-            'data' => $sends->map(fn (ChatMessage $message): array => $this->presenter->mediaSend($message, $viewer)),
+            'data' => $page->map(fn (ChatMessage $message): array => $this->presenter->mediaSend($message, $viewer)),
+            'next_cursor' => $items->count() > self::MEDIA_SENDS_LIMIT && $last instanceof ChatMessage
+                ? ChatCursor::encode('media-send', (string) $last->created_at, $last->ulid)
+                : null,
         ])->header('Cache-Control', 'private, no-store');
+    }
+
+    /**
+     * The viewer's own messages, still in the chat, that carry one of the
+     * given media, in threads the viewer can still read.
+     *
+     * @param  Builder<Media>|list<int>  $media
+     * @return Builder<ChatMessage>
+     */
+    private function ownMediaSends(User $viewer, Builder|array $media): Builder
+    {
+        return ChatMessage::query()
+            ->unexpired()
+            ->where('sender_user_id', $viewer->id)
+            ->whereIn('media_id', $media)
+            ->whereIn('conversation_id', $this->gate
+                ->constrainVisibleConversations(ChatConversation::query(), $viewer)
+                ->select('chat_conversations.id'));
+    }
+
+    /**
+     * The Event of one of the viewer's own Event uploads, members loaded, so
+     * the photo's sender can see who is outside it before sending it to them.
+     * It only says whether a person the viewer already chats with can see an
+     * Event the viewer is in, which the attendee directory already tells them.
+     */
+    private function ownEventUpload(User $viewer, mixed $ulid): ?Media
+    {
+        if (! is_string($ulid) || $ulid === '') {
+            return null;
+        }
+
+        return Media::query()
+            ->where('ulid', $ulid)
+            ->where('user_id', $viewer->id)
+            ->where('purpose', MediaPurpose::Event->value)
+            ->whereNotNull('event_id')
+            ->with(['event.members' => fn ($members) => $members->select('users.id')])
+            ->first();
     }
 
     private function resolveVisible(User $viewer, string $ulid): ChatConversation
