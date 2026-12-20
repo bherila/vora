@@ -1,12 +1,22 @@
-# Event photo viewer (planned redesign)
+# Event photo viewer (redesign)
 
-**Status: planned.** Nothing here is built yet; [Event photo
-versions](event-photo-versions.md) and [Event instances](event-instances.md)
-describe the viewer as it is today. Each pull request that builds a part of
-this spec moves that part into those documents and deletes it here. The
-screens are drawn in the design mock, which is private to the project owner:
+**Status: in progress.** The table below says which parts are built. Each
+pull request that builds a part marks it here and updates the user-facing
+docs: [Event photo versions](event-photo-versions.md), [Event
+instances](event-instances.md) and [Event attendee UX
+validation](event-ux-validation.md). The screens are drawn in the design
+mock, which is private to the project owner:
 https://claude.ai/artifact/SEWy2gwr8pRgH8s6LSX42U. Where the mock and this
 document disagree, this document wins.
+
+| Part | Status |
+| --- | --- |
+| Layout: sidebar and phone details (remembered per browser), navigation, actions without a ⋯ menu, tooltips, the heart, comments, Report… and Delete… | Built |
+| The photo scaled down to fit | Built, except that the version strip still sits under the photo until the version picker lands |
+| Save as a toggle with unsave | Planned |
+| Version strip in the top bar, version picker, Ungroup | Planned |
+| Full size (click to zoom) | Planned |
+| Sharing section and sheet, Send privately, Copy link | Planned; its server endpoint (`GET /api/chat/media/{ulid}/sends`) is built |
 
 The viewer is `EventMediaDialog` in `resources/js/events/EventDialogs.tsx`: the
 full-screen view that opens from an Event gallery and returns to the same
@@ -31,7 +41,7 @@ Two columns: the photo, and a sidebar 360 px wide that can be hidden.
      the version line with **Ungroup…**.
   4. Sharing (see below).
   5. Comments.
-  6. At the bottom, quiet links: **Open original**, **Report…**, **Delete…**.
+  6. At the bottom, quiet links: **Report…** and **Delete…**.
 - **Hidden sidebar:** the top bar gains the position with previous and next,
   and Favorite, Save and Download as icon buttons with tooltips. Ungroup,
   Sharing, Report and Delete need the sidebar.
@@ -48,7 +58,7 @@ Two columns: the photo, and a sidebar 360 px wide that can be hidden.
   strip on the left; Favorite and the details toggle on the right.
 - The details toggle (`aria-expanded`) shows or hides the details region:
   Save and Download as labelled buttons, capture time and file, the version
-  line with Ungroup…, **Sharing…**, Comments, then Open original, Report… and
+  line with Ungroup…, **Sharing…**, Comments, then Report… and
   Delete…. It starts hidden and is remembered per browser, separately from the
   wide-screen sidebar.
 - Sharing… opens a bottom sheet with the same content as the wide-screen
@@ -236,11 +246,11 @@ for people in {Event}" with **Copy link** (the viewer URL for this item), and
   "Add a comment…". `CommentThread` is shared with posts, so make the change
   there, or behind a prop if posts should keep their wording.
 
-## Open original, Report…, Delete…
+## Report… and Delete…
 
-- **Open original** opens the original file in a new tab. It is shown only
-  when the viewer may download the original. (The mock's "Open full size" is
-  renamed, since full size now means the zoom.)
+The mock's "Open full size" link is dropped: Download fetches the original
+and full size (above) shows the photo at its own size.
+
 - **Report…** opens the existing report dialog (`ReportButton`, type
   `media`). It is shown for photos the viewer did not upload.
 - **Delete…** opens a confirmation dialog for the uploader. Its text keeps

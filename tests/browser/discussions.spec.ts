@@ -3,7 +3,7 @@ import { expect, type Page, test } from '@playwright/test';
 import { acceptFollow, login, peerContext, type TestAccounts } from './helpers';
 
 async function comment(page: Page, body: string): Promise<void> {
-  const composer = page.getByPlaceholder('Write a comment', { exact: true });
+  const composer = page.getByRole('textbox', { name: 'Comment', exact: true });
   await composer.fill(body);
   const posted = page.waitForResponse((response) =>
     /\/api\/posts\/\d+\/comments$/.test(new URL(response.url()).pathname) && response.request().method() === 'POST');

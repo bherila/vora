@@ -1,11 +1,12 @@
-import { ArrowLeft, ChevronLeft, ChevronRight, Download, MoreHorizontal, Trash2 } from 'lucide-react';
-import { type KeyboardEvent, type TouchEvent, useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Download, PanelBottom, PanelRight } from 'lucide-react';
+import { type KeyboardEvent, type ReactNode, type TouchEvent, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 
 import { FavoriteButton } from '@/components/favorite-button';
+import { ReportButton } from '@/components/report-button';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { takenLabel } from '@/events/capture-time';
 import { AttendeePicker } from '@/events/EventForm';
 import { EventPhotoEditor } from '@/events/EventPhotoEditor';
@@ -20,9 +21,10 @@ import { SaveToLibraryButton } from '@/library/SaveToLibraryButton';
 import { GalleryRestriction } from '@/media/GalleryRestriction';
 import { MediaDiscussion } from '@/media/MediaDiscussion';
 import { MediaPlayer } from '@/media/MediaPlayer';
-import { MEDIA_STAGE_CLASS, MediaViewerHeader, useHeaderReveal } from '@/media/MediaViewerHeader';
+import { MediaViewerHeader, useHeaderReveal } from '@/media/MediaViewerHeader';
 import { preloadImage } from '@/media/prefetch';
 import { TagBadges } from '@/media/tags';
+import { formatBytes } from '@/media/types';
 import { originalDownloadLabel, VideoQualityBadges } from '@/media/VideoQuality';
 import { safeInternalUrl } from '@/security/dom-url';
 
@@ -80,12 +82,66 @@ interface EventMediaDialogProps {
   onSettled?: (ulid: string) => void;
 }
 
+/** Wide enough for the photo and a sidebar beside it (Tailwind's `lg`). */
+const WIDE_QUERY = '(min-width: 64rem)';
+const SIDEBAR_KEY = 'vora.eventViewer.sidebar';
+const DETAILS_KEY = 'vora.eventViewer.details';
+
+function subscribeWide(change: () => void): () => void {
+  const query = typeof window.matchMedia === 'function' ? window.matchMedia(WIDE_QUERY) : null;
+  query?.addEventListener?.('change', change);
+  return () => query?.removeEventListener?.('change', change);
+}
+
+/** Without matchMedia (tests, old browsers) the wide layout is the default. */
+function wideNow(): boolean {
+  return typeof window.matchMedia === 'function' ? window.matchMedia(WIDE_QUERY).matches : true;
+}
+
+/** A per-browser on/off preference. Storage failures keep the default. */
+function useStoredFlag(key: string, fallback: boolean): [boolean, (next: boolean) => void] {
+  const [value, setValue] = useState(() => {
+    try {
+      const stored = localStorage.getItem(key);
+      return stored === null ? fallback : stored === 'shown';
+    } catch { return fallback; }
+  });
+  const update = (next: boolean): void => {
+    setValue(next);
+    try { localStorage.setItem(key, next ? 'shown' : 'hidden'); } catch { /* A convenience only. */ }
+  };
+  return [value, update];
+}
+
+interface ActionTipProps {
+  title: string;
+  children: ReactNode;
+  body: string;
+}
+
+/** What an action means, on hover and keyboard focus. */
+function ActionTip({ title, body, children }: ActionTipProps) {
+  return <Tooltip>
+    <TooltipTrigger render={<span className="inline-flex" />}>{children}</TooltipTrigger>
+    <TooltipContent side="bottom" className="max-w-60 text-left">
+      <span className="block font-semibold">{title}</span>{body}
+    </TooltipContent>
+  </Tooltip>;
+}
+
+/** The photo or video, as large as the space left allows. */
+const STAGE_CLASS = 'flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-md bg-muted phone-landscape:h-[100svh] phone-landscape:flex-none phone-landscape:rounded-none phone-landscape:bg-black';
+
 export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSeparate, onNavigate, onChooseVersion, hasPrevious = false, hasNext = false, navigationBusy = false, position, onRefresh, refreshPaused = false, onModerated, onSettled }: EventMediaDialogProps) {
   const [separating, setSeparating] = useState<EventMediaItem | null>(null);
   const [stripRevision, setStripRevision] = useState(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [deleteError, setDeleteError] = useState('');
+  const wide = useSyncExternalStore(subscribeWide, wideNow, () => true);
+  const [sidebar, setSidebar] = useStoredFlag(SIDEBAR_KEY, true);
+  const [details, setDetails] = useStoredFlag(DETAILS_KEY, false);
+  const detailsId = useId();
   const downloadUrl = safeInternalUrl(item.download_url);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const { revealed, toggleFromStage } = useHeaderReveal();
@@ -112,6 +168,9 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       event.preventDefault();
       navigate(event.key === 'ArrowLeft' ? -1 : 1);
+    } else if ((event.key === 'i' || event.key === 'I') && wide) {
+      event.preventDefault();
+      setSidebar(!sidebar);
     }
   };
   const startSwipe = (event: TouchEvent<HTMLDivElement>): void => {
@@ -129,120 +188,161 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
   };
   const remove = async (): Promise<void> => {
     setBusy(true);
-    setError('');
+    setDeleteError('');
     try {
       await fetchWrapper.delete(`/api/media/${item.id}`);
       onDeleted();
       onClose();
-    } catch (error) { setError(eventError(error)); }
+    } catch (error) { setDeleteError(eventError(error)); }
     finally { setBusy(false); }
   };
   const status = eventMediaStatus(item);
   const taken = takenLabel(item);
   const navDisabled = busy || navigationBusy || confirmDelete;
   const chooseVersion = item.type === 'photo' && (item.photo_versions?.visible_count ?? 0) > 1 && onChooseVersion;
+  const library = libraryTerms();
+  const what = item.type === 'video' ? 'this video' : 'this photo';
+  const sidebarShown = wide && sidebar;
+
+  const nav = onNavigate && (
+    <nav aria-label="Media navigation" className={cn('flex items-center gap-2', sidebarShown && 'justify-between')}>
+      {position && <span className={cn('text-xs whitespace-nowrap text-muted-foreground', !wide && 'hidden sm:inline', sidebarShown && 'text-sm')}>{position}</span>}
+      <span className="flex items-center">
+        <Button type="button" variant="outline" size="icon-sm" className="rounded-r-none" aria-label="Previous item" title="Previous item (←)" aria-keyshortcuts="ArrowLeft" disabled={!hasPrevious || navDisabled} onClick={() => navigate(-1)}><ChevronLeft aria-hidden="true" /></Button>
+        <Button type="button" variant="outline" size="icon-sm" className="-ml-px rounded-l-none" aria-label="Next item" title="Next item (→)" aria-keyshortcuts="ArrowRight" disabled={!hasNext || navDisabled} onClick={() => navigate(1)}><ChevronRight aria-hidden="true" /></Button>
+      </span>
+    </nav>
+  );
+  // Labelled where there is room for words; icons with the same tooltips elsewhere.
+  const favorite = (labelled: boolean): ReactNode => moduleEnabled('favorites') && (
+    <ActionTip title="Favorite · public" body={`Attendees who can see ${what} see that you favorited it.`}>
+      <FavoriteButton type="media" id={item.id} initialFavorited={item.favorited} {...(labelled ? {} : { labelClassName: 'sr-only' })} />
+    </ActionTip>
+  );
+  const save = moduleEnabled('library') && (item.can_save_to_library || item.library_item_ulid) && (
+    <ActionTip title="Save · private" body={`Adds it to ${library.yours}. Only you see it, and you keep it if you leave the Event.`}>
+      <SaveToLibraryButton mediaUlid={item.ulid} savedUlid={item.library_item_ulid ?? null} />
+    </ActionTip>
+  );
+  const download = (labelled: boolean): ReactNode => downloadUrl && (
+    <ActionTip title="Download" body={`The original file${item.size_bytes ? ` (${formatBytes(item.size_bytes)})` : ''} to this device.`}>
+      <Button asChild variant="outline" size={labelled ? 'sm' : 'icon-sm'}>
+        <a href={downloadUrl} download aria-label={originalDownloadLabel(item)}><Download aria-hidden="true" />{labelled && <span aria-hidden="true">Download</span>}</a>
+      </Button>
+    </ActionTip>
+  );
+  const detailsToggle = wide
+    ? <Button type="button" variant="outline" size="icon-sm" className="aria-pressed:bg-muted" aria-label="Photo details" title={sidebar ? 'Hide details (I)' : 'Show details (I)'} aria-keyshortcuts="I" aria-pressed={sidebar} aria-controls={sidebar ? detailsId : undefined} onClick={() => setSidebar(!sidebar)}><PanelRight aria-hidden="true" /></Button>
+    : <Button type="button" variant="outline" size="icon-sm" className="aria-expanded:bg-muted" aria-label="Photo details" aria-expanded={details} aria-controls={details ? detailsId : undefined} onClick={() => setDetails(!details)}><PanelBottom aria-hidden="true" /></Button>;
+
+  const header = <MediaViewerHeader
+    revealed={revealed}
+    leading={(
+      <Button type="button" variant="outline" size="icon-sm" className="shrink-0" aria-label="Close" title="Back to the gallery (Esc)" disabled={busy} onClick={onClose}>
+        <ArrowLeft aria-hidden="true" />
+      </Button>
+    )}
+    title={<DialogTitle className="truncate text-lg leading-tight">{item.title || 'Event media'}</DialogTitle>}
+    subtitle={(
+      <DialogDescription className="truncate text-xs">
+        {item.uploader.display_name}{item.event ? ` · ${item.event.name}` : ''}{status ? ` · ${status}` : ''}
+      </DialogDescription>
+    )}
+    nav={sidebarShown ? undefined : nav}
+    actions={wide ? <>{!sidebar && <>{favorite(false)}{save}{download(false)}</>}{detailsToggle}</> : undefined}
+  />;
+
+  const stage = <div className="flex min-h-0 flex-1 flex-col gap-2 phone-landscape:order-first phone-landscape:-mx-3 phone-landscape:flex-none">
+    <div
+      className={cn(STAGE_CLASS, 'touch-pan-y touch-pinch-zoom')}
+      onTouchStart={startSwipe}
+      onTouchEnd={endSwipe}
+      onTouchCancel={() => { touchStart.current = null; }}
+      onClick={toggleFromStage}
+      data-testid="event-media-surface"
+    >
+      <MediaPlayer item={item} className="mx-auto h-full w-full object-contain" onImageSettled={imageSettles && onSettled ? () => onSettled(item.ulid) : undefined} />
+    </div>
+    {chooseVersion && <PhotoVersionsChooser item={item} onChoose={chooseVersion} disabled={navDisabled} revision={stripRevision}
+      canRemove={onSeparate ? canSeparate : undefined} onRemove={onSeparate ? setSeparating : undefined} />}
+  </div>;
+
+  const body = <>
+    {item.review && onModerated && <ReviewPanel key={item.review.review_version} item={{ ...item, review: item.review }} onModerated={onModerated} />}
+    {item.owned && <GalleryRestriction key={'restriction-' + item.ulid} item={item} />}
+    {mediaNeedsRefresh(item) && <p className="text-xs text-muted-foreground">{refreshPaused ? 'Automatic updates have paused.' : 'Status updates automatically for a short time.'} {onRefresh && <button type="button" className="underline underline-offset-2" onClick={onRefresh}>Check for updates</button>}</p>}
+    <TagBadges tags={item.tags} />
+    {(taken || item.type === 'photo' || item.type === 'video') && <section aria-label="About this file" className="grid gap-1">
+      {taken && <p className="text-sm font-medium">{taken}</p>}
+      {item.type === 'photo' && <PhotoDetails item={item} />}
+      {item.type === 'video' && <VideoQualityBadges quality={item.video_quality} />}
+    </section>}
+    {item.owned && item.original_download && <OriginalDownloadControl key={'download-' + item.ulid} item={item} disabled={busy || navigationBusy} onChanged={onRefresh} />}
+    {separating && <EventPhotoEditor action="separate" photos={[separating]} destinations={[]} onClose={(changed) => {
+      const version = separating;
+      setSeparating(null);
+      if (!changed) return;
+      onSeparate?.();
+      // The photo on screen left the group: its card is elsewhere now.
+      if (version.ulid === item.ulid) onClose();
+      else {
+        setStripRevision((value) => value + 1);
+        onRefresh?.();
+      }
+    }} />}
+    {item.discussion_count != null && <MediaDiscussion key={item.ulid} media={item} eventCount={item.discussion_count} />}
+    {(item.owned || !item.review) && <div role="group" aria-label="More actions" className="-ml-2 mt-auto flex flex-wrap gap-1 border-t pt-2">
+      {!item.owned && !item.review && <ReportButton type="media" id={item.id} label="Report…" variant="ghost" />}
+      {item.owned && <Button type="button" variant="ghost" size="sm" className="text-destructive hover:text-destructive" disabled={busy} onClick={() => { setDeleteError(''); setConfirmDelete(true); }}>Delete…</Button>}
+    </div>}
+  </>;
+
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
-    {/* The whole screen, like a media page: a one-row header, the media as
-        large as the viewport allows, and the details beside it on wide
-        screens or below it on a phone. */}
+    {/* The whole screen. Wide: the photo and a sidebar that can be hidden.
+        Narrow: the photo, one row of actions and a details region that
+        scrolls on its own, so the page itself does not. */}
     <DialogContent
       showCloseButton={false}
       data-immersive-media={imageSettles && !confirmDelete ? true : undefined}
-      className="top-0 left-0 block h-[100dvh] max-h-none w-full max-w-none translate-x-0 translate-y-0 overflow-y-auto rounded-none border-0 p-0 shadow-none sm:max-w-none data-[open]:zoom-in-100 data-[closed]:zoom-out-100"
+      className="top-0 left-0 block h-[100dvh] max-h-none w-full max-w-none translate-x-0 translate-y-0 overflow-hidden rounded-none border-0 p-0 shadow-none sm:max-w-none data-[open]:zoom-in-100 data-[closed]:zoom-out-100 phone-landscape:overflow-y-auto"
       onKeyDown={keyDown}
     >
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-4 phone-landscape:pt-0">
-        <MediaViewerHeader
-          revealed={revealed}
-          leading={(
-            <Button type="button" variant="outline" size="icon-sm" className="shrink-0" aria-label="Close" title="Back to the gallery (Esc)" disabled={busy} onClick={onClose}>
-              <ArrowLeft aria-hidden="true" />
-            </Button>
-          )}
-          title={<DialogTitle className="truncate text-lg leading-tight">{item.title || 'Event media'}</DialogTitle>}
-          subtitle={(
-            <DialogDescription className="truncate text-xs">
-              {item.uploader.display_name}{item.event ? ` · ${item.event.name}` : ''}{status ? ` · ${status}` : ''}
-            </DialogDescription>
-          )}
-          nav={onNavigate && (
-            <nav aria-label="Media navigation" className="flex items-center gap-2">
-              {position && <span className="hidden text-xs whitespace-nowrap text-muted-foreground sm:inline">{position}</span>}
-              <span className="flex items-center">
-                <Button type="button" variant="outline" size="icon-sm" className="rounded-r-none" aria-label="Previous item" title="Previous item (←)" aria-keyshortcuts="ArrowLeft" disabled={!hasPrevious || navDisabled} onClick={() => navigate(-1)}><ChevronLeft aria-hidden="true" /></Button>
-                <Button type="button" variant="outline" size="icon-sm" className="-ml-px rounded-l-none" aria-label="Next item" title="Next item (→)" aria-keyshortcuts="ArrowRight" disabled={!hasNext || navDisabled} onClick={() => navigate(1)}><ChevronRight aria-hidden="true" /></Button>
-              </span>
-            </nav>
-          )}
-          actions={(
-            <>
-              {moduleEnabled('favorites') && <FavoriteButton type="media" id={item.id} initialFavorited={item.favorited} labelClassName="sr-only sm:not-sr-only" />}
-              {moduleEnabled('library') && (item.can_save_to_library || item.library_item_ulid) && <SaveToLibraryButton mediaUlid={item.ulid} savedUlid={item.library_item_ulid ?? null} />}
-              {downloadUrl && (
-                <Button asChild variant="outline" size="icon-sm">
-                  <a href={downloadUrl} download aria-label={originalDownloadLabel(item)} title={originalDownloadLabel(item)}><Download aria-hidden="true" /></a>
-                </Button>
-              )}
-              {item.owned && (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button type="button" variant="outline" size="icon-sm" aria-label="More actions" disabled={busy}><MoreHorizontal aria-hidden="true" /></Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem variant="destructive" disabled={confirmDelete} onClick={() => setConfirmDelete(true)}><Trash2 aria-hidden="true" /> Delete my upload</DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              )}
-            </>
-          )}
-        />
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        {confirmDelete && <div className="grid gap-3 rounded border border-destructive p-3">
-          <p className="text-sm">Delete this upload from the event? Anyone who already saved it keeps their private copy.</p>
-          <div className="flex gap-2"><Button variant="outline" disabled={busy} onClick={() => setConfirmDelete(false)}>Keep upload</Button><Button variant="destructive" disabled={busy} onClick={() => void remove()}>{busy ? 'Deleting…' : 'Confirm delete'}</Button></div>
-        </div>}
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 phone-landscape:order-first phone-landscape:-mx-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
-          <div className="min-w-0 space-y-2">
-            <div
-              className={cn(MEDIA_STAGE_CLASS, 'touch-pan-y touch-pinch-zoom',
-                chooseVersion && 'max-h-[calc(100svh-13rem)] sm:max-h-[calc(100svh-10rem)] phone-landscape:max-h-none')}
-              onTouchStart={startSwipe}
-              onTouchEnd={endSwipe}
-              onTouchCancel={() => { touchStart.current = null; }}
-              onClick={toggleFromStage}
-              data-testid="event-media-surface"
-            >
-              <MediaPlayer item={item} className="mx-auto h-full w-full object-contain" onImageSettled={imageSettles && onSettled ? () => onSettled(item.ulid) : undefined} />
-            </div>
-            {chooseVersion && <PhotoVersionsChooser item={item} onChoose={chooseVersion} disabled={navDisabled} revision={stripRevision}
-              canRemove={onSeparate ? canSeparate : undefined} onRemove={onSeparate ? setSeparating : undefined} />}
+      {wide ? (
+        <div className={cn('grid h-full', sidebar ? 'grid-cols-[minmax(0,1fr)_22.5rem]' : 'grid-cols-[minmax(0,1fr)]')}>
+          <div className="flex min-h-0 min-w-0 flex-col gap-3 px-6 py-4">
+            {header}
+            {stage}
           </div>
-          <aside className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-3 lg:max-h-[78svh] lg:overflow-y-auto phone-landscape:px-4">
-            <TagBadges tags={item.tags} />
-            {taken && <p className="text-sm text-muted-foreground">{taken}</p>}
-            {item.type === 'video' && <VideoQualityBadges quality={item.video_quality} />}
-            {item.owned && <GalleryRestriction key={'restriction-' + item.ulid} item={item} />}
-            {item.review && onModerated && <ReviewPanel key={item.review.review_version} item={{ ...item, review: item.review }} onModerated={onModerated} />}
-            {mediaNeedsRefresh(item) && <p className="text-xs text-muted-foreground">{refreshPaused ? 'Automatic updates have paused.' : 'Status updates automatically for a short time.'} {onRefresh && <button type="button" className="underline underline-offset-4" onClick={onRefresh}>Check for updates</button>}</p>}
-            {item.type === 'photo' && <PhotoDetails item={item} />}
-            {item.owned && item.original_download && <OriginalDownloadControl key={'download-' + item.ulid} item={item} disabled={busy || navigationBusy} onChanged={onRefresh} />}
-            <p className="text-xs text-muted-foreground">Favorites are visible to attendees who can access the media. {moduleEnabled('library') ? `Items you save to ${libraryTerms().yours} stay private and retain access; downloads` : 'Downloads'} are stored on your device.</p>
-            {separating && <EventPhotoEditor action="separate" photos={[separating]} destinations={[]} onClose={(changed) => {
-              const version = separating;
-              setSeparating(null);
-              if (!changed) return;
-              onSeparate?.();
-              // The photo on screen left the group: its card is elsewhere now.
-              if (version.ulid === item.ulid) onClose();
-              else {
-                setStripRevision((value) => value + 1);
-                onRefresh?.();
-              }
-            }} />}
-            {item.discussion_count != null && <MediaDiscussion key={item.ulid} media={item} eventCount={item.discussion_count} />}
-          </aside>
+          {sidebar && <aside id={detailsId} aria-label="Photo details" className="flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto border-l bg-muted/30 px-5 py-4">
+            {nav}
+            <div role="group" aria-label="Photo actions" className="flex flex-wrap items-start gap-2">{favorite(true)}{save}{download(true)}</div>
+            {body}
+          </aside>}
         </div>
-      </div>
+      ) : (
+        <div className="mx-auto flex h-full w-full max-w-3xl flex-col gap-3 px-3 py-3 phone-landscape:h-auto phone-landscape:pt-0">
+          {header}
+          {stage}
+          <div role="group" aria-label="Photo actions" className="flex shrink-0 items-center justify-end gap-2">{favorite(false)}{detailsToggle}</div>
+          {details && <section id={detailsId} aria-label="Photo details" className="grid max-h-[50svh] min-h-0 shrink-0 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto pb-2 phone-landscape:max-h-none">
+            <div className="flex flex-wrap items-start gap-2">{save}{download(true)}</div>
+            {body}
+          </section>}
+        </div>
+      )}
+      <Dialog open={confirmDelete} onOpenChange={(open) => { if (!open && !busy) setConfirmDelete(false); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete this upload?</DialogTitle>
+            <DialogDescription>It leaves the Event for everyone. Anyone who already saved it keeps their private copy.</DialogDescription>
+          </DialogHeader>
+          {deleteError && <p role="alert" className="text-sm text-destructive">{deleteError}</p>}
+          <DialogFooter>
+            <Button variant="outline" disabled={busy} onClick={() => setConfirmDelete(false)}>Keep upload</Button>
+            <Button variant="destructive" disabled={busy} onClick={() => void remove()}>{busy ? 'Deleting…' : 'Delete upload'}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </DialogContent>
   </Dialog>;
 }

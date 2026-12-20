@@ -62,7 +62,7 @@ describe('CommentThread', () => {
     expect(await screen.findByText('Comment 1')).toBeInTheDocument();
     expect(screen.getByTitle('Delete comment')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reply' })).not.toBeInTheDocument();
-    expect(screen.queryByPlaceholderText('Write a comment')).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText(/^(Be the first to comment|Add a comment)…$/)).not.toBeInTheDocument();
     expect(screen.getByText(/Commenting restricted/)).toBeInTheDocument();
   });
 
@@ -82,7 +82,7 @@ describe('CommentThread', () => {
     await act(async () => { jest.advanceTimersByTime(60_000); });
 
     expect(comments).not.toHaveBeenCalled();
-    expect(screen.queryByPlaceholderText('Write a comment')).toBeNull();
+    expect(screen.queryByPlaceholderText(/^(Be the first to comment|Add a comment)…$/)).toBeNull();
   });
 
   it('keeps the rendered thread unchanged after a 304 poll', async () => {
@@ -110,7 +110,7 @@ describe('CommentThread', () => {
     await screen.findByText('Comment 1');
 
     fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
-    const composer = screen.getByPlaceholderText('Write a comment');
+    const composer = screen.getByPlaceholderText(/^(Be the first to comment|Add a comment)…$/);
     fireEvent.change(composer, { target: { value: '  Submitted reply  ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Post comment' }));
 
@@ -138,7 +138,7 @@ describe('CommentThread', () => {
     await screen.findByText('Comment 1');
 
     fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
-    fireEvent.change(screen.getByPlaceholderText('Write a comment'), { target: { value: 'First words' } });
+    fireEvent.change(screen.getByPlaceholderText(/^(Be the first to comment|Add a comment)…$/), { target: { value: 'First words' } });
     fireEvent.click(screen.getByRole('button', { name: 'Post comment' }));
 
     const dialog = await screen.findByRole('dialog', { name: 'How people will see you' });
@@ -164,7 +164,7 @@ describe('CommentThread', () => {
     await screen.findByText('Comment 1');
 
     fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
-    const composer = screen.getByPlaceholderText('Write a comment');
+    const composer = screen.getByPlaceholderText(/^(Be the first to comment|Add a comment)…$/);
     fireEvent.change(composer, { target: { value: 'First reply' } });
     fireEvent.click(screen.getByRole('button', { name: 'Post comment' }));
     expect(screen.getByRole('button', { name: 'Posting...' })).toBeDisabled();
@@ -192,12 +192,12 @@ describe('CommentThread', () => {
     await screen.findByText('Comment 1');
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Reply' })[0]!);
-    fireEvent.change(screen.getByPlaceholderText('Write a comment'), { target: { value: 'Submitted reply' } });
+    fireEvent.change(screen.getByPlaceholderText(/^(Be the first to comment|Add a comment)…$/), { target: { value: 'Submitted reply' } });
     fireEvent.click(screen.getByRole('button', { name: 'Post comment' }));
     fireEvent.click(screen.getAllByRole('button', { name: 'Reply' })[1]!);
     await act(async () => { resolveCreate(created); });
 
-    expect(screen.getByPlaceholderText('Write a comment')).toHaveValue('');
+    expect(screen.getByPlaceholderText(/^(Be the first to comment|Add a comment)…$/)).toHaveValue('');
     expect(screen.getByText('Replying to Another reader')).toBeInTheDocument();
   });
 
@@ -213,7 +213,7 @@ describe('CommentThread', () => {
     render(<>{[1, 2, 3, 4].map((postId) => <CommentThread key={postId} postId={postId} initialCount={1} />)}</>);
     await waitFor(() => expect(comments).toHaveBeenCalledTimes(4));
 
-    fireEvent.change(screen.getAllByPlaceholderText('Write a comment')[3]!, { target: { value: 'New fourth comment' } });
+    fireEvent.change(screen.getAllByPlaceholderText(/^(Be the first to comment|Add a comment)…$/)[3]!, { target: { value: 'New fourth comment' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Post comment' })[3]!);
     await waitFor(() => expect(comments.mock.calls.filter(([postId]) => postId === 4)).toHaveLength(2));
 
@@ -235,7 +235,7 @@ describe('CommentThread', () => {
     await act(async () => { jest.advanceTimersByTime(20_000); });
     expect(await screen.findByText('Comments are no longer available.')).toBeInTheDocument();
     expect(screen.queryByText('Comment 1')).toBeNull();
-    expect(screen.queryByPlaceholderText('Write a comment')).toBeNull();
+    expect(screen.queryByPlaceholderText(/^(Be the first to comment|Add a comment)…$/)).toBeNull();
 
     await act(async () => { jest.advanceTimersByTime(60_000); });
     expect(comments).toHaveBeenCalledTimes(2);

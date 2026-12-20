@@ -76,8 +76,9 @@ describe('PostCard', () => {
 
     render(<PostCard post={{ ...post, comment_count: 0 }} expanded />);
 
-    await waitFor(() => expect(screen.getByText('No comments yet.')).toBeInTheDocument());
-    expect(screen.queryByPlaceholderText('Write a comment')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText('Loading comments...')).not.toBeInTheDocument());
+    expect(screen.queryByText('No comments yet.')).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText(/^(Be the first to comment|Add a comment)…$/)).not.toBeInTheDocument();
     expect(screen.getByText(/Commenting restricted/)).toBeInTheDocument();
     expect(screen.getByText(/Repeated abuse/)).toBeInTheDocument();
   });
