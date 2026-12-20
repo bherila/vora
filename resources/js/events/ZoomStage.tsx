@@ -91,9 +91,10 @@ export interface PhotoZoom {
  * already loaded, never the original, and only a ready photo that is larger
  * than the stage has it: not videos, items under organizer review, or a phone
  * held sideways, where a tap belongs to the header and pinch zooms. A new
- * item (another photo or version) starts at fit.
+ * item (another photo or version) starts at fit, and so does turning
+ * `disabled` on (Ungroup holds the stage).
  */
-export function usePhotoZoom(item: EventMediaItem): PhotoZoom {
+export function usePhotoZoom(item: EventMediaItem, disabled = false): PhotoZoom {
   // In state for the effects, as the viewer's dialog mounts the stage after
   // the viewer; in a ref for scrolling it.
   const [stage, setStageState] = useState<HTMLDivElement | null>(null);
@@ -114,7 +115,7 @@ export function usePhotoZoom(item: EventMediaItem): PhotoZoom {
   const display = allowed && natural?.key === key
     ? { width: natural.width * (crop?.width ?? 1), height: natural.height * (crop?.height ?? 1) }
     : null;
-  const zoomable = !!display && !!box && !landscape && (display.width > box.width + 0.5 || display.height > box.height + 0.5);
+  const zoomable = !disabled && !!display && !!box && !landscape && (display.width > box.width + 0.5 || display.height > box.height + 0.5);
   const zoomed = zoomable && zoomedOn === item.ulid;
 
   // The loaded image and the stage it fits in, measured again as either changes.

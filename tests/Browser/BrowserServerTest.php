@@ -301,8 +301,13 @@ class BrowserServerTest extends TestCase
                     $item->forceFill([
                         'display_key' => MediaObjectKeys::display($item->ulid),
                         'thumbnail_key' => MediaObjectKeys::thumbnail($item->ulid),
-                        // Photos two and three share a card with two originals.
-                        'photo_group_ulid' => $index === 3 ? $media[1]['ulid'] : null,
+                        // Photos two and three share a card with two originals, and
+                        // photos five to ten one with six, more than the strip shows.
+                        'photo_group_ulid' => match (true) {
+                            $index === 3 => $media[1]['ulid'],
+                            $index >= 6 && $index <= 10 => $media[4]['ulid'],
+                            default => null,
+                        },
                     ])->save();
                     $media[] = ['id' => $item->id, 'ulid' => $item->ulid, 'title' => $item->title];
                 }

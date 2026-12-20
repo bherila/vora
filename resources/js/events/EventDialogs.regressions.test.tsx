@@ -29,18 +29,29 @@ describe('the viewer keeps state when its sidebar or details are hidden', () => 
   it.each([
     ['the sidebar is hidden', () => { localStorage.setItem('vora.eventViewer.sidebar', 'hidden'); return () => undefined; }],
     ['phone details are collapsed', phone],
-  ])('confirms taking a version out of a group when %s', async (_case, setup) => {
+  ])('ungroups versions from the picker when %s', async (_case, setup) => {
     const restore = setup();
     try {
+      const versions = [item, ...[2, 3, 4, 5, 6].map((number) => ({ ...item, ulid: `copy-${number}` }))];
       jest.mocked(fetchWrapper.get).mockResolvedValue({
-        data: [item, { ...item, ulid: 'mine' }], preferred_ulid: item.ulid,
-        meta: { total: 2, current_page: 1, last_page: 1, per_page: 24, has_more: false },
+        data: versions, preferred_ulid: item.ulid, meta: { total: 6, current_page: 1, last_page: 1, per_page: 24, has_more: false },
       });
-      render(<EventMediaDialog item={{ ...item, photo_versions: { visible_count: 2, preferred_ulid: item.ulid, is_preferred: true } }} onClose={jest.fn()} onDeleted={jest.fn()}
-        onChooseVersion={jest.fn()} onSeparate={jest.fn()} canSeparate={() => true} />);
-      fireEvent.click(await screen.findByRole('button', { name: 'Remove…' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Remove version 2 from the group · Alex' }));
-      expect(await screen.findByRole('heading', { name: 'Show as a separate photo' })).toBeInTheDocument();
+      jest.mocked(fetchWrapper.post).mockResolvedValueOnce({ data: { count: 1, uploaders: 1, confirmation: 'review' } }).mockResolvedValueOnce({ data: { count: 1, uploaders: 1 } });
+      const separated = jest.fn();
+      render(<EventMediaDialog item={{ ...item, photo_versions: { visible_count: 6, preferred_ulid: item.ulid, is_preferred: true } }} onClose={jest.fn()} onDeleted={jest.fn()}
+        onChooseVersion={jest.fn()} onSeparate={separated} canSeparate={() => true} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Choose from all 6 versions' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Ungroup…' }));
+      // The panel shows although the region it runs in was hidden.
+      const panel = await screen.findByRole('region', { name: 'Ungroup' });
+      expect(panel).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Version 2: Stays' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Ungroup 1 version' }));
+      await waitFor(() => expect(separated).toHaveBeenCalled());
+      expect(fetchWrapper.post).toHaveBeenLastCalledWith('/api/events/media/organize', { action: 'separate', event: 'event-one', files: ['copy-2'], confirmation: 'review' });
+      // And the region goes back to hidden.
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'Ungroup' })).toBeNull());
+      expect(screen.queryByRole('complementary', { name: 'Photo details' }) ?? screen.queryByRole('region', { name: 'Photo details' })).toBeNull();
     } finally { restore(); }
   });
 

@@ -9,6 +9,9 @@ use Illuminate\Validation\Rule;
 
 final class OrganizeEventPhotosRequest extends FormRequest
 {
+    /** Ungroup takes out at most this many versions in one request. */
+    public const MAX_SEPARATE = 50;
+
     public function authorize(): bool
     {
         $user = $this->user();
@@ -26,7 +29,7 @@ final class OrganizeEventPhotosRequest extends FormRequest
             'destination' => ['required_if:action,move', 'prohibited_unless:action,move', 'string', 'ulid', 'different:event'],
             'folder' => ['sometimes', 'prohibited_unless:action,move', 'string', 'max:500', 'regex:~^[^/\\\\]+(?:/[^/\\\\]+)*$~uD'],
             'files' => ['bail', 'required_without:folder', 'prohibits:folder', 'list', 'min:1', 'max:1000',
-                Rule::when($this->input('action') === 'separate', ['size:1'])],
+                Rule::when($this->input('action') === 'separate', ['max:'.self::MAX_SEPARATE])],
             'files.*' => ['required', 'string', 'ulid', 'distinct:ignore_case'],
             'cover' => ['required_if:action,group', 'prohibited_unless:action,group', 'string', 'ulid'],
             'confirmation' => ['sometimes', 'string', 'size:48', 'alpha_num:ascii'],

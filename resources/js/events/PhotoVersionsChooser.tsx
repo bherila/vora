@@ -1,41 +1,19 @@
-import { Check, ChevronDown, X } from 'lucide-react';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { RotateCw } from 'lucide-react';
+import { type ReactNode, useState } from 'react';
+import { toast } from 'sonner';
 
-import { ProtectedImage } from '@/components/protected-image';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { eventError, type EventMediaItem } from '@/events/types';
+import { MAX_UNGROUP, UngroupPanel, ungroupTileState } from '@/events/UngroupPanel';
+import { type PhotoVersion, type PhotoVersionsState, usePhotoVersions } from '@/events/usePhotoVersions';
+import { photoFormat, versionName, VersionThumb } from '@/events/version-parts';
+import { VersionPicker } from '@/events/VersionPicker';
 import { fetchWrapper } from '@/fetchWrapper';
 import { cn } from '@/lib/utils';
-import { CroppedImage } from '@/media/CroppedImage';
-import { TagBadges } from '@/media/tags';
-import { formatBytes, type PageMeta } from '@/media/types';
-
-interface PhotoVersionsChooserProps {
-  item: EventMediaItem;
-  onChoose: (ulid: string) => void;
-  disabled?: boolean;
-  /** Which versions this viewer may take out of the group: their own, or any for an admin. */
-  canRemove?: ((version: EventMediaItem) => boolean) | undefined;
-  /** Start taking one version out of the group. The caller confirms it. */
-  onRemove?: ((version: EventMediaItem) => void) | undefined;
-  /** Changes after a removal, so the strip reloads its versions. */
-  revision?: number;
-}
-
-interface VariantsResponse {
-  data: EventMediaItem[];
-  meta: PageMeta;
-  preferred_ulid: string;
-}
+import { formatBytes } from '@/media/types';
 
 interface PhotoDetailsProps {
   item: EventMediaItem;
-}
-
-function photoFormat(item: EventMediaItem): string {
-  if (item.mime_type === 'image/jpeg') return 'JPEG';
-  return item.mime_type.replace(/^image\//, '').toUpperCase();
 }
 
 /** Describe presence only. Original metadata, including coordinates, stays in the file. */
@@ -53,130 +31,210 @@ export function PhotoDetails({ item }: PhotoDetailsProps) {
   </span>;
 }
 
-export function PhotoVersionsChooser(props: PhotoVersionsChooserProps) {
-  const { item } = props;
-  if (item.type !== 'photo' || !item.photo_versions || item.photo_versions.visible_count < 2) return null;
-  return <VersionStrip key={`${item.ulid}:${props.revision ?? 0}`} {...props} />;
+/** Slots in the strip: wide screens show up to 4 versions, phones up to 5. Past that, one slot less and +N. */
+export const WIDE_STRIP_SLOTS = 4;
+export const NARROW_STRIP_SLOTS = 5;
+
+type StripEntry = PhotoVersion | { variant: EventMediaItem; number: null };
+
+/**
+ * The strip's thumbnails and how many more the +N button stands for. The
+ * strip never grows: past `slots` versions it shows one less and +N. The
+ * version on screen takes the last slot when it is not among the first, so
+ * its ring stays visible, also when it is not on the first page.
+ */
+export function stripSlots(entries: PhotoVersion[], total: number, current: EventMediaItem, slots: number): { shown: StripEntry[]; more: number } {
+  const count = total <= slots ? total : slots - 1;
+  const shown: StripEntry[] = entries.slice(0, count);
+  if (count > 0 && !shown.some(({ variant }) => variant.ulid === current.ulid)) {
+    const entry = entries.find(({ variant }) => variant.ulid === current.ulid) ?? { variant: current, number: null };
+    if (shown.length >= count) shown[count - 1] = entry;
+    else shown.push(entry);
+  }
+  return { shown, more: Math.max(0, total - count) };
 }
 
-function VersionStrip({ item, onChoose, disabled = false, canRemove, onRemove }: PhotoVersionsChooserProps) {
-  const strip = useRef<HTMLUListElement>(null);
-  const [open, setOpen] = useState(false);
-  const [removing, setRemoving] = useState(false);
-  const [page, setPage] = useState(1);
-  const [revision, setRevision] = useState(0);
-  const [result, setResult] = useState<VariantsResponse | null>(null);
-  const [error, setError] = useState('');
-  const panelId = useId();
+interface VersionStripProps {
+  item: EventMediaItem;
+  versions: PhotoVersionsState;
+  slots: number;
+  disabled: boolean;
+  onChoose: (ulid: string) => void;
+  onMore: () => void;
+}
 
-  useEffect(() => {
-    let active = true;
-    setError('');
-    setResult(null);
-    fetchWrapper.get(`/api/events/media/${encodeURIComponent(item.ulid)}/variants?page=${page}`)
-      .then((response: VariantsResponse) => {
-        if (!active) return;
-        const lastPage = Math.max(1, response.meta.last_page);
-        if (page > lastPage) {
-          setPage(lastPage);
-          return;
-        }
-        setResult(response);
-      })
-      .catch((error: unknown) => { if (active) setError(eventError(error)); });
-    return () => { active = false; };
-  }, [item.ulid, page, revision]);
-
-  useLayoutEffect(() => {
-    // Scroll only the strip. Moving the dialog would hide part of the photo.
-    const list = strip.current;
-    const current = list?.querySelector<HTMLElement>('[aria-current="true"]');
-    if (list && current) list.scrollLeft = current.offsetLeft - (list.clientWidth - current.offsetWidth) / 2;
-  }, [result]);
-
-  if (error) return <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
-    <p>{error}</p>
-    <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => setRevision((value) => value + 1)}>Try versions again</Button>
-  </div>;
-  if (!result) return <p role="status" className="flex h-[4.5rem] items-center text-sm text-muted-foreground">Loading versions…</p>;
-  if (result.meta.total < 2 || !result.data.length) return null;
-
-  const versions: { variant: EventMediaItem; number: number | null }[] = result.data.map((variant, index) => ({
-    variant, number: (result.meta.current_page - 1) * result.meta.per_page + index + 1,
-  }));
-
-  // A deep link or a selection from a later page can open off the first page.
-  if (result.meta.last_page > 1 && !versions.some(({ variant }) => variant.ulid === item.ulid)) {
-    versions.unshift({ variant: item, number: null });
-  }
-  const removable = (variant: EventMediaItem): boolean => !!onRemove && !!canRemove?.(variant);
-  const canEdit = versions.some(({ variant }) => removable(variant));
-
-  return <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 phone-landscape:px-4" aria-label="Photo versions">
-    <div className="flex items-center gap-3">
-      <ul ref={strip} className="relative flex min-w-0 flex-1 gap-2 overflow-x-auto overscroll-x-contain p-1">
-        {versions.map(({ variant, number }) => {
-          const current = variant.ulid === item.ulid;
-          const label = `${number === null ? 'Viewing' : `View version ${number}`} · ${photoFormat(variant)} · ${variant.uploader.display_name}`;
-          return <li key={variant.ulid} className="relative shrink-0">
-            <button
-              type="button"
-              className={cn(
-                'relative grid size-16 place-items-center rounded bg-muted text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-                current ? 'ring-2 ring-primary ring-offset-2 ring-offset-background' : 'cursor-pointer hover:ring-2 hover:ring-ring disabled:opacity-60',
-              )}
-              aria-label={label}
-              title={variant.ulid === result.preferred_ulid ? `${label} · Preferred version` : label}
-              aria-current={current ? 'true' : undefined}
-              disabled={disabled || current}
-              onClick={() => onChoose(variant.ulid)}
-            >
-              {variant.thumbnail_url ? (variant.display_crop
-                ? <CroppedImage src={variant.thumbnail_url} fallbackSrc={variant.thumbnail_url_fallback} alt="" crop={variant.display_crop} fit="cover" loading="lazy" className="h-16 w-16 rounded" />
-                : <ProtectedImage src={variant.thumbnail_url} fallbackSrc={variant.thumbnail_url_fallback} alt="" loading="lazy" className="h-16 w-16 rounded object-cover" />)
-                : <span>{photoFormat(variant)}</span>}
-              {number !== null && <span aria-hidden="true" className="absolute bottom-1 left-1 rounded bg-black/75 px-1 text-[11px] text-white">{number}</span>}
-              {current && !(removing && removable(variant)) && <Check aria-hidden="true" className="absolute right-1 top-1 size-5 rounded-full bg-primary p-0.5 text-primary-foreground" />}
-            </button>
-            {removing && removable(variant) && <button
-              type="button"
-              className="absolute right-0 top-0 grid size-8 place-items-center rounded-full bg-destructive text-white shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-60"
-              aria-label={`Remove ${number === null ? 'this version' : `version ${number}`} from the group · ${variant.uploader.display_name}`}
-              disabled={disabled}
-              onClick={() => onRemove?.(variant)}
-            ><X aria-hidden="true" className="size-4" /></button>}
-          </li>;
-        })}
-      </ul>
-      <div className="grid justify-items-center gap-1">
-        <span className="text-xs font-medium">{result.meta.total} versions</span>
-        {canEdit && <Button type="button" variant={removing ? 'secondary' : 'ghost'} size="sm" aria-pressed={removing} disabled={disabled} onClick={() => setRemoving((value) => !value)}>
-          {removing ? 'Done' : 'Remove…'}
-        </Button>}
-        <Button type="button" variant="ghost" size="sm" aria-expanded={open} aria-controls={panelId} disabled={disabled} onClick={() => setOpen((value) => !value)}>
-          Details <ChevronDown aria-hidden="true" className={open ? 'rotate-180' : undefined} />
-        </Button>
-      </div>
-    </div>
-    {removing && <p className="text-xs text-muted-foreground">Choose a version to take out of this group. It gets its own card, and its original is kept.</p>}
-    {result.meta.last_page > 1 && <nav aria-label="Version pages" className="flex flex-wrap items-center justify-between gap-2">
-      <Button type="button" variant="outline" size="sm" disabled={disabled || page <= 1} onClick={() => setPage((value) => value - 1)}>Previous versions</Button>
-      <span className="text-xs text-muted-foreground">Page {result.meta.current_page} of {result.meta.last_page}</span>
-      <Button type="button" variant="outline" size="sm" disabled={disabled || !result.meta.has_more} onClick={() => setPage((value) => value + 1)}>More versions</Button>
-    </nav>}
-    {open && <div id={panelId}>
-      <p className="mb-2 text-xs text-muted-foreground">Saving, favoriting and downloading apply to the version you are viewing.</p>
-      <ul className="grid gap-2 sm:grid-cols-2">
-        {versions.map(({ variant, number }) => <li key={variant.ulid} className="grid min-w-0 content-start gap-1 rounded border p-3">
-          <span className="break-words text-sm font-medium">{number !== null && `${number} · `}{variant.uploader.display_name}</span>
-          <span className="flex flex-wrap gap-1">
-            {variant.ulid === result.preferred_ulid && <Badge variant="outline">Preferred version</Badge>}
-            {variant.ulid === item.ulid && <Badge variant="secondary">Viewing</Badge>}
-          </span>
-          <TagBadges tags={variant.tags} />
-          <PhotoDetails item={variant} />
-        </li>)}
-      </ul>
-    </div>}
+function VersionStrip({ item, versions, slots, disabled, onChoose, onMore }: VersionStripProps) {
+  const { list, error } = versions;
+  if (error) return <section aria-label="Photo versions" className="flex min-w-0 items-center gap-1 text-xs text-destructive">
+    <span role="alert" className="truncate" title={error}>Versions didn’t load</span>
+    <Button type="button" variant="ghost" size="icon-sm" aria-label="Try versions again" title={error} disabled={disabled} onClick={versions.reload}><RotateCw aria-hidden="true" /></Button>
   </section>;
+  if (!list) {
+    const expected = Math.min(item.photo_versions?.visible_count ?? 2, slots);
+    return <section aria-label="Photo versions" className="flex shrink-0 items-center gap-1.5 p-1">
+      <span role="status" className="sr-only">Loading versions…</span>
+      {Array.from({ length: expected }, (_, index) => <span key={index} aria-hidden="true" className="size-10 animate-pulse rounded bg-muted" />)}
+    </section>;
+  }
+  if (list.total < 2 || !list.entries.length) return null;
+  const { shown, more } = stripSlots(list.entries, list.total, item, slots);
+
+  return <section aria-label="Photo versions" className="min-w-0 shrink-0">
+    <ul className="flex flex-nowrap items-center gap-1.5 p-1">
+      {shown.map((entry) => {
+        const current = entry.variant.ulid === item.ulid;
+        const name = entry.number === null ? 'this version' : entry.variant.ulid === list.preferredUlid ? 'the preferred version' : `version ${entry.number}`;
+        const label = `Show ${name} · ${photoFormat(entry.variant)} · ${entry.variant.uploader.display_name}`;
+        return <li key={entry.variant.ulid} className="shrink-0">
+          <button
+            type="button"
+            className={cn(
+              'relative block size-10 overflow-hidden rounded bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+              current ? 'ring-2 ring-primary ring-offset-2 ring-offset-background' : 'cursor-pointer opacity-80 hover:opacity-100 hover:ring-2 hover:ring-ring disabled:opacity-50',
+            )}
+            aria-label={label}
+            title={label.replace(/^Show /, '')}
+            aria-current={current ? 'true' : undefined}
+            disabled={disabled || current}
+            onClick={() => onChoose(entry.variant.ulid)}
+          >
+            <VersionThumb variant={entry.variant} fit="cover" className="h-10 w-10" />
+          </button>
+        </li>;
+      })}
+      {more > 0 && <li className="shrink-0">
+        <button
+          type="button"
+          className="grid size-10 cursor-pointer place-items-center rounded border bg-muted text-xs font-semibold hover:ring-2 hover:ring-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
+          aria-label={`Choose from all ${list.total} versions`}
+          title={`Choose from all ${list.total} versions`}
+          aria-haspopup="dialog"
+          disabled={disabled}
+          onClick={onMore}
+        >+{more}</button>
+      </li>}
+    </ul>
+  </section>;
+}
+
+interface UngroupMode {
+  marked: string[];
+  /** The version on the stage: the one tapped last. */
+  stage: EventMediaItem;
+}
+
+interface EventPhotoVersionsOptions {
+  item: EventMediaItem;
+  /** The photo is in a group the viewer can see, and may switch versions. */
+  enabled: boolean;
+  wide: boolean;
+  disabled: boolean;
+  onChoose: (ulid: string) => void;
+  /** Which versions this viewer may take out: their own, or any for an Event admin. */
+  canSeparate?: ((version: EventMediaItem) => boolean) | undefined;
+  /** After an Ungroup commits, with the versions it took out. Without it there is no Ungroup. */
+  onSeparated?: ((ulids: string[]) => void) | undefined;
+}
+
+export interface EventPhotoVersions {
+  /** For the top bar (wide) or the left of the phone's Photo actions row; includes the version picker. */
+  strip: ReactNode;
+  /** "6 versions · Version 2" with Ungroup…, under the file line. */
+  versionLine: ReactNode;
+  /** The Ungroup panel while ungrouping, in place of the sidebar or the phone details. */
+  panel: ReactNode;
+  /** While ungrouping, everything else is hidden or inert. */
+  ungrouping: boolean;
+  /** What the stage shows: the item, or while ungrouping the version tapped last. */
+  stageItem: EventMediaItem;
+  /** Leave Ungroup without changing anything (Esc, or Cancel). */
+  cancelUngroup: () => void;
+}
+
+const ORGANIZE = '/api/events/media/organize';
+
+/**
+ * Versions in the Event viewer: the strip, the version picker behind +N, the
+ * version line and Ungroup. One request feeds them all.
+ */
+export function useEventPhotoVersions({ item, enabled, wide, disabled, onChoose, canSeparate, onSeparated }: EventPhotoVersionsOptions): EventPhotoVersions {
+  const versions = usePhotoVersions(item.ulid, enabled);
+  const [picking, setPicking] = useState(false);
+  const [mode, setMode] = useState<UngroupMode | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const { list } = versions;
+  const active = enabled && !!list && list.total > 1 && list.entries.length > 0;
+  const separable = (version: EventMediaItem): boolean => !!canSeparate?.(version);
+  const preferredUlid = list?.preferredUlid ?? '';
+  const canUngroup = active && !!canSeparate && !!onSeparated
+    && list.entries.some((entry) => entry.variant.ulid !== preferredUlid && separable(entry.variant));
+  const ungrouping = active && mode !== null;
+
+  const startUngroup = (): void => {
+    setPicking(false);
+    setError('');
+    setMode({ marked: [], stage: item });
+  };
+  const cancelUngroup = (): void => {
+    if (busy) return;
+    setMode(null);
+    setError('');
+  };
+  const tap = (entry: PhotoVersion): void => {
+    if (!mode || busy || !list) return;
+    const state = ungroupTileState(entry, preferredUlid, mode.marked, list.total, separable);
+    const ulid = entry.variant.ulid;
+    const marked = state === 'taking-out' ? mode.marked.filter((value) => value !== ulid)
+      : state === 'stays' && mode.marked.length < MAX_UNGROUP ? [...mode.marked, ulid] : mode.marked;
+    setMode({ marked, stage: entry.variant });
+  };
+  const commit = async (): Promise<void> => {
+    if (!mode || !mode.marked.length || busy) return;
+    const files = mode.marked;
+    const body = { action: 'separate', event: item.event?.ulid, files };
+    setBusy(true);
+    setError('');
+    try {
+      // The panel is the review: it shows every version and what happens to
+      // it, and the button names the count. The preview still checks each
+      // file's permission and binds the confirmation to this exact selection,
+      // so a change in between is refused rather than applied.
+      const { data: preview } = await fetchWrapper.post(ORGANIZE, body) as { data: { count: number; confirmation?: string } };
+      if (preview.count !== files.length || !preview.confirmation) throw new Error('These versions changed. Check them and try again.');
+      await fetchWrapper.post(ORGANIZE, { ...body, confirmation: preview.confirmation });
+      toast.success(files.length === 1 ? 'Ungrouped 1 version. It is its own photo now.' : `Ungrouped ${files.length} versions. They are their own photos now.`);
+      setMode(null);
+      versions.reload();
+      onSeparated?.(files);
+    } catch (reason) {
+      setError(eventError(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const current = list?.entries.find(({ variant }) => variant.ulid === item.ulid) ?? null;
+  const strip = enabled && !ungrouping && <VersionStrip item={item} versions={versions} slots={wide ? WIDE_STRIP_SLOTS : NARROW_STRIP_SLOTS} disabled={disabled} onChoose={onChoose} onMore={() => setPicking(true)} />;
+  const picker = active && picking && !ungrouping && <VersionPicker
+    versions={versions} currentUlid={item.ulid} sheet={!wide}
+    onChoose={onChoose} onClose={() => setPicking(false)} onUngroup={canUngroup ? startUngroup : undefined}
+  />;
+  const versionLine = active && <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+    <span>{list.total} versions{current ? ` · ${versionName(current, preferredUlid)}` : ''}</span>
+    {canUngroup && <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs text-foreground" disabled={disabled} onClick={startUngroup}>Ungroup…</Button>}
+  </p>;
+  const panel = ungrouping && <UngroupPanel
+    versions={versions} columns={wide ? 3 : 4} marked={mode.marked} stageUlid={mode.stage.ulid} separable={separable}
+    busy={busy} error={error} onTap={tap} onCancel={cancelUngroup} onCommit={() => void commit()}
+  />;
+
+  return {
+    strip: <>{strip}{picker}</>,
+    versionLine,
+    panel,
+    ungrouping,
+    stageItem: ungrouping ? mode.stage : item,
+    cancelUngroup,
+  };
 }

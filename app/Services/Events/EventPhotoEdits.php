@@ -27,10 +27,18 @@ final class EventPhotoEdits
         ]);
     }
 
-    /** A separated version stays separate even if the matcher would group it again. */
-    public function separate(Media $photo): void
+    /**
+     * Each version becomes its own photo, and stays separate even if the matcher
+     * would group it again. The caller holds the transaction, so a failure leaves
+     * no group half split.
+     *
+     * @param  Collection<int, Media>  $photos
+     */
+    public function separate(Collection $photos): void
     {
-        Media::query()->whereKey($photo->id)->update(['curated_group_ulid' => (string) Str::ulid(), 'version_cover' => false]);
+        foreach ($photos as $photo) {
+            Media::query()->whereKey($photo->id)->update(['curated_group_ulid' => (string) Str::ulid(), 'version_cover' => false]);
+        }
     }
 
     /** @param Collection<int, Media> $photos */

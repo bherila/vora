@@ -8,9 +8,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { takenLabel } from '@/events/capture-time';
 import { AttendeePicker } from '@/events/EventForm';
-import { EventPhotoEditor } from '@/events/EventPhotoEditor';
 import { eventMediaStatus, mediaNeedsRefresh } from '@/events/media-status';
-import { PhotoDetails, PhotoVersionsChooser } from '@/events/PhotoVersionsChooser';
+import { PhotoDetails, useEventPhotoVersions } from '@/events/PhotoVersionsChooser';
 import { type ReviewAction, ReviewPanel } from '@/events/ReviewPanel';
 import { SharingSection } from '@/events/SharingSection';
 import { type EventAttendee, eventError, type EventMediaItem, type EventSettings } from '@/events/types';
@@ -134,8 +133,6 @@ function ActionTip({ title, body, children }: ActionTipProps) {
 const STAGE_CLASS = 'flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-md bg-muted phone-landscape:h-[100svh] phone-landscape:flex-none phone-landscape:rounded-none phone-landscape:bg-black';
 
 export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSeparate, onNavigate, onChooseVersion, hasPrevious = false, hasNext = false, navigationBusy = false, position, onRefresh, refreshPaused = false, onModerated, onSettled }: EventMediaDialogProps) {
-  const [separating, setSeparating] = useState<EventMediaItem | null>(null);
-  const [stripRevision, setStripRevision] = useState(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [deleteError, setDeleteError] = useState('');
@@ -143,10 +140,22 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
   const [sidebar, setSidebar] = useStoredFlag(SIDEBAR_KEY, true);
   const [details, setDetails] = useStoredFlag(DETAILS_KEY, false);
   const detailsId = useId();
+  const chooseVersion = item.type === 'photo' && (item.photo_versions?.visible_count ?? 0) > 1 ? onChooseVersion : undefined;
+  const versions = useEventPhotoVersions({
+    item, enabled: !!chooseVersion, wide, disabled: busy || navigationBusy || confirmDelete, onChoose: (ulid) => chooseVersion?.(ulid),
+    canSeparate, onSeparated: onSeparate && ((ulids) => {
+      onSeparate();
+      // The photo on screen left the group: its card is elsewhere now.
+      if (ulids.includes(item.ulid)) onClose();
+      else onRefresh?.();
+    }),
+  });
+  const ungrouping = versions.ungrouping;
   const downloadUrl = safeInternalUrl(item.download_url);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const { revealed, toggleFromStage } = useHeaderReveal();
-  const zoom = usePhotoZoom(item);
+  // Ungroup holds the stage: no full size until it ends.
+  const zoom = usePhotoZoom(item, ungrouping);
   const interactive = (target: EventTarget): boolean => target instanceof Element
     && !!target.closest('video,input,textarea,select,[contenteditable="true"],[role="slider"],[data-video-controls],[aria-label="Photo versions"]');
   // A photo settles when its image loads or fails; anything else here.
@@ -163,10 +172,10 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
     return () => controller.abort();
   }, [onSettled, imageSettles, ulid, type, poster]);
   const navigate = (direction: -1 | 1): void => {
-    if (!busy && !navigationBusy && !confirmDelete && (direction === -1 ? hasPrevious : hasNext)) onNavigate?.(direction);
+    if (!busy && !navigationBusy && !confirmDelete && !ungrouping && (direction === -1 ? hasPrevious : hasNext)) onNavigate?.(direction);
   };
   const keyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || interactive(event.target) || (event.target instanceof Element && event.target.closest('[role="dialog"]') !== event.currentTarget)) return;
+    if (ungrouping || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || interactive(event.target) || (event.target instanceof Element && event.target.closest('[role="dialog"]') !== event.currentTarget)) return;
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       // At full size, keys on the photo scroll it.
       if (zoom.pans(event.target)) return;
@@ -206,11 +215,12 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
   };
   const status = eventMediaStatus(item);
   const taken = takenLabel(item);
-  const navDisabled = busy || navigationBusy || confirmDelete;
-  const chooseVersion = item.type === 'photo' && (item.photo_versions?.visible_count ?? 0) > 1 && onChooseVersion;
+  const navDisabled = busy || navigationBusy || confirmDelete || ungrouping;
   const library = libraryTerms();
   const what = item.type === 'video' ? 'this video' : 'this photo';
-  const sidebarShown = wide && sidebar;
+  // Ungroup runs in the sidebar, so it shows while ungrouping and returns to how it was after.
+  const sidebarOpen = sidebar || ungrouping;
+  const sidebarShown = wide && sidebarOpen;
 
   const nav = onNavigate && (
     <nav aria-label="Media navigation" className={cn('flex items-center gap-2', sidebarShown && 'justify-between')}>
@@ -249,7 +259,7 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
 
   const header = <MediaViewerHeader
     revealed={revealed}
-    leading={(
+    leading={!ungrouping && (
       <Button type="button" variant="outline" size="icon-sm" className="shrink-0" aria-label="Close" title="Back to the gallery (Esc)" disabled={busy} onClick={onClose}>
         <ArrowLeft aria-hidden="true" />
       </Button>
@@ -260,8 +270,8 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
         {item.uploader.display_name}{item.event ? ` · ${item.event.name}` : ''}{status ? ` · ${status}` : ''}
       </DialogDescription>
     )}
-    nav={sidebarShown ? undefined : nav}
-    actions={wide ? <>{!sidebar && <>{favorite(false)}{save(false)}{download(false)}</>}{detailsToggle}</> : undefined}
+    nav={ungrouping ? undefined : <>{wide && versions.strip}{!sidebarShown && nav}</>}
+    actions={wide && !ungrouping ? <>{!sidebar && <>{favorite(false)}{save(false)}{download(false)}</>}{detailsToggle}</> : undefined}
   />;
 
   const stage = <div className="flex min-h-0 flex-1 flex-col gap-2 phone-landscape:order-first phone-landscape:-mx-3 phone-landscape:flex-none">
@@ -274,10 +284,8 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
       onTap={toggleFromStage}
       data-testid="event-media-surface"
     >
-      <MediaPlayer item={item} className="mx-auto h-full w-full object-contain" onImageSettled={imageSettles && onSettled ? () => onSettled(item.ulid) : undefined} />
+      <MediaPlayer item={versions.stageItem} className="mx-auto h-full w-full object-contain" onImageSettled={imageSettles && onSettled ? () => onSettled(item.ulid) : undefined} />
     </ZoomStage>
-    {chooseVersion && <PhotoVersionsChooser item={item} onChoose={chooseVersion} disabled={navDisabled} revision={stripRevision}
-      canRemove={onSeparate ? canSeparate : undefined} onRemove={onSeparate ? setSeparating : undefined} />}
   </div>;
 
   const body = <>
@@ -288,6 +296,7 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
     {(taken || item.type === 'photo' || item.type === 'video') && <section aria-label="About this file" className="grid gap-1">
       {taken && <p className="text-sm font-medium">{taken}</p>}
       {item.type === 'photo' && <PhotoDetails item={item} />}
+      {versions.versionLine}
       {item.type === 'video' && <VideoQualityBadges quality={item.video_quality} />}
     </section>}
     <SharingSection item={item} wide={wide} disabled={busy || navigationBusy} onChanged={onRefresh} />
@@ -299,9 +308,11 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
   </>;
 
   return <Dialog open onOpenChange={(open, details) => {
-    // Esc leaves full size before it closes the viewer.
-    if (!open && zoom.zoomed && details.reason === 'escape-key') { details.cancel(); zoom.fit(); return; }
-    if (!open && !busy) onClose();
+    if (open) return;
+    // Esc leaves Ungroup, then full size, before it closes the viewer.
+    if (ungrouping) { details.cancel(); versions.cancelUngroup(); return; }
+    if (zoom.zoomed && details.reason === 'escape-key') { details.cancel(); zoom.fit(); return; }
+    if (!busy) onClose();
   }}>
     {/* The whole screen. Wide: the photo and a sidebar that can be hidden.
         Narrow: the photo, one row of actions and a details region that
@@ -313,42 +324,39 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
       onKeyDown={keyDown}
     >
       {wide ? (
-        <div className={cn('grid h-full', sidebar ? 'grid-cols-[minmax(0,1fr)_22.5rem]' : 'grid-cols-[minmax(0,1fr)]')}>
+        <div className={cn('grid h-full', sidebarOpen ? 'grid-cols-[minmax(0,1fr)_22.5rem]' : 'grid-cols-[minmax(0,1fr)]')}>
           <div className="flex min-h-0 min-w-0 flex-col gap-3 px-6 py-4">
             {header}
             {stage}
           </div>
-          {/* Hidden, not removed, so a comment draft and the like survive hiding it. */}
-          <aside id={detailsId} aria-label="Photo details" hidden={!sidebar} className={cn('flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto border-l bg-muted/30 px-5 py-4', !sidebar && 'hidden')}>
-            {nav}
-            <div role="group" aria-label="Photo actions" className="grid grid-cols-3 gap-2 [&_a]:w-full [&_button]:w-full [&_button]:px-2">{favorite(true)}{save(true)}{download(true)}</div>
-            {body}
+          {/* Hidden, not removed, so a comment draft and the like survive hiding it. Ungroup
+              runs here, so it shows while ungrouping and returns to how it was after. */}
+          <aside id={detailsId} aria-label="Photo details" hidden={!sidebarOpen} className={cn('flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto border-l bg-muted/30 px-5 py-4', !sidebarOpen && 'hidden')}>
+            {versions.panel}
+            <div hidden={ungrouping} className={ungrouping ? 'hidden' : 'contents'}>
+              {nav}
+              <div role="group" aria-label="Photo actions" className="grid grid-cols-3 gap-2 [&_a]:w-full [&_button]:w-full [&_button]:px-2">{favorite(true)}{save(true)}{download(true)}</div>
+              {body}
+            </div>
           </aside>
         </div>
       ) : (
         <div className="mx-auto flex h-full w-full max-w-3xl flex-col gap-3 px-3 py-3 phone-landscape:h-auto phone-landscape:pt-0">
           {header}
           {stage}
-          <div role="group" aria-label="Photo actions" className="flex shrink-0 items-center justify-end gap-2">{favorite(false)}{detailsToggle}</div>
-          <section id={detailsId} aria-label="Photo details" hidden={!details} className={cn('grid max-h-[50svh] min-h-0 shrink-0 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto pb-2 phone-landscape:max-h-none', !details && 'hidden')}>
+          {ungrouping && <section aria-label="Ungroup versions" className="flex max-h-[55svh] min-h-0 shrink-0 flex-col pb-2">{versions.panel}</section>}
+          {/* While ungrouping, the row and the details step aside; hidden, not removed. */}
+          <div role="group" aria-label="Photo actions" hidden={ungrouping} className={cn('flex shrink-0 items-center gap-2', ungrouping && 'hidden')}>
+            {versions.strip}
+            <span className="ml-auto flex shrink-0 items-center gap-2">{favorite(false)}{detailsToggle}</span>
+          </div>
+          <section id={detailsId} aria-label="Photo details" hidden={!details || ungrouping} className={cn('grid max-h-[50svh] min-h-0 shrink-0 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto pb-2 phone-landscape:max-h-none', (!details || ungrouping) && 'hidden')}>
             <div className="flex flex-wrap items-start gap-2">{save(true)}{download(true)}</div>
             {body}
           </section>
         </div>
       )}
       {/* Dialogs live here, not in the sidebar or details, which may be hidden. */}
-      {separating && <EventPhotoEditor action="separate" photos={[separating]} destinations={[]} onClose={(changed) => {
-        const version = separating;
-        setSeparating(null);
-        if (!changed) return;
-        onSeparate?.();
-        // The photo on screen left the group: its card is elsewhere now.
-        if (version.ulid === item.ulid) onClose();
-        else {
-          setStripRevision((value) => value + 1);
-          onRefresh?.();
-        }
-      }} />}
       {saveShown && saveState.dialogs}
       <Dialog open={confirmDelete} onOpenChange={(open) => { if (!open && !busy) setConfirmDelete(false); }}>
         <DialogContent>
