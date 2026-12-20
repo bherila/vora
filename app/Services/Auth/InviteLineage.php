@@ -32,7 +32,7 @@ final class InviteLineage
 
     public static function enabled(): bool
     {
-        return ProviderInviteRules::enabled();
+        return (bool) (config('provider-invites.lineage') ?? ProviderInviteRules::enabled());
     }
 
     /**

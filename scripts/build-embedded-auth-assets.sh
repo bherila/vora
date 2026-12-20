@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Released packages already contain their frontend. A reviewed source pin must
+# Released packages already contain their frontend and report runner. A reviewed source pin must
 # build its own matching assets before it enters a deployment artifact.
 provider_dir=${1:-vendor/bherila/auth-manager}
 manifest="$provider_dir/public/build/manifest.json"
-if [ -s "$manifest" ]; then
+runner=bootstrap/invitation-agent/runner.cjs
+if [ -s "$manifest" ] && [ -s "$provider_dir/$runner" ]; then
   echo 'Using packaged identity-provider assets.'
   exit 0
 fi
@@ -25,6 +26,8 @@ tar -C "$provider_dir" \
 pnpm --dir "$build_dir" install --frozen-lockfile
 pnpm --dir "$build_dir" run build
 test -s "$build_dir/public/build/manifest.json"
-mkdir -p "$provider_dir/public/build"
+test -s "$build_dir/$runner"
+mkdir -p "$provider_dir/public/build" "$provider_dir/bootstrap/invitation-agent"
+cp "$build_dir/$runner" "$provider_dir/$runner"
 cp -a "$build_dir/public/build/." "$provider_dir/public/build/"
 echo 'Built matching identity-provider assets.'

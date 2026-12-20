@@ -42,6 +42,7 @@ class ProviderInviteRulesTest extends TestCase
             'bherila-auth.oauth_client.client_secret' => 'secret-1',
         ]);
         $this->provider = FakeApplicationInvitations::swap();
+        $this->provider->withAuthority('5', new InviteAuthority(true, true));
         $this->allowances = FakeApplicationInviteCodes::swap();
         // Account 1 is always an administrator; keep it out of the way.
         User::factory()->create(['id' => 1]);
@@ -208,6 +209,33 @@ class ProviderInviteRulesTest extends TestCase
         $this->signedIn($member)->postJson('/api/invitations', ['email' => 'other@example.test'])->assertForbidden();
 
         $this->assertSame(0, $grant->fresh()->remaining);
+    }
+
+    public function test_lineage_and_invite_rules_can_be_enabled_independently(): void
+    {
+        config(['provider-invites.rules' => false, 'provider-invites.lineage' => true]);
+        $this->assertTrue(InviteLineage::enabled());
+        $this->assertFalse(ProviderInviteRules::enabled());
+        config(['provider-invites.rules' => true, 'provider-invites.lineage' => false]);
+        $this->assertFalse(InviteLineage::enabled());
+        $this->assertTrue(ProviderInviteRules::enabled());
+    }
+
+    public function test_without_an_active_provider_rule_the_admin_pages_issue_and_report_spendable_local_grants(): void
+    {
+        Queue::fake();
+        $admin = $this->bound('5', admin: true);
+        $member = $this->bound('8');
+        $this->provider->withAuthority('5', InviteAuthority::notInForce());
+        $this->signedIn($admin)->postJson("/api/admin/users/{$member->id}/invites", ['quantity' => 3])->assertOk();
+        $this->signedIn($admin)->postJson('/api/admin/invites/issue', ['quantity' => 2])->assertOk();
+        $page = $this->signedIn($admin)->getJson('/api/admin/invites')->assertOk()
+            ->assertJsonPath('data.settings.provider_invite_rules', false);
+        $this->assertSame(5, collect($page->json('data.users'))->keyBy('id')[$member->id]['balance']);
+        Queue::assertNotPushed(IssueProviderInviteAllowance::class);
+        (new IssueProviderInviteAllowance($member->id, $admin->id, 4, null))->handle(app(ProviderInviteRules::class));
+        $this->assertSame([], $this->allowances->calls('setAllowance'));
+        $this->signedIn($member)->getJson('/api/invitations')->assertOk()->assertJsonPath('data.balance', 5);
     }
 
     public function test_an_administrator_adds_invites_to_a_persons_allowance_at_the_provider(): void

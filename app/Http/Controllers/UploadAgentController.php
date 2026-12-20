@@ -24,6 +24,7 @@ final class UploadAgentController
     public function show(Request $request): Response
     {
         return $this->page([
+            'invitations' => $this->connection->invitationGrant($request->user()) !== null,
             'connected' => $this->connection->digest($request->user()) !== null,
             'message' => $request->session()->get('upload_agent_result'),
         ]);
@@ -31,9 +32,10 @@ final class UploadAgentController
 
     public function connect(Request $request): Response
     {
+        $invitations = $request->post('invitations') === '1';
         $admin = $request->post('admin_photos') === '1';
 
-        return $this->page(['connected' => true, 'adminPhotos' => $admin, 'token' => $this->connection->connect($request->user(), $admin)]);
+        return $this->page(['connected' => true, 'adminPhotos' => $admin, 'invitations' => $invitations, 'token' => $this->connection->connect($request->user(), $admin, $invitations)]);
     }
 
     public function revoke(Request $request): Response

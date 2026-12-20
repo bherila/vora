@@ -41,7 +41,9 @@ class AdminInviteController extends Controller
      */
     public function apiIndex(Request $request): JsonResponse
     {
-        $balances = $this->balances($request->user());
+        $active = $this->rules->inForce($request->user());
+        abort_if($active === null, 503, 'The identity provider could not confirm the invite rules.');
+        $balances = $this->balances($request->user(), $active);
 
         // Nodes for the referral tree. referrer_user_id is the inviter (recorded from
         // the identity provider's admissions, or a legacy local invite link); null =
@@ -67,7 +69,7 @@ class AdminInviteController extends Controller
                     'minimum_age' => $this->settings->minimumAge(),
                     'age_verification_required' => $this->settings->ageVerificationRequired(),
                     // Balances are the identity provider's allowances (docs/provider-invites.md).
-                    'provider_invite_rules' => ProviderInviteRules::enabled(),
+                    'provider_invite_rules' => $active,
                 ],
                 'users' => $users,
             ],
@@ -107,7 +109,7 @@ class AdminInviteController extends Controller
             ? now()->addDays((int) $data['expires_in_days'])
             : null;
 
-        if (ProviderInviteRules::enabled()) {
+        if ($this->rules->useProviderForIssue($request->user())) {
             return $this->issueToAllAtProvider((int) $data['quantity'], $expiresAt, $request->user());
         }
 
@@ -158,9 +160,9 @@ class AdminInviteController extends Controller
      *
      * @return array<int, int>
      */
-    private function balances(User $admin): array
+    private function balances(User $admin, bool $active): array
     {
-        if (ProviderInviteRules::enabled()) {
+        if ($active) {
             return $this->rules->balances($admin) ?? [];
         }
 

@@ -237,6 +237,9 @@ importers:
       blockhash-core:
         specifier: ^0.1.0
         version: 0.1.0
+      bwh-auth:
+        specifier: https://github.com/bherila/auth-react/releases/download/bwh-auth-v0.10.0/bwh-auth-0.10.0.tgz
+        version: https://github.com/bherila/auth-react/releases/download/bwh-auth-v0.10.0/bwh-auth-0.10.0.tgz(lucide-react@1.91.0(@types/react@19.3.3)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -2005,6 +2008,15 @@ packages:
 
   bser@2.1.2:
     resolution: {integrity: sha512-V2o8YS2EhrKMO9AumnkK0ynynfFlsajpYupwq7S46H5mhcanwxDkNTw3K67wPIcKTH1ffkA4vhMOtAc7gRmPZw==}
+
+  bwh-auth@https://github.com/bherila/auth-react/releases/download/bwh-auth-v0.10.0/bwh-auth-0.10.0.tgz:
+    resolution: {integrity: sha512-B+7d4FtCuG1+7UqEF7LXpCFtYIU6/1PlBhuA/S46ArdnBKXmVmaKMy37I5ze4B0/vQga9HOY+YrTKv05D67b/w==, tarball: https://github.com/bherila/auth-react/releases/download/bwh-auth-v0.10.0/bwh-auth-0.10.0.tgz}
+    version: 0.10.0
+    engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
+    peerDependencies:
+      lucide-react: '>=0.468.0 <2.0.0'
+      react: ^18.3.0 || ^19.0.0
+      react-dom: ^18.3.0 || ^19.0.0
 
   call-bind-apply-helpers@1.0.2:
     resolution: {integrity: sha512-Sp1ablJ0ivDkSzjcaJdxEunN5/XvksFJ2sMBFfq6x0ryhQV/2b/KwFe21cMpmHtPOSij8K99/wSfoEuTObmuMQ==}
@@ -5055,6 +5067,12 @@ snapshots:
   bser@2.1.2:
     dependencies:
       node-int64: 0.4.0
+
+  bwh-auth@https://github.com/bherila/auth-react/releases/download/bwh-auth-v0.10.0/bwh-auth-0.10.0.tgz(lucide-react@1.91.0(@types/react@19.3.3)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+    dependencies:
+      lucide-react: 1.91.0(@types/react@19.3.3)(react@19.3.1)
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
 
   call-bind-apply-helpers@1.0.2:
     dependencies:

@@ -59,7 +59,7 @@ class RequireProviderAccount
         if (app(ProviderIdentityEnforcement::class)->enabled()) {
             try {
                 $this->sessions->assertActive($request, $user->oauth_provider, $user->oauth_subject,
-                    fresh: ! $request->isMethodSafe() && $request->is('api/admin/*', 'admin/*'));
+                    fresh: ! $request->isMethodSafe() && $request->is('api/admin/*', 'admin/*', 'uploads/agent/invitations/*'));
             } catch (ProviderSessionExpired) {
                 return $this->end($request);
             } catch (ProviderStatusUnavailable) {
