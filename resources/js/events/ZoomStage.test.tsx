@@ -92,7 +92,9 @@ describe('Full size in the Event viewer', () => {
     restore = layout({ width: 1600, height: 1200 });
     const close = jest.fn();
     render(<EventMediaDialog item={{ ...item, owned: true, original_download: 'inherit' }} onClose={close} onDeleted={jest.fn()} />);
-    fireEvent.keyDown(screen.getByLabelText('Downloads of the original'), { key: 'z' });
+    // A form field keeps its keys: the download choice is one.
+    fireEvent.click(screen.getByRole('button', { name: /^Sharing/ }));
+    fireEvent.keyDown(screen.getByRole('radio', { name: /^Follow the Event/ }), { key: 'z' });
     expect(fullSize()).toBe(false);
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'z', ctrlKey: true });
     expect(fullSize()).toBe(false);

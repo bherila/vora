@@ -57,7 +57,9 @@ On an actual iPhone using Safari and an actual Android phone using Chrome:
    Close the viewer and check gallery scroll position. Use Back and Forward,
    and open a direct media link from another tab.
 7. Favorite a photo (the heart under the photo), open **Photo details**, Save
-   it in one tap, optionally organize it, then download it. Confirm the phone's actual download/share/camera-roll workflow; this
+   it in one tap, optionally organize it, then download it. On one of your own
+   uploads, open **Sharing…**, change who can download the original, send it
+   privately to a mutual and unsend it before they open it. Confirm the phone's actual download/share/camera-roll workflow; this
    depends on browser and OS. Check that the three actions are distinguishable.
    Open a photo with several versions: the strip at the left of the row under
    the photo must not wrap or scroll, **+N** opens the version sheet, and as

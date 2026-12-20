@@ -88,6 +88,10 @@ final class ChatPresenter
             'conversation_id' => $conversation->ulid,
             'other_user' => $this->otherUser($conversation, $viewer),
             'can_unsend' => $this->canUnsend($message, $viewer),
+            // Saved in chat by either person: it stays. Otherwise, once
+            // viewed, it disappears for both of them at expires_at.
+            'saved' => (bool) $message->saved,
+            'expires_at' => $message->expires_at?->toIso8601String(),
             'sent_at' => $message->created_at?->toIso8601String(),
         ];
     }
@@ -97,7 +101,7 @@ final class ChatPresenter
         return $message->sender_user_id === $viewer->id && $message->unopened && $message->expires_at === null;
     }
 
-    private function otherParticipant(ChatConversation $conversation, User $viewer): ?User
+    public function otherParticipant(ChatConversation $conversation, User $viewer): ?User
     {
         return $conversation->participants
             ->first(fn (ChatParticipant $item): bool => $item->user_id !== $viewer->id)

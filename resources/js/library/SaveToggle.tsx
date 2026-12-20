@@ -78,7 +78,8 @@ export function useSaveToggle(mediaUlid: string, savedUlid: string | null): Save
         const response = await fetchWrapper.get(`/api/library/items/${encodeURIComponent(item)}`) as { data: Pick<LibraryItem, 'collection_ulids'> };
         collections = response.data.collection_ulids.length;
       } catch {
-        // Already gone or unreadable: removing is still the right outcome.
+        toast.error('Couldn’t check collections. Try again before removing this item.');
+        return;
       }
       if (collections > 0) setConfirm({ item, collections });
       else await unsave(item);

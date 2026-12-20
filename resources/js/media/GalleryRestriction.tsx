@@ -11,12 +11,13 @@ import type { MediaItem } from '@/media/types';
 
 type RestrictedItem = Pick<MediaItem, 'ulid' | 'type' | 'character_id' | 'title' | 'gallery_hidden' | 'review_requested'>;
 
-export function GalleryRestriction({ item }: { item: RestrictedItem }) {
+/** `share` false leaves out Share privately where the page offers its own way to send it. */
+export function GalleryRestriction({ item, share = true }: { item: RestrictedItem; share?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [requested, setRequested] = useState(false);
   if (!item.gallery_hidden) return null;
   // Chat attachments come from the owner's own account uploads, never a persona's.
-  const shareable = moduleEnabled('chat') && (item.type === 'photo' || item.type === 'video') && item.character_id === null;
+  const shareable = share && moduleEnabled('chat') && (item.type === 'photo' || item.type === 'video') && item.character_id === null;
   const requestReview = async () => {
     setBusy(true);
     try {
