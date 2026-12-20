@@ -22,7 +22,9 @@ class UserFactory extends Factory
         return [
             'name' => $name,
             'display_name' => $name,
-            'birth_date' => fake()->dateTimeBetween('-80 years', '-18 years')->format('Y-m-d'),
+            // At least 19 by the real clock, so a test that freezes the clock up
+            // to a year earlier still has an adult (the age gate answers 403).
+            'birth_date' => fake()->dateTimeBetween('-80 years', '-19 years')->format('Y-m-d'),
             'email' => fake()->unique()->safeEmail(),
             'email_verified_at' => now(),
             'password' => static::$password ??= Hash::make('password'),
