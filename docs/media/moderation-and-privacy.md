@@ -213,6 +213,38 @@ The feed and post pages show the author, and only the author, who can see each
 of their own posts (`owner_privacy` in the post payload), as an inline label in
 the byline. The owner's story list uses the same label.
 
+## Views and downloads
+
+Event media records views, video plays and downloads of the original
+(`App\Services\Media\MediaAccessLog`). Who sees what was decided as follows:
+
+| Who | Sees |
+| --- | --- |
+| Anyone who can see the item | Its totals: views and downloads, in the viewer ("12 views · 3 downloads") |
+| The uploader | The same totals. Never who viewed or downloaded it |
+| Admins | Everything: who viewed, played and downloaded what, when, and how many bytes |
+
+- **What counts.** A view is the viewer showing the item for 1.5 seconds,
+  so paging past it does not count. A play is fetching a video's manifest. A
+  download is starting the original (Event download, saved Library item, or
+  each item in a ZIP), with the bytes actually sent and whether it finished.
+  Views and plays count once per person, item and day (UTC). Downloads count
+  every time. The uploader's own use never counts.
+- **Where it is kept.** `media_access_events` holds the per-person records for
+  admins, with no IP address, and `media_daily_stats` holds the per-item
+  daily counts (no personal data). `media:prune-access-logs` runs daily and
+  deletes access events older than `MEDIA_ACCESS_LOG_RETENTION_DAYS` (90) and
+  the playback security trail (`media_playback_audit_logs`, which has IP
+  addresses) older than `MEDIA_PLAYBACK_AUDIT_RETENTION_DAYS` (90). Daily
+  counts are kept.
+- **Bandwidth.** Originals and ZIPs stream through the app, so their bytes
+  are exact. Display copies, thumbnails and video segments are handed to the
+  object store by redirect, so their bytes are not counted here; the object
+  store's own metrics cover those.
+- **Messages.** In a 1:1 chat the sender sees that the recipient opened a
+  photo, and can unsend only until then (see `ChatService`). That is the
+  chat's own rule, separate from the counts above.
+
 ## How they combine
 
 `MediaPolicy` ties them together:

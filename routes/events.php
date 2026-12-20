@@ -52,6 +52,7 @@ Route::middleware(['auth', 'approved', 'module:events'])->group(function (): voi
     Route::get('/api/events/media/{ulid}/variants', [EventMediaController::class, 'variants']);
     Route::put('/api/events/media/{ulid}/original-download', [EventMediaController::class, 'originalDownload'])->middleware('throttle:60,1,event-original-download')->name('events.media.original-download');
     Route::get('/api/events/media/{ulid}', [EventMediaController::class, 'show']);
+    Route::post('/api/events/media/{ulid}/view', [EventMediaController::class, 'viewed'])->whereUlid('ulid')->middleware('throttle:600,1,event-media-view')->name('events.media.viewed');
     Route::post('/api/events/{event:ulid}/upload-duplicates', UploadDuplicateController::class)->middleware('throttle:60,1,events-upload-duplicates')->name('events.upload-duplicates');
     // Superseded by POST /api/uploads; kept for one release for cached clients and the service worker.
     Route::post('/api/events/{event:ulid}/uploads', [EventMediaController::class, 'upload'])->middleware('throttle:event-upload-reserve');

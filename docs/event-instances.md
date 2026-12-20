@@ -222,7 +222,9 @@ image pixel per CSS pixel, never the original), with the clicked point under
 the pointer; drag, scroll or swipe to look around, and click again, press
 **Z** or Esc, or choose **Fit** to return. Phones held sideways keep the tap
 for the header and use pinch to zoom. See [Event photo
-viewer](event-photo-viewer.md) for the rest of the redesign.
+viewer](event-photo-viewer.md) for the rest of the redesign. The viewer also
+shows how many times an item was viewed and downloaded; only admins see by
+whom (see [Views and downloads](media/moderation-and-privacy.md#views-and-downloads)).
 
 Provider sign-in and the existing verified-email, account approval, eligibility,
 quota, and media review policies apply. New uploads await media

@@ -22,6 +22,8 @@ use App\Services\Events\EventPresenter;
 use App\Services\Favorites\FavoriteService;
 use App\Services\FileStorageService;
 use App\Services\Media\BulkDownloadArchive;
+use App\Services\Media\CountedStream;
+use App\Services\Media\MediaAccessLog;
 use App\Services\Media\MediaDuplicateService;
 use App\Services\Media\MediaUploadService;
 use App\Support\InstanceFeatures;
@@ -42,6 +44,7 @@ class EventMediaController extends Controller
         private readonly EventAccess $access,
         private readonly EventDiscussions $discussions,
         private readonly EventGallery $gallery,
+        private readonly MediaAccessLog $accessLog,
     ) {}
 
     public function index(EventMediaRequest $request): JsonResponse
@@ -79,7 +82,21 @@ class EventMediaController extends Controller
         $counts = $this->discussions->counts($request->user(), collect([$media]));
         $versions = $this->photoVersions->summaries($request->user(), collect([$media]));
 
-        return response()->json(['success' => true, 'data' => $this->presenter->media($media, $request->user(), $favorited, resolveHls: true, libraryItemUlid: $libraryItemUlid, photoVersions: $versions[$media->id] ?? null, discussionCount: $counts[$media->id] ?? null)]);
+        return response()->json(['success' => true, 'data' => $this->presenter->media($media, $request->user(), $favorited, resolveHls: true, libraryItemUlid: $libraryItemUlid, photoVersions: $versions[$media->id] ?? null, discussionCount: $counts[$media->id] ?? null)
+            + ['stats' => $this->accessLog->totals($media)]]);
+    }
+
+    /**
+     * The viewer showed this item. Counted once per person, item and day, and
+     * not for the uploader; anyone who can see the item can see the total.
+     */
+    public function viewed(Request $request, string $ulid): JsonResponse
+    {
+        $media = $this->queries->visibleTo($request->user())->where('ulid', $ulid)->first();
+        abort_unless($media instanceof Media, 404, 'Not found.');
+        $this->accessLog->viewed($request->user(), $media);
+
+        return response()->json(['success' => true, 'data' => $this->accessLog->totals($media)]);
     }
 
     /**
@@ -166,12 +183,15 @@ class EventMediaController extends Controller
         $stream = $storage->readStream($media->disk, $media->playbackObjectKey());
         abort_unless(is_resource($stream), 404, 'Not found.');
         $extension = $media->downloadExtension();
+        $finished = $this->accessLog->downloadStarted($request->user(), $media);
 
-        return response()->stream(static function () use ($stream): void {
+        return response()->stream(static function () use ($stream, $finished): void {
+            $sent = 0;
             try {
-                fpassthru($stream);
+                $sent = CountedStream::send($stream);
             } finally {
                 fclose($stream);
+                $finished($sent, $sent > 0 && ! connection_aborted());
             }
         }, 200, [
             'Content-Type' => $media->mime_type,

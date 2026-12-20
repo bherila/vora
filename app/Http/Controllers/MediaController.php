@@ -30,6 +30,7 @@ use App\Services\Library\LibraryAccess;
 use App\Services\Media\ExploreMediaListing;
 use App\Services\Media\GalleryPrivacy;
 use App\Services\Media\HlsService;
+use App\Services\Media\MediaAccessLog;
 use App\Services\Media\MediaDuplicateService;
 use App\Services\Media\MediaNeighbours;
 use App\Services\Media\MediaResponseService;
@@ -795,6 +796,9 @@ class MediaController extends Controller implements HasMiddleware
             $this->auditPlayback($request, $media, 'hls_manifest', $path, [
                 'content_type' => $manifest['contentType'],
             ]);
+            if ($request->user() instanceof User) {
+                app(MediaAccessLog::class)->played($request->user(), $media);
+            }
 
             return response($manifest['body'], 200, [
                 'Content-Type' => $manifest['contentType'],

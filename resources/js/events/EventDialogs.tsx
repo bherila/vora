@@ -12,7 +12,7 @@ import { AttendeePicker } from '@/events/EventForm';
 import { eventMediaStatus, mediaNeedsRefresh } from '@/events/media-status';
 import { PhotoDetails, useEventPhotoVersions } from '@/events/PhotoVersionsChooser';
 import { type ReviewAction, ReviewPanel } from '@/events/ReviewPanel';
-import { type EventAttendee, eventError, type EventMediaItem, type EventSettings, type OriginalDownloadOverride, type OriginalDownloads } from '@/events/types';
+import { type EventAttendee, eventError, type EventMediaItem, type EventSettings, type MediaStats, type OriginalDownloadOverride, type OriginalDownloads } from '@/events/types';
 import { usePhotoZoom, ZoomStage } from '@/events/ZoomStage';
 import { fetchWrapper } from '@/fetchWrapper';
 import { libraryTerms, moduleEnabled } from '@/instance';
@@ -129,6 +129,35 @@ function ActionTip({ title, body, children }: ActionTipProps) {
   </Tooltip>;
 }
 
+/** How long an item stays on screen before it counts as viewed, so paging past it does not. */
+const VIEW_AFTER_MS = 1500;
+
+function countLabel(count: number, noun: string): string {
+  return `${count.toLocaleString()} ${count === 1 ? noun : noun + 's'}`;
+}
+
+/**
+ * The item's view and download counts, and its view: recorded once it has
+ * been on screen for a moment (the server counts a person once a day, and
+ * never the uploader).
+ */
+function useViewCount(item: EventMediaItem): MediaStats | null {
+  const [stats, setStats] = useState<MediaStats | null>(item.stats ?? null);
+  const { ulid } = item;
+  useEffect(() => { setStats(item.stats ?? null); }, [item.stats]);
+  useEffect(() => {
+    let active = true;
+    const timer = window.setTimeout(() => {
+      Promise.resolve()
+        .then(() => fetchWrapper.post(`/api/events/media/${encodeURIComponent(ulid)}/view`, {}) as Promise<{ data?: MediaStats } | undefined>)
+        .then((response) => { if (active && response?.data) setStats(response.data); })
+        .catch(() => { /* A count is not worth an error message. */ });
+    }, VIEW_AFTER_MS);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [ulid]);
+  return stats;
+}
+
 /** The photo or video, as large as the space left allows. */
 const STAGE_CLASS = 'flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-md bg-muted phone-landscape:h-[100svh] phone-landscape:flex-none phone-landscape:rounded-none phone-landscape:bg-black';
 
@@ -156,6 +185,7 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
   const { revealed, toggleFromStage } = useHeaderReveal();
   // Ungroup holds the stage: no full size until it ends.
   const zoom = usePhotoZoom(item, ungrouping);
+  const stats = useViewCount(item);
   const interactive = (target: EventTarget): boolean => target instanceof Element
     && !!target.closest('video,input,textarea,select,[contenteditable="true"],[role="slider"],[data-video-controls],[aria-label="Photo versions"]');
   // A photo settles when its image loads or fails; anything else here.
@@ -298,6 +328,7 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
       {item.type === 'photo' && <PhotoDetails item={item} />}
       {versions.versionLine}
       {item.type === 'video' && <VideoQualityBadges quality={item.video_quality} />}
+      {stats && <p className="text-xs text-muted-foreground">{countLabel(stats.views, 'view')} · {countLabel(stats.downloads, 'download')}</p>}
     </section>}
     {item.owned && item.original_download && <OriginalDownloadControl key={'download-' + item.ulid} item={item} disabled={busy || navigationBusy} onChanged={onRefresh} />}
     {item.discussion_count != null && <MediaDiscussion key={item.ulid} media={item} eventCount={item.discussion_count} />}

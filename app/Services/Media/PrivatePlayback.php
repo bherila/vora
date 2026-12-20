@@ -33,6 +33,7 @@ final class PrivatePlayback
             $manifest = $live ? $this->hls->liveManifest($media, $path, $childUrl) : $this->hls->manifest($media, $path, $childUrl);
             abort_unless($manifest !== null, 404, 'Not found.');
             $this->audit($request, $media, $ulid, $action.'_manifest', $path);
+            app(MediaAccessLog::class)->played($request->user(), $media);
 
             return response($manifest['body'], 200, ['Content-Type' => $manifest['contentType'], 'Cache-Control' => 'private, no-store']);
         }

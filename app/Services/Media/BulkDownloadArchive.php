@@ -97,6 +97,9 @@ class BulkDownloadArchive
             }
             $emit($data);
         });
+        $log = app(MediaAccessLog::class);
+        /** @var array<int, array{finish: Closure(int, bool): void, bytes: int}> $downloads */
+        $downloads = [];
         try {
             $zip = new ZipStream(
                 outputStream: $output, sendHttpHeaders: false, enableZip64: true,
@@ -122,11 +125,15 @@ class BulkDownloadArchive
                     stream_set_timeout($resource, 30);
                 }
                 $stream = new BoundedDownloadStream(Utils::streamFor($resource));
+                // One download per item; a Live Photo's clip adds its bytes to the still's.
+                $download = $downloads[$media->id] ??= ['finish' => $log->downloadStarted($viewer, $media, MediaAccessLog::ARCHIVE_DOWNLOAD), 'bytes' => 0];
                 try {
                     $zip->addFileFromPsr7Stream(
                         fileName: $entry['name'], stream: $stream, exactSize: $entry['size'],
                         lastModificationDateTime: $entry['date'],
                     );
+                    $downloads[$media->id]['bytes'] += (int) $entry['size'];
+                    ($download['finish'])($downloads[$media->id]['bytes'], true);
                 } finally {
                     $stream->close();
                 }

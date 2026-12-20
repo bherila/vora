@@ -318,4 +318,23 @@ return [
         'frame_wait_days' => 7,
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Views, plays and downloads
+    |--------------------------------------------------------------------------
+    |
+    | media_access_events records who viewed, played or downloaded an item,
+    | for admins; media:prune-access-logs deletes events older than
+    | `retention_days`. Per-item daily counts (media_daily_stats) are kept and
+    | anyone who can see an item can read its totals. The playback security
+    | trail (media_playback_audit_logs, with IP addresses) is pruned after
+    | `playback_audit_retention_days`.
+    |
+    */
+
+    'access_log' => [
+        'retention_days' => max(1, (int) env('MEDIA_ACCESS_LOG_RETENTION_DAYS', 90)),
+        'playback_audit_retention_days' => max(1, (int) env('MEDIA_PLAYBACK_AUDIT_RETENTION_DAYS', 90)),
+    ],
+
 ];

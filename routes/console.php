@@ -19,6 +19,7 @@ Schedule::command('media:retry-object-deletes')->everyMinute()->withoutOverlappi
 Schedule::command('media:consolidate-approved --apply --limit=30')->hourly()
     ->when(fn (): bool => (bool) config('media.consolidate_approved'))->withoutOverlapping();
 Schedule::command('media:prune-orphans')->hourly();
+Schedule::command('media:prune-access-logs')->dailyAt('03:17')->withoutOverlapping();
 // Read back worker-derived hashes (PDQ, HLS content id and perceptual matches)
 // for finished uploads, so near-duplicates are flagged even if nobody opens them.
 Schedule::command('media:resolve-derived')->everyFiveMinutes()->withoutOverlapping();

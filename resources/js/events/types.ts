@@ -43,6 +43,12 @@ export interface EventSettings {
   pending_review_count?: number | null;
 }
 
+/** Counts anyone who can see an item may read; names are for admins only. */
+export interface MediaStats {
+  views: number;
+  downloads: number;
+}
+
 export interface EventMediaItem extends MediaItem {
   tags?: MediaTag[];
   event: { ulid: string; name: string; timezone?: string; original_downloads?: OriginalDownloads } | null;
@@ -62,6 +68,8 @@ export interface EventMediaItem extends MediaItem {
   /** Present for admins on finished uploads awaiting review. */
   review?: { pending: true; batch_original_url?: string | null; review_version: string; preparing?: boolean; requires_original_check: boolean; original_url: string | null; original_size_bytes: number | null; original_filename: string; display_url?: string | null } | null;
   photo_details?: { width: number | null; height: number | null; metadata_known: boolean; has_gps: boolean; has_capture_time: boolean; has_camera: boolean } | null;
+  /** Views and downloads by people other than the uploader; on the item's own details. */
+  stats?: MediaStats;
 }
 
 export function eventError(error: unknown): string {
