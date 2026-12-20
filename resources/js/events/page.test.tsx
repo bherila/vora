@@ -13,6 +13,7 @@ jest.mock('sonner', () => ({ Toaster: () => null, toast: { success: jest.fn(), e
 jest.mock('@/components/favorite-button', () => ({ FavoriteButton: ({ id }: { id: number }) => <button data-media-id={id}>Favorite</button>, useFavoriteToggle: () => ({ favorited: false, busy: false, toggle: jest.fn() }) }));
 jest.mock('@/library/SaveToggle', () => ({ SaveToggle: ({ mediaUlid }: { mediaUlid: string }) => <button data-media-ulid={mediaUlid}>Save to Library</button>, useSaveToggle: () => ({ shown: false, busy: false, toggle: jest.fn(), dialogs: null }) }));
 jest.mock('@/media/MediaPlayer', () => ({ MediaPlayer: ({ item, onImageSettled }: { item: { video: { master_url: string } }; onImageSettled?: () => void }) => <div data-testid="player">{item.video?.master_url}{onImageSettled && <button type="button" onClick={onImageSettled}>Finish loading image</button>}</div> }));
+jest.mock('@/media/heifPhoto', () => ({ ...jest.requireActual<typeof import('@/media/heifPhoto')>('@/media/heifPhoto'), prepareHeifPreview: async () => new Blob(['jpeg']) }));
 jest.mock('@/events/sharedFiles', () => ({ registerShareTarget: jest.fn() }));
 
 const event = { ulid: 'event-one', name: 'Welcome', description: 'Welcome gathering', visibility: 'everyone', timezone: 'UTC', starts_at: null, ends_at: null, can_manage: true, member_ids: [] };
@@ -270,6 +271,75 @@ describe('EventsPage', () => {
     expect(await screen.findByRole('link', { name: 'Open Welcome video' })).toBeInTheDocument();
   });
 
+  it('approves from a tile and rejects only the selected pending uploads in Details', async () => {
+    const photo = (id: number) => ({ ...media, id, ulid: `photo-${id}`, purpose: 'event', type: 'photo', title: `Photo ${id}`, under_review: true,
+      review: { pending: true, batch_original_url: `/original/${id}`, review_version: `v${id}`, requires_original_check: false } });
+    mockRequests([photo(1), photo(2), media]);
+    jest.mocked(fetchWrapper.post).mockResolvedValue({ success: true });
+    render(<EventsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve Photo 1' }));
+    expect(window.location.search).toBe('');
+    expect(screen.getByRole('button', { name: 'Approve 0 photos' })).toBeDisabled();
+    fireEvent.load(screen.getByAltText('Original Photo 1'));
+    fireEvent.click(screen.getByRole('button', { name: 'Approve 1 photo' }));
+    await waitFor(() => expect(fetchWrapper.post).toHaveBeenCalledWith('/api/admin/media/1/moderate', { action: 'approve', pending_event_photo: true, review_version: 'v1' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Details view' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Reject Photo 2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all loaded items' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reject selected (2)' }));
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('same verified original');
+    fireEvent.change(screen.getByLabelText(/Reason for rejection/), { target: { value: ' Blurry ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm rejection' }));
+    await waitFor(() => expect(fetchWrapper.post).toHaveBeenCalledTimes(3));
+    for (const id of [1, 2]) expect(fetchWrapper.post).toHaveBeenCalledWith(`/api/admin/media/${id}/moderate`, {
+      action: 'reject', notes: 'Blurry', pending_event_review: true, review_version: `v${id}`,
+    });
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  });
+
+  it('checks selected HEIC originals automatically and leaves failed checks pending', async () => {
+    const photo = (id: number) => ({ ...media, id, ulid: `heic-${id}`, purpose: 'event', type: 'photo', title: `HEIC ${id}`, mime_type: 'image/heic', under_review: true,
+      review: { pending: true, display_url: `/display/${id}`, original_url: `https://storage.test/${id}`, original_filename: 'image.heic', original_size_bytes: 3, review_version: `v${id}`, requires_original_check: true } });
+    mockRequests([photo(1), photo(2), photo(3)]);
+    window.history.replaceState({}, '', '/events?review=1');
+    const original = global.fetch;
+    const create = URL.createObjectURL;
+    const revoke = URL.revokeObjectURL;
+    global.fetch = jest.fn().mockResolvedValueOnce({ ok: true, body: null, headers: new Headers(), blob: async () => new Blob(['abc']) }).mockResolvedValue({ ok: false });
+    URL.createObjectURL = jest.fn(() => `blob:${window.location.origin}/decoded`);
+    URL.revokeObjectURL = jest.fn();
+    jest.mocked(fetchWrapper.post).mockResolvedValue({ success: true });
+    try {
+      render(<EventsPage />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Select' }));
+      for (const id of [1, 2]) fireEvent.click(screen.getByRole('checkbox', { name: `Select HEIC ${id}` }));
+      expect(global.fetch).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Approve selected (2)' }));
+      const decoded = await screen.findByAltText('Original HEIC 1');
+      expect(decoded).toHaveAttribute('src', `blob:${window.location.origin}/decoded`);
+      await screen.findByText('Preview unavailable');
+      expect(global.fetch).toHaveBeenCalledTimes(2);
+      fireEvent.load(screen.getByAltText('Display HEIC 1'));
+      const confirm = screen.getByRole('checkbox', { name: /I checked/ });
+      expect(confirm).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.load(decoded);
+      fireEvent.click(confirm);
+      fireEvent.click(screen.getByRole('button', { name: 'Approve 1 photo' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(fetchWrapper.post).toHaveBeenCalledTimes(1);
+      expect(fetchWrapper.post).toHaveBeenCalledWith('/api/admin/media/1/moderate', {
+        action: 'approve', pending_event_review: true, notes: null, review_version: 'v1',
+      });
+      expect(URL.revokeObjectURL).toHaveBeenCalled();
+    } finally {
+      global.fetch = original;
+      URL.createObjectURL = create;
+      URL.revokeObjectURL = revoke;
+    }
+  });
+
   it('gives organizers a review queue that advances after each decision', async () => {
     const queue = [
       { ...media, id: 21, ulid: 'p1', title: 'First pending', under_review: true, review: { pending: true, review_version: 'v1', requires_original_check: false, original_url: null, original_size_bytes: 5, original_filename: 'a.jpg' } },
@@ -287,12 +357,12 @@ describe('EventsPage', () => {
     fireEvent.click(await screen.findByRole('link', { name: 'Awaiting review (2)' }));
     expect(await screen.findByRole('heading', { name: 'Awaiting review' })).toBeInTheDocument();
     await waitFor(() => expect(fetchWrapper.get).toHaveBeenCalledWith('/api/events/media?page=1&review=1'));
-    // No bulk selection here: Save and ZIP downloads cannot include unapproved uploads.
+    // Selection in the review queue is for moderation only.
     expect(await screen.findByRole('link', { name: 'Open First pending' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Select' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Select' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Details view' }));
-    expect(screen.queryByRole('checkbox', { name: 'Select all loaded items' })).toBeNull();
-    expect(screen.queryByRole('checkbox', { name: 'Select First pending' })).toBeNull();
+    expect(screen.getByRole('checkbox', { name: 'Select all loaded items' })).toBeEnabled();
+    expect(screen.getByRole('checkbox', { name: 'Select First pending' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Gallery view' }));
     fireEvent.click(await screen.findByRole('link', { name: 'Open First pending' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));

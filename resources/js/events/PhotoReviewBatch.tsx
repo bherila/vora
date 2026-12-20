@@ -1,7 +1,8 @@
-import { Check, Images } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import { StoredHeifImage } from '@/admin/HeifOriginalReview';
 import { reviewRequest, runReviewBatch } from '@/admin/mediaReview';
 import { ProtectedImage } from '@/components/protected-image';
 import { Button } from '@/components/ui/button';
@@ -11,7 +12,9 @@ import type { EventMediaItem } from '@/events/types';
 import { fetchWrapper } from '@/fetchWrapper';
 
 interface Props {
-  items: EventMediaItem[];
+  photos: Candidate[];
+  single: boolean;
+  onCancel: () => void;
   onFinished: () => void;
 }
 
@@ -20,29 +23,32 @@ interface Candidate {
   name: string;
   previews: { label: string; src: string }[];
   version: string;
+  heif: Pick<EventMediaItem, 'mime_type' | 'url'> & { download_url: string; size_bytes: number | null; original_filename: string } | null;
 }
 
-function candidates(items: EventMediaItem[]): Candidate[] {
+export function candidates(items: EventMediaItem[]): Candidate[] {
   return items.flatMap((item) => {
     const review = item.review;
-    const src = review?.batch_original_url;
+    const src = review?.requires_original_check ? review.original_url : review?.batch_original_url;
     if (item.type !== 'photo' || item.purpose !== 'event' || item.upload_status !== 'ready'
       || item.submitted === false || item.live || !review?.pending || !review.review_version
-      || review.preparing || review.requires_original_check !== false || !src) return [];
+      || review.preparing || !src || (review.requires_original_check && !review.display_url)) return [];
+    const heif = review.requires_original_check ? {
+      download_url: src, url: item.url, size_bytes: review.original_size_bytes,
+      original_filename: review.original_filename, mime_type: item.mime_type,
+    } : null;
     const previews = [{ label: 'Original', src }];
     if (item.thumbnail_url) previews.push({ label: 'Thumbnail', src: item.thumbnail_url });
     if (review.display_url) previews.push({ label: 'Display', src: review.display_url });
-    return [{ id: item.id, name: item.title || review.original_filename || 'Photo', previews, version: review.review_version }];
+    return [{ id: item.id, name: item.title || review.original_filename || 'Photo', previews, heif, version: review.review_version }];
   });
 }
 
 /** Freeze the current page on open. Polling and newly uploaded photos cannot expand a batch. */
-export function PhotoReviewBatch({ items, onFinished }: Props) {
-  const available = candidates(items);
-  const [photos, setPhotos] = useState<Candidate[]>([]);
+export function PhotoReviewBatch({ photos, single, onFinished, onCancel }: Props) {
   const [images, setImages] = useState<Record<string, 'loaded' | 'failed'>>({});
   const [excluded, setExcluded] = useState<number[]>([]);
-  const [confirmed, setConfirmed] = useState(false);
+  const [confirmed, setConfirmed] = useState(single);
   const stateOf = (photo: Candidate) => {
     const states = photo.previews.map(({ label }) => images[`${photo.id}-${label}`]);
     if (states.includes('failed')) return 'failed';
@@ -60,30 +66,25 @@ export function PhotoReviewBatch({ items, onFinished }: Props) {
     const total = selected.length;
     setProgress({ done: 0, total });
     const errors = await runReviewBatch(selected, async (photo) => {
-      const response: unknown = await fetchWrapper.post(...reviewRequest(photo.id, photo.version, { action: 'approve', pendingEventPhoto: true }));
+      const response: unknown = await fetchWrapper.post(...reviewRequest(photo.id, photo.version, photo.heif ? { action: 'approve', pendingEventReview: true, note: '' } : { action: 'approve', pendingEventPhoto: true }));
       return typeof response === 'object' && response !== null && 'success' in response && response.success === true
         ? null : 'Approval was not confirmed.';
     }, (done) => setProgress({ done, total }));
     const approved = total - errors.length;
     running.current = false;
     setProgress(null);
-    setPhotos([]);
     if (approved === total) toast.success(`Approved ${approved} ${total === 1 ? 'photo' : 'photos'}.`);
     else toast.error(`Approved ${approved} of ${total} ${total === 1 ? 'photo' : 'photos'}. Review the remaining items again.`);
     onFinished();
   };
 
-  if (!available.length && !photos.length) return null;
-  return <>
-    <Button onClick={() => { setImages({}); setExcluded([]); setConfirmed(false); setPhotos(available); }}>
-      <Images aria-hidden="true" />Review photos in bulk
-    </Button>
-    <Dialog open={photos.length > 0} onOpenChange={(open) => { if (!open && !running.current) setPhotos([]); }}>
+  return <Dialog open onOpenChange={(open) => { if (!open && !running.current) onCancel(); }}>
       <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-3xl" showCloseButton={!progress}>
         <DialogHeader>
-          <DialogTitle>Approve photos</DialogTitle>
+          <DialogTitle>{single ? 'Approve photo' : 'Approve photos'}</DialogTitle>
           <DialogDescription>
-            Review this page and tap any photo to leave it pending. Videos, Live Photos and photos requiring an original check are reviewed individually.
+            Compare the original with the copies attendees see. HEIC originals are checked automatically.
+            {!single && ' Tap a photo to leave it pending. Review videos and Live Photos individually.'}
           </DialogDescription>
         </DialogHeader>
         <div className="flex min-h-0 flex-col gap-2 overflow-y-auto p-1">
@@ -92,18 +93,22 @@ export function PhotoReviewBatch({ items, onFinished }: Props) {
             const checked = state === 'selected';
             return <button key={photo.id} type="button" aria-label={photo.name} aria-pressed={checked}
               className="relative flex w-full shrink-0 gap-1 overflow-hidden rounded-lg bg-muted focus-visible:ring-2 focus-visible:ring-ring aria-pressed:ring-2 aria-pressed:ring-primary"
-              disabled={!state || state === 'failed' || !!progress}
+              disabled={single || !state || state === 'failed' || !!progress}
               onClick={() => {
                 setConfirmed(false);
                 setExcluded((ids) => checked ? [...ids, photo.id] : ids.filter((id) => id !== photo.id));
               }}>
               {photo.previews.map(({ label, src }) => {
                 const key = `${photo.id}-${label}`;
+                const alt = `${label} ${photo.name}`;
+                const loaded = (): void => setImages((current) => ({ ...current, [key]: current[key] ?? 'loaded' }));
+                const failed = (): void => setImages((current) => ({ ...current, [key]: 'failed' }));
+                const className = 'aspect-square max-h-60 w-full object-contain';
                 return <span key={key} className="min-w-0 flex-1 text-xs">
                   {label}
-                  <ProtectedImage src={src} alt={`${label} ${photo.name}`} className="aspect-square max-h-60 w-full object-contain"
-                    onLoad={() => setImages((current) => ({ ...current, [key]: current[key] ?? 'loaded' }))}
-                    onError={() => setImages((current) => ({ ...current, [key]: 'failed' }))} />
+                  {photo.heif && label === 'Original'
+                    ? <StoredHeifImage item={photo.heif} alt={alt} className={className} onVerified={loaded} onFailed={failed} />
+                    : <ProtectedImage src={src} alt={alt} className={className} onLoad={loaded} onError={failed} />}
                 </span>;
               })}
               {checked && <span className="absolute right-2 top-2 rounded-full bg-primary p-1 text-primary-foreground"><Check aria-hidden="true" className="size-4" /></span>}
@@ -113,13 +118,13 @@ export function PhotoReviewBatch({ items, onFinished }: Props) {
             </button>;
           })}
         </div>
-        {!progress && <label className="flex items-center gap-2 text-sm">
+        {!single && !progress && <label className="flex items-center gap-2 text-sm">
           <Checkbox checked={confirmed} disabled={loading > 0 || !selected.length} onCheckedChange={setConfirmed} />
           I checked the originals and copies for the selected photos.
         </label>}
         <DialogFooter className="items-center">
           {progress ? <p role="status">Processing {progress.done} of {progress.total} photos…</p> : <>
-            <Button variant="outline" onClick={() => setPhotos([])}>Cancel</Button>
+            <Button variant="outline" onClick={onCancel}>Cancel</Button>
             {loading > 0 && <span role="status" className="mr-auto text-sm text-muted-foreground">Loading {loading} of {photos.length} previews…</span>}
             <Button disabled={loading > 0 || !selected.length || !confirmed} onClick={() => void approve()}>
               Approve {selected.length} {selected.length === 1 ? 'photo' : 'photos'}
@@ -127,6 +132,5 @@ export function PhotoReviewBatch({ items, onFinished }: Props) {
           </>}
         </DialogFooter>
       </DialogContent>
-    </Dialog>
-  </>;
+  </Dialog>;
 }

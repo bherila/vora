@@ -1,0 +1,203 @@
+import { type FormEvent, useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+
+import { BROWSING_PAGE_WIDTH } from '@/components/page-width';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { fetchWrapper } from '@/fetchWrapper';
+import { formatBytes } from '@/media/types';
+
+type Sort = 'views' | 'downloads' | 'bytes';
+
+interface Numbers {
+  views: number;
+  plays: number;
+  downloads: number;
+  bytes_sent: number;
+}
+
+interface EventRow extends Numbers {
+  event: { ulid: string; name: string } | null;
+  items: number;
+}
+
+interface EventsResponse {
+  range: { from: string; to: string };
+  totals: Numbers & { items: number };
+  data: EventRow[];
+}
+
+interface ItemRow extends Numbers {
+  ulid: string;
+  title: string | null;
+  type: string;
+  uploader: { id: number; name: string } | null;
+}
+
+interface ItemsResponse {
+  event: { ulid: string; name: string } | null;
+  data: ItemRow[];
+}
+
+const SORT_LABELS: Record<Sort, string> = { views: 'Views', downloads: 'Downloads', bytes: 'Bandwidth' };
+
+function isoDay(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+function daysAgo(days: number): string {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() - days);
+  return isoDay(date);
+}
+
+function failure(error: unknown, fallback: string): string {
+  return typeof error === 'string' ? error : error instanceof Error ? error.message : fallback;
+}
+
+/** Where to see an item: the Event viewer, or its media page outside any Event. */
+function itemHref(event: { ulid: string } | null, ulid: string): string {
+  return event ? `/events?event_ulid=${encodeURIComponent(event.ulid)}&item=${encodeURIComponent(ulid)}` : `/m/${encodeURIComponent(ulid)}`;
+}
+
+/**
+ * Admins only: how often media was viewed, played and downloaded, and the
+ * bandwidth original downloads used, by Event and item. The viewer's Activity
+ * section says who.
+ */
+export function MediaStatsPage() {
+  // The default range: the last 30 days, through today (UTC).
+  const [initial] = useState(() => ({ from: daysAgo(29), to: daysAgo(0) }));
+  const [from, setFrom] = useState(initial.from);
+  const [to, setTo] = useState(initial.to);
+  const [applied, setApplied] = useState(initial);
+  const [sort, setSort] = useState<Sort>('views');
+  const [response, setResponse] = useState<EventsResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [open, setOpen] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError('');
+    const params = new URLSearchParams({ from: applied.from, to: applied.to, sort });
+    (fetchWrapper.get(`/api/admin/media-stats/events?${params}`) as Promise<EventsResponse>)
+      .then((result) => { if (active) setResponse(result); })
+      .catch((caught: unknown) => { if (active) setError(failure(caught, 'Failed to load views and downloads.')); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [applied, sort]);
+
+  const apply = (event: FormEvent): void => {
+    event.preventDefault();
+    setOpen(null);
+    setApplied({ from, to });
+  };
+  const preset = (days: number): void => {
+    const next = { from: daysAgo(days - 1), to: daysAgo(0) };
+    setFrom(next.from);
+    setTo(next.to);
+    setOpen(null);
+    setApplied(next);
+  };
+  const totals = response?.totals;
+
+  return <div className={`mx-auto space-y-6 px-4 py-6 ${BROWSING_PAGE_WIDTH}`}>
+    <div>
+      <h1 className="text-2xl font-semibold">Views &amp; downloads</h1>
+      <p className="mt-1 text-sm text-muted-foreground">
+        How often media was viewed, played and downloaded, by Event. A view or play counts once per person and day, downloads every time, and the uploader’s own use never counts.
+        Bandwidth is what original downloads sent; display copies and video stream from storage and are not included. Open an item for who viewed and downloaded it (kept 90 days).
+      </p>
+    </div>
+    <form onSubmit={apply} className="flex flex-wrap items-end gap-3">
+      <div className="grid gap-1"><Label htmlFor="stats-from">From</Label><Input id="stats-from" type="date" value={from} max={to} onChange={(event) => setFrom(event.target.value)} /></div>
+      <div className="grid gap-1"><Label htmlFor="stats-to">To</Label><Input id="stats-to" type="date" value={to} min={from} onChange={(event) => setTo(event.target.value)} /></div>
+      <Button type="submit">Show</Button>
+      <div role="group" aria-label="Quick ranges" className="flex gap-1">
+        {[7, 30, 90, 365].map((days) => <Button key={days} type="button" variant="ghost" size="sm" onClick={() => preset(days)}>{days === 365 ? 'Year' : `${days} days`}</Button>)}
+      </div>
+      <div className="ml-auto grid gap-1"><Label htmlFor="stats-sort">Sort by</Label>
+        <select id="stats-sort" className="h-9 rounded-md border bg-background px-2 text-sm" value={sort} onChange={(event) => { setSort(event.target.value as Sort); setOpen(null); }}>
+          {(Object.keys(SORT_LABELS) as Sort[]).map((key) => <option key={key} value={key}>{SORT_LABELS[key]}</option>)}
+        </select>
+      </div>
+    </form>
+    {response && response.range.from !== applied.from && <p role="status" className="text-sm text-muted-foreground">Ranges are limited to a year: showing {response.range.from} to {response.range.to}.</p>}
+    {totals && <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5" aria-label="Totals for the range">
+      {([['Views', totals.views.toLocaleString()], ['Plays', totals.plays.toLocaleString()], ['Downloads', totals.downloads.toLocaleString()], ['Bandwidth', formatBytes(totals.bytes_sent)], ['Items', totals.items.toLocaleString()]] as const)
+        .map(([label, value]) => <div key={label} className="rounded border p-3"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="text-xl font-semibold">{value}</dd></div>)}
+    </dl>}
+    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    {loading ? <p role="status" className="text-sm text-muted-foreground">Loading views and downloads…</p> : response && <div className="overflow-x-auto">
+      <Table>
+        <TableHeader><TableRow><TableHead>Event</TableHead><TableHead className="text-right">Views</TableHead><TableHead className="text-right">Plays</TableHead><TableHead className="text-right">Downloads</TableHead><TableHead className="text-right">Bandwidth</TableHead><TableHead className="text-right">Items</TableHead></TableRow></TableHeader>
+        <TableBody>
+          {response.data.map((row) => {
+            const key = row.event?.ulid ?? 'none';
+            const name = row.event?.name ?? 'Not in an Event';
+            return [
+              <TableRow key={key}>
+                <TableCell>
+                  <button type="button" className="text-left font-medium underline-offset-4 hover:underline" aria-expanded={open === key} onClick={() => setOpen(open === key ? null : key)}>{name}</button>
+                </TableCell>
+                <TableCell className="text-right tabular-nums">{row.views.toLocaleString()}</TableCell>
+                <TableCell className="text-right tabular-nums">{row.plays.toLocaleString()}</TableCell>
+                <TableCell className="text-right tabular-nums">{row.downloads.toLocaleString()}</TableCell>
+                <TableCell className="text-right tabular-nums">{formatBytes(row.bytes_sent)}</TableCell>
+                <TableCell className="text-right tabular-nums">{row.items.toLocaleString()}</TableCell>
+              </TableRow>,
+              open === key && <TableRow key={`${key}-items`}><TableCell colSpan={6} className="bg-muted/30"><EventItems eventKey={key} range={applied} sort={sort} /></TableCell></TableRow>,
+            ];
+          })}
+          {response.data.length === 0 && <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground">Nothing was viewed or downloaded in this range.</TableCell></TableRow>}
+        </TableBody>
+      </Table>
+    </div>}
+  </div>;
+}
+
+interface EventItemsProps {
+  eventKey: string;
+  range: { from: string; to: string };
+  sort: Sort;
+}
+
+/** The Event's top 50 items for the range and sort. */
+function EventItems({ eventKey, range, sort }: EventItemsProps) {
+  const [response, setResponse] = useState<ItemsResponse | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let active = true;
+    const params = new URLSearchParams({ from: range.from, to: range.to, sort });
+    (fetchWrapper.get(`/api/admin/media-stats/events/${encodeURIComponent(eventKey)}/items?${params}`) as Promise<ItemsResponse>)
+      .then((result) => { if (active) setResponse(result); })
+      .catch((caught: unknown) => { if (active) setError(failure(caught, 'Failed to load this Event’s items.')); });
+    return () => { active = false; };
+  }, [eventKey, range, sort]);
+
+  if (error) return <p role="alert" className="text-sm text-destructive">{error}</p>;
+  if (!response) return <p role="status" className="text-sm text-muted-foreground">Loading items…</p>;
+  return <div className="grid gap-2">
+    <p className="text-xs text-muted-foreground">Top {response.data.length} by {SORT_LABELS[sort].toLowerCase()}. Open one to see who viewed and downloaded it.</p>
+    <Table aria-label={`Top items${response.event ? ` in ${response.event.name}` : ''}`}>
+      <TableHeader><TableRow><TableHead>Item</TableHead><TableHead>Uploader</TableHead><TableHead className="text-right">Views</TableHead><TableHead className="text-right">Plays</TableHead><TableHead className="text-right">Downloads</TableHead><TableHead className="text-right">Bandwidth</TableHead></TableRow></TableHeader>
+      <TableBody>
+        {response.data.map((item) => <TableRow key={item.ulid}>
+          <TableCell><a className="underline underline-offset-4" href={itemHref(response.event, item.ulid)}>{item.title || 'Untitled'}</a>{item.type === 'video' && <span className="ml-1 text-xs text-muted-foreground">video</span>}</TableCell>
+          <TableCell className="text-sm">{item.uploader?.name ?? '—'}</TableCell>
+          <TableCell className="text-right tabular-nums">{item.views.toLocaleString()}</TableCell>
+          <TableCell className="text-right tabular-nums">{item.plays.toLocaleString()}</TableCell>
+          <TableCell className="text-right tabular-nums">{item.downloads.toLocaleString()}</TableCell>
+          <TableCell className="text-right tabular-nums">{formatBytes(item.bytes_sent)}</TableCell>
+        </TableRow>)}
+      </TableBody>
+    </Table>
+  </div>;
+}
+
+const mountEl = document.getElementById('admin-media-stats');
+if (mountEl) createRoot(mountEl).render(<MediaStatsPage />);
