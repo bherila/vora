@@ -122,6 +122,28 @@ Every action except Dismiss asks first and lists what it does:
 A reported profile or message has no content row to remove, so only the account
 actions apply to it.
 
+## Admin activity is recorded
+
+Changes an administrator makes to someone's account or to the site write a row
+to the auth audit table through `App\Services\Admin\AdminActivityLog`, shown
+on Admin → Sign-in & admin activity (`/admin/audit-log`). Each row names the
+administrator, the account acted on when there is one, and a few details.
+
+- Recorded: approvals, account setting changes (each value before and after),
+  suspensions and their lifting, legal holds, restrictions, invites given to
+  one person, permanent account deletions, restored accounts, refused sign-ins
+  allowed again, Event access, report actions, deleted content restored or
+  permanently deleted, page edits, the app icon and short name, and the
+  default storage limit. Administrator role changes and site features already
+  had their own records and keep them.
+- Not recorded as text: anything an administrator typed (ban reasons, notes,
+  page bodies) and a person's birth date. Details hold identifiers, setting
+  names and their values, and the page shows them through an allowlist
+  (`resources/js/admin/admin-activity.tsx`).
+- A permanent deletion keeps only the account number, not its email.
+- Where the change is a database write, the row is written in the same
+  transaction, so a change that cannot be recorded is not made.
+
 ## See also
 
 - [Privacy and visibility](privacy-and-visibility.md)

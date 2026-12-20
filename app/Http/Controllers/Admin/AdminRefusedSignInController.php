@@ -6,8 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\AdminAllowRefusedSignInRequest;
 use App\Http\Requests\Admin\AdminRefusedSignInIndexRequest;
 use App\Models\RefusedSignIn;
+use App\Services\Admin\AdminActivityLog;
 use App\Support\PaginationMeta;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -43,7 +45,13 @@ class AdminRefusedSignInController extends Controller
     /** The next sign-in for this identity creates a new, empty account. */
     public function destroy(AdminAllowRefusedSignInRequest $request, RefusedSignIn $refusedSignIn): JsonResponse
     {
-        $refusedSignIn->delete();
+        DB::transaction(function () use ($request, $refusedSignIn): void {
+            $refusedSignIn->delete();
+            app(AdminActivityLog::class)->record($request, AdminActivityLog::REFUSED_SIGN_IN_LIFTED, null, [
+                'refused_sign_in_id' => $refusedSignIn->id,
+                'purged_user_id' => $refusedSignIn->purged_user_id,
+            ]);
+        });
         Log::info('Refused sign-in allowed again.', ['refused_sign_in_id' => $refusedSignIn->id,
             'purged_user_id' => $refusedSignIn->purged_user_id, 'admin_id' => $request->user()?->id]);
 

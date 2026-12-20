@@ -9,6 +9,7 @@ use App\Models\Media;
 use App\Models\Post;
 use App\Models\Story;
 use App\Models\User;
+use App\Services\Admin\AdminActivityLog;
 use App\Services\Media\AdminMediaResponseService;
 use App\Services\Media\MediaModerationService;
 use App\Services\Media\MediaResponseService;
@@ -19,6 +20,7 @@ use App\Support\StoryPresenter;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class AdminDeletedContentController extends Controller
@@ -30,6 +32,7 @@ class AdminDeletedContentController extends Controller
         private readonly MediaResponseService $mediaResponder,
         private readonly MediaService $mediaService,
         private readonly MediaModerationService $moderation,
+        private readonly AdminActivityLog $activity,
     ) {}
 
     public function index(): View
@@ -52,11 +55,15 @@ class AdminDeletedContentController extends Controller
         ]);
     }
 
-    public function restore(string $type, int $id): JsonResponse
+    public function restore(Request $request, string $type, int $id): JsonResponse
     {
-        $model = $this->findDeleted($this->normalizeType($type), $id);
+        $normalized = $this->normalizeType($type);
+        $model = $this->findDeleted($normalized, $id);
         abort_if($model instanceof Media && $model->user_id === null, 422, 'The uploader no longer exists. Retained files cannot be restored as a publication.');
-        $model->restore();
+        DB::transaction(function () use ($request, $model, $normalized, $id): void {
+            $model->restore();
+            $this->activity->record($request, AdminActivityLog::CONTENT_RESTORED, null, ['type' => $normalized, 'id' => $id, 'owner_user_id' => $this->ownerId($model)]);
+        });
 
         return response()->json(['success' => true, 'message' => 'Content restored.']);
     }
@@ -65,11 +72,13 @@ class AdminDeletedContentController extends Controller
     {
         $normalized = $this->normalizeType($type);
         $model = $this->findDeleted($normalized, $id);
+        $details = ['type' => $normalized, 'id' => $id, 'owner_user_id' => $this->ownerId($model)];
 
         if ($model instanceof Media) {
             if ($model->libraryItems()->exists()) {
                 $this->moderation->reject($model, $request->user(), 'Removed from retained content by an administrator.');
                 $this->mediaService->delete($model);
+                $this->activity->record($request, AdminActivityLog::CONTENT_DELETED, null, [...$details, 'files_retained' => true]);
 
                 return response()->json(['success' => true, 'message' => 'Saved access removed. Files remain retained until their last Library reference is removed.']);
             }
@@ -77,6 +86,7 @@ class AdminDeletedContentController extends Controller
         } else {
             $model->forceDelete();
         }
+        $this->activity->record($request, AdminActivityLog::CONTENT_DELETED, null, [...$details, 'files_retained' => false]);
 
         return response()->json(['success' => true, 'message' => 'Content permanently deleted.']);
     }
@@ -221,6 +231,14 @@ class AdminDeletedContentController extends Controller
     private function type(Request $request): string
     {
         return $this->normalizeType((string) $request->query('type', 'media'));
+    }
+
+    /** The account the content belonged to, for the activity log. */
+    private function ownerId(Model $model): ?int
+    {
+        $owner = $model->getAttribute('user_id');
+
+        return is_numeric($owner) ? (int) $owner : null;
     }
 
     private function normalizeType(string $type): string

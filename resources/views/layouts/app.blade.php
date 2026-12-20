@@ -123,7 +123,7 @@
           $__enabled('interests') ? ['type' => 'link', 'section' => 'Site settings', 'label' => 'Interests', 'href' => route('admin.interests', [], false)] : null,
           $__enabled('galleries') ? ['type' => 'link', 'section' => 'Site settings', 'label' => 'City list', 'href' => route('admin.places', [], false)] : null,
           ['type' => 'link', 'section' => 'Operations', 'label' => 'Email delivery', 'href' => route('admin.mail-deliveries', [], false)],
-          ['type' => 'link', 'section' => 'Operations', 'label' => 'Audit log', 'href' => route('admin.audit-log', [], false)],
+          ['type' => 'link', 'section' => 'Operations', 'label' => 'Sign-in & admin activity', 'href' => route('admin.audit-log', [], false)],
         ])),
       ] : null;
       $__profileHref = $__enabled('galleries') ? route('me', [], false) : ($__enabled('events') && $__isAuthenticated ? '/attendees/'.$__currentUser->id : route('user.settings', [], false));

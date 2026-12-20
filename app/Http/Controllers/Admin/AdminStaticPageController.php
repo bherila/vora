@@ -5,8 +5,10 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\StaticPageRequest;
 use App\Models\StaticPage;
+use App\Services\Admin\AdminActivityLog;
 use App\Support\DefaultStaticPages;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class AdminStaticPageController extends Controller
@@ -25,14 +27,28 @@ class AdminStaticPageController extends Controller
 
     public function store(StaticPageRequest $request): JsonResponse
     {
-        $page = StaticPage::query()->create($this->payload($request));
+        $page = DB::transaction(function () use ($request): StaticPage {
+            $page = StaticPage::query()->create($this->payload($request));
+            app(AdminActivityLog::class)->record($request, AdminActivityLog::STATIC_PAGE_SAVED, null, ['slug' => $page->slug, 'created' => true]);
+
+            return $page;
+        });
 
         return response()->json(['success' => true, 'data' => $page], 201);
     }
 
     public function update(StaticPageRequest $request, StaticPage $staticPage): JsonResponse
     {
-        $staticPage->fill($this->payload($request))->save();
+        DB::transaction(function () use ($request, $staticPage): void {
+            $staticPage->fill($this->payload($request));
+            $changed = array_keys($staticPage->getDirty());
+            $staticPage->save();
+            app(AdminActivityLog::class)->record($request, AdminActivityLog::STATIC_PAGE_SAVED, null, [
+                'slug' => $staticPage->slug,
+                'created' => false,
+                'fields' => array_values(array_intersect(['slug', 'title', 'body_markdown', 'variables', 'is_published', 'show_in_footer', 'footer_label', 'sort_order'], $changed)),
+            ]);
+        });
 
         return response()->json(['success' => true, 'data' => $staticPage]);
     }
