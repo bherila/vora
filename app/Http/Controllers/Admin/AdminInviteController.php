@@ -13,6 +13,7 @@ use App\Services\Auth\SignIn;
 use App\Services\InviteService;
 use App\Services\SettingsService;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -71,6 +72,8 @@ class AdminInviteController extends Controller
                     // Balances are the identity provider's allowances (docs/provider-invites.md).
                     'provider_invite_rules' => $active,
                 ],
+                // How many accounts "issue to all" would give invites to, for its confirmation.
+                'issue_to_all_recipients' => $this->issueToAllRecipients($active)->count(),
                 'users' => $users,
             ],
         ]);
@@ -132,13 +135,7 @@ class AdminInviteController extends Controller
         }
 
         $count = 0;
-        User::query()
-            ->where('can_receive_invites', true)
-            ->whereNull('deactivated_at')
-            ->where('is_disabled', false)
-            ->whereNull('banned_at')
-            ->where('oauth_provider', SignIn::provider())
-            ->whereNotNull('oauth_subject')
+        $this->issueToAllRecipients(atProvider: true)
             ->chunkById(200, function ($users) use ($quantity, $expiresAt, $admin, &$count): void {
                 foreach ($users as $user) {
                     IssueProviderInviteAllowance::dispatch($user->id, $admin->id, $quantity, $expiresAt?->toIso8601String())
@@ -152,6 +149,21 @@ class AdminInviteController extends Controller
             'success' => true,
             'message' => "Issuing {$quantity} invite(s) to {$count} user(s) at the identity provider. This takes about {$minutes} minute(s).",
         ]);
+    }
+
+    /**
+     * The accounts "issue to all" gives invites to. At the provider, only people bound to it
+     * can hold an allowance.
+     *
+     * @return Builder<User>
+     */
+    private function issueToAllRecipients(bool $atProvider): Builder
+    {
+        $query = $this->invites->issueToAllRecipients();
+
+        return $atProvider
+            ? $query->where('oauth_provider', SignIn::provider())->whereNotNull('oauth_subject')
+            : $query;
     }
 
     /**

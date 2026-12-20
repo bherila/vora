@@ -1,6 +1,15 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -16,6 +25,16 @@ interface StaticPage {
   show_in_footer: boolean;
   footer_label: string | null;
   sort_order: number;
+}
+
+interface PageSummary {
+  slug: string;
+  title: string;
+}
+
+interface SeedDefaultsResult {
+  created: PageSummary[];
+  unchanged: PageSummary[];
 }
 
 interface PageForm {
@@ -72,6 +91,24 @@ function payloadFromForm(form: PageForm) {
   };
 }
 
+function listTitles(pages: PageSummary[]): string {
+  return pages.map((page) => page.title).join(', ');
+}
+
+/** What "Add missing default pages" did, for the result notice. */
+function seedResultMessage(result: SeedDefaultsResult): string {
+  if (result.created.length === 0) {
+    return 'All default pages already exist. Nothing was changed.';
+  }
+
+  const added = result.created.length === 1 ? 'Added 1 page' : `Added ${result.created.length} pages`;
+  const kept = result.unchanged.length === 0
+    ? ''
+    : ` Existing ${result.unchanged.length === 1 ? 'page' : 'pages'} left unchanged: ${listTitles(result.unchanged)}.`;
+
+  return `${added}: ${listTitles(result.created)}.${kept}`;
+}
+
 function getErrorMessage(error: unknown): string {
   // fetchWrapper rejects failed responses with a plain string (Laravel's message),
   // so surface that instead of the generic fallback for validation/auth errors.
@@ -82,8 +119,10 @@ function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Request failed.';
 }
 
-function AdminStaticPagesPage() {
+export function AdminStaticPagesPage() {
   const [pages, setPages] = useState<StaticPage[]>([]);
+  const [defaults, setDefaults] = useState<PageSummary[]>([]);
+  const [confirmingSeed, setConfirmingSeed] = useState(false);
   const [selected, setSelected] = useState<StaticPage | null>(null);
   const [form, setForm] = useState<PageForm>(emptyForm());
   const [loading, setLoading] = useState(true);
@@ -95,8 +134,9 @@ function AdminStaticPagesPage() {
     setLoading(true);
     setError('');
     try {
-      const response = await fetchWrapper.get('/api/admin/pages') as { success: boolean; data: StaticPage[] };
+      const response = await fetchWrapper.get('/api/admin/pages') as { success: boolean; data: StaticPage[]; defaults?: PageSummary[] };
       setPages(response.data ?? []);
+      setDefaults(response.defaults ?? []);
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -147,16 +187,22 @@ function AdminStaticPagesPage() {
   const seedDefaults = async (): Promise<void> => {
     setSaving(true);
     setError('');
+    setMessage('');
     try {
-      await fetchWrapper.post('/api/admin/pages/seed-defaults', {});
-      setMessage('Default pages created or refreshed.');
+      const response = await fetchWrapper.post('/api/admin/pages/seed-defaults', {}) as { success: boolean; data: SeedDefaultsResult };
+      setMessage(seedResultMessage(response.data));
+      setConfirmingSeed(false);
       await loadPages();
     } catch (err) {
       setError(getErrorMessage(err));
+      setConfirmingSeed(false);
     } finally {
       setSaving(false);
     }
   };
+
+  const existingSlugs = new Set(pages.map((page) => page.slug));
+  const missingDefaults = defaults.filter((page) => !existingSlugs.has(page.slug));
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
@@ -167,7 +213,26 @@ function AdminStaticPagesPage() {
         </div>
         <div className="flex gap-2">
           <Button type="button" variant="outline" onClick={newPage}>New page</Button>
-          <Button type="button" variant="secondary" disabled={saving} onClick={() => void seedDefaults()}>Seed defaults</Button>
+          <AlertDialog open={confirmingSeed} onOpenChange={(next) => { if (!saving) setConfirmingSeed(next); }}>
+            <Button type="button" variant="secondary" disabled={saving || loading} onClick={() => setConfirmingSeed(true)}>Add missing default pages</Button>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Add missing default pages?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  {missingDefaults.length === 0
+                    ? 'All default pages already exist, so nothing will be added.'
+                    : `This adds the default ${missingDefaults.length === 1 ? 'page' : 'pages'} that don't exist yet: ${listTitles(missingDefaults)}.`}
+                  {' '}Pages that already exist are left unchanged, including any you have edited.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel disabled={saving}>Cancel</AlertDialogCancel>
+                <Button type="button" onClick={() => void seedDefaults()} disabled={saving}>
+                  {saving ? 'Adding…' : 'Add missing pages'}
+                </Button>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         </div>
       </header>
 

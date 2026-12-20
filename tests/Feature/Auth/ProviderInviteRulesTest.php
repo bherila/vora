@@ -270,7 +270,10 @@ class ProviderInviteRulesTest extends TestCase
             $this->bound((string) $subject);
         }
         User::factory()->approved()->create(['can_receive_invites' => false, 'oauth_provider' => 'example', 'oauth_subject' => '99']);
+        User::factory()->approved()->create();
 
+        // The confirmation's count matches who is queued: not the account never bound to the provider.
+        $this->signedIn($admin)->getJson('/api/admin/invites')->assertOk()->assertJsonPath('data.issue_to_all_recipients', 33);
         $this->signedIn($admin)->postJson('/api/admin/invites/issue', ['quantity' => 2])->assertOk();
 
         // The administrator and the 32 members; not the one barred from receiving invites.
