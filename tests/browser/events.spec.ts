@@ -125,6 +125,9 @@ test('attendees discover uploads, browse photos and Save privately without an or
   await expect(viewer.getByRole('img')).toBeVisible();
   await expect(viewer.getByRole('img')).toHaveAttribute('src', /\/asset\/display$/);
   await expect.poll(() => viewer.getByRole('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+  // The 1×1 fixture already fits at its own size, so it has no full size.
+  await expect(viewer.getByRole('button', { name: 'View at full size', exact: true })).toHaveCount(0);
+  await expect(viewer.getByTestId('event-media-surface')).not.toHaveCSS('cursor', 'zoom-in');
   const firstTitle = await viewer.getByRole('heading').textContent();
   await viewer.getByRole('button', { name: 'Next item', exact: true }).click();
   await expect(viewer.getByRole('heading')).toHaveText(secondTitle!);
@@ -185,6 +188,58 @@ test('attendees discover uploads, browse photos and Save privately without an or
   await expect(versions.last()).toHaveAttribute('aria-current', 'true');
   await expect(viewer.getByRole('link', { name: 'Download', exact: true })).toHaveAttribute('href', `/api/events/media/${fixture.media[2].ulid}/download`);
   await expectFitsViewport(page);
+
+  if (testInfo.project.name === 'desktop') {
+    // Full size. The fixture photos are 1×1, so a display copy larger than
+    // the screen stands in for a camera photo here.
+    await page.route('**/asset/display', (route) => route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="1600"><rect width="2400" height="1600" fill="#2a7"/><circle cx="1800" cy="800" r="200" fill="#fff"/></svg>',
+    }));
+    await page.goto(`/events?event_ulid=${fixture.event.ulid}&item=${fixture.media[1].ulid}`);
+    const surface = viewer.getByTestId('event-media-surface');
+    const photo = surface.locator('img');
+    await expect.poll(() => photo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(2400);
+    await expect(surface).toHaveCSS('cursor', 'zoom-in');
+    const fitted = await photo.evaluate((image: HTMLImageElement) => {
+      const box = image.getBoundingClientRect();
+      const scale = Math.min(box.width / image.naturalWidth, box.height / image.naturalHeight);
+      return { left: box.left + (box.width - image.naturalWidth * scale) / 2, top: box.top + (box.height - image.naturalHeight * scale) / 2, scale };
+    });
+    // Click three quarters of the way across the picture, at its middle.
+    const point = { x: fitted.left + 1800 * fitted.scale, y: fitted.top + 800 * fitted.scale };
+    await page.mouse.click(point.x, point.y);
+    await expect(viewer.getByText('Full size', { exact: true })).toBeVisible();
+    await expect(viewer.getByRole('button', { name: 'Fit the photo to the screen', exact: true })).toBeVisible();
+    await expect.poll(() => photo.evaluate((image: HTMLImageElement) => image.getBoundingClientRect().width)).toBe(2400);
+    // The clicked point of the picture stays under the pointer.
+    const under = await photo.evaluate((image: HTMLImageElement, { x, y }) => {
+      const box = image.getBoundingClientRect();
+      return { x: x - box.left, y: y - box.top };
+    }, point);
+    expect(Math.abs(under.x - 1800)).toBeLessThan(3);
+    expect(Math.abs(under.y - 800)).toBeLessThan(3);
+    await page.screenshot({ path: testInfo.outputPath('event-viewer-full-size.png') });
+    // A drag pans the photo and stays at full size.
+    const scrolled = (): Promise<number> => surface.evaluate((stage) => stage.scrollLeft);
+    const before = await scrolled();
+    await page.mouse.move(point.x, point.y);
+    await page.mouse.down();
+    await page.mouse.move(point.x - 120, point.y, { steps: 4 });
+    await page.mouse.up();
+    await expect.poll(scrolled).toBeGreaterThan(before + 100);
+    await expect(viewer.getByText('Full size', { exact: true })).toBeVisible();
+    // Esc fits the photo again and leaves the viewer open; Z switches back.
+    await page.keyboard.press('Escape');
+    await expect(viewer.getByText('Full size', { exact: true })).toHaveCount(0);
+    await expect(viewer).toBeVisible();
+    await expect.poll(() => photo.evaluate((image: HTMLImageElement) => image.getBoundingClientRect().width)).toBeLessThan(2400);
+    await page.keyboard.press('z');
+    await expect(viewer.getByText('Full size', { exact: true })).toBeVisible();
+    await viewer.getByRole('button', { name: 'Fit the photo to the screen', exact: true }).click();
+    await expect(viewer.getByText('Full size', { exact: true })).toHaveCount(0);
+    expect(assetRequests.filter((path) => path.endsWith('/asset/original'))).toEqual([]);
+  }
 });
 
 test('organizers create and edit an Event on its own page, and return to the Event', async ({ page, request }, testInfo) => {
