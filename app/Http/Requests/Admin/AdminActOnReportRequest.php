@@ -30,7 +30,10 @@ class AdminActOnReportRequest extends FormRequest
     {
         return [
             'action' => ['required', Rule::in(self::ACTIONS)],
+            // For admins: kept with the report (and a legal hold).
             'notes' => ['nullable', 'string', 'max:1000'],
+            // Shown to the person on their ban notice; suspensions only.
+            'reason_for_person' => ['nullable', 'string', 'max:1000', 'prohibited_unless:action,suspend_owner'],
         ];
     }
 }

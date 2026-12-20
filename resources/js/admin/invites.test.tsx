@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { AdminInvitesPage } from '@/admin/invites';
 import { fetchWrapper } from '@/fetchWrapper';
@@ -7,9 +7,20 @@ jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), put: jest.f
 
 const get = jest.mocked(fetchWrapper.get);
 const put = jest.mocked(fetchWrapper.put);
+const post = jest.mocked(fetchWrapper.post);
 
-function response(minimum_age: number | null = 18, age_verification_required = false) {
-  return { success: true, data: { settings: { minimum_age, age_verification_required }, users: [] } };
+function response(minimum_age: number | null = 18, age_verification_required = false, issue_to_all_recipients = 12, provider_invite_rules = false) {
+  return { success: true, data: { settings: { minimum_age, age_verification_required, provider_invite_rules }, issue_to_all_recipients, users: [] } };
+}
+
+async function openIssueConfirmation(quantity: string, expiry = ''): Promise<HTMLElement> {
+  const button = await screen.findByRole('button', { name: 'Issue to all users' });
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.change(screen.getByLabelText('Quantity per user'), { target: { value: quantity } });
+  fireEvent.change(screen.getByLabelText('Expires in (days)'), { target: { value: expiry } });
+  fireEvent.click(button);
+
+  return screen.findByRole('alertdialog');
 }
 
 beforeEach(() => {
@@ -96,4 +107,60 @@ it('shows searchable referrals with local balances and account status', async ()
   expect(screen.getByText('3 invite(s)')).toBeInTheDocument();
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'first' } });
   expect(screen.queryByText('Second')).not.toBeInTheDocument();
+});
+
+it('confirms exactly who gets how many invites before issuing to everyone, and Cancel issues nothing', async () => {
+  render(<AdminInvitesPage />);
+  expect(await screen.findByText('12 people can receive invites.')).toBeInTheDocument();
+  const dialog = await openIssueConfirmation('2', '30');
+
+  expect(dialog).toHaveTextContent('Give 2 invites to each of 12 people?');
+  expect(dialog).toHaveTextContent('Everyone who can receive invites and is not deactivated, disabled or banned gets 2 invites added to their balance. No invitations are sent.');
+  expect(dialog).toHaveTextContent('These invites expire in 30 days.');
+
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+  expect(post).not.toHaveBeenCalled();
+});
+
+it('issues to everyone only once confirmed', async () => {
+  post.mockResolvedValue({ success: true, message: 'Issued 1 invite(s) to 12 user(s).' });
+  render(<AdminInvitesPage />);
+  const dialog = await openIssueConfirmation('1');
+
+  expect(dialog).toHaveTextContent('Give 1 invite to each of 12 people?');
+  expect(dialog).toHaveTextContent('These invites never expire.');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Give 1 invite to 12 people' }));
+
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/api/admin/invites/issue', { quantity: 1, expires_in_days: null }));
+  expect(await screen.findByText('Issued 1 invite(s) to 12 user(s).')).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+});
+
+it('explains that the provider applies the expiry to the whole allowance and paces the changes', async () => {
+  get.mockResolvedValue(response(18, false, 45, true));
+  render(<AdminInvitesPage />);
+  const dialog = await openIssueConfirmation('3');
+
+  expect(dialog).toHaveTextContent('Give 3 invites to each of 45 people?');
+  expect(dialog).toHaveTextContent('Everyone who can receive invites, has signed in through the identity provider, and is not deactivated, disabled or banned gets 3 invites added to their balance.');
+  expect(dialog).toHaveTextContent("The identity provider applies the expiry to each person's whole allowance, so none of their invites will expire, including invites they already have.");
+  expect(dialog).toHaveTextContent('Changes are queued at about 30 a minute, so this takes about 2 minutes.');
+});
+
+it('shows the server refusal when issuing to everyone is rate limited', async () => {
+  post.mockRejectedValue('Invites can be issued to everyone 3 times an hour. Try again later.');
+  render(<AdminInvitesPage />);
+  const dialog = await openIssueConfirmation('1');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Give 1 invite to 12 people' }));
+
+  expect(await screen.findByText('Invites can be issued to everyone 3 times an hour. Try again later.')).toBeInTheDocument();
+});
+
+it('cannot issue to everyone when nobody can receive invites', async () => {
+  get.mockResolvedValue(response(18, false, 0));
+  render(<AdminInvitesPage />);
+
+  expect(await screen.findByText('Nobody can receive invites right now.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Issue to all users' })).toBeDisabled();
 });

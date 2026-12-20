@@ -20,7 +20,15 @@ class AdminStaticPageController extends Controller
     {
         $pages = StaticPage::query()->orderBy('sort_order')->orderBy('title')->get();
 
-        return response()->json(['success' => true, 'data' => $pages]);
+        return response()->json([
+            'success' => true,
+            'data' => $pages,
+            // The built-in pages "Add missing default pages" can create.
+            'defaults' => array_values(array_map(
+                fn (array $page): array => ['slug' => $page['slug'], 'title' => $page['title']],
+                DefaultStaticPages::all(),
+            )),
+        ]);
     }
 
     public function store(StaticPageRequest $request): JsonResponse
@@ -37,16 +45,30 @@ class AdminStaticPageController extends Controller
         return response()->json(['success' => true, 'data' => $staticPage]);
     }
 
+    /**
+     * Create the built-in pages whose slug does not exist yet. A page that already exists is never
+     * changed, so an administrator's edits (legal text in particular) are never overwritten.
+     */
     public function seedDefaults(): JsonResponse
     {
-        foreach (DefaultStaticPages::all() as $page) {
-            StaticPage::query()->updateOrCreate(
-                ['slug' => $page['slug']],
-                array_merge($page, ['variables' => json_encode($page['variables'], JSON_THROW_ON_ERROR)])
+        $created = [];
+        $unchanged = [];
+
+        foreach (DefaultStaticPages::all() as $default) {
+            $page = StaticPage::query()->firstOrCreate(
+                ['slug' => $default['slug']],
+                array_merge($default, ['variables' => json_encode($default['variables'], JSON_THROW_ON_ERROR)])
             );
+
+            $summary = ['slug' => $page->slug, 'title' => $page->title];
+            if ($page->wasRecentlyCreated) {
+                $created[] = $summary;
+            } else {
+                $unchanged[] = $summary;
+            }
         }
 
-        return response()->json(['success' => true]);
+        return response()->json(['success' => true, 'data' => ['created' => $created, 'unchanged' => $unchanged]]);
     }
 
     /**

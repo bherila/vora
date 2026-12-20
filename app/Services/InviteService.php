@@ -50,6 +50,21 @@ class InviteService
     }
 
     /**
+     * The accounts "issue to all" gives invites to: permitted to receive them,
+     * and not deactivated, disabled or banned.
+     *
+     * @return Builder<User>
+     */
+    public function issueToAllRecipients(): Builder
+    {
+        return User::query()
+            ->where('can_receive_invites', true)
+            ->whereNull('deactivated_at')
+            ->where('is_disabled', false)
+            ->whereNull('banned_at');
+    }
+
+    /**
      * Issue `quantity` invites to every user permitted to receive them.
      *
      * @return int Number of users granted.
@@ -62,11 +77,7 @@ class InviteService
 
         $count = 0;
 
-        User::query()
-            ->where('can_receive_invites', true)
-            ->whereNull('deactivated_at')
-            ->where('is_disabled', false)
-            ->whereNull('banned_at')
+        $this->issueToAllRecipients()
             ->chunkById(200, function ($users) use ($quantity, $expiresAt, $issuedBy, &$count): void {
                 foreach ($users as $user) {
                     if ($this->issueGrant($user, $quantity, $expiresAt, $issuedBy) !== null) {

@@ -262,9 +262,11 @@ test('chapters, scene suggestions, frame stepping, and moments with reports on a
     await expect(evidence.getByText('Red shot', { exact: true })).toBeVisible();
     const reported = evidence.getByRole('img', { name: 'Reported frame', exact: true });
     await expect.poll(() => reported.evaluate((image: HTMLImageElement) => image.naturalWidth), { timeout: 15_000 }).toBeGreaterThan(0);
-    admin.once('dialog', (dialog) => void dialog.accept());
     const removed = admin.waitForResponse((response) => /\/api\/admin\/reports\/[0-9]+\/act$/.test(response.url()));
     await card.getByRole('button', { name: 'Remove content', exact: true }).click();
+    const confirm = admin.getByRole('alertdialog', { name: 'Remove this content?' });
+    await expect(confirm.getByText('The reported item is removed.', { exact: true })).toBeVisible();
+    await confirm.getByRole('button', { name: 'Remove', exact: true }).click();
     expect((await removed).ok(), 'Removing the reported moment').toBeTruthy();
     expect((await success<MomentPayload>(recipient, 'GET', `/api/media/by-ulid/${media.ulid}/moments`)).data).toHaveLength(0);
   } finally {
