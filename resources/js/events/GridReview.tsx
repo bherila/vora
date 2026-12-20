@@ -1,0 +1,74 @@
+import { Check, Images, X } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { toast } from 'sonner';
+
+import { reviewRequest, runReviewBatch } from '@/admin/mediaReview';
+import { RejectMediaDialog } from '@/admin/MediaReviewControls';
+import { Button } from '@/components/ui/button';
+import { candidates, PhotoReviewBatch } from '@/events/PhotoReviewBatch';
+import type { EventMediaItem } from '@/events/types';
+import { fetchWrapper } from '@/fetchWrapper';
+
+export function pendingUpload(item: EventMediaItem): item is EventMediaItem & { review: NonNullable<EventMediaItem['review']> } {
+  return item.purpose === 'event' && item.upload_status === 'ready' && item.submitted !== false
+    && !!item.review?.pending && !!item.review.review_version;
+}
+
+type Batch = { action: 'approve'; photos: ReturnType<typeof candidates>; single: boolean }
+  | { action: 'reject'; targets: { id: number; version: string }[]; single: boolean };
+
+/** Keep the exact selection and review versions even if a poll replaces the tiles. */
+export function useGridReview(enabled: boolean, onFinished: () => void) {
+  const [batch, setBatch] = useState<Batch | null>(null);
+  const [rejecting, setRejecting] = useState(false);
+  const running = useRef(false);
+  const close = (): void => setBatch(null);
+  const finish = (): void => { close(); onFinished(); };
+  const reject = async (note: string): Promise<void> => {
+    if (batch?.action !== 'reject' || running.current) return;
+    running.current = true;
+    setRejecting(true);
+    const errors = await runReviewBatch(batch.targets, async ({ id, version }) => {
+      const response: unknown = await fetchWrapper.post(...reviewRequest(id, version, { action: 'reject', note, pendingEventReview: true }));
+      return typeof response === 'object' && response !== null && 'success' in response && response.success === true ? null : 'Rejection was not confirmed.';
+    });
+    const total = batch.targets.length;
+    if (!errors.length) toast.success(`Rejected ${total} ${total === 1 ? 'upload' : 'uploads'}.`);
+    else toast.error(`Rejected ${total - errors.length} of ${total}. Check the refreshed queue.`);
+    running.current = false;
+    setRejecting(false);
+    finish();
+  };
+
+  const actions = (items: EventMediaItem[], placement: 'tile' | 'details' | 'selection' | 'page') => {
+    if (!enabled) return null;
+    const pending = items.filter(pendingUpload);
+    if (!pending.length) return null;
+    const photos = candidates(pending);
+    const single = placement === 'tile' || placement === 'details';
+    const approve = (): void => setBatch({ action: 'approve', photos, single });
+    if (placement === 'page') return photos.length > 0 && <Button onClick={approve}>
+      <Images aria-hidden="true" />Review photos in bulk
+    </Button>;
+    const ask = (): void => setBatch({ action: 'reject', single, targets: pending.map(({ id, review }) => ({ id, version: review.review_version })) });
+    if (!single) return <>
+      {photos.length > 0 && <Button size="sm" onClick={approve}>Approve selected ({photos.length})</Button>}
+      <Button size="sm" variant="destructive" onClick={ask}>Reject selected ({pending.length})</Button>
+      {photos.length < pending.length && <span className="text-xs">Open the other uploads individually to approve.</span>}
+    </>;
+    const item = pending[0]!;
+    const name = item.title || item.review.original_filename;
+    const tile = placement === 'tile';
+    return <div className={tile ? 'pointer-events-none absolute inset-x-0 bottom-0 flex justify-between gap-1 bg-gradient-to-t from-black/70 p-1' : 'flex flex-wrap gap-1'}>
+      {photos.length > 0 && <Button type="button" size={tile ? 'icon' : 'sm'} className="pointer-events-auto rounded-full bg-emerald-700 text-white hover:bg-emerald-800"
+        aria-label={`Approve ${name}`} title="Approve" onClick={approve}>{tile ? <Check aria-hidden="true" /> : 'Approve'}</Button>}
+      <Button type="button" size={tile ? 'icon' : 'sm'} variant="destructive" className="pointer-events-auto ml-auto rounded-full"
+        aria-label={`Reject ${name}`} title="Reject" onClick={ask}>{tile ? <X aria-hidden="true" /> : 'Reject'}</Button>
+    </div>;
+  };
+
+  const dialog = batch?.action === 'approve'
+    ? <PhotoReviewBatch photos={batch.photos} single={batch.single} onCancel={close} onFinished={finish} />
+    : batch && <RejectMediaDialog count={batch.single ? undefined : batch.targets.length} busy={rejecting} onCancel={close} onReject={(reason) => void reject(reason)} />;
+  return { actions, dialog };
+}
