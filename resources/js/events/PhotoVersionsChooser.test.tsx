@@ -122,7 +122,7 @@ describe('Event photo versions', () => {
   it('steps through the picker with the arrow keys, and names no uploader when there is one', async () => {
     const versions = group(6).map((variant) => ({ ...variant, uploader: item.uploader }));
     jest.mocked(fetchWrapper.get).mockResolvedValue({ ...response, data: versions, meta: { ...meta, total: 6 } });
-    render(<Harness shown={versions[1]} />);
+    render(<Harness shown={versions[1]!} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Choose from all 6 versions' }));
     const picker = await screen.findByRole('dialog', { name: '6 versions' });
     const second = within(picker).getByRole('button', { name: 'Version 2' });
