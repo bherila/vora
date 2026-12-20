@@ -6,15 +6,23 @@ metadata summary: location, capture time, and camera information. Format and fil
 size do not establish quality. This is a useful preference, not a proof of image
 fidelity. Every version remains available for inspection, Save, and download.
 
-Open a grouped photo to see a horizontal strip of its visible versions below
-the image. Tap a thumbnail to switch. A check mark and outline identify the
-current photo. **Details** shows the uploader, preferred version, tags and
-metadata for comparison. Save, Favorite and Download act on the selected
-original. Photos with one visible version have no strip.
+Open a grouped photo to see its visible versions as a strip of thumbnails: in
+the top bar on wide screens (even with the sidebar hidden), and at the left of
+the row under the photo on phones. Tap a thumbnail to switch. A ring marks the
+version on screen; there is no "Version 1 of 2" text. The strip never grows,
+wraps or scrolls sideways: wide screens show up to four versions, phones up to
+five, and past that one less and **+N**. A version on screen that is not among
+the first slots, for example one opened from a link, takes the last slot so its
+ring stays visible. Photos with one visible version have no strip.
 
-A redesign of this viewer is planned: a version picker behind **+N** and
-**Ungroup…** in place of **Remove…**. See [Event photo
-viewer](event-photo-viewer.md).
+**+N** opens the version picker, a dialog on wide screens and a bottom sheet on
+phones. It shows every visible version large enough to compare, labelled
+"Preferred" or "Version 2" and, when the group has more than one uploader, the
+uploader. **More versions** loads the next page of a large group. Choosing one
+shows it and closes the picker; ← and → move between versions. Favorite, Save
+and Download act on the version on screen. The details beside the photo say
+how many versions there are and which one is on screen, for example "6
+versions · Version 2".
 
 Grouping applies to JPEG, PNG, HEIC and HEIF photos in the same Event: an
 uploader's own versions (below), and copies from different attendees, such as
@@ -69,11 +77,33 @@ Merging applies to JPEG, PNG, HEIC and HEIF photos. The dialog asks you to
 deselect videos and other formats first. Uploaders can merge their own photos.
 A group that already holds another uploader's version needs an Event
 administrator, who can merge photos from different uploaders in that Event.
-To split a group, open it and choose **Remove…** beside the version strip.
-Each version you may change shows a remove button; choose one, preview and
-confirm. Uploaders can remove their own versions and administrators any
-version. The removed version gets its own card, and the photo you are viewing
-stays open unless you removed it.
+To split a group, open it and choose **Ungroup…**, beside the version line in
+the sidebar (wide screens) or in **Photo details** (phones), or in the version
+picker. It appears only when you may take at least one version out: uploaders
+their own versions, Event administrators any version. Ungroup runs where it
+starts: the sidebar becomes the Ungroup panel, opening if it was hidden and
+returning to how it was afterwards; on phones the details region becomes the
+panel and the row under the photo steps aside. The panel shows every version
+with what will happen to it: **Stays**, **Taking out**, **Admins only** (🔒,
+another uploader's version, for anyone but an administrator) or **Has to
+stay**. The preferred version always stays, so the group keeps a cover. Tap a
+version to mark or unmark it; the photo shows the version tapped last.
+**Ungroup N versions** takes the marked versions out in one change, up to 50 at
+a time: each becomes its own card, and no original is deleted. Until you commit
+or cancel, Back, the strip, previous and next, the sidebar toggle and the arrow
+keys are hidden or inert, and Esc cancels instead of closing the viewer. If the
+photo you opened was taken out, the viewer closes; otherwise it stays open and
+the strip reloads.
+
+The panel is the review step: it shows each version's fate and the button names
+the count. It then sends the marked files to `POST /api/events/media/organize`
+with `action: separate` twice, as every organize action does: the first call
+checks each file's permission and returns a preview with a confirmation token
+bound to that exact selection, and the second applies it. The panel sends the
+confirmation only if the preview counts the same files, and the server refuses
+it if anything changed in between. The server separates all the files in one
+transaction, so a failure leaves no group half split, and refuses the whole
+request if any file is not the actor's to change.
 
 A manual group and its cover are display choices. They do not change ownership,
 permissions, review, original bytes or verified file matches. If the chosen cover

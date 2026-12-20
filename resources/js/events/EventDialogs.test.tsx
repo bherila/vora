@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { CuratorEditor, EventMediaDialog } from '@/events/EventDialogs';
 import type { EventMediaItem, EventProfile } from '@/events/types';
@@ -213,7 +213,7 @@ describe('Event administration and media actions', () => {
       meta: { total: 2, current_page: 1, last_page: 1, per_page: 24, has_more: false },
     });
     render(<EventMediaDialog item={{ ...item, photo_versions: { visible_count: 2, preferred_ulid: item.ulid, is_preferred: true } }} onClose={jest.fn()} onDeleted={jest.fn()} onNavigate={navigate} onChooseVersion={jest.fn()} hasNext />);
-    const thumbnail = await screen.findByRole('button', { name: 'View version 2 · PNG · Alex' });
+    const thumbnail = await screen.findByRole('button', { name: 'Show version 2 · PNG · Alex' });
     expect(thumbnail).toHaveTextContent('PNG');
     fireEvent.keyDown(thumbnail, { key: 'ArrowRight' });
     fireEvent.touchStart(thumbnail, { touches: [{ clientX: 150, clientY: 20 }] });
@@ -222,27 +222,103 @@ describe('Event administration and media actions', () => {
   });
 
 
-  it('removes another version from the filmstrip after a preview and keeps the photo open', async () => {
+  describe('versions and Ungroup', () => {
+    const grouped: EventMediaItem = { ...item, photo_versions: { visible_count: 3, preferred_ulid: item.ulid, is_preferred: true } };
     const versions = { data: [item, { ...item, ulid: 'copy', owned: false, uploader: attendees[1]! }, { ...item, ulid: 'mine' }], preferred_ulid: item.ulid,
       meta: { total: 3, current_page: 1, last_page: 1, per_page: 24, has_more: false } };
-    jest.mocked(fetchWrapper.get).mockResolvedValue(versions);
-    jest.mocked(fetchWrapper.post).mockResolvedValueOnce({ data: { confirmation: 'review', count: 1, uploaders: 1 } }).mockResolvedValueOnce({ data: { count: 1, uploaders: 1 } });
-    const close = jest.fn();
-    const separated = jest.fn();
-    const refresh = jest.fn();
-    render(<EventMediaDialog item={{ ...item, photo_versions: { visible_count: 3, preferred_ulid: item.ulid, is_preferred: true } }} onClose={close} onDeleted={jest.fn()}
-      onChooseVersion={jest.fn()} onSeparate={separated} canSeparate={(version) => version.owned} onRefresh={refresh} />);
-    expect(screen.queryByRole('button', { name: 'Separate this version' })).toBeNull();
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove…' }));
-    expect(screen.queryByRole('button', { name: /version 2 from the group/ })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Remove version 3 from the group · Alex' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Preview changes' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Separate photo' }));
-    await waitFor(() => expect(separated).toHaveBeenCalled());
-    expect(fetchWrapper.post).toHaveBeenLastCalledWith('/api/events/media/organize', { action: 'separate', event: event.ulid, files: ['mine'], confirmation: 'review' });
-    expect(refresh).toHaveBeenCalled();
-    expect(close).not.toHaveBeenCalled();
-    await waitFor(() => expect(fetchWrapper.get).toHaveBeenCalledTimes(2));
+    const five = { ...versions, data: [...versions.data, { ...item, ulid: 'four' }, { ...item, ulid: 'five' }], meta: { ...versions.meta, total: 5 } };
+    const phone = (): (() => void) => {
+      const { matchMedia } = window;
+      Object.defineProperty(window, 'matchMedia', { configurable: true, value: jest.fn(() => ({ matches: false, addEventListener: jest.fn(), removeEventListener: jest.fn() })) });
+      return () => Object.defineProperty(window, 'matchMedia', { configurable: true, value: matchMedia });
+    };
+
+    it('ungroups in the sidebar with everything else inert, then refreshes and keeps the photo open', async () => {
+      jest.mocked(fetchWrapper.get).mockResolvedValue(versions);
+      jest.mocked(fetchWrapper.post).mockResolvedValueOnce({ data: { confirmation: 'review', count: 1, uploaders: 1 } }).mockResolvedValueOnce({ data: { count: 1, uploaders: 1 } });
+      const close = jest.fn();
+      const separated = jest.fn();
+      const refresh = jest.fn();
+      const navigate = jest.fn();
+      render(<EventMediaDialog item={grouped} onClose={close} onDeleted={jest.fn()} onNavigate={navigate} hasNext position="Item 1 of 3"
+        onChooseVersion={jest.fn()} onSeparate={separated} canSeparate={(version) => version.owned} onRefresh={refresh} />);
+      expect(screen.getByRole('banner')).toContainElement(await screen.findByRole('region', { name: 'Photo versions' }));
+      const sidebar = screen.getByRole('complementary', { name: 'Photo details' });
+      expect(await within(sidebar).findByText('3 versions · Preferred')).toBeInTheDocument();
+      fireEvent.click(within(sidebar).getByRole('button', { name: 'Ungroup…' }));
+
+      const panel = within(sidebar).getByRole('region', { name: 'Ungroup' });
+      expect(within(sidebar).queryByRole('button', { name: 'Next item' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+      expect(screen.queryByRole('region', { name: 'Photo versions' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Photo details' })).toBeNull();
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowRight' });
+      expect(navigate).not.toHaveBeenCalled();
+      expect(within(panel).getByRole('button', { name: 'Version 2 · Sam: Admins only' })).toBeInTheDocument();
+      fireEvent.click(within(panel).getByRole('button', { name: 'Version 3 · Alex: Stays' }));
+      fireEvent.click(within(panel).getByRole('button', { name: 'Ungroup 1 version' }));
+      await waitFor(() => expect(separated).toHaveBeenCalled());
+      expect(fetchWrapper.post).toHaveBeenLastCalledWith('/api/events/media/organize', { action: 'separate', event: event.ulid, files: ['mine'], confirmation: 'review' });
+      expect(refresh).toHaveBeenCalled();
+      expect(close).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Next item' })).toBeInTheDocument();
+      await waitFor(() => expect(fetchWrapper.get).toHaveBeenCalledTimes(2));
+    });
+
+    it('opens a hidden sidebar for Ungroup from the picker, and Esc cancels it and hides it again', async () => {
+      jest.mocked(fetchWrapper.get).mockResolvedValue(five);
+      localStorage.setItem('vora.eventViewer.sidebar', 'hidden');
+      const close = jest.fn();
+      render(<EventMediaDialog item={{ ...grouped, photo_versions: { ...grouped.photo_versions!, visible_count: 5 } }} onClose={close} onDeleted={jest.fn()}
+        onChooseVersion={jest.fn()} onSeparate={jest.fn()} canSeparate={(version) => version.owned} />);
+      expect(screen.queryByRole('complementary')).toBeNull();
+      // The strip stays in the top bar with the sidebar hidden.
+      fireEvent.click(await within(screen.getByRole('banner')).findByRole('button', { name: 'Choose from all 5 versions' }));
+      fireEvent.click(within(await screen.findByRole('dialog', { name: '5 versions' })).getByRole('button', { name: 'Ungroup…' }));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: '5 versions' })).toBeNull());
+      expect(screen.getByRole('complementary', { name: 'Photo details' })).toContainElement(screen.getByRole('region', { name: 'Ungroup' }));
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Cancel' }), { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'Ungroup' })).toBeNull());
+      expect(close).not.toHaveBeenCalled();
+      expect(screen.queryByRole('complementary')).toBeNull();
+      expect(localStorage.getItem('vora.eventViewer.sidebar')).toBe('hidden');
+    });
+
+    it('closes the viewer when the photo on screen leaves the group', async () => {
+      jest.mocked(fetchWrapper.get).mockResolvedValue({ ...versions, data: [{ ...item, ulid: 'cover' }, item], preferred_ulid: 'cover', meta: { ...versions.meta, total: 2 } });
+      jest.mocked(fetchWrapper.post).mockResolvedValueOnce({ data: { confirmation: 'review', count: 1, uploaders: 1 } }).mockResolvedValueOnce({ data: { count: 1, uploaders: 1 } });
+      const close = jest.fn();
+      const separated = jest.fn();
+      render(<EventMediaDialog item={{ ...grouped, photo_versions: { visible_count: 2, preferred_ulid: 'cover', is_preferred: false } }} onClose={close} onDeleted={jest.fn()}
+        onChooseVersion={jest.fn()} onSeparate={separated} canSeparate={() => true} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Ungroup…' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Version 2: Stays' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Ungroup 1 version' }));
+      await waitFor(() => expect(close).toHaveBeenCalled());
+      expect(separated).toHaveBeenCalled();
+    });
+
+    it('puts the strip at the left of the phone row and runs Ungroup in the details region', async () => {
+      const restore = phone();
+      try {
+        jest.mocked(fetchWrapper.get).mockResolvedValue(versions);
+        render(<EventMediaDialog item={grouped} onClose={jest.fn()} onDeleted={jest.fn()} onChooseVersion={jest.fn()} onSeparate={jest.fn()} canSeparate={(version) => version.owned} />);
+        const row = screen.getByRole('group', { name: 'Photo actions' });
+        const strip = await within(row).findByRole('region', { name: 'Photo versions' });
+        expect(row.firstElementChild).toBe(strip);
+        expect(row).toContainElement(screen.getByRole('button', { name: 'Favorite' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Photo details' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Ungroup…' }));
+        // The row steps aside; the details region becomes the panel.
+        expect(screen.queryByRole('group', { name: 'Photo actions' })).toBeNull();
+        expect(screen.queryByRole('region', { name: 'Photo details' })).toBeNull();
+        expect(screen.getByRole('region', { name: 'Ungroup versions' })).toContainElement(screen.getByRole('region', { name: 'Ungroup' }));
+        expect(within(screen.getByRole('list', { name: 'Versions to take out' })).getAllByRole('button')).toHaveLength(3);
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        expect(screen.getByRole('group', { name: 'Photo actions' })).toBeInTheDocument();
+        expect(screen.getByRole('region', { name: 'Photo details' })).toBeInTheDocument();
+      } finally { restore(); }
+    });
   });
 
   describe('telling the page when what it shows has loaded', () => {

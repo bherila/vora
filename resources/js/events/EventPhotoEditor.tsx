@@ -8,7 +8,8 @@ import { Input } from '@/components/ui/input';
 import { eventError, type EventMediaItem, type EventProfile } from '@/events/types';
 import { fetchWrapper } from '@/fetchWrapper';
 
-type Action = 'group' | 'move' | 'separate';
+/** Ungrouping runs in the viewer's Ungroup panel, not here. */
+type Action = 'group' | 'move';
 interface Audience {
   name: string;
   visibility: EventProfile['visibility'];
@@ -30,7 +31,7 @@ interface EventPhotoEditorProps {
   onClose: (changed: boolean) => void;
 }
 
-const names = { group: 'Merge into group', move: 'Move to another Event', separate: 'Show as a separate photo' };
+const names = { group: 'Merge into group', move: 'Move to another Event' };
 
 /** The still photo formats Event versions support; videos, GIF and AVIF stay separate. */
 const MERGEABLE = ['image/jpeg', 'image/png', 'image/heic', 'image/heif'];
@@ -75,7 +76,7 @@ export function EventPhotoEditor({ action, photos, destinations, onClose }: Even
       const { data } = await fetchWrapper.post('/api/events/media/organize', body) as { data: Preview };
       if (!preview) setPreview(data);
       else {
-        toast.success(move ? 'Moved to ' + data.destination?.name : group ? 'Merged into one group' : 'Photo separated');
+        toast.success(move ? 'Moved to ' + data.destination?.name : 'Merged into one group');
         onClose(true);
       }
     } catch (err) {
@@ -92,8 +93,7 @@ export function EventPhotoEditor({ action, photos, destinations, onClose }: Even
         <DialogTitle>{names[action]}</DialogTitle>
         <DialogDescription>
           {move ? 'Moving changes who can see these photos. Saved Library copies stay with their owners.'
-            : group ? 'The selected cards become one card in ' + source?.name + ', with every version of each. Each person sees only the versions they have access to. All originals are kept.'
-            : 'This version gets its own card in ' + source?.name + '. All originals are kept.'}
+            : 'The selected cards become one card in ' + source?.name + ', with every version of each. Each person sees only the versions they have access to. All originals are kept.'}
         </DialogDescription>
       </DialogHeader>
       <fieldset disabled={busy || !!preview} className="grid min-w-0 gap-3 text-sm">
@@ -137,7 +137,7 @@ export function EventPhotoEditor({ action, photos, destinations, onClose }: Even
         {preview && <Button variant="ghost" disabled={busy} onClick={() => setPreview(null)}>Edit</Button>}
         <Button variant="outline" disabled={busy} onClick={() => onClose(false)}>Cancel</Button>
         <Button disabled={busy || unsupported > 0 || (move && !destination) || (byFolder && !folder.trim())} onClick={() => void submit()}>
-          {!preview ? 'Preview changes' : move ? 'Move photos' : group ? 'Merge photos' : 'Separate photo'}
+          {!preview ? 'Preview changes' : move ? 'Move photos' : 'Merge photos'}
         </Button>
       </DialogFooter>
     </DialogContent>

@@ -12,9 +12,9 @@ document disagree, this document wins.
 | Part | Status |
 | --- | --- |
 | Layout: sidebar and phone details (remembered per browser), navigation, actions without a ⋯ menu, tooltips, the heart, comments, Report… and Delete… | Built |
-| The photo scaled down to fit | Built, except that the version strip still sits under the photo until the version picker lands |
+| The photo scaled down to fit | Built |
 | Save as a toggle with unsave | Built |
-| Version strip in the top bar, version picker, Ungroup | Planned |
+| Version strip in the top bar, version picker, Ungroup | Built; see [Event photo versions](event-photo-versions.md) |
 | Full size (click to zoom) | Built |
 | Sharing section and sheet, Send privately, Copy link | Planned; its server endpoint (`GET /api/chat/media/{ulid}/sends`) is built |
 

@@ -181,12 +181,16 @@ test('attendees discover uploads, browse photos and Save privately without an or
 
   await page.goto(`/events?event_ulid=${fixture.event.ulid}&item=${fixture.media[1].ulid}`);
   const strip = viewer.getByRole('region', { name: 'Photo versions' });
-  const versions = strip.getByRole('button', { name: /^View version / });
+  const versions = strip.getByRole('button', { name: /^Show / });
   await expect(versions).toHaveCount(2);
   await expect(versions.first()).toHaveAttribute('aria-current', 'true');
   await expect(versions.last()).toBeInViewport({ ratio: 1 });
   await expect.poll(() => strip.locator('img').evaluateAll((images: HTMLImageElement[]) => images.filter((image) => image.naturalWidth > 0).length)).toBe(2);
-  await expect(strip.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
+  // Two versions fit whole: no +N. Wide screens keep the strip in the top bar.
+  await expect(strip.getByRole('button', { name: /^Choose from all / })).toHaveCount(0);
+  if (!testInfo.project.use.isMobile) await expect(viewer.getByRole('banner').getByRole('region', { name: 'Photo versions' })).toBeVisible();
+  // An attendee may not take another uploader's version out.
+  await expect(viewer.getByRole('button', { name: 'Ungroup…', exact: true })).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('event-versions.png') });
   await versions.last().click();
   await expect(viewer.getByRole('heading')).toHaveText(fixture.media[2].title);
@@ -245,6 +249,92 @@ test('attendees discover uploads, browse photos and Save privately without an or
     await expect(viewer.getByText('Full size', { exact: true })).toHaveCount(0);
     expect(assetRequests.filter((path) => path.endsWith('/asset/original'))).toEqual([]);
   }
+});
+
+test('uploaders compare versions in the picker and ungroup several at once', async ({ page, request }, testInfo) => {
+  const suffix = `Event versions ${testInfo.project.name}`;
+  const accounts = await (await request.get('/__browser/fixtures', { headers: { 'x-browser-name-suffix': suffix } })).json() as TestAccounts;
+  const response = await request.get('/__browser/event-fixtures', {
+    headers: { 'x-browser-owner': String(accounts.alice.id), 'x-browser-saver': String(accounts.bob.id), 'x-browser-name-suffix': suffix },
+  });
+  expect(response.ok()).toBeTruthy();
+  const fixture = await response.json() as EventFixtures;
+  const group = fixture.media.slice(4, 10);
+  const phone = !!testInfo.project.use.isMobile;
+  await login(page, accounts.alice, `Alice ${suffix}`, '/events');
+  await page.goto(`/events?event_ulid=${fixture.event.ulid}&item=${group[0]!.ulid}`);
+  const viewer = page.getByRole('dialog');
+  const strip = viewer.getByRole('region', { name: 'Photo versions' });
+  // Six versions: wide screens show three and +3, phones four and +2. The strip never wraps or scrolls.
+  const more = strip.getByRole('button', { name: 'Choose from all 6 versions', exact: true });
+  await expect(more).toHaveText(phone ? '+2' : '+3');
+  await expect(strip.getByRole('button', { name: /^Show / })).toHaveCount(phone ? 4 : 3);
+  if (phone) await expect(viewer.getByRole('group', { name: 'Photo actions' }).getByRole('region', { name: 'Photo versions' })).toBeVisible();
+  else await expect(viewer.getByRole('banner').getByRole('region', { name: 'Photo versions' })).toBeVisible();
+  await expect(more).toBeInViewport({ ratio: 1 });
+  await expectFitsViewport(page);
+
+  await more.click();
+  const picker = page.getByRole('dialog', { name: '6 versions' });
+  await expect(picker.getByRole('button', { name: /^(Preferred|Version \d)$/ })).toHaveCount(6);
+  await expect(picker.getByRole('button', { name: 'Preferred', exact: true })).toHaveAttribute('aria-current', 'true');
+  await expect.poll(() => picker.locator('img').evaluateAll((images: HTMLImageElement[]) => images.filter((image) => image.naturalWidth > 0).length)).toBe(6);
+  await expect(picker.getByRole('button', { name: 'Ungroup…', exact: true })).toBeVisible();
+  // Let the opening animation finish before the screenshot.
+  await expect.poll(() => picker.evaluate((element) => element.getAnimations().length)).toBe(0);
+  await page.screenshot({ path: testInfo.outputPath('event-version-picker.png') });
+  if (!phone) {
+    await expect(picker.getByRole('button', { name: 'Preferred', exact: true })).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(picker.getByRole('button', { name: 'Version 2', exact: true })).toBeFocused();
+  }
+  // A version chosen past the strip's slots takes its last slot, so the ring stays visible.
+  await picker.getByRole('button', { name: 'Version 6', exact: true }).click();
+  await expect(picker).toHaveCount(0);
+  await expect(page).toHaveURL((url) => url.searchParams.get('item') === group[5]!.ulid);
+  await expect(viewer.getByRole('heading')).toHaveText(group[5]!.title);
+  await expect(strip.getByRole('button', { name: /^Show version 6 / })).toHaveAttribute('aria-current', 'true');
+  await expect(strip.getByRole('button', { name: /^Show / })).toHaveCount(phone ? 4 : 3);
+
+  // Ungroup runs where it starts: the sidebar on wide screens, the details region on phones.
+  const details = viewer.getByRole('button', { name: 'Photo details', exact: true });
+  if (phone && await details.getAttribute('aria-expanded') === 'false') await details.click();
+  await viewer.getByRole('button', { name: 'Ungroup…', exact: true }).click();
+  const panel = viewer.getByRole('region', { name: 'Ungroup', exact: true });
+  await expect(panel).toBeVisible();
+  if (phone) await expect(viewer.getByRole('group', { name: 'Photo actions' })).toHaveCount(0);
+  else await expect(viewer.getByRole('complementary', { name: 'Photo details' }).getByRole('region', { name: 'Ungroup', exact: true })).toBeVisible();
+  // Everything else steps aside until it commits or cancels.
+  await expect(viewer.getByRole('button', { name: 'Close', exact: true })).toHaveCount(0);
+  await expect(viewer.getByRole('button', { name: 'Next item', exact: true })).toHaveCount(0);
+  await expect(strip).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Preferred: Stays', exact: true })).toBeVisible();
+  const commit = panel.getByRole('button', { name: 'Ungroup', exact: true });
+  await expect(commit).toBeDisabled();
+  await panel.getByRole('button', { name: 'Version 2: Stays', exact: true }).click();
+  // The stage shows the version tapped last.
+  await expect(viewer.getByTestId('event-media-surface').getByRole('img')).toHaveAttribute('src', new RegExp(group[1]!.ulid));
+  await panel.getByRole('button', { name: 'Version 3: Stays', exact: true }).click();
+  await expect(panel.getByRole('button', { name: 'Version 3: Taking out', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expectFitsViewport(page);
+  await page.screenshot({ path: testInfo.outputPath('event-ungroup.png') });
+  if (!phone) {
+    // Esc cancels Ungroup, not the viewer.
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    await expect(viewer).toBeVisible();
+    await viewer.getByRole('button', { name: 'Ungroup…', exact: true }).click();
+    await panel.getByRole('button', { name: 'Version 2: Stays', exact: true }).click();
+    await panel.getByRole('button', { name: 'Version 3: Stays', exact: true }).click();
+  }
+  await panel.getByRole('button', { name: 'Ungroup 2 versions', exact: true }).click();
+  await expect(page.getByText('Ungrouped 2 versions. They are their own photos now.', { exact: true })).toBeVisible();
+  await expect(panel).toHaveCount(0);
+  // Four versions are left, which fit the strip whole on both.
+  await expect(strip.getByRole('button', { name: /^Show / })).toHaveCount(4);
+  await expect(strip.getByRole('button', { name: /^Choose from all / })).toHaveCount(0);
+  const left = (await (await page.request.get(`/api/events/media/${group[0]!.ulid}/variants`)).json() as { data: { ulid: string }[] }).data.map(({ ulid }) => ulid);
+  expect(left).toEqual([group[0]!.ulid, group[3]!.ulid, group[4]!.ulid, group[5]!.ulid]);
 });
 
 test('organizers create and edit an Event on its own page, and return to the Event', async ({ page, request }, testInfo) => {
