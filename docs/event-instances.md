@@ -213,7 +213,16 @@ be moved directly into the device's camera roll. In the viewer, tooltips on
 Favorite, Save and Download say this. Wide screens show the three in a
 sidebar that the toggle beside the title (or **I**) hides; phones show
 Favorite under the photo and Save and Download under **Photo details**. Each
-browser remembers whether the sidebar or details are shown. See [Event photo
+browser remembers whether the sidebar or details are shown.
+
+The uploader's **Sharing** section (a sheet on phones) lists every way a photo
+reaches people: who can see it (the Event decides), who can download the
+original, and the chats it was sent in, each with **Unsend** until the
+recipient opens it. **Send privately…** sends it in one of your chats, even to
+someone outside the Event, after a confirmation that says so and explains that
+the chat shows the same photo, under the same download setting. Settings are
+per version. Other attendees get **Copy link**, which works for people who can
+see the Event. See [Event photo
 viewer](event-photo-viewer.md) for the rest of the redesign.
 
 Provider sign-in and the existing verified-email, account approval, eligibility,

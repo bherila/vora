@@ -5,7 +5,6 @@ import { FavoriteButton } from '@/components/favorite-button';
 import { ReportButton } from '@/components/report-button';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Label } from '@/components/ui/label';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { takenLabel } from '@/events/capture-time';
 import { AttendeePicker } from '@/events/EventForm';
@@ -13,7 +12,8 @@ import { EventPhotoEditor } from '@/events/EventPhotoEditor';
 import { eventMediaStatus, mediaNeedsRefresh } from '@/events/media-status';
 import { PhotoDetails, PhotoVersionsChooser } from '@/events/PhotoVersionsChooser';
 import { type ReviewAction, ReviewPanel } from '@/events/ReviewPanel';
-import { type EventAttendee, eventError, type EventMediaItem, type EventSettings, type OriginalDownloadOverride, type OriginalDownloads } from '@/events/types';
+import { SharingSection } from '@/events/SharingSection';
+import { type EventAttendee, eventError, type EventMediaItem, type EventSettings } from '@/events/types';
 import { fetchWrapper } from '@/fetchWrapper';
 import { libraryTerms, moduleEnabled } from '@/instance';
 import { cn } from '@/lib/utils';
@@ -269,7 +269,7 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
 
   const body = <>
     {item.review && onModerated && <ReviewPanel key={item.review.review_version} item={{ ...item, review: item.review }} onModerated={onModerated} />}
-    {item.owned && <GalleryRestriction key={'restriction-' + item.ulid} item={item} />}
+    {item.owned && <GalleryRestriction key={'restriction-' + item.ulid} item={item} share={false} />}
     {mediaNeedsRefresh(item) && <p className="text-xs text-muted-foreground">{refreshPaused ? 'Automatic updates have paused.' : 'Status updates automatically for a short time.'} {onRefresh && <button type="button" className="underline underline-offset-2" onClick={onRefresh}>Check for updates</button>}</p>}
     <TagBadges tags={item.tags} />
     {(taken || item.type === 'photo' || item.type === 'video') && <section aria-label="About this file" className="grid gap-1">
@@ -277,7 +277,7 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
       {item.type === 'photo' && <PhotoDetails item={item} />}
       {item.type === 'video' && <VideoQualityBadges quality={item.video_quality} />}
     </section>}
-    {item.owned && item.original_download && <OriginalDownloadControl key={'download-' + item.ulid} item={item} disabled={busy || navigationBusy} onChanged={onRefresh} />}
+    <SharingSection item={item} wide={wide} disabled={busy || navigationBusy} onChanged={onRefresh} />
     {separating && <EventPhotoEditor action="separate" photos={[separating]} destinations={[]} onClose={(changed) => {
       const version = separating;
       setSeparating(null);
@@ -345,42 +345,4 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
       </Dialog>
     </DialogContent>
   </Dialog>;
-}
-
-const eventDefaultLabel: Record<OriginalDownloads, string> = {
-  everyone: 'everyone who can see it can download',
-  owners_and_organizers: 'only you and the organizers can download',
-};
-
-interface OriginalDownloadControlProps {
-  item: EventMediaItem;
-  disabled?: boolean;
-  onChanged?: (() => void) | undefined;
-}
-
-/** The uploader's per-item choice about downloads of the original file. */
-export function OriginalDownloadControl({ item, disabled = false, onChanged }: OriginalDownloadControlProps) {
-  const [mode, setMode] = useState<OriginalDownloadOverride>(item.original_download ?? 'inherit');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  const eventDefault = item.event?.original_downloads ?? 'everyone';
-  const change = async (next: OriginalDownloadOverride): Promise<void> => {
-    const previous = mode;
-    setMode(next); setSaving(true); setError('');
-    try {
-      await fetchWrapper.put(`/api/events/media/${encodeURIComponent(item.ulid)}/original-download`, { mode: next });
-      onChanged?.();
-    } catch (error) { setMode(previous); setError(eventError(error)); }
-    finally { setSaving(false); }
-  };
-  return <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">
-    <Label htmlFor={`original-download-${item.ulid}`}>Downloads of the original</Label>
-    <select id={`original-download-${item.ulid}`} className="w-full min-w-0 rounded border bg-background p-2 text-sm" value={mode} disabled={disabled || saving} onChange={(event) => void change(event.target.value as OriginalDownloadOverride)}>
-      <option value="inherit">Follow the event ({eventDefaultLabel[eventDefault]})</option>
-      <option value="allow">Allow everyone who can see it</option>
-      <option value="block">Only me and the organizers</option>
-    </select>
-    <p className="text-xs text-muted-foreground">Others can still view and stream it. Nobody can download without signing in.</p>
-    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-  </div>;
 }

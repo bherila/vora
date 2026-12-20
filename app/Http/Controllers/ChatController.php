@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\MediaPurpose;
 use App\Http\Requests\Chat\CreateConversationRequest;
 use App\Http\Requests\Chat\ListChatConversationsRequest;
 use App\Http\Requests\Chat\ListChatMediaSendsRequest;
@@ -11,12 +12,14 @@ use App\Http\Requests\Chat\SendChatMessageRequest;
 use App\Models\ChatConversation;
 use App\Models\ChatMessage;
 use App\Models\ChatParticipant;
+use App\Models\Event;
 use App\Models\Media;
 use App\Models\User;
 use App\Services\Chat\ChatGate;
 use App\Services\Chat\ChatInbox;
 use App\Services\Chat\ChatRequests;
 use App\Services\Chat\ChatService;
+use App\Services\Events\EventAccess;
 use App\Support\ChatCursor;
 use App\Support\ChatPresenter;
 use DomainException;
@@ -38,6 +41,7 @@ class ChatController extends Controller
         private readonly ChatInbox $inbox,
         private readonly ChatService $chat,
         private readonly ChatPresenter $presenter,
+        private readonly EventAccess $events,
     ) {}
 
     public function page(): View
@@ -78,12 +82,15 @@ class ChatController extends Controller
         $page = $items->take(self::PAGE_SIZE)->values();
         $last = $page->last();
 
+        $event = $this->ownUploadEvent($viewer, $request->validated('media'));
+
         return response()->json([
             'success' => true,
             'requests' => $cursor ? [] : $requests->incoming($viewer)->orderBy('cr.created_at')->orderBy('users.id')->limit(self::PAGE_SIZE)
                 ->get(['users.public_ulid', 'users.display_name', 'users.name'])->map(fn (User $user): array => ['id' => $user->public_ulid, 'display_name' => $user->display_name ?: $user->name]),
             'data' => $page
-                ->map(fn (ChatConversation $conversation): array => $this->presenter->conversation($conversation, $viewer)),
+                ->map(fn (ChatConversation $conversation): array => $this->presenter->conversation($conversation, $viewer)
+                    + ($event instanceof Event ? ['in_event' => $this->events->canView($this->presenter->otherParticipant($conversation, $viewer), $event)] : [])),
             'next_cursor' => $hasMore && $last instanceof ChatConversation
                 ? ChatCursor::encode(
                     'conversation',
@@ -326,6 +333,26 @@ class ChatController extends Controller
             'success' => true,
             'data' => $sends->map(fn (ChatMessage $message): array => $this->presenter->mediaSend($message, $viewer)),
         ])->header('Cache-Control', 'private, no-store');
+    }
+
+    /**
+     * The Event of one of the viewer's own Event uploads, members loaded, so
+     * the photo's sender can see who is outside it before sending it to them.
+     * It only says whether a person the viewer already chats with can see an
+     * Event the viewer is in, which the attendee directory already tells them.
+     */
+    private function ownUploadEvent(User $viewer, mixed $ulid): ?Event
+    {
+        if (! is_string($ulid) || $ulid === '') {
+            return null;
+        }
+
+        return Media::query()
+            ->where('ulid', $ulid)
+            ->where('user_id', $viewer->id)
+            ->where('purpose', MediaPurpose::Event->value)
+            ->with(['event.members' => fn ($members) => $members->select('users.id')])
+            ->first()?->event;
     }
 
     private function resolveVisible(User $viewer, string $ulid): ChatConversation

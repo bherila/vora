@@ -16,7 +16,7 @@ document disagree, this document wins.
 | Save as a toggle with unsave | Planned |
 | Version strip in the top bar, version picker, Ungroup | Planned |
 | Full size (click to zoom) | Planned |
-| Sharing section and sheet, Send privately, Copy link | Planned; its server endpoint (`GET /api/chat/media/{ulid}/sends`) is built |
+| Sharing section and sheet, Send privately, Copy link | Built |
 
 The viewer is `EventMediaDialog` in `resources/js/events/EventDialogs.tsx`: the
 full-screen view that opens from an Event gallery and returns to the same
@@ -195,13 +195,18 @@ lists every way this photo reaches people:
 Uploaders may send an Event photo to anyone they can message, including people
 outside the Event (decided).
 
-- The picker is today's `SharePrivately` from
-  `resources/js/media/GalleryRestriction.tsx`, moved into a shared component:
-  the conversations you may send in (`may_send`), with search. It marks
-  "Already sent" from the Sent in Messages list, and **Not in {Event}** for a
-  person who cannot see this Event's photos. That label must follow the same
-  rule as [Who attendees can find](event-instances.md#who-attendees-can-find),
-  so it never tells the sender more than the attendee directory would.
+- The picker (`SendPrivatelyDialog` in `resources/js/events/SharingSection.tsx`)
+  lists the conversations you may send in (`may_send`), with a search box once
+  there are more than five. It marks "Already sent" from the Sent in Messages
+  list, and **Not in {Event}** for a person who cannot see this Event. The
+  list comes from `GET /api/chat/conversations?media={ulid}`: for one of the
+  caller's own Event uploads, each conversation gets `in_event`, from
+  `EventAccess::canView` for the other person. It only answers for people the
+  sender already chats with and for an Event the sender is in, which the
+  attendee directory ([Who attendees can
+  find](event-instances.md#who-attendees-can-find)) already tells them;
+  someone else's upload or a non-Event upload adds nothing. The hidden-by-admin
+  notice's own "Share privately" is left out of the viewer, which has this one.
 - Choosing a person opens a confirm step before anything is sent:
   - when it applies: "{Name} isn't in {Event}. This shares the photo outside
     the Event, with {Name} only."
@@ -214,7 +219,7 @@ outside the Event (decided).
     disappears from the chat in 12 hours unless one of you saves it there."
   - "{Name} can save it to their Library. A saved copy stays with them, even
     after it leaves the chat."
-  - "It sends the version on screen ({version})."
+  - for a group: "It sends the version on screen."
 - Sending shows "Sent to {name} in Messages." and adds the chat to the list.
 - **It is the same photo.** A chat attachment stores this photo's `media_id`
   (`ChatService`) and shows in the chat's photos. `ChatPhotoController` serves
@@ -223,7 +228,8 @@ outside the Event (decided).
   takes it out of the chat. Only the recipient's Library save survives.
 - Eligibility is unchanged (`ChatPhotos::owned`): your own photo or video, not
   a persona's, upload ready and reviewed (approved and submitted, or hidden by
-  an admin). Otherwise Send privately is disabled and says why.
+  an admin). The server refuses anything else, and the confirm step then says
+  the upload can be sent once it passes review.
 - **Endpoint.** `GET /api/chat/media/{ulid}/sends` lists the sender's own
   unexpired messages that carry this media, newest first and at most 50, in
   threads the sender can still read. Each row has the message and
@@ -236,8 +242,8 @@ outside the Event (decided).
 
 No download setting and no Send privately. The section is one row: "Link works
 for people in {Event}" with **Copy link** (the viewer URL for this item), and
-"Only {uploader} can send this photo outside the Event." Copy link is kept
-(decided).
+"Only {uploader} can send this outside the Event." (when Messages is on). Copy
+link is kept (decided).
 
 ## Comments
 

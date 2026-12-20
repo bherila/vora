@@ -97,7 +97,7 @@ final class ChatPresenter
         return $message->sender_user_id === $viewer->id && $message->unopened && $message->expires_at === null;
     }
 
-    private function otherParticipant(ChatConversation $conversation, User $viewer): ?User
+    public function otherParticipant(ChatConversation $conversation, User $viewer): ?User
     {
         return $conversation->participants
             ->first(fn (ChatParticipant $item): bool => $item->user_id !== $viewer->id)
