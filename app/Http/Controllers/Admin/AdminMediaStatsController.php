@@ -90,7 +90,10 @@ class AdminMediaStatsController extends Controller
     public function mediaAccess(AdminMediaAccessRequest $request, string $ulid): JsonResponse
     {
         $media = Media::withTrashed()->where('ulid', $ulid)->firstOrFail();
+        // Apply the same cutoff even between scheduled pruning runs.
+        $days = max(1, (int) config('media.access_log.retention_days'));
         $query = MediaAccessEvent::query()->where('media_id', $media->id)
+            ->where('created_at', '>=', now()->subDays($days))
             ->with('user:id,name,display_name')
             ->orderByDesc('created_at')->orderByDesc('id');
         if ($kind = $request->validated('kind')) {
@@ -104,7 +107,7 @@ class AdminMediaStatsController extends Controller
         return response()->json([
             'success' => true,
             'totals' => collect($this->numbers($totals))->except('items')->all(),
-            'retention_days' => (int) config('media.access_log.retention_days'),
+            'retention_days' => $days,
             'data' => $page->getCollection()->map(fn (MediaAccessEvent $event): array => [
                 'id' => $event->id,
                 'kind' => $event->kind,
@@ -114,7 +117,7 @@ class AdminMediaStatsController extends Controller
                 'at' => $event->created_at?->toIso8601String(),
             ])->values(),
             'meta' => PaginationMeta::from($page),
-        ]);
+        ])->header('Cache-Control', 'private, no-store');
     }
 
     private function stats(string $from, string $to): Builder
