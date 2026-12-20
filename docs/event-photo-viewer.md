@@ -13,7 +13,7 @@ document disagree, this document wins.
 | --- | --- |
 | Layout: sidebar and phone details (remembered per browser), navigation, actions without a ⋯ menu, tooltips, the heart, comments, Report… and Delete… | Built |
 | The photo scaled down to fit | Built, except that the version strip still sits under the photo until the version picker lands |
-| Save as a toggle with unsave | Planned |
+| Save as a toggle with unsave | Built |
 | Version strip in the top bar, version picker, Ungroup | Planned |
 | Full size (click to zoom) | Planned |
 | Sharing section and sheet, Send privately, Copy link | Built |
@@ -114,7 +114,9 @@ Delete…, Sharing… (phone), Send privately…. Plain actions have no ellipsis
 - **Unsave** deletes the Library reference with
   `DELETE /api/library/items/{ulid}`. If that item is in any collection, ask
   first, naming how many, and only then remove it; that case is not optimistic.
-  The viewer payload needs the saved item's collection count for this.
+  It reads the item's collections when you unsave (`GET
+  /api/library/items/{ulid}` returns `collection_ulids` to its owner), so the
+  viewer payload is unchanged.
 
 ## Versions
 
@@ -279,7 +281,7 @@ Shortcuts are ignored while typing, as the arrow keys are today.
 | --- | --- | --- |
 | 1 | This spec | — |
 | 2 | Layout shell, wide screens and phones: two columns and the remembered sidebar, the top bar, position and navigation moving with the sidebar, scale to fit, no ⋯ menu, ellipsis labels, tooltips, the heart, comment placeholders, the phone row and details region | 1 |
-| 3 | Save as a toggle with unsave (viewer payload: saved state and collection count) | 2 |
+| 3 | Save as a toggle with unsave | 2 |
 | 4 | Version picker; Ungroup in the sidebar and details region, with `separate` taking several files | 2 |
 | 5 | Click to zoom: fit and full size, panning, swipe rules while zoomed | 2 |
 | 6a | Server: the sender-only Sent in Messages endpoint (`GET /api/chat/media/{ulid}/sends`) | — |
