@@ -614,7 +614,7 @@ Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('api/admin')->
     Route::post('/users/{user}/restrictions', [AdminUserRestrictionController::class, 'store']);
     Route::delete('/users/{user}/restrictions/{restriction}', [AdminUserRestrictionController::class, 'destroy']);
     // Invite balances fund invitations sent through the identity provider.
-    Route::post('/users/{user}/invites', [AdminUserController::class, 'issueInvites']);
+    Route::post('/users/{user}/invites', [AdminUserController::class, 'issueInvites'])->middleware('throttle:admin-user-invites');
     // Purge/restore also operate on soft-deleted users, so include trashed in the binding.
     Route::delete('/users/{user}', [AdminUserController::class, 'destroy'])->withTrashed();
     Route::post('/users/{user}/restore', [AdminUserController::class, 'restore'])->withTrashed();
@@ -625,7 +625,8 @@ Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('api/admin')->
 
     Route::get('/invites', [AdminInviteController::class, 'apiIndex']);
     Route::put('/invites/settings', [AdminInviteController::class, 'updateSettings']);
-    Route::post('/invites/issue', [AdminInviteController::class, 'issueToAll']);
+    // Gives invites to every eligible account at once (one provider change each under its rules).
+    Route::post('/invites/issue', [AdminInviteController::class, 'issueToAll'])->middleware('throttle:admin-invites-issue-all');
 
     Route::get('/mail-deliveries', [AdminMailDeliveryController::class, 'apiIndex']);
     Route::get('/app-icon', [AdminAppIconController::class, 'show']);

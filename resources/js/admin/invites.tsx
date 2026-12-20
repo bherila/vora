@@ -3,6 +3,15 @@ import { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -14,6 +23,8 @@ import { fetchWrapper } from '@/fetchWrapper';
 interface SignupSettings {
   minimum_age: number | null;
   age_verification_required: boolean;
+  /** Balances are allowances at the identity provider, whose expiry covers the whole allowance. */
+  provider_invite_rules?: boolean;
 }
 
 interface TreeUser {
@@ -27,7 +38,42 @@ interface TreeUser {
 
 interface InvitesData {
   settings: SignupSettings;
+  /** How many accounts "Issue to all users" gives invites to. */
+  issue_to_all_recipients?: number;
   users: TreeUser[];
+}
+
+/** Matches PROVIDER_ISSUES_PER_MINUTE in AdminInviteController. */
+const PROVIDER_ISSUES_PER_MINUTE = 30;
+
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+interface IssueToAllSummary {
+  title: string;
+  details: string[];
+}
+
+/** The confirmation for "Issue to all users": exactly what will happen, before it does. */
+function issueToAllSummary(quantity: number, expiryDays: number | null, recipients: number, atProvider: boolean): IssueToAllSummary {
+  const invites = plural(quantity, 'invite', 'invites');
+  const title = recipients === 1 ? `Give ${invites} to 1 person?` : `Give ${invites} to each of ${recipients} people?`;
+  const who = atProvider
+    ? 'Everyone who can receive invites, has signed in through the identity provider, and is not deactivated, disabled or banned'
+    : 'Everyone who can receive invites and is not deactivated, disabled or banned';
+  const details = [`${who} gets ${invites} added to their balance. No invitations are sent.`];
+
+  if (atProvider) {
+    const expiry = expiryDays === null ? 'none of their invites will expire' : `all of their invites will expire in ${plural(expiryDays, 'day', 'days')}`;
+    const minutes = Math.max(1, Math.ceil(recipients / PROVIDER_ISSUES_PER_MINUTE));
+    details.push(`The identity provider applies the expiry to each person's whole allowance, so ${expiry}, including invites they already have.`);
+    details.push(`Changes are queued at about ${PROVIDER_ISSUES_PER_MINUTE} a minute, so this takes about ${plural(minutes, 'minute', 'minutes')}.`);
+  } else {
+    details.push(expiryDays === null ? 'These invites never expire.' : `These invites expire in ${plural(expiryDays, 'day', 'days')}.`);
+  }
+
+  return { title, details };
 }
 
 export function AdminInvitesPage() {
@@ -45,6 +91,7 @@ export function AdminInvitesPage() {
   // Issue-to-all form state.
   const [issueQuantity, setIssueQuantity] = useState('1');
   const [issueExpiryDays, setIssueExpiryDays] = useState('');
+  const [confirmingIssue, setConfirmingIssue] = useState(false);
 
   const load = async () => {
     try {
@@ -90,20 +137,30 @@ export function AdminInvitesPage() {
     }
   };
 
+  const issueQuantityValue = Number(issueQuantity);
+  const issueExpiryValue = issueExpiryDays.trim() === '' ? null : Number(issueExpiryDays);
+  const issueRecipients = data?.issue_to_all_recipients ?? 0;
+  const issueInputValid = Number.isInteger(issueQuantityValue) && issueQuantityValue >= 1 && issueQuantityValue <= 1000
+    && (issueExpiryValue === null || (Number.isInteger(issueExpiryValue) && issueExpiryValue >= 1 && issueExpiryValue <= 3650));
+  const issueSummary = issueInputValid
+    ? issueToAllSummary(issueQuantityValue, issueExpiryValue, issueRecipients, data?.settings.provider_invite_rules === true)
+    : null;
+
   const issueToAll = async () => {
     setError('');
     setNotice('');
     setBusy(true);
     try {
       const response = await fetchWrapper.post('/api/admin/invites/issue', {
-        quantity: Number(issueQuantity),
-        expires_in_days: issueExpiryDays.trim() === '' ? null : Number(issueExpiryDays),
+        quantity: issueQuantityValue,
+        expires_in_days: issueExpiryValue,
       });
       setNotice(response.message || 'Invites issued.');
       await load();
     } catch (err) {
       setError(typeof err === 'string' ? err : 'Could not issue invites.');
     } finally {
+      setConfirmingIssue(false);
       setBusy(false);
     }
   };
@@ -179,6 +236,7 @@ export function AdminInvitesPage() {
                 id="issue-all-quantity"
                 type="number"
                 min={1}
+                max={1000}
                 value={issueQuantity}
                 onChange={(e) => setIssueQuantity(e.target.value)}
               />
@@ -189,15 +247,45 @@ export function AdminInvitesPage() {
                 id="issue-all-expiry"
                 type="number"
                 min={1}
+                max={3650}
                 placeholder="No expiry"
                 value={issueExpiryDays}
                 onChange={(e) => setIssueExpiryDays(e.target.value)}
               />
             </div>
           </div>
-          <Button type="button" onClick={() => void issueToAll()} disabled={busy || Number(issueQuantity) < 1}>
-            Issue to all users
-          </Button>
+          {data !== null && (
+            <p className="text-sm text-muted-foreground">
+              {issueRecipients === 0
+                ? 'Nobody can receive invites right now.'
+                : `${plural(issueRecipients, 'person', 'people')} can receive invites.`}
+            </p>
+          )}
+          <AlertDialog open={confirmingIssue} onOpenChange={(next) => { if (!busy) setConfirmingIssue(next); }}>
+            <Button
+              type="button"
+              onClick={() => setConfirmingIssue(true)}
+              disabled={busy || data === null || issueSummary === null || issueRecipients === 0}
+            >
+              Issue to all users
+            </Button>
+            {issueSummary !== null && (
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>{issueSummary.title}</AlertDialogTitle>
+                  {issueSummary.details.map((detail) => (
+                    <AlertDialogDescription key={detail}>{detail}</AlertDialogDescription>
+                  ))}
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+                  <Button type="button" onClick={() => void issueToAll()} disabled={busy}>
+                    {busy ? 'Issuing…' : `Give ${plural(issueQuantityValue, 'invite', 'invites')} to ${plural(issueRecipients, 'person', 'people')}`}
+                  </Button>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            )}
+          </AlertDialog>
         </CardContent>
       </Card>
 
