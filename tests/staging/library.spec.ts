@@ -557,7 +557,8 @@ async function checkPhotoVersions(admin: Page, uploader: Page, viewer: Page, vie
   await expect(viewer).toHaveURL(new RegExp(`item=${heic.data.ulid}`));
   await expect(viewer.getByRole('dialog').getByRole('link', { name: 'Download', exact: true })).toHaveAttribute('href', `/api/events/media/${heic.data.ulid}/download`);
   const saving = viewer.waitForResponse((response) => response.url().endsWith('/api/library/save') && response.request().method() === 'POST');
-  await viewer.getByRole('dialog').getByRole('button', { name: 'Save to My collection', exact: true }).click();
+  // Save is a toggle in the viewer's sidebar: Save, then Saved once pressed.
+  await viewer.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
   const saved = await saving;
   expect(saved.ok()).toBeTruthy();
   expect(saved.request().postDataJSON()).toEqual(expect.objectContaining({ media_ulid: heic.data.ulid }));

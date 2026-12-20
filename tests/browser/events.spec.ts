@@ -154,8 +154,13 @@ test('attendees discover uploads, browse photos and Save privately without an or
   const details = viewer.getByRole('button', { name: 'Photo details', exact: true });
   if (await details.getAttribute('aria-expanded') === 'false') await details.click();
   await expectFitsViewport(page);
-  await viewer.getByRole('button', { name: 'Save to My collection', exact: true }).click();
-  await expect(viewer.getByRole('link', { name: 'Open in My collection', exact: true })).toBeVisible();
+  // Save is a toggle: it shows as pressed at once and stays pressed once the server confirms.
+  const save = viewer.getByRole('button', { name: 'Save', exact: true });
+  await expect(save).toHaveAttribute('aria-pressed', 'false');
+  const saved = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/library/save' && response.request().method() === 'POST');
+  await save.click();
+  expect((await saved).ok()).toBeTruthy();
+  await expect(viewer.getByRole('button', { name: 'Saved', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(viewer.getByRole('heading', { name: 'Organize your saved item' })).toHaveCount(0);
   const download = await viewer.getByRole('link', { name: 'Download', exact: true }).getAttribute('href');
   const downloaded = await page.request.get(download!);
