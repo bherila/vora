@@ -8,8 +8,8 @@ import { preloadImage } from '@/media/prefetch';
 jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.fn(), patch: jest.fn(), put: jest.fn(), delete: jest.fn() } }));
 jest.mock('@/media/MediaPlayer', () => ({ MediaPlayer: ({ item, onImageSettled }: { item: { type: string }; onImageSettled?: () => void }) => item.type === 'video' ? <video controls aria-label="Playback controls" /> : <div>Media player{onImageSettled && <button type="button" onClick={onImageSettled}>Finish loading image</button>}</div> }));
 jest.mock('@/media/prefetch', () => ({ preloadImage: jest.fn() }));
-jest.mock('@/components/favorite-button', () => ({ FavoriteButton: () => <button>Favorite</button> }));
-jest.mock('@/library/SaveToggle', () => ({ SaveToggle: () => <button>Save to Library</button> }));
+jest.mock('@/components/favorite-button', () => ({ FavoriteButton: () => <button>Favorite</button>, useFavoriteToggle: () => ({ favorited: false, busy: false, toggle: jest.fn() }) }));
+jest.mock('@/library/SaveToggle', () => ({ SaveToggle: () => <button>Save to Library</button>, useSaveToggle: () => ({ shown: false, busy: false, toggle: jest.fn(), dialogs: null }) }));
 
 const attendees = [{ id: 3, display_name: 'Alex' }, { id: 7, display_name: 'Sam' }];
 const event: EventProfile = { ulid: 'event-one', name: 'Welcome', description: 'Gathering', timezone: 'UTC', starts_at: '2026-12-01T14:00:00+00:00', ends_at: null, visibility: 'specific', can_manage: true, original_downloads: 'everyone', member_ids: [3] };
