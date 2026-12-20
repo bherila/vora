@@ -19,9 +19,20 @@
           'reports' => 'Open abuse reports',
           'users' => 'Accounts awaiting approval',
           'media' => 'Media ready for review',
+          'media_requested' => 'Review requests for hidden media',
           'events' => 'Event uploads awaiting review',
           'stories' => 'Stories awaiting review',
           'posts' => 'Posts awaiting review',
+        ];
+        // Each link opens exactly the list its count is taken from.
+        $links = [
+          'reports' => route('admin.reports', ['status' => 'open'], false),
+          'users' => route('admin.users', ['status' => 'pending'], false),
+          'media' => route('admin.media', ['status' => 'pending'], false),
+          'media_requested' => route('admin.media', ['status' => 'requested'], false),
+          'events' => route('events.index', ['review' => 1], false),
+          'stories' => route('admin.stories', ['status' => 'pending'], false),
+          'posts' => route('admin.posts', ['status' => 'pending'], false),
         ];
         $hidden = array_diff_key(['events' => 'Event uploads', 'stories' => 'Stories', 'posts' => 'Feed posts'], $queueCounts);
       @endphp
@@ -30,9 +41,10 @@
       @endif
       <ul class="divide-y overflow-hidden rounded-xl border bg-card">
         @foreach ($queueCounts as $key => $count)
-          @continue($key === 'users' && $count === 0)
+          {{-- Rows that are usually empty only show up when there is something to do. --}}
+          @continue(in_array($key, ['users', 'media_requested'], true) && $count === 0)
           <li>
-            <a href="{{ $key === 'events' ? route('events.index', ['review' => 1], false) : route('admin.'.$key, ['status' => $key === 'reports' ? 'open' : 'pending'], false) }}"
+            <a href="{{ $links[$key] }}"
                class="group flex items-center gap-3 px-4 py-4 hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
               <span class="flex-1 font-medium group-hover:underline">{{ $labels[$key] }}</span>
               <span @class(['rounded-full px-2.5 py-0.5 text-sm font-semibold tabular-nums', 'bg-primary text-primary-foreground' => $count > 0, 'text-muted-foreground' => $count === 0])>{{ number_format($count) }}</span>

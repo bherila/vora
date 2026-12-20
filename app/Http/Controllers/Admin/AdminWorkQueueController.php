@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\ModerationStatus;
 use App\Models\Media;
 use App\Models\Post;
 use App\Models\Report;
@@ -30,13 +31,21 @@ class AdminWorkQueueController
             ->header('Cache-Control', 'private, no-store');
     }
 
-    /** @return array<string, int> */
+    /**
+     * Each count is exactly what its row's link lists (see the view's links).
+     *
+     * @return array<string, int>
+     */
     public function counts(User $viewer): array
     {
         $counts = [
             'reports' => Report::open()->count(),
             'users' => User::query()->pendingApproval()->count(),
-            'media' => Media::query()->inReviewQueue()->whereIn('moderation_status', ['pending', 'requested'])->count(),
+            // Two rows, as the media page lists them: new uploads are approved
+            // or rejected, while a review request on media an admin hid is
+            // answered with Restore or Keep hidden.
+            'media' => Media::query()->inReviewQueue()->pendingReview()->count(),
+            'media_requested' => Media::query()->inReviewQueue()->moderationStatus(ModerationStatus::Requested)->count(),
         ];
         if (InstanceFeatures::enabled('events')) {
             $counts['events'] = $this->events->awaitingReview($viewer)->count();
