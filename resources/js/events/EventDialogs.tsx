@@ -14,6 +14,7 @@ import { PhotoDetails, PhotoVersionsChooser } from '@/events/PhotoVersionsChoose
 import { type ReviewAction, ReviewPanel } from '@/events/ReviewPanel';
 import { SharingSection } from '@/events/SharingSection';
 import { type EventAttendee, eventError, type EventMediaItem, type EventSettings } from '@/events/types';
+import { usePhotoZoom, ZoomStage } from '@/events/ZoomStage';
 import { fetchWrapper } from '@/fetchWrapper';
 import { libraryTerms, moduleEnabled } from '@/instance';
 import { cn } from '@/lib/utils';
@@ -145,6 +146,7 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
   const downloadUrl = safeInternalUrl(item.download_url);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const { revealed, toggleFromStage } = useHeaderReveal();
+  const zoom = usePhotoZoom(item);
   const interactive = (target: EventTarget): boolean => target instanceof Element
     && !!target.closest('video,input,textarea,select,[contenteditable="true"],[role="slider"],[data-video-controls],[aria-label="Photo versions"]');
   // A photo settles when its image loads or fails; anything else here.
@@ -166,16 +168,22 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
   const keyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || interactive(event.target) || (event.target instanceof Element && event.target.closest('[role="dialog"]') !== event.currentTarget)) return;
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      // At full size, keys on the photo scroll it.
+      if (zoom.pans(event.target)) return;
       event.preventDefault();
       navigate(event.key === 'ArrowLeft' ? -1 : 1);
     } else if ((event.key === 'i' || event.key === 'I') && wide) {
       event.preventDefault();
       setSidebar(!sidebar);
+    } else if ((event.key === 'z' || event.key === 'Z') && zoom.zoomable) {
+      event.preventDefault();
+      zoom.toggle();
     }
   };
   const startSwipe = (event: TouchEvent<HTMLDivElement>): void => {
     const touch = event.touches[0];
-    touchStart.current = item.type === 'photo' && event.touches.length === 1 && touch && !interactive(event.target) ? { x: touch.clientX, y: touch.clientY } : null;
+    // At full size a swipe pans the photo instead of changing it.
+    touchStart.current = item.type === 'photo' && !zoom.zoomed && event.touches.length === 1 && touch && !interactive(event.target) ? { x: touch.clientX, y: touch.clientY } : null;
   };
   const endSwipe = (event: TouchEvent<HTMLDivElement>): void => {
     const start = touchStart.current;
@@ -253,16 +261,17 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
   />;
 
   const stage = <div className="flex min-h-0 flex-1 flex-col gap-2 phone-landscape:order-first phone-landscape:-mx-3 phone-landscape:flex-none">
-    <div
-      className={cn(STAGE_CLASS, 'touch-pan-y touch-pinch-zoom')}
+    <ZoomStage
+      zoom={zoom}
+      className={STAGE_CLASS}
       onTouchStart={startSwipe}
       onTouchEnd={endSwipe}
       onTouchCancel={() => { touchStart.current = null; }}
-      onClick={toggleFromStage}
+      onTap={toggleFromStage}
       data-testid="event-media-surface"
     >
       <MediaPlayer item={item} className="mx-auto h-full w-full object-contain" onImageSettled={imageSettles && onSettled ? () => onSettled(item.ulid) : undefined} />
-    </div>
+    </ZoomStage>
     {chooseVersion && <PhotoVersionsChooser item={item} onChoose={chooseVersion} disabled={navDisabled} revision={stripRevision}
       canRemove={onSeparate ? canSeparate : undefined} onRemove={onSeparate ? setSeparating : undefined} />}
   </div>;
@@ -297,7 +306,11 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
     </div>}
   </>;
 
-  return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
+  return <Dialog open onOpenChange={(open, details) => {
+    // Esc leaves full size before it closes the viewer.
+    if (!open && zoom.zoomed && details.reason === 'escape-key') { details.cancel(); zoom.fit(); return; }
+    if (!open && !busy) onClose();
+  }}>
     {/* The whole screen. Wide: the photo and a sidebar that can be hidden.
         Narrow: the photo, one row of actions and a details region that
         scrolls on its own, so the page itself does not. */}
