@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { MediaActivity } from '@/events/MediaActivity';
 import { fetchWrapper } from '@/fetchWrapper';
@@ -14,6 +14,22 @@ const page = (data: unknown[], current: number, hasMore: boolean) => ({
 
 describe('MediaActivity', () => {
   beforeEach(() => { jest.mocked(fetchWrapper.get).mockReset(); });
+
+  it('ignores an earlier page arriving after a filter change', async () => {
+    let finish!: (value: unknown) => void;
+    jest.mocked(fetchWrapper.get)
+      .mockResolvedValueOnce(page([{ id: 1, kind: 'view', user: null, at: '2026-12-19T09:00:00Z' }], 1, true))
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }))
+      .mockResolvedValueOnce(page([], 1, false));
+    render(<MediaActivity ulid="photo" />);
+    fireEvent.click(screen.getByRole('button', { name: /Activity/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Downloads' }));
+    await screen.findByText('Nobody yet.');
+    await act(async () => finish(page([{ id: 2, kind: 'view', user: null, at: '2026-12-18T09:00:00Z' }], 2, false)));
+    expect(screen.queryByText('Viewed')).toBeNull();
+    expect(screen.getByText('Nobody yet.')).toBeInTheDocument();
+  });
 
   it('loads only when opened, names who did what, filters and pages', async () => {
     jest.mocked(fetchWrapper.get)
