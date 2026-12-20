@@ -102,6 +102,26 @@ Do not apply the deny-versus-hide asymmetry from
 [privacy-and-visibility.md](privacy-and-visibility.md#blocking-is-asymmetric-by-design)
 to admin action. A user who cannot see why an action fails cannot appeal it.
 
+The reason shown to them is its own field, written for them. An admin's note
+for the record never becomes it. On a report, **Note for the record** stays with
+the report (and with a legal hold), and **Reason shown to the person** is the only
+text that reaches `ban_reason`. Bans and legal holds from the Users page and from
+a report both go through `App\Services\Moderation\AccountModeration`.
+
+## Acting on a report
+
+Every action except Dismiss asks first and lists what it does:
+
+| Action | Reported item | Other open reports on it | Account |
+| --- | --- | --- | --- |
+| Dismiss | stays | stay open | unchanged |
+| Remove content | removed | resolved | unchanged |
+| Remove content and suspend | removed | resolved | banned, all content hidden |
+| Remove content and place legal hold | removed | resolved | cannot be deleted; not banned |
+
+A reported profile or message has no content row to remove, so only the account
+actions apply to it.
+
 ## See also
 
 - [Privacy and visibility](privacy-and-visibility.md)
