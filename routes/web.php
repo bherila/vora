@@ -260,6 +260,7 @@ Route::middleware(['auth', 'approved'])->group(function () {
         Route::get('/photos/{photo}', [ChatPhotoController::class, 'preview'])->whereUlid('photo');
         Route::get('/messages/{message}/photo', [ChatPhotoController::class, 'show'])->whereUlid('message');
         Route::get('/messages/{message}/links', [ChatPhotoController::class, 'links'])->whereUlid('message');
+        Route::get('/media/{ulid}/sends', [ChatController::class, 'mediaSends'])->whereUlid('ulid')->middleware('throttle:120,1,chat-media-sends');
         Route::post('/messages/{message}/library', [ChatPhotoController::class, 'save'])->whereUlid('message')->middleware('throttle:30,1,chat-library');
         Route::get('/sync', [ChatController::class, 'sync']);
         Route::get('/unread-count', [ChatController::class, 'unreadCount']);
