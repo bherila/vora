@@ -81,6 +81,7 @@ export function MediaStatsPage() {
 
   useEffect(() => {
     let active = true;
+    setResponse(null);
     setLoading(true);
     setError('');
     const params = new URLSearchParams({ from: applied.from, to: applied.to, sort });
@@ -110,12 +111,12 @@ export function MediaStatsPage() {
       <h1 className="text-2xl font-semibold">Views &amp; downloads</h1>
       <p className="mt-1 text-sm text-muted-foreground">
         How often media was viewed, played and downloaded, by Event. A view or play counts once per person and day, downloads every time, and the uploader’s own use never counts.
-        Bandwidth is what original downloads sent; display copies and video stream from storage and are not included. Open an item for who viewed and downloaded it (kept 90 days).
+        Bandwidth is what original downloads sent; display copies and video stream from storage and are not included. Open an Event item to see recent activity and how long names are kept.
       </p>
     </div>
     <form onSubmit={apply} className="flex flex-wrap items-end gap-3">
-      <div className="grid gap-1"><Label htmlFor="stats-from">From</Label><Input id="stats-from" type="date" value={from} max={to} onChange={(event) => setFrom(event.target.value)} /></div>
-      <div className="grid gap-1"><Label htmlFor="stats-to">To</Label><Input id="stats-to" type="date" value={to} min={from} onChange={(event) => setTo(event.target.value)} /></div>
+      <div className="grid gap-1"><Label htmlFor="stats-from">From</Label><Input id="stats-from" type="date" required value={from} max={to} onChange={(event) => setFrom(event.target.value)} /></div>
+      <div className="grid gap-1"><Label htmlFor="stats-to">To</Label><Input id="stats-to" type="date" required value={to} min={from} onChange={(event) => setTo(event.target.value)} /></div>
       <Button type="submit">Show</Button>
       <div role="group" aria-label="Quick ranges" className="flex gap-1">
         {[7, 30, 90, 365].map((days) => <Button key={days} type="button" variant="ghost" size="sm" onClick={() => preset(days)}>{days === 365 ? 'Year' : `${days} days`}</Button>)}
