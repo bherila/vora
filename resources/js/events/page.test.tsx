@@ -648,10 +648,10 @@ describe('EventsPage', () => {
     render(<EventsPage />);
     expect(await screen.findByText('2 versions · Preferred')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('link', { name: 'Open Preferred photo' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'View version 2 · HEIC · Sam' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show version 2 · HEIC · Sam' }));
     const dialog = await screen.findByRole('dialog', { name: 'Original HEIC' });
     expect(window.location.search).toContain('item=heic-original');
-    expect(await within(dialog).findByRole('button', { name: 'View version 2 · HEIC · Sam' })).toHaveAttribute('aria-current', 'true');
+    expect(await within(dialog).findByRole('button', { name: 'Show version 2 · HEIC · Sam' })).toHaveAttribute('aria-current', 'true');
     expect(within(dialog).getByRole('button', { name: 'Favorite' })).toHaveAttribute('data-media-id', '12');
     expect(within(dialog).getByRole('button', { name: 'Save to Library' })).toHaveAttribute('data-media-ulid', 'heic-original');
     expect(within(dialog).getByRole('link', { name: 'Download' })).toHaveAttribute('href', '/api/events/media/heic-original/download');

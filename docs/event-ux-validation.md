@@ -56,6 +56,9 @@ On an actual iPhone using Safari and an actual Android phone using Chrome:
 7. Favorite a photo (the heart under the photo), open **Photo details**, Save
    it in one tap, optionally organize it, then download it. Confirm the phone's actual download/share/camera-roll workflow; this
    depends on browser and OS. Check that the three actions are distinguishable.
+   Open a photo with several versions: the strip at the left of the row under
+   the photo must not wrap or scroll, **+N** opens the version sheet, and as
+   the uploader **Ungroup…** in **Photo details** takes marked versions out.
 8. Remove the attendee's restricted Event membership. New gallery/download
    access must disappear, while previously Saved items remain privately
    available. Do not use real accounts for deletion/retention testing.

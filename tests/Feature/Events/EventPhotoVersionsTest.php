@@ -55,6 +55,79 @@ class EventPhotoVersionsTest extends TestCase
         $this->getJson('/api/events/media')->assertJsonCount(2, 'data');
     }
 
+    public function test_ungroup_separates_several_versions_in_one_request_and_keeps_the_rest_together(): void
+    {
+        $root = $this->photo();
+        [$one, $two, $three] = [$this->photo(['photo_group_ulid' => $root->ulid]), $this->photo(['photo_group_ulid' => $root->ulid]), $this->photo(['photo_group_ulid' => $root->ulid])];
+        $this->actingAs($this->viewer)->getJson('/api/events/media')->assertJsonCount(1, 'data')->assertJsonPath('data.0.photo_versions.visible_count', 4);
+
+        $this->applyEdit($this->owner, ['action' => 'separate', 'event' => $this->event->ulid, 'files' => [$one->ulid, $three->ulid]], 2);
+
+        $separated = Media::whereKey([$one->id, $three->id])->pluck('curated_group_ulid');
+        $this->assertCount(2, $separated->filter()->unique(), 'each version taken out becomes its own photo');
+        $this->assertNull($two->fresh()->curated_group_ulid);
+        $this->assertNull($root->fresh()->curated_group_ulid);
+        $this->assertSame($one->object_key, $one->fresh()->object_key);
+        $this->actingAs($this->viewer)->getJson('/api/events/media')->assertJsonCount(3, 'data');
+        $this->getJson('/api/events/media/'.$root->ulid.'/variants')->assertJsonCount(2, 'data');
+    }
+
+    public function test_ungroup_refuses_a_selection_with_another_uploaders_version_as_a_whole_unless_an_admin_asks(): void
+    {
+        $mine = $this->photo();
+        $theirs = $this->photo(['user_id' => $this->viewer->id]);
+        $cover = $this->photo();
+        $admin = User::findOrFail(100);
+        $this->applyEdit($admin, ['action' => 'group', 'event' => $this->event->ulid, 'files' => [$mine->ulid, $theirs->ulid, $cover->ulid], 'cover' => $cover->ulid], 3);
+        $group = $cover->fresh()->curated_group_ulid;
+        $body = ['action' => 'separate', 'event' => $this->event->ulid, 'files' => [$mine->ulid, $theirs->ulid]];
+
+        $this->actingAs($this->owner)->postJson(self::ORGANIZE, $body)->assertConflict();
+        $this->actingAs($this->viewer)->postJson(self::ORGANIZE, $body)->assertConflict();
+        $this->assertSame([$group, $group], [$mine->fresh()->curated_group_ulid, $theirs->fresh()->curated_group_ulid]);
+
+        $this->applyEdit($this->owner, [...$body, 'files' => [$mine->ulid]], 1);
+        $this->applyEdit($admin, [...$body, 'files' => [$theirs->ulid]], 1);
+        $this->assertCount(3, Media::whereKey([$mine->id, $theirs->id, $cover->id])->pluck('curated_group_ulid')->unique());
+    }
+
+    public function test_ungroup_takes_between_one_and_fifty_versions(): void
+    {
+        $ulids = fn (int $count): array => array_map(fn (): string => (string) Str::ulid(), range(1, $count));
+        $body = ['action' => 'separate', 'event' => $this->event->ulid];
+        $this->actingAs($this->owner)->postJson(self::ORGANIZE, [...$body, 'files' => $ulids(51)])->assertUnprocessable()->assertJsonValidationErrors('files');
+        // Fifty pass validation; these name no photo, so the selection is refused.
+        $this->postJson(self::ORGANIZE, [...$body, 'files' => $ulids(50)])->assertConflict();
+        $this->postJson(self::ORGANIZE, [...$body, 'files' => []])->assertUnprocessable()->assertJsonValidationErrors('files');
+    }
+
+    public function test_ungroup_applies_all_or_nothing(): void
+    {
+        $root = $this->photo();
+        $one = $this->photo(['photo_group_ulid' => $root->ulid]);
+        $two = $this->photo(['photo_group_ulid' => $root->ulid]);
+        $body = ['action' => 'separate', 'event' => $this->event->ulid, 'files' => [$one->ulid, $two->ulid]];
+
+        // A version that leaves the group between preview and confirmation refuses the whole change.
+        $token = $this->actingAs($this->owner)->postJson(self::ORGANIZE, $body)->assertOk()->json('data.confirmation');
+        $two->delete();
+        $this->postJson(self::ORGANIZE, [...$body, 'confirmation' => $token])->assertConflict();
+        $this->assertNull($one->fresh()->curated_group_ulid);
+        $two->restore();
+
+        // A failure part way through rolls back the versions already taken out.
+        $token = $this->postJson(self::ORGANIZE, $body)->assertOk()->assertJsonPath('data.count', 2)->json('data.confirmation');
+        $updates = 0;
+        DB::listen(function ($query) use (&$updates): void {
+            if (str_starts_with(strtolower($query->sql), 'update') && str_contains($query->sql, 'curated_group_ulid') && ++$updates === 2) {
+                throw new \RuntimeException('Simulated failure after the first version.');
+            }
+        });
+        $this->postJson(self::ORGANIZE, [...$body, 'confirmation' => $token])->assertServerError();
+        $this->assertSame(2, $updates);
+        $this->assertSame([null, null], [$one->fresh()->curated_group_ulid, $two->fresh()->curated_group_ulid]);
+    }
+
     public function test_admin_can_group_across_uploaders_but_never_across_events(): void
     {
         $one = $this->photo();

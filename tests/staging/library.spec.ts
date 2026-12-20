@@ -549,9 +549,10 @@ async function checkPhotoVersions(admin: Page, uploader: Page, viewer: Page, vie
   expect(JSON.stringify(versions)).not.toMatch(/GPSLatitude|GPSLongitude|latitude|longitude|2026:10:22/);
   await viewer.goto(`/events?event_ulid=${event.ulid}&item=${png.data.ulid}`);
   const strip = viewer.getByRole('region', { name: 'Photo versions', exact: true });
-  await expect(strip.getByRole('button', { name: /^View version / })).toHaveCount(3);
-  await expect(strip.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
-  const third = strip.getByRole('button', { name: /^View version 3 · HEI[CF] · / });
+  // Three versions fit the strip whole: no +N, no expander.
+  await expect(strip.getByRole('button', { name: /^Show / })).toHaveCount(3);
+  await expect(strip.getByRole('button', { name: /^Choose from all / })).toHaveCount(0);
+  const third = strip.getByRole('button', { name: /^Show version 3 · HEI[CF] · / });
   await third.click();
   await expect(third).toHaveAttribute('aria-current', 'true');
   await expect(viewer).toHaveURL(new RegExp(`item=${heic.data.ulid}`));
