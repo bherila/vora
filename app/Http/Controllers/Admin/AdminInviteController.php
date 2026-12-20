@@ -8,6 +8,7 @@ use App\Http\Requests\Admin\AdminSignupSettingsRequest;
 use App\Jobs\IssueProviderInviteAllowance;
 use App\Models\InviteGrant;
 use App\Models\User;
+use App\Services\Admin\AdminActivityLog;
 use App\Services\Auth\ProviderInviteRules;
 use App\Services\Auth\SignIn;
 use App\Services\InviteService;
@@ -16,6 +17,7 @@ use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class AdminInviteController extends Controller
@@ -27,6 +29,7 @@ class AdminInviteController extends Controller
         private readonly SettingsService $settings,
         private readonly InviteService $invites,
         private readonly ProviderInviteRules $rules,
+        private readonly AdminActivityLog $activity,
     ) {}
 
     /**
@@ -112,11 +115,21 @@ class AdminInviteController extends Controller
             ? now()->addDays((int) $data['expires_in_days'])
             : null;
 
+        $quantity = (int) $data['quantity'];
+        $expiresInDays = $expiresAt === null ? null : (int) $data['expires_in_days'];
+
         if ($this->rules->useProviderForIssue($request->user())) {
-            return $this->issueToAllAtProvider((int) $data['quantity'], $expiresAt, $request->user());
+            return $this->issueToAllAtProvider($request, $quantity, $expiresAt, $expiresInDays);
         }
 
-        $count = $this->invites->issueToAll((int) $data['quantity'], $expiresAt, $request->user());
+        $count = DB::transaction(function () use ($request, $quantity, $expiresAt, $expiresInDays): int {
+            $count = $this->invites->issueToAll($quantity, $expiresAt, $request->user());
+            if ($count > 0) {
+                $this->recordIssueToAll($request, $quantity, $expiresInDays, $count, atProvider: false);
+            }
+
+            return $count;
+        });
 
         return response()->json([
             'success' => true,
@@ -128,10 +141,19 @@ class AdminInviteController extends Controller
      * Queue one allowance per person at the provider, spaced to stay under its limit. Only
      * people bound to the provider can hold one.
      */
-    private function issueToAllAtProvider(int $quantity, ?CarbonInterface $expiresAt, User $admin): JsonResponse
+    private function issueToAllAtProvider(Request $request, int $quantity, ?CarbonInterface $expiresAt, ?int $expiresInDays): JsonResponse
     {
+        /** @var User $admin */
+        $admin = $request->user();
         if (ProviderInviteRules::subject($admin) === null) {
             return response()->json(['success' => false, 'message' => 'Sign out and sign in again before issuing invites.'], 409);
+        }
+
+        // Queued work cannot be taken back, so the record is written first: if it
+        // cannot be, nothing is queued.
+        $recipients = $this->issueToAllRecipients(atProvider: true)->count();
+        if ($recipients > 0) {
+            $this->recordIssueToAll($request, $quantity, $expiresInDays, $recipients, atProvider: true);
         }
 
         $count = 0;
@@ -148,6 +170,16 @@ class AdminInviteController extends Controller
         return response()->json([
             'success' => true,
             'message' => "Issuing {$quantity} invite(s) to {$count} user(s) at the identity provider. This takes about {$minutes} minute(s).",
+        ]);
+    }
+
+    private function recordIssueToAll(Request $request, int $quantity, ?int $expiresInDays, int $recipients, bool $atProvider): void
+    {
+        $this->activity->record($request, AdminActivityLog::INVITES_ISSUED_TO_ALL, null, [
+            'quantity' => $quantity,
+            'expires_in_days' => $expiresInDays,
+            'recipients' => $recipients,
+            'at_provider' => $atProvider,
         ]);
     }
 

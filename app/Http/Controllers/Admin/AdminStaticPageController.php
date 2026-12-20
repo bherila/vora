@@ -8,6 +8,7 @@ use App\Models\StaticPage;
 use App\Services\Admin\AdminActivityLog;
 use App\Support\DefaultStaticPages;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
@@ -65,24 +66,34 @@ class AdminStaticPageController extends Controller
      * Create the built-in pages whose slug does not exist yet. A page that already exists is never
      * changed, so an administrator's edits (legal text in particular) are never overwritten.
      */
-    public function seedDefaults(): JsonResponse
+    public function seedDefaults(Request $request): JsonResponse
     {
-        $created = [];
-        $unchanged = [];
+        [$created, $unchanged] = DB::transaction(function () use ($request): array {
+            $created = [];
+            $unchanged = [];
 
-        foreach (DefaultStaticPages::all() as $default) {
-            $page = StaticPage::query()->firstOrCreate(
-                ['slug' => $default['slug']],
-                array_merge($default, ['variables' => json_encode($default['variables'], JSON_THROW_ON_ERROR)])
-            );
+            foreach (DefaultStaticPages::all() as $default) {
+                $page = StaticPage::query()->firstOrCreate(
+                    ['slug' => $default['slug']],
+                    array_merge($default, ['variables' => json_encode($default['variables'], JSON_THROW_ON_ERROR)])
+                );
 
-            $summary = ['slug' => $page->slug, 'title' => $page->title];
-            if ($page->wasRecentlyCreated) {
-                $created[] = $summary;
-            } else {
-                $unchanged[] = $summary;
+                $summary = ['slug' => $page->slug, 'title' => $page->title];
+                if ($page->wasRecentlyCreated) {
+                    $created[] = $summary;
+                } else {
+                    $unchanged[] = $summary;
+                }
             }
-        }
+
+            if ($created !== []) {
+                app(AdminActivityLog::class)->record($request, AdminActivityLog::DEFAULT_PAGES_ADDED, null, [
+                    'slugs' => array_column($created, 'slug'),
+                ]);
+            }
+
+            return [$created, $unchanged];
+        });
 
         return response()->json(['success' => true, 'data' => ['created' => $created, 'unchanged' => $unchanged]]);
     }

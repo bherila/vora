@@ -38,6 +38,8 @@ final class AdminActivityLog
 
     public const INVITES_ISSUED = 'admin_invites_issued';
 
+    public const INVITES_ISSUED_TO_ALL = 'admin_invites_issued_to_all';
+
     public const ACCOUNT_PURGED = 'admin_account_purged';
 
     public const ACCOUNT_RESTORED = 'admin_account_restored';
@@ -53,6 +55,8 @@ final class AdminActivityLog
     public const CONTENT_DELETED = 'admin_content_deleted';
 
     public const STATIC_PAGE_SAVED = 'admin_static_page_saved';
+
+    public const DEFAULT_PAGES_ADDED = 'admin_default_pages_added';
 
     public const APP_ICON_CHANGED = 'admin_app_icon_changed';
 

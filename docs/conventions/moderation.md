@@ -131,10 +131,10 @@ administrator, the account acted on when there is one, and a few details.
 
 - Recorded: approvals, account setting changes (each value before and after),
   suspensions and their lifting, legal holds, restrictions, invites given to
-  one person, permanent account deletions, restored accounts, refused sign-ins
+  one person or to everyone (a count, not the names), permanent account deletions, restored accounts, refused sign-ins
   allowed again, Event access, report actions, deleted content restored or
-  permanently deleted, page edits, the app icon and short name, and the
-  default storage limit. Administrator role changes and site features already
+  permanently deleted, page edits, default pages added, the app icon and short
+  name, and the default storage limit. Administrator role changes and site features already
   had their own records and keep them.
 - Not recorded as text: anything an administrator typed (ban reasons, notes,
   page bodies) and a person's birth date. Details hold identifiers, setting
@@ -142,7 +142,11 @@ administrator, the account acted on when there is one, and a few details.
   (`resources/js/admin/admin-activity.tsx`).
 - A permanent deletion keeps only the account number, not its email.
 - Where the change is a database write, the row is written in the same
-  transaction, so a change that cannot be recorded is not made.
+  transaction, so a change that cannot be recorded is not made. Invites given
+  to everyone at the identity provider are queued, which cannot be undone, so
+  that row is written before anything is queued.
+- An action that changes nothing (lifting a suspension that is not there,
+  adding default pages that all exist) writes no row.
 
 ## See also
 

@@ -3,6 +3,7 @@
 namespace Tests\Feature\Admin;
 
 use App\Models\Event;
+use App\Models\InviteGrant;
 use App\Models\Media;
 use App\Models\Report;
 use App\Models\StaticPage;
@@ -155,6 +156,47 @@ class AdminActivityLogTest extends TestCase
         $this->assertNotContains('body_markdown', $page['fields']);
         $this->assertSame(['change' => 'short_name'], $this->only(AdminActivityLog::APP_ICON_CHANGED)['details']);
         $this->assertSame(2048, $this->only(AdminActivityLog::STORAGE_DEFAULT_CHANGED)['details']['to']);
+    }
+
+    public function test_issuing_invites_to_everyone_is_recorded_once_without_naming_anyone(): void
+    {
+        User::factory()->approved()->count(2)->create();
+
+        $this->actingAs($this->admin)->postJson('/api/admin/invites/issue', ['quantity' => 2, 'expires_in_days' => 30])->assertOk();
+
+        $issued = $this->only(AdminActivityLog::INVITES_ISSUED_TO_ALL);
+        $this->assertNull($issued['user_id']);
+        $this->assertNull($issued['email']);
+        $this->assertSame(['quantity' => 2, 'expires_in_days' => 30, 'recipients' => 3, 'at_provider' => false], $issued['details']);
+    }
+
+    public function test_adding_default_pages_records_the_pages_created_and_a_repeat_records_nothing(): void
+    {
+        StaticPage::query()->create(['slug' => 'privacy', 'title' => 'Privacy', 'body_markdown' => 'Ours', 'is_published' => true, 'show_in_footer' => false, 'sort_order' => 0]);
+
+        $this->actingAs($this->admin)->postJson('/api/admin/pages/seed-defaults')->assertOk();
+        $this->postJson('/api/admin/pages/seed-defaults')->assertOk()->assertJsonPath('data.created', []);
+
+        $added = $this->only(AdminActivityLog::DEFAULT_PAGES_ADDED);
+        $this->assertNull($added['user_id']);
+        $this->assertSame(['slugs' => ['home', 'terms']], $added['details']);
+    }
+
+    public function test_invites_for_everyone_that_cannot_be_recorded_are_not_given(): void
+    {
+        User::factory()->approved()->create();
+        AuthAuditLog::creating(static fn (): bool => false);
+        $this->withoutExceptionHandling();
+        try {
+            $this->actingAs($this->admin)->postJson('/api/admin/invites/issue', ['quantity' => 1]);
+            $this->fail('Unrecorded invites must not commit.');
+        } catch (\RuntimeException $failure) {
+            $this->assertSame('Admin activity was not recorded.', $failure->getMessage());
+        } finally {
+            AuthAuditLog::flushEventListeners();
+        }
+
+        $this->assertSame(0, InviteGrant::query()->count());
     }
 
     public function test_event_access_changes_name_the_events(): void
