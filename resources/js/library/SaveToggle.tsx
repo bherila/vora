@@ -1,5 +1,5 @@
 import { Bookmark } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
@@ -10,12 +10,14 @@ import { cn } from '@/lib/utils';
 import { OrganizeSavedDialog } from '@/library/OrganizeSavedDialog';
 import { type LibraryItem } from '@/library/types';
 
-interface SaveToggleProps {
-  mediaUlid: string;
-  /** The viewer's saved Library item for this media, if any. */
-  savedUlid: string | null;
-  /** Show the word as well as the bookmark; the button keeps its name either way. */
-  labelled?: boolean;
+/** A Save's state, its toggle and its dialogs, for a page that shows the button in more than one place. */
+export interface SaveToggleState {
+  /** What the button shows; differs from the server's state only while a request is in flight. */
+  shown: boolean;
+  busy: boolean;
+  toggle: () => void;
+  /** Organize and remove confirmations: render once, wherever the buttons are. */
+  dialogs: ReactNode;
 }
 
 /**
@@ -23,7 +25,7 @@ interface SaveToggleProps {
  * once and returns to the last confirmed state if the request fails. Removing
  * an item that is in a collection asks first, since it leaves the collection too.
  */
-export function SaveToggle({ mediaUlid, savedUlid, labelled = true }: SaveToggleProps) {
+export function useSaveToggle(mediaUlid: string, savedUlid: string | null): SaveToggleState {
   const library = libraryTerms();
   const pending = useRef(false);
   const [saved, setSaved] = useState(savedUlid);
@@ -83,19 +85,7 @@ export function SaveToggle({ mediaUlid, savedUlid, labelled = true }: SaveToggle
     });
   };
 
-  return <>
-    <Button
-      type="button"
-      variant="outline"
-      size={labelled ? 'sm' : 'icon-sm'}
-      aria-pressed={shown}
-      aria-busy={busy || undefined}
-      className={cn(shown && 'border-foreground/40')}
-      onClick={toggle}
-    >
-      <Bookmark aria-hidden="true" className={cn('h-4 w-4', shown && 'fill-current')} />
-      <span className={labelled ? undefined : 'sr-only'}>{shown ? 'Saved' : 'Save'}</span>
-    </Button>
+  const dialogs = <>
     <OrganizeSavedDialog itemUlid={saved} open={organizing} onOpenChange={setOrganizing} />
     <Dialog open={confirm !== null} onOpenChange={(open) => { if (!open) setConfirm(null); }}>
       <DialogContent>
@@ -115,5 +105,37 @@ export function SaveToggle({ mediaUlid, savedUlid, labelled = true }: SaveToggle
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  </>;
+
+  return { shown, busy, toggle, dialogs };
+}
+
+interface SaveToggleProps {
+  mediaUlid: string;
+  /** The viewer's saved Library item for this media, if any. */
+  savedUlid: string | null;
+  /** Show the word as well as the bookmark; the button keeps its name either way. */
+  labelled?: boolean;
+  /** State owned by the page, so every copy of the button agrees; the page then renders its dialogs. */
+  state?: SaveToggleState;
+}
+
+export function SaveToggle({ mediaUlid, savedUlid, labelled = true, state }: SaveToggleProps) {
+  const own = useSaveToggle(mediaUlid, savedUlid);
+  const { shown, busy, toggle } = state ?? own;
+  return <>
+    <Button
+      type="button"
+      variant="outline"
+      size={labelled ? 'sm' : 'icon-sm'}
+      aria-pressed={shown}
+      aria-busy={busy || undefined}
+      className={cn(shown && 'border-foreground/40')}
+      onClick={toggle}
+    >
+      <Bookmark aria-hidden="true" className={cn('h-4 w-4', shown && 'fill-current')} />
+      <span className={labelled ? undefined : 'sr-only'}>{shown ? 'Saved' : 'Save'}</span>
+    </Button>
+    {!state && own.dialogs}
   </>;
 }
