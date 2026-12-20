@@ -5,8 +5,10 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\UpdateAppIconRequest;
 use App\Http\Requests\Admin\UpdateAppShortNameRequest;
+use App\Services\Admin\AdminActivityLog;
 use App\Services\Branding\AppIcon;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\View\View;
 use InvalidArgumentException;
 
@@ -26,6 +28,7 @@ class AdminAppIconController extends Controller
     {
         try {
             $icon->store((string) $request->file('icon')?->get());
+            app(AdminActivityLog::class)->record($request, AdminActivityLog::APP_ICON_CHANGED, null, ['change' => 'icon_uploaded']);
         } catch (InvalidArgumentException $exception) {
             return response()->json(['success' => false, 'message' => $exception->getMessage(), 'errors' => ['icon' => [$exception->getMessage()]]], 422);
         }
@@ -36,13 +39,15 @@ class AdminAppIconController extends Controller
     public function updateShortName(UpdateAppShortNameRequest $request, AppIcon $icon): JsonResponse
     {
         $icon->setShortName($request->validated('short_name'));
+        app(AdminActivityLog::class)->record($request, AdminActivityLog::APP_ICON_CHANGED, null, ['change' => 'short_name']);
 
         return $this->payload($icon);
     }
 
-    public function destroy(AppIcon $icon): JsonResponse
+    public function destroy(Request $request, AppIcon $icon): JsonResponse
     {
         $icon->remove();
+        app(AdminActivityLog::class)->record($request, AdminActivityLog::APP_ICON_CHANGED, null, ['change' => 'icon_removed']);
 
         return $this->payload($icon);
     }

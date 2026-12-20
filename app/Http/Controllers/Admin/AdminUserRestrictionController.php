@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\StoreUserRestrictionRequest;
 use App\Models\User;
 use App\Models\UserRestriction;
+use App\Services\Admin\AdminActivityLog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -46,6 +47,10 @@ class AdminUserRestrictionController extends Controller
                 'reason' => $request->validated('reason'),
                 'expires_at' => $request->validated('expires_at'),
             ]);
+            app(AdminActivityLog::class)->record($request, AdminActivityLog::RESTRICTION_ADDED, $user, [
+                'capability' => $capability->value,
+                'expires_at' => $restriction->expires_at?->toIso8601String(),
+            ]);
 
             return response()->json([
                 'success' => true,
@@ -61,10 +66,15 @@ class AdminUserRestrictionController extends Controller
         }
 
         if ($restriction->lifted_at === null) {
-            $restriction->forceFill([
-                'lifted_at' => now(),
-                'lifted_by_user_id' => $request->user()?->id,
-            ])->save();
+            DB::transaction(function () use ($request, $user, $restriction): void {
+                $restriction->forceFill([
+                    'lifted_at' => now(),
+                    'lifted_by_user_id' => $request->user()?->id,
+                ])->save();
+                app(AdminActivityLog::class)->record($request, AdminActivityLog::RESTRICTION_LIFTED, $user, [
+                    'capability' => $restriction->capability->value,
+                ]);
+            });
         }
 
         return response()->json([

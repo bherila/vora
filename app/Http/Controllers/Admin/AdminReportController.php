@@ -13,6 +13,7 @@ use App\Models\Report;
 use App\Models\Story;
 use App\Models\User;
 use App\Models\VideoMoment;
+use App\Services\Admin\AdminActivityLog;
 use App\Services\Media\FrameRequestService;
 use App\Services\Media\VideoMomentService;
 use App\Services\Moderation\AccountModeration;
@@ -28,6 +29,7 @@ class AdminReportController extends Controller
 {
     public function __construct(
         private readonly AccountModeration $accounts,
+        private readonly AdminActivityLog $activity,
         private readonly VideoMomentService $moments,
         private readonly FrameRequestService $frames,
     ) {}
@@ -149,6 +151,14 @@ class AdminReportController extends Controller
 
         $newStatus = $action === 'dismiss' ? ReportStatus::Dismissed : ReportStatus::Resolved;
         $this->resolveReport($report, $newStatus, $admin, $resolution, $notes);
+        // Account actions from a report are recorded under the account; the
+        // report's own row keeps the note.
+        $this->activity->record($request, AdminActivityLog::REPORT_ACTED, $owner instanceof User ? $owner : null, [
+            'report_id' => $report->id,
+            'action' => $action,
+            'item_type' => Str::snake(class_basename((string) $report->reportable_type)),
+            'reason_shown' => $action === 'suspend_owner' && $reasonForPerson !== null && trim($reasonForPerson) !== '',
+        ]);
 
         // Clear the other open reports against the same item — one decision covers
         // them all.

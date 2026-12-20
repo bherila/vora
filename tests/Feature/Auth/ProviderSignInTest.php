@@ -90,6 +90,8 @@ class ProviderSignInTest extends TestCase
         Http::assertSentCount(2);
         Http::fake([self::PROVIDER_URL.'/api/reconciliation/identity-status' => Http::response([
             'contract_version' => 1, 'active' => true, 'subject' => '42', 'credential_version' => 7])]);
+        // Frozen, so a second boundary between the two clock reads cannot split them.
+        $this->freezeSecond();
         $this->assertSame(now()->getTimestamp(), app(ProviderIdentityPolicy::class)->verify('42', 7));
         Http::assertSentCount(1);
     }

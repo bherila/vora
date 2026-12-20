@@ -10,6 +10,7 @@ use App\Http\Requests\Admin\AdminUserIndexRequest;
 use App\Http\Requests\Admin\AdminUserUpdateRequest;
 use App\Models\InviteGrant;
 use App\Models\User;
+use App\Services\Admin\AdminActivityLog;
 use App\Services\Admin\AttendeeAccess;
 use App\Services\Auth\ApplicationAdministrators;
 use App\Services\Auth\ProviderInviteRules;
@@ -42,6 +43,7 @@ class AdminUserController extends Controller
         private readonly InviteService $invites,
         private readonly ChatState $chatState,
         private readonly AccountModeration $moderation,
+        private readonly AdminActivityLog $activity,
         private readonly SettingsService $settings,
         private readonly AccountStorageLimit $storageLimits,
         private readonly ApplicationAdministrators $administrators,
@@ -159,10 +161,13 @@ class AdminUserController extends Controller
         }
 
         // Approval never changes whether the account is enabled.
-        $user->forceFill([
-            'approved_at' => now(),
-            'approved_by_user_id' => $request->user()->id,
-        ])->save();
+        DB::transaction(function () use ($request, $user): void {
+            $user->forceFill([
+                'approved_at' => now(),
+                'approved_by_user_id' => $request->user()->id,
+            ])->save();
+            $this->activity->record($request, AdminActivityLog::ACCOUNT_APPROVED, $user);
+        });
 
         return response()->json(['success' => true, 'data' => $this->present($user, $this->settings->defaultStorageLimitBytes())]);
     }
@@ -267,7 +272,18 @@ class AdminUserController extends Controller
         }
 
         $stateChanged = $user->isDirty('is_disabled');
-        if (! $user->saveOrFail()) {
+        $changes = $this->auditedChanges($user);
+        $saved = DB::transaction(function () use ($request, $user, $changes): bool {
+            if (! $user->saveOrFail()) {
+                return false;
+            }
+            if ($changes !== []) {
+                $this->activity->record($request, AdminActivityLog::ACCOUNT_UPDATED, $user, ['changes' => $changes]);
+            }
+
+            return true;
+        });
+        if (! $saved) {
             throw new RuntimeException('Account update was not persisted.');
         }
         if ($stateChanged) {
@@ -290,7 +306,14 @@ class AdminUserController extends Controller
         }
 
         $data = $request->validated();
-        $this->moderation->ban($user, $actor, $data['reason'] ?? null, (bool) ($data['hide_content'] ?? false));
+        $hideContent = (bool) ($data['hide_content'] ?? false);
+        DB::transaction(function () use ($request, $user, $actor, $data, $hideContent): void {
+            $this->moderation->ban($user, $actor, $data['reason'] ?? null, $hideContent);
+            $this->activity->record($request, AdminActivityLog::ACCOUNT_BANNED, $user, [
+                'hides_content' => $hideContent,
+                'reason_shown' => $user->ban_reason !== null,
+            ]);
+        });
 
         return response()->json(['success' => true, 'data' => $this->present($user, $this->settings->defaultStorageLimitBytes())]);
     }
@@ -298,9 +321,15 @@ class AdminUserController extends Controller
     /**
      * Lift a ban. Clears the ban state and any recorded appeal.
      */
-    public function unban(User $user): JsonResponse
+    public function unban(Request $request, User $user): JsonResponse
     {
-        $this->moderation->unban($user);
+        DB::transaction(function () use ($request, $user): void {
+            $wasBanned = $user->isBanned();
+            $this->moderation->unban($user);
+            if ($wasBanned) {
+                $this->activity->record($request, AdminActivityLog::ACCOUNT_UNBANNED, $user);
+            }
+        });
 
         return response()->json(['success' => true, 'data' => $this->present($user, $this->settings->defaultStorageLimitBytes())]);
     }
@@ -313,11 +342,18 @@ class AdminUserController extends Controller
     {
         $data = $request->validated();
 
-        if ((bool) $data['on_hold']) {
-            $this->moderation->placeLegalHold($user, $request->user(), $data['note'] ?? null);
-        } else {
-            $this->moderation->releaseLegalHold($user);
-        }
+        DB::transaction(function () use ($request, $user, $data): void {
+            $wasOnHold = $user->isOnLegalHold();
+            if ((bool) $data['on_hold']) {
+                $this->moderation->placeLegalHold($user, $request->user(), $data['note'] ?? null);
+                $this->activity->record($request, AdminActivityLog::LEGAL_HOLD_PLACED, $user, ['already_on_hold' => $wasOnHold]);
+            } elseif ($wasOnHold) {
+                $this->moderation->releaseLegalHold($user);
+                $this->activity->record($request, AdminActivityLog::LEGAL_HOLD_RELEASED, $user);
+            } else {
+                $this->moderation->releaseLegalHold($user);
+            }
+        });
 
         return response()->json(['success' => true, 'data' => $this->present($user, $this->settings->defaultStorageLimitBytes())]);
     }
@@ -333,7 +369,16 @@ class AdminUserController extends Controller
             : null;
 
         if ($this->inviteRules->useProviderForIssue($request->user())) {
-            return $this->issueAtProvider($request->user(), $user, (int) $data['quantity'], $expiresAt);
+            $response = $this->issueAtProvider($request->user(), $user, (int) $data['quantity'], $expiresAt);
+            if ($response->isSuccessful()) {
+                $this->activity->record($request, AdminActivityLog::INVITES_ISSUED, $user, [
+                    'quantity' => (int) $data['quantity'],
+                    'expires_in_days' => $expiresAt === null ? null : (int) $data['expires_in_days'],
+                    'at_provider' => true,
+                ]);
+            }
+
+            return $response;
         }
 
         $grant = $this->invites->issueGrant($user, (int) $data['quantity'], $expiresAt, $request->user());
@@ -344,6 +389,11 @@ class AdminUserController extends Controller
                 'message' => 'This user cannot receive invites.',
             ], 422);
         }
+        $this->activity->record($request, AdminActivityLog::INVITES_ISSUED, $user, [
+            'quantity' => (int) $data['quantity'],
+            'expires_in_days' => $expiresAt === null ? null : (int) $data['expires_in_days'],
+            'at_provider' => false,
+        ]);
 
         return response()->json(['success' => true, 'data' => $this->present($user, $this->settings->defaultStorageLimitBytes())]);
     }
@@ -392,7 +442,9 @@ class AdminUserController extends Controller
             return $this->forbidden('This account is under a legal hold and cannot be deleted. Lift the hold first.');
         }
 
+        $purgedId = $user->id;
         $this->accounts->purge($user, $request->user());
+        $this->activity->recordPurge($request, $purgedId, refusedSignIn: true);
 
         return response()->json(['success' => true, 'message' => 'User permanently deleted.']);
     }
@@ -400,14 +452,49 @@ class AdminUserController extends Controller
     /**
      * Restore a soft-deleted account.
      */
-    public function restore(User $user): JsonResponse
+    public function restore(Request $request, User $user): JsonResponse
     {
         if ($user->trashed()) {
-            $user->restore();
+            DB::transaction(function () use ($request, $user): void {
+                $user->restore();
+                $this->activity->record($request, AdminActivityLog::ACCOUNT_RESTORED, $user);
+            });
             $this->chatState->touchUserAndPeers($user);
         }
 
         return response()->json(['success' => true, 'data' => $this->present($user, $this->settings->defaultStorageLimitBytes())]);
+    }
+
+    /**
+     * What an account update changes, for the activity log: each setting's
+     * value before and after. A changed birth date is noted without either
+     * value, and the administrator role has its own audit event.
+     *
+     * @return array<string, array{from: bool|int|null, to: bool|int|null}|string>
+     */
+    private function auditedChanges(User $user): array
+    {
+        $changes = [];
+        foreach (['is_disabled', 'name_locked', 'can_receive_invites', 'trusted_inviter', 'library_enabled',
+            'event_uploads_auto_approved', 'share_links_enabled', 'uploads_auto_approved', 'storage_unlimited'] as $field) {
+            if ($user->isDirty($field)) {
+                $changes[$field] = ['from' => (bool) $user->getOriginal($field), 'to' => (bool) $user->getAttribute($field)];
+            }
+        }
+        if ($user->isDirty('storage_limit_bytes')) {
+            $from = $user->getOriginal('storage_limit_bytes');
+            $to = $user->getAttribute('storage_limit_bytes');
+            $changes['storage_limit_bytes'] = ['from' => $from === null ? null : (int) $from, 'to' => $to === null ? null : (int) $to];
+        }
+        if ($user->isDirty('id_verified_at')) {
+            $changes['id_verified'] = ['from' => $user->getOriginal('id_verified_at') !== null, 'to' => $user->getAttribute('id_verified_at') !== null];
+        }
+        if ($user->isDirty('birth_date')) {
+            $changes['birth_date'] = 'changed';
+        }
+
+        // Re-verifying, or a value that only changed type, is not a change.
+        return array_filter($changes, fn (array|string $change): bool => ! is_array($change) || $change['from'] !== $change['to']);
     }
 
     /**

@@ -9,6 +9,8 @@ import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { fetchWrapper } from '@/fetchWrapper';
 
+import { ADMIN_EVENT_LABELS, adminDetailLines } from './admin-activity';
+
 interface AuditLogEntry {
   id: number;
   event: string;
@@ -82,6 +84,10 @@ function AuditDetails({ entry }: AuditDetailsProps) {
   const before = adminAccess(entry.metadata?.before);
   const after = adminAccess(entry.metadata?.after);
   const reason = entry.reason ? REASONS.get(entry.reason) ?? 'A reason was recorded; raw diagnostic text is omitted.' : null;
+  const admin = entry.metadata?.admin;
+  const adminLines = entry.auth_method === 'admin' && typeof admin === 'object' && admin !== null && !Array.isArray(admin)
+    ? adminDetailLines(entry.event, admin as Record<string, unknown>)
+    : [];
   return <details className="max-w-sm text-sm">
     <summary className="cursor-pointer whitespace-nowrap">Details <span className="sr-only">for event #{entry.id}</span></summary>
     <dl className="mt-2 space-y-2 break-words">
@@ -90,6 +96,7 @@ function AuditDetails({ entry }: AuditDetailsProps) {
       {reason && <div><dt className="font-medium">Reason</dt><dd>{reason}</dd></div>}
       {typeof entry.metadata?.attempt_suspicious === 'boolean' && <div><dt className="font-medium">Suspicious challenge</dt><dd>{entry.metadata.attempt_suspicious ? 'Yes' : 'No'}</dd></div>}
       {before !== null && after !== null && <div><dt className="font-medium">Application administrator</dt><dd>{before ? 'Yes' : 'No'} → {after ? 'Yes' : 'No'}</dd></div>}
+      {adminLines.map((line) => <div key={line.label}><dt className="font-medium">{line.label}</dt><dd>{line.value}</dd></div>)}
     </dl>
   </details>;
 }
@@ -124,14 +131,15 @@ export function AuditLogPage() {
 
   return <div className={`${BROWSING_PAGE_WIDTH} space-y-6 px-4 py-8`}>
     <div>
-      <h1 className="text-2xl font-bold">Admin — Audit Log</h1>
-      <p className="mt-1 text-sm text-muted-foreground">Authentication and access events recorded by this application. Provider directory events are separate. Details show selected fields; credential and session data are omitted.</p>
+      <h1 className="text-2xl font-bold">Sign-in &amp; admin activity</h1>
+      <p className="mt-1 text-sm text-muted-foreground">Sign-ins and other access events, and changes administrators made to accounts and to the site, such as suspensions, legal holds, restrictions, deletions and page edits. Provider directory events are separate. Details show selected fields; credential and session data, and text admins typed, are omitted.</p>
     </div>
     <form onSubmit={applyFilters} className="flex flex-wrap items-end gap-3">
       <div className="grid gap-1"><Label htmlFor="audit-user">Local user ID</Label><Input id="audit-user" type="number" min="1" max={Number.MAX_SAFE_INTEGER} step="1" value={draft.userId} onChange={(event) => setDraft({ ...draft, userId: event.target.value })} /></div>
       <div className="grid min-w-48 flex-1 gap-1"><Label htmlFor="audit-email">Email (exact)</Label><Input id="audit-email" type="search" maxLength={255} value={draft.email} onChange={(event) => setDraft({ ...draft, email: event.target.value })} /></div>
-      <div className="grid min-w-48 flex-1 gap-1"><Label htmlFor="audit-event">Event (exact)</Label><Input id="audit-event" type="search" maxLength={255} placeholder="e.g. login_failed" value={draft.event} onChange={(event) => setDraft({ ...draft, event: event.target.value })} /></div>
+      <div className="grid min-w-48 flex-1 gap-1"><Label htmlFor="audit-event">Event (exact)</Label><Input id="audit-event" type="search" maxLength={255} placeholder="e.g. login_failed" list="audit-event-names" value={draft.event} onChange={(event) => setDraft({ ...draft, event: event.target.value })} /></div>
       <div className="grid gap-1"><Label htmlFor="audit-page-size">Per page</Label><select id="audit-page-size" className="h-9 rounded-md border bg-background px-2 text-sm" value={draft.perPage} onChange={(event) => setDraft({ ...draft, perPage: event.target.value })}>{[25, 50, 100, 200].map((size) => <option key={size} value={size}>{size}</option>)}</select></div>
+      <datalist id="audit-event-names">{Object.entries(ADMIN_EVENT_LABELS).map(([name, label]) => <option key={name} value={name}>{label}</option>)}</datalist>
       <Button type="submit">Apply filters</Button>
       <Button type="button" variant="outline" onClick={() => { setDraft(EMPTY_FILTERS); setQuery({ ...EMPTY_FILTERS, page: 1 }); }}>Clear filters</Button>
     </form>
@@ -144,7 +152,7 @@ export function AuditLogPage() {
         <TableBody>
           {response.data.map((entry) => <TableRow key={entry.id}>
             <TableCell className="whitespace-nowrap text-sm text-muted-foreground">{new Date(entry.created_at).toLocaleString()}</TableCell>
-            <TableCell className="font-medium">{entry.event}</TableCell>
+            <TableCell className="font-medium">{ADMIN_EVENT_LABELS[entry.event] ?? entry.event}{ADMIN_EVENT_LABELS[entry.event] && <span className="block text-xs font-normal text-muted-foreground">{entry.event}</span>}</TableCell>
             <TableCell><LocalUser id={entry.user_id} />{entry.email && <span className="block break-all text-xs text-muted-foreground">{entry.email}</span>}</TableCell>
             <TableCell><LocalUser id={entry.acting_user_id} /></TableCell>
             <TableCell><Badge variant={entry.succeeded ? 'secondary' : 'destructive'}>{entry.succeeded ? 'Succeeded' : 'Failed'}</Badge>{entry.is_suspicious && <span className="mt-1 block text-xs text-destructive">Flagged suspicious</span>}</TableCell>
@@ -153,7 +161,7 @@ export function AuditLogPage() {
           {response.data.length === 0 && <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground">No audit log entries match these filters.</TableCell></TableRow>}
         </TableBody>
       </Table>
-      <nav aria-label="Audit log pages" className="flex items-center justify-between gap-3">
+      <nav aria-label="Activity pages" className="flex items-center justify-between gap-3">
         <Button variant="outline" disabled={response.current_page <= 1} onClick={() => setQuery({ ...query, page: response.current_page - 1 })}>Previous</Button>
         <span className="text-sm">Page {response.current_page} of {response.last_page}</span>
         <Button variant="outline" disabled={response.current_page >= response.last_page} onClick={() => setQuery({ ...query, page: response.current_page + 1 })}>Next</Button>

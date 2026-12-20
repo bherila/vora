@@ -8,6 +8,7 @@ use App\Http\Requests\Events\EventAttendeeAccessRequest;
 use App\Http\Requests\Events\EventOrganizerIndexRequest;
 use App\Models\Event;
 use App\Models\User;
+use App\Services\Admin\AdminActivityLog;
 use App\Services\Admin\AttendeeAccess;
 use App\Support\PaginationMeta;
 use Illuminate\Http\JsonResponse;
@@ -52,7 +53,7 @@ class EventOrganizerController extends Controller
     public function access(EventAttendeeAccessRequest $request, User $user): JsonResponse
     {
         $selected = $request->validated('event_ulids');
-        DB::transaction(function () use ($user, $selected): void {
+        DB::transaction(function () use ($request, $user, $selected): void {
             // Match uploads and Event editing: lock the attendee before Events.
             $attendee = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
             $events = Event::query()->where('visibility', EventVisibility::Specific)->orderBy('id')->lockForUpdate()->get();
@@ -74,6 +75,14 @@ class EventOrganizerController extends Controller
                 } else {
                     $event->members()->detach($attendee->id);
                 }
+            }
+            $added = array_values(array_diff($selected, $current));
+            $removed = array_values(array_diff($current, $selected));
+            if ($added !== [] || $removed !== []) {
+                app(AdminActivityLog::class)->record($request, AdminActivityLog::EVENT_ACCESS_CHANGED, $attendee, [
+                    'added' => $added,
+                    'removed' => $removed,
+                ]);
             }
         });
 

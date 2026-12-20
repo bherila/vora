@@ -60,7 +60,9 @@ class AdminRoleChangeTest extends TestCase
         $this->actingAs($actor)->patchJson("/api/admin/users/{$target->id}", ['is_admin' => false, 'storage_unlimited' => true])->assertOk();
         $this->assertFalse($target->fresh()->isAdmin());
         $this->assertTrue($target->fresh()->storage_unlimited);
-        $this->assertDatabaseCount('auth_audit_log', 0);
+        // The setting change is recorded; no role change is.
+        $this->assertDatabaseMissing('auth_audit_log', ['event' => 'application_admin_changed']);
+        $this->assertDatabaseHas('auth_audit_log', ['event' => 'admin_account_updated', 'user_id' => $target->id]);
     }
 
     #[DataProvider('auditFailures')]
@@ -80,7 +82,8 @@ class AdminRoleChangeTest extends TestCase
             $this->actingAs($actor)->patchJson("/api/admin/users/{$target->id}", ['is_admin' => true, 'storage_unlimited' => true]);
             $this->fail('An unaudited role change must not commit.');
         } catch (RuntimeException $failure) {
-            $this->assertSame($throws ? 'Synthetic audit failure' : 'Application administrator audit was not persisted.', $failure->getMessage());
+            // The account change is recorded first, so its audit is the one that fails.
+            $this->assertSame($throws ? 'Synthetic audit failure' : 'Admin activity was not recorded.', $failure->getMessage());
         } finally {
             AuthAuditLog::flushEventListeners();
         }

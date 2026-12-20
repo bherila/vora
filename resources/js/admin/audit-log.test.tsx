@@ -91,6 +91,29 @@ describe('AuditLogPage', () => {
     expect(document.body.textContent).not.toMatch(/secret-|credential_id|actor_subject/);
   });
 
+  it('names admin actions and shows only their allowed details', async () => {
+    jest.mocked(fetchWrapper.get).mockResolvedValue({ ...page, data: [
+      { ...entry, id: 7, event: 'admin_account_banned', auth_method: 'admin', succeeded: true, is_suspicious: false, reason: null,
+        metadata: { admin: { hides_content: true, reason_shown: false, reason: 'secret-ban-reason' } } },
+      { ...entry, id: 8, event: 'admin_account_updated', auth_method: 'admin', succeeded: true, is_suspicious: false, reason: null,
+        metadata: { admin: { changes: { storage_limit_bytes: { from: null, to: 1073741824 }, birth_date: 'changed', secret_field: { from: 'secret-a', to: 'secret-b' } } } } },
+      // Only rows written by an admin action are read as one.
+      { ...entry, id: 9, event: 'admin_account_banned', auth_method: 'password', metadata: { admin: { hides_content: true } } },
+    ] });
+    render(<AuditLogPage />);
+    fireEvent.click((await screen.findByText('for event #7')).parentElement!);
+    expect(screen.getAllByRole('cell', { name: /^Account suspended/ })).toHaveLength(2);
+    expect(screen.getByRole('cell', { name: /^Account settings changed/ })).toBeInTheDocument();
+    expect(screen.getByText('Content hidden')).toBeVisible();
+    expect(screen.getByText('Reason shown to the person').nextSibling).toHaveTextContent('No');
+    fireEvent.click(screen.getByText('for event #8').parentElement!);
+    expect(screen.getByText('Site default → 1.0 GiB')).toBeVisible();
+    expect(screen.getByText('Birth date').nextSibling).toHaveTextContent('Changed');
+    fireEvent.click(screen.getByText('for event #9').parentElement!);
+    expect(screen.getAllByText('Content hidden')).toHaveLength(1);
+    expect(document.body.textContent).not.toMatch(/secret-/);
+  });
+
   it('never makes user links from invalid IDs or provider subjects', async () => {
     jest.mocked(fetchWrapper.get).mockResolvedValue({ ...page, data: [
       { ...entry, user_id: -1, acting_user_id: 1.5, reason: '__proto__', metadata: { subject: '9' } },
