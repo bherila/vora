@@ -17,6 +17,7 @@ use App\Services\Auth\SignIn;
 use App\Services\Chat\ChatState;
 use App\Services\InviteService;
 use App\Services\Media\AccountStorageLimit;
+use App\Services\Moderation\AccountModeration;
 use App\Services\SettingsService;
 use App\Services\UserAccountService;
 use App\Support\PaginationMeta;
@@ -40,6 +41,7 @@ class AdminUserController extends Controller
         private readonly UserAccountService $accounts,
         private readonly InviteService $invites,
         private readonly ChatState $chatState,
+        private readonly AccountModeration $moderation,
         private readonly SettingsService $settings,
         private readonly AccountStorageLimit $storageLimits,
         private readonly ApplicationAdministrators $administrators,
@@ -288,14 +290,7 @@ class AdminUserController extends Controller
         }
 
         $data = $request->validated();
-
-        $user->forceFill([
-            'banned_at' => now(),
-            'banned_by_user_id' => $actor->id,
-            'ban_reason' => $data['reason'] ?? null,
-            'ban_hides_content' => (bool) ($data['hide_content'] ?? false),
-        ])->saveOrFail();
-        $this->chatState->touchUserAndPeers($user);
+        $this->moderation->ban($user, $actor, $data['reason'] ?? null, (bool) ($data['hide_content'] ?? false));
 
         return response()->json(['success' => true, 'data' => $this->present($user, $this->settings->defaultStorageLimitBytes())]);
     }
@@ -305,15 +300,7 @@ class AdminUserController extends Controller
      */
     public function unban(User $user): JsonResponse
     {
-        $user->forceFill([
-            'banned_at' => null,
-            'banned_by_user_id' => null,
-            'ban_reason' => null,
-            'ban_hides_content' => false,
-            'ban_appeal_message' => null,
-            'ban_appeal_at' => null,
-        ])->save();
-        $this->chatState->touchUserAndPeers($user);
+        $this->moderation->unban($user);
 
         return response()->json(['success' => true, 'data' => $this->present($user, $this->settings->defaultStorageLimitBytes())]);
     }
@@ -327,17 +314,9 @@ class AdminUserController extends Controller
         $data = $request->validated();
 
         if ((bool) $data['on_hold']) {
-            $user->forceFill([
-                'legal_hold_at' => now(),
-                'legal_hold_by_user_id' => $request->user()->id,
-                'legal_hold_note' => $data['note'] ?? null,
-            ])->save();
+            $this->moderation->placeLegalHold($user, $request->user(), $data['note'] ?? null);
         } else {
-            $user->forceFill([
-                'legal_hold_at' => null,
-                'legal_hold_by_user_id' => null,
-                'legal_hold_note' => null,
-            ])->save();
+            $this->moderation->releaseLegalHold($user);
         }
 
         return response()->json(['success' => true, 'data' => $this->present($user, $this->settings->defaultStorageLimitBytes())]);

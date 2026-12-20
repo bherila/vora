@@ -6,8 +6,9 @@ import { PrivatePlayer } from '@/chat/PrivatePlayer';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Textarea } from '@/components/ui/textarea';
 import { fetchWrapper } from '@/fetchWrapper';
+
+import { type ReportActionInput, ReportActions } from './ReportActions';
 
 type StatusFilter = 'open' | 'resolved' | 'dismissed' | 'all';
 
@@ -95,13 +96,11 @@ interface PagedReports {
   meta?: { has_more: boolean };
 }
 
-type ReportAction = 'dismiss' | 'delete_item' | 'suspend_owner' | 'legal_hold_owner';
-
-const ACTION_LABELS: Record<ReportAction, string> = {
-  dismiss: 'Dismiss',
-  delete_item: 'Remove content',
-  suspend_owner: 'Suspend account',
-  legal_hold_owner: 'Legal hold account',
+const APPLIED: Record<ReportActionInput['action'], string> = {
+  dismiss: 'Report dismissed.',
+  delete_item: 'Content removed.',
+  suspend_owner: 'Content removed and account suspended.',
+  legal_hold_owner: 'Content removed and account placed on legal hold.',
 };
 
 function getErrorMessage(err: unknown): string {
@@ -130,7 +129,6 @@ function AdminReportsPage() {
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [notes, setNotes] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState<Record<number, boolean>>({});
 
   const load = async (next: StatusFilter, nextPage = 1): Promise<void> => {
@@ -162,25 +160,17 @@ function AdminReportsPage() {
      
   }, [filter]);
 
-  const act = async (report: AdminReport, action: ReportAction): Promise<void> => {
-    const confirmMessage = action === 'dismiss'
-      ? null
-      : `${ACTION_LABELS[action]}? This cannot be undone from here.`;
-    if (confirmMessage && !window.confirm(confirmMessage)) {
-      return;
-    }
-
+  const act = async (report: AdminReport, input: ReportActionInput): Promise<void> => {
     setBusy((current) => ({ ...current, [report.id]: true }));
     try {
       const response = (await fetchWrapper.post(`/api/admin/reports/${report.id}/act`, {
-        action,
-        notes: notes[report.id]?.trim() || null,
+        ...input,
       })) as { data: AdminReport };
       // Drop the row from the open queue, or replace it in place otherwise.
       setItems((current) => (filter === 'open'
         ? current.filter((r) => r.id !== report.id)
         : current.map((r) => (r.id === report.id ? response.data : r))));
-      toast.success(`${ACTION_LABELS[action]} applied.`);
+      toast.success(APPLIED[input.action]);
     } catch (err) {
       toast.error(getErrorMessage(err));
     } finally {
@@ -240,7 +230,7 @@ function AdminReportsPage() {
 
                   {owner && (
                     <p className="text-muted-foreground">
-                      Owner: <span className="font-medium text-foreground">{owner.display_name}</span> ({owner.email})
+                      Owner: <a className="font-medium text-foreground underline underline-offset-4" href={`/admin/users#user-${owner.id}`}>{owner.display_name}</a>{owner.email && <> ({owner.email})</>}
                       {owner.is_banned && <Badge variant="outline" className="ml-2 text-destructive">suspended</Badge>}
                       {owner.is_on_legal_hold && <Badge variant="outline" className="ml-2 text-amber-600">legal hold</Badge>}
                     </p>
@@ -294,28 +284,7 @@ function AdminReportsPage() {
                       {report.resolution} {report.reviewer && <>· by {report.reviewer.display_name}</>} {report.reviewed_at && <>· {formatDate(report.reviewed_at)}</>}
                     </p>
                   ) : (
-                    <div className="space-y-2 border-t border-border pt-3">
-                      <Textarea
-                        value={notes[report.id] ?? ''}
-                        onChange={(event) => setNotes((current) => ({ ...current, [report.id]: event.target.value }))}
-                        disabled={isBusy}
-                        placeholder="Internal notes (optional) — appended to the resolution / ban reason."
-                      />
-                      <div className="flex flex-wrap gap-2">
-                        <Button type="button" size="sm" variant="outline" onClick={() => void act(report, 'dismiss')} disabled={isBusy}>
-                          {ACTION_LABELS.dismiss}
-                        </Button>
-                        <Button type="button" size="sm" variant="outline" onClick={() => void act(report, 'delete_item')} disabled={isBusy || !item || item.type === 'chat_message'}>
-                          {ACTION_LABELS.delete_item}
-                        </Button>
-                        <Button type="button" size="sm" variant="destructive" onClick={() => void act(report, 'suspend_owner')} disabled={isBusy || !owner}>
-                          {ACTION_LABELS.suspend_owner}
-                        </Button>
-                        <Button type="button" size="sm" variant="destructive" onClick={() => void act(report, 'legal_hold_owner')} disabled={isBusy || !owner}>
-                          {ACTION_LABELS.legal_hold_owner}
-                        </Button>
-                      </div>
-                    </div>
+                    <ReportActions item={item} owner={owner} busy={isBusy} onAct={(input) => void act(report, input)} />
                   )}
                 </CardContent>
               </Card>

@@ -13,9 +13,9 @@ use App\Models\Report;
 use App\Models\Story;
 use App\Models\User;
 use App\Models\VideoMoment;
-use App\Services\Chat\ChatState;
 use App\Services\Media\FrameRequestService;
 use App\Services\Media\VideoMomentService;
+use App\Services\Moderation\AccountModeration;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -27,7 +27,7 @@ use Illuminate\View\View;
 class AdminReportController extends Controller
 {
     public function __construct(
-        private readonly ChatState $chatState,
+        private readonly AccountModeration $accounts,
         private readonly VideoMomentService $moments,
         private readonly FrameRequestService $frames,
     ) {}
@@ -97,7 +97,10 @@ class AdminReportController extends Controller
     {
         $admin = $request->user();
         $action = $request->validated('action');
+        // Notes stay with the report, for admins. Only reason_for_person
+        // reaches the person, on their ban notice.
         $notes = $request->validated('notes');
+        $reasonForPerson = $request->validated('reason_for_person');
 
         $item = $this->resolveReportable($report);
         $owner = $this->reportOwner($report, $item);
@@ -132,7 +135,8 @@ class AdminReportController extends Controller
         };
 
         if ($action === 'suspend_owner' && $owner instanceof User) {
-            $this->suspendOwner($owner, $admin, $notes);
+            // From a report, a suspension also hides everything the person posted.
+            $this->accounts->ban($owner, $admin, $reasonForPerson, hideContent: true);
         }
 
         if ($action !== 'dismiss') {
@@ -140,7 +144,7 @@ class AdminReportController extends Controller
         }
 
         if ($action === 'legal_hold_owner' && $owner instanceof User) {
-            $this->legalHoldOwner($owner, $admin, $notes);
+            $this->accounts->placeLegalHold($owner, $admin, $notes);
         }
 
         $newStatus = $action === 'dismiss' ? ReportStatus::Dismissed : ReportStatus::Resolved;
@@ -264,34 +268,6 @@ class AdminReportController extends Controller
         if ($item instanceof Model && ! $item instanceof User && ! $this->isTrashed($item) && method_exists($item, 'delete')) {
             $item->delete();
         }
-    }
-
-    /**
-     * Suspend (ban) the owner and hide their content. Mirrors
-     * {@see AdminUserController::ban()}.
-     */
-    private function suspendOwner(User $owner, User $admin, ?string $notes): void
-    {
-        $owner->forceFill([
-            'banned_at' => now(),
-            'banned_by_user_id' => $admin->id,
-            'ban_reason' => $notes,
-            'ban_hides_content' => true,
-        ])->saveOrFail();
-        $this->chatState->touchUserAndPeers($owner);
-    }
-
-    /**
-     * Place a legal hold on the owner. Mirrors
-     * {@see AdminUserController::legalHold()}.
-     */
-    private function legalHoldOwner(User $owner, User $admin, ?string $notes): void
-    {
-        $owner->forceFill([
-            'legal_hold_at' => now(),
-            'legal_hold_by_user_id' => $admin->id,
-            'legal_hold_note' => $notes,
-        ])->save();
     }
 
     private function resolveReport(Report $report, ReportStatus $status, User $admin, ?string $resolution, ?string $notes): void
