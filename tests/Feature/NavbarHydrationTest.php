@@ -150,6 +150,7 @@ class NavbarHydrationTest extends TestCase
             'Interests',
             'City list',
             'Email delivery',
+            'Views & downloads',
             'Audit log',
         ], array_column($navbar['adminMenu']['items'], 'label'));
         $this->assertSame('/admin/work-queue', $navbar['adminMenu']['items'][0]['href']);
