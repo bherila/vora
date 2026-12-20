@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { readUrlFilter, writeUrlFilter } from '@/admin/url-filters';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { fetchWrapper } from '@/fetchWrapper';
@@ -34,9 +35,9 @@ interface PaginationMeta {
   has_more: boolean;
 }
 
-function AdminStoriesPage() {
+export function AdminStoriesPage() {
   const [stories, setStories] = useState<AdminStory[]>([]);
-  const [filter, setFilter] = useState<StatusFilter>('pending');
+  const [filter, setFilter] = useState<StatusFilter>(() => readUrlFilter('status', STATUS_FILTERS, 'pending'));
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState<number | null>(null);
   const [page, setPage] = useState(1);
@@ -61,6 +62,11 @@ function AdminStoriesPage() {
       .finally(() => setLoadingMore(false));
   };
   useEffect(() => load(filter, 1), [filter]);
+
+  const chooseFilter = (value: StatusFilter): void => {
+    writeUrlFilter('status', value, 'pending');
+    setFilter(value);
+  };
 
   const moderate = async (story: AdminStory, action: 'approve' | 'reject'): Promise<void> => {
     let notes: string | undefined;
@@ -89,7 +95,7 @@ function AdminStoriesPage() {
 
       <div className="flex flex-wrap gap-2">
         {STATUS_FILTERS.map((f) => (
-          <Button key={f} type="button" size="sm" variant={filter === f ? 'default' : 'outline'} onClick={() => setFilter(f)}>
+          <Button key={f} type="button" size="sm" aria-pressed={filter === f} variant={filter === f ? 'default' : 'outline'} onClick={() => chooseFilter(f)}>
             {f.charAt(0).toUpperCase() + f.slice(1)}
           </Button>
         ))}

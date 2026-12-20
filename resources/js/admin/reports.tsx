@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
 
+import { readUrlFilter, writeUrlFilter } from '@/admin/url-filters';
 import { PrivatePlayer } from '@/chat/PrivatePlayer';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -123,9 +124,9 @@ function statusClass(status: AdminReport['status']): string {
   }
 }
 
-function AdminReportsPage() {
+export function AdminReportsPage() {
   const [items, setItems] = useState<AdminReport[]>([]);
-  const [filter, setFilter] = useState<StatusFilter>('open');
+  const [filter, setFilter] = useState<StatusFilter>(() => readUrlFilter('status', FILTERS, 'open'));
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
@@ -155,6 +156,11 @@ function AdminReportsPage() {
       setLoading(false);
       setLoadingMore(false);
     }
+  };
+
+  const chooseFilter = (value: StatusFilter): void => {
+    writeUrlFilter('status', value, 'open');
+    setFilter(value);
   };
 
   useEffect(() => {
@@ -197,7 +203,7 @@ function AdminReportsPage() {
 
       <div className="mb-6 flex flex-wrap gap-2">
         {FILTERS.map((value) => (
-          <Button key={value} type="button" size="sm" variant={filter === value ? 'default' : 'outline'} onClick={() => setFilter(value)}>
+          <Button key={value} type="button" size="sm" aria-pressed={filter === value} variant={filter === value ? 'default' : 'outline'} onClick={() => chooseFilter(value)}>
             {value.charAt(0).toUpperCase() + value.slice(1)}
           </Button>
         ))}

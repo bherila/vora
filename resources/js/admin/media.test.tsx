@@ -18,12 +18,51 @@ jest.mock('@/fetchWrapper', () => ({
 // Moderation reads the refusal's body through postResponse; most tests script
 // `post` (resolved body or rejected message), so route through it.
 beforeEach(() => {
+  // Filters are kept in the address, so start each test from the plain page.
+  window.history.replaceState(null, '', '/admin/media');
   jest.mocked(fetchWrapper.postResponse).mockReset().mockImplementation(async (url: string, body: unknown) => {
     try {
       return { ok: true, status: 200, data: await fetchWrapper.post(url, body) };
     } catch (message) {
       return { ok: false, status: 422, data: { success: false, message } };
     }
+  });
+});
+
+describe('filter in the address', () => {
+  const empty = {
+    success: true,
+    data: [],
+    meta: { current_page: 1, last_page: 1, per_page: 24, total: 0, has_more: false },
+  };
+
+  function listRequests(): string[] {
+    return jest.mocked(fetchWrapper.get).mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/api/admin/media?'));
+  }
+
+  beforeEach(() => {
+    jest.mocked(fetchWrapper.get).mockReset().mockResolvedValue(empty);
+  });
+
+  it('opens the filter a link names, and records the one chosen', async () => {
+    window.history.replaceState(null, '', '/admin/media?status=requested&from=queue');
+    render(<AdminMediaPage />);
+
+    await waitFor(() => expect(listRequests().at(-1)).toContain('status=requested'));
+    fireEvent.click(await screen.findByRole('button', { name: 'All' }));
+    expect(window.location.search).toBe('?status=all&from=queue');
+    await waitFor(() => expect(listRequests().at(-1)).not.toContain('status='));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pending' }));
+    expect(window.location.search).toBe('?from=queue');
+    await waitFor(() => expect(listRequests().at(-1)).toContain('status=pending'));
+  });
+
+  it('falls back to pending for an unknown filter', async () => {
+    window.history.replaceState(null, '', '/admin/media?status=bogus');
+    render(<AdminMediaPage />);
+
+    await waitFor(() => expect(listRequests().at(-1)).toContain('status=pending'));
   });
 });
 
@@ -164,15 +203,15 @@ describe('moderating in place', () => {
 
     render(<AdminMediaPage />);
     await screen.findByText('Row 1');
-    fireEvent.click(screen.getByRole('button', { name: 'borders' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Borders' }));
 
     await screen.findByText('Row 2');
     expect(listCalls()[1]).toContain('status=borders');
     expect(screen.queryByText('Row 1')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'all' }));
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
     await screen.findByText('Row 1');
-    fireEvent.click(screen.getByRole('button', { name: 'borders' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Borders' }));
     await screen.findByText('Solid photo borders are not read while MEDIA_PHOTO_BORDERS is off.');
   });
 
@@ -250,7 +289,7 @@ describe('moderating in place', () => {
 
     render(<AdminMediaPage />);
     await screen.findByText('Row 1');
-    fireEvent.click(screen.getByRole('button', { name: 'all' }));
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
     await waitFor(() => expect(listCalls()).toHaveLength(2));
     await screen.findByText('Row 1');
     fireEvent.click(screen.getAllByRole('button', { name: 'Reject' })[0]!);
@@ -283,7 +322,7 @@ describe('moderating in place', () => {
       .mockResolvedValueOnce(page([row(9, { moderation_status: 'approved', title: 'Approved row' })]));
 
     render(<AdminMediaPage />);
-    fireEvent.click(screen.getByRole('button', { name: 'approved' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Approved' }));
     await screen.findByText('Approved row');
     resolveFirst(page([row(1, { title: 'Stale pending row' })]));
 
@@ -568,7 +607,7 @@ describe('moderating in place', () => {
 
     render(<AdminMediaPage />);
     await screen.findByText('Row 1');
-    fireEvent.click(screen.getByRole('button', { name: 'all' }));
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
     await waitFor(() => expect(listCalls()).toHaveLength(2));
     await screen.findByText('Row 1');
     fireEvent.click(screen.getAllByRole('button', { name: 'Approve' })[0]!);
@@ -595,7 +634,7 @@ describe('moderating in place', () => {
 
     render(<AdminMediaPage />);
     await screen.findByText('Row 1');
-    fireEvent.click(screen.getByRole('button', { name: 'borders' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Borders' }));
     await screen.findByText('Row 2');
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Approve' })[0]!);
@@ -640,7 +679,7 @@ describe('moderating in place', () => {
 
     render(<AdminMediaPage />);
     await screen.findByText('Row 1');
-    fireEvent.click(screen.getByRole('button', { name: 'approved' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Approved' }));
 
     await screen.findByText('The review queue could not be loaded.');
     expect(screen.queryByText('Row 1')).not.toBeInTheDocument();
@@ -724,7 +763,7 @@ describe('moderating in place', () => {
 
       render(<AdminMediaPage />);
       await screen.findByText('Row 1');
-      fireEvent.click(screen.getByRole('button', { name: 'all' }));
+      fireEvent.click(screen.getByRole('button', { name: 'All' }));
       await waitFor(() => expect(listCalls()).toHaveLength(2));
       await screen.findByText('Row 1');
       fireEvent.click(screen.getByRole('button', { name: 'Reject' }));

@@ -47,6 +47,10 @@ class AdminWorkQueueTest extends TestCase
         Media::factory()->for($admin)->video()->create();
         Media::factory()->for($admin)->video()->preparedForReview()->create();
         Media::factory()->for($admin)->create(['live_object_key' => 'video.mov', 'live_disk' => 's3', 'live_size_bytes' => 1024, 'live_mime_type' => 'video/quicktime']);
+        // An owner asked for review of media an admin hid: its own row, not the pending one.
+        Media::factory()->for($admin)->count(3)->create(['moderation_status' => 'requested']);
+        Media::factory()->for($admin)->create(['moderation_status' => 'hidden']);
+        Media::factory()->for($admin)->pendingUpload()->create(['moderation_status' => 'requested']);
         Report::factory()->targeting($photo)->create(['reporter_user_id' => $admin->id]);
         Report::factory()->targeting($photo)->create(['reporter_user_id' => $admin->id, 'status' => ReportStatus::Dismissed]);
         Story::factory()->for($admin)->create();
@@ -54,12 +58,21 @@ class AdminWorkQueueTest extends TestCase
         Post::factory()->for($admin)->approved()->create();
 
         $page = $this->actingAs($admin)->get('/admin/work-queue')->assertOk();
-        $counts = ['reports' => 1, 'users' => 1, 'media' => 2, 'stories' => 1, 'posts' => 2];
-        $page->assertViewHas('queueCounts', $counts);
+        $counts = ['reports' => 1, 'users' => 1, 'media' => 2, 'media_requested' => 3, 'stories' => 1, 'posts' => 2];
+        $page->assertViewHas('queueCounts', $counts)->assertSee('Review requests for hidden media');
+        $links = [
+            'reports' => '/admin/reports?status=open',
+            'users' => '/admin/users?status=pending',
+            'media' => '/admin/media?status=pending',
+            'media_requested' => '/admin/media?status=requested',
+            'stories' => '/admin/stories?status=pending',
+            'posts' => '/admin/posts?status=pending',
+        ];
         foreach ($counts as $key => $count) {
-            $url = '/admin/'.$key.'?status='.($key === 'reports' ? 'open' : 'pending');
-            $page->assertSee('href="'.$url.'"', false);
-            $this->getJson('/api'.$url)->assertOk()->assertJsonPath('meta.total', $count);
+            // Each row links to the list its count is taken from, and that list
+            // holds exactly as many rows.
+            $page->assertSee('href="'.$links[$key].'"', false);
+            $this->getJson('/api'.$links[$key])->assertOk()->assertJsonPath('meta.total', $count);
         }
     }
 
@@ -91,8 +104,8 @@ class AdminWorkQueueTest extends TestCase
         Post::factory()->for($admin)->create();
         Story::factory()->for($admin)->create();
         $this->actingAs($admin)->get('/admin/work-queue')->assertOk()
-            ->assertViewHas('queueCounts', ['reports' => 0, 'users' => 0, 'media' => 0])
-            ->assertDontSee('Accounts awaiting approval')->assertDontSee('/events?review=1')
+            ->assertViewHas('queueCounts', ['reports' => 0, 'users' => 0, 'media' => 0, 'media_requested' => 0])
+            ->assertDontSee('Accounts awaiting approval')->assertDontSee('Review requests for hidden media')->assertDontSee('/events?review=1')
             ->assertSee('Queues hidden by feature settings — Event uploads, Stories, Feed posts')
             ->assertSee('Nothing is waiting for review')->assertDontSee('Stories awaiting review')->assertDontSee('Posts awaiting review');
     }

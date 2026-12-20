@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { type AccountChange, applyAccountChange, ApproveAccount, blockedMessage, EventUploadReview } from '@/admin/AccountControls';
 import { RefusedSignIns } from '@/admin/RefusedSignIns';
 import { formatStorageLimit, StorageLimitDialog } from '@/admin/StorageLimitDialog';
+import { readUrlFilter, writeUrlFilter } from '@/admin/url-filters';
 import { todayDate } from '@/auth/age-policy';
 import { Avatar } from '@/components/avatar';
 import { DatePicker } from '@/components/date-picker';
@@ -301,10 +302,7 @@ export function AdminUsersPage() {
   const [restrictionReason, setRestrictionReason] = useState('');
   const [restrictionExpiry, setRestrictionExpiry] = useState('');
   // List filtering and the detail panel's selection.
-  const [filter, setFilter] = useState<UserFilter>(() => {
-    const status = new URLSearchParams(window.location.search).get('status');
-    return FILTERS.find((item) => item.value === status)?.value ?? 'all';
-  });
+  const [filter, setFilter] = useState<UserFilter>(() => readUrlFilter('status', FILTERS.map((item) => item.value), 'all'));
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -968,10 +966,7 @@ export function AdminUsersPage() {
                     aria-pressed={active}
                     disabled={loading}
                     onClick={() => {
-                      const url = new URL(window.location.href);
-                      if (item.value === 'all') url.searchParams.delete('status');
-                      else url.searchParams.set('status', item.value);
-                      window.history.replaceState(window.history.state, '', url);
+                      writeUrlFilter('status', item.value, 'all');
                       setFilter(item.value);
                       setPage(1);
                       resetSelection();
