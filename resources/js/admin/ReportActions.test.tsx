@@ -48,7 +48,7 @@ describe('ReportActions', () => {
     const act = jest.fn();
     render(<ReportActions item={media} owner={owner} busy={false} onAct={act} />);
     fireEvent.click(screen.getByRole('button', { name: 'Remove content' }));
-    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(screen.getByRole('alertdialog', { name: 'Remove this content?' })).getByRole('button', { name: 'Cancel' }));
     expect(act).not.toHaveBeenCalled();
   });
 
