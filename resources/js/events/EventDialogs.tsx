@@ -17,7 +17,7 @@ import { type EventAttendee, eventError, type EventMediaItem, type EventSettings
 import { fetchWrapper } from '@/fetchWrapper';
 import { libraryTerms, moduleEnabled } from '@/instance';
 import { cn } from '@/lib/utils';
-import { SaveToLibraryButton } from '@/library/SaveToLibraryButton';
+import { SaveToggle } from '@/library/SaveToggle';
 import { GalleryRestriction } from '@/media/GalleryRestriction';
 import { MediaDiscussion } from '@/media/MediaDiscussion';
 import { MediaPlayer } from '@/media/MediaPlayer';
@@ -122,7 +122,7 @@ interface ActionTipProps {
 /** What an action means, on hover and keyboard focus. */
 function ActionTip({ title, body, children }: ActionTipProps) {
   return <Tooltip>
-    <TooltipTrigger render={<span className="inline-flex" />}>{children}</TooltipTrigger>
+    <TooltipTrigger render={<span className="inline-flex min-w-0" />}>{children}</TooltipTrigger>
     <TooltipContent side="bottom" className="max-w-60 text-left">
       <span className="block font-semibold">{title}</span>{body}
     </TooltipContent>
@@ -219,9 +219,9 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
       <FavoriteButton type="media" id={item.id} initialFavorited={item.favorited} {...(labelled ? {} : { labelClassName: 'sr-only' })} />
     </ActionTip>
   );
-  const save = moduleEnabled('library') && (item.can_save_to_library || item.library_item_ulid) && (
+  const save = (labelled: boolean): ReactNode => moduleEnabled('library') && (item.can_save_to_library || item.library_item_ulid) && (
     <ActionTip title="Save · private" body={`Adds it to ${library.yours}. Only you see it, and you keep it if you leave the Event.`}>
-      <SaveToLibraryButton mediaUlid={item.ulid} savedUlid={item.library_item_ulid ?? null} />
+      <SaveToggle key={item.ulid} mediaUlid={item.ulid} savedUlid={item.library_item_ulid ?? null} labelled={labelled} />
     </ActionTip>
   );
   const download = (labelled: boolean): ReactNode => downloadUrl && (
@@ -249,7 +249,7 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
       </DialogDescription>
     )}
     nav={sidebarShown ? undefined : nav}
-    actions={wide ? <>{!sidebar && <>{favorite(false)}{save}{download(false)}</>}{detailsToggle}</> : undefined}
+    actions={wide ? <>{!sidebar && <>{favorite(false)}{save(false)}{download(false)}</>}{detailsToggle}</> : undefined}
   />;
 
   const stage = <div className="flex min-h-0 flex-1 flex-col gap-2 phone-landscape:order-first phone-landscape:-mx-3 phone-landscape:flex-none">
@@ -315,7 +315,7 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
           </div>
           {sidebar && <aside id={detailsId} aria-label="Photo details" className="flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto border-l bg-muted/30 px-5 py-4">
             {nav}
-            <div role="group" aria-label="Photo actions" className="flex flex-wrap items-start gap-2">{favorite(true)}{save}{download(true)}</div>
+            <div role="group" aria-label="Photo actions" className="grid grid-cols-3 gap-2 [&_a]:w-full [&_button]:w-full [&_button]:px-2">{favorite(true)}{save(true)}{download(true)}</div>
             {body}
           </aside>}
         </div>
@@ -325,7 +325,7 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
           {stage}
           <div role="group" aria-label="Photo actions" className="flex shrink-0 items-center justify-end gap-2">{favorite(false)}{detailsToggle}</div>
           {details && <section id={detailsId} aria-label="Photo details" className="grid max-h-[50svh] min-h-0 shrink-0 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto pb-2 phone-landscape:max-h-none">
-            <div className="flex flex-wrap items-start gap-2">{save}{download(true)}</div>
+            <div className="flex flex-wrap items-start gap-2">{save(true)}{download(true)}</div>
             {body}
           </section>}
         </div>
