@@ -15,7 +15,7 @@ document disagree, this document wins.
 | The photo scaled down to fit | Built, except that the version strip still sits under the photo until the version picker lands |
 | Save as a toggle with unsave | Built |
 | Version strip in the top bar, version picker, Ungroup | Planned |
-| Full size (click to zoom) | Planned |
+| Full size (click to zoom) | Built |
 | Sharing section and sheet, Send privately, Copy link | Planned; its server endpoint (`GET /api/chat/media/{ulid}/sends`) is built |
 
 The viewer is `EventMediaDialog` in `resources/js/events/EventDialogs.tsx`: the
@@ -85,7 +85,10 @@ Delete…, Sharing… (phone), Send privately…. Plain actions have no ellipsis
   does changing photo or version. If the photo already fits at full size, the
   photo is not clickable. On phones, swipes pan instead of changing photo
   while zoomed, and pinch-zoom still works. Phones in landscape keep the tap
-  for the header (above) and use pinch to zoom.
+  for the header (above) and use pinch to zoom. At full size the photo itself
+  takes keyboard focus, and with focus there the arrow keys scroll it; elsewhere
+  ← and → still change photo. The **Fit** button stays in place (shown only on
+  keyboard focus at fit, as "View at full size"), so focus is not lost.
 - Full size uses the image already loaded. It never fetches the original,
   which keeps memory bounded on iOS.
 - Videos keep their player. They have no versions and no zoom.
