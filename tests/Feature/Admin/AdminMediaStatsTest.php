@@ -114,6 +114,25 @@ class AdminMediaStatsTest extends TestCase
         $this->getJson("/api/admin/media/{$photo->ulid}/access?kind=share")->assertUnprocessable();
     }
 
+    public function test_activity_excludes_expired_names_before_pruning_and_keeps_totals(): void
+    {
+        config(['media.access_log.retention_days' => 7]);
+        [$owner, $earlier, $current] = $this->accounts(3);
+        $photo = $this->photo($owner, $this->event('Shower'));
+        $log = app(MediaAccessLog::class);
+        $log->viewed($earlier, $photo);
+        $this->travel(8)->days();
+        $log->viewed($current, $photo);
+
+        $this->actingAs($this->admin())->getJson("/api/admin/media/{$photo->ulid}/access?kind=view")
+            ->assertOk()->assertHeader('Cache-Control', 'no-store, private')
+            ->assertJsonPath('retention_days', 7)
+            ->assertJsonPath('totals.views', 2)
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.user.id', $current->id)
+            ->assertJsonPath('meta.total', 1);
+    }
+
     private function admin(): User
     {
         return $this->admin;
