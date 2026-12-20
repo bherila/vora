@@ -249,14 +249,23 @@ Videos are copied for review and transcoded as soon as their upload completes,
 so they are ready to play when approved; until then they stay hidden from other
 attendees.
 
-In **Events → Awaiting review**, administrators can choose **Review photos in
-bulk**. The picker uses the current page only. Compare each original with its
-thumbnail and display copy where present. Tap photos to leave pending,
-confirm you checked the selection and approve the displayed count. A failed preview stays out of
-the batch. Review videos, Live Photos and photos requiring an original check
-individually. The queue refreshes after approval. If another organizer acted
-or a copy changed, check the refreshed queue before trying again. This action
-does not change access, download rights or future upload review settings.
+In **Events → Awaiting review**, administrators can use the check mark on a
+photo tile or **Approve** in Details to compare the original with its thumbnail
+and display copy. Confirm to publish it. The same controls appear on pending
+uploads the administrator can already see in other Event grids. The cross opens
+a rejection confirmation with an optional reason. Rejection can affect other
+uploads sharing the same verified original.
+
+Use **Select** in Gallery or the checkboxes in Details, then **Approve selected**
+or **Reject selected**. The counts include only eligible pending uploads.
+**Review photos in bulk** starts with the current review page. Tap photos to
+leave them pending, confirm you checked the selection and approve the displayed
+count. HEIC originals decode automatically, one at a time, when review opens.
+Failed previews stay pending. Videos and Live Photos need individual playback
+review for approval. They can be rejected with the selection.
+
+If another organizer acted or a copy changed, check the refreshed queue before
+trying again. Review does not change download rights or future upload review settings.
 Both approval methods support optional scheduled cleanup of duplicate originals. See
 [Photo storage after approval](media/storage-and-buckets.md#photo-storage-after-approval).
 

@@ -176,6 +176,14 @@ class AdminMediaController extends Controller
                 ], 409);
             }
 
+            $grid = $request->boolean('pending_event_review');
+            if ($grid && ! $media->isPendingEventUpload()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'This upload is no longer awaiting Event review.',
+                ], 409);
+            }
+
             $admin = $request->user();
             $notes = $request->validated()['notes'] ?? null;
 
@@ -198,12 +206,13 @@ class AdminMediaController extends Controller
                         'message' => ($clipPending ? 'This Live Photo’s motion' : 'This video').' is still being prepared for review. Try again in a minute.',
                     ], 409);
                 }
-                $reviewed = $request->validated()['review_version'] ?? null;
-                if ($reviewed !== null && ! hash_equals($media->reviewVersion(), $reviewed)) {
-                    // Answered with the row as it is now (below), so the page
-                    // can show what changed instead of the copy it had.
-                    return ['changed' => $media];
-                }
+            }
+            $reviewed = $request->validated()['review_version'] ?? null;
+            if (($grid || $action !== 'reject') && $reviewed !== null && ! hash_equals($media->reviewVersion(), $reviewed)) {
+                // Grid rejections must also match the reviewer's selection.
+                return ['changed' => $media];
+            }
+            if ($action !== 'reject') {
                 $ok = in_array($action, ['hide', 'keep_hidden'], true)
                     ? $this->moderation->hide($media, $admin, $notes)
                     : $this->moderation->approve($media, $admin, $notes, $action === 'restore');
@@ -229,7 +238,7 @@ class AdminMediaController extends Controller
             return response()->json([
                 'success' => false,
                 'code' => 'review_version_changed',
-                'message' => 'This media changed after you opened it. Review it again before approving.',
+                'message' => 'This media changed after you opened it. Review it again before deciding.',
                 'data' => $this->adminRow($moderated['changed']),
             ], 409);
         }

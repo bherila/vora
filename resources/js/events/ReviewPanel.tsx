@@ -43,8 +43,7 @@ export function ReviewPanel({ item, onModerated }: ReviewPanelProps) {
   return <section aria-label="Review this upload" className="grid gap-3 rounded-md border border-amber-500/50 bg-amber-500/5 p-3">
     <p className="text-sm"><span className="font-medium">Awaiting review.</span> Only organizers and the uploader can see it until it is approved.</p>
     {item.review.requires_original_check && <>
-      <HeifOriginalReview item={{ download_url: item.review.original_url, url: item.url, size_bytes: item.review.original_size_bytes, original_filename: item.review.original_filename, mime_type: item.mime_type }} onVerified={() => setOriginalChecked(true)} />
-      {!originalChecked && <p className="text-xs text-muted-foreground">Check the stored HEIC original before approving.</p>}
+      <HeifOriginalReview automatic item={{ download_url: item.review.original_url, url: item.url, size_bytes: item.review.original_size_bytes, original_filename: item.review.original_filename, mime_type: item.mime_type }} onVerified={() => setOriginalChecked(true)} />
     </>}
     {!item.review.requires_original_check && item.review.display_url && <figure className="grid gap-1">
       <ProtectedImage src={item.review.display_url} alt={`Display copy of ${item.review.original_filename}`} className="max-h-40 w-full rounded-md bg-muted object-contain" />

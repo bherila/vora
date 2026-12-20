@@ -44,6 +44,6 @@ class EventMediaQueries
      */
     public function awaitingReview(User $viewer): Builder
     {
-        return $this->visibleTo($viewer)->where('upload_status', 'ready')->pendingReview();
+        return $this->visibleTo($viewer)->where('upload_status', 'ready')->whereNotNull('media.submitted_at')->pendingReview();
     }
 }
