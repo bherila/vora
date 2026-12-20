@@ -8,26 +8,24 @@ import { cn } from '@/lib/utils';
 
 type FavoritableType = 'media' | 'story' | 'post' | 'user' | 'character';
 
-interface FavoriteButtonProps {
-  type: FavoritableType;
-  id: number;
-  initialFavorited: boolean;
-  className?: string;
-  /** Classes for the visible label, e.g. to show only the heart on a phone; the button keeps its name. */
-  labelClassName?: string;
+/** A favorite's state and its toggle, for a page that shows the button in more than one place. */
+export interface FavoriteToggleState {
+  favorited: boolean;
+  busy: boolean;
+  toggle: () => void;
 }
 
 /**
- * Favorite toggle for any favoritable item. Never called Save: Save keeps a
- * private copy in the Library. Optimistic: it flips immediately
- * and rolls back on error. The server enforces that you can only favorite what
- * you can see, so a 403 simply reverts the toggle.
+ * Optimistic: it flips immediately and rolls back on error. The server
+ * enforces that you can only favorite what you can see, so a 403 simply
+ * reverts the toggle.
  */
-export function FavoriteButton({ type, id, initialFavorited, className, labelClassName }: FavoriteButtonProps) {
+export function useFavoriteToggle(type: FavoritableType, id: number, initialFavorited: boolean): FavoriteToggleState {
   const [favorited, setFavorited] = useState(initialFavorited);
   const [busy, setBusy] = useState(false);
 
   const toggle = async (): Promise<void> => {
+    if (busy) return;
     const next = !favorited;
     setBusy(true);
     setFavorited(next);
@@ -45,6 +43,25 @@ export function FavoriteButton({ type, id, initialFavorited, className, labelCla
     }
   };
 
+  return { favorited, busy, toggle: () => void toggle() };
+}
+
+interface FavoriteButtonProps {
+  type: FavoritableType;
+  id: number;
+  initialFavorited: boolean;
+  className?: string;
+  /** Classes for the visible label, e.g. to show only the heart on a phone; the button keeps its name. */
+  labelClassName?: string;
+  /** State owned by the page, so every copy of the button agrees; otherwise the button keeps its own. */
+  state?: FavoriteToggleState;
+}
+
+/** Favorite toggle for any favoritable item. Never called Save: Save keeps a private copy in the Library. */
+export function FavoriteButton({ type, id, initialFavorited, className, labelClassName, state }: FavoriteButtonProps) {
+  const own = useFavoriteToggle(type, id, initialFavorited);
+  const { favorited, busy, toggle } = state ?? own;
+
   return (
     <Button
       type="button"
@@ -52,7 +69,7 @@ export function FavoriteButton({ type, id, initialFavorited, className, labelCla
       size="sm"
       disabled={busy}
       aria-pressed={favorited}
-      onClick={() => void toggle()}
+      onClick={toggle}
       className={cn(favorited && 'border-rose-300 dark:border-rose-800', className)}
     >
       <Heart aria-hidden="true" className={cn('h-4 w-4', favorited && 'fill-current text-rose-600 dark:text-rose-400')} />

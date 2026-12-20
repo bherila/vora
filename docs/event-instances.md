@@ -210,10 +210,18 @@ It cannot grant someone else access through a shared collection. Moderation
 removal still takes precedence. Download explicitly transfers the original file;
 video playback continues to use HLS. A browser/OS decides whether a download can
 be moved directly into the device's camera roll. In the viewer, tooltips on
-Favorite, Save and Download say this. Wide screens show the three in a
+Favorite, Save and Download say this. Favorite and Save are toggles that
+change at once and go back, with an error, if the server refuses. Pressing
+**Saved** again removes your Library reference; if it is in one of your collections, you are
+asked first, since it leaves the collection too. Wide screens show the three in a
 sidebar that the toggle beside the title (or **I**) hides; phones show
 Favorite under the photo and Save and Download under **Photo details**. Each
-browser remembers whether the sidebar or details are shown. See [Event photo
+browser remembers whether the sidebar or details are shown. A click or tap on
+a photo larger than the screen shows it at full size (the display copy at one
+image pixel per CSS pixel, never the original), with the clicked point under
+the pointer; drag, scroll or swipe to look around, and click again, press
+**Z** or Esc, or choose **Fit** to return. Phones held sideways keep the tap
+for the header and use pinch to zoom. See [Event photo
 viewer](event-photo-viewer.md) for the rest of the redesign.
 
 Provider sign-in and the existing verified-email, account approval, eligibility,

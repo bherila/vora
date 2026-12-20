@@ -10,8 +10,8 @@ import { readInitialData } from '@/initialData';
 jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.fn(), patch: jest.fn(), put: jest.fn(), delete: jest.fn() } }));
 jest.mock('@/initialData', () => ({ readInitialData: jest.fn() }));
 jest.mock('sonner', () => ({ Toaster: () => null, toast: { success: jest.fn(), error: jest.fn() } }));
-jest.mock('@/components/favorite-button', () => ({ FavoriteButton: ({ id }: { id: number }) => <button data-media-id={id}>Favorite</button> }));
-jest.mock('@/library/SaveToLibraryButton', () => ({ SaveToLibraryButton: ({ mediaUlid }: { mediaUlid: string }) => <button data-media-ulid={mediaUlid}>Save to Library</button> }));
+jest.mock('@/components/favorite-button', () => ({ FavoriteButton: ({ id }: { id: number }) => <button data-media-id={id}>Favorite</button>, useFavoriteToggle: () => ({ favorited: false, busy: false, toggle: jest.fn() }) }));
+jest.mock('@/library/SaveToggle', () => ({ SaveToggle: ({ mediaUlid }: { mediaUlid: string }) => <button data-media-ulid={mediaUlid}>Save to Library</button>, useSaveToggle: () => ({ shown: false, busy: false, toggle: jest.fn(), dialogs: null }) }));
 jest.mock('@/media/MediaPlayer', () => ({ MediaPlayer: ({ item, onImageSettled }: { item: { video: { master_url: string } }; onImageSettled?: () => void }) => <div data-testid="player">{item.video?.master_url}{onImageSettled && <button type="button" onClick={onImageSettled}>Finish loading image</button>}</div> }));
 jest.mock('@/events/sharedFiles', () => ({ registerShareTarget: jest.fn() }));
 

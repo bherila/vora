@@ -51,8 +51,11 @@ On an actual iPhone using Safari and an actual Android phone using Chrome:
    a separate admin session, let transcoding complete and check automatic
    refresh/playback. Restricted media must remain hidden from an outsider.
 6. Browse photos, use previous/next and swipe on a photo. Video controls should
-   remain usable. Close the viewer and check gallery scroll position. Use Back
-   and Forward, and open a direct media link from another tab.
+   remain usable. Tap a camera photo to see it at full size: swipes pan it
+   instead of changing photo, pinch still zooms, and a second tap or **Fit**
+   returns to fit. Held sideways, a tap shows or hides the header instead.
+   Close the viewer and check gallery scroll position. Use Back and Forward,
+   and open a direct media link from another tab.
 7. Favorite a photo (the heart under the photo), open **Photo details**, Save
    it in one tap, optionally organize it, then download it. Confirm the phone's actual download/share/camera-roll workflow; this
    depends on browser and OS. Check that the three actions are distinguishable.

@@ -1,7 +1,7 @@
 import { ArrowLeft, ChevronLeft, ChevronRight, Download, PanelBottom, PanelRight } from 'lucide-react';
 import { type KeyboardEvent, type ReactNode, type TouchEvent, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 
-import { FavoriteButton } from '@/components/favorite-button';
+import { FavoriteButton, useFavoriteToggle } from '@/components/favorite-button';
 import { ReportButton } from '@/components/report-button';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -13,10 +13,11 @@ import { eventMediaStatus, mediaNeedsRefresh } from '@/events/media-status';
 import { PhotoDetails, useEventPhotoVersions } from '@/events/PhotoVersionsChooser';
 import { type ReviewAction, ReviewPanel } from '@/events/ReviewPanel';
 import { type EventAttendee, eventError, type EventMediaItem, type EventSettings, type OriginalDownloadOverride, type OriginalDownloads } from '@/events/types';
+import { usePhotoZoom, ZoomStage } from '@/events/ZoomStage';
 import { fetchWrapper } from '@/fetchWrapper';
 import { libraryTerms, moduleEnabled } from '@/instance';
 import { cn } from '@/lib/utils';
-import { SaveToLibraryButton } from '@/library/SaveToLibraryButton';
+import { SaveToggle, useSaveToggle } from '@/library/SaveToggle';
 import { GalleryRestriction } from '@/media/GalleryRestriction';
 import { MediaDiscussion } from '@/media/MediaDiscussion';
 import { MediaPlayer } from '@/media/MediaPlayer';
@@ -121,7 +122,7 @@ interface ActionTipProps {
 /** What an action means, on hover and keyboard focus. */
 function ActionTip({ title, body, children }: ActionTipProps) {
   return <Tooltip>
-    <TooltipTrigger render={<span className="inline-flex" />}>{children}</TooltipTrigger>
+    <TooltipTrigger render={<span className="inline-flex min-w-0" />}>{children}</TooltipTrigger>
     <TooltipContent side="bottom" className="max-w-60 text-left">
       <span className="block font-semibold">{title}</span>{body}
     </TooltipContent>
@@ -153,6 +154,8 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
   const downloadUrl = safeInternalUrl(item.download_url);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const { revealed, toggleFromStage } = useHeaderReveal();
+  // Ungroup holds the stage: no full size until it ends.
+  const zoom = usePhotoZoom(item, ungrouping);
   const interactive = (target: EventTarget): boolean => target instanceof Element
     && !!target.closest('video,input,textarea,select,[contenteditable="true"],[role="slider"],[data-video-controls],[aria-label="Photo versions"]');
   // A photo settles when its image loads or fails; anything else here.
@@ -174,16 +177,22 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
   const keyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (ungrouping || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || interactive(event.target) || (event.target instanceof Element && event.target.closest('[role="dialog"]') !== event.currentTarget)) return;
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      // At full size, keys on the photo scroll it.
+      if (zoom.pans(event.target)) return;
       event.preventDefault();
       navigate(event.key === 'ArrowLeft' ? -1 : 1);
     } else if ((event.key === 'i' || event.key === 'I') && wide) {
       event.preventDefault();
       setSidebar(!sidebar);
+    } else if ((event.key === 'z' || event.key === 'Z') && zoom.zoomable) {
+      event.preventDefault();
+      zoom.toggle();
     }
   };
   const startSwipe = (event: TouchEvent<HTMLDivElement>): void => {
     const touch = event.touches[0];
-    touchStart.current = item.type === 'photo' && event.touches.length === 1 && touch && !interactive(event.target) ? { x: touch.clientX, y: touch.clientY } : null;
+    // At full size a swipe pans the photo instead of changing it.
+    touchStart.current = item.type === 'photo' && !zoom.zoomed && event.touches.length === 1 && touch && !interactive(event.target) ? { x: touch.clientX, y: touch.clientY } : null;
   };
   const endSwipe = (event: TouchEvent<HTMLDivElement>): void => {
     const start = touchStart.current;
@@ -223,14 +232,18 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
     </nav>
   );
   // Labelled where there is room for words; icons with the same tooltips elsewhere.
+  // One state per toggle, so the sidebar's buttons and the top bar's agree.
+  const favoriteState = useFavoriteToggle('media', item.id, item.favorited);
+  const saveState = useSaveToggle(item.ulid, item.library_item_ulid ?? null);
+  const saveShown = moduleEnabled('library') && (item.can_save_to_library || !!item.library_item_ulid);
   const favorite = (labelled: boolean): ReactNode => moduleEnabled('favorites') && (
     <ActionTip title="Favorite · public" body={`Attendees who can see ${what} see that you favorited it.`}>
-      <FavoriteButton type="media" id={item.id} initialFavorited={item.favorited} {...(labelled ? {} : { labelClassName: 'sr-only' })} />
+      <FavoriteButton type="media" id={item.id} initialFavorited={item.favorited} state={favoriteState} {...(labelled ? {} : { labelClassName: 'sr-only' })} />
     </ActionTip>
   );
-  const save = moduleEnabled('library') && (item.can_save_to_library || item.library_item_ulid) && (
+  const save = (labelled: boolean): ReactNode => saveShown && (
     <ActionTip title="Save · private" body={`Adds it to ${library.yours}. Only you see it, and you keep it if you leave the Event.`}>
-      <SaveToLibraryButton mediaUlid={item.ulid} savedUlid={item.library_item_ulid ?? null} />
+      <SaveToggle mediaUlid={item.ulid} savedUlid={item.library_item_ulid ?? null} labelled={labelled} state={saveState} />
     </ActionTip>
   );
   const download = (labelled: boolean): ReactNode => downloadUrl && (
@@ -241,8 +254,8 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
     </ActionTip>
   );
   const detailsToggle = wide
-    ? <Button type="button" variant="outline" size="icon-sm" className="aria-pressed:bg-muted" aria-label="Photo details" title={sidebar ? 'Hide details (I)' : 'Show details (I)'} aria-keyshortcuts="I" aria-pressed={sidebar} aria-controls={sidebar ? detailsId : undefined} onClick={() => setSidebar(!sidebar)}><PanelRight aria-hidden="true" /></Button>
-    : <Button type="button" variant="outline" size="icon-sm" className="aria-expanded:bg-muted" aria-label="Photo details" aria-expanded={details} aria-controls={details ? detailsId : undefined} onClick={() => setDetails(!details)}><PanelBottom aria-hidden="true" /></Button>;
+    ? <Button type="button" variant="outline" size="icon-sm" className="aria-pressed:bg-muted" aria-label="Photo details" title={sidebar ? 'Hide details (I)' : 'Show details (I)'} aria-keyshortcuts="I" aria-pressed={sidebar} aria-controls={detailsId} onClick={() => setSidebar(!sidebar)}><PanelRight aria-hidden="true" /></Button>
+    : <Button type="button" variant="outline" size="icon-sm" className="aria-expanded:bg-muted" aria-label="Photo details" aria-expanded={details} aria-controls={detailsId} onClick={() => setDetails(!details)}><PanelBottom aria-hidden="true" /></Button>;
 
   const header = <MediaViewerHeader
     revealed={revealed}
@@ -258,20 +271,21 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
       </DialogDescription>
     )}
     nav={ungrouping ? undefined : <>{wide && versions.strip}{!sidebarShown && nav}</>}
-    actions={wide && !ungrouping ? <>{!sidebar && <>{favorite(false)}{save}{download(false)}</>}{detailsToggle}</> : undefined}
+    actions={wide && !ungrouping ? <>{!sidebar && <>{favorite(false)}{save(false)}{download(false)}</>}{detailsToggle}</> : undefined}
   />;
 
   const stage = <div className="flex min-h-0 flex-1 flex-col gap-2 phone-landscape:order-first phone-landscape:-mx-3 phone-landscape:flex-none">
-    <div
-      className={cn(STAGE_CLASS, 'touch-pan-y touch-pinch-zoom')}
+    <ZoomStage
+      zoom={zoom}
+      className={STAGE_CLASS}
       onTouchStart={startSwipe}
       onTouchEnd={endSwipe}
       onTouchCancel={() => { touchStart.current = null; }}
-      onClick={toggleFromStage}
+      onTap={toggleFromStage}
       data-testid="event-media-surface"
     >
       <MediaPlayer item={versions.stageItem} className="mx-auto h-full w-full object-contain" onImageSettled={imageSettles && onSettled ? () => onSettled(item.ulid) : undefined} />
-    </div>
+    </ZoomStage>
   </div>;
 
   const body = <>
@@ -293,11 +307,12 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
     </div>}
   </>;
 
-  return <Dialog open onOpenChange={(open) => {
-    if (open || busy) return;
-    // Esc leaves Ungroup before it closes the viewer.
-    if (ungrouping) versions.cancelUngroup();
-    else onClose();
+  return <Dialog open onOpenChange={(open, details) => {
+    if (open) return;
+    // Esc leaves Ungroup, then full size, before it closes the viewer.
+    if (ungrouping) { details.cancel(); versions.cancelUngroup(); return; }
+    if (zoom.zoomed && details.reason === 'escape-key') { details.cancel(); zoom.fit(); return; }
+    if (!busy) onClose();
   }}>
     {/* The whole screen. Wide: the photo and a sidebar that can be hidden.
         Narrow: the photo, one row of actions and a details region that
@@ -314,30 +329,35 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
             {header}
             {stage}
           </div>
-          {sidebarOpen && <aside id={detailsId} aria-label="Photo details" className="flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto border-l bg-muted/30 px-5 py-4">
-            {versions.panel || <>
+          {/* Hidden, not removed, so a comment draft and the like survive hiding it. Ungroup
+              runs here, so it shows while ungrouping and returns to how it was after. */}
+          <aside id={detailsId} aria-label="Photo details" hidden={!sidebarOpen} className={cn('flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto border-l bg-muted/30 px-5 py-4', !sidebarOpen && 'hidden')}>
+            {versions.panel}
+            <div hidden={ungrouping} className={ungrouping ? 'hidden' : 'contents'}>
               {nav}
-              <div role="group" aria-label="Photo actions" className="flex flex-wrap items-start gap-2">{favorite(true)}{save}{download(true)}</div>
+              <div role="group" aria-label="Photo actions" className="grid grid-cols-3 gap-2 [&_a]:w-full [&_button]:w-full [&_button]:px-2">{favorite(true)}{save(true)}{download(true)}</div>
               {body}
-            </>}
-          </aside>}
+            </div>
+          </aside>
         </div>
       ) : (
         <div className="mx-auto flex h-full w-full max-w-3xl flex-col gap-3 px-3 py-3 phone-landscape:h-auto phone-landscape:pt-0">
           {header}
           {stage}
-          {ungrouping ? <section aria-label="Ungroup versions" className="flex max-h-[55svh] min-h-0 shrink-0 flex-col pb-2">{versions.panel}</section> : <>
-          <div role="group" aria-label="Photo actions" className="flex shrink-0 items-center gap-2">
+          {ungrouping && <section aria-label="Ungroup versions" className="flex max-h-[55svh] min-h-0 shrink-0 flex-col pb-2">{versions.panel}</section>}
+          {/* While ungrouping, the row and the details step aside; hidden, not removed. */}
+          <div role="group" aria-label="Photo actions" hidden={ungrouping} className={cn('flex shrink-0 items-center gap-2', ungrouping && 'hidden')}>
             {versions.strip}
             <span className="ml-auto flex shrink-0 items-center gap-2">{favorite(false)}{detailsToggle}</span>
           </div>
-          {details && <section id={detailsId} aria-label="Photo details" className="grid max-h-[50svh] min-h-0 shrink-0 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto pb-2 phone-landscape:max-h-none">
-            <div className="flex flex-wrap items-start gap-2">{save}{download(true)}</div>
+          <section id={detailsId} aria-label="Photo details" hidden={!details || ungrouping} className={cn('grid max-h-[50svh] min-h-0 shrink-0 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto pb-2 phone-landscape:max-h-none', (!details || ungrouping) && 'hidden')}>
+            <div className="flex flex-wrap items-start gap-2">{save(true)}{download(true)}</div>
             {body}
-          </section>}
-          </>}
+          </section>
         </div>
       )}
+      {/* Dialogs live here, not in the sidebar or details, which may be hidden. */}
+      {saveShown && saveState.dialogs}
       <Dialog open={confirmDelete} onOpenChange={(open) => { if (!open && !busy) setConfirmDelete(false); }}>
         <DialogContent>
           <DialogHeader>

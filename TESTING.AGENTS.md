@@ -120,10 +120,11 @@ explicit sharing and revocation, durable Save, and playback retained after the
 uploader and related persona are permanently deleted, on desktop and mobile.
 The Event UX journey also runs in iPhone-sized WebKit. It checks upload
 discovery, Event selection, photo navigation, one-click private Save, downloads,
-and named favorites. An uploader journey compares a six-version group in the
-version picker and ungroups two versions at once. An organizer journey creates
-and edits an Event on its own pages, including the unsaved-changes prompt and
-the return to the Event.
+and named favorites. On desktop it also switches a photo larger than the
+screen to full size and back by click, drag, Esc and Z. An uploader journey
+compares a six-version group in the version picker and ungroups two versions at
+once. An organizer journey creates and edits an Event on its own pages,
+including the unsaved-changes prompt and the return to the Event.
 Physical-device and attendee pilot checks are tracked in
 [Event attendee UX validation](docs/event-ux-validation.md); emulation does not
 complete them.
