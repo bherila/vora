@@ -123,7 +123,11 @@ class AdminUserController extends Controller
     private function inviteBalances(array $userIds, User $admin): array
     {
         // Under the provider's invite rules, its allowances (none when it could not be read).
-        if (ProviderInviteRules::enabled()) {
+        $active = $this->inviteRules->inForce($admin);
+        if ($active === null) {
+            return [];
+        }
+        if ($active) {
             return array_intersect_key($this->inviteRules->balances($admin) ?? [], array_flip($userIds));
         }
 
@@ -349,7 +353,7 @@ class AdminUserController extends Controller
             ? now()->addDays((int) $data['expires_in_days'])
             : null;
 
-        if (ProviderInviteRules::enabled()) {
+        if ($this->inviteRules->useProviderForIssue($request->user())) {
             return $this->issueAtProvider($request->user(), $user, (int) $data['quantity'], $expiresAt);
         }
 
@@ -470,9 +474,7 @@ class AdminUserController extends Controller
     /** @return array<string, mixed> */
     private function present(User $user, ?int $defaultStorageLimit, ?int $balance = null): array
     {
-        $balance ??= ProviderInviteRules::enabled()
-            ? ($this->inviteRules->balances(auth()->user()) ?? [])[$user->id] ?? 0
-            : $this->invites->availableBalance($user);
+        $balance ??= $this->inviteBalances([$user->id], auth()->user())[$user->id] ?? 0;
         $referrer = $user->invitedBy;
 
         return [

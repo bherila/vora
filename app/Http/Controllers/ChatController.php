@@ -4,12 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\Chat\CreateConversationRequest;
 use App\Http\Requests\Chat\ListChatConversationsRequest;
+use App\Http\Requests\Chat\ListChatMediaSendsRequest;
 use App\Http\Requests\Chat\ListChatMessagesRequest;
 use App\Http\Requests\Chat\ReadChatMessageRequest;
 use App\Http\Requests\Chat\SendChatMessageRequest;
 use App\Models\ChatConversation;
 use App\Models\ChatMessage;
 use App\Models\ChatParticipant;
+use App\Models\Media;
 use App\Models\User;
 use App\Services\Chat\ChatGate;
 use App\Services\Chat\ChatInbox;
@@ -28,6 +30,8 @@ use Illuminate\View\View;
 class ChatController extends Controller
 {
     private const PAGE_SIZE = 24;
+
+    private const MEDIA_SENDS_LIMIT = 50;
 
     public function __construct(
         private readonly ChatGate $gate,
@@ -290,6 +294,38 @@ class ChatController extends Controller
         $this->chat->unsend($request->user(), $resolved, $resolved->messages()->where('ulid', $message)->firstOrFail());
 
         return response()->json(['success' => true]);
+    }
+
+    /**
+     * The viewer's own sends of one of their media items, newest first. Only
+     * messages the viewer sent are read, so a media ulid that is unknown, is
+     * someone else's, or was never sent answers the same empty list. Unsent
+     * messages are expired at once, so unexpired() leaves them out, as the
+     * thread does; threads the viewer can no longer read are left out in SQL.
+     */
+    public function mediaSends(ListChatMediaSendsRequest $request, string $ulid): JsonResponse
+    {
+        $viewer = $request->user();
+        $sends = ChatMessage::query()
+            ->unexpired()
+            ->where('sender_user_id', $viewer->id)
+            ->whereIn('media_id', Media::query()
+                ->where('ulid', $ulid)
+                ->where('user_id', $viewer->id)
+                ->select('id'))
+            ->whereIn('conversation_id', $this->gate
+                ->constrainVisibleConversations(ChatConversation::query(), $viewer)
+                ->select('chat_conversations.id'))
+            ->with('conversation.participants.user.profilePicture')
+            ->orderByDesc('created_at')
+            ->orderByDesc('ulid')
+            ->limit(self::MEDIA_SENDS_LIMIT)
+            ->get();
+
+        return response()->json([
+            'success' => true,
+            'data' => $sends->map(fn (ChatMessage $message): array => $this->presenter->mediaSend($message, $viewer)),
+        ])->header('Cache-Control', 'private, no-store');
     }
 
     private function resolveVisible(User $viewer, string $ulid): ChatConversation

@@ -3,6 +3,7 @@
 namespace Tests\Feature\Auth;
 
 use App\Http\Middleware\RequireProviderAccount;
+use App\Mcp\UploadConnection;
 use App\Models\MailDelivery;
 use App\Models\User;
 use App\Services\Auth\SignIn;
@@ -28,6 +29,18 @@ use Tests\Support\EmbeddedAuthTestCase;
 
 class EmbeddedAuthTest extends EmbeddedAuthTestCase
 {
+    public function test_embedded_invitation_reports_reject_even_a_site_admin_invitation_connection(): void
+    {
+        $request = ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'];
+        $this->postJson('/auth/api/mcp/invitations', $request)->assertUnauthorized();
+
+        $admin = User::factory()->admin()->create(['oauth_provider' => SignIn::provider(), 'oauth_subject' => '100']);
+        $token = app(UploadConnection::class)->connect($admin, invitations: true);
+        $this->actingAs($admin)->postJson('/auth/api/mcp/invitations', $request, [
+            'Authorization' => 'Bearer '.$token,
+        ])->assertUnauthorized();
+    }
+
     public function test_an_app_admission_denial_returns_to_the_embedded_launcher_without_ending_the_provider_session(): void
     {
         [$provider, $client, $secret] = $this->grantedClient();

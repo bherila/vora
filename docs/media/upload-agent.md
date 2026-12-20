@@ -42,8 +42,9 @@ In Events, filter by Event and uploader, then choose **Tag media**. You can also
 
 ## Invitations
 
-To invite a person to the site, use [Invitations](../provider-invites.md#sending-an-invitation).
-The upload tools and Code Mode have no invitation operations, including on admin photo connections.
+Choose a separate [invitation connection](../provider-invites.md#agent-access) for
+Code Mode invitation proposals. That connection excludes uploads. Upload and admin
+photo connections cannot read invitation history or prepare invitations.
 
 ## Code Mode
 

@@ -58,6 +58,7 @@ class ProviderInvitationController extends Controller
             return $this->failure(403, ProviderInvitationService::NO_INVITES);
         }
 
+        $this->invitations->reserveBrowserActions($request->user());
         try {
             [$invitation, $issued] = $this->invitations->create($user, $request->validated('email'));
         } catch (ApplicationInvitationException $refused) {
@@ -73,6 +74,7 @@ class ProviderInvitationController extends Controller
             return $refusal;
         }
 
+        $this->invitations->reserveBrowserActions($request->user());
         try {
             $issued = $this->invitations->resend($request->user(), $providerInvitation);
         } catch (ApplicationInvitationException $refused) {
@@ -88,6 +90,7 @@ class ProviderInvitationController extends Controller
             return $refusal;
         }
 
+        $this->invitations->reserveBrowserActions($request->user());
         try {
             $this->invitations->revoke($request->user(), $providerInvitation);
         } catch (ApplicationInvitationException $refused) {
