@@ -123,6 +123,7 @@
           $__enabled('interests') ? ['type' => 'link', 'section' => 'Site settings', 'label' => 'Interests', 'href' => route('admin.interests', [], false)] : null,
           $__enabled('galleries') ? ['type' => 'link', 'section' => 'Site settings', 'label' => 'City list', 'href' => route('admin.places', [], false)] : null,
           ['type' => 'link', 'section' => 'Operations', 'label' => 'Email delivery', 'href' => route('admin.mail-deliveries', [], false)],
+          ['type' => 'link', 'section' => 'Operations', 'label' => 'Views & downloads', 'href' => route('admin.media-stats', [], false)],
           ['type' => 'link', 'section' => 'Operations', 'label' => 'Sign-in & admin activity', 'href' => route('admin.audit-log', [], false)],
         ])),
       ] : null;

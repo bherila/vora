@@ -9,6 +9,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { takenLabel } from '@/events/capture-time';
 import { AttendeePicker } from '@/events/EventForm';
 import { eventMediaStatus, mediaNeedsRefresh } from '@/events/media-status';
+import { MediaActivity } from '@/events/MediaActivity';
 import { PhotoDetails, useEventPhotoVersions } from '@/events/PhotoVersionsChooser';
 import { type ReviewAction, ReviewPanel } from '@/events/ReviewPanel';
 import { SharingSection } from '@/events/SharingSection';
@@ -60,6 +61,8 @@ export function CuratorEditor({ settings, attendees, onClose, onSaved }: Curator
 
 interface EventMediaDialogProps {
   item: EventMediaItem;
+  /** Site admins also see who viewed and downloaded the item. */
+  isAdmin?: boolean;
   onClose: () => void;
   onDeleted: () => void;
   onSeparate?: (() => void) | undefined;
@@ -161,7 +164,7 @@ function useViewCount(item: EventMediaItem): MediaStats | null {
 /** The photo or video, as large as the space left allows. */
 const STAGE_CLASS = 'flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-md bg-muted phone-landscape:h-[100svh] phone-landscape:flex-none phone-landscape:rounded-none phone-landscape:bg-black';
 
-export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSeparate, onNavigate, onChooseVersion, hasPrevious = false, hasNext = false, navigationBusy = false, position, onRefresh, refreshPaused = false, onModerated, onSettled }: EventMediaDialogProps) {
+export function EventMediaDialog({ item, isAdmin = false, onClose, onDeleted, onSeparate, canSeparate, onNavigate, onChooseVersion, hasPrevious = false, hasNext = false, navigationBusy = false, position, onRefresh, refreshPaused = false, onModerated, onSettled }: EventMediaDialogProps) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [deleteError, setDeleteError] = useState('');
@@ -331,6 +334,7 @@ export function EventMediaDialog({ item, onClose, onDeleted, onSeparate, canSepa
       {stats && <p className="text-xs text-muted-foreground">{countLabel(stats.views, 'view')} · {countLabel(stats.downloads, 'download')}</p>}
     </section>}
     <SharingSection item={item} wide={wide} disabled={busy || navigationBusy} onChanged={onRefresh} />
+    {isAdmin && <MediaActivity key={item.ulid} ulid={item.ulid} />}
     {item.discussion_count != null && <MediaDiscussion key={item.ulid} media={item} eventCount={item.discussion_count} />}
     {(item.owned || !item.review) && <div role="group" aria-label="More actions" className="-ml-2 mt-auto flex flex-wrap gap-1 border-t pt-2">
       {!item.owned && !item.review && <ReportButton type="media" id={item.id} label="Report…" variant="ghost" />}

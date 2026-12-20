@@ -3,14 +3,14 @@ export const BULK_CONCURRENCY = 4;
 export const REVIEW_NOTE_LIMIT = 2000;
 
 export type ModerationAction = ReviewAction | 'hide' | 'restore' | 'keep_hidden';
-type Decision = { action: ModerationAction; note: string } | { action: 'approve'; pendingEventPhoto: true };
+type Decision = { action: ModerationAction; note: string; pendingEventReview?: boolean } | { action: 'approve'; pendingEventPhoto: true };
 
 /** The admin queue reads conflict responses for in-place recovery. Events
  * reload the queue. Both submit the exact version the reviewer inspected. */
 export function reviewRequest(id: number, version: string, decision: Decision) {
   const body = 'pendingEventPhoto' in decision
     ? { action: decision.action, review_version: version, pending_event_photo: true }
-    : { action: decision.action, review_version: version, notes: decision.note.trim() || null };
+    : { action: decision.action, review_version: version, notes: decision.note.trim() || null, ...(decision.pendingEventReview && { pending_event_review: true }) };
   return [`/api/admin/media/${id}/moderate`, body] as const;
 }
 
