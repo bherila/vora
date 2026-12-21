@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { fetchWrapper } from '@/fetchWrapper';
 import { askWorkerToCheck, onWorkerMessage, prepareBackgroundSync, requestBackgroundSync, saveDataRequested } from '@/media/backgroundSync';
+import { normalizeMediaFile } from '@/media/fileTypes';
 import { folderSourcePath } from '@/media/folderSelection';
-import { heifMimeType, normalizeHeifFile } from '@/media/heifPhoto';
+import { heifMimeType } from '@/media/heifPhoto';
 import { computeFileHash } from '@/media/imageProcessing';
 import { isClipCandidate, isStillCandidate, pairLivePhotos } from '@/media/livePhoto';
 import { type Claim, LocalCopies, type LocalSnapshot, type PreparedForWorker, type QueuedFile, type RestoredFile } from '@/media/localUploadQueue';
@@ -144,14 +145,6 @@ export interface GridTile {
   item?: string | undefined;
   /** Brought back from this device after a reopen. */
   restored?: boolean | undefined;
-}
-
-/** Some file pickers omit the type for a MOV, including an unpaired Live clip. */
-function normalizeMovie(file: File): File {
-  if ((file.type === '' || file.type === 'application/octet-stream') && /\.mov$/i.test(file.name)) {
-    return new File([file], file.name, { type: 'video/quicktime', lastModified: file.lastModified });
-  }
-  return file;
 }
 
 function titleFor(file: File): string {
@@ -633,7 +626,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
           if (!tile?.file || tile.type !== 'photo') return null;
           const photo = await preparePhoto(tile.file, signal, tile.hash);
           if (!photo) return null;
-          const selected = normalizeHeifFile(tile.file);
+          const selected = normalizeMediaFile(tile.file);
           return {
             record: {
               requestId: newUuid(), fileHash: photo.fileHash, filename: selected.name, contentType: selected.type, title: titleFor(tile.file),
@@ -884,7 +877,8 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
 
   const queue = useCallback((files: File[], paths: Map<File, string> | undefined, pairs: Map<File, LiveClipUpload>) => {
     const added = files.map((original): GridTile => {
-      const file = normalizeMovie(original);
+      // Some file pickers omit the type, as for a MOV (an unpaired Live clip), WebP or AVIF.
+      const file = normalizeMediaFile(original);
       const type = mediaTypeForFile(file);
       const clip = pairs.get(original) ?? null;
       return {

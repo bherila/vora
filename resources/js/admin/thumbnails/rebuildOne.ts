@@ -22,7 +22,7 @@
  */
 
 import { prepareHeifPhoto } from '@/media/heifPhoto';
-import { generatePhotoDisplay, generatePhotoThumbnail } from '@/media/imageProcessing';
+import { generatePhotoDisplay, generatePhotoThumbnail, isAnimatedImage } from '@/media/imageProcessing';
 import { safeInternalUrl } from '@/security/dom-url';
 
 import { type ApiResponse, messageOf, requestJson, type RetryOptions, TRANSIENT_STATUSES, withRetry } from './retry';
@@ -63,6 +63,8 @@ async function deriveInBrowser(method: DerivativeMethod, source: File, signal: A
       // As an upload does: the thumbnail is made from the HEIC's JPEG preview.
       return await generatePhotoThumbnail((await prepareHeifPhoto(source, signal)).preview);
     case 'photo_display':
+      // As an upload does: a still JPEG would replace the animation viewers see.
+      if (await isAnimatedImage(source)) throw new Error('An animated photo is shown as it is, without a display copy.');
       return await generatePhotoDisplay(source);
     case 'photo_thumbnail':
       return await generatePhotoThumbnail(source);

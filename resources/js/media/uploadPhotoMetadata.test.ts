@@ -79,3 +79,21 @@ it('sends no display copy that is not smaller than the original', async () => {
   expect(payload).toEqual(expect.objectContaining({ has_display: false, display_size: null }));
   expect(jest.mocked(putToSignedUrl).mock.calls.map(([url]) => url)).not.toContain('https://storage.test/display');
 });
+
+it('reads capture metadata from an AVIF, even one the browser left untyped, and declares its type', async () => {
+  const avif = new File(['avif-with-exif'], 'IMG.avif', { lastModified: 5 });
+  await uploadMediaFile({ file: avif, title: '', destination: { kind: 'event', ulid: 'event-one' }, signal: new AbortController().signal, onProgress: jest.fn() });
+  expect(jest.mocked(readPhotoMetadata).mock.calls[0]?.[0].type).toBe('image/avif');
+  const payload = post.mock.calls.find(([url]) => url.endsWith('/uploads'))?.[1];
+  expect(payload).toEqual(expect.objectContaining({ content_type: 'image/avif', captured_at: '2026-10-24T17:32:05-07:00' }));
+  expect(jest.mocked(putToSignedUrl).mock.calls[0]?.[1]).toMatchObject({ name: 'IMG.avif', type: 'image/avif', size: avif.size });
+});
+
+it('reads no metadata from a WebP, which exifr cannot parse', async () => {
+  const webp = new File(['webp'], 'IMG.webp', { type: 'image/webp' });
+  await uploadMediaFile({ file: webp, title: '', destination: { kind: 'event', ulid: 'event-one' }, signal: new AbortController().signal, onProgress: jest.fn() });
+  expect(readPhotoMetadata).not.toHaveBeenCalled();
+  const payload = post.mock.calls.find(([url]) => url.endsWith('/uploads'))?.[1];
+  expect(payload).toEqual(expect.objectContaining({ content_type: 'image/webp' }));
+  expect(payload).not.toHaveProperty('captured_at');
+});

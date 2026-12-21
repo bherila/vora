@@ -108,12 +108,58 @@ export function supportsClientDerivatives(): boolean {
 
 /**
  * Whether a photo gets a display copy: any photo larger than DISPLAY_MAX_EDGE
- * on its longest edge or at least DISPLAY_SKIP_BELOW_BYTES, except a GIF,
- * whose animation a JPEG would lose.
+ * on its longest edge or at least DISPLAY_SKIP_BELOW_BYTES, except a GIF or
+ * an animated WebP/AVIF, whose animation a JPEG would lose.
  */
-export function needsDisplayCopy(width: number, height: number, sizeBytes: number, mimeType: string): boolean {
-  if (mimeType.toLowerCase() === 'image/gif') return false;
+export function needsDisplayCopy(width: number, height: number, sizeBytes: number, mimeType: string, animated = false): boolean {
+  if (animated || mimeType.toLowerCase() === 'image/gif') return false;
   return Math.max(width, height) > DISPLAY_MAX_EDGE || sizeBytes >= DISPLAY_SKIP_BELOW_BYTES;
+}
+
+/** Enough of the file to reach a WebP's VP8X/ANIM chunk or an AVIF's ftyp box. */
+const ANIMATION_SNIFF_BYTES = 64 * 1024;
+
+function fourcc(bytes: Uint8Array, offset: number): string {
+  return String.fromCharCode(...bytes.subarray(offset, offset + 4));
+}
+
+/** A RIFF/WEBP file whose VP8X chunk sets the animation flag, or that has ANIM/ANMF chunks. */
+function isAnimatedWebp(bytes: Uint8Array): boolean {
+  if (bytes.length < 12 || fourcc(bytes, 0) !== 'RIFF' || fourcc(bytes, 8) !== 'WEBP') return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let offset = 12; offset + 8 <= bytes.length;) {
+    const chunk = fourcc(bytes, offset);
+    if (chunk === 'ANIM' || chunk === 'ANMF') return true;
+    if (chunk === 'VP8X') return offset + 8 < bytes.length && (bytes[offset + 8]! & 0x02) !== 0;
+    const size = view.getUint32(offset + 4, true);
+    // Chunks are padded to an even length.
+    offset += 8 + size + (size % 2);
+  }
+  return false;
+}
+
+/** An AVIF image sequence: its ftyp box names the `avis` brand. */
+function isAvifSequence(bytes: Uint8Array): boolean {
+  if (bytes.length < 16 || fourcc(bytes, 4) !== 'ftyp') return false;
+  const size = Math.min(new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0), bytes.length);
+  if (fourcc(bytes, 8) === 'avis') return true;
+  for (let offset = 16; offset + 4 <= size; offset += 4) if (fourcc(bytes, offset) === 'avis') return true;
+  return false;
+}
+
+/**
+ * Whether a WebP or AVIF file is animated, read from its header. Anything
+ * else, or a header that cannot be read, counts as a still image.
+ */
+export async function isAnimatedImage(file: Blob): Promise<boolean> {
+  const type = file.type.toLowerCase();
+  if (type !== 'image/webp' && type !== 'image/avif') return false;
+  try {
+    const bytes = new Uint8Array(await file.slice(0, ANIMATION_SNIFF_BYTES).arrayBuffer());
+    return type === 'image/webp' ? isAnimatedWebp(bytes) : isAvifSequence(bytes);
+  } catch {
+    return false;
+  }
 }
 
 interface PhotoDerivativeOptions {
@@ -128,9 +174,11 @@ interface PhotoDerivativeOptions {
  * fall back to the original.
  */
 export async function generatePhotoDerivatives(file: File, options: PhotoDerivativeOptions = {}): Promise<PhotoDerivatives> {
+  // Never rejects: an unreadable header counts as a still image.
+  const animated = (options.display ?? true) ? isAnimatedImage(file) : Promise.resolve(false);
   const bitmap = await createImageBitmap(file);
   try {
-    const wantsDisplay = (options.display ?? true) && needsDisplayCopy(bitmap.width, bitmap.height, file.size, file.type);
+    const wantsDisplay = (options.display ?? true) && needsDisplayCopy(bitmap.width, bitmap.height, file.size, file.type, await animated);
     const [thumbnail, display, perceptualHash] = await Promise.all([
       resizeToMaxEdge(bitmap, THUMBNAIL_MAX_EDGE, THUMBNAIL_QUALITY),
       wantsDisplay ? resizeToMaxEdge(bitmap, DISPLAY_MAX_EDGE, DISPLAY_QUALITY, true) : Promise.resolve(null),

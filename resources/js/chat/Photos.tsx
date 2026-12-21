@@ -54,7 +54,7 @@ export function AttachPhoto({ recipient, onSend, disabled }: { recipient: string
     <div className="flex flex-wrap items-center gap-2">
       <label className="cursor-pointer rounded-md border p-2 has-focus-visible:ring">
         From device
-        <input type="file" className="sr-only" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,video/*" disabled={disabled}
+        <input type="file" className="sr-only" accept="image/jpeg,image/png,image/webp,image/gif,image/avif,image/heic,image/heif,video/*" disabled={disabled}
           onChange={(e) => { choose(e.currentTarget.files?.[0] ?? null); e.currentTarget.value = ''; }} />
       </label>
       <Button size="sm" type="button" variant="outline" onClick={() => void load(1)}>My uploads</Button>

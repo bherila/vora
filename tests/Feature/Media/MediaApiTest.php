@@ -81,6 +81,7 @@ class MediaApiTest extends TestCase
             'jpeg spelling' => ['photo', 'IMG_9850.jpeg', 'image/jpeg', 'jpg'],
             'wrong extension' => ['photo', 'scan.jpg', 'image/png', 'png'],
             'no extension' => ['photo', 'IMG_0003', 'image/webp', 'webp'],
+            'avif' => ['photo', 'IMG.avif', 'image/avif', 'avif'],
             'upper-case extension' => ['photo', 'IMG_0004.PNG', 'image/png', 'png'],
             'quicktime' => ['video', 'clip.qt', 'video/quicktime', 'mov'],
         ];

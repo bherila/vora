@@ -776,7 +776,7 @@ export function UploadGrid({
     : <div className="flex flex-1 flex-col items-center justify-center gap-1.5 px-6 py-12 text-center">
       <Grid2x2Plus aria-hidden="true" className="size-10 text-zinc-500" strokeWidth={1.5} />
       <div className="mt-1.5 text-lg font-semibold">Drop photos, videos or folders here</div>
-      <div className="text-sm text-muted-foreground">HEIC, JPEG, PNG, MP4, MOV · originals are kept · subfolders included</div>
+      <div className="text-sm text-muted-foreground">HEIC, JPEG, PNG, WebP, AVIF, MP4, MOV · originals are kept · subfolders included</div>
       <div className="mt-3 flex flex-wrap justify-center gap-2">
         <Button type="button" className="min-h-11" onClick={chooseFiles}>Choose files</Button>
         {folderPicker && <Button type="button" variant="outline" className="min-h-11" onClick={chooseFolder}>Choose a folder</Button>}

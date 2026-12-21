@@ -1,6 +1,7 @@
+import { normalizeMediaFile } from '@/media/fileTypes';
 import { decodeHeifInWorker } from '@/media/heifDecoderClient';
 
-import { heifMimeType, normalizeHeifFile, prepareHeifPhoto, prepareHeifPreview } from './heifPhoto';
+import { heifMimeType, prepareHeifPhoto, prepareHeifPreview } from './heifPhoto';
 
 jest.mock('@/media/heifDecoderClient', () => ({ decodeHeifInWorker: jest.fn() }));
 
@@ -45,9 +46,9 @@ test('uses exact HEIC/HEIF MIME or unknown-MIME extensions while preserving alre
   expect(heifMimeType(new File(['x'], 'photo.heif', { type: 'application/octet-stream' }))).toBe('image/heif');
   const jpeg = new File(['jpeg'], 'photo.HEIC', { type: 'image/jpeg' });
   expect(heifMimeType(jpeg)).toBeNull();
-  expect(normalizeHeifFile(jpeg)).toBe(jpeg);
+  expect(normalizeMediaFile(jpeg)).toBe(jpeg);
   const original = new File(['original'], 'camera.HEIC', { lastModified: 123 });
-  const normalized = normalizeHeifFile(original);
+  const normalized = normalizeMediaFile(original);
   expect(normalized.type).toBe('image/heic');
   expect([normalized.name, normalized.size, normalized.lastModified]).toEqual([original.name, original.size, 123]);
 });

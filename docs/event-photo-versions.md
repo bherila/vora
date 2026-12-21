@@ -27,7 +27,7 @@ versions · Version 2".
 Grouping applies to JPEG, PNG, HEIC and HEIF photos in the same Event: an
 uploader's own versions (below), and copies from different attendees, such as
 one AirDropped photo that several of them upload (see "Versions from different
-uploaders"). Videos, GIF and AVIF images remain separate. An exact normalized visual hash can
+uploaders"). Videos, GIF, WebP and AVIF images remain separate. An exact normalized visual hash can
 match any of that uploader’s photos in the Event. Near matches compare at most the latest
 512 eligible originals and allow a distance of four bits in a 256-bit perceptual
 hash. Near matching is best effort and can miss older variants or group similar
