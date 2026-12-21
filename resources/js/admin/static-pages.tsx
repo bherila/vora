@@ -266,9 +266,10 @@ export function AdminStaticPagesPage() {
             <label className="flex items-center gap-2"><input type="checkbox" checked={form.is_published} onChange={(e) => setForm({ ...form, is_published: e.target.checked })} /> Published</label>
             <label className="flex items-center gap-2"><input type="checkbox" checked={form.show_in_footer} onChange={(e) => setForm({ ...form, show_in_footer: e.target.checked })} /> Show in footer</label>
           </div>
-          <label className="space-y-1 text-sm font-medium">Variables JSON<Textarea rows={5} value={form.variables_json} onChange={(e) => setForm({ ...form, variables_json: e.target.value })} /></label>
+          <label className="space-y-1 text-sm font-medium">Page variables (JSON)<Textarea rows={5} value={form.variables_json} onChange={(e) => setForm({ ...form, variables_json: e.target.value })} aria-describedby="page-variables-hint" /></label>
+          <p id="page-variables-hint" className="-mt-2 text-xs text-muted-foreground">Names and values the page text can use, for example {'{"last_updated": "2026-01-01"}'}. app_name and privacy_contact_email are filled in for you; a value here replaces them.</p>
           <label className="space-y-1 text-sm font-medium">Markdown body<Textarea rows={18} value={form.body_markdown} onChange={(e) => setForm({ ...form, body_markdown: e.target.value })} /></label>
-          <p className="text-xs text-muted-foreground">Use variables like {'{{app_name}}'} and define their values in the JSON field.</p>
+          <p className="text-xs text-muted-foreground">Write a name in double braces, such as {'{{app_name}}'} or {'{{last_updated}}'}, in the body to insert its value.</p>
           <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save page'}</Button>
         </form>
       </div>

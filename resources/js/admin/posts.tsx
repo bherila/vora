@@ -2,12 +2,14 @@ import { useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
 
+import type { ReviewAction } from '@/admin/mediaReview';
+import { emptyReviewText, type RejectCopy, ReviewControls, ReviewListState } from '@/admin/ReviewControls';
+import { statusLabel } from '@/admin/status-labels';
 import { readUrlFilter, writeUrlFilter } from '@/admin/url-filters';
 import type { CommunityPost, PostComment } from '@/community/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
 import { fetchWrapper } from '@/fetchWrapper';
 import type { ModerationStatusValue, PageMeta } from '@/media/types';
 
@@ -39,7 +41,16 @@ interface PagedResponse<T> {
 const FILTERS: StatusFilter[] = ['pending', 'approved', 'rejected', 'all'];
 const TABS: ReviewTab[] = ['posts', 'comments'];
 
-const FILTER_LABELS: Record<StatusFilter, string> = { pending: 'Pending', approved: 'Approved', rejected: 'Rejected', all: 'All' };
+const REJECT_COPY: Record<ReviewTab, RejectCopy> = {
+  posts: {
+    title: 'Reject this post?',
+    description: 'Rejection hides the post and its comments from everyone except its author, who sees it marked as rejected. No placeholder is left in the feed.',
+  },
+  comments: {
+    title: 'Reject this comment?',
+    description: 'Rejection hides the comment, and the replies under it, from everyone except its author, who sees it marked as rejected. No placeholder is left in the discussion.',
+  },
+};
 
 function badgeVariant(status: ModerationStatusValue): 'secondary' | 'outline' | 'destructive' {
   if (status === 'approved') return 'secondary';
@@ -94,21 +105,24 @@ export function AdminPostsPage() {
 
   const chooseTab = (value: ReviewTab): void => {
     writeUrlFilter('tab', value, 'posts');
+    if (value !== tab) setLoading(true);
     setTab(value);
   };
 
   const chooseFilter = (value: StatusFilter): void => {
     writeUrlFilter('status', value, 'pending');
+    if (value !== filter) setLoading(true);
     setFilter(value);
   };
 
-  const moderate = async (type: ReviewTab, id: number, action: 'approve' | 'reject'): Promise<void> => {
+  const moderate = async (type: ReviewTab, id: number, action: ReviewAction, note: string): Promise<void> => {
     const key = `${type}-${id}`;
     setBusy((current) => ({ ...current, [key]: true }));
     try {
       const url = type === 'posts' ? `/api/admin/posts/${id}/moderate` : `/api/admin/post-comments/${id}/moderate`;
-      await fetchWrapper.post(url, { action, notes: notes[key]?.trim() || null });
+      await fetchWrapper.post(url, { action, notes: note.trim() || null });
       toast.success(`${type === 'posts' ? 'Post' : 'Comment'} ${action === 'approve' ? 'approved' : 'rejected'}.`);
+      setNotes((current) => ({ ...current, [key]: '' }));
       await load();
     } catch (err) {
       toast.error(typeof err === 'string' ? err : 'Moderation failed.');
@@ -130,13 +144,12 @@ export function AdminPostsPage() {
       <div className="flex flex-wrap gap-2">
         {FILTERS.map((value) => (
           <Button key={value} type="button" size="sm" aria-pressed={filter === value} variant={filter === value ? 'default' : 'outline'} onClick={() => chooseFilter(value)}>
-            {FILTER_LABELS[value]}
+            {statusLabel(value)}
           </Button>
         ))}
       </div>
-      {loading ? (
-        <p className="text-sm text-muted-foreground">Loading...</p>
-      ) : tab === 'posts' ? (
+      <ReviewListState loading={loading} empty={(tab === 'posts' ? posts : comments).length === 0} emptyText={emptyReviewText(tab, filter)}>
+      {tab === 'posts' ? (
         <div className="grid gap-4 md:grid-cols-2">
           {posts.map((post) => {
             const key = `posts-${post.id}`;
@@ -145,7 +158,7 @@ export function AdminPostsPage() {
                 <CardHeader>
                   <CardTitle className="flex items-center justify-between gap-3 text-base">
                     <span>{post.author?.display_name ?? 'Unknown'}</span>
-                    <Badge variant={badgeVariant(post.moderation_status)}>{post.moderation_status}</Badge>
+                    <Badge variant={badgeVariant(post.moderation_status)}>{statusLabel(post.moderation_status)}</Badge>
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3">
@@ -155,19 +168,21 @@ export function AdminPostsPage() {
                     <p className="text-xs text-muted-foreground">Attachments: {post.attachments.map((attachment) => attachment.label).join(', ')}</p>
                   )}
                   {post.moderation_notes && <p className="text-xs">Notes: {post.moderation_notes}</p>}
-                  <Input value={notes[key] ?? ''} onChange={(event) => setNotes((current) => ({ ...current, [key]: event.target.value }))} placeholder="Review notes (optional)" />
-                  <div className="flex flex-wrap gap-2">
-                    <Button type="button" size="sm" disabled={busy[key]} onClick={() => void moderate('posts', post.id, 'approve')}>Approve</Button>
-                    <Button type="button" size="sm" variant="destructive" disabled={busy[key]} onClick={() => void moderate('posts', post.id, 'reject')}>Reject</Button>
-                    <Button type="button" size="sm" variant="outline" asChild>
-                      <a href={`/p/${post.ulid}`}>Open</a>
-                    </Button>
-                  </div>
+                  <ReviewControls
+                    busy={busy[key] === true}
+                    canApprove
+                    note={notes[key] ?? ''}
+                    onNoteChange={(note) => setNotes((current) => ({ ...current, [key]: note }))}
+                    onReview={(action, note) => moderate('posts', post.id, action, note)}
+                    reject={REJECT_COPY.posts}
+                  />
+                  <Button type="button" size="sm" variant="outline" asChild>
+                    <a href={`/p/${post.ulid}`}>Open</a>
+                  </Button>
                 </CardContent>
               </Card>
             );
           })}
-          {posts.length === 0 && <p className="text-sm text-muted-foreground">Nothing to review.</p>}
         </div>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
@@ -178,30 +193,33 @@ export function AdminPostsPage() {
                 <CardHeader>
                   <CardTitle className="flex items-center justify-between gap-3 text-base">
                     <span>{comment.author?.display_name ?? 'Unknown'}</span>
-                    <Badge variant={badgeVariant(comment.moderation_status)}>{comment.moderation_status}</Badge>
+                    <Badge variant={badgeVariant(comment.moderation_status)}>{statusLabel(comment.moderation_status)}</Badge>
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3">
                   <p className="whitespace-pre-wrap text-sm">{comment.body}</p>
                   {comment.post && <p className="line-clamp-2 text-xs text-muted-foreground">On: {comment.post.body}</p>}
                   {comment.moderation_notes && <p className="text-xs">Notes: {comment.moderation_notes}</p>}
-                  <Input value={notes[key] ?? ''} onChange={(event) => setNotes((current) => ({ ...current, [key]: event.target.value }))} placeholder="Review notes (optional)" />
-                  <div className="flex flex-wrap gap-2">
-                    <Button type="button" size="sm" disabled={busy[key]} onClick={() => void moderate('comments', comment.id, 'approve')}>Approve</Button>
-                    <Button type="button" size="sm" variant="destructive" disabled={busy[key]} onClick={() => void moderate('comments', comment.id, 'reject')}>Reject</Button>
-                    {comment.post && (
-                      <Button type="button" size="sm" variant="outline" asChild>
-                        <a href={`/p/${comment.post.ulid}`}>Open post</a>
-                      </Button>
-                    )}
-                  </div>
+                  <ReviewControls
+                    busy={busy[key] === true}
+                    canApprove
+                    note={notes[key] ?? ''}
+                    onNoteChange={(note) => setNotes((current) => ({ ...current, [key]: note }))}
+                    onReview={(action, note) => moderate('comments', comment.id, action, note)}
+                    reject={REJECT_COPY.comments}
+                  />
+                  {comment.post && (
+                    <Button type="button" size="sm" variant="outline" asChild>
+                      <a href={`/p/${comment.post.ulid}`}>Open post</a>
+                    </Button>
+                  )}
                 </CardContent>
               </Card>
             );
           })}
-          {comments.length === 0 && <p className="text-sm text-muted-foreground">Nothing to review.</p>}
         </div>
       )}
+      </ReviewListState>
       {hasMore && (
         <div className="flex justify-center">
           <Button type="button" variant="outline" disabled={loadingMore} onClick={() => void load(page + 1)}>

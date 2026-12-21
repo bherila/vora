@@ -360,7 +360,7 @@ export function AdminMediaThumbnailsPage({
 
       <div className="flex flex-wrap items-center gap-2" aria-label="Media type">
         {(['all', 'photo', 'video'] as const).map((filter) => (
-          <Button key={filter} type="button" size="sm" variant={type === filter ? 'default' : 'outline'} disabled={busy} onClick={() => setType(filter)}>
+          <Button key={filter} type="button" size="sm" aria-pressed={type === filter} variant={type === filter ? 'default' : 'outline'} disabled={busy} onClick={() => setType(filter)}>
             {filter === 'all' ? 'All media' : filter === 'photo' ? 'Photos' : 'Videos'}
           </Button>
         ))}

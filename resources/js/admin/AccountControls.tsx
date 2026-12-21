@@ -16,7 +16,7 @@ export function blockedMessage(reason: string | null): string | null {
     case 'email_verification': return 'Waiting for email verification.';
     case 'minimum_age': return 'Does not meet the current age policy. Check account details in Admin → Users.';
     case 'verification_required': return 'Age confirmation is required in Admin → Users.';
-    case 'account_unavailable': return 'This account is disabled, banned or deactivated. Manage it in Admin → Users.';
+    case 'account_unavailable': return 'This account is disabled, suspended or deactivated. Manage it in Admin → Users.';
     case null: return null;
     default: return 'This account is currently ineligible for approval.';
   }

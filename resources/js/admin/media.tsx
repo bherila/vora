@@ -8,6 +8,7 @@ import { HeifOriginalReview } from '@/admin/HeifOriginalReview';
 import { type ModerationAction, reviewRequest, runReviewBatch } from '@/admin/mediaReview';
 import { MediaReviewControls, RejectMediaButton } from '@/admin/MediaReviewControls';
 import { MediaTagSettings } from '@/admin/MediaTagSettings';
+import { similarityLabel, statusLabel } from '@/admin/status-labels';
 import { readUrlFilter, writeUrlFilter } from '@/admin/url-filters';
 import { ProtectedImage } from '@/components/protected-image';
 import { Button } from '@/components/ui/button';
@@ -26,15 +27,6 @@ type StatusFilter = ModerationStatusValue | 'all' | 'borders';
 
 const FILTERS: StatusFilter[] = ['pending', 'requested', 'hidden', 'approved', 'rejected', 'all', 'borders'];
 
-const FILTER_LABELS: Record<StatusFilter, string> = {
-  pending: 'Pending',
-  requested: 'Review requested',
-  hidden: 'Hidden',
-  approved: 'Approved',
-  rejected: 'Rejected',
-  all: 'All',
-  borders: 'Borders',
-};
 
 interface DuplicateScanStatus {
   truncated: boolean;
@@ -688,7 +680,7 @@ export function AdminMediaPage() {
     <div className="mx-auto max-w-6xl px-4 py-8">
       <h1 className="mb-2 text-2xl font-bold">Media review</h1>
       <p className="mb-6 text-muted-foreground">
-        Review uploaded photos and videos for TOS/AUP compliance. Uploaders cannot see this review status.
+        Check that uploaded photos and videos follow the Terms of Service and Acceptable Use Policy. Uploaders cannot see this review status.
       </p>
       <Button asChild type="button" size="sm" variant="outline" className="mb-6">
         <a href="/admin/media-duplicates">Review cross-account duplicate clusters</a>
@@ -720,10 +712,15 @@ export function AdminMediaPage() {
               setFilter(value);
             }}
           >
-            {FILTER_LABELS[value]}
+            {statusLabel(value)}
           </Button>
         ))}
       </div>
+      {filter === 'borders' && (
+        <p className="-mt-4 mb-6 text-sm text-muted-foreground">
+          Borders lists photos with a solid frame or band of one colour around the picture, the widest first. When photo borders are on, viewers see each one cropped to the picture inside, unless you choose to show it whole.
+        </p>
+      )}
 
       {loading ? (
         <p className="text-muted-foreground">Loading…</p>
@@ -800,8 +797,8 @@ export function AdminMediaPage() {
                     aria-label={`Select ${item.title || item.original_filename}`}
                   />
                   <span className="min-w-0 flex-1 truncate">{item.title || item.original_filename}</span>
-                  <span className={`text-xs uppercase ${badgeClass(item.moderation_status)}`}>
-                    {item.moderation_status}
+                  <span className={`text-xs font-medium ${badgeClass(item.moderation_status)}`}>
+                    {statusLabel(item.moderation_status)}
                   </span>
                 </CardTitle>
               </CardHeader>
@@ -911,7 +908,7 @@ export function AdminMediaPage() {
                             <a className="underline underline-offset-4" href={match.account_href}>
                               {match.account_name ?? `account #${match.account_id}`}
                             </a>
-                            {' · '}distance {match.distance}
+                            {' · '}{similarityLabel(match.distance)}
                           </span>
                         ))}
                       </dd>

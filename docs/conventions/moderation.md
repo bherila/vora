@@ -51,6 +51,9 @@ These are independent levers, not a ladder:
 | Legal hold | `legal_hold_at` | Admin-only. Blocks account **deletion** regardless of ban |
 | Scoped restriction | `user_restrictions` | Per-capability, does not remove the account |
 
+Admin pages call a ban a **suspension** (Suspend…, Lift suspension), as reports
+do. The routes, columns, events and code keep the `ban` name.
+
 `User::active()` and `User::scopeActive()` encode the composite "is this account
 currently presentable" rule. Query through them rather than re-deriving the
 condition, or a new surface becomes a bypass for a state the per-record policies
