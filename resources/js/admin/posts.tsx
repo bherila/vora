@@ -44,11 +44,11 @@ const TABS: ReviewTab[] = ['posts', 'comments'];
 const REJECT_COPY: Record<ReviewTab, RejectCopy> = {
   posts: {
     title: 'Reject this post?',
-    description: 'Rejection hides the post and its comments from everyone except its author, who sees it marked as rejected. No placeholder is left in the feed.',
+    description: 'Rejection hides the post and its comments from everyone except its author. No placeholder is left in the feed.',
   },
   comments: {
     title: 'Reject this comment?',
-    description: 'Rejection hides the comment, and the replies under it, from everyone except its author, who sees it marked as rejected. No placeholder is left in the discussion.',
+    description: 'Rejection hides the comment and the replies under it. Only the author of the comment can still see it. No placeholder is left in the discussion.',
   },
 };
 
