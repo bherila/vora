@@ -26,29 +26,41 @@ export function PinnedMedia({ pins, canArrange, getHref }: PinnedMediaProps) {
   const [arranging, setArranging] = useState(false);
   const [announcement, setAnnouncement] = useState('');
   const list = useRef<HTMLUListElement>(null);
-  const refocus = useRef<{ ulid: string; by: -1 | 1 } | null>(null);
+  const emptied = useRef<HTMLParagraphElement>(null);
+  // The control used last, until its change is settled and drawn.
+  const used = useRef<{ ulid: string; control: '-1' | '1' | 'unpin'; index: number; settled: boolean } | null>(null);
   const { items } = pins;
   const editing = canArrange && arranging;
 
-  // Moving a card in the page drops focus from its button; put it back.
+  // Moving or removing a card drops focus from its button, and so does undoing that. Put it
+  // back on the card, or on the one that took its place, unless the person has gone elsewhere.
   useEffect(() => {
-    const target = refocus.current;
-    refocus.current = null;
+    const target = used.current;
     if (!target) return;
-    const buttons = Array.from(list.current?.querySelectorAll<HTMLButtonElement>('button[data-pin-move]') ?? [])
-      .filter((button) => button.dataset.pinMove === target.ulid && !button.disabled);
-    (buttons.find((button) => button.dataset.by === String(target.by)) ?? buttons[0])?.focus();
+    if (target.settled) used.current = null;
+    const focused = document.activeElement;
+    if (focused && focused !== document.body && !(focused instanceof HTMLButtonElement && focused.disabled)) return;
+    const buttons = Array.from(list.current?.querySelectorAll<HTMLButtonElement>('button[data-pin-control]') ?? []).filter((button) => !button.disabled);
+    const own = buttons.filter((button) => button.dataset.pin === target.ulid);
+    const unpins = buttons.filter((button) => button.dataset.pinControl === 'unpin');
+    (own.find((button) => button.dataset.pinControl === target.control) ?? own[0] ?? unpins[target.index] ?? unpins.at(-1) ?? emptied.current)?.focus();
   }, [items]);
 
-  const move = (item: EventMediaItem, index: number, by: -1 | 1): void => {
-    if (pins.busy) return;
-    refocus.current = { ulid: item.ulid, by };
-    void pins.move(item.ulid, by).then((saved) => {
-      if (saved) setAnnouncement(`${pinLabel(item)} is now ${index + by + 1} of ${items.length}.`);
+  const change = (item: EventMediaItem, index: number, control: '-1' | '1' | 'unpin', done: string, send: () => Promise<boolean>): void => {
+    const target = { ulid: item.ulid, control, index, settled: false };
+    used.current = target;
+    void send().then((saved) => {
+      target.settled = true;
+      if (saved) setAnnouncement(done);
     });
   };
+  const move = (item: EventMediaItem, index: number, by: -1 | 1): void =>
+    change(item, index, by === 1 ? '1' : '-1', `${pinLabel(item)} is now ${index + by + 1} of ${items.length}.`, () => pins.move(item.ulid, by));
+  const unpin = (item: EventMediaItem, index: number, event: string): void =>
+    change(item, index, 'unpin', `${pinLabel(item)} is no longer pinned.`, () => pins.setPinned(event, [item], false));
 
   if (items.length === 0) {
+    if (editing) return <p ref={emptied} tabIndex={-1} className="text-sm text-muted-foreground">Nothing is pinned now.</p>;
     return pins.failed
       ? <p className="text-sm text-muted-foreground">Pinned items couldn’t load. <button type="button" className="underline underline-offset-4" onClick={pins.reload}>Try again</button></p>
       : null;
@@ -78,9 +90,9 @@ export function PinnedMedia({ pins, canArrange, getHref }: PinnedMediaProps) {
         return <li key={item.ulid} className={cn('grid min-w-0 shrink-0 content-start gap-1.5 sm:w-auto', items.length === 1 ? 'w-full' : 'w-[78%]')}>
           {href ? <a href={href} aria-label={`Open ${label}`} className={cn(cardClass, 'focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring')}>{card}</a> : <div className={cardClass}>{card}</div>}
           {editing && <div role="group" aria-label={`Arrange ${label}`} className="flex gap-1.5">
-            <Button type="button" variant="outline" size="icon" data-pin-move={item.ulid} data-by={-1} aria-label={`Move ${label} earlier`} title="Move earlier" disabled={index === 0} onClick={() => move(item, index, -1)}><ChevronLeft aria-hidden="true" /></Button>
-            <Button type="button" variant="outline" size="icon" data-pin-move={item.ulid} data-by={1} aria-label={`Move ${label} later`} title="Move later" disabled={index === items.length - 1} onClick={() => move(item, index, 1)}><ChevronRight aria-hidden="true" /></Button>
-            <Button type="button" variant="outline" aria-label={`Unpin ${label}`} onClick={() => { if (item.event) void pins.setPinned(item.event.ulid, [item], false); }}>Unpin</Button>
+            <Button type="button" variant="outline" size="icon" data-pin={item.ulid} data-pin-control="-1" aria-label={`Move ${label} earlier`} title="Move earlier" disabled={index === 0} onClick={() => move(item, index, -1)}><ChevronLeft aria-hidden="true" /></Button>
+            <Button type="button" variant="outline" size="icon" data-pin={item.ulid} data-pin-control="1" aria-label={`Move ${label} later`} title="Move later" disabled={index === items.length - 1} onClick={() => move(item, index, 1)}><ChevronRight aria-hidden="true" /></Button>
+            <Button type="button" variant="outline" data-pin={item.ulid} data-pin-control="unpin" aria-label={`Unpin ${label}`} onClick={() => { if (item.event) unpin(item, index, item.event.ulid); }}>Unpin</Button>
           </div>}
         </li>;
       })}

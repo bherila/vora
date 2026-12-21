@@ -25,7 +25,7 @@ import type { ReviewAction } from '@/events/ReviewPanel';
 import { registerShareTarget } from '@/events/sharedFiles';
 import { type EventAttendee, eventError, type EventMediaItem, type EventProfile, type EventSettings } from '@/events/types';
 import { type ListingResponse, useGalleryPages } from '@/events/useGalleryPages';
-import { usePins } from '@/events/usePins';
+import { isPublished, usePins } from '@/events/usePins';
 import { fetchWrapper } from '@/fetchWrapper';
 import { libraryTerms, moduleEnabled, sitePreference } from '@/instance';
 import { BulkTransferActions } from '@/media/BulkTransferActions';
@@ -157,12 +157,13 @@ function prefetchCachesOf(ref: RefObject<PrefetchCaches | null>): PrefetchCaches
 /**
  * Brings the tile of the item the viewer showed last into view, when browsing
  * the viewer moved past what the gallery showed when it opened. A pinned item
- * has two links; the one among the days is its tile.
+ * has two links; the one among the days is its tile. `item` is what the viewer
+ * showed, which can be a version that is pinned while its group has another tile.
  */
-function revealTile(ulid: string): void {
-  if (!/^[\w-]+$/.test(ulid)) return;
-  const links = Array.from(document.querySelectorAll<HTMLElement>(`a[href*="item=${ulid}"]`));
-  const onScreen = links.some((link) => {
+function revealTile({ tile, item }: { tile: string; item: string }): void {
+  const linksTo = (ulid: string): HTMLElement[] => /^[\w-]+$/.test(ulid) ? Array.from(document.querySelectorAll<HTMLElement>(`a[href*="item=${ulid}"]`)) : [];
+  const links = linksTo(tile);
+  const onScreen = [...links, ...linksTo(item)].some((link) => {
     const { top, bottom } = link.getBoundingClientRect();
     return top >= 0 && bottom <= window.innerHeight;
   });
@@ -239,7 +240,7 @@ export function EventsPage() {
   const galleryPointerStart = useRef<{ anchor: HTMLAnchorElement; scroll: number } | null>(null);
   const itemRef = useRef('');
   // The tile of the item the viewer showed last, so closing it returns there.
-  const lastShown = useRef('');
+  const lastShown = useRef({ tile: '', item: '' });
   const [returnTile, setReturnTile] = useState('');
   const openedHere = useRef(false);
   const pendingEdge = useRef<'first' | 'last' | null>(null);
@@ -319,7 +320,7 @@ export function EventsPage() {
     const target = new URL(url, window.location.origin);
     const targetItem = target.searchParams.get('item') ?? target.searchParams.get('media');
     if (targetItem && itemRef.current) { replaceLocation(url); return; }
-    if (targetItem) { setFirstPage(page); galleryScroll.current = scrollPosition; openedHere.current = true; lastShown.current = ''; }
+    if (targetItem) { setFirstPage(page); galleryScroll.current = scrollPosition; openedHere.current = true; lastShown.current = { tile: '', item: '' }; }
     if (!targetItem) {
       setFirstPage(null);
       dropPrefetched();
@@ -555,9 +556,9 @@ export function EventsPage() {
   const shownTile = itemUlid && activeIndex >= 0 ? items[activeIndex]?.ulid ?? '' : '';
   useEffect(() => {
     if (!shownTile) return;
-    lastShown.current = shownTile;
+    lastShown.current = { tile: shownTile, item: itemUlid };
     setReturnTile(shownTile);
-  }, [shownTile]);
+  }, [shownTile, itemUlid]);
   const browse = (direction: -1 | 1): void => {
     if (activeIndex < 0) return;
     const target = activeIndex >= 0 ? items[activeIndex + direction] : undefined;
@@ -679,7 +680,7 @@ export function EventsPage() {
   const unpinning = !!pinEvent && selectedItems.every(pins.isPinned);
   const pinFull = !!pinEvent && !unpinning && pins.exceeds(pinEvent, selectedItems.filter((item) => !pins.isPinned(item)).length);
   const pinSelection = (): void => {
-    if (!pinEvent || pins.busy) return;
+    if (!pinEvent) return;
     const count = selectedItems.length;
     const name = selectedItems[0]?.event?.name ?? 'the event';
     void pins.setPinned(pinEvent, selectedItems, !unpinning).then((saved) => {
@@ -693,7 +694,7 @@ export function EventsPage() {
     if (!settings?.is_admin || !activeItem || !event) return undefined;
     const pinned = pins.isPinned(activeItem);
     // What attendees cannot see yet cannot be pinned; a pin it already has can go.
-    if (!pinned && (activeItem.upload_status !== 'ready' || activeItem.review || activeItem.under_review || activeItem.gallery_hidden)) return undefined;
+    if (!pinned && !isPublished(activeItem)) return undefined;
     return { pinned, full: pins.exceeds(event.ulid, 1), eventName: event.name, toggle: () => void pins.setPinned(event.ulid, [activeItem], !pinned) };
   })();
   const gridReview = useGridReview(!!settings?.is_admin && !itemUlid, () => {
