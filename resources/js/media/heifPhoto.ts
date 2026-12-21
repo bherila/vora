@@ -19,11 +19,6 @@ export function heifMimeType(file: File): 'image/heic' | 'image/heif' | null {
   return null;
 }
 
-export function normalizeHeifFile(file: File): File {
-  const mime = heifMimeType(file);
-  return mime === null || file.type === mime ? file : new File([file], file.name, { type: mime, lastModified: file.lastModified });
-}
-
 async function verifyStillImage(file: File): Promise<void> {
   if (file.size > SOURCE_MAX_BYTES) throw new Error('This HEIC/HEIF photo is too large to prepare on this device. Choose a smaller photo or export it as JPEG.');
   const bytes = await file.slice(0, 4096).arrayBuffer();

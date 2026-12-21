@@ -47,8 +47,11 @@ output names it.
 
 A photo should have a display copy when it is HEIC/HEIF, or when it is not a GIF
 and is at least 1 MiB or known to be larger than 2048 pixels on its longest
-edge. A photo without one that should not is listed only when a stale key needs
-attention, and reads as *not needed*; videos never have one (*not applicable*).
+edge. The scan does not read originals, so it can list a large animated
+WebP or AVIF as missing one; the browser refuses to rebuild it, because a
+still JPEG would replace the animation. A photo without one that should not
+is listed only when a stale key needs attention, and reads as *not needed*;
+videos never have one (*not applicable*).
 
 Rejected media and unfinished uploads are never counted. Legacy keys with the
 uploader's id in them (`uploads/thumbnails/<user-id>/...`) are not a reason:

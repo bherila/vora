@@ -1,3 +1,5 @@
+import { normalizeMediaFile, UPLOAD_TYPES_BY_EXTENSION } from '@/media/fileTypes';
+
 // A file's path inside the folder its owner chose stays out of File.name and
 // upload titles. It is sent once, as `source_path` on the private upload
 // reservation, so the owner (and later their own agent) can sort a big folder
@@ -12,18 +14,10 @@ export interface FolderSelection {
 
 // Match the upload formats in config/media.php. Directory entries sometimes
 // have no MIME type, notably for HEIC and QuickTime originals.
-const types = new Map(Object.entries({
-  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp',
-  gif: 'image/gif', avif: 'image/avif', heic: 'image/heic', heif: 'image/heif',
-  mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska',
-}));
-const supported = new Set(types.values());
+const supported = new Set(UPLOAD_TYPES_BY_EXTENSION.values());
 
 function addFile(selection: FolderSelection, file: File, path: string): void {
-  if (!file.type || file.type === 'application/octet-stream') {
-    const type = types.get(file.name.split('.').pop()?.toLowerCase() ?? '');
-    if (type) file = new File([file], file.name, { type, lastModified: file.lastModified });
-  }
+  file = normalizeMediaFile(file);
   if (!supported.has(file.type) || file.size === 0 || path.split('/').some((part) => part.startsWith('.'))) {
     selection.skipped++;
     return;

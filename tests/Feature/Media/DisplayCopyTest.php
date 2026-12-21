@@ -185,6 +185,48 @@ class DisplayCopyTest extends TestCase
         $this->assertNull($media->fresh()->display_key);
     }
 
+    /**
+     * WebP and AVIF are shown as they are, like JPEG and PNG: the display
+     * copy is optional (an animated one gets none), unlike HEIC's preview.
+     */
+    public function test_webp_and_avif_complete_with_or_without_a_display_copy_unlike_heic(): void
+    {
+        $owner = User::factory()->approved()->create();
+        $viewer = User::factory()->approved()->create();
+        $this->partialMock(FileStorageService::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('getSignedUploadUrl')->andReturn(['url' => 'https://storage.example/put', 'headers' => []]);
+        });
+        $payload = ['type' => 'photo', 'size' => 4_000_000, 'audience' => 'everyone'];
+
+        $this->actingAs($owner)->postJson('/api/media', $payload + ['filename' => 'IMG.HEIC', 'content_type' => 'image/heic'])
+            ->assertUnprocessable()->assertJsonValidationErrors('has_display');
+
+        foreach (['image/webp' => 'webp', 'image/avif' => 'avif'] as $mime => $extension) {
+            foreach (['without' => false, 'with' => true] as $label => $withDisplay) {
+                $case = "{$mime} {$label} a display copy";
+                $created = $this->actingAs($owner)->postJson('/api/media', $payload + ['filename' => "IMG.{$extension}", 'content_type' => $mime]
+                    + ($withDisplay ? ['has_display' => true, 'display_size' => 400_000] : []))->assertCreated();
+                $media = Media::findOrFail($created->json('data.id'));
+                $this->assertSame("uploads/{$media->ulid}.{$extension}", $media->object_key, $case);
+                $this->assertSame($withDisplay, $media->display_key !== null, $case);
+                Storage::disk('photos')->put($media->object_key, "{$extension}-original");
+                if ($withDisplay) {
+                    Storage::disk('photos')->put((string) $media->display_key, $this->jpeg(2048, 1365));
+                }
+
+                $this->postJson("/api/media/{$media->id}/complete")->assertOk();
+                $media = $this->approve($media->refresh());
+                $this->assertSame('ready', $media->upload_status, $case);
+                $this->assertFalse($media->requiresPhotoPreview(), $case);
+                $this->assertSame($withDisplay ? [2048, 1365] : [null, null], [$media->display_width, $media->display_height], $case);
+
+                $this->actingAs($viewer)->get("/api/media/by-ulid/{$media->ulid}/asset/original")->assertOk()
+                    ->assertHeader('Content-Type', $mime)->assertStreamedContent("{$extension}-original");
+                $this->assertSame("/api/media/by-ulid/{$media->ulid}/asset/".($withDisplay ? 'display' : 'original'), app(MediaResponseService::class)->visitorItem($media)['url'], $case);
+            }
+        }
+    }
+
     public function test_a_rejected_over_quota_upload_removes_its_display_copy(): void
     {
         $media = Media::factory()->pendingUpload()->create(['disk' => 'photos', 'display_key' => 'uploads/displays/quota.jpg']);

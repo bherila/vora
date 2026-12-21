@@ -9,6 +9,7 @@ import { RestrictionNotice } from '@/components/restriction-notice';
 import { Button } from '@/components/ui/button';
 import { useActiveIdentityId } from '@/identity';
 import { libraryTerms } from '@/instance';
+import { normalizeMediaFile } from '@/media/fileTypes';
 import type { FolderSelection } from '@/media/folderSelection';
 import { isClipCandidate, isStillCandidate, type LivePhotoPair, pairLivePhotos } from '@/media/livePhoto';
 import { type Audience } from '@/media/types';
@@ -47,14 +48,6 @@ const PERSONA_AUDIENCE_LABELS: Record<Exclude<Audience, 'specific'>, string> = {
   followers: 'Followers',
   mutuals: 'Mutuals',
 };
-
-/** Some file pickers omit the type for a MOV, including an unpaired Live clip. */
-function normalizeQueuedMovie(file: File): File {
-  if ((file.type === '' || file.type === 'application/octet-stream') && /\.mov$/i.test(file.name)) {
-    return new File([file], file.name, { type: 'video/quicktime', lastModified: file.lastModified });
-  }
-  return file;
-}
 
 /** Where a selection's hashes are checked: null until an Event or collection is chosen. */
 function duplicateCheckUrl(destination: MediaUploadDestination, chosen: boolean, eventUlid: string | undefined): string | null {
@@ -194,7 +187,7 @@ export function MediaUploader({
       updateQueue((items) => [...items, ...files.map((file): QueuedUpload => {
         const pair = clipFor.get(file);
         return {
-          id: nextIdRef.current++, file: normalizeQueuedMovie(file), title: defaultTitleForFile(file), status: 'queued', progress: 0, error: null, reservation: null,
+          id: nextIdRef.current++, file: normalizeMediaFile(file), title: defaultTitleForFile(file), status: 'queued', progress: 0, error: null, reservation: null,
           displayPath: paths?.get(file) ?? file.name,
           ...(pair ? { liveClip: { file: pair.clip, contentId: pair.contentId } } : {}),
         };
