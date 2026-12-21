@@ -15,7 +15,7 @@ RELEASE_WORKFLOW = SCRIPT.parent.parent / '.github/workflows/release-instance.ym
 PUBLISH_SCRIPT = SCRIPT.parent / 'publish-instance-remote.sh'
 DEPLOY_WORKFLOW = SCRIPT.parent.parent / '.github/workflows/deploy.yml'
 LINUX_HOOKS = SCRIPT.parent / 'deploy/linux'
-SHARED_ACTION_PIN = 'bherila/shared-cpanel-deployment@2093f492aa232b61a305f7fd188192d1c5c6117b # v2.8.0'
+SHARED_ACTION_PIN = 'bherila/shared-cpanel-deployment@2c24b93b3056dca98dd78953a487c70b5cbd8971 # v2.9.0'
 
 
 def workflow_job(name):
