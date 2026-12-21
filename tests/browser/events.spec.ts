@@ -398,7 +398,8 @@ test('organizers pin media to the top of an Event, and attendees only see it', a
   const first = media[0]!;
   const twelfth = media[11]!;
   const gallery = `/events?event_ulid=${event.ulid}`;
-  await login(page, admin, 'Browser Admin', gallery);
+  await login(page, admin, 'Browser Admin', '/events');
+  await page.goto(gallery);
 
   // From a selection.
   const pinned = page.getByRole('region', { name: 'Pinned', exact: true });
@@ -432,7 +433,8 @@ test('organizers pin media to the top of an Event, and attendees only see it', a
   // The order holds for an attendee, who has no controls and is refused by the API.
   const context = await browser.newContext(testInfo.project.use);
   const attendee = await context.newPage();
-  await login(attendee, accounts.bob, `Bob ${suffix}`, gallery);
+  await login(attendee, accounts.bob, `Bob ${suffix}`, '/events');
+  await attendee.goto(gallery);
   const shown = attendee.getByRole('region', { name: 'Pinned', exact: true });
   await expect(shown.getByRole('link')).toHaveCount(2);
   await expect(shown.getByRole('link').first()).toHaveAccessibleName(`Open ${first.title}`);
