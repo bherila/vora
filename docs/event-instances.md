@@ -265,7 +265,7 @@ Videos are copied for review and transcoded as soon as their upload completes,
 so they are ready to play when approved; until then they stay hidden from other
 attendees.
 
-In **Events → Awaiting review**, administrators can use the check mark on a
+In **Events → Awaiting review** (**Admin → Event upload review**), administrators can use the check mark on a
 photo tile or **Approve** in Details to compare the original with its thumbnail
 and display copy. Confirm to publish it. The same controls appear on pending
 uploads the administrator can already see in other Event grids. The cross opens
@@ -309,7 +309,8 @@ current settings; review custom Terms when changing admission policy.
 
 ## Organizer attendee management
 
-Administrators open **Manage attendees** at `/events/organizer` to search accounts,
+Administrators open **Manage attendees** (`/events/organizer`, also in the Admin
+menu) to search accounts,
 filter pending approvals, approve verified eligible attendees, change selected
 Event access, and control per-attendee upload review. Email addresses and these
 controls are visible only to administrators. Membership changes affect the

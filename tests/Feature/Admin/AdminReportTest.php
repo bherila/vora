@@ -14,7 +14,7 @@ class AdminReportTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_open_report_count_shows_on_the_admin_nav(): void
+    public function test_an_open_report_counts_toward_the_admin_menu_total(): void
     {
         $admin = User::factory()->admin()->create();
         $owner = User::factory()->approved()->create();
@@ -23,7 +23,7 @@ class AdminReportTest extends TestCase
             'reporter_user_id' => User::factory()->approved()->create()->id,
         ]);
 
-        $this->actingAs($admin)->get('/me')->assertOk()->assertSee('Abuse reports (1)', false);
+        $this->actingAs($admin)->get('/me')->assertOk()->assertSee('"adminMenu":{"label":"Admin","badge":1,', false);
     }
 
     public function test_non_admin_cannot_list_reports(): void
