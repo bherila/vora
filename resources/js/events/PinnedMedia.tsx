@@ -1,0 +1,113 @@
+import { ChevronLeft, ChevronRight, Pin, Play } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+
+import { Button } from '@/components/ui/button';
+import type { EventMediaItem } from '@/events/types';
+import type { EventPins } from '@/events/usePins';
+import { cn } from '@/lib/utils';
+import { MediaThumbnail } from '@/media/MediaGrid';
+import { tileDuration } from '@/media/TileBadges';
+import { safeInternalUrl } from '@/security/dom-url';
+
+/** A pinned card is found by its words, so an untitled one says what it is. */
+function pinLabel(item: EventMediaItem): string {
+  return item.title || `${item.type === 'video' ? 'Video' : 'Photo'} by ${item.uploader.display_name}`;
+}
+
+interface PinnedMediaProps {
+  pins: EventPins;
+  /** Admins only: change the order and unpin. */
+  canArrange: boolean;
+  getHref: (item: EventMediaItem) => string;
+}
+
+/** What the organizers pinned, above the days. The items also keep their place in the gallery. */
+export function PinnedMedia({ pins, canArrange, getHref }: PinnedMediaProps) {
+  const [arranging, setArranging] = useState(false);
+  const [announcement, setAnnouncement] = useState('');
+  const list = useRef<HTMLUListElement>(null);
+  const refocus = useRef<{ ulid: string; by: -1 | 1 } | null>(null);
+  const { items } = pins;
+  const editing = canArrange && arranging;
+
+  // Moving a card in the page drops focus from its button; put it back.
+  useEffect(() => {
+    const target = refocus.current;
+    refocus.current = null;
+    if (!target) return;
+    const buttons = Array.from(list.current?.querySelectorAll<HTMLButtonElement>('button[data-pin-move]') ?? [])
+      .filter((button) => button.dataset.pinMove === target.ulid && !button.disabled);
+    (buttons.find((button) => button.dataset.by === String(target.by)) ?? buttons[0])?.focus();
+  }, [items]);
+
+  const move = (item: EventMediaItem, index: number, by: -1 | 1): void => {
+    if (pins.busy) return;
+    refocus.current = { ulid: item.ulid, by };
+    void pins.move(item.ulid, by).then((saved) => {
+      if (saved) setAnnouncement(`${pinLabel(item)} is now ${index + by + 1} of ${items.length}.`);
+    });
+  };
+
+  if (items.length === 0) {
+    return pins.failed
+      ? <p className="text-sm text-muted-foreground">Pinned items couldn’t load. <button type="button" className="underline underline-offset-4" onClick={pins.reload}>Try again</button></p>
+      : null;
+  }
+
+  return <section aria-label="Pinned" data-pinned-media className="space-y-1 pb-2">
+    <div className="flex min-h-9 items-center justify-between gap-2">
+      <h3 className="flex items-center gap-1.5 text-sm font-semibold"><Pin aria-hidden="true" className="size-4" />Pinned</h3>
+      {canArrange && <Button type="button" variant="ghost" size="sm" aria-pressed={arranging} onClick={() => setArranging(!arranging)}>{arranging ? 'Done' : 'Arrange'}</Button>}
+    </div>
+    {/* A row to swipe on phones, so the days stay close; a grid from `sm`. */}
+    <ul ref={list} className="-mx-4 flex gap-2.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-[repeat(auto-fill,minmax(17.5rem,1fr))] sm:gap-x-3 sm:gap-y-4 sm:overflow-visible sm:px-0">
+      {items.map((item, index) => {
+        const label = pinLabel(item);
+        const href = safeInternalUrl(getHref(item));
+        const card = <>
+          <span className="relative block aspect-video overflow-hidden rounded-md bg-muted">
+            <MediaThumbnail item={item} priority />
+            {item.type === 'video' && <span aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <span className="flex size-11 items-center justify-center rounded-full bg-black/55 text-white"><Play className="size-5 fill-current" /></span>
+            </span>}
+            {item.type === 'video' && !!item.video_duration_ms && <span aria-hidden="true" className="pointer-events-none absolute bottom-1.5 right-1.5 rounded bg-black/75 px-1.5 py-0.5 text-xs font-semibold text-white">{tileDuration(item.video_duration_ms)}</span>}
+          </span>
+          <span className="line-clamp-2 break-words text-sm font-medium text-foreground">{label}</span>
+        </>;
+        const cardClass = 'grid gap-1.5 rounded-md';
+        return <li key={item.ulid} className={cn('grid min-w-0 shrink-0 content-start gap-1.5 sm:w-auto', items.length === 1 ? 'w-full' : 'w-[78%]')}>
+          {href ? <a href={href} aria-label={`Open ${label}`} className={cn(cardClass, 'focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring')}>{card}</a> : <div className={cardClass}>{card}</div>}
+          {editing && <div role="group" aria-label={`Arrange ${label}`} className="flex gap-1.5">
+            <Button type="button" variant="outline" size="icon" data-pin-move={item.ulid} data-by={-1} aria-label={`Move ${label} earlier`} title="Move earlier" disabled={index === 0} onClick={() => move(item, index, -1)}><ChevronLeft aria-hidden="true" /></Button>
+            <Button type="button" variant="outline" size="icon" data-pin-move={item.ulid} data-by={1} aria-label={`Move ${label} later`} title="Move later" disabled={index === items.length - 1} onClick={() => move(item, index, 1)}><ChevronRight aria-hidden="true" /></Button>
+            <Button type="button" variant="outline" aria-label={`Unpin ${label}`} onClick={() => { if (item.event) void pins.setPinned(item.event.ulid, [item], false); }}>Unpin</Button>
+          </div>}
+        </li>;
+      })}
+    </ul>
+    <p role="status" className="sr-only">{announcement}</p>
+  </section>;
+}
+
+export interface PinToggle {
+  pinned: boolean;
+  /** The Event already has as many pins as it can. */
+  full: boolean;
+  eventName: string;
+  toggle: () => void;
+}
+
+/** The viewer's pin control. Rendered for admins only. */
+export function PinButton({ pinned, full, eventName, toggle }: PinToggle) {
+  const blocked = full && !pinned;
+  return <div className="grid gap-1.5">
+    <Button type="button" variant={pinned ? 'default' : 'outline'} aria-pressed={pinned} disabled={blocked} onClick={toggle}>
+      <Pin aria-hidden="true" className={cn(pinned && 'fill-current')} />{pinned ? 'Pinned' : 'Pin to top'}
+    </Button>
+    <p className="text-xs text-muted-foreground">
+      {blocked ? 'This event has 6 pins. Unpin one first.'
+        : pinned ? `Shows first in ${eventName} for everyone who can see it. Select again to unpin.`
+          : `Shows it first in ${eventName}, above the days.`}
+    </p>
+  </div>;
+}

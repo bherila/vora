@@ -464,12 +464,22 @@ class EventPhotoVersions
         return $this->publishedMedia($viewer)->where('type', MediaType::Photo)->whereIn('mime_type', self::MIME_TYPES);
     }
 
+    /**
+     * Event media that is published at all, whoever is looking.
+     *
+     * @return Builder<Media>
+     */
+    public function published(): Builder
+    {
+        return Media::query()->where('purpose', MediaPurpose::Event)
+            ->where('upload_status', 'ready')->where('moderation_status', 'approved')
+            ->whereHas('user', fn (Builder $owner) => $owner->active()->whereNotNull('approved_at'));
+    }
+
     /** @return Builder<Media> */
     public function publishedMedia(User $viewer): Builder
     {
-        $query = Media::query()->where('purpose', MediaPurpose::Event)
-            ->where('upload_status', 'ready')->where('moderation_status', 'approved')->viewableBy($viewer)
-            ->whereHas('user', fn (Builder $owner) => $owner->active()->whereNotNull('approved_at'));
+        $query = $this->published()->viewableBy($viewer);
         if (app(RestrictionGate::class)->denies($viewer, RestrictionCapability::MediaView)) {
             $query->where('user_id', $viewer->id);
         }
