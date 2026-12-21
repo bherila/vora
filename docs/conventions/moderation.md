@@ -143,13 +143,37 @@ administrator, the account acted on when there is one, and a few details.
   page bodies) and a person's birth date. Details hold identifiers, setting
   names and their values, and the page shows them through an allowlist
   (`resources/js/admin/admin-activity.tsx`).
-- A permanent deletion keeps only the account number, not its email.
+- The record of a permanent deletion keeps only the account number, not its email, and is
+  written in the transaction that deletes the account. Earlier sign-in and admin rows about
+  the person lose their account link but still hold the email, network address and browser
+  until retention deletes them.
 - Where the change is a database write, the row is written in the same
   transaction, so a change that cannot be recorded is not made. Invites given
   to everyone at the identity provider are queued, which cannot be undone, so
   that row is written before anything is queued.
 - An action that changes nothing (lifting a suspension that is not there,
   adding default pages that all exist) writes no row.
+
+## How long logs are kept
+
+Each limit is a number of days in `.env`. Blank, `0` or anything else that is not a whole
+number keeps the records.
+
+| Records | Setting | Default | Pruned by |
+|---|---|---|---|
+| Sign-in and admin activity (`auth_audit_log`) | `BHERILA_AUTH_AUDIT_RETENTION_DAYS` | 365 | `bherila-auth:prune-audit-log` |
+| Privacy, block and follow request history | `ACCOUNT_HISTORY_RETENTION_DAYS` | 365 | `accounts:prune-logs` |
+| Network address and browser on a privacy change | `ACCOUNT_HISTORY_NETWORK_RETENTION_DAYS` | 90 | `accounts:prune-logs` |
+| Who viewed, played or downloaded media | `MEDIA_ACCESS_LOG_RETENTION_DAYS` | 90 | `media:prune-access-logs` |
+| Playback security trail | `MEDIA_PLAYBACK_AUDIT_RETENTION_DAYS` | 90 | `media:prune-access-logs` |
+
+- All three commands run daily.
+- Records naming an account under a legal hold are kept. Sign-in and admin activity cannot
+  yet be split by account, so a hold on any account pauses its pruning for everyone.
+- A permanent deletion clears the network address and browser from the person's privacy
+  changes and playback records at once.
+- Site feature changes (`site_feature_changes`) are kept: they are the record of how the
+  site was configured.
 
 ## See also
 

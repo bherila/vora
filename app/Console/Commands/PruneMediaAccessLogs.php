@@ -4,7 +4,9 @@ namespace App\Console\Commands;
 
 use App\Models\MediaAccessEvent;
 use App\Models\MediaPlaybackAuditLog;
+use App\Support\LogRetention;
 use Illuminate\Console\Command;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Deletes who-did-what records past their retention: media access events
@@ -20,23 +22,23 @@ class PruneMediaAccessLogs extends Command
     public function handle(): int
     {
         $targets = [
-            'media access events' => [MediaAccessEvent::query(), (int) config('media.access_log.retention_days')],
-            'playback audit logs' => [MediaPlaybackAuditLog::query(), (int) config('media.access_log.playback_audit_retention_days')],
+            'media access events' => [MediaAccessEvent::query(), 'media.access_log.retention_days'],
+            'playback audit logs' => [MediaPlaybackAuditLog::query(), 'media.access_log.playback_audit_retention_days'],
         ];
-        foreach ($targets as $label => [$query, $days]) {
-            $cutoff = now()->subDays(max(1, $days));
-            $old = $query->where('created_at', '<', $cutoff);
+        foreach ($targets as $label => [$query, $setting]) {
+            $days = LogRetention::days(config($setting));
+            if ($days === null) {
+                $this->info("Keeping all {$label}: {$setting} is off.");
+
+                continue;
+            }
+            $old = LogRetention::expired($query, $days, ['user_id']);
             if ($this->option('dry-run')) {
                 $this->info(sprintf('Would delete %d %s older than %d days.', $old->count(), $label, $days));
 
                 continue;
             }
-            $deleted = 0;
-            // Small batches keep each delete short on a busy table.
-            do {
-                $batch = (clone $old)->limit(5000)->pluck('id');
-                $deleted += $batch->isEmpty() ? 0 : $old->getModel()->newQuery()->whereKey($batch->all())->delete();
-            } while ($batch->count() === 5000);
+            $deleted = LogRetention::inBatches($old, static fn (Builder $rows): int => $rows->delete());
             $this->info(sprintf('Deleted %d %s older than %d days.', $deleted, $label, $days));
         }
 

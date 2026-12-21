@@ -19,7 +19,7 @@ interface AccessEvent {
 
 interface AccessResponse {
   totals: { views: number; plays: number; downloads: number; bytes_sent: number };
-  retention_days: number;
+  retention_days: number | null;
   data: AccessEvent[];
   meta: PageMeta;
 }
@@ -96,7 +96,7 @@ export function MediaActivity({ ulid }: { ulid: string }) {
     </button>
     {open && <div id={panelId} className="grid gap-2">
       {totals && <p className="text-xs text-muted-foreground">
-        {totals.views.toLocaleString()} views · {totals.plays.toLocaleString()} plays · {totals.downloads.toLocaleString()} downloads · {formatBytes(totals.bytes_sent)} sent. Names are kept {response.retention_days} days.
+        {totals.views.toLocaleString()} views · {totals.plays.toLocaleString()} plays · {totals.downloads.toLocaleString()} downloads · {formatBytes(totals.bytes_sent)} sent. {response.retention_days === null ? 'Names are kept.' : `Names are kept ${response.retention_days} days.`}
       </p>}
       <div role="group" aria-label="Show" className="flex flex-wrap gap-1">
         {FILTERS.map((filter) => <Button key={filter.label} type="button" size="sm" variant={kind === filter.kind ? 'secondary' : 'ghost'} aria-pressed={kind === filter.kind} onClick={() => setKind(filter.kind)}>{filter.label}</Button>)}

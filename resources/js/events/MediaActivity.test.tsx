@@ -31,6 +31,13 @@ describe('MediaActivity', () => {
     expect(screen.getByText('Nobody yet.')).toBeInTheDocument();
   });
 
+  it('says names are kept when they are never deleted', async () => {
+    jest.mocked(fetchWrapper.get).mockResolvedValueOnce({ ...page([], 1, false), retention_days: null });
+    render(<MediaActivity ulid="photo" />);
+    fireEvent.click(screen.getByRole('button', { name: /Activity/ }));
+    expect(await screen.findByText(/Names are kept\.$/)).toBeInTheDocument();
+  });
+
   it('loads only when opened, names who did what, filters and pages', async () => {
     jest.mocked(fetchWrapper.get)
       .mockResolvedValueOnce(page([

@@ -5,6 +5,7 @@ use App\Models\MailDelivery;
 use App\Models\ProviderInvitation;
 use App\Services\Auth\InviteLineage;
 use App\Services\Location\PlaceImportRuns;
+use App\Support\LogRetention;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
@@ -20,6 +21,10 @@ Schedule::command('media:consolidate-approved --apply --limit=30')->hourly()
     ->when(fn (): bool => (bool) config('media.consolidate_approved'))->withoutOverlapping();
 Schedule::command('media:prune-orphans')->hourly();
 Schedule::command('media:prune-access-logs')->dailyAt('03:17')->withoutOverlapping();
+Schedule::command('accounts:prune-logs')->dailyAt('03:22')->withoutOverlapping();
+// The package command cannot leave out one account's rows, so a legal hold pauses it for everyone.
+Schedule::command('bherila-auth:prune-audit-log')->dailyAt('03:27')
+    ->when(fn (): bool => LogRetention::heldAccounts()->doesntExist())->withoutOverlapping();
 // Read back worker-derived hashes (PDQ, HLS content id and perceptual matches)
 // for finished uploads, so near-duplicates are flagged even if nobody opens them.
 Schedule::command('media:resolve-derived')->everyFiveMinutes()->withoutOverlapping();
