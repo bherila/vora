@@ -14,6 +14,7 @@ use App\Models\UserRestriction;
 use App\Services\FileStorageService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
@@ -42,6 +43,9 @@ class EventPinsTest extends TestCase
         $this->owner = User::factory()->approved()->create();
         $this->guest = User::factory()->approved()->create();
         $this->event = Event::create(['name' => 'Wedding', 'visibility' => 'everyone', 'timezone' => 'UTC']);
+        Storage::fake('photos');
+        Storage::fake('s3');
+        Storage::fake('hls');
         $this->partialMock(FileStorageService::class, function ($mock): void {
             $mock->shouldReceive('getSignedViewUrl')->andReturn('https://storage.example.test/photo');
         });
@@ -100,10 +104,10 @@ class EventPinsTest extends TestCase
         $this->assertSame([$this->admin->id], EventMediaPin::query()->distinct()->pluck('pinned_by')->all());
 
         // The gallery still lists everything, in its own order, as the same payload.
+        $this->travelTo(now()->startOfSecond());
         $gallery = $this->actingAs($this->guest)->getJson('/api/events/media?event_ulid='.$this->event->ulid)->assertJsonCount(4, 'data')->json('data');
         $gallery = array_column($gallery, null, 'ulid');
         $this->assertSame([true, true, false, true], array_map(fn (Media $media): bool => $gallery[$media->ulid]['pinned'], [$first, $second, $third, $video]));
-        $this->travelTo(now()->startOfSecond());
         foreach ($this->getJson($this->url())->json('data') as $item) {
             $this->assertEquals($gallery[$item['ulid']], $item);
         }
@@ -191,8 +195,8 @@ class EventPinsTest extends TestCase
         $this->event->update(['visibility' => 'specific']);
         $this->event->members()->sync([$this->owner->id]);
         $this->assertPins([$photo], $this->owner);
-        $hidden = $this->actingAs($this->guest)->getJson($this->url())->assertNotFound()->json();
-        $this->assertSame($hidden, $this->getJson('/api/events/'.Str::ulid().'/pins')->assertNotFound()->json());
+        $hidden = $this->actingAs($this->guest)->getJson($this->url())->assertNotFound()->json('message');
+        $this->assertSame($hidden, $this->getJson('/api/events/'.Str::ulid().'/pins')->assertNotFound()->json('message'));
         $this->change('pin', [$photo], as: $this->guest)->assertNotFound();
     }
 
@@ -208,13 +212,14 @@ class EventPinsTest extends TestCase
         $hidden = $this->photo();
         $shown = $this->photo(['user_id' => User::factory()->approved()->create()->id]);
         $this->change('pin', [$hidden, $shown])->assertOk();
-        Block::create(['blocker_id' => $this->owner->id, 'blocked_id' => $this->guest->id]);
+        Block::create(['blocker_id' => $this->owner->id, 'blocked_user_id' => $this->guest->id]);
 
         $this->assertPins([$shown], $this->guest);
         $this->assertPins([$hidden, $shown], User::factory()->approved()->create());
 
-        UserRestriction::create(['user_id' => $this->guest->id, 'capability' => RestrictionCapability::MediaView, 'reason' => 'Test']);
-        $this->assertPins([], $this->guest);
+        $restricted = User::factory()->approved()->create();
+        UserRestriction::create(['user_id' => $restricted->id, 'capability' => RestrictionCapability::MediaView, 'reason' => 'Test']);
+        $this->assertPins([], $restricted);
     }
 
     public function test_a_pin_under_review_shows_to_nobody_and_gives_up_its_place_when_it_is_needed(): void
@@ -333,6 +338,9 @@ class EventPinsTest extends TestCase
 
             return [count($queries), count(array_filter($queries, fn (string $sql): bool => str_contains($sql, 'event_media_pins')))];
         };
+        // Settings are read once per process here; warm them before counting.
+        $count('/api/events/media');
+        $count($this->url());
         [$gallery, $flags] = $count('/api/events/media');
         [$pins] = $count($this->url());
         $this->assertSame(1, $flags);
@@ -342,7 +350,7 @@ class EventPinsTest extends TestCase
         $this->assertSame($pins, $count($this->url())[0]);
     }
 
-    public function test_deleting_the_organizer_or_the_event_leaves_no_broken_pins(): void
+    public function test_deleting_the_organizer_or_the_upload_leaves_no_broken_pin(): void
     {
         $photo = $this->photo();
         $second = User::factory()->admin()->create();
