@@ -11,6 +11,7 @@ use App\Models\Media;
 use App\Models\User;
 use App\Services\Events\LocalPhoto;
 use App\Services\Moderation\RestrictionGate;
+use App\Support\HideGraph;
 use App\Support\MuteGraph;
 use App\Support\PerceptualHash;
 use Illuminate\Database\Eloquent\Builder;
@@ -39,6 +40,8 @@ final class PhotoDisplayUpgrade
             ->whereNotNull('reviewed_object_key')->discoverable($viewer)->viewableBy($viewer)
             ->whereHas('user', fn (Builder $owner) => $owner->active()->whereNotNull('approved_at'));
         MuteGraph::excludeMutedIdentities($query, $viewer->id, 'media.user_id', 'media.character_id');
+        // Never show a hidden version's pixels in place of another one's.
+        HideGraph::excludeHidden($query, $viewer->id);
         if (app(RestrictionGate::class)->denies($viewer, RestrictionCapability::MediaView)) {
             $query->where('user_id', $viewer->id);
         }

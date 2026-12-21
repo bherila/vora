@@ -41,10 +41,10 @@ Two columns: the photo, and a sidebar 360 px wide that can be hidden.
      the version line with **Ungroup…**.
   4. Sharing (see below).
   5. Comments.
-  6. At the bottom, quiet links: **Report…** and **Delete…**.
+  6. At the bottom, quiet links: **Hide**, **Report…** and **Delete…**.
 - **Hidden sidebar:** the top bar gains the position with previous and next,
   and Favorite, Save and Download as icon buttons with tooltips. Ungroup,
-  Sharing, Report and Delete need the sidebar.
+  Sharing, Hide, Report and Delete need the sidebar.
 - The sidebar toggle is one button (`aria-pressed`, shortcut **I**), with no
   separate close button. Whether the sidebar is shown is remembered per
   browser in `localStorage`, shown by default. It is a convenience: a storage
@@ -58,7 +58,7 @@ Two columns: the photo, and a sidebar 360 px wide that can be hidden.
   strip on the left; Favorite and the details toggle on the right.
 - The details toggle (`aria-expanded`) shows or hides the details region:
   Save and Download as labelled buttons, capture time and file, the version
-  line with Ungroup…, **Sharing…**, Comments, then Report… and
+  line with Ungroup…, **Sharing…**, Comments, then Hide, Report… and
   Delete…. It starts hidden and is remembered per browser, separately from the
   wide-screen sidebar.
 - Sharing… opens a bottom sheet with the same content as the wide-screen
@@ -68,7 +68,8 @@ Two columns: the photo, and a sidebar 360 px wide that can be hidden.
 
 ### The ellipsis rule
 
-A label ends in "…" when it opens a dialog, sheet or mode: Ungroup…, Report…,
+A label ends in "…" when it opens a dialog, sheet, menu or mode: Ungroup…,
+Hide… (a photo with versions), Report…,
 Delete…, Sharing… (phone), Send privately…. Plain actions have no ellipsis.
 
 ## The photo
@@ -264,11 +265,15 @@ link is kept (decided).
   "Add a comment…". `CommentThread` is shared with posts, so make the change
   there, or behind a prop if posts should keep their wording.
 
-## Report… and Delete…
+## Hide, Report… and Delete…
 
 The mock's "Open full size" link is dropped: Download fetches the original
 and full size (above) shows the photo at its own size.
 
+- **Hide** takes the photo out of the viewer's own galleries at once, with
+  Undo in a toast. For a photo with versions it reads **Hide…** and asks: this
+  version, or all of them. Shown for photos the viewer did not upload; see
+  [Hidden items](media/hidden-items.md).
 - **Report…** opens the existing report dialog (`ReportButton`, type
   `media`). It is shown for photos the viewer did not upload.
 - **Delete…** opens a confirmation dialog for the uploader. Its text keeps

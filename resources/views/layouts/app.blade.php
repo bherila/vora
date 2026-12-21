@@ -141,6 +141,7 @@
           ['type' => 'link', 'label' => 'Your media', 'href' => route('your-media', [], false)],
           // Named by the site's Library name preference, like the Library pages.
           $__enabled('library') ? ['type' => 'link', 'label' => app(\App\Support\SiteFeatures::class)->libraryName(), 'href' => route('library', [], false)] : null,
+          ['type' => 'link', 'label' => 'Hidden items', 'href' => route('hidden-items', [], false)],
           ['type' => 'link', 'label' => 'Settings', 'href' => route('user.settings', [], false)],
           // Invitations are emailed by the identity provider.
           app(\App\Services\Auth\ProviderInvitationService::class)->hasInvitesPage($__currentUser) ? ['type' => 'link', 'label' => 'Invites', 'href' => route('invitations', [], false)] : null,

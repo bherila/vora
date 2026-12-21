@@ -50,6 +50,7 @@ const appConfig = defineConfig({
                 'resources/js/user/provider-invitations.tsx',
                 'resources/js/user/activity.tsx',
                 'resources/js/user/privacy-check.tsx',
+                'resources/js/user/hidden-items.tsx',
                 'resources/js/user/your-media.tsx',
                 'resources/js/user/profile-edit.tsx',
                 'resources/js/admin/users.tsx',

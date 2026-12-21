@@ -122,6 +122,14 @@ export interface UploaderOnlyFacts {
   captured_at: string | null;
 }
 
+/** This viewer hid the item from their own view; nobody else is affected. */
+export interface ViewerHidden {
+  /** Names the hide, to undo it. */
+  ulid: string;
+  /** Every version of the photo, not only this one. */
+  whole_photo: boolean;
+}
+
 export interface MediaItem {
   id: number;
   ulid: string;
@@ -188,6 +196,10 @@ export interface MediaItem {
   owner?: MediaOwner | null;
   /** Present on the single-media view: whether the viewer may report this item. */
   can_report?: boolean;
+  /** Present on the single-media view: whether the viewer may hide this item from their own view. */
+  can_hide?: boolean;
+  /** On an item's own page: set when the viewer hid it. Not an admin's restriction (gallery_hidden). */
+  viewer_hidden?: ViewerHidden | null;
   /** Present on the single-media view: public share links the viewer may create or manage. */
   share_links?: { can_create: boolean; available: boolean };
   /** Videos on the single-media view: chapters in playback order. */

@@ -1,4 +1,4 @@
-import { ArrowLeft, Flag, ListOrdered, MoreHorizontal, Trash2 } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, Flag, ListOrdered, MoreHorizontal, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
@@ -29,6 +29,7 @@ import { ChapterEditor } from '@/media/ChapterEditor';
 import { ChapterList } from '@/media/ChapterList';
 import { chapterListProblems } from '@/media/chapters';
 import { GalleryRestriction } from '@/media/GalleryRestriction';
+import { HiddenCover, hiddenMessage, hiddenToast, hideMedia, unhideMedia } from '@/media/hide';
 import { MediaDiscussion } from '@/media/MediaDiscussion';
 import { MediaPlayer } from '@/media/MediaPlayer';
 import { MEDIA_STAGE_CLASS, MediaViewerHeader, useHeaderReveal } from '@/media/MediaViewerHeader';
@@ -76,6 +77,9 @@ export function MediaViewPage() {
   const [shareOpen, setShareOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [hideBusy, setHideBusy] = useState(false);
+  // The viewer hid this item and chose Show once.
+  const [shownOnce, setShownOnce] = useState(false);
   const [playback, setPlayback] = useState<VideoPlayback | null>(null);
   const [chapters, setChapters] = useState<VideoChapter[]>(() => item?.chapters ?? []);
   const [editingChapters, setEditingChapters] = useState(false);
@@ -202,7 +206,41 @@ export function MediaViewPage() {
   const backHref = exploreBack ?? (profiles ? '/explore' : '/me/media');
   const backLabel = profiles || fromExplore ? 'Back to Explore' : 'Back to Your media';
   const favoriteCount = typeof item.favorite_count === 'number' ? item.favorite_count : 0;
-  const hasMenu = !!item.share_links?.available || !!item.can_report || !!editable;
+  const viewerHidden = item.viewer_hidden ?? null;
+  const covered = viewerHidden !== null && !shownOnce;
+  const hasMenu = !!item.share_links?.available || !!item.can_hide || !!item.can_report || !!editable;
+
+  const hide = async (): Promise<void> => {
+    setHideBusy(true);
+    try {
+      const result = await hideMedia(item.ulid, 'photo');
+      setShownOnce(false);
+      setPlayback(null);
+      setCapturing(false);
+      setItem((current) => current === null ? current : { ...current, viewer_hidden: result });
+      hiddenToast(hiddenMessage(item.type, 'photo'), async () => {
+        await unhideMedia(result.ulid);
+        setItem((current) => current === null ? current : { ...current, viewer_hidden: null });
+      });
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    } finally {
+      setHideBusy(false);
+    }
+  };
+  const unhide = async (): Promise<void> => {
+    if (viewerHidden === null) return;
+    setHideBusy(true);
+    try {
+      await unhideMedia(viewerHidden.ulid);
+      setItem((current) => current === null ? current : { ...current, viewer_hidden: null });
+      toast.success(`${isVideo ? 'Video' : 'Photo'} back in your view.`);
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    } finally {
+      setHideBusy(false);
+    }
+  };
 
   const deleteItem = async (): Promise<void> => {
     setDeleteBusy(true);
@@ -224,7 +262,7 @@ export function MediaViewPage() {
     // or down to fill it while preserving the original aspect ratio.
     // On a phone held sideways the stage takes the whole screen and the rest
     // of the page follows below it.
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-6 phone-landscape:pt-0" data-immersive-media={imageSettles ? true : undefined}>
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-6 phone-landscape:pt-0" data-immersive-media={imageSettles && !covered ? true : undefined}>
       <MediaViewerHeader
         revealed={revealed}
         leading={(
@@ -258,8 +296,8 @@ export function MediaViewPage() {
         nav={<NeighbourNav neighbours={neighbours} settled={!imageSettles || imageSettled} label={fromExplore ? 'Explore' : 'Gallery'} variant="compact" />}
         actions={(
           <>
-            {item.favorited !== undefined && <FavoriteButton type="media" id={item.id} initialFavorited={item.favorited} labelClassName="sr-only sm:not-sr-only" />}
-            {(item.can_save_to_library || item.library_item_ulid) && <SaveToLibraryButton mediaUlid={item.ulid} savedUlid={item.library_item_ulid ?? null} />}
+            {!covered && item.favorited !== undefined && <FavoriteButton type="media" id={item.id} initialFavorited={item.favorited} labelClassName="sr-only sm:not-sr-only" />}
+            {!covered && (item.can_save_to_library || item.library_item_ulid) && <SaveToLibraryButton mediaUlid={item.ulid} savedUlid={item.library_item_ulid ?? null} />}
             {editable && profiles && <Button asChild size="sm" variant="outline"><a href={`/m/${encodeURIComponent(item.ulid)}/edit`}>Edit</a></Button>}
             {hasMenu && (
               <DropdownMenu>
@@ -268,10 +306,13 @@ export function MediaViewPage() {
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   {item.share_links?.available && <DropdownMenuItem onClick={() => setShareOpen(true)} data-test="media-share-link">Public link</DropdownMenuItem>}
+                  {item.can_hide && (viewerHidden
+                    ? <DropdownMenuItem disabled={hideBusy} onClick={() => void unhide()}><Eye aria-hidden="true" /> Unhide</DropdownMenuItem>
+                    : <DropdownMenuItem disabled={hideBusy} onClick={() => void hide()} data-test="media-hide"><EyeOff aria-hidden="true" /> Hide</DropdownMenuItem>)}
                   {item.can_report && <DropdownMenuItem onClick={() => setReportOpen(true)}><Flag aria-hidden="true" /> Report</DropdownMenuItem>}
                   {editable && (
                     <>
-                      {(item.share_links?.available || item.can_report) && <DropdownMenuSeparator />}
+                      {(item.share_links?.available || item.can_hide || item.can_report) && <DropdownMenuSeparator />}
                       <DropdownMenuItem variant="destructive" onClick={() => setDeleteOpen(true)}><Trash2 aria-hidden="true" /> Delete…</DropdownMenuItem>
                     </>
                   )}
@@ -294,6 +335,8 @@ export function MediaViewPage() {
           Only you can see this — it’s awaiting review before others can.
         </p>
       )}
+      {covered && <HiddenCover type={item.type} hide={viewerHidden} disabled={hideBusy} onUnhide={() => void unhide()} onShowOnce={() => setShownOnce(true)} />}
+      {!covered && <>
       {/* With chapters, a rail beside the stage on wide screens (below it on
           phones) lists them; the stage keeps its viewport-sized height. */}
       <div className={cn('phone-landscape:order-first phone-landscape:-mx-4', showChapterRail && 'grid gap-3 lg:grid-cols-[minmax(0,1fr)_18rem]')}>
@@ -379,6 +422,7 @@ export function MediaViewPage() {
         <p className="text-sm text-muted-foreground">{item.interests.map((i) => i.name).join(', ')}</p>
       )}
       <MediaDiscussion key={item.ulid} media={item} onStarted={(post) => setItem((current) => current === null ? current : { ...current, canonical_post: post })} />
+      </>}
 
       {item.share_links?.available && <ShareLinksDialog mediaUlid={item.ulid} open={shareOpen} onOpenChange={setShareOpen} />}
       <AlertDialog open={deleteOpen} onOpenChange={(open) => { if (!deleteBusy) setDeleteOpen(open); }}>

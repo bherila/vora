@@ -70,6 +70,8 @@ User-uploaded photos and videos with admin review and privacy controls.
 - [Rebuilding thumbnails](media/thumbnail-rebuild.md) — the admin tool and `media:thumbnails:check`
 - [s3-hls video integration (app contract)](media/s3-hls-integration.md)
 - [Moderation and privacy](media/moderation-and-privacy.md)
+- [Hidden items](media/hidden-items.md) — photos and videos a person hides from
+  their own view
 - [Video chapters, moments, and scene suggestions (design)](media/video-annotations.md)
 - [Private Library rollout checks](media/library-rollout.md)
 - [Upload storage benchmark](media/upload-benchmark.md) — opt-in phone procedure, readout and fixtures for local upload copies

@@ -1,5 +1,6 @@
-import { ArrowLeft, ChevronLeft, ChevronRight, Download, PanelBottom, PanelRight } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Download, Eye, PanelBottom, PanelRight } from 'lucide-react';
 import { type KeyboardEvent, type ReactNode, type TouchEvent, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { toast } from 'sonner';
 
 import { FavoriteButton, useFavoriteToggle } from '@/components/favorite-button';
 import { ReportButton } from '@/components/report-button';
@@ -20,6 +21,7 @@ import { libraryTerms, moduleEnabled } from '@/instance';
 import { cn } from '@/lib/utils';
 import { SaveToggle, useSaveToggle } from '@/library/SaveToggle';
 import { GalleryRestriction } from '@/media/GalleryRestriction';
+import { HIDDEN_ITEMS_PATH, HiddenCover, HideAction, hideMedia, type HideResult, type HideScope, unhideMedia } from '@/media/hide';
 import { MediaDiscussion } from '@/media/MediaDiscussion';
 import { MediaPlayer } from '@/media/MediaPlayer';
 import { MediaViewerHeader, useHeaderReveal } from '@/media/MediaViewerHeader';
@@ -83,6 +85,12 @@ interface EventMediaDialogProps {
    * image, a video's poster) or there is nothing to wait for.
    */
   onSettled?: (ulid: string) => void;
+  /** After the viewer hid this item, or its whole photo, from their own view. Without it there is no Hide. */
+  onHidden?: (result: HideResult, scope: HideScope) => void;
+  onUnhidden?: () => void;
+  /** The viewer chose Show once for this hidden item. */
+  revealed?: boolean;
+  onReveal?: () => void;
 }
 
 /** Wide enough for the photo and a sidebar beside it (Tailwind's `lg`). */
@@ -144,11 +152,12 @@ function countLabel(count: number, noun: string): string {
  * been on screen for a moment (the server counts a person once a day, and
  * never the uploader).
  */
-function useViewCount(item: EventMediaItem): MediaStats | null {
+function useViewCount(item: EventMediaItem, shown: boolean): MediaStats | null {
   const [stats, setStats] = useState<MediaStats | null>(item.stats ?? null);
   const { ulid } = item;
   useEffect(() => { setStats(item.stats ?? null); }, [item.stats]);
   useEffect(() => {
+    if (!shown) return;
     let active = true;
     const timer = window.setTimeout(() => {
       Promise.resolve()
@@ -157,14 +166,14 @@ function useViewCount(item: EventMediaItem): MediaStats | null {
         .catch(() => { /* A count is not worth an error message. */ });
     }, VIEW_AFTER_MS);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [ulid]);
+  }, [ulid, shown]);
   return stats;
 }
 
 /** The photo or video, as large as the space left allows. */
 const STAGE_CLASS = 'flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-md bg-muted phone-landscape:h-[100svh] phone-landscape:flex-none phone-landscape:rounded-none phone-landscape:bg-black';
 
-export function EventMediaDialog({ item, isAdmin = false, onClose, onDeleted, onSeparate, canSeparate, onNavigate, onChooseVersion, hasPrevious = false, hasNext = false, navigationBusy = false, position, onRefresh, refreshPaused = false, onModerated, onSettled }: EventMediaDialogProps) {
+export function EventMediaDialog({ item, isAdmin = false, onClose, onDeleted, onSeparate, canSeparate, onNavigate, onChooseVersion, hasPrevious = false, hasNext = false, navigationBusy = false, position, onRefresh, refreshPaused = false, onModerated, onSettled, onHidden, onUnhidden, revealed: hiddenRevealed = false, onReveal }: EventMediaDialogProps) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [deleteError, setDeleteError] = useState('');
@@ -172,7 +181,9 @@ export function EventMediaDialog({ item, isAdmin = false, onClose, onDeleted, on
   const [sidebar, setSidebar] = useStoredFlag(SIDEBAR_KEY, true);
   const [details, setDetails] = useStoredFlag(DETAILS_KEY, false);
   const detailsId = useId();
-  const chooseVersion = item.type === 'photo' && (item.photo_versions?.visible_count ?? 0) > 1 ? onChooseVersion : undefined;
+  const viewerHidden = item.viewer_hidden ?? null;
+  const covered = viewerHidden !== null && !hiddenRevealed && !item.review;
+  const chooseVersion = !covered && item.type === 'photo' && (item.photo_versions?.visible_count ?? 0) > 1 ? onChooseVersion : undefined;
   const versions = useEventPhotoVersions({
     item, enabled: !!chooseVersion, wide, disabled: busy || navigationBusy || confirmDelete, onChoose: (ulid) => chooseVersion?.(ulid),
     canSeparate, onSeparated: onSeparate && ((ulids) => {
@@ -188,14 +199,14 @@ export function EventMediaDialog({ item, isAdmin = false, onClose, onDeleted, on
   const { revealed, toggleFromStage } = useHeaderReveal();
   // Ungroup holds the stage: no full size until it ends.
   const zoom = usePhotoZoom(item, ungrouping);
-  const stats = useViewCount(item);
+  const stats = useViewCount(item, !covered);
   const interactive = (target: EventTarget): boolean => target instanceof Element
     && !!target.closest('video,input,textarea,select,[contenteditable="true"],[role="slider"],[data-video-controls],[aria-label="Photo versions"]');
   // A photo settles when its image loads or fails; anything else here.
   const imageSettles = item.type === 'photo' && item.upload_status === 'ready' && !!item.url;
   const { ulid, type, thumbnail_url: poster } = item;
   useEffect(() => {
-    if (!onSettled || imageSettles) return;
+    if (!onSettled || covered || imageSettles) return;
     if (type !== 'video' || !poster) { onSettled(ulid); return; }
     const controller = new AbortController();
     preloadImage(poster, { signal: controller.signal }).then(
@@ -203,7 +214,7 @@ export function EventMediaDialog({ item, isAdmin = false, onClose, onDeleted, on
       () => { if (!controller.signal.aborted) onSettled(ulid); },
     );
     return () => controller.abort();
-  }, [onSettled, imageSettles, ulid, type, poster]);
+  }, [onSettled, covered, imageSettles, ulid, type, poster]);
   const navigate = (direction: -1 | 1): void => {
     if (!busy && !navigationBusy && !confirmDelete && !ungrouping && (direction === -1 ? hasPrevious : hasNext)) onNavigate?.(direction);
   };
@@ -246,6 +257,24 @@ export function EventMediaDialog({ item, isAdmin = false, onClose, onDeleted, on
     } catch (error) { setDeleteError(eventError(error)); }
     finally { setBusy(false); }
   };
+  const hide = async (scope: HideScope): Promise<void> => {
+    setBusy(true);
+    try {
+      const result = await hideMedia(item.ulid, scope);
+      setBusy(false);
+      onHidden?.(result, scope);
+    } catch (error) { setBusy(false); toast.error(eventError(error)); }
+  };
+  const unhide = async (): Promise<void> => {
+    if (!viewerHidden) return;
+    setBusy(true);
+    try {
+      await unhideMedia(viewerHidden.ulid);
+      toast.success(viewerHidden.whole_photo || item.type === 'video' ? `Back in ${item.event?.name ?? 'your galleries'}.` : 'Version back in view.');
+      onUnhidden?.();
+    } catch (error) { toast.error(eventError(error)); }
+    finally { setBusy(false); }
+  };
   const status = eventMediaStatus(item);
   const taken = takenLabel(item);
   const navDisabled = busy || navigationBusy || confirmDelete || ungrouping;
@@ -253,7 +282,7 @@ export function EventMediaDialog({ item, isAdmin = false, onClose, onDeleted, on
   const what = item.type === 'video' ? 'this video' : 'this photo';
   // Ungroup runs in the sidebar, so it shows while ungrouping and returns to how it was after.
   const sidebarOpen = sidebar || ungrouping;
-  const sidebarShown = wide && sidebarOpen;
+  const sidebarShown = wide && sidebarOpen && !covered;
 
   const nav = onNavigate && (
     <nav aria-label="Media navigation" className={cn('flex items-center gap-2', sidebarShown && 'justify-between')}>
@@ -304,7 +333,7 @@ export function EventMediaDialog({ item, isAdmin = false, onClose, onDeleted, on
       </DialogDescription>
     )}
     nav={ungrouping ? undefined : <>{wide && versions.strip}{!sidebarShown && nav}</>}
-    actions={wide && !ungrouping ? <>{!sidebar && <>{favorite(false)}{save(false)}{download(false)}</>}{detailsToggle}</> : undefined}
+    actions={wide && !ungrouping && !covered ? <>{!sidebar && <>{favorite(false)}{save(false)}{download(false)}</>}{detailsToggle}</> : undefined}
   />;
 
   const stage = <div className="flex min-h-0 flex-1 flex-col gap-2 phone-landscape:order-first phone-landscape:-mx-3 phone-landscape:flex-none">
@@ -330,6 +359,7 @@ export function EventMediaDialog({ item, isAdmin = false, onClose, onDeleted, on
       {taken && <p className="text-sm font-medium">{taken}</p>}
       {item.type === 'photo' && <PhotoDetails item={item} />}
       {versions.versionLine}
+      {!!item.hidden_version_count && <p className="text-xs text-muted-foreground">You hid {countLabel(item.hidden_version_count, 'version')} · <a href={HIDDEN_ITEMS_PATH} className="text-foreground underline underline-offset-2">Hidden items</a></p>}
       {item.type === 'video' && <VideoQualityBadges quality={item.video_quality} />}
       {stats && <p className="text-xs text-muted-foreground">{countLabel(stats.views, 'view')} · {countLabel(stats.downloads, 'download')}</p>}
     </section>}
@@ -337,6 +367,9 @@ export function EventMediaDialog({ item, isAdmin = false, onClose, onDeleted, on
     {isAdmin && <MediaActivity key={item.ulid} ulid={item.ulid} />}
     {item.discussion_count != null && <MediaDiscussion key={item.ulid} media={item} eventCount={item.discussion_count} />}
     {(item.owned || !item.review) && <div role="group" aria-label="More actions" className="-ml-2 mt-auto flex flex-wrap gap-1 border-t pt-2">
+      {!item.owned && !item.review && (viewerHidden
+        ? <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => void unhide()}><Eye aria-hidden="true" />Unhide</Button>
+        : onHidden && <HideAction versions={item.photo_versions?.visible_count ?? 1} uploader={item.uploader.display_name} disabled={busy || navigationBusy} onHide={(scope) => void hide(scope)} />)}
       {!item.owned && !item.review && <ReportButton type="media" id={item.id} label="Report…" variant="ghost" />}
       {item.owned && <Button type="button" variant="ghost" size="sm" className="text-destructive hover:text-destructive" disabled={busy} onClick={() => { setDeleteError(''); setConfirmDelete(true); }}>Delete…</Button>}
     </div>}
@@ -347,6 +380,8 @@ export function EventMediaDialog({ item, isAdmin = false, onClose, onDeleted, on
     // Esc leaves Ungroup, then full size, before it closes the viewer.
     if (ungrouping) { details.cancel(); versions.cancelUngroup(); return; }
     if (zoom.zoomed && details.reason === 'escape-key') { details.cancel(); zoom.fit(); return; }
+    // A press on a toast, such as Undo after Hide, is not a press outside.
+    if (details.reason === 'outside-press' && (details.event.target as Element | null)?.closest('[data-sonner-toaster]')) { details.cancel(); return; }
     if (!busy) onClose();
   }}>
     {/* The whole screen. Wide: the photo and a sidebar that can be hidden.
@@ -354,11 +389,18 @@ export function EventMediaDialog({ item, isAdmin = false, onClose, onDeleted, on
         scrolls on its own, so the page itself does not. */}
     <DialogContent
       showCloseButton={false}
-      data-immersive-media={imageSettles && !confirmDelete ? true : undefined}
+      data-immersive-media={imageSettles && !covered && !confirmDelete ? true : undefined}
       className="top-0 left-0 block h-[100dvh] max-h-none w-full max-w-none translate-x-0 translate-y-0 overflow-hidden rounded-none border-0 p-0 shadow-none sm:max-w-none data-[open]:zoom-in-100 data-[closed]:zoom-out-100 phone-landscape:overflow-y-auto"
       onKeyDown={keyDown}
     >
-      {wide ? (
+      {covered ? (
+        <div className="flex h-full flex-col gap-3 overflow-y-auto px-3 py-3 lg:px-6 lg:py-4">
+          {header}
+          <HiddenCover type={item.type} hide={viewerHidden} eventName={item.event?.name} disabled={busy} onUnhide={() => void unhide()} onShowOnce={() => onReveal?.()}
+            onOtherVersions={viewerHidden.next_ulid && onChooseVersion ? () => onChooseVersion(viewerHidden.next_ulid!) : undefined} />
+          <div role="group" aria-label="More actions"><ReportButton type="media" id={item.id} label="Report…" variant="ghost" /></div>
+        </div>
+      ) : wide ? (
         <div className={cn('grid h-full', sidebarOpen ? 'grid-cols-[minmax(0,1fr)_22.5rem]' : 'grid-cols-[minmax(0,1fr)]')}>
           <div className="flex min-h-0 min-w-0 flex-col gap-3 px-6 py-4">
             {header}

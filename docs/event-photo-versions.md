@@ -24,6 +24,10 @@ and Download act on the version on screen. The details beside the photo say
 how many versions there are and which one is on screen, for example "6
 versions · Version 2".
 
+A viewer can hide one version, or the photo with every version, from their own
+view. Hidden versions are left out before the group is ranked and counted, so
+the next best version takes the card. See [Hidden items](media/hidden-items.md).
+
 Grouping applies to JPEG, PNG, HEIC and HEIF photos in the same Event: an
 uploader's own versions (below), and copies from different attendees, such as
 one AirDropped photo that several of them upload (see "Versions from different
