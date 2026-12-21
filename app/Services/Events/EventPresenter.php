@@ -41,7 +41,7 @@ class EventPresenter
     }
 
     /** @return array<string, mixed> */
-    public function media(Media $media, User $viewer, bool $favorited = false, bool $resolveHls = false, ?string $libraryItemUlid = null, ?array $photoVersions = null, ?int $discussionCount = null): array
+    public function media(Media $media, User $viewer, bool $favorited = false, bool $resolveHls = false, ?string $libraryItemUlid = null, ?array $photoVersions = null, ?int $discussionCount = null, bool $pinned = false): array
     {
         $owned = $media->user_id === $viewer->id;
         $data = $owned ? $this->media->item($media, resolveHls: $resolveHls) : $this->media->visitorItem($media, resolveHls: $resolveHls);
@@ -64,6 +64,8 @@ class EventPresenter
             'uploader' => ['id' => $media->user_id, 'display_name' => $media->user?->display_name],
             'tags' => $media->tags->values(),
             'owned' => $owned, 'favorited' => $favorited,
+            // Kept above its own Event's gallery by an organizer.
+            'pinned' => $pinned,
             'can_save_to_library' => $viewer->canUseLibrary() && app(LibraryAccess::class)->canSaveMedia($viewer, $media),
             'library_item_ulid' => $libraryItemUlid,
             // Absent, not a link that would fail, when this viewer may not

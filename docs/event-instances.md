@@ -179,6 +179,22 @@ also select featured curators; their favorites appear together in the featured
 view. Any attendee can browse the favorites of an attendee they can find, within
 their own Event access. Restricted Event titles and media are omitted from unauthorized views.
 
+### Pinned photos and videos
+
+Administrators can pin up to six photos or videos to the top of an Event, for
+example the full ceremony video. They show in a **Pinned** section above the
+days, in the order the administrator chose, and keep their usual place in the
+gallery with a pin on the tile.
+
+- Pin or unpin from the viewer (**Pin to top** / **Pinned**) or from a
+  selection in the gallery. **Arrange**, beside the Pinned heading, changes the
+  order and unpins.
+- Only administrators see these controls, and the API refuses anyone else.
+- Pinning never widens access. Each attendee sees only the pinned items they
+  could already open, and nothing says that others exist.
+- The section shows on one Event's gallery. It steps aside while a filter or
+  search is on, in the review queue and under **All events**.
+
 ### Who attendees can find
 
 One installation can host several Events with different guest lists. A

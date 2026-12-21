@@ -6,6 +6,7 @@ use App\Http\Controllers\Events\EventController;
 use App\Http\Controllers\Events\EventJoinController;
 use App\Http\Controllers\Events\EventMediaController;
 use App\Http\Controllers\Events\EventOrganizerController;
+use App\Http\Controllers\Events\EventPinController;
 use App\Http\Controllers\Events\EventTagController;
 use App\Http\Controllers\Events\OrganizeEventPhotosController;
 use App\Http\Controllers\MediaUploadPageController;
@@ -53,6 +54,7 @@ Route::middleware(['auth', 'approved', 'module:events'])->group(function (): voi
     Route::put('/api/events/media/{ulid}/original-download', [EventMediaController::class, 'originalDownload'])->middleware('throttle:60,1,event-original-download')->name('events.media.original-download');
     Route::get('/api/events/media/{ulid}', [EventMediaController::class, 'show']);
     Route::post('/api/events/media/{ulid}/view', [EventMediaController::class, 'viewed'])->whereUlid('ulid')->middleware('throttle:600,1,event-media-view')->name('events.media.viewed');
+    Route::get('/api/events/{event:ulid}/pins', [EventPinController::class, 'index'])->name('events.pins');
     Route::post('/api/events/{event:ulid}/upload-duplicates', UploadDuplicateController::class)->middleware('throttle:60,1,events-upload-duplicates')->name('events.upload-duplicates');
     // Superseded by POST /api/uploads; kept for one release for cached clients and the service worker.
     Route::post('/api/events/{event:ulid}/uploads', [EventMediaController::class, 'upload'])->middleware('throttle:event-upload-reserve');
@@ -68,6 +70,7 @@ Route::middleware(['auth', 'approved', 'module:events'])->group(function (): voi
         Route::put('/api/admin/events/attendees/{user}/access', [EventOrganizerController::class, 'access']);
         Route::post('/api/admin/events', [EventAdminController::class, 'store']);
         Route::patch('/api/admin/events/{event:ulid}', [EventAdminController::class, 'update']);
+        Route::post('/api/admin/events/{event:ulid}/pins', [EventPinController::class, 'update'])->middleware('throttle:60,1,event-pins')->name('events.pins.update');
         Route::put('/api/admin/events/settings', [EventAdminController::class, 'settings'])->middleware('module:favorites');
     });
 });

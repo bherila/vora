@@ -4,6 +4,7 @@ namespace App\Services\Events;
 
 use App\Enums\MediaPurpose;
 use App\Models\Event;
+use App\Models\EventMediaPin;
 use App\Models\Media;
 use App\Models\Post;
 use App\Models\User;
@@ -112,6 +113,8 @@ final class EventPhotoEdits
                 event_id = ?, version_group_ulid = NULL, version_inherited = 0, version_attempted_at = NULL, updated_at = ?
                 WHERE id IN ('.implode(',', array_fill(0, count($ids), '?')).')', [...$bindings, $destination->id, now(), ...$ids]);
         }
+        // A pin belongs to the old Event, and does not return with the photo.
+        EventMediaPin::query()->whereIntegerInRaw('media_id', $photos->modelKeys())->delete();
         app(PhotoVersionGroups::class)->queue($photos, reassigned: true);
     }
 }
