@@ -573,7 +573,9 @@ Route::middleware(['auth', 'approved'])->group(function () {
 |--------------------------------------------------------------------------
 */
 Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('admin')->name('admin.')->group(function () {
-    Route::get('/work-queue', AdminWorkQueueController::class)->name('work-queue');
+    Route::get('/', AdminWorkQueueController::class)->name('home');
+    // The work queue's address before it became the landing page.
+    Route::get('/work-queue', fn () => redirect()->route('admin.home'))->name('work-queue');
     Route::get('/users', [AdminUserController::class, 'index'])->name('users');
     Route::get('/invites', [AdminInviteController::class, 'index'])->name('invites');
     Route::get('/audit-log', [AdminAuditController::class, 'index'])->name('audit-log');

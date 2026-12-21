@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { fetchWrapper } from '@/fetchWrapper';
+import { moduleEnabled } from '@/instance';
 import { CroppedImage } from '@/media/CroppedImage';
 import { isHeifMimeType } from '@/media/heifPhoto';
 import { HlsVideoPlayer } from '@/media/HlsVideoPlayer';
@@ -70,6 +71,14 @@ export { BULK_CONCURRENCY } from '@/admin/mediaReview';
 
 /** The status a moderation is expected to leave, shown before the server answers. */
 const EXPECTED_STATUS: Record<ModerationAction, ModerationStatusValue> = { approve: 'approved', reject: 'rejected', hide: 'hidden', restore: 'approved', keep_hidden: 'hidden' };
+
+/**
+ * The work queue's Media link leaves out the uploads Events lists for review,
+ * so nothing is counted twice. It stays in the address when the status changes.
+ */
+function leavesOutEventQueue(): boolean {
+  return moduleEnabled('events') && readUrlFilter('events', ['show', 'hide'], 'show') === 'hide';
+}
 
 function restricted(item: AdminMediaItem): boolean {
   return item.moderation_status === 'hidden' || item.moderation_status === 'requested';
@@ -277,6 +286,7 @@ export function AdminMediaPage() {
     if (next !== 'all') {
       params.set('status', next);
     }
+    if (leavesOutEventQueue()) params.set('events', 'hide');
     return (await fetchWrapper.get(`/api/admin/media?${params.toString()}`)) as AdminMediaResponse;
   };
 
@@ -716,6 +726,11 @@ export function AdminMediaPage() {
           </Button>
         ))}
       </div>
+      {leavesOutEventQueue() && (
+        <p className="-mt-4 mb-6 text-sm text-muted-foreground">
+          Event uploads awaiting review are left out. <a className="underline underline-offset-4" href="/events?review=1">Review them in Events</a> or <a className="underline underline-offset-4" href={filter === 'pending' ? '/admin/media' : `/admin/media?status=${filter}`}>show them here</a>.
+        </p>
+      )}
       {filter === 'borders' && (
         <p className="-mt-4 mb-6 text-sm text-muted-foreground">
           Borders lists photos with a solid frame or band of one colour around the picture, the widest first. When photo borders are on, viewers see each one cropped to the picture inside, unless you choose to show it whole.

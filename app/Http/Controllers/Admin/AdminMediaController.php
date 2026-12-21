@@ -11,11 +11,13 @@ use App\Http\Requests\Admin\ModerateMediaRequest;
 use App\Http\Requests\Admin\UpdatePhotoBorderRequest;
 use App\Models\Media;
 use App\Models\User;
+use App\Services\Events\EventMediaQueries;
 use App\Services\Media\AdminMediaResponseService;
 use App\Services\Media\GlobalMediaDuplicateService;
 use App\Services\Media\MediaModerationService;
 use App\Services\Media\PdqImageService;
 use App\Services\SettingsService;
+use App\Support\InstanceFeatures;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -29,6 +31,7 @@ class AdminMediaController extends Controller
         private readonly AdminMediaResponseService $responder,
         private readonly GlobalMediaDuplicateService $duplicates,
         private readonly MediaModerationService $moderation,
+        private readonly EventMediaQueries $events,
     ) {}
 
     /**
@@ -45,19 +48,24 @@ class AdminMediaController extends Controller
      * JSON list of ALL media for review, regardless of owner, privacy, or
      * review state. Optionally filtered by ?status=: a moderation status, or
      * `borders` for the photos with a solid border (MEDIA_PHOTO_BORDERS),
-     * boldest crop first. Includes the internal moderation fields (admin-only
-     * view).
+     * boldest crop first. ?events=hide leaves out what the Event review queue
+     * lists (the work queue's Media link uses it); it does nothing while Events
+     * is off, when that queue does not exist. Includes the internal moderation
+     * fields (admin-only view).
      */
     public function apiIndex(Request $request): JsonResponse
     {
         $status = $request->query('status');
         $borders = $status === 'borders';
         $perPage = (int) config('media.page_size', 24);
+        $viewer = $request->user();
+        $withoutEventQueue = $request->query('events') === 'hide' && InstanceFeatures::enabled('events');
 
         $query = Media::query()->inReviewQueue()->with(['interests', 'user'])
             ->when(in_array($status, ModerationStatus::values(), true), function (Builder $q) use ($status): void {
                 $q->where('moderation_status', $status);
-            });
+            })
+            ->when($withoutEventQueue, fn (Builder $q) => $this->events->exceptAwaitingReview($q, $viewer));
         if ($borders) {
             // Rejected photos are never shown, so their borders do not matter.
             // Nothing is listed while borders are off: no crop is shown then.
@@ -108,7 +116,9 @@ class AdminMediaController extends Controller
             // Videos still being copied for review, not listed yet.
             'preparing_videos' => $borders || in_array($status, [ModerationStatus::Approved->value, ModerationStatus::Rejected->value], true)
                 ? 0
-                : $this->preparing()->count(),
+                : $this->preparing()
+                    ->when($withoutEventQueue, fn (Builder $q) => $this->events->exceptAwaitingReview($q, $viewer))
+                    ->count(),
             // What the app does with solid photo borders (off, detect or on).
             'photo_border_mode' => PdqImageService::photoBorderMode(),
             // Rows whose worker results are being read in the background; poll

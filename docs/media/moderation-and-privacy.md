@@ -28,6 +28,11 @@ not withdraw earlier approvals.
   `POST /api/admin/media/{id}/moderate` and
   `GET /api/admin/media/processing-state?ids[]=…`.
 
+With Events on, `/admin/media?events=hide` (and `events=hide` on the list API)
+leaves out exactly the uploads that **Events → Awaiting review** lists. The
+[admin work queue](../conventions/moderation.md#the-admin-work-queue) links
+there. Without it, or with Events off, the page lists every upload.
+
 ### Review queue performance
 
 Building the queue and answering a moderation action never wait on object

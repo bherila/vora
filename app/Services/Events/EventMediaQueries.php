@@ -46,4 +46,16 @@ class EventMediaQueries
     {
         return $this->visibleTo($viewer)->where('upload_status', 'ready')->whereNotNull('media.submitted_at')->pendingReview();
     }
+
+    /**
+     * Leaves out exactly what the review queue above lists, so a media list
+     * beside it neither repeats an upload nor loses one the queue omits.
+     *
+     * @param  Builder<Media>  $query
+     * @return Builder<Media>
+     */
+    public function exceptAwaitingReview(Builder $query, User $viewer): Builder
+    {
+        return $query->whereNotIn('media.id', $this->awaitingReview($viewer)->select('media.id'));
+    }
 }
