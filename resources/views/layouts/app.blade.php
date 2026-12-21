@@ -65,8 +65,8 @@
           }))->values()->all();
       // Use the same gate the admin routes enforce (admin flag PLUS approved and
       // able to log in), not the bare isAdmin() flag — otherwise a pending or
-      // disabled admin would still receive the Admin menu and open-report count
-      // here even though every admin route blocks them.
+      // disabled admin would still receive the Admin menu and its total here
+      // even though every admin route blocks them.
       $__isAdmin = \Illuminate\Support\Facades\Gate::allows('admin-only');
       // Mirror the follow-request inbox filter (requester still active) so the
       // badge never counts requests the inbox hides.
@@ -100,32 +100,16 @@
         // Only incoming requests live there: leave it out while none wait.
         $__isAuthenticated && $__enabled('following') && $__requestCount > 0 ? ['label' => 'Requests', 'href' => route('users.follow-requests', [], false), 'badge' => $__requestCount] : null,
       ]));
-      // Open abuse reports awaiting review, shown as a count on the admin link.
-      $__openReportCount = $__isAdmin
-        ? (request()->routeIs('admin.work-queue') ? ($queueCounts['reports'] ?? 0) : \App\Models\Report::open()->count())
-        : 0;
+      // One total of the items waiting for an admin, on the Admin menu. The
+      // landing page has already counted them; when counting fails the menu
+      // leaves the number out.
+      $__queueCounts = $__isAdmin
+        ? (request()->routeIs('admin.home') ? ($queueCounts ?? null) : app(\App\Services\Admin\AdminWorkQueue::class)->countsOrNull($__currentUser))
+        : null;
       $__adminMenu = $__isAdmin ? [
         'label' => 'Admin',
-        'items' => array_values(array_filter([
-          ['type' => 'link', 'section' => 'Overview', 'label' => 'Work queue', 'href' => route('admin.work-queue', [], false)],
-          ['type' => 'link', 'section' => 'People', 'label' => 'Users', 'href' => route('admin.users', [], false)],
-          ['type' => 'link', 'section' => 'People', 'label' => 'Invites & signups', 'href' => route('admin.invites', [], false)],
-          ['type' => 'link', 'section' => 'Moderation', 'label' => 'Abuse reports'.($__openReportCount > 0 ? " ({$__openReportCount})" : ''), 'href' => route('admin.reports', [], false)],
-          ['type' => 'link', 'section' => 'Moderation', 'label' => 'Media review', 'href' => route('admin.media', [], false)],
-          $__enabled('stories') ? ['type' => 'link', 'section' => 'Moderation', 'label' => 'Story review', 'href' => route('admin.stories', [], false)] : null,
-          $__enabled('feed') ? ['type' => 'link', 'section' => 'Moderation', 'label' => 'Posts review', 'href' => route('admin.posts', [], false)] : null,
-          ['type' => 'link', 'section' => 'Moderation', 'label' => 'Deleted content', 'href' => route('admin.deleted-content', [], false)],
-          ['type' => 'link', 'section' => 'Media tools', 'label' => 'Duplicate clusters', 'href' => route('admin.media-duplicates', [], false)],
-          ['type' => 'link', 'section' => 'Media tools', 'label' => 'Thumbnails', 'href' => route('admin.media-thumbnails', [], false)],
-          ['type' => 'link', 'section' => 'Site settings', 'label' => 'Features', 'href' => route('admin.features', [], false)],
-          ['type' => 'link', 'section' => 'Site settings', 'label' => 'Static pages', 'href' => route('admin.pages', [], false)],
-          ['type' => 'link', 'section' => 'Site settings', 'label' => 'App icon & name', 'href' => route('admin.app-icon', [], false)],
-          $__enabled('interests') ? ['type' => 'link', 'section' => 'Site settings', 'label' => 'Interests', 'href' => route('admin.interests', [], false)] : null,
-          $__enabled('galleries') ? ['type' => 'link', 'section' => 'Site settings', 'label' => 'City list', 'href' => route('admin.places', [], false)] : null,
-          ['type' => 'link', 'section' => 'Operations', 'label' => 'Email delivery', 'href' => route('admin.mail-deliveries', [], false)],
-          ['type' => 'link', 'section' => 'Operations', 'label' => 'Views & downloads', 'href' => route('admin.media-stats', [], false)],
-          ['type' => 'link', 'section' => 'Operations', 'label' => 'Sign-in & admin activity', 'href' => route('admin.audit-log', [], false)],
-        ])),
+        'badge' => $__queueCounts === null ? null : array_sum($__queueCounts),
+        'items' => app(\App\Services\Admin\AdminMenu::class)->items(),
       ] : null;
       $__profileHref = $__enabled('galleries') ? route('me', [], false) : ($__enabled('events') && $__isAuthenticated ? '/attendees/'.$__currentUser->id : route('user.settings', [], false));
       $__accountMenu = $__isAuthenticated ? [
