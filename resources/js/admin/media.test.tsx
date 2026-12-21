@@ -298,7 +298,7 @@ describe('moderating in place', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm rejection' }));
     expect(fetchWrapper.post).toHaveBeenCalledWith('/api/admin/media/1/moderate', expect.objectContaining({ action: 'reject', notes: 'Off topic' }));
 
-    await screen.findByText('rejected', { selector: 'span' });
+    await screen.findByText('Rejected', { selector: 'span' });
     expect(screen.getByText('Row 1')).toBeInTheDocument();
     expect(listCalls()).toHaveLength(2);
   });
@@ -611,7 +611,7 @@ describe('moderating in place', () => {
     await waitFor(() => expect(listCalls()).toHaveLength(2));
     await screen.findByText('Row 1');
     fireEvent.click(screen.getAllByRole('button', { name: 'Approve' })[0]!);
-    await screen.findByText('approved', { selector: 'span' });
+    await screen.findByText('Approved', { selector: 'span' });
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
 
     await screen.findByText('Row 3');
@@ -642,11 +642,11 @@ describe('moderating in place', () => {
     await screen.findByText('Row 3');
     expect(listCalls()[2]).toContain('offset=2');
     finishModeration({ success: true, data: { ...row(1, { border_crop: crop }), moderation_status: 'approved' } });
-    await waitFor(() => expect(screen.getAllByText('approved', { selector: 'span' })).toHaveLength(1));
+    await waitFor(() => expect(screen.getAllByText('Approved', { selector: 'span' })).toHaveLength(1));
 
     // Approved rows keep their buttons; the second one is row 2's.
     fireEvent.click(screen.getAllByRole('button', { name: 'Approve' })[1]!);
-    await waitFor(() => expect(screen.getAllByText('approved', { selector: 'span' })).toHaveLength(2));
+    await waitFor(() => expect(screen.getAllByText('Approved', { selector: 'span' })).toHaveLength(2));
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     await screen.findByText('Row 4');
     expect(listCalls()[3]).toContain('offset=3');
@@ -701,6 +701,7 @@ describe('moderating in place', () => {
       await jest.advanceTimersByTimeAsync(PROCESSING_POLL_MS);
 
       await screen.findByText(/other account uploaded near-identical media/);
+      expect(screen.getByText(/very close match/)).toBeInTheDocument();
     } finally {
       jest.useRealTimers();
     }
@@ -769,9 +770,9 @@ describe('moderating in place', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
       fireEvent.click(screen.getByRole('button', { name: 'Confirm rejection' }));
 
-      expect(screen.getByText('rejected', { selector: 'span' })).toBeInTheDocument();
+      expect(screen.getByText('Rejected', { selector: 'span' })).toBeInTheDocument();
       request.settle().reject('Server error');
-      await screen.findByText('pending', { selector: 'span' });
+      await screen.findByText('Pending', { selector: 'span' });
     });
 
     it('shows a row whose copy changed as it is now, and approves it with the new version', async () => {

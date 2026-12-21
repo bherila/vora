@@ -103,7 +103,7 @@ it('shows searchable referrals with local balances and account status', async ()
   expect(await screen.findByText('First')).toBeInTheDocument();
   expect(screen.getByText(/1 invited directly/)).toBeInTheDocument();
   expect(screen.getByText('Trusted')).toBeInTheDocument();
-  expect(screen.getByText('Banned')).toBeInTheDocument();
+  expect(screen.getByText('Suspended')).toBeInTheDocument();
   expect(screen.getByText('3 invite(s)')).toBeInTheDocument();
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'first' } });
   expect(screen.queryByText('Second')).not.toBeInTheDocument();
@@ -115,7 +115,7 @@ it('confirms exactly who gets how many invites before issuing to everyone, and C
   const dialog = await openIssueConfirmation('2', '30');
 
   expect(dialog).toHaveTextContent('Give 2 invites to each of 12 people?');
-  expect(dialog).toHaveTextContent('Everyone who can receive invites and is not deactivated, disabled or banned gets 2 invites added to their balance. No invitations are sent.');
+  expect(dialog).toHaveTextContent('Everyone who can receive invites and is not deactivated, disabled or suspended gets 2 invites added to their balance. No invitations are sent.');
   expect(dialog).toHaveTextContent('These invites expire in 30 days.');
 
   fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
@@ -143,7 +143,7 @@ it('explains that the provider applies the expiry to the whole allowance and pac
   const dialog = await openIssueConfirmation('3');
 
   expect(dialog).toHaveTextContent('Give 3 invites to each of 45 people?');
-  expect(dialog).toHaveTextContent('Everyone who can receive invites, has signed in through the identity provider, and is not deactivated, disabled or banned gets 3 invites added to their balance.');
+  expect(dialog).toHaveTextContent('Everyone who can receive invites, has signed in through the identity provider, and is not deactivated, disabled or suspended gets 3 invites added to their balance.');
   expect(dialog).toHaveTextContent("The identity provider applies the expiry to each person's whole allowance, so none of their invites will expire, including invites they already have.");
   expect(dialog).toHaveTextContent('Changes are queued at about 30 a minute, so this takes about 2 minutes.');
 });

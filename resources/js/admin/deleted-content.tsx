@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
 
+import { ConfirmDestructive } from '@/components/confirm-destructive';
 import { ProtectedImage } from '@/components/protected-image';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -72,13 +73,17 @@ function formatDate(value: string | null): string {
   return new Date(value).toLocaleString();
 }
 
-function AdminDeletedContentPage() {
+export function AdminDeletedContentPage() {
   const [tab, setTab] = useState<DeletedContentType>('media');
   const [items, setItems] = useState<DeletedItem[]>([]);
   const [meta, setMeta] = useState<PageMeta | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [busy, setBusy] = useState<Record<number, boolean>>({});
+  // The item stays set while the dialog closes, so its wording does not change mid-animation.
+  const [confirmTarget, setConfirmTarget] = useState<DeletedBase | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const confirmRetained = (confirmTarget?.library_reference_count ?? 0) > 0;
 
   const load = async (type: DeletedContentType, page = 1): Promise<void> => {
     if (page > 1) {
@@ -120,13 +125,7 @@ function AdminDeletedContentPage() {
 
   const permanentlyDelete = async (item: DeletedBase): Promise<void> => {
     const { id } = item;
-    const retained = (item.library_reference_count ?? 0) > 0;
-    if (!window.confirm(retained
-      ? 'Remove access from all saved Library items? Files remain retained until their last Library reference is removed.'
-      : 'Permanently delete this item? This removes the retained record and cannot be undone.')) {
-      return;
-    }
-
+    setConfirmOpen(false);
     setBusy((current) => ({ ...current, [id]: true }));
     try {
       const response = await fetchWrapper.delete(`/api/admin/deleted-content/${tab}/${id}`) as { message: string };
@@ -156,7 +155,7 @@ function AdminDeletedContentPage() {
           <RotateCcw className="h-4 w-4" />
           Restore
         </Button>
-        <Button type="button" size="sm" variant="destructive" disabled={busy[item.id]} onClick={() => void permanentlyDelete(item)}>
+        <Button type="button" size="sm" variant="destructive" disabled={busy[item.id]} onClick={() => { setConfirmTarget(item); setConfirmOpen(true); }}>
           <Trash2 className="h-4 w-4" />
           {(item.library_reference_count ?? 0) > 0 ? 'Remove saved access' : 'Delete forever'}
         </Button>
@@ -304,6 +303,17 @@ function AdminDeletedContentPage() {
       </div>
 
       {renderContent()}
+
+      <ConfirmDestructive
+        open={confirmOpen}
+        title={confirmRetained ? 'Remove saved access?' : 'Delete forever?'}
+        description={confirmRetained
+          ? 'Remove access from all saved Library items? Files remain retained until their last Library reference is removed.'
+          : 'Permanently delete this item? This removes the retained record and cannot be undone.'}
+        confirmLabel={confirmRetained ? 'Remove saved access' : 'Delete forever'}
+        onConfirm={() => { if (confirmTarget) void permanentlyDelete(confirmTarget); }}
+        onCancel={() => setConfirmOpen(false)}
+      />
 
       {meta?.has_more && (
         <div className="mt-6 flex justify-center">

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
 
+import { statusLabel } from '@/admin/status-labels';
 import { readUrlFilter, writeUrlFilter } from '@/admin/url-filters';
 import { PrivatePlayer } from '@/chat/PrivatePlayer';
 import { Badge } from '@/components/ui/badge';
@@ -194,7 +195,7 @@ export function AdminReportsPage() {
       <div className="mb-6 flex flex-wrap gap-2">
         {FILTERS.map((value) => (
           <Button key={value} type="button" size="sm" aria-pressed={filter === value} variant={filter === value ? 'default' : 'outline'} onClick={() => chooseFilter(value)}>
-            {value.charAt(0).toUpperCase() + value.slice(1)}
+            {statusLabel(value)}
           </Button>
         ))}
       </div>
@@ -214,7 +215,7 @@ export function AdminReportsPage() {
                 <CardHeader>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <CardTitle className="text-base">{report.reason_label}</CardTitle>
-                    <span className={`text-sm font-medium ${statusClass(report.status)}`}>{report.status}</span>
+                    <span className={`text-sm font-medium ${statusClass(report.status)}`}>{statusLabel(report.status)}</span>
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-3 text-sm">
