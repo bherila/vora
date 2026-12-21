@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
 
+import { statusLabel } from '@/admin/status-labels';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -95,7 +96,7 @@ export function AdminMediaDuplicatesPage() {
       <div>
         <h1 className="text-2xl font-bold">Cross-account duplicate clusters</h1>
         <p className="text-muted-foreground">
-          Admin-only PDQ matches across different accounts. A match is a review signal, not an automatic enforcement decision.
+          Photos from different accounts that look the same (a visual match), even after resizing or re-saving. Only admins see this. A match is a reason to look, not an automatic enforcement decision.
         </p>
       </div>
 
@@ -110,6 +111,7 @@ export function AdminMediaDuplicatesPage() {
         <Button
           type="button"
           size="sm"
+          aria-pressed={sort === 'size_desc'}
           variant={sort === 'size_desc' ? 'default' : 'outline'}
           onClick={() => setSort('size_desc')}
         >
@@ -118,6 +120,7 @@ export function AdminMediaDuplicatesPage() {
         <Button
           type="button"
           size="sm"
+          aria-pressed={sort === 'newest_desc'}
           variant={sort === 'newest_desc' ? 'default' : 'outline'}
           onClick={() => setSort('newest_desc')}
         >
@@ -128,7 +131,7 @@ export function AdminMediaDuplicatesPage() {
       {loading ? (
         <p className="text-muted-foreground">Loading…</p>
       ) : clusters.length === 0 ? (
-        <p className="text-muted-foreground">No cross-account PDQ clusters found.</p>
+        <p className="text-muted-foreground">No photos from different accounts look the same.</p>
       ) : (
         <div className="space-y-6">
           {clusters.map((cluster) => (
@@ -162,7 +165,7 @@ export function AdminMediaDuplicatesPage() {
                         >
                           {accountName(item)} ({item.user.email})
                         </a>
-                        <Badge variant="outline">{item.moderation_status}</Badge>
+                        <Badge variant="outline">{statusLabel(item.moderation_status)}</Badge>
                       </div>
                       {queued.has(item.id) ? (
                         <Button asChild type="button" size="sm" variant="outline">

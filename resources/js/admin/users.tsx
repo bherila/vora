@@ -8,6 +8,7 @@ import { formatStorageLimit, StorageLimitDialog } from '@/admin/StorageLimitDial
 import { readUrlFilter, writeUrlFilter } from '@/admin/url-filters';
 import { todayDate } from '@/auth/age-policy';
 import { Avatar } from '@/components/avatar';
+import { ConfirmDestructive } from '@/components/confirm-destructive';
 import { DatePicker } from '@/components/date-picker';
 import { BROWSING_PAGE_WIDTH } from '@/components/page-width';
 import { Badge } from '@/components/ui/badge';
@@ -148,7 +149,7 @@ const FILTERS: Array<{ value: UserFilter; label: string }> = [
   { value: 'all', label: 'All' },
   { value: 'pending', label: 'Needs approval' },
   { value: 'restricted', label: 'Restricted' },
-  { value: 'banned', label: 'Banned' },
+  { value: 'banned', label: 'Suspended' },
   { value: 'admins', label: 'Admins' },
   { value: 'deleted', label: 'Deleted' },
 ];
@@ -183,7 +184,7 @@ function identityLine(user: AdminUser): string {
 /** The one state an admin should read first; {@link userFlags} carries the rest. */
 function primaryStatus(user: AdminUser): StatusPill {
   if (user.is_deleted) return { label: 'Deleted', className: TONES.danger };
-  if (user.is_banned) return { label: user.ban_hides_content ? 'Banned (hidden)' : 'Banned', className: TONES.danger };
+  if (user.is_banned) return { label: user.ban_hides_content ? 'Suspended (content hidden)' : 'Suspended', className: TONES.danger };
   if (user.is_disabled) return { label: 'Disabled', className: TONES.danger };
   if (!user.is_approved) return { label: 'Pending', className: TONES.waiting };
   if (user.is_deactivated) return { label: 'Deactivated', className: TONES.neutral };
@@ -285,7 +286,7 @@ export function AdminUsersPage() {
   const [actionLoading, setActionLoading] = useState<number | null>(null);
   const latestBirthDate = todayDate();
 
-  // Ban dialog.
+  // Suspend dialog.
   const [banTarget, setBanTarget] = useState<AdminUser | null>(null);
   const [banReason, setBanReason] = useState('');
   const [banHidesContent, setBanHidesContent] = useState(false);
@@ -611,7 +612,7 @@ export function AdminUsersPage() {
       setBanTarget(null);
       await loadUsers();
     } catch (err) {
-      setError(typeof err === 'string' ? err : 'Failed to ban user.');
+      setError(typeof err === 'string' ? err : 'Failed to suspend user.');
     } finally {
       setActionLoading(null);
     }
@@ -624,7 +625,7 @@ export function AdminUsersPage() {
       await fetchWrapper.post(`/api/admin/users/${user.id}/unban`, {});
       await loadUsers();
     } catch (err) {
-      setError(typeof err === 'string' ? err : 'Failed to unban user.');
+      setError(typeof err === 'string' ? err : 'Failed to lift the suspension.');
     } finally {
       setActionLoading(null);
     }
@@ -781,7 +782,7 @@ export function AdminUsersPage() {
           )}
           {!user.is_deleted && user.is_banned && (
             <Callout>
-              <p><span className="font-medium">Ban reason:</span> {user.ban_reason ?? 'No reason given.'}</p>
+              <p><span className="font-medium">Suspension reason:</span> {user.ban_reason ?? 'No reason given.'}</p>
               {user.ban_appeal_at && <p><span className="font-medium">Appeal:</span> {user.ban_appeal_message}</p>}
             </Callout>
           )}
@@ -904,7 +905,7 @@ export function AdminUsersPage() {
                   onClick={() => (user.is_banned ? void unbanUser(user) : beginBan(user))}
                   data-test="admin-users-ban"
                 >
-                  {user.is_banned ? 'Unban' : 'Ban…'}
+                  {user.is_banned ? 'Lift suspension' : 'Suspend…'}
                 </Button>
                 <Button
                   size="sm"
@@ -1119,31 +1120,20 @@ export function AdminUsersPage() {
           if (!await loadUsers()) throw new Error('The site default was saved, but users could not be refreshed. Try again to refresh the list.');
         }}
       />}
-      <Dialog open={deleteTarget !== null} onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Permanently delete user</DialogTitle>
-            <DialogDescription>
-              Permanently delete <strong>{deleteTarget?.name}</strong> ({deleteTarget?.email}), including all of their
-              media, characters, and uploaded files? This cannot be undone. They will not be able to sign in here again
-              until you allow it under Refused sign-ins. To temporarily remove an account instead, ask the user to
-              deactivate it, or use Disable.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteTarget(null)}>
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => { if (deleteTarget) void deleteUser(deleteTarget); }}
-              data-test="admin-users-delete-confirm"
-            >
-              Delete
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDestructive
+        open={deleteTarget !== null}
+        title="Permanently delete user?"
+        description={<>
+          Permanently delete <strong>{deleteTarget?.name}</strong> ({deleteTarget?.email}), including all of their
+          media, characters, and uploaded files? This cannot be undone. They will not be able to sign in here again
+          until you allow it under Refused sign-ins. To temporarily remove an account instead, ask the user to
+          deactivate it, or use Disable.
+        </>}
+        confirmLabel="Delete"
+        confirmTestId="admin-users-delete-confirm"
+        onConfirm={() => { if (deleteTarget) void deleteUser(deleteTarget); }}
+        onCancel={() => setDeleteTarget(null)}
+      />
 
       <Dialog open={birthDateTarget !== null} onOpenChange={(open) => {
         if (!open) {
@@ -1190,9 +1180,9 @@ export function AdminUsersPage() {
       <Dialog open={banTarget !== null} onOpenChange={(open) => { if (!open) setBanTarget(null); }}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Ban user</DialogTitle>
+            <DialogTitle>Suspend user</DialogTitle>
             <DialogDescription>
-              Ban <strong>{banTarget?.display_name ?? banTarget?.name}</strong>. They can still log in but can only
+              Suspend <strong>{banTarget?.display_name ?? banTarget?.name}</strong>. They can still log in but can only
               appeal, deactivate, or delete their account.
             </DialogDescription>
           </DialogHeader>
@@ -1214,7 +1204,7 @@ export function AdminUsersPage() {
               disabled={actionLoading === banTarget?.id}
               data-test="admin-users-ban-confirm"
             >
-              Ban
+              Suspend
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -1,15 +1,8 @@
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { ConfirmDestructive } from '@/components/confirm-destructive';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import {
   Table,
@@ -68,7 +61,7 @@ function createEmptyForm(): InterestFormState {
   return { name: '', description: '', parent_interest_id: '' };
 }
 
-function AdminInterestsPage() {
+export function AdminInterestsPage() {
   const [interests, setInterests] = useState<AdminInterest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -186,11 +179,11 @@ function AdminInterestsPage() {
     setSavingId(id);
     try {
       await fetchWrapper.delete(`/api/admin/interests/${id}`);
-      setDeleteTarget(null);
       await loadInterests();
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
+      setDeleteTarget(null);
       setSavingId(null);
     }
   };
@@ -262,11 +255,11 @@ function AdminInterestsPage() {
     setRequestActionId(requestId);
     try {
       await fetchWrapper.delete(`/api/admin/interest-requests/${requestId}`);
-      setDeleteRequestTarget(null);
       await loadRequests();
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
+      setDeleteRequestTarget(null);
       setRequestActionId(null);
     }
   };
@@ -507,66 +500,25 @@ function AdminInterestsPage() {
         </section>
       )}
 
-      <Dialog open={deleteTarget !== null} onOpenChange={(open) => {
-        if (!open) {
-          setDeleteTarget(null);
-        }
-      }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Delete Interest</DialogTitle>
-            <DialogDescription>
-              Delete <strong>{deleteTarget?.name}</strong>? This cannot be undone.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteTarget(null)}>
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => { if (deleteTarget) void deleteInterest(deleteTarget.id); }}
-            >
-              Delete
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDestructive
+        open={deleteTarget !== null}
+        title="Delete interest?"
+        description={<>Delete <strong>{deleteTarget?.name}</strong>? This cannot be undone.</>}
+        confirmLabel="Delete"
+        busy={deleteTarget !== null && savingId === deleteTarget.id}
+        onConfirm={() => { if (deleteTarget) void deleteInterest(deleteTarget.id); }}
+        onCancel={() => setDeleteTarget(null)}
+      />
 
-      <Dialog
+      <ConfirmDestructive
         open={deleteRequestTarget !== null}
-        onOpenChange={(open) => {
-          if (!open) {
-            setDeleteRequestTarget(null);
-          }
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Delete Interest Request</DialogTitle>
-            <DialogDescription>
-              Delete request <strong>{deleteRequestTarget?.name}</strong>? This cannot be undone.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteRequestTarget(null)}>
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => {
-                if (deleteRequestTarget) {
-                  void deleteRequest(deleteRequestTarget.id);
-                }
-              }}
-              disabled={requestActionId === deleteRequestTarget?.id}
-            >
-              Delete
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        title="Delete interest request?"
+        description={<>Delete request <strong>{deleteRequestTarget?.name}</strong>? This cannot be undone.</>}
+        confirmLabel="Delete"
+        busy={deleteRequestTarget !== null && requestActionId === deleteRequestTarget.id}
+        onConfirm={() => { if (deleteRequestTarget) void deleteRequest(deleteRequestTarget.id); }}
+        onCancel={() => setDeleteRequestTarget(null)}
+      />
     </div>
   );
 }

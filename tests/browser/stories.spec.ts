@@ -54,8 +54,10 @@ test('story readers render prose and adventure choices while edits and rejection
     await bob.goto(storyUrl);
     await expect(bob.getByText('The revised lantern story.', { exact: true })).toBeVisible();
     await admin.getByRole('button', { name: 'Approved', exact: true }).click();
-    admin.once('dialog', (dialog) => dialog.accept('Private story review note'));
     await row.getByRole('button', { name: 'Reject', exact: true }).click();
+    const rejection = admin.getByRole('alertdialog');
+    await rejection.getByLabel('Reason for rejection (optional)', { exact: true }).fill('Private story review note');
+    await rejection.getByRole('button', { name: 'Confirm rejection', exact: true }).click();
     await expect(row).toHaveCount(0);
     expect((await bob.goto(storyUrl))?.status()).toBe(404);
     await expect(bob.getByText('Private story review note', { exact: true })).toHaveCount(0);

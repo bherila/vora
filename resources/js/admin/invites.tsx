@@ -60,8 +60,8 @@ function issueToAllSummary(quantity: number, expiryDays: number | null, recipien
   const invites = plural(quantity, 'invite', 'invites');
   const title = recipients === 1 ? `Give ${invites} to 1 person?` : `Give ${invites} to each of ${recipients} people?`;
   const who = atProvider
-    ? 'Everyone who can receive invites, has signed in through the identity provider, and is not deactivated, disabled or banned'
-    : 'Everyone who can receive invites and is not deactivated, disabled or banned';
+    ? 'Everyone who can receive invites, has signed in through the identity provider, and is not deactivated, disabled or suspended'
+    : 'Everyone who can receive invites and is not deactivated, disabled or suspended';
   const details = [`${who} gets ${invites} added to their balance. No invitations are sent.`];
 
   if (atProvider) {
@@ -301,7 +301,7 @@ export function AdminInvitesPage() {
             <InvitationTree members={members} details={(user) => (
               <span className="inline-flex items-center gap-2">
                 {user.trusted_inviter && <Badge>Trusted</Badge>}
-                {user.is_banned && <Badge variant="destructive">Banned</Badge>}
+                {user.is_banned && <Badge variant="destructive">Suspended</Badge>}
                 <span className="text-xs text-muted-foreground">{user.balance} invite(s)</span>
               </span>
             )} />

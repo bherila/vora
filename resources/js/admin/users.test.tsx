@@ -384,7 +384,7 @@ describe('AdminUsersPage list and detail panel', () => {
     expect(within(row).queryByText(/invite/)).not.toBeInTheDocument();
     expect(within(rowFor('daybright@example.test')).getByText('Pending')).toBeInTheDocument();
     expect(within(rowFor('ada@example.test')).getByText('Admin')).toBeInTheDocument();
-    expect(within(rowFor('rook@example.test')).getByText('Banned')).toBeInTheDocument();
+    expect(within(rowFor('rook@example.test')).getByText('Suspended')).toBeInTheDocument();
     expect(within(rowFor('rook@example.test')).getByText('Appeal pending')).toBeInTheDocument();
   });
 
@@ -429,7 +429,7 @@ describe('AdminUsersPage list and detail panel', () => {
     expect(within(panel).getByRole('heading', { name: 'Rook' })).toBeInTheDocument();
     expect(within(panel).getByText('Spam')).toBeInTheDocument();
     expect(within(panel).getByText('It was not me')).toBeInTheDocument();
-    expect(within(panel).getByRole('button', { name: 'Unban' })).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Lift suspension' })).toBeInTheDocument();
     expect(within(rowFor('rook@example.test')).getByRole('button', { name: 'Rook' })).toHaveAttribute('aria-pressed', 'true');
   });
 
@@ -445,7 +445,7 @@ describe('AdminUsersPage list and detail panel', () => {
 
   it.each([
     ['minimum_age', /current age policy/],
-    ['account_unavailable', /disabled, banned or deactivated/],
+    ['account_unavailable', /disabled, suspended or deactivated/],
   ] as const)('explains %s in both approval controls even with a verified email', async (approval_blocker, reason) => {
     jest.mocked(fetchWrapper.get).mockResolvedValue(directoryResponse({ success: true, data: [{ ...pending, approval_blocker }], settings: { default_storage_limit_bytes: null } }));
     render(<AdminUsersPage />);
@@ -482,10 +482,38 @@ describe('AdminUsersPage list and detail panel', () => {
     expect(within(panel).getByRole('button', { name: 'Restore' })).toBeInTheDocument();
     expect(within(panel).getByRole('button', { name: 'Purge…' })).toBeInTheDocument();
     expect(within(panel).queryByRole('heading', { name: 'Account' })).not.toBeInTheDocument();
-    expect(within(panel).queryByRole('button', { name: 'Ban…' })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: 'Suspend…' })).not.toBeInTheDocument();
 
     fireEvent.click(within(panel).getByRole('button', { name: 'Restore' }));
     await waitFor(() => expect(fetchWrapper.post).toHaveBeenCalledWith('/api/admin/users/24/restore', {}));
+  });
+
+  it('asks before deleting an account for good; cancel deletes nothing', async () => {
+    jest.mocked(fetchWrapper.delete).mockResolvedValue({ success: true });
+    render(<AdminUsersPage />);
+    const panel = await screen.findByRole('complementary', { name: 'User details' });
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Delete…' }));
+    let dialog = screen.getByRole('alertdialog', { name: 'Permanently delete user?' });
+    expect(dialog).toHaveTextContent('including all of their media, characters, and uploaded files? This cannot be undone.');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(fetchWrapper.delete).not.toHaveBeenCalled();
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Delete…' }));
+    dialog = screen.getByRole('alertdialog', { name: 'Permanently delete user?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(fetchWrapper.delete).toHaveBeenCalledWith(`/api/admin/users/${active.id}`, {}));
+  });
+
+  it('calls a ban a suspension in what it shows', async () => {
+    render(<AdminUsersPage />);
+    const panel = await screen.findByRole('complementary', { name: 'User details' });
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Suspend…' }));
+    const dialog = screen.getByRole('dialog', { name: 'Suspend user' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Suspend' }));
+    await waitFor(() => expect(fetchWrapper.post).toHaveBeenCalledWith(`/api/admin/users/${active.id}/ban`, { reason: null, hide_content: false }));
   });
 
   it('drops Event-only groups when the Event module is off', async () => {
@@ -669,13 +697,13 @@ describe('AdminUsersPage server directory', () => {
     render(<AdminUsersPage />);
     const panel = await screen.findByRole('complementary', { name: 'User details' });
     fireEvent.click(within(panel).getByRole('button', { name: 'Approve' }));
-    fireEvent.click(screen.getByRole('button', { name: /^Banned/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Suspended/ }));
     await screen.findByRole('heading', { name: 'Newer' });
     await act(async () => { finish(); });
     await waitFor(() => expect(fetchWrapper.get).toHaveBeenCalledTimes(3));
     expect(fetchWrapper.get).toHaveBeenLastCalledWith('/api/admin/users?page=1&status=banned');
     expect(screen.getByRole('table')).toHaveTextContent('newer@example.test');
-    expect(screen.getByRole('button', { name: /^Banned/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: /^Suspended/ })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('retries directory and selected-account failures separately', async () => {
