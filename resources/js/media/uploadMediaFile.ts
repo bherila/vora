@@ -1,6 +1,7 @@
 import { DISPLAY_MAX_BYTES } from '@/media/derivativeLimits';
 import { pendingRequest } from '@/media/directUploadRecovery';
-import { heifMimeType, normalizeHeifFile, prepareHeifPhoto } from '@/media/heifPhoto';
+import { normalizeMediaFile } from '@/media/fileTypes';
+import { heifMimeType, prepareHeifPhoto } from '@/media/heifPhoto';
 import { computeFileHash, generatePhotoDerivatives, generatePhotoThumbnail, generateVideoPoster, supportsClientDerivatives } from '@/media/imageProcessing';
 import { type PhotoMetadataSummary, readPhotoMetadata } from '@/media/photoMetadata';
 import { LIVE_CLIP_MIME, privateUploadPayload, sendDirect, type ServerUploadDestination, type SignedTargets, type TransferIo, type TransferStep, uploadDerivatives } from '@/media/privateTransfer';
@@ -48,8 +49,8 @@ const pageIo: TransferIo = {
   now: () => Date.now(),
 };
 
-/** Metadata is read from these photo types only. */
-const INSPECTED_TYPES = ['image/jpeg', 'image/png', 'image/heic', 'image/heif'];
+/** Metadata is read from these photo types only: exifr has no WebP or GIF parser. */
+const INSPECTED_TYPES = ['image/jpeg', 'image/png', 'image/heic', 'image/heif', 'image/avif'];
 
 /**
  * A photo's derivatives and facts, made once on the page. Kept on this
@@ -70,7 +71,7 @@ export interface PreparedPhoto {
 
 /** Prepare a photo ahead of sending it. Null for anything else, or when it cannot be hashed. */
 export async function preparePhoto(file: File, signal: AbortSignal, checkedHash: string | null): Promise<PreparedPhoto | null> {
-  const selectedFile = normalizeHeifFile(file);
+  const selectedFile = normalizeMediaFile(file);
   if (mediaTypeForFile(selectedFile) !== 'photo') return null;
   const inspected = INSPECTED_TYPES.includes(selectedFile.type);
   const [derivatives, fileHash, metadata] = await Promise.all([
@@ -297,7 +298,7 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
       }
       pendingMediaId = null;
     }
-    const selectedFile = normalizeHeifFile(file);
+    const selectedFile = normalizeMediaFile(file);
     const type = mediaTypeForFile(selectedFile);
     if (type === null) {
       throw new Error('Only image and video files can be uploaded.');

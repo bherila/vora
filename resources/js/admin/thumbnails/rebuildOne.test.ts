@@ -1,10 +1,10 @@
 import { prepareHeifPhoto } from '@/media/heifPhoto';
-import { generatePhotoDisplay, generatePhotoThumbnail } from '@/media/imageProcessing';
+import { generatePhotoDisplay, generatePhotoThumbnail, isAnimatedImage } from '@/media/imageProcessing';
 
 import { browserRebuildDeps, type RebuildDeps, rebuildOne } from './rebuildOne';
 
 jest.mock('@/media/heifPhoto', () => ({ prepareHeifPhoto: jest.fn() }));
-jest.mock('@/media/imageProcessing', () => ({ generatePhotoThumbnail: jest.fn(), generatePhotoDisplay: jest.fn() }));
+jest.mock('@/media/imageProcessing', () => ({ generatePhotoThumbnail: jest.fn(), generatePhotoDisplay: jest.fn(), isAnimatedImage: jest.fn(async () => false) }));
 
 /** jsdom has no fetch Response; the rebuild reads only these members. */
 function response(body: string | null, status = 200): Response {
@@ -178,4 +178,13 @@ test('a display rebuild asks the server for the display kind', async () => {
   const injected = deps();
   await rebuildOne(7, 'display', new AbortController().signal, () => {}, injected);
   expect(injected.post).toHaveBeenCalledWith('/api/admin/media/7/derivative-rebuilds', { kind: 'display' }, expect.any(AbortSignal));
+});
+
+test('an animated photo gets no still display copy from a rebuild', async () => {
+  const source = new File(['animated'], 'source', { type: 'image/webp' });
+  jest.mocked(isAnimatedImage).mockResolvedValueOnce(true);
+  jest.mocked(generatePhotoDisplay).mockClear();
+  await expect(browserRebuildDeps.derive('photo_display', source, new AbortController().signal)).rejects.toThrow('An animated photo is shown as it is');
+  expect(isAnimatedImage).toHaveBeenCalledWith(source);
+  expect(generatePhotoDisplay).not.toHaveBeenCalled();
 });

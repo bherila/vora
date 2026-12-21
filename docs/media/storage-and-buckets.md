@@ -312,8 +312,9 @@ Viewers never load a photo's original. Each photo has up to three images:
 The browser makes the display copy at upload, from the same decode as the
 thumbnail, as a JPEG at quality 0.82; transparent areas become white. A photo
 no larger than 2048 px on its longest edge and under 1 MiB gets none: it is
-already the right size, and viewers show the original. GIFs never get one, to
-keep their animation. Videos are out of scope; their viewer streams HLS.
+already the right size, and viewers show the original. GIFs and animated WebP
+or AVIF photos never get one, to keep their animation. Videos are out of
+scope; their viewer streams HLS.
 `display_width` and `display_height` record the copy's dimensions once it has
 landed.
 

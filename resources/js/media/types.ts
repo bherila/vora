@@ -1,6 +1,6 @@
 import type { Audience } from '@/lib/audience';
 import type { BorderCrop } from '@/media/CroppedImage';
-import { heifMimeType } from '@/media/heifPhoto';
+import { uploadMimeType } from '@/media/fileTypes';
 
 export type { Audience };
 export type MediaTypeValue = 'photo' | 'video';
@@ -262,10 +262,11 @@ export interface AdminMediaItem extends MediaItem {
 }
 
 export function mediaTypeForFile(file: File): MediaTypeValue | null {
-  if (heifMimeType(file) !== null || file.type.startsWith('image/')) {
+  const type = uploadMimeType(file);
+  if (type.startsWith('image/')) {
     return 'photo';
   }
-  if (file.type.startsWith('video/')) {
+  if (type.startsWith('video/')) {
     return 'video';
   }
   return null;

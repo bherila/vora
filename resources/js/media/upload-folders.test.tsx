@@ -34,7 +34,8 @@ function directory(name: string, ...batches: unknown[][]) {
 }
 
 function entry(name: string, type = 'image/jpeg') {
-  return { name, isFile: true, file: (accept: (file: File) => void) => accept(new File(['photo'], name, { type })) };
+  // A FileSystemFileEntry: both flags are always present, which tells it from a File.
+  return { name, isFile: true, isDirectory: false, file: (accept: (file: File) => void) => accept(new File(['photo'], name, { type })) };
 }
 
 function drop(...roots: unknown[]) {

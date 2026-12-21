@@ -1,4 +1,4 @@
-import { folderSourcePath } from './folderSelection';
+import { folderSourcePath, pickedFolder } from './folderSelection';
 
 test('a folder path is sent in NFC and a loose file has none', () => {
   expect(folderSourcePath('Trip/Day 1/IMG_0001.jpg')).toBe('Trip/Day 1/IMG_0001.jpg');
@@ -14,4 +14,10 @@ test('a path the server would refuse is left out rather than failing the upload'
   for (const path of ['/Trip/a.jpg', 'Trip/../a.jpg', 'Trip/./a.jpg', 'Trip//a.jpg', 'Trip/', 'Trip\\a/b.jpg', 'Trip/a\u0007.jpg', 'Trip/a\u0085.jpg']) {
     expect(folderSourcePath(path)).toBeNull();
   }
+});
+
+test('a folder file without a MIME type is typed from the shared extension map', () => {
+  const selection = pickedFolder([new File(['a'], 'a.avif'), new File(['w'], 'w.WEBP', { type: 'application/octet-stream' }), new File(['n'], 'notes.txt')]);
+  expect(selection.files.map((file) => file.type)).toEqual(['image/avif', 'image/webp']);
+  expect(selection.skipped).toBe(1);
 });
