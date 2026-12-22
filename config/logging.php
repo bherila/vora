@@ -1,5 +1,6 @@
 <?php
 
+use App\Support\LogRetention;
 use Monolog\Handler\NullHandler;
 use Monolog\Handler\StreamHandler;
 use Monolog\Handler\SyslogUdpHandler;
@@ -127,6 +128,16 @@ return [
             'path' => storage_path('logs/laravel.log'),
         ],
 
+    ],
+
+    // History of privacy, block and follow request changes, kept in the database.
+    // accounts:prune-logs runs daily. Records naming an account under a legal hold stay.
+    // Blank, 0 or anything but a whole number of days turns that limit off.
+    'account_history' => [
+        // Days until a record is deleted.
+        'retention_days' => LogRetention::days(env('ACCOUNT_HISTORY_RETENTION_DAYS', 365)),
+        // Days until the network address and browser are cleared from a privacy change.
+        'network_retention_days' => LogRetention::days(env('ACCOUNT_HISTORY_NETWORK_RETENTION_DAYS', 90)),
     ],
 
 ];

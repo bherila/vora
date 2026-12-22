@@ -252,7 +252,8 @@ under `/api/admin/media-stats` and `/api/admin/media/{ulid}/access`, behind
   daily counts (no personal data). `media:prune-access-logs` runs daily and
   deletes access events older than `MEDIA_ACCESS_LOG_RETENTION_DAYS` (90) and
   the playback security trail (`media_playback_audit_logs`, which has IP
-  addresses) older than `MEDIA_PLAYBACK_AUDIT_RETENTION_DAYS` (90). Daily
+  addresses) older than `MEDIA_PLAYBACK_AUDIT_RETENTION_DAYS` (90). A blank
+  or `0` setting, or a legal hold on the person, keeps the records. Daily
   counts are kept.
 - **Bandwidth.** Originals and ZIPs stream through the app, so their bytes
   are exact. Display copies, thumbnails and video segments are handed to the

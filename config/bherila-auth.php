@@ -2,6 +2,7 @@
 
 use App\Models\User;
 use App\Services\Auth\ProviderAccounts;
+use App\Support\LogRetention;
 
 // The identity provider owns passwords, passkeys and recovery, so the
 // package's local credential endpoints are never registered. Break-glass access is
@@ -140,8 +141,10 @@ return [
         'table' => 'auth_audit_log',
         // Expose the package's read endpoints (own login history + admin list).
         'routes_enabled' => env('BHERILA_AUTH_AUDIT_ROUTES', true),
-        // null = retain forever (no pruning). Set a positive integer to enable `model:prune`.
-        'retention_days' => env('BHERILA_AUTH_AUDIT_RETENTION_DAYS'),
+        // Days to keep sign-in and admin activity. bherila-auth:prune-audit-log deletes older
+        // rows daily (routes/console.php), except while any account is under a legal hold.
+        // Blank, 0 or anything but a whole number of days keeps every row.
+        'retention_days' => LogRetention::days(env('BHERILA_AUTH_AUDIT_RETENTION_DAYS', 365)),
         // Gate ability required for the cross-user admin endpoint; null disables that route.
         'admin_ability' => env('BHERILA_AUTH_AUDIT_ADMIN_ABILITY', 'admin-only'),
     ],
