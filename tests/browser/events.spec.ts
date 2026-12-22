@@ -459,3 +459,68 @@ test('organizers create and edit an Event on its own page, and return to the Eve
   await expect(page).toHaveURL((url) => url.pathname === '/events' && url.searchParams.get('event_ulid') === ulid);
   await expect(page.getByRole('option', { name: `${name} (moved)`, exact: true })).toBeAttached();
 });
+
+test('organizers pin media to the top of an Event, and attendees only see it', async ({ browser, page, request }, testInfo) => {
+  const suffix = `Pins ${testInfo.project.name}`;
+  const accounts = await (await request.get('/__browser/fixtures', { headers: { 'x-browser-name-suffix': suffix } })).json() as TestAccounts;
+  const response = await request.get('/__browser/event-fixtures', {
+    headers: { 'x-browser-owner': String(accounts.alice.id), 'x-browser-saver': String(accounts.bob.id), 'x-browser-name-suffix': suffix },
+  });
+  expect(response.ok()).toBeTruthy();
+  const { event, media, admin } = await response.json() as EventFixtures;
+  const first = media[0]!;
+  const twelfth = media[11]!;
+  const gallery = `/events?event_ulid=${event.ulid}`;
+  await login(page, admin, 'Browser Admin', '/events');
+  await page.goto(gallery);
+
+  // From a selection.
+  const pinned = page.getByRole('region', { name: 'Pinned', exact: true });
+  await expect(page.getByRole('link', { name: `Open ${twelfth.title}`, exact: true })).toBeVisible();
+  await expect(pinned).toHaveCount(0);
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
+  await page.getByRole('checkbox', { name: `Select ${twelfth.title}`, exact: true }).check();
+  await page.getByRole('button', { name: 'Pin to top', exact: true }).click();
+  await expect(pinned.getByRole('link')).toHaveCount(1);
+  await expect(page.getByText(`Pinned to the top of ${event.name}.`, { exact: true })).toBeVisible();
+
+  // From the viewer, where the button is a toggle.
+  await page.getByRole('link', { name: `Open ${first.title}`, exact: true }).click();
+  const viewer = page.getByRole('dialog');
+  if (testInfo.project.name !== 'desktop') await viewer.getByRole('button', { name: 'Photo details', exact: true }).click();
+  const saved = page.waitForResponse((answer) => answer.url().endsWith(`/api/admin/events/${event.ulid}/pins`));
+  await viewer.getByRole('button', { name: 'Pin to top', exact: true }).click();
+  await expect(viewer.getByRole('button', { name: 'Pinned', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  expect((await saved).ok()).toBeTruthy();
+  await viewer.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(pinned.getByRole('link')).toHaveCount(2);
+
+  await pinned.getByRole('button', { name: 'Arrange', exact: true }).click();
+  await pinned.getByRole('button', { name: `Move ${first.title} earlier`, exact: true }).click();
+  await expect(pinned.getByRole('link').first()).toHaveAccessibleName(`Open ${first.title}`);
+  await expect(pinned.getByRole('status')).toHaveText(`${first.title} is now 1 of 2.`);
+  await pinned.getByRole('button', { name: 'Done', exact: true }).click();
+  await expectFitsViewport(page);
+  await page.screenshot({ path: testInfo.outputPath('event-pinned.png') });
+
+  // The order holds for an attendee, who has no controls and is refused by the API.
+  const context = await browser.newContext(testInfo.project.use);
+  const attendee = await context.newPage();
+  await login(attendee, accounts.bob, `Bob ${suffix}`, '/events');
+  await attendee.goto(gallery);
+  const shown = attendee.getByRole('region', { name: 'Pinned', exact: true });
+  await expect(shown.getByRole('link')).toHaveCount(2);
+  await expect(shown.getByRole('link').first()).toHaveAccessibleName(`Open ${first.title}`);
+  await expect(shown.getByRole('button')).toHaveCount(0);
+  await expect(attendee.getByRole('link', { name: `Open ${first.title}`, exact: true })).toHaveCount(2);
+  const refused = await attendee.evaluate(async ({ url, files }) => {
+    const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '';
+    const answer = await fetch(url, {
+      method: 'POST', body: JSON.stringify({ action: 'unpin', files }),
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': token },
+    });
+    return answer.status;
+  }, { url: `/api/admin/events/${event.ulid}/pins`, files: [first.ulid] });
+  expect(refused).toBe(403);
+  await context.close();
+});

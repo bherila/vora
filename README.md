@@ -145,6 +145,7 @@ mobile Chromium journeys. See
 - `/m/{ulid}`, `/m/{ulid}/edit`, `/s/{ulid}`, `/p/{ulid}`
 - `/user/settings`
 - `/interests`
+- `/admin` (work queue and every admin page; `/admin/work-queue` redirects here)
 - `/admin/users`
 - `/admin/interests`
 - `/admin/audit-log`

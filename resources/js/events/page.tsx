@@ -1,4 +1,4 @@
-import { CalendarPlus, ChevronDown, FolderHeart, ImagePlus, LayoutGrid, Link2, List, Pencil, RefreshCw, SlidersHorizontal, Star, Tags, Users } from 'lucide-react';
+import { CalendarPlus, ChevronDown, FolderHeart, ImagePlus, LayoutGrid, Link2, List, Pencil, Pin, RefreshCw, SlidersHorizontal, Star, Tags, Users } from 'lucide-react';
 import { type MouseEvent, type PointerEvent, type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
@@ -20,10 +20,12 @@ import { EventTagEditor, TagFilters } from '@/events/EventTags';
 import { pendingUpload, useGridReview } from '@/events/GridReview';
 import { eventFormHref } from '@/events/links';
 import { EVENT_REFRESH_LIMIT, eventMediaStatus, eventRefreshDelay, mediaNeedsRefresh } from '@/events/media-status';
+import { PinnedMedia, type PinToggle } from '@/events/PinnedMedia';
 import type { ReviewAction } from '@/events/ReviewPanel';
 import { registerShareTarget } from '@/events/sharedFiles';
 import { type EventAttendee, eventError, type EventMediaItem, type EventProfile, type EventSettings } from '@/events/types';
 import { type ListingResponse, useGalleryPages } from '@/events/useGalleryPages';
+import { isPublished, usePins } from '@/events/usePins';
 import { fetchWrapper } from '@/fetchWrapper';
 import { libraryTerms, moduleEnabled, sitePreference } from '@/instance';
 import { BulkTransferActions } from '@/media/BulkTransferActions';
@@ -155,15 +157,19 @@ function prefetchCachesOf(ref: RefObject<PrefetchCaches | null>): PrefetchCaches
 
 /**
  * Brings the tile of the item the viewer showed last into view, when browsing
- * the viewer moved past what the gallery showed when it opened.
+ * the viewer moved past what the gallery showed when it opened. A pinned item
+ * has two links; the one among the days is its tile. `item` is what the viewer
+ * showed, which can be a version that is pinned while its group has another tile.
  */
-function revealTile(ulid: string): void {
-  if (!/^[\w-]+$/.test(ulid)) return;
-  const tile = document.querySelector<HTMLElement>(`a[href*="item=${ulid}"]`);
-  if (!tile) return;
-  const { top, bottom } = tile.getBoundingClientRect();
-  if (top >= 0 && bottom <= window.innerHeight) return;
-  tile.scrollIntoView({ block: 'center' });
+function revealTile({ tile, item }: { tile: string; item: string }): void {
+  const linksTo = (ulid: string): HTMLElement[] => /^[\w-]+$/.test(ulid) ? Array.from(document.querySelectorAll<HTMLElement>(`a[href*="item=${ulid}"]`)) : [];
+  const links = linksTo(tile);
+  const onScreen = [...links, ...linksTo(item)].some((link) => {
+    const { top, bottom } = link.getBoundingClientRect();
+    return top >= 0 && bottom <= window.innerHeight;
+  });
+  if (onScreen) return;
+  links.find((link) => !link.closest('[data-pinned-media]'))?.scrollIntoView({ block: 'center' });
 }
 
 /** The image the viewer shows for an item; videos stream HLS, which is never prefetched. */
@@ -235,7 +241,7 @@ export function EventsPage() {
   const galleryPointerStart = useRef<{ anchor: HTMLAnchorElement; scroll: number } | null>(null);
   const itemRef = useRef('');
   // The tile of the item the viewer showed last, so closing it returns there.
-  const lastShown = useRef('');
+  const lastShown = useRef({ tile: '', item: '' });
   const [returnTile, setReturnTile] = useState('');
   const openedHere = useRef(false);
   const pendingEdge = useRef<'first' | 'last' | null>(null);
@@ -317,7 +323,7 @@ export function EventsPage() {
     const target = new URL(url, window.location.origin);
     const targetItem = target.searchParams.get('item') ?? target.searchParams.get('media');
     if (targetItem && itemRef.current) { replaceLocation(url); return; }
-    if (targetItem) { setFirstPage(page); galleryScroll.current = scrollPosition; openedHere.current = true; }
+    if (targetItem) { setFirstPage(page); galleryScroll.current = scrollPosition; openedHere.current = true; lastShown.current = { tile: '', item: '' }; }
     if (!targetItem) {
       setFirstPage(null);
       dropPrefetched();
@@ -556,9 +562,9 @@ export function EventsPage() {
   const shownTile = itemUlid && activeIndex >= 0 ? items[activeIndex]?.ulid ?? '' : '';
   useEffect(() => {
     if (!shownTile) return;
-    lastShown.current = shownTile;
+    lastShown.current = { tile: shownTile, item: itemUlid };
     setReturnTile(shownTile);
-  }, [shownTile]);
+  }, [shownTile, itemUlid]);
   const browse = (direction: -1 | 1): void => {
     if (activeIndex < 0) return;
     const target = activeIndex >= 0 ? items[activeIndex + direction] : undefined;
@@ -665,6 +671,7 @@ export function EventsPage() {
   const libraryName = libraryTerms().name;
   const searchActive = !!title || !!from || !!to || !!attendeeId || !!favoritesOf || featured || !!videoFilter || section === 'mine';
   const filtersActive = searchActive || !!source || !!tag;
+  const pins = usePins(selectedEvent?.ulid ?? '', showMedia && !!viewerId, revision);
   const filtersVisible = filtersOpen ?? searchActive;
   const searchGallery = (values: GallerySearch): void => {
     // On a phone the expanded filters can fill the screen. Reveal the
@@ -695,6 +702,27 @@ export function EventsPage() {
     previousListing.current = '';
     refresh();
   };
+  const pinEvent = canEditSelection && settings?.is_admin ? sourceEvent : undefined;
+  const unpinning = !!pinEvent && selectedItems.every(pins.isPinned);
+  const pinFull = !!pinEvent && !unpinning && pins.exceeds(pinEvent, selectedItems.filter((item) => !pins.isPinned(item)).length);
+  const pinSelection = (): void => {
+    if (!pinEvent) return;
+    const count = selectedItems.length;
+    const name = selectedItems[0]?.event?.name ?? 'the event';
+    void pins.setPinned(pinEvent, selectedItems, !unpinning).then((saved) => {
+      if (saved) toast.success(unpinning ? `Unpinned ${count} ${count === 1 ? 'item' : 'items'}.` : `Pinned to the top of ${name}.`);
+    });
+    setSelecting(false);
+    setSelectedIds([]);
+  };
+  const viewedPin = ((): PinToggle | undefined => {
+    const event = activeItem?.event;
+    if (!settings?.is_admin || !activeItem || !event) return undefined;
+    const pinned = pins.isPinned(activeItem);
+    // What attendees cannot see yet cannot be pinned; a pin it already has can go.
+    if (!pinned && !isPublished(activeItem)) return undefined;
+    return { pinned, full: pins.exceeds(event.ulid, 1), eventName: event.name, toggle: () => void pins.setPinned(event.ulid, [activeItem], !pinned) };
+  })();
   const gridReview = useGridReview(!!settings?.is_admin && !itemUlid, () => {
     setSelectedIds([]);
     setSelecting(false);
@@ -715,9 +743,11 @@ export function EventsPage() {
     const status = eventMediaStatus(item);
     const controls = !selecting && gridReview.actions([item], 'tile');
     const official = item.tags?.some((entry) => entry.slug === 'official');
+    const pinned = pins.isPinned(item);
     return <>
       {status === 'Shared' && !!item.discussion_count && <span className="pointer-events-none absolute bottom-1 left-1 rounded bg-black/75 px-1.5 py-0.5 text-xs text-white">{item.discussion_count} {item.discussion_count === 1 ? 'comment' : 'comments'}</span>}
-      {(item.photo_versions || item.live || official) && <span className="pointer-events-none absolute left-1 top-1 flex max-w-[80%] flex-wrap gap-0.5">
+      {(pinned || item.photo_versions || item.live || official) && <span className="pointer-events-none absolute left-1 top-1 flex max-w-[80%] flex-wrap gap-0.5">
+        {pinned && <span className="flex items-center rounded bg-black/75 p-1 text-white"><Pin aria-hidden="true" className="size-3 fill-current" /><span className="sr-only">Pinned</span></span>}
         {official && <span className="rounded bg-black/75 px-1.5 py-0.5 text-[11px] font-medium text-white">Official</span>}
         {item.live && <LiveBadge overlay />}
         {item.photo_versions && <VersionsBadge count={item.photo_versions.visible_count} preferred={item.photo_versions.is_preferred} />}
@@ -729,7 +759,10 @@ export function EventsPage() {
   }} />;
   const renderBulkActions = (compact: boolean): ReactNode => <div className="flex flex-wrap items-center gap-1">
     {gridReview.actions(selectedItems, 'selection')}
-    {reviewingSelection ? <Button size="sm" variant="outline" onClick={() => setSelectedIds([])}>Clear selection</Button> : <>{tagButton}
+    {reviewingSelection ? <Button size="sm" variant="outline" onClick={() => setSelectedIds([])}>Clear selection</Button> : <>
+    {pinEvent && <Button size="sm" variant="outline" disabled={pinFull} title={pinFull ? 'An event can have 6 pins. Unpin one first.' : undefined} onClick={pinSelection}><Pin aria-hidden="true" />{unpinning ? 'Unpin' : <span>Pin<span className="max-sm:sr-only"> to top</span></span>}</Button>}
+    {pinFull && <span className="text-xs text-muted-foreground">An event can have 6 pins.</span>}
+    {tagButton}
     {canEditSelection && selectedItems.length > 1 && selectedItems.some(mergeable) && <Button size="sm" variant="outline" onClick={() => setEditPhotos('group')}><span>Merge<span className="max-sm:sr-only"> into group</span></span></Button>}
     {canOrganize && destinations.length > 0 && <Button size="sm" variant="outline" onClick={() => setEditPhotos('move')}><span>Move<span className="max-sm:sr-only"> to Event</span></span></Button>}
     <BulkTransferActions compact={compact} source="events" ulids={selectedItems.map((item) => item.ulid)} saveUlids={selectedItems.filter((item) => item.can_save_to_library).map((item) => item.ulid)} downloadUlids={selectedItems.filter((item) => item.download_url !== null).map((item) => item.ulid)} canSave={moduleEnabled('library') && selectedItems.some((item) => item.can_save_to_library)} onSaved={() => { setSelectedIds([]); refresh(); }} onClear={() => setSelectedIds([])} /></>}</div>;
@@ -829,6 +862,7 @@ export function EventsPage() {
         }} />}
         {selectedAttendee?.chat_id && selectedAttendee.id !== viewerId && <RequestChat key={selectedAttendee.chat_id} id={selectedAttendee.chat_id} name={selectedAttendee.display_name} />}
         {!showEventHeading && <h2 className={reviewMode || filtersActive ? 'truncate text-base font-semibold' : 'sr-only'}>{mediaHeading}</h2>}
+        {selectedEvent && !reviewMode && !filtersActive && page === 1 && !loading && !mediaError && <PinnedMedia key={selectedEvent.ulid} pins={pins} canArrange={!!settings?.is_admin} getHref={(item) => pageUrl(params, { item: item.ulid })} />}
         {!loading && selectableItems.length > 0 && (view === 'details' || selecting) && <Label className="flex w-fit items-center gap-2 text-sm text-muted-foreground"><Checkbox checked={selectedItems.length === selectableItems.length} indeterminate={selectedItems.length > 0 && selectedItems.length < selectableItems.length} onCheckedChange={(checked) => setSelectedIds(checked ? selectableItems.map((item) => item.id) : [])} />Select all loaded items</Label>}
         {reviewMode && !loading && !mediaError && !hasSelection && gridReview.actions(items, 'page')}
         {gridReview.dialog}
@@ -838,7 +872,7 @@ export function EventsPage() {
           {renderThumbnails(section.items, section.startIndex)}
         </section>)}</div>) : <MediaGrid items={items} thumbnailSize="compact" selectedIds={selectedIds} onSelectionChange={setSelectedIds} canSelect={canSelectItem} getHref={(item) => pageUrl(params, { item: item.ulid })} renderActions={(media) => {
           const item = byId.get(media.id);
-          return item && <div className="flex min-w-0 flex-wrap items-center gap-2">{gridReview.actions([item], 'details')}<TagBadges tags={item.tags} />{favoritesEnabled && <FavoriteButton key={`${item.id}:${item.favorited}`} type="media" id={item.id} initialFavorited={item.favorited} />}<span className="min-w-0 break-words text-xs text-muted-foreground">{item.uploader.display_name}{item.event && item.event.ulid !== selectedEvent?.ulid ? ` · ${item.event.name}` : ''} · {eventMediaStatus(item)}</span>{!!item.discussion_count && <Badge variant="secondary">{item.discussion_count} {item.discussion_count === 1 ? 'comment' : 'comments'}</Badge>}{item.photo_versions && <Badge variant="secondary">{item.photo_versions.visible_count} versions{item.photo_versions.is_preferred ? ' · Preferred' : ''}</Badge>}</div>;
+          return item && <div className="flex min-w-0 flex-wrap items-center gap-2">{gridReview.actions([item], 'details')}{pins.isPinned(item) && <Badge variant="secondary"><Pin aria-hidden="true" />Pinned</Badge>}<TagBadges tags={item.tags} />{favoritesEnabled && <FavoriteButton key={`${item.id}:${item.favorited}`} type="media" id={item.id} initialFavorited={item.favorited} />}<span className="min-w-0 break-words text-xs text-muted-foreground">{item.uploader.display_name}{item.event && item.event.ulid !== selectedEvent?.ulid ? ` · ${item.event.name}` : ''} · {eventMediaStatus(item)}</span>{!!item.discussion_count && <Badge variant="secondary">{item.discussion_count} {item.discussion_count === 1 ? 'comment' : 'comments'}</Badge>}{item.photo_versions && <Badge variant="secondary">{item.photo_versions.visible_count} versions{item.photo_versions.is_preferred ? ' · Preferred' : ''}</Badge>}</div>;
         }} />}
         {/* Below the grid and pinned to the viewport, so tapping a tile never shifts the tiles. */}
         {view === 'gallery' && hasSelection && <div className="sticky bottom-2 z-20 rounded bg-background shadow-lg">{renderBulkActions(true)}</div>}
@@ -853,7 +887,7 @@ export function EventsPage() {
     {showMedia && !reviewMode && !loading && items.length > 0 && !selecting && !hasSelection && !itemUlid && !curatorsOpen && <GalleryBackToTop heading={heading} />}
     {detailLoading && <p role="status">Loading media details…</p>}
     {detailError && <div role="alert" className="flex items-center gap-3 text-sm text-destructive"><p>{detailError}</p><Button variant="outline" onClick={reloadDetail}>Try again</Button><Button variant="outline" onClick={closeItem}>Dismiss</Button></div>}
-    {activeItem && <EventMediaDialog key={activeItem.ulid} item={activeItem} isAdmin={!!settings?.is_admin} onClose={closeItem} onDeleted={refresh} onSeparate={finishEdit} canSeparate={(version) => version.owned || !!settings?.is_admin} onNavigate={browse} onChooseVersion={(ulid) => replaceLocation(pageUrl(params, { item: ulid }))} hasPrevious={activeIndex >= 0 && (activeIndex > 0 || page > 1)} hasNext={activeIndex >= 0 && (activeIndex < items.length - 1 || !!meta?.has_more)} navigationBusy={loading || detailLoading || appending} position={activeIndex >= 0 ? `Item ${(page - 1) * (meta?.per_page ?? items.length) + activeIndex + 1}${meta ? ` of ${meta.total}` : ''}` : 'Shared media'} refreshPaused={detailRefreshPaused} onRefresh={reloadDetail} onModerated={moderated} onSettled={setSettledUlid} onHidden={hiddenByViewer} onUnhidden={() => { refresh(); reloadDetail(); }} revealed={!!activeItem.viewer_hidden && activeItem.viewer_hidden.ulid === revealedHide} onReveal={() => setRevealedHide(activeItem.viewer_hidden?.ulid ?? '')} />}
+    {activeItem && <EventMediaDialog key={activeItem.ulid} item={activeItem} isAdmin={!!settings?.is_admin} pin={viewedPin} onClose={closeItem} onDeleted={refresh} onSeparate={finishEdit} canSeparate={(version) => version.owned || !!settings?.is_admin} onNavigate={browse} onChooseVersion={(ulid) => replaceLocation(pageUrl(params, { item: ulid }))} hasPrevious={activeIndex >= 0 && (activeIndex > 0 || page > 1)} hasNext={activeIndex >= 0 && (activeIndex < items.length - 1 || !!meta?.has_more)} navigationBusy={loading || detailLoading || appending} position={activeIndex >= 0 ? `Item ${(page - 1) * (meta?.per_page ?? items.length) + activeIndex + 1}${meta ? ` of ${meta.total}` : ''}` : 'Shared media'} refreshPaused={detailRefreshPaused} onRefresh={reloadDetail} onModerated={moderated} onSettled={setSettledUlid} onHidden={hiddenByViewer} onUnhidden={() => { refresh(); reloadDetail(); }} revealed={!!activeItem.viewer_hidden && activeItem.viewer_hidden.ulid === revealedHide} onReveal={() => setRevealedHide(activeItem.viewer_hidden?.ulid ?? '')} />}
     {curatorsOpen && settings && <CuratorEditor settings={settings} attendees={attendees} onClose={() => setCuratorsOpen(false)} onSaved={refresh} />}
   </div>;
 }

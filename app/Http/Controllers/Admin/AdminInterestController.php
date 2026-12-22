@@ -57,7 +57,7 @@ class AdminInterestController extends Controller
     {
         $requests = InterestRequest::query()
             ->with(['user', 'parentInterest'])
-            ->where('status', InterestRequest::STATUS_PENDING)
+            ->pending()
             ->orderByDesc('created_at')
             ->get();
 

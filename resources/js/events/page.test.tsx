@@ -32,6 +32,7 @@ function mockRequests(rows: unknown[] = [media], tagged = false) {
     if (url === '/api/events') return { data: [event, dinner] };
     if (url === '/api/events/attendees') return { data: attendees };
     if (url === '/api/events/settings') return { data: settings };
+    if (url.endsWith('/pins')) return { data: [] };
     if (url.startsWith('/api/events/media?')) return { data: rows, meta: tagged && url.includes('page=2') ? { ...meta, current_page: 2, has_more: false } : meta, tags: tagged ? tags : [] };
     if (url === '/api/events/media/media-one') return { data: { ...media, video: { status: 'ready', master_url: '/api/events/hls/master.m3u8' }, download_url: '/api/events/media/media-one/download', can_save_to_library: true } };
     throw new Error(`Unexpected URL ${url}`);

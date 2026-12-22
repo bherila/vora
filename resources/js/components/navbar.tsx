@@ -67,6 +67,8 @@ export type AccountMenuItem = NavMenuLinkItem | NavMenuActionItem;
 
 export interface NavMenu {
   label: string;
+  /** Items waiting across the menu's pages; null when they could not be counted. */
+  badge?: number | null;
   items: (NavMenuLinkItem & { section?: string })[];
 }
 
@@ -88,6 +90,12 @@ function applyTheme(mode: ThemeMode) {
 
 function navLabel(item: NavLink): string {
   return typeof item.badge === 'number' && item.badge > 0 ? `${item.label} (${item.badge})` : item.label;
+}
+
+function AdminMenuLabel({ menu }: { menu: NavMenu }) {
+  if (!menu.badge) return menu.label;
+
+  return <span>{menu.label} ({menu.badge.toLocaleString()})<span className="sr-only"> waiting for review</span></span>;
 }
 
 function adminSections(menu: NavMenu) {
@@ -291,7 +299,7 @@ export default function Navbar({
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <button type="button" className="flex items-center gap-1 hover:underline underline-offset-4">
-                    {adminMenu.label} <ChevronDown aria-hidden="true" className="size-3" />
+                    <AdminMenuLabel menu={adminMenu} /> <ChevronDown aria-hidden="true" className="size-3" />
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" aria-label={adminMenu.label} className="w-56 p-0 py-1">
@@ -473,7 +481,7 @@ export default function Navbar({
               <li className='mt-1 border-t border-gray-200 pt-1 dark:border-[#3E3E3A]'>
                 <details className="group">
                   <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-2.5 text-sm font-medium">
-                    {adminMenu.label} <ChevronDown aria-hidden="true" className="size-4 group-open:rotate-180" />
+                    <AdminMenuLabel menu={adminMenu} /> <ChevronDown aria-hidden="true" className="size-4 group-open:rotate-180" />
                   </summary>
                   {sections.map(([section, links]) => (
                     <div key={section} className="bg-muted/40">

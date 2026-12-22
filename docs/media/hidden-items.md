@@ -45,10 +45,10 @@ is what Unhide and Undo name.
 
 `App\Support\HideGraph` holds the filter. Apply it in the listing query, before
 versions are ranked and before pagination, as with mutes. It covers Event
-galleries, version strips and counts, Explore, profile and persona galleries,
-post attachments, favorites, and the larger copy shown in place of a smaller
-one. A feed update whose media is all hidden is left out; a post a person wrote
-stays, without the hidden attachment.
+galleries, their Pinned sections, version strips and counts, Explore, profile
+and persona galleries, post attachments, favorites, and the larger copy shown
+in place of a smaller one. A feed update whose media is all hidden is left out;
+a post a person wrote stays, without the hidden attachment.
 
 It is deliberately not applied to:
 

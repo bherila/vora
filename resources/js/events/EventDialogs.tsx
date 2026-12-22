@@ -12,6 +12,7 @@ import { AttendeePicker } from '@/events/EventForm';
 import { eventMediaStatus, mediaNeedsRefresh } from '@/events/media-status';
 import { MediaActivity } from '@/events/MediaActivity';
 import { PhotoDetails, useEventPhotoVersions } from '@/events/PhotoVersionsChooser';
+import { PinButton, type PinToggle } from '@/events/PinnedMedia';
 import { type ReviewAction, ReviewPanel } from '@/events/ReviewPanel';
 import { SharingSection } from '@/events/SharingSection';
 import { type EventAttendee, eventError, type EventMediaItem, type EventSettings, type MediaStats } from '@/events/types';
@@ -65,6 +66,8 @@ interface EventMediaDialogProps {
   item: EventMediaItem;
   /** Site admins also see who viewed and downloaded the item. */
   isAdmin?: boolean;
+  /** Pins the item to the top of its Event; given only to admins, for an item that can be pinned. */
+  pin?: PinToggle | undefined;
   onClose: () => void;
   onDeleted: () => void;
   onSeparate?: (() => void) | undefined;
@@ -173,7 +176,7 @@ function useViewCount(item: EventMediaItem, shown: boolean): MediaStats | null {
 /** The photo or video, as large as the space left allows. */
 const STAGE_CLASS = 'flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-md bg-muted phone-landscape:h-[100svh] phone-landscape:flex-none phone-landscape:rounded-none phone-landscape:bg-black';
 
-export function EventMediaDialog({ item, isAdmin = false, onClose, onDeleted, onSeparate, canSeparate, onNavigate, onChooseVersion, hasPrevious = false, hasNext = false, navigationBusy = false, position, onRefresh, refreshPaused = false, onModerated, onSettled, onHidden, onUnhidden, revealed: hiddenRevealed = false, onReveal }: EventMediaDialogProps) {
+export function EventMediaDialog({ item, isAdmin = false, pin, onClose, onDeleted, onSeparate, canSeparate, onNavigate, onChooseVersion, hasPrevious = false, hasNext = false, navigationBusy = false, position, onRefresh, refreshPaused = false, onModerated, onSettled, onHidden, onUnhidden, revealed: hiddenRevealed = false, onReveal }: EventMediaDialogProps) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [deleteError, setDeleteError] = useState('');
@@ -351,6 +354,7 @@ export function EventMediaDialog({ item, isAdmin = false, onClose, onDeleted, on
   </div>;
 
   const body = <>
+    {isAdmin && pin && <PinButton {...pin} />}
     {item.review && onModerated && <ReviewPanel key={item.review.review_version} item={{ ...item, review: item.review }} onModerated={onModerated} />}
     {item.owned && <GalleryRestriction key={'restriction-' + item.ulid} item={item} share={false} />}
     {mediaNeedsRefresh(item) && <p className="text-xs text-muted-foreground">{refreshPaused ? 'Automatic updates have paused.' : 'Status updates automatically for a short time.'} {onRefresh && <button type="button" className="underline underline-offset-2" onClick={onRefresh}>Check for updates</button>}</p>}

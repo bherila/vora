@@ -64,6 +64,8 @@ export interface EventMediaItem extends MediaItem {
   /** The uploader's per-item download setting; present on their own items only. */
   original_download?: OriginalDownloadOverride | null;
   favorited: boolean;
+  /** Whether an organizer pinned it to the top of its own Event. */
+  pinned?: boolean;
   photo_versions?: { visible_count: number; preferred_ulid: string; is_preferred: boolean } | null;
   /** Present for admins on finished uploads awaiting review. */
   review?: { pending: true; batch_original_url?: string | null; review_version: string; preparing?: boolean; requires_original_check: boolean; original_url: string | null; original_size_bytes: number | null; original_filename: string; display_url?: string | null } | null;

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -33,6 +34,17 @@ class InterestRequest extends Model
     public const string STATUS_APPROVED = 'approved';
 
     public const string STATUS_REJECTED = 'rejected';
+
+    /**
+     * Requests an admin has not approved or rejected yet.
+     *
+     * @param  Builder<InterestRequest>  $query
+     * @return Builder<InterestRequest>
+     */
+    public function scopePending(Builder $query): Builder
+    {
+        return $query->where('status', self::STATUS_PENDING);
+    }
 
     /**
      * @return BelongsTo<User, $this>

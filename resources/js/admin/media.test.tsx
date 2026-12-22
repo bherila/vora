@@ -6,6 +6,8 @@ import { type AdminMediaItem } from '@/media/types';
 
 import { AdminMediaPage, BULK_CONCURRENCY, PROCESSING_POLL_MS, PROCESSING_STATE_BATCH } from './media';
 
+let mockEventsEnabled = false;
+jest.mock('@/instance', () => ({ moduleEnabled: (module: string) => module !== 'events' || mockEventsEnabled }));
 jest.mock('@/fetchWrapper', () => ({
   fetchWrapper: {
     get: jest.fn(),
@@ -20,6 +22,7 @@ jest.mock('@/fetchWrapper', () => ({
 beforeEach(() => {
   // Filters are kept in the address, so start each test from the plain page.
   window.history.replaceState(null, '', '/admin/media');
+  mockEventsEnabled = false;
   jest.mocked(fetchWrapper.postResponse).mockReset().mockImplementation(async (url: string, body: unknown) => {
     try {
       return { ok: true, status: 200, data: await fetchWrapper.post(url, body) };
@@ -63,6 +66,30 @@ describe('filter in the address', () => {
     render(<AdminMediaPage />);
 
     await waitFor(() => expect(listRequests().at(-1)).toContain('status=pending'));
+  });
+
+  it('leaves out the Event review queue when the work queue asks, and says so', async () => {
+    mockEventsEnabled = true;
+    window.history.replaceState(null, '', '/admin/media?status=pending&events=hide');
+    render(<AdminMediaPage />);
+
+    await waitFor(() => expect(listRequests().at(-1)).toContain('events=hide'));
+    expect(screen.getByRole('link', { name: 'Review them in Events' })).toHaveAttribute('href', '/events?review=1');
+    expect(screen.getByRole('link', { name: 'show them here' })).toHaveAttribute('href', '/admin/media');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Approved' }));
+    await waitFor(() => expect(listRequests().at(-1)).toMatch(/status=approved.*events=hide/));
+    expect(window.location.search).toBe('?status=approved&events=hide');
+    expect(screen.getByRole('link', { name: 'show them here' })).toHaveAttribute('href', '/admin/media?status=approved');
+  });
+
+  it('lists every upload when Events is off, whatever the link says', async () => {
+    window.history.replaceState(null, '', '/admin/media?events=hide');
+    render(<AdminMediaPage />);
+
+    await waitFor(() => expect(listRequests().at(-1)).toContain('status=pending'));
+    expect(listRequests().at(-1)).not.toContain('events=');
+    expect(screen.queryByText(/Event uploads awaiting review are left out/)).not.toBeInTheDocument();
   });
 });
 
