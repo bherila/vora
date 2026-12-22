@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\FileStorageService;
 use App\Services\Media\PhotoVersionGroups;
 use App\Services\Moderation\RestrictionGate;
+use App\Support\HideGraph;
 use App\Support\PerceptualHash;
 use App\Support\RecolourMatch;
 use Illuminate\Database\Eloquent\Builder;
@@ -529,8 +530,14 @@ class EventPhotoVersions
         return $query->joinSub($order, 'ordered', 'media.id', '=', 'ordered.ranked_id')->select('media.*')->orderBy('ordered.version_rank');
     }
 
-    /** @param Collection<int, Media> $media @return array<int, array<string, mixed>> */
-    public function summaries(User $viewer, Collection $media, bool $ownOnly = false): array
+    /**
+     * Counts only versions the viewer has not hidden ({@see HideGraph}).
+     *
+     * @param  Collection<int, Media>  $media
+     * @param  string|null  $exceptHide  The hide of an item that is being shown once
+     * @return array<int, array<string, mixed>>
+     */
+    public function summaries(User $viewer, Collection $media, bool $ownOnly = false, ?string $exceptHide = null): array
     {
         $photos = $media->filter(fn (Media $item): bool => $item->type === MediaType::Photo && self::supportsMime($item->mime_type) && $item->isReady() && $item->isApprovedContent());
         if ($photos->isEmpty()) {
@@ -541,6 +548,7 @@ class EventPhotoVersions
                 $groups->orWhere(fn (Builder $group) => $this->inGroup($group, $photo));
             }
         });
+        HideGraph::excludeHidden($query, $viewer->id, $exceptHide);
         $groups = DB::query()->fromSub($this->ranked($query), 'visible_versions')->where('version_rank', 1)->get()->keyBy(fn (object $row): string => $row->event_id.':'.$row->version_owner.':'.$row->photo_root);
         $result = [];
         foreach ($photos as $photo) {

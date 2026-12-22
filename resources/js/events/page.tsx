@@ -31,6 +31,7 @@ import { libraryTerms, moduleEnabled, sitePreference } from '@/instance';
 import { BulkTransferActions } from '@/media/BulkTransferActions';
 import { GalleryBackToTop } from '@/media/GalleryBackToTop';
 import { useGallerySentinel, warmThumbnails } from '@/media/galleryLoading';
+import { hiddenMessage, hiddenToast, type HideResult, type HideScope, unhideMedia } from '@/media/hide';
 import { MediaGrid } from '@/media/MediaGrid';
 import { MediaThumbnailGrid, THUMBNAIL_GRID_FIRST_ROW } from '@/media/MediaThumbnailGrid';
 import { prefetchAllowed, prefetchInto, preloadImage, TtlCache } from '@/media/prefetch';
@@ -249,6 +250,8 @@ export function EventsPage() {
   const prefetchCaches = useRef<PrefetchCaches | null>(null);
   // The item whose image (or poster) has loaded, so warming its neighbours no longer competes with it.
   const [settledUlid, setSettledUlid] = useState('');
+  // The hide whose item the viewer chose to show once, until the viewer closes.
+  const [revealedHide, setRevealedHide] = useState('');
   const parsed = new URL(location, window.location.origin);
   const params = parsed.searchParams;
   const favoritesEnabled = moduleEnabled('favorites');
@@ -339,7 +342,10 @@ export function EventsPage() {
     if (openedHere.current && (window.history.state as { eventViewer?: boolean } | null)?.eventViewer) window.history.back();
     else { replaceLocation(pageUrl(params, { item: null })); restoreScroll(); setListRevision((value) => value + 1); }
   };
-  useEffect(() => { itemRef.current = itemUlid; }, [itemUlid]);
+  useEffect(() => {
+    itemRef.current = itemUlid;
+    if (!itemUlid) setRevealedHide('');
+  }, [itemUlid]);
   const captureGalleryPointer = (event: PointerEvent<HTMLElement>): void => {
     const anchor = (event.target as HTMLElement).closest('a');
     // Some mobile browsers scroll a link into focus before dispatching its click.
@@ -569,6 +575,26 @@ export function EventsPage() {
       pendingEdge.current = direction === -1 ? 'last' : 'first';
       replaceLocation(pageUrl(params, { page: String(page + direction) }));
     }
+  };
+  // Hidden from this viewer only: go to the version that took its place, else
+  // to the next photo. The tile's own page of the gallery is read again.
+  const hiddenByViewer = (result: HideResult, scope: HideScope): void => {
+    const hidden = activeItem;
+    if (!hidden) return;
+    const tile = activeIndex >= 0 ? items[activeIndex] : undefined;
+    const holder = tile && Array.from(pages).find(([, listed]) => listed.data.some((item) => item.id === tile.id))?.[0];
+    const next = result.next_ulid ?? (tile && (items[activeIndex + 1] ?? items[activeIndex - 1])?.ulid);
+    const versionsLeft = result.next_ulid ? (hidden.photo_versions?.visible_count ?? 1) - 1 : 0;
+    hiddenToast(hiddenMessage(hidden.type, scope, versionsLeft), async () => {
+      await unhideMedia(result.ulid);
+      detailPage.current = holder ?? null;
+      if (itemRef.current) replaceLocation(pageUrl(new URLSearchParams(window.location.search), { item: hidden.ulid }));
+      refresh();
+    });
+    if (next) replaceLocation(pageUrl(params, { item: next }));
+    else closeItem();
+    if (tile && !result.next_ulid) remove(tile.ulid);
+    refresh();
   };
   // In the review queue, move straight to the next waiting item.
   const moderated = (action: ReviewAction): void => {
@@ -861,7 +887,7 @@ export function EventsPage() {
     {showMedia && !reviewMode && !loading && items.length > 0 && !selecting && !hasSelection && !itemUlid && !curatorsOpen && <GalleryBackToTop heading={heading} />}
     {detailLoading && <p role="status">Loading media details…</p>}
     {detailError && <div role="alert" className="flex items-center gap-3 text-sm text-destructive"><p>{detailError}</p><Button variant="outline" onClick={reloadDetail}>Try again</Button><Button variant="outline" onClick={closeItem}>Dismiss</Button></div>}
-    {activeItem && <EventMediaDialog key={activeItem.ulid} item={activeItem} isAdmin={!!settings?.is_admin} pin={viewedPin} onClose={closeItem} onDeleted={refresh} onSeparate={finishEdit} canSeparate={(version) => version.owned || !!settings?.is_admin} onNavigate={browse} onChooseVersion={(ulid) => replaceLocation(pageUrl(params, { item: ulid }))} hasPrevious={activeIndex >= 0 && (activeIndex > 0 || page > 1)} hasNext={activeIndex >= 0 && (activeIndex < items.length - 1 || !!meta?.has_more)} navigationBusy={loading || detailLoading || appending} position={activeIndex >= 0 ? `Item ${(page - 1) * (meta?.per_page ?? items.length) + activeIndex + 1}${meta ? ` of ${meta.total}` : ''}` : 'Shared media'} refreshPaused={detailRefreshPaused} onRefresh={reloadDetail} onModerated={moderated} onSettled={setSettledUlid} />}
+    {activeItem && <EventMediaDialog key={activeItem.ulid} item={activeItem} isAdmin={!!settings?.is_admin} pin={viewedPin} onClose={closeItem} onDeleted={refresh} onSeparate={finishEdit} canSeparate={(version) => version.owned || !!settings?.is_admin} onNavigate={browse} onChooseVersion={(ulid) => replaceLocation(pageUrl(params, { item: ulid }))} hasPrevious={activeIndex >= 0 && (activeIndex > 0 || page > 1)} hasNext={activeIndex >= 0 && (activeIndex < items.length - 1 || !!meta?.has_more)} navigationBusy={loading || detailLoading || appending} position={activeIndex >= 0 ? `Item ${(page - 1) * (meta?.per_page ?? items.length) + activeIndex + 1}${meta ? ` of ${meta.total}` : ''}` : 'Shared media'} refreshPaused={detailRefreshPaused} onRefresh={reloadDetail} onModerated={moderated} onSettled={setSettledUlid} onHidden={hiddenByViewer} onUnhidden={() => { refresh(); reloadDetail(); }} revealed={!!activeItem.viewer_hidden && activeItem.viewer_hidden.ulid === revealedHide} onReveal={() => setRevealedHide(activeItem.viewer_hidden?.ulid ?? '')} />}
     {curatorsOpen && settings && <CuratorEditor settings={settings} attendees={attendees} onClose={() => setCuratorsOpen(false)} onSaved={refresh} />}
   </div>;
 }

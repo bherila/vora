@@ -207,6 +207,31 @@ class EventPinsTest extends TestCase
         $this->actingAs($this->admin)->getJson($this->url())->assertNotFound();
     }
 
+    public function test_what_a_person_hid_leaves_their_pinned_section_and_nobody_elses(): void
+    {
+        [$first, $second, $third] = $this->photos(3);
+        $this->change('pin', [$first, $second, $third])->assertOk();
+        $hide = fn (User $viewer, Media $media): string => $this->actingAs($viewer)
+            ->postJson('/api/hidden-items', ['media' => $media->ulid, 'scope' => 'photo'])->assertCreated()->json('data.ulid');
+
+        $set = $hide($this->guest, $second);
+        $this->assertPins([$first, $third], $this->guest);
+        $this->assertPins([$first, $second, $third], $this->owner);
+        $this->assertPins([$first, $second, $third], $this->admin);
+        $this->actingAs($this->guest)->deleteJson("/api/hidden-items/{$set}")->assertOk();
+        $this->assertPins([$first, $second, $third], $this->guest);
+
+        // An organizer arranges the pins they see; the one they hid keeps its place, and can still be unpinned.
+        $hide($this->admin, $second);
+        $this->assertListed([$third, $first], $this->change('reorder', [$third, $first]));
+        $this->assertPins([$third, $second, $first], $this->guest);
+        $this->change('reorder', [$first, $second, $third])->assertConflict();
+        $this->actingAs($this->admin)->getJson("/api/events/media/{$second->ulid}")->assertOk()
+            ->assertJsonPath('data.pinned', true)->assertJsonPath('data.viewer_hidden.whole_photo', true);
+        $this->change('unpin', [$second])->assertOk();
+        $this->assertPins([$third, $first], $this->guest);
+    }
+
     public function test_a_viewer_who_cannot_see_an_item_is_not_told_that_it_is_pinned(): void
     {
         $hidden = $this->photo();

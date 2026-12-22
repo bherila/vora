@@ -136,8 +136,9 @@ export function usePins(eventUlid: string, enabled: boolean, revision: number): 
     isPinned: (item) => {
       if (listed && item.event?.ulid === eventUlid) {
         if (items.some((pin) => pin.ulid === item.ulid)) return true;
-        // The list leaves out what attendees cannot see, such as a pin under review.
-        if (isPublished(item)) return false;
+        // The list leaves out what attendees cannot see, such as a pin under
+        // review, and what this viewer hid from their own view.
+        if (isPublished(item) && !item.viewer_hidden) return false;
       }
       const latest = [...waiting].reverse().find((change) => change.action !== 'reorder' && change.items.some(({ ulid }) => ulid === item.ulid));
       return latest ? latest.action === 'pin' : changed.get(item.ulid) ?? !!item.pinned;

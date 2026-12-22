@@ -29,6 +29,7 @@ use App\Services\Favorites\FavoriteService;
 use App\Services\Library\LibraryAccess;
 use App\Services\Media\ExploreMediaListing;
 use App\Services\Media\GalleryPrivacy;
+use App\Services\Media\HiddenItems;
 use App\Services\Media\HlsService;
 use App\Services\Media\MediaAccessLog;
 use App\Services\Media\MediaDuplicateService;
@@ -543,6 +544,9 @@ class MediaController extends Controller implements HasMiddleware
         }
         // Anyone signed in who isn't the owner can report the item for abuse.
         $payload['can_report'] = $viewer instanceof User && ! $isSelf;
+        // Hide is for oneself only; a pending item an admin opens to review stays in view.
+        $payload['can_hide'] = $payload['can_report'] && $media->isReady() && $media->isApprovedContent();
+        $payload['viewer_hidden'] = $viewer instanceof User ? app(HiddenItems::class)->state($viewer, $media) : null;
         if ($viewer instanceof User) {
             $canCreate = $this->shareLinks->canCreate($viewer, $media);
             $payload['share_links'] = [

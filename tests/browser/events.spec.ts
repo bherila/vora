@@ -337,6 +337,79 @@ test('uploaders compare versions in the picker and ungroup several at once', asy
   expect(left).toEqual([group[0]!.ulid, group[3]!.ulid, group[4]!.ulid, group[5]!.ulid]);
 });
 
+test('attendees hide a version and a whole photo for themselves, and bring them back', async ({ page, request }, testInfo) => {
+  const suffix = `Event hide ${testInfo.project.name}`;
+  const accounts = await (await request.get('/__browser/fixtures', { headers: { 'x-browser-name-suffix': suffix } })).json() as TestAccounts;
+  const response = await request.get('/__browser/event-fixtures', {
+    headers: { 'x-browser-owner': String(accounts.alice.id), 'x-browser-saver': String(accounts.bob.id), 'x-browser-name-suffix': suffix },
+  });
+  expect(response.ok()).toBeTruthy();
+  const fixture = await response.json() as EventFixtures;
+  const [single] = fixture.media;
+  const group = fixture.media.slice(4, 10);
+  const phone = !!testInfo.project.use.isMobile;
+  const gallery = `/events?event_ulid=${fixture.event.ulid}`;
+  const listed = async (): Promise<string[]> => (await (await page.request.get(`/api/events/media?event_ulid=${fixture.event.ulid}`)).json() as { data: { ulid: string }[] }).data.map(({ ulid }) => ulid);
+  await login(page, accounts.bob, `Bob ${suffix}`, '/events');
+  await page.goto(`${gallery}&item=${single!.ulid}`);
+  const viewer = page.getByRole('dialog');
+  await expect(viewer.getByRole('heading')).toHaveText(single!.title);
+  const showDetails = async (): Promise<void> => {
+    const details = viewer.getByRole('button', { name: 'Photo details', exact: true });
+    if (phone && await details.getAttribute('aria-expanded') === 'false') await details.click();
+  };
+
+  // One photo: hidden at once. Undo is a press outside the viewer, and must not close it.
+  await showDetails();
+  await viewer.getByRole('button', { name: 'Hide', exact: true }).click();
+  await expect(viewer.getByRole('heading')).not.toHaveText(single!.title);
+  expect(await listed()).not.toContain(single!.ulid);
+  await page.screenshot({ path: testInfo.outputPath('event-hide-toast.png') });
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(viewer.getByRole('heading')).toHaveText(single!.title);
+  expect(await listed()).toContain(single!.ulid);
+
+  // One version: the next best takes its place, and the details say one is hidden.
+  await page.goto(`${gallery}&item=${group[0]!.ulid}`);
+  await showDetails();
+  await viewer.getByRole('button', { name: 'Hide…', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: /^Hide all 6 versions/ })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('event-hide-menu.png') });
+  await page.getByRole('menuitem', { name: /^Hide this version/ }).click();
+  await expect(page).toHaveURL((url) => url.searchParams.get('item') === group[1]!.ulid);
+  await showDetails();
+  await expect(viewer.getByText('You hid 1 version')).toBeVisible();
+
+  // Then the rest of the photo, which leaves the gallery.
+  await viewer.getByRole('button', { name: 'Hide…', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Hide all 5 versions/ }).click();
+  await expect(page).not.toHaveURL((url) => url.searchParams.get('item') === group[1]!.ulid);
+  const left = await listed();
+  expect(group.filter(({ ulid }) => left.includes(ulid))).toEqual([]);
+
+  // Hidden items lists both, blurred, and a card opens the item behind a cover.
+  await page.goto('/me/hidden');
+  await expect(page.getByRole('listitem').filter({ has: page.getByRole('button', { name: /^Unhide / }) })).toHaveCount(2);
+  await expect(page.getByText('One version', { exact: true })).toHaveCount(1);
+  await expect(page.getByText('All versions', { exact: true })).toHaveCount(1);
+  await expectFitsViewport(page);
+  await page.screenshot({ path: testInfo.outputPath('hidden-items.png') });
+  await page.getByRole('link', { name: `Open ${group[1]!.title}`, exact: true }).click();
+  await expect(viewer.getByRole('heading', { name: 'You hid this photo' })).toBeVisible();
+  await expect(viewer.getByTestId('event-media-surface')).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('event-hidden-cover.png') });
+  await viewer.getByRole('button', { name: 'Show once', exact: true }).click();
+  await expect(viewer.getByTestId('event-media-surface')).toBeVisible();
+
+  await page.goto('/me/hidden');
+  for (const title of [group[1]!.title, group[0]!.title]) {
+    await page.getByRole('button', { name: `Unhide ${title}`, exact: true }).click();
+    await expect(page.getByRole('button', { name: `Unhide ${title}`, exact: true })).toHaveCount(0);
+  }
+  await expect(page.getByText('Nothing hidden', { exact: true })).toBeVisible();
+  expect(await listed()).toContain(group[0]!.ulid);
+});
+
 test('organizers create and edit an Event on its own page, and return to the Event', async ({ page, request }, testInfo) => {
   const suffix = `Event form ${testInfo.project.name}`;
   const accounts = await (await request.get('/__browser/fixtures', { headers: { 'x-browser-name-suffix': suffix } })).json() as TestAccounts;

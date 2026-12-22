@@ -114,7 +114,7 @@ class InstanceProfileTest extends TestCase
         $this->assertSame(app(SiteFeatures::class)->bootstrap(), $payload['instance']);
         $this->assertSame(['Events', 'Attendees'], array_column($payload['navbar']['navItems'], 'label'));
         $this->assertSame('/attendees/'.$user->id, $payload['navbar']['accountMenu']['profileHref']);
-        $this->assertSame(['Your media', 'My collection', 'Settings', 'Invites', 'Log out'], array_column($payload['navbar']['accountMenu']['items'], 'label'));
+        $this->assertSame(['Your media', 'My collection', 'Hidden items', 'Settings', 'Invites', 'Log out'], array_column($payload['navbar']['accountMenu']['items'], 'label'));
         $this->assertSame([], $payload['navbar']['identities']);
     }
 

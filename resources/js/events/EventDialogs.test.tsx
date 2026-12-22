@@ -68,6 +68,24 @@ describe('Event administration and media actions', () => {
     expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument();
   });
 
+  it('asks which versions to hide, and never offers Hide for your own upload', async () => {
+    jest.mocked(fetchWrapper.get).mockResolvedValue({ data: [], meta: { current_page: 1, last_page: 1, total: 0, has_more: false } });
+    jest.mocked(fetchWrapper.post).mockResolvedValue({ data: { ulid: 'hide-one', whole_photo: false, next_ulid: 'media-two' } });
+    const hidden = jest.fn();
+    const grouped: EventMediaItem = { ...item, owned: false, photo_versions: { visible_count: 3, preferred_ulid: item.ulid, is_preferred: true }, hidden_version_count: 1 };
+    const { unmount } = render(<EventMediaDialog item={grouped} onClose={jest.fn()} onDeleted={jest.fn()} onHidden={hidden} />);
+    expect(screen.getByRole('link', { name: 'Hidden items' })).toHaveAttribute('href', '/me/hidden');
+    fireEvent.click(screen.getByRole('button', { name: 'Hide…' }));
+    expect(await screen.findByRole('menuitem', { name: /^Hide all 3 versions/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Hide this version/ }));
+    await waitFor(() => expect(hidden).toHaveBeenCalledWith({ ulid: 'hide-one', whole_photo: false, next_ulid: 'media-two' }, 'version'));
+    expect(fetchWrapper.post).toHaveBeenCalledWith('/api/hidden-items', { media: 'media-one', scope: 'version' });
+    unmount();
+
+    render(<EventMediaDialog item={item} onClose={jest.fn()} onDeleted={jest.fn()} onHidden={hidden} />);
+    expect(screen.queryByRole('button', { name: /^Hide/ })).toBeNull();
+  });
+
   it('updates featured curators without hardcoded identities', async () => {
     jest.mocked(fetchWrapper.put).mockResolvedValue({ success: true });
     const saved = jest.fn();

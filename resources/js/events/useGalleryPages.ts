@@ -21,9 +21,14 @@ export function useGalleryPages() {
   const reset = useCallback(() => setPages(new Map()), []);
   const put = useCallback((result: ListingResponse) => {
     setPages((previous) => {
+      // The newest answer knows the totals for every page, not only its own.
+      const { total, last_page } = result.meta;
       const next = new Map(previous);
       next.set(result.meta.current_page, result);
-      for (const page of next.keys()) if (page > result.meta.last_page) next.delete(page);
+      for (const [page, listed] of next) {
+        if (page > last_page) next.delete(page);
+        else if (listed !== result) next.set(page, { ...listed, meta: { ...listed.meta, total, last_page, has_more: page < last_page } });
+      }
       return next;
     });
   }, []);

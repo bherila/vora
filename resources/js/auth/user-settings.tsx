@@ -62,6 +62,7 @@ interface UserSettingsInitialPayload {
   web_push_public_key?: string | null;
   web_push_subscription_count?: number | null;
   can_manage_interests?: boolean | null;
+  hidden_item_count?: number | null;
 }
 
 interface UserSettingsInitialData {
@@ -94,6 +95,8 @@ interface UserSettingsInitialData {
   web_push_public_key: string;
   web_push_subscription_count: number;
   can_manage_interests: boolean;
+  /** Photos and videos hidden from the person's own view; null before approval. */
+  hidden_item_count: number | null;
 }
 
 interface UserSettingsResponse {
@@ -208,6 +211,7 @@ function emptyInitialData(): UserSettingsInitialData {
     web_push_subscription_count: 0,
     storage_usage: EMPTY_STORAGE_USAGE,
     can_manage_interests: false,
+    hidden_item_count: null,
   };
 }
 
@@ -241,6 +245,7 @@ function normalizeInitialData(payload: UserSettingsInitialPayload): UserSettings
     web_push_subscription_count: payload.web_push_subscription_count ?? 0,
     storage_usage: payload.storage_usage ?? EMPTY_STORAGE_USAGE,
     can_manage_interests: payload.can_manage_interests ?? false,
+    hidden_item_count: payload.hidden_item_count ?? null,
   };
 }
 
@@ -788,6 +793,21 @@ export function UserSettingsPage() {
               </CardHeader>
               <CardContent>
                 <Button asChild variant="outline"><a href="/me/privacy">Run a privacy check</a></Button>
+              </CardContent>
+            </Card>
+          )}
+          {initialData.hidden_item_count !== null && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Hidden items</CardTitle>
+                <CardDescription>
+                  {initialData.hidden_item_count === 0
+                    ? 'You haven’t hidden any photos or videos. To stop seeing one, open it and choose Hide.'
+                    : `You’ve hidden ${initialData.hidden_item_count} ${initialData.hidden_item_count === 1 ? 'item' : 'items'} from your own view. Everyone else still sees them.`}
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Button asChild variant="outline"><a href="/me/hidden">Review hidden items</a></Button>
               </CardContent>
             </Card>
           )}

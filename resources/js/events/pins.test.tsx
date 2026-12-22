@@ -208,6 +208,20 @@ describe('pinned Event media', () => {
     expect(screen.queryByRole('button', { name: /^Pin/ })).not.toBeInTheDocument();
   });
 
+  it('lets an admin unpin an item they hid from their own view', async () => {
+    pinned = [dance];
+    const hidden = { ...cake, pinned: true, viewer_hidden: { ulid: 'hide-one', whole_photo: true, next_ulid: null } };
+    rows[2] = hidden;
+    visit(true, '?item=cake');
+    jest.mocked(fetchWrapper.post).mockResolvedValue({ data: [dance] });
+    const dialog = await screen.findByRole('dialog', { name: 'Cake' });
+    expect(within(dialog).queryByRole('button', { name: 'Pinned' })).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Show once' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Pinned' }));
+    await waitFor(() => expect(fetchWrapper.post).toHaveBeenCalledWith(url, { action: 'unpin', files: ['cake'] }));
+    expect(await within(dialog).findByRole('button', { name: 'Pin to top' })).toBeInTheDocument();
+  });
+
   it('pins a selection, and offers Unpin when all of it is pinned', async () => {
     const save = heldSave();
     visit(true);

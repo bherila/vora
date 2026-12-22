@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\Audience;
 use App\Enums\ModerationStatus;
+use App\Support\HideGraph;
 use App\Traits\HasPrivacyPolicy;
 use App\Traits\Moderatable;
 use App\Traits\SerializesDatesAsLocal;
@@ -112,19 +113,36 @@ class Post extends Model
     /**
      * What a post listing or page eager-loads: its author and identity, and
      * the first page of attachments (limited per post) with their total in
-     * attachments_count (callers add withCount/loadCount('attachments')).
+     * attachments_count (callers add withCount/loadCount of
+     * {@see self::attachmentCount()}). Media the viewer hid from their own
+     * view is left out of both.
      *
      * @return array<int|string, mixed>
      */
-    public static function listingRelations(): array
+    public static function listingRelations(?User $viewer): array
     {
         return [
             'user.profilePicture',
             'character.profilePicture',
             'contextInterest',
-            'attachments' => fn ($attachments) => $attachments->limit(self::ATTACHMENT_PAGE_SIZE),
+            'attachments' => function (HasMany $attachments) use ($viewer): void {
+                if ($viewer instanceof User) {
+                    HideGraph::excludeHiddenAttachments($attachments->getQuery(), $viewer->id);
+                }
+                $attachments->limit(self::ATTACHMENT_PAGE_SIZE);
+            },
             'attachments.attachable',
         ];
+    }
+
+    /** @return array<string, \Closure> For withCount()/loadCount(), as listingRelations() lists them. */
+    public static function attachmentCount(?User $viewer): array
+    {
+        return ['attachments' => function (Builder $attachments) use ($viewer): void {
+            if ($viewer instanceof User) {
+                HideGraph::excludeHiddenAttachments($attachments, $viewer->id);
+            }
+        }];
     }
 
     /**

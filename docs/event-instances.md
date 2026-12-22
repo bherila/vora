@@ -192,6 +192,10 @@ gallery with a pin on the tile.
 - Only administrators see these controls, and the API refuses anyone else.
 - Pinning never widens access. Each attendee sees only the pinned items they
   could already open, and nothing says that others exist.
+- An item someone hid from their own view leaves their Pinned section too, and
+  stays pinned for everyone else ([Hidden items](media/hidden-items.md)). An
+  administrator who hid a pinned item can still unpin it: open it from Hidden
+  items and choose **Show once**.
 - The section shows on one Event's gallery. It steps aside while a filter or
   search is on, in the review queue and under **All events**.
 

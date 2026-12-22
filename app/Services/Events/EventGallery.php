@@ -8,6 +8,7 @@ use App\Http\Requests\Events\EventMediaRequest;
 use App\Models\Event;
 use App\Models\Media;
 use App\Models\MediaTag;
+use App\Support\HideGraph;
 use App\Support\VideoQuality;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -58,6 +59,10 @@ final class EventGallery
         $query = $request->boolean('review')
             ? $this->queries->awaitingReview($viewer)
             : $this->queries->visibleTo($viewer)->where(fn (Builder $published) => $published->where('user_id', $viewer->id)->orWhere('moderation_status', '!=', ModerationStatus::Pending->value));
+        if (! $request->boolean('review')) {
+            // The review queue shows every waiting upload, whatever the reviewer hid for themself.
+            HideGraph::excludeHidden($query, $viewer->id);
+        }
         if ($ulid = $request->validated('event_ulid')) {
             $query->whereHas('event', fn (Builder $event) => $event->where('ulid', $ulid));
         }

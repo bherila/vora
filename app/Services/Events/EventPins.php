@@ -6,6 +6,7 @@ use App\Models\Event;
 use App\Models\EventMediaPin;
 use App\Models\Media;
 use App\Models\User;
+use App\Support\HideGraph;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -32,7 +33,7 @@ final class EventPins
             return new Collection;
         }
 
-        return $this->versions->publishedMedia($viewer)->where('media.event_id', $event->id)->whereKey($order->keys())
+        return $this->shownTo($viewer, $event)->whereKey($order->keys())
             ->with(['event.members:id', 'user', 'interests', 'tags'])->get()
             ->sortBy(fn (Media $media): int => $order[$media->id])->values();
     }
@@ -92,7 +93,7 @@ final class EventPins
     private function reorder(User $actor, Event $event, array $ulids): void
     {
         $pins = $this->pins($event)->get();
-        $visible = $this->versions->publishedMedia($actor)->where('media.event_id', $event->id)
+        $visible = $this->shownTo($actor, $event)
             ->whereKey($pins->pluck('media_id'))->get(['media.id', 'media.ulid']);
         $order = $this->inOrder($visible, $ulids);
         abort_if(count($order) !== count($ulids) || $visible->count() !== count($ulids), 409,
@@ -105,6 +106,17 @@ final class EventPins
         foreach ($order as $index => $id) {
             $pins[$id]->update(['position' => $positions[$index]]);
         }
+    }
+
+    /**
+     * What the Pinned section can show this person. Like the gallery, it
+     * leaves out what they hid from their own view ({@see HideGraph}).
+     *
+     * @return Builder<Media>
+     */
+    private function shownTo(User $viewer, Event $event): Builder
+    {
+        return HideGraph::excludeHidden($this->versions->publishedMedia($viewer)->where('media.event_id', $event->id), $viewer->id);
     }
 
     /** @return Builder<EventMediaPin> */
