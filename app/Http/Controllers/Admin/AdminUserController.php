@@ -443,8 +443,7 @@ class AdminUserController extends Controller
         }
 
         $purgedId = $user->id;
-        $this->accounts->purge($user, $request->user());
-        $this->activity->recordPurge($request, $purgedId, refusedSignIn: true);
+        $this->accounts->purge($user, $request->user(), fn () => $this->activity->recordPurge($request, $purgedId, refusedSignIn: true));
 
         return response()->json(['success' => true, 'message' => 'User permanently deleted.']);
     }

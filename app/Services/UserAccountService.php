@@ -9,7 +9,9 @@ use App\Models\ChatMessage;
 use App\Models\ChatParticipant;
 use App\Models\FollowRequest;
 use App\Models\Media;
+use App\Models\MediaPlaybackAuditLog;
 use App\Models\Post;
+use App\Models\PrivacyAuditLog;
 use App\Models\RefusedSignIn;
 use App\Models\Story;
 use App\Models\StoryInvolvement;
@@ -20,6 +22,7 @@ use App\Services\Chat\ChatState;
 use App\Services\Library\LibraryService;
 use App\Services\Media\MediaService;
 use App\Services\Media\VideoMomentService;
+use Closure;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -41,8 +44,10 @@ class UserAccountService
      *
      * Storage objects are removed first because force-deleting the user only
      * cascades database rows, which would otherwise orphan the R2 objects.
+     *
+     * @param  (Closure(): void)|null  $record  writes the deletion's audit record, in the transaction that deletes the account
      */
-    public function purge(User $user, ?User $admin = null): void
+    public function purge(User $user, ?User $admin = null, ?Closure $record = null): void
     {
         // A previously disabled account may still have links from before
         // revocation was enforced. Check before destructive storage work.
@@ -72,7 +77,7 @@ class UserAccountService
             }
         }
 
-        DB::transaction(function () use ($user, $admin): void {
+        DB::transaction(function () use ($user, $admin, $record): void {
             $locked = User::withTrashed()->whereKey($user->id)->lockForUpdate()->firstOrFail();
             $this->checkChatHolds($locked);
             $this->chatState->touchUserAndPeers($user);
@@ -140,6 +145,10 @@ class UserAccountService
                 ->where('involvable_id', $user->id)
                 ->delete();
 
+            // The history itself stays, unlinked by its foreign key.
+            PrivacyAuditLog::query()->where('user_id', $user->id)->toBase()->update(PrivacyAuditLog::NO_NETWORK_DETAILS);
+            MediaPlaybackAuditLog::query()->where('user_id', $user->id)->toBase()->update(['ip_address' => null, 'user_agent' => null]);
+
             $user->characters()->delete();
             FollowRequest::query()
                 ->where('requester_id', $user->id)
@@ -153,6 +162,9 @@ class UserAccountService
             }
             if (! $locked->forceDelete()) {
                 throw new \RuntimeException('Account deletion was cancelled.');
+            }
+            if ($record !== null) {
+                $record();
             }
         });
     }

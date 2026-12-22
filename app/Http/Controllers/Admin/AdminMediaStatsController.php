@@ -8,6 +8,7 @@ use App\Http\Requests\Admin\AdminMediaStatsRequest;
 use App\Models\Event;
 use App\Models\Media;
 use App\Models\MediaAccessEvent;
+use App\Support\LogRetention;
 use App\Support\PaginationMeta;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
@@ -91,9 +92,9 @@ class AdminMediaStatsController extends Controller
     {
         $media = Media::withTrashed()->where('ulid', $ulid)->firstOrFail();
         // Apply the same cutoff even between scheduled pruning runs.
-        $days = max(1, (int) config('media.access_log.retention_days'));
+        $days = LogRetention::days(config('media.access_log.retention_days'));
         $query = MediaAccessEvent::query()->where('media_id', $media->id)
-            ->where('created_at', '>=', now()->subDays($days))
+            ->when($days !== null, fn ($events) => $events->where('created_at', '>=', now()->subDays((int) $days)))
             ->with('user:id,name,display_name')
             ->orderByDesc('created_at')->orderByDesc('id');
         if ($kind = $request->validated('kind')) {

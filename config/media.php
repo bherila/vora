@@ -1,6 +1,7 @@
 <?php
 
 use App\Services\Media\HlsKeys;
+use App\Support\LogRetention;
 
 return [
 
@@ -328,13 +329,14 @@ return [
     | `retention_days`. Per-item daily counts (media_daily_stats) are kept and
     | anyone who can see an item can read its totals. The playback security
     | trail (media_playback_audit_logs, with IP addresses) is pruned after
-    | `playback_audit_retention_days`.
+    | `playback_audit_retention_days`. Blank, 0 or anything but a whole
+    | number of days keeps every record.
     |
     */
 
     'access_log' => [
-        'retention_days' => max(1, (int) env('MEDIA_ACCESS_LOG_RETENTION_DAYS', 90)),
-        'playback_audit_retention_days' => max(1, (int) env('MEDIA_PLAYBACK_AUDIT_RETENTION_DAYS', 90)),
+        'retention_days' => LogRetention::days(env('MEDIA_ACCESS_LOG_RETENTION_DAYS', 90)),
+        'playback_audit_retention_days' => LogRetention::days(env('MEDIA_PLAYBACK_AUDIT_RETENTION_DAYS', 90)),
     ],
 
 ];
