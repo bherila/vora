@@ -124,7 +124,8 @@ and named favorites. On desktop it also switches a photo larger than the
 screen to full size and back by click, drag, Esc and Z. An uploader journey
 compares a six-version group in the version picker and ungroups two versions at
 once. A hiding journey hides one version and then a whole photo for one attendee,
-undoes from the toast, and restores both from Hidden items. An organizer journey creates and edits an Event on its own pages,
+undoes from the toast, and restores both from Hidden items. Another hides several
+photos at once from Select mode, with one Undo. An organizer journey creates and edits an Event on its own pages,
 including the unsaved-changes prompt and the return to the Event.
 Physical-device and attendee pilot checks are tracked in
 [Event attendee UX validation](docs/event-ux-validation.md); emulation does not

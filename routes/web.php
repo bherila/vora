@@ -248,6 +248,8 @@ Route::middleware(['auth', 'approved'])->group(function () {
     Route::get('/me/hidden', [HiddenItemController::class, 'page'])->name('hidden-items');
     Route::get('/api/hidden-items', [HiddenItemController::class, 'index']);
     Route::post('/api/hidden-items', [HiddenItemController::class, 'store'])->middleware('throttle:60,1,hidden-items');
+    Route::post('/api/hidden-items/bulk', [HiddenItemController::class, 'storeSelection'])->middleware('throttle:20,1,hidden-items-bulk');
+    Route::delete('/api/hidden-items/bulk', [HiddenItemController::class, 'destroySelection'])->middleware('throttle:20,1,hidden-items-bulk-undo');
     Route::delete('/api/hidden-items/{ulid}', [HiddenItemController::class, 'destroy'])->whereUlid('ulid')->middleware('throttle:60,1,hidden-items');
     Route::get('/api/me/activity', [ActivityController::class, 'index'])->name('activity.api.index');
     Route::delete('/api/me/activity/comments/{ulid}', [ActivityController::class, 'destroyComment'])

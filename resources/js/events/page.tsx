@@ -31,7 +31,7 @@ import { libraryTerms, moduleEnabled, sitePreference } from '@/instance';
 import { BulkTransferActions } from '@/media/BulkTransferActions';
 import { GalleryBackToTop } from '@/media/GalleryBackToTop';
 import { useGallerySentinel, warmThumbnails } from '@/media/galleryLoading';
-import { hiddenMessage, hiddenToast, type HideResult, type HideScope, unhideMedia } from '@/media/hide';
+import { hiddenMessage, hiddenSelectionMessage, hiddenToast, hideError, type HideResult, type HideScope, HideSelectedAction, hideSelection, unhideMedia, unhideSelection } from '@/media/hide';
 import { MediaGrid } from '@/media/MediaGrid';
 import { MediaThumbnailGrid, THUMBNAIL_GRID_FIRST_ROW } from '@/media/MediaThumbnailGrid';
 import { prefetchAllowed, prefetchInto, preloadImage, TtlCache } from '@/media/prefetch';
@@ -218,9 +218,13 @@ export function EventsPage() {
   const nextRequest = useRef<AbortController | null>(null);
   const [firstPage, setFirstPage] = useState<number | null>(null);
   const detailPage = useRef<number | null>(null);
+  // Set to read this page and every loaded one after it again, together.
+  const reloadFrom = useRef<number | null>(null);
+  const loadedThrough = useRef(1);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [view, setView] = useState<GalleryView>(storedGalleryView);
   const [selecting, setSelecting] = useState(false);
+  const [hidingSelection, setHidingSelection] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -284,6 +288,7 @@ export function EventsPage() {
   // A dialog URL can name a later page while the list underneath still starts at one.
   const page = itemUlid && firstPage !== null ? firstPage : urlPage;
   const lastLoaded = meta?.current_page ?? page;
+  useEffect(() => { loadedThrough.current = lastLoaded; }, [lastLoaded]);
   // With one accessible Event, all media is that Event's: name it instead of
   // offering a choice. Presentation only: the listing still asks for whatever
   // the URL names, so the viewer's own uploads elsewhere stay listed.
@@ -412,8 +417,13 @@ export function EventsPage() {
     const base = viewerId + ':' + listingQuery(page, filters);
     const changed = previousListing.current !== base;
     previousListing.current = base;
-    const targetPage = changed ? page : detailPage.current ?? page;
+    // Within what is loaded now: the filters may have changed since it was set.
+    const spanStart = changed || reloadFrom.current === null ? null : Math.max(page, Math.min(reloadFrom.current, loadedThrough.current));
+    const targetPage = changed ? page : spanStart ?? detailPage.current ?? page;
+    reloadFrom.current = null;
     detailPage.current = null;
+    // Pages after the first, read once; polling reads only the first again.
+    const following = spanStart === null ? [] : Array.from({ length: Math.max(0, loadedThrough.current - spanStart) }, (_, index) => spanStart + index + 1);
     const key = listingQuery(targetPage, filters);
     // A page the viewer warmed while at the edge of this one; later polls fetch afresh.
     let warmed = prefetchCachesOf(prefetchCaches).listing.take(key);
@@ -424,7 +434,7 @@ export function EventsPage() {
       try {
         const request = warmed ? warmed.catch(() => fetchListing(key)) : fetchListing(key);
         warmed = undefined;
-        const result = await request;
+        const [result, ...later] = await Promise.all([request, ...following.splice(0).map((number) => fetchListing(listingQuery(number, filters)))]);
         if (!active) return;
         // Moderating or deleting the last item on a later page empties it; step back
         // to the last page that still has items instead of claiming none remain.
@@ -432,7 +442,7 @@ export function EventsPage() {
           replaceLocation(pageUrl(new URLSearchParams(window.location.search), { page: result.meta.last_page > 1 ? String(result.meta.last_page) : null }));
           return;
         }
-        put(result);
+        [result, ...later].forEach(put);
         if (pendingScrollRestore.current !== null) {
           const scroll = pendingScrollRestore.current;
           pendingScrollRestore.current = null;
@@ -595,6 +605,24 @@ export function EventsPage() {
     else closeItem();
     if (tile && !result.next_ulid) remove(tile.ulid);
     refresh();
+  };
+  // Hiding several moves every later item up, so the pages shown are read again
+  // from the first one that changed, and so are the pins. The gallery keeps its place.
+  const hideable = selectedItems.filter((item) => !item.owned && !item.review);
+  const hideSelected = async (): Promise<void> => {
+    const own = selectedItems.filter((item) => item.owned).length;
+    const from = Array.from(pages).find(([, listed]) => listed.data.some((item) => hideable.some(({ id }) => id === item.id)))?.[0] ?? page;
+    const reload = (): void => { reloadFrom.current = from; refresh(); };
+    setHidingSelection(true);
+    try {
+      const result = await hideSelection(hideable.map((item) => item.ulid));
+      const { message, description } = hiddenSelectionMessage(hideable, result.hidden, own);
+      hiddenToast(message, async () => { await unhideSelection(result.hides); reload(); }, description);
+      setSelecting(false);
+      setSelectedIds([]);
+      reload();
+    } catch (error) { toast.error(hideError(error)); }
+    finally { setHidingSelection(false); }
   };
   // In the review queue, move straight to the next waiting item.
   const moderated = (action: ReviewAction): void => {
@@ -765,6 +793,7 @@ export function EventsPage() {
     {tagButton}
     {canEditSelection && selectedItems.length > 1 && selectedItems.some(mergeable) && <Button size="sm" variant="outline" onClick={() => setEditPhotos('group')}><span>Merge<span className="max-sm:sr-only"> into group</span></span></Button>}
     {canOrganize && destinations.length > 0 && <Button size="sm" variant="outline" onClick={() => setEditPhotos('move')}><span>Move<span className="max-sm:sr-only"> to Event</span></span></Button>}
+    <HideSelectedAction count={hideable.length} own={selectedItems.filter((item) => item.owned).length} busy={hidingSelection} onHide={() => void hideSelected()} />
     <BulkTransferActions compact={compact} source="events" ulids={selectedItems.map((item) => item.ulid)} saveUlids={selectedItems.filter((item) => item.can_save_to_library).map((item) => item.ulid)} downloadUlids={selectedItems.filter((item) => item.download_url !== null).map((item) => item.ulid)} canSave={moduleEnabled('library') && selectedItems.some((item) => item.can_save_to_library)} onSaved={() => { setSelectedIds([]); refresh(); }} onClear={() => setSelectedIds([])} /></>}</div>;
 
   return <div className={`mx-auto w-full ${BROWSING_PAGE_WIDTH} space-y-3 sm:px-4 sm:py-4`} onPointerDownCapture={captureGalleryPointer} onClick={followInternalLink}>
