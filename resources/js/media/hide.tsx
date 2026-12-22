@@ -1,5 +1,5 @@
 import { Eye, EyeOff } from 'lucide-react';
-import { toast } from 'sonner';
+import { type ExternalToast, toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -25,9 +25,16 @@ export async function hideMedia(ulid: string, scope: HideScope): Promise<HideRes
   return ((await fetchWrapper.post('/api/hidden-items', { media: ulid, scope })) as { data: HideResult }).data;
 }
 
-/** Brings back everything one Hide covered. */
-export async function unhideMedia(hide: string): Promise<void> {
-  await fetchWrapper.delete(`/api/hidden-items/${encodeURIComponent(hide)}`);
+/** Undoes one Hide. Returns another hide that still covers the item, if there is one. */
+export async function unhideMedia(hide: string): Promise<ViewerHidden | null> {
+  const response = await fetchWrapper.delete(`/api/hidden-items/${encodeURIComponent(hide)}`) as { data?: { still_hidden?: ViewerHidden | null } } | null;
+  return response?.data?.still_hidden ?? null;
+}
+
+/** Says that the item is back, or why it stays hidden. */
+export function unhiddenToast(back: string, still: ViewerHidden | null, options?: ExternalToast): void {
+  if (still) toast.info(`Still hidden: you also hid ${still.whole_photo ? 'the whole photo' : 'this version on its own'}.`, options);
+  else toast.success(back, options);
 }
 
 /** Longer than a plain notice: it holds the quickest way back. */

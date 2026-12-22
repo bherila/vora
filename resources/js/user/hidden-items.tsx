@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { fetchWrapper } from '@/fetchWrapper';
 import { cn } from '@/lib/utils';
 import { type BorderCrop, CroppedImage } from '@/media/CroppedImage';
-import { hideError, hideMedia, unhideMedia } from '@/media/hide';
+import { hideError, hideMedia, unhiddenToast, unhideMedia } from '@/media/hide';
 import type { ViewerHidden } from '@/media/types';
 import { safeInternalUrl } from '@/security/dom-url';
 
@@ -103,6 +103,8 @@ export function HiddenItemsPage() {
   const [loading, setLoading] = useState(true);
   const [previews, setPreviews] = useState(false);
   const [busy, setBusy] = useState('');
+  // One change to the list at a time: a page read during Unhide would be out of date.
+  const changing = loading || busy !== '';
   const heading = useRef<HTMLHeadingElement>(null);
   const list = useRef<HTMLUListElement>(null);
   // Where focus goes once the card that held it is gone; empty for the heading.
@@ -124,7 +126,11 @@ export function HiddenItemsPage() {
         number += 1;
         page = await fetchPage(number);
       }
-      setEntries([...shown, ...added]);
+      // Undo can put a card back while this loads.
+      setEntries((current) => {
+        const kept = current ?? [];
+        return [...kept, ...added.filter(({ ulid }) => !kept.some((entry) => entry.ulid === ulid))];
+      });
       setTotal(page.meta.total);
       setHasMore(page.meta.has_more);
     } catch (reason) {
@@ -144,15 +150,15 @@ export function HiddenItemsPage() {
   }, [entries]);
 
   const unhide = async (entry: HiddenEntry): Promise<void> => {
-    if (entries === null) return;
+    if (entries === null || changing) return;
     setBusy(entry.ulid);
     try {
-      await unhideMedia(entry.ulid);
+      const still = await unhideMedia(entry.ulid);
       const index = entries.findIndex(({ ulid }) => ulid === entry.ulid);
       focusNext.current = (entries[index + 1] ?? entries[index - 1])?.ulid ?? '';
       setEntries((current) => current?.filter(({ ulid }) => ulid !== entry.ulid) ?? current);
       setTotal((value) => Math.max(0, value - 1));
-      toast.success(`${entry.media.type === 'video' ? 'Video' : entry.whole_photo ? 'Photo' : 'Version'} back in your view.`, {
+      unhiddenToast(`${entry.media.type === 'video' ? 'Video' : entry.whole_photo ? 'Photo' : 'Version'} back in your view.`, still, {
         action: {
           label: 'Undo',
           onClick: () => {
@@ -189,7 +195,7 @@ export function HiddenItemsPage() {
       </header>
       {!!entries?.length && <p className="text-sm text-muted-foreground" aria-live="polite">{total} hidden</p>}
       {!!entries?.length && <ul ref={list} className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5">
-        {entries.map((entry) => <HiddenCard key={entry.ulid} entry={entry} previews={previews} busy={busy === entry.ulid} onUnhide={() => void unhide(entry)} />)}
+        {entries.map((entry) => <HiddenCard key={entry.ulid} entry={entry} previews={previews} busy={changing} onUnhide={() => void unhide(entry)} />)}
       </ul>}
       {entries?.length === 0 && !hasMore && !loading && <div className="rounded-lg border border-dashed p-10 text-center">
         <EyeOff aria-hidden="true" className="mx-auto mb-3 size-8 text-muted-foreground" />
@@ -198,7 +204,7 @@ export function HiddenItemsPage() {
       </div>}
       {loading && <p role="status" className="text-sm text-muted-foreground">Loading hidden items…</p>}
       {error && <div role="alert" className="flex items-center gap-3 text-sm text-destructive"><p>{error}</p><Button type="button" variant="outline" size="sm" onClick={() => void load(entries ?? [])}>Try again</Button></div>}
-      {hasMore && !loading && !error && <div className="flex justify-center"><Button type="button" variant="outline" onClick={() => void load(entries ?? [])}>Show more</Button></div>}
+      {hasMore && !loading && !error && <div className="flex justify-center"><Button type="button" variant="outline" disabled={changing} onClick={() => void load(entries ?? [])}>Show more</Button></div>}
       <Toaster position="top-right" richColors closeButton />
     </main>
   );

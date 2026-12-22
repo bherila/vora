@@ -29,7 +29,7 @@ import { ChapterEditor } from '@/media/ChapterEditor';
 import { ChapterList } from '@/media/ChapterList';
 import { chapterListProblems } from '@/media/chapters';
 import { GalleryRestriction } from '@/media/GalleryRestriction';
-import { HiddenCover, hiddenMessage, hiddenToast, hideMedia, unhideMedia } from '@/media/hide';
+import { HiddenCover, hiddenMessage, hiddenToast, hideMedia, unhiddenToast, unhideMedia } from '@/media/hide';
 import { MediaDiscussion } from '@/media/MediaDiscussion';
 import { MediaPlayer } from '@/media/MediaPlayer';
 import { MEDIA_STAGE_CLASS, MediaViewerHeader, useHeaderReveal } from '@/media/MediaViewerHeader';
@@ -219,8 +219,8 @@ export function MediaViewPage() {
       setCapturing(false);
       setItem((current) => current === null ? current : { ...current, viewer_hidden: result });
       hiddenToast(hiddenMessage(item.type, 'photo'), async () => {
-        await unhideMedia(result.ulid);
-        setItem((current) => current === null ? current : { ...current, viewer_hidden: null });
+        const still = await unhideMedia(result.ulid);
+        setItem((current) => current === null ? current : { ...current, viewer_hidden: still });
       });
     } catch (err) {
       toast.error(getErrorMessage(err));
@@ -232,9 +232,9 @@ export function MediaViewPage() {
     if (viewerHidden === null) return;
     setHideBusy(true);
     try {
-      await unhideMedia(viewerHidden.ulid);
-      setItem((current) => current === null ? current : { ...current, viewer_hidden: null });
-      toast.success(`${isVideo ? 'Video' : 'Photo'} back in your view.`);
+      const still = await unhideMedia(viewerHidden.ulid);
+      setItem((current) => current === null ? current : { ...current, viewer_hidden: still });
+      unhiddenToast(`${isVideo ? 'Video' : 'Photo'} back in your view.`, still);
     } catch (err) {
       toast.error(getErrorMessage(err));
     } finally {
@@ -296,8 +296,11 @@ export function MediaViewPage() {
         nav={<NeighbourNav neighbours={neighbours} settled={!imageSettles || imageSettled} label={fromExplore ? 'Explore' : 'Gallery'} variant="compact" />}
         actions={(
           <>
-            {!covered && item.favorited !== undefined && <FavoriteButton type="media" id={item.id} initialFavorited={item.favorited} labelClassName="sr-only sm:not-sr-only" />}
-            {!covered && (item.can_save_to_library || item.library_item_ulid) && <SaveToLibraryButton mediaUlid={item.ulid} savedUlid={item.library_item_ulid ?? null} />}
+            {/* Kept while the cover is up: each button holds what the viewer changed on this page. */}
+            <span className={covered ? 'hidden' : 'contents'}>
+              {item.favorited !== undefined && <FavoriteButton type="media" id={item.id} initialFavorited={item.favorited} labelClassName="sr-only sm:not-sr-only" />}
+              {(item.can_save_to_library || item.library_item_ulid) && <SaveToLibraryButton mediaUlid={item.ulid} savedUlid={item.library_item_ulid ?? null} />}
+            </span>
             {editable && profiles && <Button asChild size="sm" variant="outline"><a href={`/m/${encodeURIComponent(item.ulid)}/edit`}>Edit</a></Button>}
             {hasMenu && (
               <DropdownMenu>

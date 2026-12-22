@@ -22,7 +22,7 @@ import { libraryTerms, moduleEnabled } from '@/instance';
 import { cn } from '@/lib/utils';
 import { SaveToggle, useSaveToggle } from '@/library/SaveToggle';
 import { GalleryRestriction } from '@/media/GalleryRestriction';
-import { HIDDEN_ITEMS_PATH, HiddenCover, HideAction, hideMedia, type HideResult, type HideScope, unhideMedia } from '@/media/hide';
+import { HIDDEN_ITEMS_PATH, HiddenCover, HideAction, hideMedia, type HideResult, type HideScope, unhiddenToast, unhideMedia } from '@/media/hide';
 import { MediaDiscussion } from '@/media/MediaDiscussion';
 import { MediaPlayer } from '@/media/MediaPlayer';
 import { MediaViewerHeader, useHeaderReveal } from '@/media/MediaViewerHeader';
@@ -272,8 +272,8 @@ export function EventMediaDialog({ item, isAdmin = false, pin, onClose, onDelete
     if (!viewerHidden) return;
     setBusy(true);
     try {
-      await unhideMedia(viewerHidden.ulid);
-      toast.success(viewerHidden.whole_photo || item.type === 'video' ? `Back in ${item.event?.name ?? 'your galleries'}.` : 'Version back in view.');
+      const still = await unhideMedia(viewerHidden.ulid);
+      unhiddenToast(viewerHidden.whole_photo || item.type === 'video' ? `Back in ${item.event?.name ?? 'your galleries'}.` : 'Version back in view.', still);
       onUnhidden?.();
     } catch (error) { toast.error(eventError(error)); }
     finally { setBusy(false); }

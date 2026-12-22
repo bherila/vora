@@ -149,8 +149,12 @@ class HiddenItemsTest extends TestCase
             ->assertJsonPath('data.0.ulid', $set)->assertJsonPath('data.0.versions', 3)
             ->assertJsonPath('data.0.whole_photo', true)->assertJsonPath('data.0.media.ulid', $second->ulid);
 
+        // One that only joined later was never theirs to hide: ungrouped, it is another photo.
+        $late->forceFill(['curated_group_ulid' => (string) Str::ulid()])->save();
+        $this->assertSame([$late->ulid], $this->gallery());
+
         $this->deleteJson("/api/hidden-items/{$set}")->assertOk();
-        $this->assertEqualsCanonicalizing([$late->ulid, $third->ulid], $this->gallery());
+        $this->assertEqualsCanonicalizing([$late->ulid, $best->ulid, $third->ulid], $this->gallery());
     }
 
     public function test_undoing_all_versions_keeps_one_hidden_before(): void
@@ -158,8 +162,45 @@ class HiddenItemsTest extends TestCase
         [$best, $second] = $this->versions();
         $this->hide($best, 'version');
         $set = $this->hide($second)->assertCreated()->json('data.ulid');
-        $this->deleteJson("/api/hidden-items/{$set}");
+        $this->deleteJson("/api/hidden-items/{$set}")->assertOk()->assertJsonPath('data.still_hidden', null);
         $this->assertSame([$second->ulid], $this->gallery());
+    }
+
+    public function test_hiding_the_whole_photo_from_a_version_hidden_before_keeps_the_two_apart(): void
+    {
+        [$best, $second] = $this->versions();
+        $first = $this->hide($best, 'version')->json('data.ulid');
+        // Another tab still shows that version, and hides them all from there.
+        $whole = $this->hide($best)->assertCreated()->assertJsonPath('data.whole_photo', true)->json('data.ulid');
+        $this->assertNotSame($first, $whole);
+        $this->assertSame([], $this->gallery());
+
+        $this->deleteJson("/api/hidden-items/{$whole}")->assertOk();
+        $this->assertSame([$second->ulid], $this->gallery());
+    }
+
+    public function test_hiding_the_whole_photo_when_every_version_was_hidden_covers_later_ones(): void
+    {
+        $versions = $this->versions();
+        foreach ($versions as $version) {
+            $this->hide($version, 'version')->assertCreated();
+        }
+        $this->hide($versions[0])->assertCreated()->assertJsonPath('data.whole_photo', true);
+        $this->eventPhoto(['curated_group_ulid' => $versions[0]->curated_group_ulid], 4000);
+        $this->assertSame([], $this->gallery());
+    }
+
+    public function test_unhiding_says_when_another_hide_still_covers_the_item(): void
+    {
+        [$best, $second] = $this->versions();
+        $one = $this->hide($best, 'version')->json('data.ulid');
+        $whole = $this->hide($second)->json('data.ulid');
+
+        $this->deleteJson("/api/hidden-items/{$one}")->assertOk()
+            ->assertJsonPath('data.still_hidden', ['ulid' => $whole, 'whole_photo' => true]);
+        $this->assertSame([], $this->gallery());
+        $this->deleteJson("/api/hidden-items/{$whole}")->assertOk()->assertJsonPath('data.still_hidden', null);
+        $this->assertSame([$best->ulid], $this->gallery());
     }
 
     public function test_versions_the_app_grouped_by_itself_are_hidden_together(): void
@@ -186,7 +227,7 @@ class HiddenItemsTest extends TestCase
         [$best] = $this->versions();
         $mine = $this->eventPhoto(['user_id' => $this->viewer->id, 'curated_group_ulid' => $best->curated_group_ulid], 500);
 
-        $this->hide($best)->assertCreated();
+        $this->hide($best)->assertCreated()->assertJsonPath('data.next_ulid', $mine->ulid);
         $this->assertSame([$mine->ulid], $this->gallery());
         $this->assertNull($this->details($mine)['viewer_hidden']);
         $this->hide($mine)->assertUnprocessable();

@@ -39,7 +39,6 @@ jest.mock('@/media/MediaPlayer', () => {
 
   return { MediaPlayer: MockMediaPlayer };
 });
-jest.mock('@/components/favorite-button', () => ({ FavoriteButton: () => null }));
 jest.mock('@/components/report-button', () => ({ ReportButton: () => null }));
 jest.mock('sonner', () => ({
   Toaster: () => null,
@@ -319,8 +318,10 @@ it('marks itself immersive and lets a tap on the media bring back the header on 
 it('hides an item from the menu, covers it in place, and shows it once without unhiding', async () => {
   jest.mocked(fetchWrapper.post).mockResolvedValue({ data: { ulid: 'hide-one', whole_photo: true, next_ulid: null } });
   jest.mocked(fetchWrapper.delete).mockResolvedValue({});
-  mockReadInitialData.mockReturnValue({ mediaView: { ...mediaItem(false), can_hide: true, viewer_hidden: null } });
+  mockReadInitialData.mockReturnValue({ mediaView: { ...mediaItem(false), can_hide: true, favorited: false, viewer_hidden: null } });
   const { container } = render(<MediaViewPage />);
+  fireEvent.click(screen.getByRole('button', { name: /favorite/i }));
+  await waitFor(() => expect(screen.getByRole('button', { name: /favorite/i })).toHaveAttribute('aria-pressed', 'true'));
   fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Hide' }));
   expect(await screen.findByRole('heading', { name: 'You hid this photo' })).toBeInTheDocument();
@@ -329,6 +330,7 @@ it('hides an item from the menu, covers it in place, and shows it once without u
 
   fireEvent.click(screen.getByRole('button', { name: 'Show once' }));
   expect(container.querySelector('[data-test="media-stage"]')).not.toBeNull();
+  expect(screen.getByRole('button', { name: /favorite/i })).toHaveAttribute('aria-pressed', 'true');
   expect(fetchWrapper.delete).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Unhide' }));

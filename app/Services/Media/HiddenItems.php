@@ -78,24 +78,36 @@ class HiddenItems
             if ($existing instanceof MediaHide && ($existing->whole_photo || ! $wholePhoto)) {
                 return $existing;
             }
-            if ($existing instanceof MediaHide) {
-                $existing->update(['whole_photo' => true]);
-            }
-            $set = $existing instanceof MediaHide ? $existing->set_ulid : (string) Str::ulid();
+            $set = (string) Str::ulid();
             // Versions hidden on their own before keep their own entry, so
             // undoing this leaves them hidden.
             MediaHide::query()->insertOrIgnore(array_map(fn (int $id): array => [
                 'set_ulid' => $set, 'user_id' => $viewer->id, 'media_id' => $id,
                 'whole_photo' => $wholePhoto, 'created_at' => now(), 'updated_at' => now(),
             ], $ids));
+            $hide = MediaHide::query()->where('user_id', $viewer->id)->where('set_ulid', $set)->orderBy('id')->first();
+            if ($hide === null) {
+                // Every version had an entry already: this one now stands for the photo.
+                $hide = $anchor()->firstOrFail();
+                $hide->update(['whole_photo' => true]);
+            }
 
-            return $anchor()->firstOrFail();
+            return $hide;
         });
     }
 
-    public function unhide(User $viewer, string $setUlid): void
+    /**
+     * Undo one Hide.
+     *
+     * @return MediaHide|null another hide that still covers the item it stood for
+     */
+    public function unhide(User $viewer, string $setUlid): ?MediaHide
     {
-        MediaHide::query()->where('user_id', $viewer->id)->where('set_ulid', $setUlid)->delete();
+        $set = MediaHide::query()->where('user_id', $viewer->id)->where('set_ulid', $setUlid);
+        $media = (clone $set)->orderBy('id')->first()?->media;
+        $set->delete();
+
+        return $media instanceof Media ? $this->covering($viewer, $media) : null;
     }
 
     /** The viewer's hide that covers this item, or null when it is not hidden. */
