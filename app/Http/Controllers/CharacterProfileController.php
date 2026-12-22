@@ -102,7 +102,7 @@ class CharacterProfileController extends Controller
         [$character, $viewer] = $this->resolveCharacter($request, $ulid);
 
         $paginator = $this->queries->posts($character->user, $viewer, $character)
-            ->with(Post::listingRelations())->withCount('attachments')
+            ->with(Post::listingRelations($viewer))->withCount(Post::attachmentCount($viewer))
             ->withEngagementCounts($viewer)
             ->latest()
             ->paginate((int) config('media.page_size', 24));

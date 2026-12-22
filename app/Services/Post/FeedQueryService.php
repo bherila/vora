@@ -11,6 +11,7 @@ use App\Models\Post;
 use App\Models\User;
 use App\Services\Moderation\RestrictionGate;
 use App\Support\FollowGraph;
+use App\Support\HideGraph;
 use App\Support\MuteGraph;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
@@ -49,9 +50,10 @@ class FeedQueryService
             })
             ->whereHas('user', fn (Builder $query) => $query->active()->whereNotNull('approved_at'))
             ->viewableBy($viewer)
-            ->with(Post::listingRelations())->withCount('attachments');
+            ->with(Post::listingRelations($viewer))->withCount(Post::attachmentCount($viewer));
 
         MuteGraph::excludeMutedIdentities($query, $viewerId, 'posts.user_id', 'posts.character_id');
+        HideGraph::excludeHiddenUpdates($query, $viewerId);
 
         if (! $this->canViewNonOwnedMedia($viewer)) {
             $mediaMorph = (new Media)->getMorphClass();

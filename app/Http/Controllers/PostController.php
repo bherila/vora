@@ -11,6 +11,7 @@ use App\Services\Favorites\FavoriteService;
 use App\Services\Media\MediaResponseService;
 use App\Services\Moderation\RestrictionGate;
 use App\Services\Post\PostService;
+use App\Support\HideGraph;
 use App\Support\InstanceFeatures;
 use App\Support\PostPresenter;
 use Illuminate\Http\JsonResponse;
@@ -46,7 +47,7 @@ class PostController extends Controller
 
         $posts = Post::query()
             ->where('user_id', $user?->id)
-            ->with(Post::listingRelations())->withCount('attachments')
+            ->with(Post::listingRelations($user))->withCount(Post::attachmentCount($user))
             ->withEngagementCounts($user)
             ->latest()
             ->get();
@@ -76,7 +77,7 @@ class PostController extends Controller
             $request->contextInterestId(),
         );
 
-        $post->load(Post::listingRelations())->loadCount('attachments');
+        $post->load(Post::listingRelations($user))->loadCount(Post::attachmentCount($user));
 
         return response()->json([
             'success' => true,
@@ -103,7 +104,7 @@ class PostController extends Controller
         $post = Post::query()->where('ulid', $ulid)->withEngagementCounts($request->user())->first();
         $this->authorizeOr404('view', $post);
 
-        $post->load(Post::listingRelations())->loadCount('attachments');
+        $post->load(Post::listingRelations($request->user()))->loadCount(Post::attachmentCount($request->user()));
 
         return $this->present($post, $request->user());
     }
@@ -120,8 +121,11 @@ class PostController extends Controller
         $this->authorizeOr404('view', $post);
 
         $viewer = $request->user();
-        $page = $post->attachments()
-            ->with('attachable')
+        $attachments = $post->attachments();
+        if ($viewer instanceof User) {
+            HideGraph::excludeHiddenAttachments($attachments->getQuery(), $viewer->id);
+        }
+        $page = $attachments->with('attachable')
             ->paginate(Post::ATTACHMENT_PAGE_SIZE, ['*'], 'page', $request->page());
 
         return response()->json([

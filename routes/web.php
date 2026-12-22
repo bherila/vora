@@ -45,6 +45,7 @@ use App\Http\Controllers\ExploreController;
 use App\Http\Controllers\FavoriteController;
 use App\Http\Controllers\FeedController;
 use App\Http\Controllers\Follow\FollowController;
+use App\Http\Controllers\HiddenItemController;
 use App\Http\Controllers\IdentityController;
 use App\Http\Controllers\InterestController;
 use App\Http\Controllers\LibraryBulkController;
@@ -82,6 +83,7 @@ use App\Http\Controllers\YourMediaController;
 use App\Services\Auth\SignIn;
 use App\Services\Branding\AppIcon;
 use App\Services\Media\AccountStorageUsage;
+use App\Services\Media\HiddenItems;
 use App\Support\InstanceFeatures;
 use BWH\Auth\Http\Middleware\OAuthEndpointCors;
 use BWH\Auth\OAuth\Server\OAuthProtectedResource;
@@ -210,6 +212,8 @@ Route::middleware('auth')->group(function () {
             'web_push_public_key' => config('webpush.vapid.public_key'),
             'web_push_subscription_count' => $user->pushSubscriptions()->count(),
             'storage_usage' => $storageUsage->forUser($user),
+            // Null hides the Privacy card: the Hidden items page needs an approved account.
+            'hidden_item_count' => $user->isApproved() ? app(HiddenItems::class)->count($user) : null,
             'can_manage_interests' => (bool) (! $user->is_disabled && $user->hasVerifiedEmail() && $user->isApproved()),
         ]]]);
     })->name('user.settings');
@@ -240,6 +244,11 @@ Route::middleware(['auth', 'approved'])->group(function () {
     Route::get('/me/privacy', PrivacyCheckController::class)->name('privacy-check');
     // Every instance: unsubmitted uploads must never be stranded (profiles off included).
     Route::get('/me/media', YourMediaController::class)->name('your-media');
+    // Every instance: each viewer's own Hide list, from Event photos and Explore alike.
+    Route::get('/me/hidden', [HiddenItemController::class, 'page'])->name('hidden-items');
+    Route::get('/api/hidden-items', [HiddenItemController::class, 'index']);
+    Route::post('/api/hidden-items', [HiddenItemController::class, 'store'])->middleware('throttle:60,1,hidden-items');
+    Route::delete('/api/hidden-items/{ulid}', [HiddenItemController::class, 'destroy'])->whereUlid('ulid')->middleware('throttle:60,1,hidden-items');
     Route::get('/api/me/activity', [ActivityController::class, 'index'])->name('activity.api.index');
     Route::delete('/api/me/activity/comments/{ulid}', [ActivityController::class, 'destroyComment'])
         ->name('activity.comments.destroy');
@@ -573,7 +582,9 @@ Route::middleware(['auth', 'approved'])->group(function () {
 |--------------------------------------------------------------------------
 */
 Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('admin')->name('admin.')->group(function () {
-    Route::get('/work-queue', AdminWorkQueueController::class)->name('work-queue');
+    Route::get('/', AdminWorkQueueController::class)->name('home');
+    // The work queue's address before it became the landing page.
+    Route::get('/work-queue', fn () => redirect()->route('admin.home'))->name('work-queue');
     Route::get('/users', [AdminUserController::class, 'index'])->name('users');
     Route::get('/invites', [AdminInviteController::class, 'index'])->name('invites');
     Route::get('/audit-log', [AdminAuditController::class, 'index'])->name('audit-log');

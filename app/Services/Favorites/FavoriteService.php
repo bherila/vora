@@ -14,10 +14,12 @@ use App\Services\Media\MediaResponseService;
 use App\Services\Media\PdqImageService;
 use App\Services\Moderation\RestrictionGate;
 use App\Services\Privacy\ProfileGate;
+use App\Support\HideGraph;
 use App\Support\InstanceFeatures;
 use App\Support\UserPresenter;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 
@@ -123,9 +125,28 @@ class FavoriteService
                 && ! $viewer->isAdmin()
             ))
             ->filter(fn (Model $item): bool => $this->canViewerSee($viewer, $item))
+            ->pipe(fn (Collection $items): Collection => $this->withoutHidden($items, $viewer))
             ->map(fn (Model $item): array => $this->present($item, $viewer))
             ->values()
             ->all();
+    }
+
+    /**
+     * Media the viewer hid from their own view leaves their view of every
+     * favorites list, their own included.
+     *
+     * @param  Collection<int, Model>  $items
+     * @return Collection<int, Model>
+     */
+    private function withoutHidden(Collection $items, User $viewer): Collection
+    {
+        $ids = $items->filter(fn (Model $item): bool => $item instanceof Media)->map(fn (Model $item): int => (int) $item->getKey());
+        if ($ids->isEmpty()) {
+            return $items;
+        }
+        $hidden = HideGraph::onlyHidden(Media::query()->whereKey($ids->all()), $viewer->id)->pluck('media.id')->flip();
+
+        return $items->reject(fn (Model $item): bool => $item instanceof Media && $hidden->has($item->id));
     }
 
     /**

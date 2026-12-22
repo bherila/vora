@@ -260,6 +260,9 @@ class Media extends Model
             }
         });
         static::saved(fn (Media $media) => app(PhotoVersionGroups::class)->assign($media));
+        // A soft delete ends an Event pin too: restoring the upload publishes
+        // it again, but does not put it back above the gallery.
+        static::deleted(fn (Media $media) => EventMediaPin::query()->where('media_id', $media->id)->delete());
     }
 
     /**

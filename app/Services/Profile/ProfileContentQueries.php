@@ -14,6 +14,7 @@ use App\Models\StoryAuthor;
 use App\Models\User;
 use App\Services\Moderation\RestrictionGate;
 use App\Services\Privacy\ProfileGate;
+use App\Support\HideGraph;
 use App\Support\InstanceFeatures;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -57,6 +58,7 @@ class ProfileContentQueries
 
         $this->scopeToIdentity($query, $character);
         $this->hideUnapprovedFromOthers($query, $viewer, $user);
+        HideGraph::excludeHidden($query, $viewer->id);
 
         return $query;
     }
@@ -76,6 +78,7 @@ class ProfileContentQueries
 
         $this->scopeToIdentity($query, $character);
         $this->hideUnapprovedFromOthers($query, $viewer, $user);
+        HideGraph::excludeHiddenUpdates($query, $viewer->id);
 
         return $query;
     }

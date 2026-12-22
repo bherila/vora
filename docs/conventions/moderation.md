@@ -125,6 +125,23 @@ Every action except Dismiss asks first and lists what it does:
 A reported profile or message has no content row to remove, so only the account
 actions apply to it.
 
+## The admin work queue
+
+`/admin` lists what waits for an administrator, then every admin page.
+`App\Services\Admin\AdminWorkQueue` counts the queues once per page, and the
+**Admin** menu shows their total. If counting fails, `/admin` offers a retry and
+the menu leaves the number out.
+
+- A row's count is exactly what its link lists. Add a row only for something an
+  administrator's decision clears, with a link to a list of just those items.
+- Nothing is in two rows, so the total counts each item once. Event uploads
+  awaiting review have their own row and are left out of Media. While Events is
+  off they are counted under Media.
+- A feature that is off has no row and no menu link
+  (`App\Services\Admin\AdminMenu`).
+- Post comments publish approved, so none wait. Duplicate clusters, photo
+  borders and deleted content have no "reviewed" state to clear.
+
 ## Admin activity is recorded
 
 Changes an administrator makes to someone's account or to the site write a row

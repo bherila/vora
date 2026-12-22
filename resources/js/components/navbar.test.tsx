@@ -95,9 +95,9 @@ describe('Navbar account and identity menu', () => {
 
   it('shares grouped admin links between the keyboard menu and a collapsed mobile section', async () => {
     render(<Navbar authenticated navItems={[{ label: 'Events', href: '/events' }]}
-      adminMenu={{ label: 'Admin', items: [
+      adminMenu={{ label: 'Admin', badge: 0, items: [
         { type: 'link', section: 'People', label: 'Users', href: '/admin/users' },
-        { type: 'link', section: 'Moderation', label: 'Abuse reports (2)', href: '/admin/reports' },
+        { type: 'link', section: 'Moderation', label: 'Abuse reports', href: '/admin/reports' },
       ] }}
       accountMenu={accountMenu} guestMenuItems={[]} />);
     const trigger = screen.getByRole('button', { name: 'Admin' });
@@ -108,7 +108,7 @@ describe('Navbar account and identity menu', () => {
     expect(screen.getByText('People')).toBeVisible();
     expect(screen.getByText('Moderation')).toBeVisible();
     fireEvent.keyDown(users, { key: 'ArrowDown' });
-    const reports = screen.getByRole('menuitem', { name: 'Abuse reports (2)' });
+    const reports = screen.getByRole('menuitem', { name: 'Abuse reports' });
     await waitFor(() => expect(reports).toHaveFocus());
     fireEvent.keyDown(reports, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
@@ -119,7 +119,23 @@ describe('Navbar account and identity menu', () => {
     expect(toggle.parentElement).not.toHaveAttribute('open');
     fireEvent.click(toggle);
     expect(screen.getByRole('link', { name: 'Users' })).toHaveAttribute('href', '/admin/users');
-    expect(screen.getByRole('link', { name: 'Abuse reports (2)' })).toHaveAttribute('href', '/admin/reports');
+    expect(screen.getByRole('link', { name: 'Abuse reports' })).toHaveAttribute('href', '/admin/reports');
+  });
+
+  it('shows the total waiting on the Admin menu, on desktop and in the drawer', () => {
+    const items = [{ type: 'link' as const, section: 'People', label: 'Users', href: '/admin/users' }];
+    const navbar = (badge: number | null) => <Navbar authenticated navItems={[]} adminMenu={{ label: 'Admin', badge, items }}
+      accountMenu={accountMenu} guestMenuItems={[]} />;
+    const { container, rerender } = render(navbar(1204));
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle navigation menu' }));
+
+    expect(screen.getByRole('button', { name: 'Admin (1,204) waiting for review' })).toBeVisible();
+    expect(container.querySelector('summary')).toHaveTextContent('Admin (1,204) waiting for review');
+
+    // Left out when it could not be counted, as when nothing waits.
+    rerender(navbar(null));
+    expect(screen.getByRole('button', { name: 'Admin' })).toBeVisible();
+    expect(container.querySelector('summary')).toHaveTextContent(/^Admin$/);
   });
 
   it('makes invalid desktop, mobile, admin, and account destinations inert', () => {

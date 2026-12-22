@@ -98,6 +98,11 @@ class PhotoDisplayUpgradeTest extends TestCase
             $this->assertSame($own, $this->get($url)->assertOk()->streamedContent());
             $better->forceFill($before)->save();
         }
+        // Hiding the better version never leaves its pixels behind the other one.
+        $hide = $this->postJson('/api/hidden-items', ['media' => $better->ulid, 'scope' => 'version'])->assertCreated()->json('data.ulid');
+        $this->assertSame($own, $this->get($url)->assertOk()->streamedContent());
+        $this->deleteJson("/api/hidden-items/{$hide}")->assertOk();
+        $this->get($url)->assertOk()->assertHeader('Cache-Control', 'no-store, private');
         Block::create(['blocker_id' => $better->user_id, 'blocked_user_id' => $this->viewer->id]);
         $this->assertSame($own, $this->get($url)->assertOk()->streamedContent());
     }

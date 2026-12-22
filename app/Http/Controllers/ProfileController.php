@@ -11,6 +11,7 @@ use App\Http\Requests\Profile\CompleteProfilePictureRequest;
 use App\Http\Requests\Profile\StoreProfilePictureRequest;
 use App\Http\Requests\Profile\UpdateProfileRequest;
 use App\Models\Media;
+use App\Models\MediaHide;
 use App\Models\Mute;
 use App\Models\PostComment;
 use App\Models\PostReaction;
@@ -461,6 +462,7 @@ class ProfileController extends Controller
             ->where('user_id', $user->id)
             ->latest()
             ->get();
+        $hides = MediaHide::query()->where('user_id', $user->id)->with('media:id,ulid')->latest('id')->get();
 
         return response()->json([
             'success' => true,
@@ -587,6 +589,11 @@ class ProfileController extends Controller
                     'muted_user_id' => $mute->muted_user_id,
                     'muted_character_id' => $mute->muted_character_id,
                     'created_at' => $mute->created_at?->toIso8601String(),
+                ])->values(),
+                'hidden_items' => $hides->map(fn (MediaHide $hide): array => [
+                    'media_ulid' => $hide->media?->ulid,
+                    'whole_photo' => $hide->whole_photo,
+                    'created_at' => $hide->created_at?->toIso8601String(),
                 ])->values(),
                 'notifications' => $user->notifications()->latest()->get()->map(fn ($notification): array => [
                     'id' => $notification->id,

@@ -4,15 +4,19 @@ namespace Tests\Feature\Admin;
 
 use App\Enums\MediaPurpose;
 use App\Enums\ReportStatus;
-use App\Http\Controllers\Admin\AdminWorkQueueController;
 use App\Models\Event;
+use App\Models\InterestRequest;
 use App\Models\Media;
 use App\Models\Post;
 use App\Models\Report;
 use App\Models\Story;
 use App\Models\User;
+use App\Services\Admin\AdminWorkQueue;
 use App\Services\FileStorageService;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Testing\TestResponse;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -20,15 +24,39 @@ class AdminWorkQueueTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_only_active_approved_administrators_reach_the_summary(): void
+    public function test_only_active_approved_administrators_reach_the_landing_page(): void
     {
-        User::factory()->admin()->create(['id' => 1]);
+        $this->get('/admin')->assertRedirect('/login');
+        $this->get('/admin/work-queue')->assertRedirect('/login');
+        $admin = User::factory()->admin()->create(['id' => 1]);
         foreach ([
             User::factory()->approved()->create(),
             User::factory()->admin()->disabled()->create(),
             User::factory()->admin()->create(['approved_at' => null]),
         ] as $user) {
+            $this->actingAs($user)->getJson('/admin')->assertForbidden();
             $this->actingAs($user)->getJson('/admin/work-queue')->assertForbidden();
+        }
+
+        $this->actingAs($admin)->get('/admin')->assertOk();
+        $this->get('/admin/work-queue')->assertRedirect('/admin');
+    }
+
+    public function test_the_landing_page_lists_every_admin_menu_page_by_section(): void
+    {
+        config(['instance.modules.events' => true, 'instance.modules.stories' => false]);
+        $page = $this->actingAs(User::factory()->admin()->create())->get('/admin')->assertOk();
+        $menu = $this->navbar($page)['adminMenu']['items'];
+        preg_match('/<nav aria-label="Admin pages".*?<\/nav>/s', (string) $page->getContent(), $index);
+        preg_match_all('/<a href="([^"]+)"/', $index[0] ?? '', $links);
+
+        // Everything but the page itself, and nothing the menu leaves out.
+        $this->assertSame('/admin', $menu[0]['href']);
+        $this->assertSame(array_column(array_slice($menu, 1), 'href'), $links[1]);
+        $this->assertContains('/events/organizer', $links[1]);
+        $this->assertNotContains('/admin/stories', $links[1]);
+        foreach ($links[1] as $href) {
+            $this->get($href)->assertOk();
         }
     }
 
@@ -56,9 +84,12 @@ class AdminWorkQueueTest extends TestCase
         Story::factory()->for($admin)->create();
         Post::factory()->for($admin)->count(2)->create();
         Post::factory()->for($admin)->approved()->create();
+        foreach (['pending', 'pending', 'approved', 'rejected'] as $index => $status) {
+            InterestRequest::create(['user_id' => $admin->id, 'name' => "Interest {$index}", 'status' => $status]);
+        }
 
-        $page = $this->actingAs($admin)->get('/admin/work-queue')->assertOk();
-        $counts = ['reports' => 1, 'users' => 1, 'media' => 2, 'media_requested' => 3, 'stories' => 1, 'posts' => 2];
+        $page = $this->actingAs($admin)->get('/admin')->assertOk();
+        $counts = ['reports' => 1, 'users' => 1, 'media' => 2, 'media_requested' => 3, 'stories' => 1, 'posts' => 2, 'interests' => 2];
         $page->assertViewHas('queueCounts', $counts)->assertSee('Review requests for hidden media');
         $links = [
             'reports' => '/admin/reports?status=open',
@@ -68,15 +99,19 @@ class AdminWorkQueueTest extends TestCase
             'stories' => '/admin/stories?status=pending',
             'posts' => '/admin/posts?status=pending',
         ];
-        foreach ($counts as $key => $count) {
+        foreach (array_intersect_key($counts, $links) as $key => $count) {
             // Each row links to the list its count is taken from, and that list
             // holds exactly as many rows.
             $page->assertSee('href="'.$links[$key].'"', false);
             $this->getJson('/api'.$links[$key])->assertOk()->assertJsonPath('meta.total', $count);
         }
+        // The interests page opens with the pending requests, on one page.
+        $page->assertSee('Requests for new interests')->assertSee('href="/admin/interests"', false);
+        $this->getJson('/api/admin/interest-requests')->assertOk()->assertJsonCount($counts['interests'], 'data');
+        $this->assertSame(array_sum($counts), $this->navbar($page)['adminMenu']['badge']);
     }
 
-    public function test_event_review_matches_the_gallery_including_videos_still_preparing(): void
+    public function test_event_uploads_are_counted_once_and_each_list_matches_its_row(): void
     {
         config(['instance.modules.events' => true]);
         $admin = User::factory()->admin()->create();
@@ -84,36 +119,107 @@ class AdminWorkQueueTest extends TestCase
         $event = Event::create(['name' => 'Reception', 'visibility' => 'everyone', 'timezone' => 'UTC']);
         $attributes = ['purpose' => MediaPurpose::Event, 'event_id' => $event->id, 'discoverable' => false];
         $this->partialMock(FileStorageService::class)->shouldReceive('getSignedViewUrl', 'getSignedDownloadUrl')->andReturn('https://storage.example.test/review');
-        Media::factory()->for($owner)->create($attributes);
+        $eventPhoto = Media::factory()->for($owner)->create($attributes);
         Media::factory()->for($owner)->video()->create($attributes);
         Media::factory()->for($owner)->pendingUpload()->create($attributes);
         Media::factory()->for($owner)->approved()->create($attributes);
+        // Not submitted, so the Event queue omits it: it stays under Media.
+        $unsubmitted = Media::factory()->for($owner)->create(['submitted_at' => null] + $attributes);
+        Media::factory()->for($owner)->create(['moderation_status' => 'requested'] + $attributes);
+        $galleryPhoto = Media::factory()->for($owner)->create();
+        Media::factory()->for($owner)->video()->create();
 
-        $this->actingAs($admin)->get('/admin/work-queue')->assertOk()
-            ->assertViewHas('queueCounts', fn ($counts) => $counts['events'] === 2 && $counts['media'] === 1)
-            ->assertSee('href="/events?review=1"', false)->assertDontSee('Queues hidden by feature settings');
+        $page = $this->actingAs($admin)->get('/admin')->assertOk()
+            ->assertViewHas('queueCounts', fn ($counts) => $counts['events'] === 2 && $counts['media'] === 2 && $counts['media_requested'] === 1)
+            ->assertSee('href="/events?review=1"', false)->assertSee('href="/admin/media?status=pending&amp;events=hide"', false)
+            ->assertDontSee('Queues hidden by feature settings');
+        $this->assertSame(5, $this->navbar($page)['adminMenu']['badge']);
         $this->getJson('/api/events/media?review=1')->assertOk()->assertJsonPath('meta.total', 2);
         $this->getJson('/api/events/settings')->assertOk()->assertJsonPath('data.pending_review_count', 2);
-        $this->getJson('/api/admin/media?status=pending')->assertOk()->assertJsonPath('meta.total', 1);
+        $listed = $this->getJson('/api/admin/media?status=pending&events=hide')->assertOk()
+            ->assertJsonPath('meta.total', 2)->assertJsonPath('preparing_videos', 1);
+        $this->assertEqualsCanonicalizing([$galleryPhoto->id, $unsubmitted->id], array_column($listed->json('data'), 'id'));
+        // The media page itself still lists every upload unless asked not to.
+        $all = $this->getJson('/api/admin/media?status=pending')->assertOk()->assertJsonPath('preparing_videos', 2);
+        $this->assertEqualsCanonicalizing([$galleryPhoto->id, $unsubmitted->id, $eventPhoto->id], array_column($all->json('data'), 'id'));
+    }
+
+    public function test_event_uploads_stay_under_media_while_events_is_off(): void
+    {
+        config(['instance.modules.events' => false]);
+        $admin = User::factory()->admin()->create();
+        $event = Event::create(['name' => 'Reception', 'visibility' => 'everyone', 'timezone' => 'UTC']);
+        $this->partialMock(FileStorageService::class)->shouldReceive('getSignedViewUrl', 'getSignedDownloadUrl')->andReturn('https://storage.example.test/review');
+        Media::factory()->for($admin)->create(['purpose' => MediaPurpose::Event, 'event_id' => $event->id, 'discoverable' => false]);
+
+        $page = $this->actingAs($admin)->get('/admin')->assertOk()
+            ->assertViewHas('queueCounts', fn ($counts) => $counts['media'] === 1 && ! isset($counts['events']))
+            ->assertSee('href="/admin/media?status=pending"', false);
+        $this->assertSame(1, $this->navbar($page)['adminMenu']['badge']);
+        // A link saved while Events was on hides nothing now.
+        $this->getJson('/api/admin/media?status=pending&events=hide')->assertOk()->assertJsonPath('meta.total', 1);
     }
 
     public function test_clear_queues_and_disabled_features(): void
     {
-        config(['instance.modules.feed' => false, 'instance.modules.stories' => false]);
+        config(['instance.modules.feed' => false, 'instance.modules.stories' => false, 'instance.modules.interests' => false]);
         $admin = User::factory()->admin()->create();
         Post::factory()->for($admin)->create();
         Story::factory()->for($admin)->create();
-        $this->actingAs($admin)->get('/admin/work-queue')->assertOk()
+        InterestRequest::create(['user_id' => $admin->id, 'name' => 'Kayaking']);
+        $page = $this->actingAs($admin)->get('/admin')->assertOk()
             ->assertViewHas('queueCounts', ['reports' => 0, 'users' => 0, 'media' => 0, 'media_requested' => 0])
             ->assertDontSee('Accounts awaiting approval')->assertDontSee('Review requests for hidden media')->assertDontSee('/events?review=1')
-            ->assertSee('Queues hidden by feature settings — Event uploads, Stories, Feed posts')
+            ->assertSee('Queues hidden by feature settings — Event uploads, Stories, Feed posts, Interest requests')->assertDontSee('Requests for new interests')
             ->assertSee('Nothing is waiting for review')->assertDontSee('Stories awaiting review')->assertDontSee('Posts awaiting review');
+        $this->assertSame(0, $this->navbar($page)['adminMenu']['badge']);
     }
 
-    public function test_failure_offers_retry_instead_of_showing_empty_queues(): void
+    public function test_failure_offers_retry_and_still_lists_the_admin_pages(): void
     {
-        $this->partialMock(AdminWorkQueueController::class)->shouldReceive('counts')->once()->andThrow(new RuntimeException('Queue unavailable'));
-        $this->actingAs(User::factory()->admin()->create())->get('/admin/work-queue')
-            ->assertStatus(503)->assertSee('Try again')->assertDontSee('Nothing is waiting for review');
+        $this->partialMock(AdminWorkQueue::class)->shouldReceive('counts')->once()->andThrow(new RuntimeException('Queue unavailable'));
+        $page = $this->actingAs(User::factory()->admin()->create())->get('/admin')
+            ->assertStatus(503)->assertSee('Try again')->assertSee('href="/admin/users"', false)->assertDontSee('Nothing is waiting for review');
+        $this->assertNull($this->navbar($page)['adminMenu']['badge']);
+    }
+
+    public function test_other_pages_open_without_the_total_when_counting_fails(): void
+    {
+        $this->partialMock(AdminWorkQueue::class)->shouldReceive('counts')->once()->andThrow(new RuntimeException('Queue unavailable'));
+        $menu = $this->navbar($this->actingAs(User::factory()->admin()->create())->get('/admin/users')->assertOk())['adminMenu'];
+
+        $this->assertNull($menu['badge']);
+        $this->assertContains('/admin/reports', array_column($menu['items'], 'href'));
+    }
+
+    public function test_each_page_counts_once_and_only_for_admins(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $member = User::factory()->approved()->create();
+        $reportCounts = 0;
+        DB::listen(function (QueryExecuted $query) use (&$reportCounts): void {
+            // SQLite quotes names with ", MariaDB with `.
+            if (preg_match('/from ["`]reports["`]/', $query->sql) === 1) {
+                $reportCounts++;
+            }
+        });
+
+        foreach (['/admin', '/admin/users'] as $path) {
+            $reportCounts = 0;
+            $this->actingAs($admin)->get($path)->assertOk();
+            $this->assertSame(1, $reportCounts, $path);
+        }
+
+        $reportCounts = 0;
+        $this->assertNull($this->navbar($this->actingAs($member)->get('/user/settings')->assertOk())['adminMenu']);
+        $this->assertSame(0, $reportCounts);
+    }
+
+    /** @return array<string, mixed> */
+    private function navbar(TestResponse $page): array
+    {
+        preg_match('/<script id="initial-data"[^>]*>(.*?)<\/script>/s', (string) $page->getContent(), $matches);
+
+        return json_decode($matches[1] ?? '', true, 512, JSON_THROW_ON_ERROR)['navbar'];
     }
 }

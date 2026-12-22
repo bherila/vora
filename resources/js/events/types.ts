@@ -1,6 +1,6 @@
 import type { BorderCrop } from '@/media/CroppedImage';
 import type { MediaTag } from '@/media/tags';
-import type { MediaItem } from '@/media/types';
+import type { MediaItem, ViewerHidden } from '@/media/types';
 import type { EventCaptureWindow } from '@/media/uploadDestination';
 
 export type OriginalDownloads = 'everyone' | 'owners_and_organizers';
@@ -64,10 +64,16 @@ export interface EventMediaItem extends MediaItem {
   /** The uploader's per-item download setting; present on their own items only. */
   original_download?: OriginalDownloadOverride | null;
   favorited: boolean;
+  /** Whether an organizer pinned it to the top of its own Event. */
+  pinned?: boolean;
   photo_versions?: { visible_count: number; preferred_ulid: string; is_preferred: boolean } | null;
   /** Present for admins on finished uploads awaiting review. */
   review?: { pending: true; batch_original_url?: string | null; review_version: string; preparing?: boolean; requires_original_check: boolean; original_url: string | null; original_size_bytes: number | null; original_filename: string; display_url?: string | null } | null;
   photo_details?: { width: number | null; height: number | null; metadata_known: boolean; has_gps: boolean; has_capture_time: boolean; has_camera: boolean } | null;
+  /** On the item's own details: set when this viewer hid it, with a version still in view, if any. */
+  viewer_hidden?: (ViewerHidden & { next_ulid?: string | null }) | null;
+  /** On the item's own details: versions of this photo the viewer hid. */
+  hidden_version_count?: number;
   /** Views and downloads by people other than the uploader; on the item's own details. */
   stats?: MediaStats;
 }

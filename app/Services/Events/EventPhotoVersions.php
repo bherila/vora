@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\FileStorageService;
 use App\Services\Media\PhotoVersionGroups;
 use App\Services\Moderation\RestrictionGate;
+use App\Support\HideGraph;
 use App\Support\PerceptualHash;
 use App\Support\RecolourMatch;
 use Illuminate\Database\Eloquent\Builder;
@@ -464,12 +465,22 @@ class EventPhotoVersions
         return $this->publishedMedia($viewer)->where('type', MediaType::Photo)->whereIn('mime_type', self::MIME_TYPES);
     }
 
+    /**
+     * Event media that is published at all, whoever is looking.
+     *
+     * @return Builder<Media>
+     */
+    public function published(): Builder
+    {
+        return Media::query()->where('purpose', MediaPurpose::Event)
+            ->where('upload_status', 'ready')->where('moderation_status', 'approved')
+            ->whereHas('user', fn (Builder $owner) => $owner->active()->whereNotNull('approved_at'));
+    }
+
     /** @return Builder<Media> */
     public function publishedMedia(User $viewer): Builder
     {
-        $query = Media::query()->where('purpose', MediaPurpose::Event)
-            ->where('upload_status', 'ready')->where('moderation_status', 'approved')->viewableBy($viewer)
-            ->whereHas('user', fn (Builder $owner) => $owner->active()->whereNotNull('approved_at'));
+        $query = $this->published()->viewableBy($viewer);
         if (app(RestrictionGate::class)->denies($viewer, RestrictionCapability::MediaView)) {
             $query->where('user_id', $viewer->id);
         }
@@ -519,8 +530,14 @@ class EventPhotoVersions
         return $query->joinSub($order, 'ordered', 'media.id', '=', 'ordered.ranked_id')->select('media.*')->orderBy('ordered.version_rank');
     }
 
-    /** @param Collection<int, Media> $media @return array<int, array<string, mixed>> */
-    public function summaries(User $viewer, Collection $media, bool $ownOnly = false): array
+    /**
+     * Counts only versions the viewer has not hidden ({@see HideGraph}).
+     *
+     * @param  Collection<int, Media>  $media
+     * @param  string|null  $exceptHide  The hide of an item that is being shown once
+     * @return array<int, array<string, mixed>>
+     */
+    public function summaries(User $viewer, Collection $media, bool $ownOnly = false, ?string $exceptHide = null): array
     {
         $photos = $media->filter(fn (Media $item): bool => $item->type === MediaType::Photo && self::supportsMime($item->mime_type) && $item->isReady() && $item->isApprovedContent());
         if ($photos->isEmpty()) {
@@ -531,6 +548,7 @@ class EventPhotoVersions
                 $groups->orWhere(fn (Builder $group) => $this->inGroup($group, $photo));
             }
         });
+        HideGraph::excludeHidden($query, $viewer->id, $exceptHide);
         $groups = DB::query()->fromSub($this->ranked($query), 'visible_versions')->where('version_rank', 1)->get()->keyBy(fn (object $row): string => $row->event_id.':'.$row->version_owner.':'.$row->photo_root);
         $result = [];
         foreach ($photos as $photo) {

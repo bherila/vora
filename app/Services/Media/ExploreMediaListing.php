@@ -12,6 +12,7 @@ use App\Models\InterestRating;
 use App\Models\Media;
 use App\Models\User;
 use App\Services\Moderation\RestrictionGate;
+use App\Support\HideGraph;
 use App\Support\MediaFilter;
 use App\Support\MuteGraph;
 use Illuminate\Database\Eloquent\Builder;
@@ -63,6 +64,7 @@ class ExploreMediaListing
                 $query->where('media.user_id', '!=', $viewer->id);
             }
             MuteGraph::excludeMutedIdentities($query, $viewer->id, 'media.user_id', 'media.character_id');
+            HideGraph::excludeHidden($query, $viewer->id);
         }
 
         return $filter->applyTo($query);

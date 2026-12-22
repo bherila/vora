@@ -5,6 +5,9 @@ internal admin review) and **visibility** (an owner-chosen privacy level). Both
 are built as reusable enums + traits so future user-owned content (e.g. Stories)
 can adopt them without duplication.
 
+A viewer hiding an item from their own view is neither: it changes nothing for
+anyone else. See [Hidden items](hidden-items.md).
+
 ## Moderation (silent admin review)
 
 Every upload starts at `moderation_status = pending`. An admin reviews it for
@@ -27,6 +30,11 @@ not withdraw earlier approvals.
 - Admin API: `GET /api/admin/media` (all items, any owner/visibility/status),
   `POST /api/admin/media/{id}/moderate` and
   `GET /api/admin/media/processing-state?ids[]=…`.
+
+With Events on, `/admin/media?events=hide` (and `events=hide` on the list API)
+leaves out exactly the uploads that **Events → Awaiting review** lists. The
+[admin work queue](../conventions/moderation.md#the-admin-work-queue) links
+there. Without it, or with Events off, the page lists every upload.
 
 ### Review queue performance
 

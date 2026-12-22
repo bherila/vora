@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Character;
 use App\Models\FollowRequest;
 use App\Models\InviteGrant;
+use App\Models\Report;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -52,11 +53,12 @@ class NavbarHydrationTest extends TestCase
         $this->assertSame('Nova Vega', $navbar['accountMenu']['label']);
         $this->assertNull($navbar['accountMenu']['avatarUrl']);
         $this->assertSame('/me', $navbar['accountMenu']['profileHref']);
-        $this->assertSame(['Your activity', 'Your media', 'Library', 'Settings', 'Invites', 'Log out'], array_column($navbar['accountMenu']['items'], 'label'));
+        $this->assertSame(['Your activity', 'Your media', 'Library', 'Hidden items', 'Settings', 'Invites', 'Log out'], array_column($navbar['accountMenu']['items'], 'label'));
         $this->assertSame('/me/activity', $navbar['accountMenu']['items'][0]['href']);
         $this->assertSame('/me/media', $navbar['accountMenu']['items'][1]['href']);
         $this->assertSame('/library', $navbar['accountMenu']['items'][2]['href']);
-        $this->assertSame('/invitations', $navbar['accountMenu']['items'][4]['href']);
+        $this->assertSame('/me/hidden', $navbar['accountMenu']['items'][3]['href']);
+        $this->assertSame('/invitations', $navbar['accountMenu']['items'][5]['href']);
         $this->assertSame([], $navbar['guestMenuItems']);
     }
 
@@ -104,7 +106,7 @@ class NavbarHydrationTest extends TestCase
         $payload = $this->initialData($this->actingAs($user)->get('/me')->assertOk()->getContent());
         $items = $payload['navbar']['accountMenu']['items'];
 
-        $this->assertSame(['Profile', 'Your activity', 'Your media', 'Library', 'Settings', 'Invites', 'Log out'], array_column($items, 'label'));
+        $this->assertSame(['Profile', 'Your activity', 'Your media', 'Library', 'Hidden items', 'Settings', 'Invites', 'Log out'], array_column($items, 'label'));
         $this->assertSame('/me', $items[0]['href']);
         $this->assertSame('/me/activity', $items[1]['href']);
         $this->assertSame('/library', $items[3]['href']);
@@ -120,7 +122,12 @@ class NavbarHydrationTest extends TestCase
 
         $this->assertContains('/events', array_column($navbar['navItems'], 'href'));
         $this->assertNotContains('/events', array_column($items, 'href'));
-        $this->assertSame(['Overview', 'People', 'Moderation', 'Media tools', 'Site settings', 'Operations'], array_values(array_unique(array_column($items, 'section'))));
+        $this->assertSame(['Overview', 'People', 'Events', 'Moderation', 'Media tools', 'Site settings', 'Operations'], array_values(array_unique(array_column($items, 'section'))));
+        $this->assertSame([
+            'Event upload review' => '/events?review=1',
+            'Manage attendees' => '/events/organizer',
+            'Create event' => '/events/new',
+        ], array_column(array_filter($items, fn (array $item): bool => $item['section'] === 'Events'), 'href', 'label'));
         $this->assertSame([], array_intersect(['Posts review', 'Story review', 'City list', 'Interests'], array_column($items, 'label')));
     }
 
@@ -141,8 +148,8 @@ class NavbarHydrationTest extends TestCase
             'Media review',
             'Story review',
             'Posts review',
-            'Deleted content',
             'Duplicate clusters',
+            'Deleted content',
             'Thumbnails',
             'Features',
             'Static pages',
@@ -153,15 +160,24 @@ class NavbarHydrationTest extends TestCase
             'Views & downloads',
             'Sign-in & admin activity',
         ], array_column($navbar['adminMenu']['items'], 'label'));
-        $this->assertSame('/admin/work-queue', $navbar['adminMenu']['items'][0]['href']);
+        $this->assertSame('/admin', $navbar['adminMenu']['items'][0]['href']);
         $this->assertSame('/admin/users', $navbar['adminMenu']['items'][1]['href']);
+        $this->assertSame('Moderation', array_column($navbar['adminMenu']['items'], 'section', 'label')['Duplicate clusters']);
+        $this->assertSame(0, $navbar['adminMenu']['badge']);
+
+        // The total is on the menu; no page's own label carries a count.
+        Report::factory()->targeting($admin)->create(['reporter_user_id' => $admin->id]);
+        User::factory()->pendingApproval()->create();
+        $menu = $this->initialData($this->get('/me')->assertOk()->getContent())['navbar']['adminMenu'];
+        $this->assertSame(2, $menu['badge']);
+        $this->assertContains('Abuse reports', array_column($menu['items'], 'label'));
     }
 
     public function test_admin_menu_is_withheld_from_an_admin_who_cannot_log_in(): void
     {
         // is_admin set, but the account is not yet approved — every admin route is
         // blocked by the admin-only gate, so the layout must not surface the Admin
-        // menu or open-report count to it either.
+        // menu or its total to it either.
         $pendingAdmin = User::factory()->admin()->pendingApproval()->create();
 
         // /pending-approval sits behind `auth` only (no approval gate), so it renders

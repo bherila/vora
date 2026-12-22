@@ -32,6 +32,7 @@ function mockRequests(rows: unknown[] = [media], tagged = false) {
     if (url === '/api/events') return { data: [event, dinner] };
     if (url === '/api/events/attendees') return { data: attendees };
     if (url === '/api/events/settings') return { data: settings };
+    if (url.endsWith('/pins')) return { data: [] };
     if (url.startsWith('/api/events/media?')) return { data: rows, meta: tagged && url.includes('page=2') ? { ...meta, current_page: 2, has_more: false } : meta, tags: tagged ? tags : [] };
     if (url === '/api/events/media/media-one') return { data: { ...media, video: { status: 'ready', master_url: '/api/events/hls/master.m3u8' }, download_url: '/api/events/media/media-one/download', can_save_to_library: true } };
     throw new Error(`Unexpected URL ${url}`);
@@ -729,6 +730,61 @@ describe('EventsPage', () => {
     expect(within(dialog).getByRole('button', { name: 'Previous item' })).toBeDisabled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Next item' }));
     expect(await screen.findByRole('dialog', { name: 'Next photo' })).toBeInTheDocument();
+  });
+
+  describe('hiding from your own view', () => {
+    const one = { ...media, type: 'photo', mime_type: 'image/jpeg', title: 'First photo' };
+    const two = { ...one, id: 12, ulid: 'media-two', title: 'Second photo' };
+    let shown: (typeof one)[];
+    const lastToast = () => jest.mocked(toast.success).mock.calls.at(-1) as unknown as [string, { action: { onClick: () => void } }];
+
+    beforeEach(() => {
+      shown = [one, two];
+      jest.mocked(fetchWrapper.delete).mockResolvedValue({});
+      const implementation = jest.mocked(fetchWrapper.get).getMockImplementation()!;
+      jest.mocked(fetchWrapper.get).mockImplementation(async (url) => {
+        if (url.startsWith('/api/events/media?')) return { data: shown, meta: { ...meta, total: shown.length, last_page: 1, has_more: false } };
+        if (url.includes('/variants')) return { data: [], meta: { ...meta, total: 0, last_page: 1, has_more: false }, preferred_ulid: null };
+        const item = [one, two].find(({ ulid }) => url === `/api/events/media/${ulid}`);
+        return item ? { data: { ...item, viewer_hidden: shown.some(({ id }) => id === item.id) ? null : { ulid: 'hide-one', whole_photo: true, next_ulid: null } } } : implementation(url);
+      });
+    });
+
+    it('hides a photo at once, opens the next one, and Undo brings it back', async () => {
+      jest.mocked(fetchWrapper.post).mockImplementation(async (url) => {
+        if (url === '/api/hidden-items') { shown = [two]; return { data: { ulid: 'hide-one', whole_photo: true, next_ulid: null } }; }
+        return {};
+      });
+      render(<EventsPage />);
+      fireEvent.click(await screen.findByRole('link', { name: 'Open First photo' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Hide' }));
+      expect(await screen.findByRole('dialog', { name: 'Second photo' })).toBeInTheDocument();
+      expect(fetchWrapper.post).toHaveBeenCalledWith('/api/hidden-items', { media: 'media-one', scope: 'photo' });
+      expect(lastToast()[0]).toBe('Photo hidden from your view.');
+
+      shown = [one, two];
+      act(() => lastToast()[1].action.onClick());
+      expect(await screen.findByRole('dialog', { name: 'First photo' })).toBeInTheDocument();
+      expect(fetchWrapper.delete).toHaveBeenCalledWith('/api/hidden-items/hide-one');
+    });
+
+    it('covers a hidden photo opened from a link until Show once', async () => {
+      shown = [two];
+      window.history.replaceState({}, '', '/events?media=media-one');
+      render(<EventsPage />);
+      const dialog = await screen.findByRole('dialog', { name: 'First photo' });
+      expect(within(dialog).getByRole('heading', { name: 'You hid this photo' })).toBeInTheDocument();
+      expect(within(dialog).getByText('Hidden only for you. Others in Welcome can still see it.')).toBeInTheDocument();
+      expect(within(dialog).queryByTestId('player')).toBeNull();
+      expect(within(dialog).getByRole('button', { name: 'Report…' })).toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Show once' }));
+      expect(within(dialog).getByTestId('player')).toBeInTheDocument();
+      expect(within(dialog).queryByRole('button', { name: 'Hide' })).toBeNull();
+      shown = [one, two];
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Unhide' }));
+      await waitFor(() => expect(fetchWrapper.delete).toHaveBeenCalledWith('/api/hidden-items/hide-one'));
+      expect(await screen.findByRole('button', { name: 'Hide' })).toBeInTheDocument();
+    });
   });
 
   it('keeps gallery navigation when a filtered card is a nonpreferred member of the chosen group', async () => {
