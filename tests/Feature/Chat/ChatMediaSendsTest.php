@@ -96,6 +96,8 @@ class ChatMediaSendsTest extends TestCase
 
     public function test_unsent_and_expired_sends_are_left_out_and_viewed_ones_cannot_be_unsent(): void
     {
+        // The expiry is compared to the second.
+        $this->freezeSecond();
         [$alice, $ben, $cara] = $this->users(3);
         $this->mutual($alice, $ben);
         $this->mutual($alice, $cara);
