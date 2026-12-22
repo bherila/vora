@@ -5,7 +5,7 @@ import { fetchWrapper } from '@/fetchWrapper';
 import { HiddenItemsPage } from '@/user/hidden-items';
 
 jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.fn(), delete: jest.fn() } }));
-jest.mock('sonner', () => ({ Toaster: () => null, toast: { success: jest.fn(), error: jest.fn() } }));
+jest.mock('sonner', () => ({ Toaster: () => null, toast: { success: jest.fn(), info: jest.fn(), error: jest.fn() } }));
 
 function entry(ulid: string, over: Record<string, unknown> = {}, media: Record<string, unknown> = {}) {
   return {
@@ -95,4 +95,31 @@ it('skips nothing when a page shrank before Show more', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
   await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(29));
   expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+});
+
+it('takes one change at a time, so a second Unhide or a page cannot undo the first', async () => {
+  let finish = (): void => {};
+  jest.mocked(fetchWrapper.get).mockResolvedValue({ ...answer(entry('a'), entry('b')), meta: { current_page: 1, per_page: 24, total: 30, has_more: true } });
+  jest.mocked(fetchWrapper.delete).mockImplementation(() => new Promise((resolve) => { finish = () => resolve({}); }));
+  render(<HiddenItemsPage />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Unhide Photo a' }));
+  expect(screen.getByRole('button', { name: 'Unhide Photo b' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Show more' })).toBeDisabled();
+  finish();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Unhide Photo b' })).toBeEnabled());
+  expect(screen.getByText('29 hidden')).toBeInTheDocument();
+
+  // While the next page loads, nothing can be unhidden under it.
+  jest.mocked(fetchWrapper.get).mockImplementation(() => new Promise(() => {}));
+  fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+  expect(screen.getByRole('button', { name: 'Unhide Photo b' })).toBeDisabled();
+});
+
+it('says when the item stays hidden by another entry', async () => {
+  jest.mocked(fetchWrapper.get).mockResolvedValue(answer(entry('a', { whole_photo: false }), entry('b')));
+  jest.mocked(fetchWrapper.delete).mockResolvedValue({ data: { still_hidden: { ulid: 'b', whole_photo: true } } });
+  render(<HiddenItemsPage />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Unhide Photo a' }));
+  await waitFor(() => expect(toast.info).toHaveBeenCalledWith('Still hidden: you also hid the whole photo.', expect.anything()));
+  expect(toast.success).not.toHaveBeenCalled();
 });

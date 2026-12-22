@@ -37,10 +37,12 @@ is what Unhide and Undo name.
   version takes the card.
 - **The whole photo** (`whole_photo` true): every version the person can see
   now, by row, and every version that shares the photo's group, by group key.
-  A version that joins later is hidden too, and one taken out of the group
-  stays hidden.
+  A version that joins later is hidden too. One the person hid by row stays
+  hidden when it is taken out of the group; one that only joined later comes
+  back, because it was ungrouped as a different photo.
 - A version hidden on its own before stays hidden when a later Hide of the
-  whole photo is undone.
+  whole photo is undone. Unhiding one entry says so when another still covers
+  the item.
 - A person's own uploads are never hidden from them. Hiding one is refused,
   and their own version stays when they hide the rest of a photo.
 

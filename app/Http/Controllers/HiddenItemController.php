@@ -59,17 +59,22 @@ class HiddenItemController extends Controller
         $hide = $this->hidden->hide($viewer, $media, $request->validated('scope') === 'photo');
 
         return response()->json(['success' => true, 'data' => $this->hidden->presentState($hide) + [
-            // Where the Event viewer goes after hiding one version.
-            'next_ulid' => $hide->whole_photo ? null : $this->hidden->remainingVersion($viewer, $media),
+            // Where the Event viewer goes next: another version in view, which
+            // after hiding the whole photo can only be the viewer's own.
+            'next_ulid' => $this->hidden->remainingVersion($viewer, $media),
         ]], 201);
     }
 
     /** Unhiding what is already back is not an error: the answer is the same. */
     public function destroy(Request $request, string $ulid): JsonResponse
     {
-        $this->hidden->unhide($request->user(), $ulid);
+        /** @var User $viewer */
+        $viewer = $request->user();
+        $still = $this->hidden->unhide($viewer, $ulid);
 
-        return response()->json(['success' => true, 'data' => ['hidden' => false]]);
+        return response()->json(['success' => true, 'data' => [
+            'still_hidden' => $still === null ? null : $this->hidden->presentState($still),
+        ]]);
     }
 
     /** Hides what it can of a selection; `hidden` says how many items that was. */
@@ -96,9 +101,11 @@ class HiddenItemController extends Controller
 
     public function destroySelection(UnhideSelectionRequest $request): JsonResponse
     {
-        $this->hidden->unhide($request->user(), ...$request->validated('hides'));
+        /** @var User $viewer */
+        $viewer = $request->user();
+        $this->hidden->unhideSelection($viewer, $request->validated('hides'));
 
-        return response()->json(['success' => true, 'data' => ['hidden' => false]]);
+        return response()->json(['success' => true]);
     }
 
     /** @return array<string, mixed> */
