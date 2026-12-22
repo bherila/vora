@@ -539,7 +539,12 @@ test('organizers pin media to the top of an Event, and attendees only see it', a
   await page.getByRole('checkbox', { name: `Select ${twelfth.title}`, exact: true }).check();
   await page.getByRole('button', { name: 'Pin to top', exact: true }).click();
   await expect(pinned.getByRole('link')).toHaveCount(1);
-  await expect(page.getByText(`Pinned to the top of ${event.name}.`, { exact: true })).toBeVisible();
+  const notice = page.getByText(`Pinned to the top of ${event.name}.`, { exact: true });
+  await expect(notice).toBeVisible();
+  // It opens under the pointer, which keeps it there, and on a phone it covers
+  // the viewer's details button.
+  await page.mouse.move(0, 0);
+  await expect(notice).toHaveCount(0);
 
   // From the viewer, where the button is a toggle.
   await page.getByRole('link', { name: `Open ${first.title}`, exact: true }).click();
