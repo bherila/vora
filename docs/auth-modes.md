@@ -407,6 +407,12 @@ other migrations. Default-access groups start with no `auto_join` group and join
 the previewed `auth-manager:access-group-backfill` command and
 `auth-manager:import-host-identities` (configured through the provider's
 `host_import.*` settings) are operator actions and never run on deploy.
+The provider now uses the shared sign-in window for delegated access changes.
+After it expires, follow **Sign in again** to return to the access page.
+The default is 15 minutes. Set `AUTH_MANAGER_FRESH_SIGN_IN_MINUTES=5`
+on the provider to keep the previous five-minute window for access changes.
+This setting also applies to other actions requiring a fresh sign-in.
+
 The existing host nonce and receipt tables remain required for delegated access.
 Updating either package creates no account and enables no integration.
 For an upgrade from `0.1.3`, also review the

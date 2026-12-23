@@ -13,6 +13,7 @@ use BWH\AuthManager\Models\User as ProviderUser;
 use BWH\AuthManager\Services\AccessLists\DelegatedRolesUpgrade;
 use BWH\AuthManager\Services\DelegatedAccess\ActorAssertion;
 use BWH\AuthManager\Services\OAuthClientGrantService;
+use BWH\AuthManager\Support\FreshSignIn;
 use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Http\Request;
 use Illuminate\Pipeline\Pipeline;
@@ -58,9 +59,11 @@ class EmbeddedDelegationRoundTripTest extends EmbeddedAuthTestCase
         $this->providerBrowser('POST', '/auth/login', ['email' => $actor->email, 'password' => self::PASSWORD])->assertRedirect();
         $this->assertGuest('web');
         $this->assertAuthenticatedAs($actor, 'auth-manager');
-        $this->travel(6)->minutes();
+        $this->travel(FreshSignIn::seconds() + 1)->seconds();
         $path = '/auth/applications/example-app/access';
-        $state = $this->providerBrowser('GET', $path.'?subject='.$subject)->assertOk()->viewData('state');
+        $accessUrl = $path.'?subject='.$subject;
+        $page = $this->providerBrowser('GET', $accessUrl)->assertOk()->assertSee('data-test="sign-in-again-bar"', false);
+        $state = $page->viewData('state');
         $change = ['subject' => $subject, 'expected_revision' => $state['revision'], 'application_admin' => true,
             'workspaces' => [], 'operation_id' => DelegatedContract::operationId()];
         // A stale password presentation is not recent confirmation for a write.
@@ -68,7 +71,13 @@ class EmbeddedDelegationRoundTripTest extends EmbeddedAuthTestCase
         $this->assertFalse($target->fresh()->is_admin);
         $this->assertDatabaseCount('auth_audit_log', 0);
 
-        $this->providerBrowser('POST', $path.'/confirm', ['password' => self::PASSWORD])->assertRedirect();
+        // Follow the provider's application-access link, including the embedded mount prefix.
+        $this->assertSame(1, preg_match('~href="([^"]*/auth/sign-in-again\?[^"]*purpose=app_access[^"]*)"~', $page->getContent(), $link));
+        $this->providerBrowser('GET', html_entity_decode($link[1]))->assertRedirect('/auth/login');
+        $this->providerBrowser('GET', '/auth/login')->assertOk()->assertViewHas('reauthenticating', true);
+        $this->providerBrowser('POST', '/auth/login', ['email' => $actor->email, 'password' => self::PASSWORD])
+            ->assertRedirect('/auth/sign-in-again/return');
+        $this->providerBrowser('GET', '/auth/sign-in-again/return')->assertRedirect($accessUrl);
         $this->providerBrowser('POST', $path.'/update', $change)->assertRedirect();
         $this->assertTrue($target->fresh()->is_admin);
         $this->assertDatabaseHas('auth_audit_log', ['event' => 'delegated_application_access_update', 'acting_user_id' => $manager->id, 'user_id' => $target->id]);

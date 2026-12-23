@@ -156,6 +156,8 @@ abstract class EmbeddedAuthTestCase extends TestCase
     {
         $this->app['auth']->forgetGuards();
         $this->app['session']->forgetDrivers();
+        // The redirector holds the previous request's session, including its intended URL.
+        $this->app->forgetInstance('redirect');
         $this->defaultCookies = [];
         $this->unencryptedCookies = [];
 
