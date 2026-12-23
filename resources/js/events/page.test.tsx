@@ -842,6 +842,36 @@ describe('EventsPage', () => {
         expect(screen.getByRole('button', { name: 'Hide selected' })).toBeEnabled();
       });
 
+      it('reads from the first shown page when an own version can take over a card there', async () => {
+        const all = Array.from({ length: 4 }, (_, index) => ({ ...one, id: 20 + index, ulid: `item-${index}`, title: `Item ${index}` }));
+        const grouped = { ...all[3]!, photo_versions: { visible_count: 2, preferred_ulid: 'item-3', is_preferred: true } };
+        const own = { ...one, id: 30, ulid: 'item-own', title: 'Own version', owned: true };
+        const before = [...all.slice(0, 3), grouped];
+        // The viewer's version is older, so its card comes first.
+        const after = [own, ...all.slice(0, 3)];
+        let rows = before;
+        const implementation = jest.mocked(fetchWrapper.get).getMockImplementation()!;
+        jest.mocked(fetchWrapper.get).mockImplementation(async (url) => {
+          if (!url.startsWith('/api/events/media?')) return implementation(url);
+          const page = Number(new URLSearchParams(url.split('?')[1]).get('page'));
+          return { data: rows.slice((page - 1) * 2, page * 2), meta: { current_page: page, last_page: 2, per_page: 2, total: rows.length, has_more: page < 2 } };
+        });
+        jest.mocked(fetchWrapper.post).mockImplementation(async () => { rows = after; return { data: { hides: ['a'], hidden: 1 } }; });
+        const shownNames = () => screen.getAllByRole('link', { name: /^Open / }).map((link) => link.getAttribute('aria-label'));
+        render(<EventsPage />);
+        fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+        await screen.findByRole('link', { name: 'Open Item 3' });
+        await select('Item 3');
+        fireEvent.click(screen.getByRole('button', { name: 'Hide selected' }));
+        await screen.findByRole('link', { name: 'Open Own version' });
+        expect(shownNames()).toEqual(['Open Own version', 'Open Item 0', 'Open Item 1', 'Open Item 2']);
+
+        rows = before;
+        act(() => lastToast()[1].action.onClick());
+        await screen.findByRole('link', { name: 'Open Item 3' });
+        expect(shownNames()).toEqual(['Open Item 0', 'Open Item 1', 'Open Item 2', 'Open Item 3']);
+      });
+
       it('reads every loaded page again from the first that changed, so none is skipped', async () => {
         const all = Array.from({ length: 6 }, (_, index) => ({ ...one, id: 20 + index, ulid: `item-${index}`, title: `Item ${index}` }));
         let hidden: string[] = [];

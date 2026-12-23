@@ -611,7 +611,9 @@ export function EventsPage() {
   const hideable = selectedItems.filter((item) => !item.owned && !item.review);
   const hideSelected = async (): Promise<void> => {
     const own = selectedItems.filter((item) => item.owned).length;
-    const from = Array.from(pages).find(([, listed]) => listed.data.some((item) => hideable.some(({ id }) => id === item.id)))?.[0] ?? page;
+    // The viewer's own version can take over a hidden card at its own time, on an earlier page.
+    const from = hideable.some((item) => item.photo_versions) ? page
+      : Array.from(pages).find(([, listed]) => listed.data.some((item) => hideable.some(({ id }) => id === item.id)))?.[0] ?? page;
     const reload = (): void => { reloadFrom.current = from; refresh(); };
     setHidingSelection(true);
     try {

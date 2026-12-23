@@ -69,6 +69,8 @@ nothing is left: 422 for own uploads, else 404.
 
 The gallery then reads the loaded pages again from the first one that changed.
 Later items have moved up, and reading only the next page would skip some.
+If a hidden photo has versions, it reads all loaded pages again: the viewer's own
+version can take over the card at its own time, on an earlier page.
 
 ## Rules for listings
 
