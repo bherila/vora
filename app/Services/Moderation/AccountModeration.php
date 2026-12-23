@@ -4,6 +4,7 @@ namespace App\Services\Moderation;
 
 use App\Models\User;
 use App\Services\Chat\ChatState;
+use App\Support\LogRetention;
 
 /**
  * Account-level moderation shared by Admin → Users and Admin → Reports, so a
@@ -45,20 +46,20 @@ final class AccountModeration
     /** @param string|null $note For admins only. */
     public function placeLegalHold(User $target, User $actor, ?string $note): void
     {
-        $target->forceFill([
+        LogRetention::withHoldLock(fn () => $target->forceFill([
             'legal_hold_at' => now(),
             'legal_hold_by_user_id' => $actor->id,
             'legal_hold_note' => $this->clean($note),
-        ])->save();
+        ])->saveOrFail());
     }
 
     public function releaseLegalHold(User $target): void
     {
-        $target->forceFill([
+        LogRetention::withHoldLock(fn () => $target->forceFill([
             'legal_hold_at' => null,
             'legal_hold_by_user_id' => null,
             'legal_hold_note' => null,
-        ])->save();
+        ])->saveOrFail());
     }
 
     private function clean(?string $text): ?string

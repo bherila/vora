@@ -6,12 +6,12 @@ test('mounted directory changes provider authority and preserves its last admini
   await page.getByLabel('Password', { exact: true }).fill('correct horse battery staple');
   await page.locator('#password-login-form').getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page).toHaveURL(/\/auth\/?$/);
+  // The provider uses the sign-in we just completed to authorize directory changes.
+  const freshness = page.waitForResponse('**/auth/api/session/fresh-sign-in');
   await page.goto('/auth/admin/users');
   await expect(page.getByRole('heading', { name: 'People and groups', exact: true })).toBeVisible();
-  await page.getByText('Confirm provider administration', { exact: true }).click();
-  await page.getByLabel('Your current password', { exact: true }).fill('correct horse battery staple');
-  await page.getByRole('button', { name: 'Confirm', exact: true }).click();
-  await expect(page.getByText('Provider administration confirmed for five minutes.', { exact: true })).toBeVisible();
+  const status = await (await freshness).json();
+  expect(status.fresh_until.admin).toBeGreaterThan(status.now);
 
   await page.getByRole('list', { name: 'People', exact: true })
     .getByRole('button', { name: /^Example Person / }).click();
@@ -53,7 +53,7 @@ test('a real provider passkey honors remember-me without creating a host remembe
     await page.goto('/auth/settings/passkeys');
     await page.getByLabel('Passkey name', { exact: true }).fill('Synthetic browser device');
     await page.getByRole('button', { name: 'Add Passkey', exact: true }).click();
-    await expect(page.getByRole('status')).toHaveText('Passkey registered successfully.');
+    await expect(page.getByRole('status').filter({ hasText: /^Passkey registered successfully\.$/ })).toBeVisible();
 
     // Hold presence while the login page starts conditional mediation, so the
     // visible button can start its own ceremony after the choice is checked.

@@ -22,9 +22,11 @@ Schedule::command('media:consolidate-approved --apply --limit=30')->hourly()
 Schedule::command('media:prune-orphans')->hourly();
 Schedule::command('media:prune-access-logs')->dailyAt('03:17')->withoutOverlapping();
 Schedule::command('accounts:prune-logs')->dailyAt('03:22')->withoutOverlapping();
-// The package command cannot leave out one account's rows, so a legal hold pauses it for everyone.
-Schedule::command('bherila-auth:prune-audit-log')->dailyAt('03:27')
-    ->when(fn (): bool => LogRetention::heldAccounts()->doesntExist())->withoutOverlapping();
+// The package commands cannot leave out one account's rows, so a legal hold pauses them for everyone.
+foreach (['bherila-auth:prune-audit-log' => '03:27', 'bherila-auth:anonymize-audit-log' => '03:32'] as $command => $time) {
+    Schedule::command($command)->dailyAt($time)
+        ->when(fn (): bool => LogRetention::heldAccounts()->doesntExist())->withoutOverlapping();
+}
 // Read back worker-derived hashes (PDQ, HLS content id and perceptual matches)
 // for finished uploads, so near-duplicates are flagged even if nobody opens them.
 Schedule::command('media:resolve-derived')->everyFiveMinutes()->withoutOverlapping();

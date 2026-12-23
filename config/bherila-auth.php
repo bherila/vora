@@ -145,6 +145,10 @@ return [
         // rows daily (routes/console.php), except while any account is under a legal hold.
         // Blank, 0 or anything but a whole number of days keeps every row.
         'retention_days' => LogRetention::days(env('BHERILA_AUTH_AUDIT_RETENTION_DAYS', 365)),
+        // Days until email, network address, browser and session are cleared from those rows
+        // (bherila-auth:anonymize-audit-log), under the same rules.
+        'anonymize_after_days' => LogRetention::days(env('BHERILA_AUTH_AUDIT_ANONYMIZE_AFTER_DAYS', 90)),
+        'anonymize_metadata_keys' => ['impersonation.actor_name'],
         // Gate ability required for the cross-user admin endpoint; null disables that route.
         'admin_ability' => env('BHERILA_AUTH_AUDIT_ADMIN_ABILITY', 'admin-only'),
     ],
