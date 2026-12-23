@@ -16,6 +16,7 @@ use App\Support\LogRetention;
 use BWH\Auth\Models\AuthAuditLog;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -28,6 +29,8 @@ use Tests\TestCase;
 class LogRetentionTest extends TestCase
 {
     use RefreshDatabase;
+
+    private const array AUTH_CLEANUP = ['bherila-auth:anonymize-audit-log', 'bherila-auth:prune-audit-log'];
 
     /**
      * @param  class-string<Model>  $model
@@ -194,8 +197,7 @@ class LogRetentionTest extends TestCase
 
     public function test_a_hold_placed_after_scheduling_stops_both_sign_in_commands_at_execution(): void
     {
-        $commands = ['bherila-auth:anonymize-audit-log', 'bherila-auth:prune-audit-log'];
-        foreach ($commands as $command) {
+        foreach (self::AUTH_CLEANUP as $command) {
             $event = collect(app(Schedule::class)->events())
                 ->sole(fn (Event $event): bool => str_contains((string) $event->command, $command));
             $this->assertTrue($event->filtersPass($this->app));
@@ -207,7 +209,7 @@ class LogRetentionTest extends TestCase
         $moderation->placeLegalHold($person, User::factory()->admin()->create(), null);
         $person->delete();
 
-        foreach ($commands as $command) {
+        foreach (self::AUTH_CLEANUP as $command) {
             $this->artisan($command)->assertSuccessful();
             $this->assertSame('person@example.test', $row->fresh()?->getAttribute('email'));
         }
@@ -220,24 +222,65 @@ class LogRetentionTest extends TestCase
         $this->assertModelMissing($row);
     }
 
-    public function test_neither_cleanup_can_pass_an_uncommitted_hold_in_mariadb(): void
+    private function mariaDbConnection(string $name): Connection
     {
         $connection = DB::connection();
         if ($connection->getDriverName() !== 'mariadb') {
-            $this->markTestSkipped('The isolated MariaDB CI job exercises row-lock contention.');
+            $this->markTestSkipped('The isolated MariaDB CI job exercises row locks and repeatable reads.');
         }
 
+        $config = $connection->getConfig();
+        unset($config['url']);
+        $config['name'] = $name;
+        $config['database'] = $connection->getDatabaseName();
+
+        return DB::build($config);
+    }
+
+    public function test_cleanup_inside_an_old_snapshot_sees_a_newly_committed_hold(): void
+    {
+        // Use two independent sessions so the reader can roll back before the writer
+        // removes its committed fixture. RefreshDatabase owns the default connection.
+        $reader = $this->mariaDbConnection('audit_reader');
+        $writer = $this->mariaDbConnection('hold_writer');
+        $id = null;
+        try {
+            DB::usingConnection($writer->getName(), fn () => $this->assertDatabaseIsSafe());
+            DB::usingConnection($reader->getName(), function () use ($reader, $writer, &$id): void {
+                $this->assertDatabaseIsSafe();
+                $reader->statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+                $reader->beginTransaction();
+                $this->assertFalse(LogRetention::heldAccounts()->exists());
+                $row = $this->aged(AuthAuditLog::class, 366, ['event' => 'login_succeeded', 'succeeded' => true, 'email' => 'person@example.test']);
+
+                $id = User::factory()->connection($writer->getName())->onLegalHold()->create()->id;
+                $this->assertFalse(LogRetention::heldAccounts()->exists(), 'The ordinary read still uses the old snapshot.');
+
+                foreach (self::AUTH_CLEANUP as $command) {
+                    $this->assertSame(0, Artisan::call($command));
+                    $this->assertSame('person@example.test', $row->fresh()?->getAttribute('email'));
+                }
+            });
+        } finally {
+            $reader->rollBack();
+            if ($id !== null) {
+                $writer->table('users')->where('id', $id)->delete();
+            }
+            DB::purge($writer->getName());
+            DB::purge($reader->getName());
+        }
+    }
+
+    public function test_neither_cleanup_can_pass_an_uncommitted_hold_in_mariadb(): void
+    {
+        $other = $this->mariaDbConnection('audit_cleanup');
         // RefreshDatabase keeps the hold uncommitted. A plain existence check cannot see it.
         app(AccountModeration::class)->placeLegalHold(User::factory()->create(), User::factory()->admin()->create(), null);
-        $config = $connection->getConfig();
-        unset($config['name'], $config['url']);
-        $config['database'] = $connection->getDatabaseName();
-        $other = DB::build($config);
         try {
             $other->statement('SET SESSION innodb_lock_wait_timeout = 1');
             DB::usingConnection($other->getName(), function (): void {
                 $this->assertDatabaseIsSafe();
-                foreach (['bherila-auth:anonymize-audit-log', 'bherila-auth:prune-audit-log'] as $command) {
+                foreach (self::AUTH_CLEANUP as $command) {
                     try {
                         Artisan::call($command);
                         $this->fail("{$command} passed an uncommitted hold.");

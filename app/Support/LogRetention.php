@@ -68,7 +68,15 @@ final class LogRetention
     public static function runAuditCleanup(PruneAuthAuditLogCommand|AnonymizeAuthAuditLogCommand $job): int
     {
         return self::withHoldLock(static function () use ($job): int {
-            if (self::heldAccounts()->exists()) {
+            // A caller of Artisan::call may already have a repeatable-read snapshot
+            // from before the hold committed. Only nested runs need a locking read.
+            // Scheduled runs take their first snapshot after acquiring the guard,
+            // avoiding a shared lock on the entire users table during cleanup.
+            $holds = self::heldAccounts();
+            if (DB::transactionLevel() > 1) {
+                $holds->sharedLock();
+            }
+            if ($holds->first(['id']) !== null) {
                 $job->info('Auth audit cleanup paused for a legal hold.');
 
                 return $job::SUCCESS;
