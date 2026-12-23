@@ -47,7 +47,7 @@ final class LogRetention
     }
 
     /**
-     * Serialize hold changes and auth cleanup across processes. The unique settings key gives
+     * Serialize hold changes and log cleanup across processes. The unique settings key gives
      * us a stable row even when no user is held. An upsert takes the exclusive lock before
      * the first read and keeps it until the outermost transaction commits or rolls back.
      *
@@ -93,7 +93,8 @@ final class LogRetention
     }
 
     /**
-     * Small batches keep each statement short on a busy table.
+     * Small batches keep each statement short on a busy table. Each is chosen and changed under
+     * the hold lock, so a hold placed meanwhile waits for one batch and protects the rest.
      *
      * @template TModel of Model
      *
@@ -104,9 +105,13 @@ final class LogRetention
     {
         $changed = 0;
         do {
-            $ids = (clone $rows)->limit(self::BATCH)->pluck('id')->all();
-            $changed += $ids === [] ? 0 : $change($rows->getModel()->newQuery()->whereKey($ids));
-        } while (count($ids) === self::BATCH);
+            $found = self::withHoldLock(static function () use ($rows, $change, &$changed): int {
+                $ids = (clone $rows)->limit(self::BATCH)->pluck('id')->all();
+                $changed += $ids === [] ? 0 : $change($rows->getModel()->newQuery()->whereKey($ids));
+
+                return count($ids);
+            });
+        } while ($found === self::BATCH);
 
         return $changed;
     }

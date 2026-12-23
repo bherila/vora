@@ -271,7 +271,7 @@ class LogRetentionTest extends TestCase
         }
     }
 
-    public function test_neither_cleanup_can_pass_an_uncommitted_hold_in_mariadb(): void
+    public function test_no_cleanup_can_pass_an_uncommitted_hold_in_mariadb(): void
     {
         $other = $this->mariaDbConnection('audit_cleanup');
         // RefreshDatabase keeps the hold uncommitted. A plain existence check cannot see it.
@@ -280,7 +280,7 @@ class LogRetentionTest extends TestCase
             $other->statement('SET SESSION innodb_lock_wait_timeout = 1');
             DB::usingConnection($other->getName(), function (): void {
                 $this->assertDatabaseIsSafe();
-                foreach (self::AUTH_CLEANUP as $command) {
+                foreach ([...self::AUTH_CLEANUP, 'accounts:prune-logs', 'media:prune-access-logs'] as $command) {
                     try {
                         Artisan::call($command);
                         $this->fail("{$command} passed an uncommitted hold.");
