@@ -22,6 +22,7 @@ use App\Services\Chat\ChatState;
 use App\Services\Library\LibraryService;
 use App\Services\Media\MediaService;
 use App\Services\Media\VideoMomentService;
+use BWH\Auth\Services\AuthAuditErasure;
 use Closure;
 use Illuminate\Support\Facades\DB;
 
@@ -148,6 +149,8 @@ class UserAccountService
             // The history itself stays, unlinked by its foreign key.
             PrivacyAuditLog::query()->where('user_id', $user->id)->toBase()->update(PrivacyAuditLog::NO_NETWORK_DETAILS);
             MediaPlaybackAuditLog::query()->where('user_id', $user->id)->toBase()->update(['ip_address' => null, 'user_agent' => null]);
+            // Finds the rows by account id, so it must run before the account goes.
+            app(AuthAuditErasure::class)->erase($locked->id, $locked->email, $locked->oauth_subject);
 
             $user->characters()->delete();
             FollowRequest::query()

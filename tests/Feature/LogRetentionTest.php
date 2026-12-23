@@ -68,6 +68,7 @@ class LogRetentionTest extends TestCase
     public function test_the_defaults_are_a_year_for_history_and_ninety_days_for_network_details(): void
     {
         $this->assertSame(365, config('bherila-auth.audit.retention_days'));
+        $this->assertSame(90, config('bherila-auth.audit.anonymize_after_days'));
         $this->assertSame(['retention_days' => 365, 'network_retention_days' => 90], config('logging.account_history'));
         $this->assertSame(['retention_days' => 90, 'playback_audit_retention_days' => 90], config('media.access_log'));
     }
@@ -167,6 +168,46 @@ class LogRetentionTest extends TestCase
 
         $this->held()->delete();
         $this->assertFalse($prune->filtersPass($this->app));
+    }
+
+    public function test_sign_in_activity_loses_personal_details_daily_unless_an_account_is_held(): void
+    {
+        $anonymize = collect(app(Schedule::class)->events())
+            ->sole(fn (Event $event): bool => str_contains((string) $event->command, 'bherila-auth:anonymize-audit-log'));
+        $this->assertTrue($anonymize->filtersPass($this->app));
+        $details = ['email' => 'person@example.test', 'ip_address' => '192.0.2.1', 'user_agent' => 'Browser', 'session_id' => 'session'];
+        $event = ['event' => 'login_succeeded', 'succeeded' => true];
+        $old = $this->aged(AuthAuditLog::class, 91, $event + $details);
+        $recent = $this->aged(AuthAuditLog::class, 89, $event + $details);
+
+        $this->artisan('bherila-auth:anonymize-audit-log')->assertSuccessful();
+        $this->assertSame(array_fill_keys(array_keys($details), null) + $event, $old->fresh()?->only([...array_keys($details), ...array_keys($event)]));
+        $this->assertSame($details, $recent->fresh()?->only(array_keys($details)));
+
+        $this->held()->delete();
+        $this->assertFalse($anonymize->filtersPass($this->app));
+    }
+
+    public function test_deleting_an_account_clears_its_details_from_sign_in_and_admin_activity(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $person = User::factory()->approved()->create();
+        $other = User::factory()->approved()->create();
+        $event = ['event' => 'login_succeeded', 'succeeded' => true, 'ip_address' => '192.0.2.1', 'user_agent' => 'Browser', 'session_id' => 'session'];
+        $signIn = $this->aged(AuthAuditLog::class, 1, $event + ['user_id' => $person->id, 'email' => $person->email]);
+        $failed = $this->aged(AuthAuditLog::class, 1, ['succeeded' => false, 'user_id' => null, 'email' => $person->email] + $event);
+        $byAdmin = $this->aged(AuthAuditLog::class, 1, $event + ['user_id' => $person->id, 'acting_user_id' => $admin->id, 'email' => $person->email]);
+        $others = $this->aged(AuthAuditLog::class, 1, $event + ['user_id' => $other->id, 'email' => $other->email]);
+
+        $this->actingAs($admin)->deleteJson("/api/admin/users/{$person->id}")->assertOk();
+
+        $kept = ['user_id', 'email', 'ip_address', 'user_agent', 'session_id'];
+        foreach ([$signIn, $failed] as $row) {
+            $this->assertSame(array_fill_keys($kept, null), $row->fresh()?->only($kept));
+        }
+        $this->assertSame([null, '192.0.2.1'], [$byAdmin->fresh()?->getAttribute('email'), $byAdmin->fresh()?->getAttribute('ip_address')]);
+        $this->assertSame($others->only($kept), $others->fresh()?->only($kept));
+        $this->assertDatabaseMissing('auth_audit_log', ['email' => $person->email]);
     }
 
     public function test_deleting_an_account_clears_its_network_details_from_kept_history(): void
