@@ -3,9 +3,12 @@
 namespace App\Support;
 
 use App\Models\User;
+use BWH\Auth\Console\AnonymizeAuthAuditLogCommand;
+use BWH\Auth\Console\PruneAuthAuditLogCommand;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 
 /** What the log pruning commands share. */
 final class LogRetention
@@ -41,6 +44,46 @@ final class LogRetention
         }
 
         return $rows;
+    }
+
+    /**
+     * Serialize hold changes and auth cleanup across processes. The unique settings key gives
+     * us a stable row even when no user is held. An upsert takes the exclusive lock before
+     * the first read and keeps it until the outermost transaction commits or rolls back.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $work
+     * @return T
+     */
+    public static function withHoldLock(Closure $work): mixed
+    {
+        return DB::transaction(static function () use ($work) {
+            DB::table('settings')->upsert(['key' => 'auth_audit_hold_lock', 'value' => '1'], ['key'], ['value']);
+
+            return $work();
+        });
+    }
+
+    public static function runAuditCleanup(PruneAuthAuditLogCommand|AnonymizeAuthAuditLogCommand $job): int
+    {
+        return self::withHoldLock(static function () use ($job): int {
+            // A caller of Artisan::call may already have a repeatable-read snapshot
+            // from before the hold committed. Only nested runs need a locking read.
+            // Scheduled runs take their first snapshot after acquiring the guard,
+            // avoiding a shared lock on the entire users table during cleanup.
+            $holds = self::heldAccounts();
+            if (DB::transactionLevel() > 1) {
+                $holds->sharedLock();
+            }
+            if ($holds->first(['id']) !== null) {
+                $job->info('Auth audit cleanup paused for a legal hold.');
+
+                return $job::SUCCESS;
+            }
+
+            return $job->handle();
+        });
     }
 
     /** @return Builder<User> */

@@ -30,9 +30,12 @@ use App\Services\Auth\VoraAuthUserPolicy;
 use App\Services\Moderation\RestrictionGate;
 use App\Services\Post\AnnouncementPostService;
 use App\Services\Privacy\ViewAsContext;
+use App\Support\LogRetention;
 use App\Support\RateLimits;
 use App\Support\SiteFeatures;
 use Aws\Sns\MessageValidator;
+use BWH\Auth\Console\AnonymizeAuthAuditLogCommand;
+use BWH\Auth\Console\PruneAuthAuditLogCommand;
 use BWH\Auth\Contracts\AuthUserPolicy;
 use BWH\Auth\OAuth\DelegatedAccess\ApplicationAccessAdapter;
 use BWH\Auth\OAuth\Lifecycle\IdentityTombstoneHandler;
@@ -68,6 +71,13 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(AuthUserPolicy::class, VoraAuthUserPolicy::class);
         // Remembers the provider's allowances for the rest of the request.
         $this->app->scoped(ProviderInviteRules::class);
+
+        // Guard the package handlers themselves. A scheduled or manual invocation can start
+        // after a hold was placed, even if the scheduler saw no holds when it checked.
+        foreach ([PruneAuthAuditLogCommand::class, AnonymizeAuthAuditLogCommand::class] as $command) {
+            $this->app->bindMethod([$command, 'handle'], LogRetention::runAuditCleanup(...));
+        }
+
         // Deletions at the identity provider (provider sign-in; see routes/console.php).
         $this->app->bind(IdentityTombstoneHandler::class, ProviderIdentityDeletion::class);
         $this->app->bind(ApplicationAccessAdapter::class, DelegatedApplicationAccess::class);
