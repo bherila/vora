@@ -332,12 +332,12 @@ so existing Vora sessions are checked within the provider-status freshness windo
 Retire these identities through the dedicated CLI lifecycle
 before exporting a live directory.
 
-**Release updates.** The provider uses the signed and attested `0.1.45`
-[source release](https://github.com/bherila/auth-manager/releases/tag/v0.1.45),
-from commit `8db2b677856c97f45c50e54fb31b17095e9657d1`. Its
-[embedded guide](https://github.com/bherila/auth-manager/blob/v0.1.45/docs/embedded-mode.md)
-covers the isolated provider integration. The archive requires auth-laravel `^0.34.4`,
-and the host locks the published 0.34.8 client alongside it, preserving activation
+**Release updates.** The provider uses the signed and attested `0.1.49`
+[source release](https://github.com/bherila/auth-manager/releases/tag/v0.1.49),
+from commit `33538aecf529edf2877fb33d035be01eb0cfb472`. Its
+[embedded guide](https://github.com/bherila/auth-manager/blob/v0.1.49/docs/embedded-mode.md)
+covers the isolated provider integration. The archive requires auth-laravel `^0.35.1`,
+and the host locks the published 0.35.1 client alongside it, preserving activation
 boundaries. Provider migrations since `0.1.32`, all applied by the deploy script's
 `auth-manager:migrate`: federation tables (`0.1.34`; federated sign-in stays off until
 configured), a unique `users.email_key` (`0.1.35`) and a nullable
@@ -346,6 +346,15 @@ before changing anything, when two provider accounts share an address apart from
 capitalization, and names their account ids; give all but one of each group another
 address and migrate again (deleting an account does not free its address). Accounts
 are never merged.
+
+When upgrading from `0.1.45`, back up the provider schema and keys first.
+The embedded deployment runs the provider migrations separately. These record
+password removal, provider settings and client secrets, add personal tokens,
+consents and agent fingerprints, and correct grant expiry and timestamp behavior.
+Existing optional federation rules become preferred. Check those rules and
+verify sign-in and recovery before and after activation. Installing the provider
+does not configure a new upstream or turn on provider API tokens. A code rollback
+leaves the schema and data changes in place. Keep passwordless accounts recoverable.
 
 The 0.1.43 provider migration `2026_12_21_000000_create_api_agents` adds
 `api_agents`, `api_grants` and `api_refreshes` to the provider schema.
@@ -398,6 +407,12 @@ other migrations. Default-access groups start with no `auto_join` group and join
 the previewed `auth-manager:access-group-backfill` command and
 `auth-manager:import-host-identities` (configured through the provider's
 `host_import.*` settings) are operator actions and never run on deploy.
+The provider now uses the shared sign-in window for delegated access changes.
+After it expires, follow **Sign in again** to return to the access page.
+The default is 15 minutes. Set `AUTH_MANAGER_FRESH_SIGN_IN_MINUTES=5`
+on the provider to keep the previous five-minute window for access changes.
+This setting also applies to other actions requiring a fresh sign-in.
+
 The existing host nonce and receipt tables remain required for delegated access.
 Updating either package creates no account and enables no integration.
 For an upgrade from `0.1.3`, also review the
@@ -405,17 +420,17 @@ For an upgrade from `0.1.3`, also review the
 Embedded confirmation/report names use `auth-manager.two-factor.*`; vora registers
 no credential routes of its own. Rebuild route caches when activating this version.
 
-The adopted `auth-manager-source-v0.1.45.zip` has SHA-256
-`18a552bd426a9fda83c820409bdaec8e8a7948d5eb681eedbd382385c8184fa9`.
+The adopted `auth-manager-source-v0.1.49.zip` has SHA-256
+`7cc33d426e37aa686239169d420414d1a5d86f0ded7f5e817bdc0ba52fbeb6ab`.
 Its `SHA256SUMS-source` and provenance were verified against the exact source
-commit, `refs/tags/v0.1.45` and the provider's release workflow. The Composer
+commit, `refs/tags/v0.1.49` and the provider's release workflow. The Composer
 package definition repeats the archive's actual dependency/autoload/provider
 metadata and pins its release URL, version, source reference and SHA-1 checksum.
 For future updates, repeat the checksum and provenance checks in the provider's
-[packaging guide](https://github.com/bherila/auth-manager/blob/v0.1.45/docs/embedded-mode.md#packaging),
+[packaging guide](https://github.com/bherila/auth-manager/blob/v0.1.49/docs/embedded-mode.md#packaging),
 then run the host and embedded CI checks against the resulting lock file.
 
-The shared `auth-laravel` client uses the tagged `0.34.8` release. Mailed
+The shared `auth-laravel` client uses the tagged `0.35.1` release. Mailed
 confirmation/report links require the independent secret captured from the email;
 the public challenge token cannot finish sign-in or claim a mailbox-owner report.
 vora uses none of the package's email-code or password routes. vora's settings link to the provider and expose no
@@ -423,8 +438,8 @@ credential controls of their own.
 The Composer lock fixes the exact installed release; no development alias is
 needed for the client.
 
-vora no longer depends on the `bwh-auth` npm package: its forms served only the
-removed local sign-in.
+The admin invitations page uses the `InvitationTree` component from `bwh-auth`.
+Sign-in forms remain with the identity provider.
 
 **Same-origin caveat.** Because auth-manager is served from vora's origin,
 its cookies, session and any script on `/auth` share an origin with vora. A

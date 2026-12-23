@@ -68,7 +68,7 @@ The provider release includes its own report runner. PHP workers need `proc_open
 Node 24 on PATH. If needed, set `AUTH_MANAGER_INVITATION_NODE` to the absolute Node
 executable and rebuild cached configuration. Creating a report connection checks the
 worker runtime. Verify `search` with `() => operations`, then revoke the connection.
-See the [provider report guide](https://github.com/bherila/auth-manager/blob/v0.1.45/docs/invitation-agent.md).
+See the [provider report guide](https://github.com/bherila/auth-manager/blob/v0.1.49/docs/invitation-agent.md).
 
 ## Synchronizing the tree independently
 
