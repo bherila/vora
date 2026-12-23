@@ -192,6 +192,8 @@ number keeps the records.
   database lock as placing or lifting a hold. If cleanup starts first, the hold waits
   for it to finish. Once the hold commits, neither command can change records until
   all holds are released.
+  The other two commands take the same lock for each batch of records, so a hold waits for
+  one batch and then protects the rest of that account's records.
 - A permanent deletion clears these details from the person's sign-in and admin activity,
   privacy changes and playback records at once.
 - Site feature changes (`site_feature_changes`) are kept: they are the record of how the
