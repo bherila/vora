@@ -11,12 +11,16 @@ use App\Models\MediaPlaybackAuditLog;
 use App\Models\PrivacyAuditLog;
 use App\Models\User;
 use App\Services\Admin\AdminActivityLog;
+use App\Services\Moderation\AccountModeration;
 use App\Support\LogRetention;
 use BWH\Auth\Models\AuthAuditLog;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Tests\TestCase;
@@ -186,6 +190,66 @@ class LogRetentionTest extends TestCase
 
         $this->held()->delete();
         $this->assertFalse($anonymize->filtersPass($this->app));
+    }
+
+    public function test_a_hold_placed_after_scheduling_stops_both_sign_in_commands_at_execution(): void
+    {
+        $commands = ['bherila-auth:anonymize-audit-log', 'bherila-auth:prune-audit-log'];
+        foreach ($commands as $command) {
+            $event = collect(app(Schedule::class)->events())
+                ->sole(fn (Event $event): bool => str_contains((string) $event->command, $command));
+            $this->assertTrue($event->filtersPass($this->app));
+        }
+
+        $row = $this->aged(AuthAuditLog::class, 366, ['event' => 'login_succeeded', 'succeeded' => true, 'email' => 'person@example.test']);
+        $person = User::factory()->approved()->create();
+        $moderation = app(AccountModeration::class);
+        $moderation->placeLegalHold($person, User::factory()->admin()->create(), null);
+        $person->delete();
+
+        foreach ($commands as $command) {
+            $this->artisan($command)->assertSuccessful();
+            $this->assertSame('person@example.test', $row->fresh()?->getAttribute('email'));
+        }
+
+        $moderation->releaseLegalHold($person);
+        $this->artisan('bherila-auth:anonymize-audit-log')->assertSuccessful();
+        $this->assertModelExists($row);
+        $this->assertNull($row->fresh()?->getAttribute('email'));
+        $this->artisan('bherila-auth:prune-audit-log')->assertSuccessful();
+        $this->assertModelMissing($row);
+    }
+
+    public function test_neither_cleanup_can_pass_an_uncommitted_hold_in_mariadb(): void
+    {
+        $connection = DB::connection();
+        if ($connection->getDriverName() !== 'mariadb') {
+            $this->markTestSkipped('The isolated MariaDB CI job exercises row-lock contention.');
+        }
+
+        // RefreshDatabase keeps the hold uncommitted. A plain existence check cannot see it.
+        app(AccountModeration::class)->placeLegalHold(User::factory()->create(), User::factory()->admin()->create(), null);
+        $config = $connection->getConfig();
+        unset($config['name'], $config['url']);
+        $config['database'] = $connection->getDatabaseName();
+        $other = DB::build($config);
+        try {
+            $other->statement('SET SESSION innodb_lock_wait_timeout = 1');
+            DB::usingConnection($other->getName(), function (): void {
+                $this->assertDatabaseIsSafe();
+                foreach (['bherila-auth:anonymize-audit-log', 'bherila-auth:prune-audit-log'] as $command) {
+                    try {
+                        Artisan::call($command);
+                        $this->fail("{$command} passed an uncommitted hold.");
+                    } catch (QueryException $error) {
+                        $this->assertSame(1205, $error->errorInfo[1]);
+                        $this->assertStringContainsString('settings', $error->getSql());
+                    }
+                }
+            });
+        } finally {
+            DB::purge($other->getName());
+        }
     }
 
     public function test_deleting_an_account_clears_its_details_from_sign_in_and_admin_activity(): void

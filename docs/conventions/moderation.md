@@ -188,6 +188,10 @@ number keeps the records.
 - Every command runs daily.
 - Records naming an account under a legal hold are kept. Sign-in and admin activity cannot
   yet be split by account, so a hold on any account pauses both of its commands for everyone.
+  The commands check again when they start, even when run manually. They use the same
+  database lock as placing or lifting a hold. If cleanup starts first, the hold waits
+  for it to finish. Once the hold commits, neither command can change records until
+  all holds are released.
 - A permanent deletion clears these details from the person's sign-in and admin activity,
   privacy changes and playback records at once.
 - Site feature changes (`site_feature_changes`) are kept: they are the record of how the
