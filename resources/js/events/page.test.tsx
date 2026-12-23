@@ -768,6 +768,142 @@ describe('EventsPage', () => {
       expect(fetchWrapper.delete).toHaveBeenCalledWith('/api/hidden-items/hide-one');
     });
 
+    describe('from Select mode', () => {
+      const select = async (...names: string[]): Promise<void> => {
+        fireEvent.click(await screen.findByRole('button', { name: 'Select' }));
+        for (const name of names) fireEvent.click(await screen.findByRole('checkbox', { name: `Select ${name}` }));
+      };
+      const lastDescription = () => (lastToast()[1] as unknown as { description?: string }).description;
+
+      it('hides the selection at once, with one Undo for all of it', async () => {
+        const third = { ...one, id: 13, ulid: 'media-three', title: 'Third photo' };
+        shown = [one, two, third];
+        jest.mocked(fetchWrapper.post).mockImplementation(async () => { shown = [third]; return { data: { hides: ['hide-one', 'hide-two'], hidden: 2 } }; });
+        render(<EventsPage />);
+        await select('First photo', 'Second photo');
+        fireEvent.click(screen.getByRole('button', { name: 'Hide selected' }));
+        // Tiles are links again once Select mode ends.
+        await screen.findByRole('link', { name: 'Open Third photo' });
+        await waitFor(() => expect(screen.queryByRole('link', { name: 'Open First photo' })).toBeNull());
+        expect(screen.getByRole('button', { name: 'Select' })).toBeInTheDocument();
+        expect(fetchWrapper.post).toHaveBeenCalledTimes(1);
+        expect(fetchWrapper.post).toHaveBeenCalledWith('/api/hidden-items/bulk', { ulids: ['media-one', 'media-two'] });
+        expect(toast.success).toHaveBeenCalledTimes(1);
+        expect(lastToast()[0]).toBe('2 photos hidden from your view.');
+        expect(lastDescription()).toBeUndefined();
+
+        shown = [one, two, third];
+        act(() => lastToast()[1].action.onClick());
+        expect(await screen.findByRole('link', { name: 'Open First photo' })).toBeInTheDocument();
+        expect(fetchWrapper.delete).toHaveBeenCalledTimes(1);
+        expect(fetchWrapper.delete).toHaveBeenCalledWith('/api/hidden-items/bulk', { hides: ['hide-one', 'hide-two'] });
+      });
+
+      it('takes a hidden photo out of the Pinned section too', async () => {
+        window.history.replaceState({}, '', '/events?event_ulid=event-one');
+        const implementation = jest.mocked(fetchWrapper.get).getMockImplementation()!;
+        jest.mocked(fetchWrapper.get).mockImplementation(async (url) => url.endsWith('/pins') ? { data: shown.filter(({ id }) => id === one.id) } : implementation(url));
+        jest.mocked(fetchWrapper.post).mockImplementation(async () => { shown = [two]; return { data: { hides: ['hide-one'], hidden: 1 } }; });
+        render(<EventsPage />);
+        await waitFor(() => expect(screen.getAllByRole('link', { name: 'Open First photo' })).toHaveLength(2));
+        await select('First photo');
+        fireEvent.click(screen.getByRole('button', { name: 'Hide selected' }));
+        await screen.findByRole('link', { name: 'Open Second photo' });
+        await waitFor(() => expect(screen.queryByRole('link', { name: 'Open First photo' })).toBeNull());
+      });
+
+      it('leaves out own uploads, and says so before and after', async () => {
+        const grouped = { ...one, photo_versions: { visible_count: 3, preferred_ulid: one.ulid, is_preferred: true } };
+        const clip = { ...one, id: 13, ulid: 'media-clip', type: 'video', title: 'Clip' };
+        const mine = { ...one, id: 14, ulid: 'media-mine', title: 'Mine', owned: true };
+        shown = [grouped, clip, mine];
+        // One of the two went away meanwhile.
+        jest.mocked(fetchWrapper.post).mockResolvedValue({ data: { hides: ['hide-one'], hidden: 1 } });
+        render(<EventsPage />);
+        await select('Mine');
+        expect(screen.getByText('1 selected')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /^Hide/ })).toBeNull();
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Select all loaded items' }));
+        expect(screen.getByText('Your own uploads stay.')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Hide selected (2)' }));
+        await waitFor(() => expect(toast.success).toHaveBeenCalled());
+        expect(fetchWrapper.post).toHaveBeenCalledWith('/api/hidden-items/bulk', { ulids: ['media-one', 'media-clip'] });
+        expect(lastToast()[0]).toBe('1 item hidden from your view.');
+        expect(lastDescription()).toBe('Photos with versions are hidden with all of them. Your own upload stays. 1 could not be hidden.');
+      });
+
+      it('keeps the selection when hiding fails', async () => {
+        jest.mocked(fetchWrapper.post).mockRejectedValue('Not found.');
+        render(<EventsPage />);
+        await select('First photo');
+        fireEvent.click(screen.getByRole('button', { name: 'Hide selected' }));
+        await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Not found.'));
+        expect(screen.getByRole('checkbox', { name: 'Select First photo' })).toBeChecked();
+        expect(screen.getByRole('button', { name: 'Hide selected' })).toBeEnabled();
+      });
+
+      it('reads from the first shown page when an own version can take over a card there', async () => {
+        const all = Array.from({ length: 4 }, (_, index) => ({ ...one, id: 20 + index, ulid: `item-${index}`, title: `Item ${index}` }));
+        const grouped = { ...all[3]!, photo_versions: { visible_count: 2, preferred_ulid: 'item-3', is_preferred: true } };
+        const own = { ...one, id: 30, ulid: 'item-own', title: 'Own version', owned: true };
+        const before = [...all.slice(0, 3), grouped];
+        // The viewer's version is older, so its card comes first.
+        const after = [own, ...all.slice(0, 3)];
+        let rows = before;
+        const implementation = jest.mocked(fetchWrapper.get).getMockImplementation()!;
+        jest.mocked(fetchWrapper.get).mockImplementation(async (url) => {
+          if (!url.startsWith('/api/events/media?')) return implementation(url);
+          const page = Number(new URLSearchParams(url.split('?')[1]).get('page'));
+          return { data: rows.slice((page - 1) * 2, page * 2), meta: { current_page: page, last_page: 2, per_page: 2, total: rows.length, has_more: page < 2 } };
+        });
+        jest.mocked(fetchWrapper.post).mockImplementation(async () => { rows = after; return { data: { hides: ['a'], hidden: 1 } }; });
+        const shownNames = () => screen.getAllByRole('link', { name: /^Open / }).map((link) => link.getAttribute('aria-label'));
+        render(<EventsPage />);
+        fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+        await screen.findByRole('link', { name: 'Open Item 3' });
+        await select('Item 3');
+        fireEvent.click(screen.getByRole('button', { name: 'Hide selected' }));
+        await screen.findByRole('link', { name: 'Open Own version' });
+        expect(shownNames()).toEqual(['Open Own version', 'Open Item 0', 'Open Item 1', 'Open Item 2']);
+
+        rows = before;
+        act(() => lastToast()[1].action.onClick());
+        await screen.findByRole('link', { name: 'Open Item 3' });
+        expect(shownNames()).toEqual(['Open Item 0', 'Open Item 1', 'Open Item 2', 'Open Item 3']);
+      });
+
+      it('reads every loaded page again from the first that changed, so none is skipped', async () => {
+        const all = Array.from({ length: 6 }, (_, index) => ({ ...one, id: 20 + index, ulid: `item-${index}`, title: `Item ${index}` }));
+        let hidden: string[] = [];
+        const implementation = jest.mocked(fetchWrapper.get).getMockImplementation()!;
+        const requests: string[] = [];
+        jest.mocked(fetchWrapper.get).mockImplementation(async (url) => {
+          if (!url.startsWith('/api/events/media?')) return implementation(url);
+          requests.push(url);
+          const page = Number(new URLSearchParams(url.split('?')[1]).get('page'));
+          const rows = all.filter(({ ulid }) => !hidden.includes(ulid));
+          const last = Math.ceil(rows.length / 2);
+          return { data: rows.slice((page - 1) * 2, page * 2), meta: { current_page: page, last_page: last, per_page: 2, total: rows.length, has_more: page < last } };
+        });
+        jest.mocked(fetchWrapper.post).mockImplementation(async () => { hidden = ['item-2', 'item-3']; return { data: { hides: ['a', 'b'], hidden: 2 } }; });
+        render(<EventsPage />);
+        fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+        await screen.findByRole('link', { name: 'Open Item 3' });
+        await select('Item 2', 'Item 3');
+        requests.length = 0;
+        fireEvent.click(screen.getByRole('button', { name: 'Hide selected' }));
+        expect(await screen.findByRole('link', { name: 'Open Item 5' })).toBeInTheDocument();
+        expect(requests).toEqual(['/api/events/media?page=2']);
+        expect(screen.getAllByRole('link', { name: /^Open Item/ })).toHaveLength(4);
+
+        hidden = [];
+        act(() => lastToast()[1].action.onClick());
+        expect(await screen.findByRole('link', { name: 'Open Item 2' })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+        await waitFor(() => expect(screen.getAllByRole('link', { name: /^Open Item/ })).toHaveLength(6));
+      });
+    });
+
     it('covers a hidden photo opened from a link until Show once', async () => {
       shown = [two];
       window.history.replaceState({}, '', '/events?media=media-one');

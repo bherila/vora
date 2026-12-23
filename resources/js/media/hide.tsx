@@ -37,12 +37,33 @@ export function unhiddenToast(back: string, still: ViewerHidden | null, options?
   else toast.success(back, options);
 }
 
+/** The most items one selection hides (HideSelectionRequest). */
+export const HIDE_SELECTION_LIMIT = 100;
+
+export interface HideSelectionResult {
+  /** One hide per photo or video, for Undo. */
+  hides: string[];
+  /** How many of the items sent are hidden now. */
+  hidden: number;
+}
+
+/** Hides several photos and videos from this viewer only, each with all its versions. */
+export async function hideSelection(ulids: string[]): Promise<HideSelectionResult> {
+  return ((await fetchWrapper.post('/api/hidden-items/bulk', { ulids })) as { data: HideSelectionResult }).data;
+}
+
+/** Brings back everything one selection hid. */
+export async function unhideSelection(hides: string[]): Promise<void> {
+  await fetchWrapper.delete('/api/hidden-items/bulk', { hides });
+}
+
 /** Longer than a plain notice: it holds the quickest way back. */
 const UNDO_MS = 10_000;
 
 /** Says what was hidden, with Undo and the way to the list that keeps it. */
-export function hiddenToast(message: string, onUndo: () => Promise<void>): void {
+export function hiddenToast(message: string, onUndo: () => Promise<void>, description?: string): void {
   toast.success(message, {
+    ...(description ? { description } : {}),
     duration: UNDO_MS,
     closeButton: true,
     action: { label: 'Undo', onClick: () => { onUndo().catch((error: unknown) => toast.error(hideError(error))); } },
@@ -55,6 +76,45 @@ export function hiddenMessage(type: string, scope: HideScope, versionsLeft = 0):
     return versionsLeft === 1 ? 'Version hidden. The other one stays.' : `Version hidden. The other ${versionsLeft} stay.`;
   }
   return `${type === 'video' ? 'Video' : 'Photo'} hidden from your view.`;
+}
+
+interface SelectedForHide {
+  type: string;
+  photo_versions?: { visible_count: number } | null;
+}
+
+/** What a hidden selection's toast says, and what it adds about versions and items that stay. */
+export function hiddenSelectionMessage(sent: SelectedForHide[], hidden: number, own: number): { message: string; description: string } {
+  const kind = sent.every(({ type }) => type === 'photo') ? 'photo' : sent.every(({ type }) => type === 'video') ? 'video' : 'item';
+  const missed = sent.length - hidden;
+  return {
+    message: `${hidden} ${kind}${hidden === 1 ? '' : 's'} hidden from your view.`,
+    description: [
+      sent.some((item) => (item.photo_versions?.visible_count ?? 1) > 1) && 'Photos with versions are hidden with all of them.',
+      own > 0 && (own === 1 ? 'Your own upload stays.' : `Your own ${own} uploads stay.`),
+      missed > 0 && `${missed} could not be hidden.`,
+    ].filter(Boolean).join(' '),
+  };
+}
+
+interface HideSelectedActionProps {
+  /** Selected items the viewer can hide. */
+  count: number;
+  /** Selected items the viewer uploaded, which stay. */
+  own: number;
+  busy: boolean;
+  onHide: () => void;
+}
+
+/** Hide in a gallery's Select mode. Like Hide in the viewer, it is not offered for the viewer's own uploads. */
+export function HideSelectedAction({ count, own, busy, onHide }: HideSelectedActionProps) {
+  if (count === 0) return null;
+  const tooMany = count > HIDE_SELECTION_LIMIT;
+  return <>
+    <Button type="button" size="sm" variant="outline" disabled={busy || tooMany} onClick={onHide}><span>Hide<span className="max-sm:sr-only"> selected</span>{own > 0 && ` (${count})`}</span></Button>
+    {own > 0 && <span className="text-xs text-muted-foreground">Your own uploads stay.</span>}
+    {tooMany && <span className="text-xs text-muted-foreground">Hide up to {HIDE_SELECTION_LIMIT} items at a time.</span>}
+  </>;
 }
 
 interface HideActionProps {

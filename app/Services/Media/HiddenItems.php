@@ -97,6 +97,33 @@ class HiddenItems
     }
 
     /**
+     * Hide every photo and video of a selection, each as its own Hide, so
+     * Hidden items can bring one back on its own. A selected card stands for
+     * the whole photo. The viewer's own uploads, and what they can no longer
+     * open, are left out.
+     *
+     * @param  list<string>  $ulids
+     * @return list<MediaHide> one per item hidden
+     */
+    public function hideSelection(User $viewer, array $ulids): array
+    {
+        $selected = $this->visible($viewer)->whereIn('media.ulid', $ulids)->orderBy('media.id')->get();
+
+        return DB::transaction(fn (): array => array_values($selected
+            ->map(fn (Media $media): MediaHide => $this->hide($viewer, $media, wholePhoto: true))->all()), attempts: 3);
+    }
+
+    /**
+     * Undo every Hide a selection made.
+     *
+     * @param  list<string>  $setUlids
+     */
+    public function unhideSelection(User $viewer, array $setUlids): void
+    {
+        MediaHide::query()->where('user_id', $viewer->id)->whereIn('set_ulid', $setUlids)->delete();
+    }
+
+    /**
      * Undo one Hide.
      *
      * @return MediaHide|null another hide that still covers the item it stood for

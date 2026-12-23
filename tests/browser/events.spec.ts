@@ -410,6 +410,63 @@ test('attendees hide a version and a whole photo for themselves, and bring them 
   expect(await listed()).toContain(group[0]!.ulid);
 });
 
+test('attendees hide several photos at once from Select mode, with one Undo', async ({ page, request }, testInfo) => {
+  const suffix = `Event hide several ${testInfo.project.name}`;
+  const accounts = await (await request.get('/__browser/fixtures', { headers: { 'x-browser-name-suffix': suffix } })).json() as TestAccounts;
+  const response = await request.get('/__browser/event-fixtures', {
+    headers: { 'x-browser-owner': String(accounts.alice.id), 'x-browser-saver': String(accounts.bob.id), 'x-browser-name-suffix': suffix },
+  });
+  expect(response.ok()).toBeTruthy();
+  const fixture = await response.json() as EventFixtures;
+  const [single] = fixture.media;
+  // Photos five to ten are versions of one photo, and share a card.
+  const group = fixture.media.slice(4, 10);
+  const last = fixture.media[11]!;
+  const phone = !!testInfo.project.use.isMobile;
+  const gallery = `/events?event_ulid=${fixture.event.ulid}`;
+  const listed = async (): Promise<string[]> => (await (await page.request.get(`/api/events/media?event_ulid=${fixture.event.ulid}`)).json() as { data: { ulid: string }[] }).data.map(({ ulid }) => ulid);
+  await login(page, accounts.bob, `Bob ${suffix}`, '/events');
+  const before = await listed();
+  const card = group.find(({ ulid }) => before.includes(ulid))!;
+  await page.goto(gallery);
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
+  for (const { title } of [single!, card]) await page.getByRole('checkbox', { name: `Select ${title}`, exact: true }).check({ force: true });
+  await expect(page.getByText('2 selected', { exact: true })).toBeVisible();
+  const hide = page.getByRole('button', { name: 'Hide selected', exact: true });
+  await expect(hide).toBeInViewport();
+  if (phone) expect((await hide.boundingBox())!.width).toBeLessThan(100);
+  await expectFitsViewport(page);
+  await page.screenshot({ path: testInfo.outputPath('event-hide-selection.png') });
+  await hide.click();
+
+  // Both cards leave together, with every version, and one toast speaks for them.
+  await expect(page.getByText('2 photos hidden from your view.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: `Open ${last.title}`, exact: true })).toBeVisible();
+  for (const { title } of [single!, card]) await expect(page.getByRole('link', { name: `Open ${title}`, exact: true })).toHaveCount(0);
+  const left = await listed();
+  expect(left).toEqual(before.filter((ulid) => ulid !== single!.ulid && ulid !== card.ulid));
+  await expectFitsViewport(page);
+  await page.screenshot({ path: testInfo.outputPath('event-hide-selection-toast.png') });
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  for (const { title } of [single!, card]) await expect(page.getByRole('link', { name: `Open ${title}`, exact: true })).toBeVisible();
+  expect(await listed()).toEqual(before);
+  await page.goto('/me/hidden');
+  await expect(page.getByText('Nothing hidden', { exact: true })).toBeVisible();
+
+  // Without Undo, Hidden items keeps one card for each, and either comes back alone.
+  await page.goto(gallery);
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
+  for (const { title } of [single!, card]) await page.getByRole('checkbox', { name: `Select ${title}`, exact: true }).check({ force: true });
+  await hide.click();
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeVisible();
+  await page.goto('/me/hidden');
+  await expect(page.getByRole('button', { name: /^Unhide / })).toHaveCount(2);
+  await page.getByRole('button', { name: `Unhide ${single!.title}`, exact: true }).click();
+  await expect(page.getByRole('button', { name: /^Unhide / })).toHaveCount(1);
+  expect(await listed()).toEqual(before.filter((ulid) => ulid !== card.ulid));
+});
+
 test('organizers create and edit an Event on its own page, and return to the Event', async ({ page, request }, testInfo) => {
   const suffix = `Event form ${testInfo.project.name}`;
   const accounts = await (await request.get('/__browser/fixtures', { headers: { 'x-browser-name-suffix': suffix } })).json() as TestAccounts;
@@ -482,7 +539,12 @@ test('organizers pin media to the top of an Event, and attendees only see it', a
   await page.getByRole('checkbox', { name: `Select ${twelfth.title}`, exact: true }).check();
   await page.getByRole('button', { name: 'Pin to top', exact: true }).click();
   await expect(pinned.getByRole('link')).toHaveCount(1);
-  await expect(page.getByText(`Pinned to the top of ${event.name}.`, { exact: true })).toBeVisible();
+  const notice = page.getByText(`Pinned to the top of ${event.name}.`, { exact: true });
+  await expect(notice).toBeVisible();
+  // It opens under the pointer, which keeps it there, and on a phone it covers
+  // the viewer's details button.
+  await page.mouse.move(0, 0);
+  await expect(notice).toHaveCount(0);
 
   // From the viewer, where the button is a toggle.
   await page.getByRole('link', { name: `Open ${first.title}`, exact: true }).click();

@@ -76,6 +76,12 @@ class HiddenItemsTest extends TestCase
         return $this->actingAs($viewer ?? $this->viewer)->postJson('/api/hidden-items', ['media' => $media->ulid, 'scope' => $scope]);
     }
 
+    /** @param list<Media> $media */
+    private function hideSelection(array $media, ?User $viewer = null): TestResponse
+    {
+        return $this->actingAs($viewer ?? $this->viewer)->postJson('/api/hidden-items/bulk', ['ulids' => array_column($media, 'ulid')]);
+    }
+
     /** @return list<string> */
     private function gallery(?User $viewer = null): array
     {
@@ -243,6 +249,80 @@ class HiddenItemsTest extends TestCase
         $this->hide($pending)->assertNotFound();
         $this->actingAs($this->viewer)->postJson('/api/hidden-items', ['media' => (string) Str::ulid(), 'scope' => 'photo'])->assertNotFound();
         $this->postJson('/api/hidden-items', ['media' => 'x', 'scope' => 'everyone'])->assertUnprocessable()->assertJsonValidationErrors(['media', 'scope']);
+        $this->assertSame(0, MediaHide::query()->count());
+    }
+
+    public function test_a_selection_is_hidden_for_this_viewer_only_and_undone_at_once(): void
+    {
+        $photo = $this->eventPhoto();
+        $video = $this->eventPhoto(['type' => 'video', 'mime_type' => 'video/mp4']);
+        $kept = $this->eventPhoto();
+        $before = $this->eventPhoto();
+        $this->hide($before)->assertCreated();
+
+        $hides = $this->hideSelection([$photo, $video])->assertCreated()->assertJsonPath('data.hidden', 2)
+            ->assertJsonCount(2, 'data.hides')->json('data.hides');
+
+        $this->assertSame([$kept->ulid], $this->gallery());
+        $this->assertCount(4, $this->gallery($this->owner));
+        $this->assertCount(4, $this->gallery(User::findOrFail(100)));
+        // Each has its own entry in the list, so one can come back alone.
+        $this->actingAs($this->viewer)->getJson('/api/hidden-items')->assertJsonCount(3, 'data');
+
+        // Another person naming the hides changes nothing.
+        $this->actingAs($this->owner)->deleteJson('/api/hidden-items/bulk', ['hides' => $hides])->assertOk();
+        $this->assertSame([$kept->ulid], $this->gallery());
+
+        $this->deleteJson('/api/hidden-items/bulk', ['hides' => $hides])->assertOk();
+        $this->assertEqualsCanonicalizing([$photo->ulid, $video->ulid, $kept->ulid], $this->gallery());
+        $this->assertNotNull($this->details($before)['viewer_hidden']);
+    }
+
+    public function test_a_selection_covers_every_version_and_keeps_the_viewers_own(): void
+    {
+        [$best, $second] = $this->versions();
+        [$other] = $this->versions();
+        $mine = $this->eventPhoto(['user_id' => $this->viewer->id, 'curated_group_ulid' => $other->curated_group_ulid], 500);
+        $single = $this->eventPhoto();
+
+        // Two versions of one photo are one hide.
+        $hides = $this->hideSelection([$best, $second, $other, $single])->assertCreated()
+            ->assertJsonPath('data.hidden', 4)->assertJsonCount(3, 'data.hides')->json('data.hides');
+        $this->assertSame([$mine->ulid], $this->gallery());
+        $late = $this->eventPhoto(['curated_group_ulid' => $best->curated_group_ulid], 4000);
+        $this->assertSame([$mine->ulid], $this->gallery());
+
+        $this->deleteJson('/api/hidden-items/bulk', ['hides' => $hides])->assertOk();
+        $this->assertSame(0, MediaHide::query()->count());
+        $this->assertEqualsCanonicalizing([$late->ulid, $other->ulid, $single->ulid], $this->gallery());
+    }
+
+    public function test_a_selection_leaves_out_own_uploads_and_what_the_viewer_cannot_see(): void
+    {
+        $photo = $this->eventPhoto();
+        $mine = $this->eventPhoto(['user_id' => $this->viewer->id]);
+        $pending = $this->eventPhoto(['moderation_status' => ModerationStatus::Pending]);
+
+        $this->hideSelection([$photo, $mine, $pending])->assertCreated()->assertJsonPath('data.hidden', 1)->assertJsonCount(1, 'data.hides');
+        $this->assertSame([$photo->id], MediaHide::query()->pluck('media_id')->all());
+        $this->assertSame([$mine->ulid], $this->gallery());
+
+        $this->hideSelection([$mine])->assertUnprocessable()->assertJsonPath('message', 'You can’t hide your own uploads.');
+        $this->hideSelection([$pending])->assertNotFound();
+        $this->assertSame(1, MediaHide::query()->count());
+    }
+
+    public function test_a_selection_is_bounded_and_needs_an_approved_account(): void
+    {
+        $this->actingAs($this->viewer);
+        $ulids = array_map(fn (): string => (string) Str::ulid(), range(1, 101));
+        foreach (['post' => 'ulids', 'delete' => 'hides'] as $method => $field) {
+            $this->json($method, '/api/hidden-items/bulk', [$field => $ulids])->assertUnprocessable()->assertJsonValidationErrors($field);
+            $this->json($method, '/api/hidden-items/bulk', [$field => []])->assertUnprocessable()->assertJsonValidationErrors($field);
+            $this->json($method, '/api/hidden-items/bulk', [$field => ['x']])->assertUnprocessable()->assertJsonValidationErrors($field.'.0');
+        }
+        $photo = $this->eventPhoto();
+        $this->hideSelection([$photo], User::factory()->create(['approved_at' => null]))->assertForbidden();
         $this->assertSame(0, MediaHide::query()->count());
     }
 

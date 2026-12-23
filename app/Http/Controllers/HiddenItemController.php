@@ -3,8 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Enums\MediaPurpose;
+use App\Http\Requests\Hidden\HideSelectionRequest;
 use App\Http\Requests\Hidden\StoreHiddenItemRequest;
+use App\Http\Requests\Hidden\UnhideSelectionRequest;
 use App\Models\Media;
+use App\Models\MediaHide;
 use App\Models\User;
 use App\Services\Media\HiddenItems;
 use App\Services\Media\MediaAssetResponder;
@@ -72,6 +75,37 @@ class HiddenItemController extends Controller
         return response()->json(['success' => true, 'data' => [
             'still_hidden' => $still === null ? null : $this->hidden->presentState($still),
         ]]);
+    }
+
+    /** Hides what it can of a selection; `hidden` says how many items that was. */
+    public function storeSelection(HideSelectionRequest $request): JsonResponse
+    {
+        /** @var User $viewer */
+        $viewer = $request->user();
+        $ulids = $request->validated('ulids');
+        $hides = $this->hidden->hideSelection($viewer, $ulids);
+        if ($hides === []) {
+            $own = Media::query()->whereIn('ulid', $ulids)->where('user_id', $viewer->id)->exists();
+            // The same answer for missing items and ones this viewer cannot see.
+            abort_unless($own, 404, 'Not found.');
+
+            return response()->json(['success' => false, 'message' => 'You can’t hide your own uploads.'], 422);
+        }
+
+        return response()->json(['success' => true, 'data' => [
+            // What one Undo names. Two versions of the same photo share a hide.
+            'hides' => array_values(array_unique(array_map(fn (MediaHide $hide): string => $hide->set_ulid, $hides))),
+            'hidden' => count($hides),
+        ]], 201);
+    }
+
+    public function destroySelection(UnhideSelectionRequest $request): JsonResponse
+    {
+        /** @var User $viewer */
+        $viewer = $request->user();
+        $this->hidden->unhideSelection($viewer, $request->validated('hides'));
+
+        return response()->json(['success' => true]);
     }
 
     /** @return array<string, mixed> */

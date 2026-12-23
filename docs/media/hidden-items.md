@@ -11,6 +11,9 @@ restriction (`gallery_hidden`, "Hidden by admin") or with moderation status.
 
 - **Event viewer:** **Hide**, next to Report…. A photo with versions reads
   **Hide…** and offers this version or all of them.
+- **Event gallery, Select mode:** **Hide selected** (**Hide** on a phone) hides
+  every selected photo and video, up to 100 at a time. See "Hiding a
+  selection".
 - **`/m/{ulid}`:** **Hide** in the ⋯ menu, above Report. It always covers the
   whole photo.
 - **Hidden items** (`/me/hidden`): in the account menu above Settings, and from
@@ -42,6 +45,32 @@ is what Unhide and Undo name.
   the item.
 - A person's own uploads are never hidden from them. Hiding one is refused,
   and their own version stays when they hide the rest of a photo.
+
+## Hiding a selection
+
+Each selected item becomes its own Hide with its own `set_ulid`, so Hidden items
+lists them one by one and any of them can come back alone. The toast has one
+**Undo**, which names every Hide the selection made.
+
+- **Photos with versions** are hidden whole, without asking. A card stands for
+  the photo, as it does for Merge and Move. To hide one version, open it.
+- **The person's own uploads** stay. The action counts only the rest, for
+  example **Hide selected (3)**, says that their own uploads stay, and is not
+  offered when nothing else is selected. If someone else's photo has a version
+  the person uploaded, that version takes the card.
+- **Items the person can no longer open** are left out, and the toast says how
+  many could not be hidden, without a reason.
+- **The review queue**, and a selection with uploads awaiting review, do not
+  offer it.
+
+`POST` and `DELETE /api/hidden-items/bulk` do this. The server leaves out own
+uploads and unseen items whatever the client sends. It refuses the request when
+nothing is left: 422 for own uploads, else 404.
+
+The gallery then reads the loaded pages again from the first one that changed.
+Later items have moved up, and reading only the next page would skip some.
+If a hidden photo has versions, it reads all loaded pages again: the viewer's own
+version can take over the card at its own time, on an earlier page.
 
 ## Rules for listings
 
