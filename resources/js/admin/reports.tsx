@@ -121,7 +121,7 @@ function statusClass(status: AdminReport['status']): string {
     case 'dismissed':
       return 'text-muted-foreground';
     default:
-      return 'text-amber-600';
+      return 'text-amber-700 dark:text-amber-400';
   }
 }
 
@@ -235,7 +235,7 @@ export function AdminReportsPage() {
                     <p className="text-muted-foreground">
                       Owner: <a className="font-medium text-foreground underline underline-offset-4" href={`/admin/users#user-${owner.id}`}>{owner.display_name}</a>{owner.email && <> ({owner.email})</>}
                       {owner.is_banned && <Badge variant="outline" className="ml-2 text-destructive">suspended</Badge>}
-                      {owner.is_on_legal_hold && <Badge variant="outline" className="ml-2 text-amber-600">legal hold</Badge>}
+                      {owner.is_on_legal_hold && <Badge variant="outline" className="ml-2 text-amber-700 dark:text-amber-400">legal hold</Badge>}
                     </p>
                   )}
 

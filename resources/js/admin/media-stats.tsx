@@ -135,7 +135,7 @@ export function MediaStatsPage() {
     </dl>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {loading ? <p role="status" className="text-sm text-muted-foreground">Loading views and downloads…</p> : response && <div className="overflow-x-auto">
-      <Table>
+      <Table scrollRegionLabel="Views and downloads by event">
         <TableHeader><TableRow><TableHead>Event</TableHead><TableHead className="text-right">Views</TableHead><TableHead className="text-right">Plays</TableHead><TableHead className="text-right">Downloads</TableHead><TableHead className="text-right">Bandwidth</TableHead><TableHead className="text-right">Items</TableHead></TableRow></TableHeader>
         <TableBody>
           {response.data.map((row) => {

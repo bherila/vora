@@ -121,7 +121,7 @@ function badgeClass(status: ModerationStatusValue): string {
     case 'rejected':
       return 'text-destructive';
     default:
-      return 'text-amber-600';
+      return 'text-amber-700 dark:text-amber-400';
   }
 }
 
@@ -816,7 +816,7 @@ export function AdminMediaPage() {
               </CardHeader>
               <CardContent className="grid gap-3">
                 {changed.has(item.id) && (
-                  <p role="status" className="rounded-md border border-amber-600/40 bg-amber-600/10 p-2 text-xs text-amber-700">
+                  <p role="status" className="rounded-md border border-amber-600/40 bg-amber-600/10 p-2 text-xs text-amber-700 dark:text-amber-400">
                     This item changed after the page loaded (for a video, usually its copy for processing before review), so it was not approved. It is shown as it is now: check it again, then approve.
                   </p>
                 )}
@@ -899,13 +899,13 @@ export function AdminMediaPage() {
                     <dd>{item.audience}{item.discoverable ? '' : ' · link-only'}</dd>
                   </div>
                   {item.duplicate_of_media_id !== null && (
-                    <div className="flex justify-between text-amber-600">
+                    <div className="flex justify-between text-amber-700 dark:text-amber-400">
                       <dt>Possible duplicate</dt>
                       <dd>of media #{item.duplicate_of_media_id}</dd>
                     </div>
                   )}
                   {(item.cross_account_duplicates?.other_account_count ?? 0) > 0 && (
-                    <div className="mt-2 border-t border-border pt-2 text-amber-600">
+                    <div className="mt-2 border-t border-border pt-2 text-amber-700 dark:text-amber-400">
                       <dt>
                         {item.cross_account_duplicates?.other_account_count}{' '}
                         {item.cross_account_duplicates?.other_account_count === 1 ? 'other account' : 'other accounts'} uploaded near-identical media

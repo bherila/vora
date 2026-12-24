@@ -327,7 +327,7 @@ export function ProfileMediaView({ characters, variant = 'library' }: ProfileMed
               {item.character_id !== null && <Badge variant="outline">{item.character?.display_name ?? characterNames.get(item.character_id) ?? 'Persona'}</Badge>}
               {item.submitted === false
                 ? <Badge variant="outline" className="border-sky-600 text-sky-800 dark:text-sky-200">Not submitted</Badge>
-                : item.under_review && <Badge variant="outline" className="text-amber-700">In review</Badge>}
+                : item.under_review && <Badge variant="outline" className="text-amber-700 dark:text-amber-400">In review</Badge>}
               {item.video?.status === 'processing' && <Badge variant="outline">Processing…</Badge>}
             </div>
           )}

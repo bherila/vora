@@ -137,7 +137,7 @@ export function AdminMediaDuplicatesPage() {
               <Card>
                 <CardHeader>
                   <CardTitle id={`${cluster.id}-title`} className="flex flex-wrap items-center gap-2 text-base">
-                    <ShieldAlert className="h-4 w-4 text-amber-600" aria-hidden="true" />
+                    <ShieldAlert className="h-4 w-4 text-amber-700 dark:text-amber-400" aria-hidden="true" />
                     {cluster.media_count} media across {cluster.account_count} accounts
                   </CardTitle>
                 </CardHeader>
