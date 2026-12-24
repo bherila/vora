@@ -2,11 +2,22 @@ import * as React from "react"
 
 import { cn } from "@/lib/utils"
 
+interface TableProps extends React.HTMLAttributes<HTMLTableElement> {
+  /** Names the scrolling area and lets the keyboard reach it. For a table too wide for a phone, with nothing focusable inside. */
+  scrollRegionLabel?: string
+}
+
 const Table = React.forwardRef<
   HTMLTableElement,
-  React.HTMLAttributes<HTMLTableElement>
->(({ className, ...props }, ref) => (
-  <div className="relative w-full overflow-auto">
+  TableProps
+>(({ className, scrollRegionLabel, ...props }, ref) => (
+  <div
+    className={cn(
+      "relative w-full overflow-auto",
+      scrollRegionLabel && "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+    )}
+    {...(scrollRegionLabel ? { role: "region", tabIndex: 0, "aria-label": scrollRegionLabel } : {})}
+  >
     <table
       ref={ref}
       className={cn("w-full caption-bottom text-sm", className)}

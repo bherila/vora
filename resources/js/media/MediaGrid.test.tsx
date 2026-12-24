@@ -139,6 +139,11 @@ describe('photo borders', () => {
 describe('MediaGrid tile type badges', () => {
   const live = { status: 'ready' as const, master_url: '/live.m3u8', duration_ms: 2000 };
 
+  it('says in the link when a tile has no picture yet', () => {
+    render(<MediaGrid items={[{ ...visitorItem(), title: 'Clip', type: 'video', upload_status: 'processing' }]} />);
+    expect(screen.getByRole('link', { name: 'Open Clip, Processing…' })).toBeInTheDocument();
+  });
+
   it('marks a video with a camera and its length, and a Live Photo with LIVE', () => {
     render(<MediaGrid items={[
       { ...visitorItem(), id: 1, title: 'Clip', type: 'video', video_duration_ms: 75_400 },
@@ -146,7 +151,7 @@ describe('MediaGrid tile type badges', () => {
       { ...visitorItem(), id: 3, title: 'Still' },
     ]} />);
 
-    const clip = screen.getByRole('link', { name: 'Open Clip' });
+    const clip = screen.getByRole('link', { name: 'Open Clip, No preview' });
     expect(clip.querySelector('[data-test="tile-video-badge"]')).toHaveTextContent('Video');
     expect(clip.querySelector('[data-test="tile-video-duration"]')).toHaveTextContent('1:15');
     expect(screen.getByRole('link', { name: 'Open Moment' })).toHaveTextContent('Live Photo');
@@ -157,7 +162,7 @@ describe('MediaGrid tile type badges', () => {
   it('leaves out the length until it is known', () => {
     render(<MediaGrid items={[{ ...visitorItem(), title: 'Clip', type: 'video', video_duration_ms: null }]} />);
 
-    const clip = screen.getByRole('link', { name: 'Open Clip' });
+    const clip = screen.getByRole('link', { name: 'Open Clip, No preview' });
     expect(clip.querySelector('[data-test="tile-video-badge"]')).not.toBeNull();
     expect(clip.querySelector('[data-test="tile-video-duration"]')).toBeNull();
   });
