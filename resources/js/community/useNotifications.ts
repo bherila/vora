@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
+import { t } from '@/lib/i18n';
+
 import {
   loadNotificationCount,
   loadNotifications,
@@ -31,7 +33,7 @@ export function useNotifications(page: number, enabled = true) {
         const next = await loadNotificationCount();
         if (active && request === sequence) { setCount(next); setCountError(null); }
       } catch {
-        if (active && request === sequence) setCountError('Could not load the unread count.');
+        if (active && request === sequence) setCountError(t('Could not load the unread count.'));
       }
     }
     function readChanged(event: Event): void {
@@ -70,7 +72,7 @@ export function useNotifications(page: number, enabled = true) {
           setMeta(response.meta);
         }
       } catch {
-        if (active) setLoadError('Could not load notifications.');
+        if (active) setLoadError(t('Could not load notifications.'));
       } finally {
         window.removeEventListener(NOTIFICATIONS_READ, captureRead);
         if (active) setLoading(false);
@@ -90,7 +92,7 @@ export function useNotifications(page: number, enabled = true) {
       await markNotificationsRead(item?.id ?? null);
       return true;
     } catch {
-      setActionError('Could not mark notifications as read. Please try again.');
+      setActionError(t('Could not mark notifications as read. Please try again.'));
       return false;
     } finally {
       busy.current = false;

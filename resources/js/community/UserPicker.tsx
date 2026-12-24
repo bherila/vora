@@ -5,6 +5,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t } from '@/lib/i18n';
 
 import type { UserOption } from './types';
 
@@ -33,7 +34,7 @@ export function UserPicker({ selectedIds, onChange, disabled = false, relationsh
         if (active) setUsers((response as UsersResponse).data);
       })
       .catch(() => {
-        if (active) setError('Could not load people.');
+        if (active) setError(t('Could not load people.'));
       });
 
     return () => {
@@ -59,12 +60,12 @@ export function UserPicker({ selectedIds, onChange, disabled = false, relationsh
 
   return (
     <div className="space-y-2 rounded-md border border-border p-3">
-      <Label htmlFor="specific-people-search">Specific people</Label>
+      <Label htmlFor="specific-people-search">{t('Specific people')}</Label>
       <Input
         id="specific-people-search"
         value={query}
         onChange={(event) => setQuery(event.target.value)}
-        placeholder="Search people"
+        placeholder={t('Search people')}
         disabled={disabled}
       />
       {error && <p className="text-sm text-destructive">{error}</p>}
@@ -84,12 +85,12 @@ export function UserPicker({ selectedIds, onChange, disabled = false, relationsh
               disabled={disabled}
             />
             <span>{user.display_name}</span>
-            {user.restricted && <Badge variant="outline">Private</Badge>}
+            {user.restricted && <Badge variant="outline">{t('Private')}</Badge>}
           </label>
         ))}
         {filtered.length === 0 && (
           <p className="text-sm text-muted-foreground">
-            {relationship === 'mutuals' ? 'No mutual followers found.' : 'No people found.'}
+            {relationship === 'mutuals' ? t('No mutual followers found.') : t('No people found.')}
           </p>
         )}
       </div>

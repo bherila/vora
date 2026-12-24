@@ -12,6 +12,7 @@ import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
+import { formatLocale, t } from '@/lib/i18n';
 
 export type InvitationStatus = 'pending' | 'expired' | 'revoked' | 'superseded' | 'accepted' | 'closed';
 
@@ -59,36 +60,36 @@ function formatDate(value: string | null): string {
   if (!value) {
     return '—';
   }
-  return new Date(value).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+  return new Date(value).toLocaleDateString(formatLocale(), { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
 function statusBadge(status: InvitationStatus) {
   switch (status) {
     case 'pending':
-      return <Badge>Sent</Badge>;
+      return <Badge>{t('Sent')}</Badge>;
     case 'accepted':
-      return <Badge variant="secondary">Joined</Badge>;
+      return <Badge variant="secondary">{t('Joined')}</Badge>;
     case 'expired':
-      return <Badge variant="outline">Expired</Badge>;
+      return <Badge variant="outline">{t('Expired')}</Badge>;
     case 'revoked':
-      return <Badge variant="outline">Revoked</Badge>;
+      return <Badge variant="outline">{t('Revoked')}</Badge>;
     case 'superseded':
-      return <Badge variant="outline">Replaced</Badge>;
+      return <Badge variant="outline">{t('Replaced')}</Badge>;
     default:
-      return <Badge variant="outline">Closed</Badge>;
+      return <Badge variant="outline">{t('Closed')}</Badge>;
   }
 }
 
 function linkStatusBadge(status: LinkStatus) {
   switch (status) {
     case 'active':
-      return <Badge>Not used yet</Badge>;
+      return <Badge>{t('Not used yet')}</Badge>;
     case 'used':
-      return <Badge variant="secondary">Joined</Badge>;
+      return <Badge variant="secondary">{t('Joined')}</Badge>;
     case 'expired':
-      return <Badge variant="outline">Expired</Badge>;
+      return <Badge variant="outline">{t('Expired')}</Badge>;
     default:
-      return <Badge variant="outline">Cancelled</Badge>;
+      return <Badge variant="outline">{t('Cancelled')}</Badge>;
   }
 }
 
@@ -140,7 +141,7 @@ export function ProviderInvitationsPage({ initial }: ProviderInvitationsPageProp
 
   const invite = async (event: FormEvent) => {
     event.preventDefault();
-    if (await run(() => fetchWrapper.post('/api/invitations', { email }), 'Could not send the invitation.')) {
+    if (await run(() => fetchWrapper.post('/api/invitations', { email }), t('Could not send the invitation.'))) {
       setEmail('');
     }
   };
@@ -148,9 +149,9 @@ export function ProviderInvitationsPage({ initial }: ProviderInvitationsPageProp
   const copy = async (link: string) => {
     try {
       await navigator.clipboard.writeText(link);
-      toast.success('Copied');
+      toast.success(t('Copied'));
     } catch {
-      toast.error('Could not copy the link. Copy it manually instead.');
+      toast.error(t('Could not copy the link. Copy it manually instead.'));
     }
   };
 
@@ -158,19 +159,19 @@ export function ProviderInvitationsPage({ initial }: ProviderInvitationsPageProp
   const canInvite = data?.can_invite === true;
   const links = data?.links ?? [];
 
-  const createLink = () => run(() => fetchWrapper.post('/api/invite-links', {}), 'Could not make a link.');
-  const cancelLink = (id: number) => run(() => fetchWrapper.post(`/api/invite-links/${id}/cancel`, {}), 'Could not cancel the link.');
+  const createLink = () => run(() => fetchWrapper.post('/api/invite-links', {}), t('Could not make a link.'));
+  const cancelLink = (id: number) => run(() => fetchWrapper.post(`/api/invite-links/${id}/cancel`, {}), t('Could not cancel the link.'));
 
   return (
     <div className={`${READING_PAGE_WIDTH} px-4 py-8`}>
       <Toaster position="top-right" richColors closeButton />
       <Card>
         <CardHeader>
-          <CardTitle>Invites</CardTitle>
+          <CardTitle>{t('Invites')}</CardTitle>
           <CardDescription>
             {data?.links_available
-              ? 'Email someone an invitation, or make a link to send them yourself. Each one is for one person.'
-              : 'We email each person an invitation from the sign-in service. Their first sign-in creates their account here.'}
+              ? t('Email someone an invitation, or make a link to send them yourself. Each one is for one person.')
+              : t('We email each person an invitation from the sign-in service. Their first sign-in creates their account here.')}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
@@ -182,7 +183,7 @@ export function ProviderInvitationsPage({ initial }: ProviderInvitationsPageProp
 
           <form className="space-y-3 rounded-md border p-4" onSubmit={(event) => void invite(event)}>
             <div className="space-y-1.5">
-              <Label htmlFor="invite-email">Email address</Label>
+              <Label htmlFor="invite-email">{t('Email address')}</Label>
               <Input
                 id="invite-email"
                 type="email"
@@ -196,15 +197,15 @@ export function ProviderInvitationsPage({ initial }: ProviderInvitationsPageProp
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-muted-foreground">
-                {balance !== null ? `Invites available: ${balance}` : data?.is_admin ? 'Administrators can invite anyone.' : 'You can invite anyone.'}
+                {balance !== null ? t('Invites available: :balance', { balance }) : data?.is_admin ? t('Administrators can invite anyone.') : t('You can invite anyone.')}
               </p>
               <Button type="submit" disabled={busy || !canInvite || email.trim() === ''}>
-                Send invitation
+                {t('Send invitation')}
               </Button>
             </div>
             {!canInvite && (
               <p className="text-sm text-muted-foreground">
-                You have no invites available right now. An administrator can issue you more.
+                {t('You have no invites available right now. An administrator can issue you more.')}
               </p>
             )}
           </form>
@@ -214,13 +215,13 @@ export function ProviderInvitationsPage({ initial }: ProviderInvitationsPageProp
               <AlertDescription className="space-y-2">
                 <p>
                   {issued.emailSent
-                    ? `Invitation emailed to ${issued.email}. You can also share this link with them directly; it works once and is shown only now.`
-                    : `The email to ${issued.email} could not be sent. Share this link with them directly; it works once and is shown only now.`}
+                    ? t('Invitation emailed to :email. You can also share this link with them directly; it works once and is shown only now.', { email: issued.email })
+                    : t('The email to :email could not be sent. Share this link with them directly; it works once and is shown only now.', { email: issued.email })}
                 </p>
                 <div className="flex items-center gap-2">
-                  <Input readOnly value={issued.link} aria-label="Invitation link" className="font-mono text-xs" onFocus={(event) => event.target.select()} />
+                  <Input readOnly value={issued.link} aria-label={t('Invitation link')} className="font-mono text-xs" onFocus={(event) => event.target.select()} />
                   <Button type="button" variant="outline" size="sm" onClick={() => void copy(issued.link)}>
-                    Copy
+                    {t('Copy')}
                   </Button>
                 </div>
               </AlertDescription>
@@ -231,40 +232,40 @@ export function ProviderInvitationsPage({ initial }: ProviderInvitationsPageProp
             <section className="space-y-3 rounded-md border p-4" aria-labelledby="invite-links-heading">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="space-y-1">
-                  <h2 id="invite-links-heading" className="text-sm font-medium">Invite links</h2>
+                  <h2 id="invite-links-heading" className="text-sm font-medium">{t('Invite links')}</h2>
                   <p className="text-sm text-muted-foreground">
-                    Anyone with the link can join, and it shows them your name. It works for one person.
+                    {t('Anyone with the link can join, and it shows them your name. It works for one person.')}
                   </p>
                 </div>
                 {data?.links_available && (
                   <Button type="button" variant="outline" disabled={busy || !canInvite} onClick={() => void createLink()}>
-                    Make a link
+                    {t('Make a link')}
                   </Button>
                 )}
               </div>
               {links.length > 0 && (
-                <ul className="divide-y" aria-label="Invite links">
+                <ul className="divide-y" aria-label={t('Invite links')}>
                   {links.map((link) => (
                     <li key={link.id} className="space-y-2 py-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2 text-sm">
                           {linkStatusBadge(link.status)}
                           <span className="text-muted-foreground">
-                            {link.status === 'active' ? `Works until ${formatDate(link.expires_at)}` : `Made ${formatDate(link.created_at)}`}
+                            {link.status === 'active' ? t('Works until :expires_at', { expires_at: formatDate(link.expires_at) }) : t('Made :created_at', { created_at: formatDate(link.created_at) })}
                             {link.invited_by ? ` · ${link.invited_by}` : ''}
                           </span>
                         </div>
                         {link.status === 'active' && (
                           <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void cancelLink(link.id)}>
-                            Cancel link
+                            {t('Cancel link')}
                           </Button>
                         )}
                       </div>
                       {link.url && (
                         <div className="flex items-center gap-2">
-                          <Input readOnly value={link.url} aria-label="Invite link" className="font-mono text-xs" onFocus={(event) => event.target.select()} />
+                          <Input readOnly value={link.url} aria-label={t('Invite link')} className="font-mono text-xs" onFocus={(event) => event.target.select()} />
                           <Button type="button" variant="outline" size="sm" onClick={() => void copy(link.url ?? '')}>
-                            Copy
+                            {t('Copy')}
                           </Button>
                         </div>
                       )}
@@ -279,11 +280,11 @@ export function ProviderInvitationsPage({ initial }: ProviderInvitationsPageProp
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Email</TableHead>
-                  {data.is_admin && <TableHead>Invited by</TableHead>}
-                  <TableHead>Status</TableHead>
-                  <TableHead>Expires</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
+                  <TableHead>{t('Email')}</TableHead>
+                  {data.is_admin && <TableHead>{t('Invited by')}</TableHead>}
+                  <TableHead>{t('Status')}</TableHead>
+                  <TableHead>{t('Expires')}</TableHead>
+                  <TableHead className="text-right">{t('Actions')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -301,18 +302,18 @@ export function ProviderInvitationsPage({ initial }: ProviderInvitationsPageProp
                             size="sm"
                             variant="outline"
                             disabled={busy}
-                            onClick={() => void run(() => fetchWrapper.post(`/api/invitations/${invitation.id}/resend`, {}), 'Could not resend the invitation.')}
+                            onClick={() => void run(() => fetchWrapper.post(`/api/invitations/${invitation.id}/resend`, {}), t('Could not resend the invitation.'))}
                           >
-                            Resend
+                            {t('Resend')}
                           </Button>
                           <Button
                             type="button"
                             size="sm"
                             variant="ghost"
                             disabled={busy}
-                            onClick={() => void run(() => fetchWrapper.post(`/api/invitations/${invitation.id}/revoke`, {}), 'Could not revoke the invitation.')}
+                            onClick={() => void run(() => fetchWrapper.post(`/api/invitations/${invitation.id}/revoke`, {}), t('Could not revoke the invitation.'))}
                           >
-                            Revoke
+                            {t('Revoke')}
                           </Button>
                         </div>
                       )}

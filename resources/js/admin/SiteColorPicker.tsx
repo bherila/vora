@@ -3,6 +3,7 @@ import { type FormEvent, useEffect, useState } from 'react';
 import type { SiteFeaturesState, SitePreferenceRow } from '@/admin/site-features';
 import { Button } from '@/components/ui/button';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t } from '@/lib/i18n';
 
 // The color is one of the site preferences, saved and audited with the others.
 const ENDPOINT = '/api/admin/features';
@@ -27,7 +28,7 @@ export function SiteColorPicker() {
   useEffect(() => {
     fetchWrapper.get(ENDPOINT)
       .then((response: { data: SiteFeaturesState }) => show(response.data))
-      .catch(() => setError('The site color could not be loaded.'));
+      .catch(() => setError(t('The site color could not be loaded.')));
   }, []);
 
   useEffect(() => {
@@ -36,7 +37,7 @@ export function SiteColorPicker() {
 
   const row = siteColor(state);
   if (state === null || row === undefined) {
-    return error ? <p role="alert" className="text-sm text-destructive">{error}</p> : <p role="status" className="text-sm">Loading the site color…</p>;
+    return error ? <p role="alert" className="text-sm text-destructive">{error}</p> : <p role="status" className="text-sm">{t('Loading the site color…')}</p>;
   }
 
   const save = async (event: FormEvent): Promise<void> => {
@@ -49,16 +50,16 @@ export function SiteColorPicker() {
       const body = (response.data ?? {}) as { message?: string; data?: SiteFeaturesState };
       if (response.ok && body.data) {
         show(body.data);
-        setNotice('Site color saved. Everyone sees it on their next page load.');
+        setNotice(t('Site color saved. Everyone sees it on their next page load.'));
       } else if (response.status === 409 && body.data) {
         // Someone changed another setting: keep this choice, ready to save again.
         setState(body.data);
-        setError('Someone else changed the site settings, so nothing was saved. Save again to use this color.');
+        setError(t('Someone else changed the site settings, so nothing was saved. Save again to use this color.'));
       } else {
-        setError(body.message ?? 'The site color could not be saved.');
+        setError(body.message ?? t('The site color could not be saved.'));
       }
     } catch {
-      setError('The site color could not be saved. Check your connection and try again.');
+      setError(t('The site color could not be saved. Check your connection and try again.'));
     } finally {
       setBusy(false);
     }
@@ -90,7 +91,7 @@ export function SiteColorPicker() {
           ))}
         </div>
       </fieldset>
-      <Button type="submit" disabled={busy || color === row.value}>{busy ? 'Saving…' : 'Save color'}</Button>
+      <Button type="submit" disabled={busy || color === row.value}>{busy ? t('Saving…') : t('Save color')}</Button>
       {notice && <p role="status" className="text-sm">{notice}</p>}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     </form>

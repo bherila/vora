@@ -5,6 +5,8 @@
  * scan limiter (30 a minute per administrator).
  */
 
+import { t } from '@/lib/i18n';
+
 import type { DerivativeKind } from './rebuildOne';
 import { messageOf, requestJson, type RetryOptions, TRANSIENT_STATUSES, waitFor, withRetry } from './retry';
 
@@ -61,10 +63,10 @@ export async function fetchScanPage(
     retryStatuses: TRANSIENT_STATUSES,
     retryNetworkErrors: true,
   });
-  if (!response.ok) throw new Error(messageOf(response, 'The scan failed.'));
+  if (!response.ok) throw new Error(messageOf(response, t('The scan failed.')));
   const page = response.data as Partial<ScanPage> | null;
   if (page === null || !Array.isArray(page.data) || typeof page.meta !== 'object' || page.meta === null) {
-    throw new Error('The scan returned an unexpected answer.');
+    throw new Error(t('The scan returned an unexpected answer.'));
   }
   return page as ScanPage;
 }

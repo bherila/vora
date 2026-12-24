@@ -80,7 +80,7 @@ class UploadController extends Controller
         if ($existing !== null) {
             return response()->json([
                 'success' => false,
-                'message' => 'You have already uploaded this file.',
+                'message' => __('You have already uploaded this file.'),
                 'duplicate' => [
                     'ulid' => $existing->ulid, 'title' => $existing->title, 'where' => $this->reuse->where($existing),
                     ...$this->libraryLink($user, $existing),
@@ -316,10 +316,10 @@ class UploadController extends Controller
     /** One session's unsubmitted uploads and its intended destination. */
     public function batch(Request $request, string $batch): JsonResponse
     {
-        abort_unless(Str::isUuid($batch), 404, 'Not found.');
+        abort_unless(Str::isUuid($batch), 404, __('Not found.'));
         $user = $request->user();
         $record = $this->batches->find($user, $batch);
-        abort_unless($record instanceof UploadBatch, 404, 'Not found.');
+        abort_unless($record instanceof UploadBatch, 404, __('Not found.'));
         $record->load(['event', 'collection:id,ulid,name']);
 
         $page = Media::query()->where('user_id', $user->id)->where('upload_batch', $record->batch)->whereNull('submitted_at')

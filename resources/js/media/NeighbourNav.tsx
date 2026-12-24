@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { t } from '@/lib/i18n';
 import { prefetchAllowed, preloadImage } from '@/media/prefetch';
 import { isShortcutBlocked } from '@/media/VideoToolbar';
 import { safeInternalUrl } from '@/security/dom-url';
@@ -37,8 +38,22 @@ interface NeighbourNavProps {
   variant?: 'row' | 'compact';
 }
 
-function noun(type: string): string {
-  return type === 'photo' || type === 'video' || type === 'note' ? type : 'item';
+function previousLabel(type: string): string {
+  switch (type) {
+    case 'photo': return t('Previous photo');
+    case 'video': return t('Previous video');
+    case 'note': return t('Previous note');
+    default: return t('Previous item');
+  }
+}
+
+function nextLabel(type: string): string {
+  switch (type) {
+    case 'photo': return t('Next photo');
+    case 'video': return t('Next video');
+    case 'note': return t('Next note');
+    default: return t('Next item');
+  }
 }
 
 /** Arrow keys pressed here belong to the control: text, video, sliders, menus and dialogs. */
@@ -91,27 +106,30 @@ export function NeighbourNav({ neighbours, settled, label, onNavigate = follow, 
   if (variant === 'compact') {
     const previous = previousHref !== null ? neighbours?.previous ?? null : null;
     const next = nextHref !== null ? neighbours?.next ?? null : null;
-    const name = (side: 'Previous' | 'Next', neighbour: Neighbour): string =>
-      `${side} ${noun(neighbour.type)}${neighbour.submitted === false ? ' (not submitted)' : ''}`;
+    const name = (text: string, neighbour: Neighbour): string => (
+      neighbour.submitted === false ? t(':name (not submitted)', { name: text }) : text
+    );
+    const previousName = previous && name(previousLabel(previous.type), previous);
+    const nextName = next && name(nextLabel(next.type), next);
     return (
       <nav aria-label={label} className="flex items-center">
         {previous !== null && previousHref !== null ? (
           <Button asChild variant="outline" size="icon-sm" className="rounded-r-none">
-            <a href={previousHref} rel="prev" aria-label={name('Previous', previous)} title={`${name('Previous', previous)} (←)`} aria-keyshortcuts="ArrowLeft">
+            <a href={previousHref} rel="prev" aria-label={previousName ?? undefined} title={`${previousName} (←)`} aria-keyshortcuts="ArrowLeft">
               <ChevronLeft aria-hidden="true" />
             </a>
           </Button>
         ) : (
-          <Button type="button" variant="outline" size="icon-sm" className="rounded-r-none" disabled aria-label="No previous item"><ChevronLeft aria-hidden="true" /></Button>
+          <Button type="button" variant="outline" size="icon-sm" className="rounded-r-none" disabled aria-label={t('No previous item')}><ChevronLeft aria-hidden="true" /></Button>
         )}
         {next !== null && nextHref !== null ? (
           <Button asChild variant="outline" size="icon-sm" className="-ml-px rounded-l-none">
-            <a href={nextHref} rel="next" aria-label={name('Next', next)} title={`${name('Next', next)} (→)`} aria-keyshortcuts="ArrowRight">
+            <a href={nextHref} rel="next" aria-label={nextName ?? undefined} title={`${nextName} (→)`} aria-keyshortcuts="ArrowRight">
               <ChevronRight aria-hidden="true" />
             </a>
           </Button>
         ) : (
-          <Button type="button" variant="outline" size="icon-sm" className="-ml-px rounded-l-none" disabled aria-label="No next item"><ChevronRight aria-hidden="true" /></Button>
+          <Button type="button" variant="outline" size="icon-sm" className="-ml-px rounded-l-none" disabled aria-label={t('No next item')}><ChevronRight aria-hidden="true" /></Button>
         )}
       </nav>
     );
@@ -121,15 +139,15 @@ export function NeighbourNav({ neighbours, settled, label, onNavigate = follow, 
     <nav aria-label={label} className="flex items-center justify-between gap-2">
       {previousHref !== null && neighbours?.previous ? (
         <Button asChild variant="outline" size="sm">
-          <a href={previousHref} rel="prev" aria-label={`Previous ${noun(neighbours.previous.type)}`} aria-keyshortcuts="ArrowLeft">
-            <ChevronLeft aria-hidden="true" /> Previous{neighbours.previous.submitted === false && <span className="text-xs">Not submitted</span>}
+          <a href={previousHref} rel="prev" aria-label={previousLabel(neighbours.previous.type)} aria-keyshortcuts="ArrowLeft">
+            <ChevronLeft aria-hidden="true" />{' '}{t('Previous')}{neighbours.previous.submitted === false && <span className="text-xs">{t('Not submitted')}</span>}
           </a>
         </Button>
       ) : <span />}
       {nextHref !== null && neighbours?.next && (
         <Button asChild variant="outline" size="sm">
-          <a href={nextHref} rel="next" aria-label={`Next ${noun(neighbours.next.type)}`} aria-keyshortcuts="ArrowRight">
-            Next{neighbours.next.submitted === false && <span className="text-xs">Not submitted</span>} <ChevronRight aria-hidden="true" />
+          <a href={nextHref} rel="next" aria-label={nextLabel(neighbours.next.type)} aria-keyshortcuts="ArrowRight">
+            {t('Next')}{neighbours.next.submitted === false && <span className="text-xs">{t('Not submitted')}</span>} <ChevronRight aria-hidden="true" />
           </a>
         </Button>
       )}

@@ -4,6 +4,8 @@ import { useId, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { moduleEnabled } from '@/instance';
+import { t } from '@/lib/i18n';
+import { txc } from '@/lib/i18n-rich';
 
 import { communityApi } from './api';
 
@@ -23,6 +25,8 @@ export interface OnboardingData {
 interface StepDef {
   key: keyof OnboardingSteps;
   label: string;
+  /** The label inside "Next: …." */
+  mid: string;
   why: string;
   href?: string;
   cta: string;
@@ -33,26 +37,29 @@ interface StepDef {
 const STEPS: StepDef[] = [
   {
     key: 'has_interests',
-    label: 'Choose your interests',
-    why: 'Share what you enjoy and discover common ground.',
+    label: t('Choose your interests'),
+    mid: t('choose your interests'),
+    why: t('Share what you enjoy and discover common ground.'),
     href: '/me',
-    cta: 'Choose your interests',
-    next: 'Pick interests',
+    cta: t('Choose your interests'),
+    next: t('Pick interests'),
   },
   {
     key: 'is_following',
-    label: 'Follow a few people',
-    why: 'Build a focused Following feed.',
+    label: t('Follow a few people'),
+    mid: t('follow a few people'),
+    why: t('Build a focused Following feed.'),
     href: '/users',
-    cta: 'Browse people',
-    next: 'Find people',
+    cta: t('Browse people'),
+    next: t('Find people'),
   },
   {
     key: 'has_posted',
-    label: 'Share your first post',
-    why: 'Introduce yourself or share what is on your mind.',
-    cta: 'Write your first post',
-    next: 'Write a post',
+    label: t('Share your first post'),
+    mid: t('share your first post'),
+    why: t('Introduce yourself or share what is on your mind.'),
+    cta: t('Write your first post'),
+    next: t('Write a post'),
   },
 ];
 
@@ -111,7 +118,7 @@ export function OnboardingChecklist({ onboarding }: OnboardingChecklistProps) {
       await communityApi.dismissOnboarding();
       setDismissed(true);
     } catch {
-      setDismissError('Could not dismiss the guide. Please try again.');
+      setDismissError(t('Could not dismiss the guide. Please try again.'));
       setDismissing(false);
     }
   };
@@ -125,7 +132,7 @@ export function OnboardingChecklist({ onboarding }: OnboardingChecklistProps) {
 
   return (
     <section aria-labelledby={`${listId}-heading`} className="rounded-xl border bg-card p-3 text-card-foreground sm:px-4">
-      <h2 id={`${listId}-heading`} className="sr-only">Welcome to Vora, {displayName}!</h2>
+      <h2 id={`${listId}-heading`} className="sr-only">{t('Welcome to Vora, :name!', { name: displayName })}</h2>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="flex gap-1" aria-hidden="true">
           {steps.map((step) => (
@@ -133,8 +140,7 @@ export function OnboardingChecklist({ onboarding }: OnboardingChecklistProps) {
           ))}
         </div>
         <p className="min-w-48 flex-1 text-sm text-muted-foreground">
-          <span className="font-semibold text-foreground">{done} of {steps.length} done.</span>
-          {' '}Next: {nextStep.label.charAt(0).toLowerCase() + nextStep.label.slice(1)}.
+          {txc('<span>:done of :count done.</span> Next: :step.', steps.length, { span: (text) => <span className="font-semibold text-foreground">{text}</span>, done, step: nextStep.mid })}
         </p>
         <div className="flex items-center gap-1">
           <StepAction step={nextStep} className="inline-flex h-8 items-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90">
@@ -148,14 +154,14 @@ export function OnboardingChecklist({ onboarding }: OnboardingChecklistProps) {
             aria-controls={listId}
             onClick={() => setExpanded((value) => !value)}
           >
-            {expanded ? 'Hide steps' : 'See all'}
+            {expanded ? t('Hide steps') : t('See all')}
           </Button>
           <Button
             type="button"
             size="icon-sm"
             variant="ghost"
             onClick={() => void dismiss()}
-            aria-label="Dismiss checklist"
+            aria-label={t('Dismiss checklist')}
             disabled={dismissing}
           >
             <X className="h-4 w-4" />
@@ -165,7 +171,7 @@ export function OnboardingChecklist({ onboarding }: OnboardingChecklistProps) {
 
       {expanded && (
         <div id={listId} className="mt-4 space-y-4 border-t pt-4">
-          <ul className="space-y-3" aria-label="Getting started steps">
+          <ul className="space-y-3" aria-label={t('Getting started steps')}>
             {steps.map((step) => (
               <li key={step.key} className="flex items-start justify-between gap-3">
                 <span className="flex min-w-0 items-start gap-2 text-sm">
@@ -181,7 +187,7 @@ export function OnboardingChecklist({ onboarding }: OnboardingChecklistProps) {
                     <span className={step.complete ? 'text-muted-foreground line-through' : 'font-medium'}>
                       {step.label}
                     </span>
-                    <span className="sr-only">{step.complete ? 'Completed' : 'Not completed'}</span>
+                    <span className="sr-only">{step.complete ? t('Completed') : t('Not completed')}</span>
                     <span className="block text-muted-foreground">{step.why}</span>
                   </span>
                 </span>
@@ -197,14 +203,14 @@ export function OnboardingChecklist({ onboarding }: OnboardingChecklistProps) {
           {!hasPersonas && moduleEnabled('personas') && (
             <div className="space-y-2 rounded-md border border-dashed p-3" data-testid="persona-invitation">
               <div className="flex items-center gap-2">
-                <span className="text-sm font-medium">Curious about personas?</span>
-                <Badge variant="outline">Optional</Badge>
+                <span className="text-sm font-medium">{t('Curious about personas?')}</span>
+                <Badge variant="outline">{t('Optional')}</Badge>
               </div>
               <p className="text-sm text-muted-foreground">
-                A persona is a separate identity for fiction, art, or role-play. Most people never need one.
+                {t('A persona is a separate identity for fiction, art, or role-play. Most people never need one.')}
               </p>
               <a className="text-sm font-medium underline underline-offset-4" href="/personas/new">
-                Create a persona
+                {t('Create a persona')}
               </a>
             </div>
           )}

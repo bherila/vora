@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input';
 import { eventError, type EventMediaItem, type EventProfile } from '@/events/types';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t, tc } from '@/lib/i18n';
 
 /** Ungrouping runs in the viewer's Ungroup panel, not here. */
 type Action = 'group' | 'move';
@@ -31,7 +32,7 @@ interface EventPhotoEditorProps {
   onClose: (changed: boolean) => void;
 }
 
-const names = { group: 'Merge into group', move: 'Move to another Event' };
+const names = { group: t('Merge into group'), move: t('Move to another Event') };
 
 /** The still photo formats Event versions support; videos, GIF and AVIF stay separate. */
 const MERGEABLE = ['image/jpeg', 'image/png', 'image/heic', 'image/heif'];
@@ -45,8 +46,8 @@ function versionCount(photo: EventMediaItem): number {
 }
 
 function audience(event: Audience): string {
-  return event.name + ' · ' + (event.visibility === 'everyone' ? 'All attendees' : 'Selected attendees')
-    + (event.original_downloads === 'everyone' ? ' · Original downloads on by default' : ' · Original downloads limited by default');
+  return event.name + ' · ' + (event.visibility === 'everyone' ? t('All attendees') : t('Selected attendees'))
+    + (event.original_downloads === 'everyone' ? ` · ${t('Original downloads on by default')}` : ` · ${t('Original downloads limited by default')}`);
 }
 
 export function EventPhotoEditor({ action, photos, destinations, onClose }: EventPhotoEditorProps) {
@@ -76,7 +77,7 @@ export function EventPhotoEditor({ action, photos, destinations, onClose }: Even
       const { data } = await fetchWrapper.post('/api/events/media/organize', body) as { data: Preview };
       if (!preview) setPreview(data);
       else {
-        toast.success(move ? 'Moved to ' + data.destination?.name : 'Merged into one group');
+        toast.success(move ? t('Moved to :name', { name: data.destination?.name }) : t('Merged into one group'));
         onClose(true);
       }
     } catch (err) {
@@ -92,52 +93,52 @@ export function EventPhotoEditor({ action, photos, destinations, onClose }: Even
       <DialogHeader>
         <DialogTitle>{names[action]}</DialogTitle>
         <DialogDescription>
-          {move ? 'Moving changes who can see these photos. Saved Library copies stay with their owners.'
-            : 'The selected cards become one card in ' + source?.name + ', with every version of each. Each person sees only the versions they have access to. All originals are kept.'}
+          {move ? t('Moving changes who can see these photos. Saved Library copies stay with their owners.')
+            : t('The selected cards become one card in :name, with every version of each. Each person sees only the versions they have access to. All originals are kept.', { name: source?.name })}
         </DialogDescription>
       </DialogHeader>
       <fieldset disabled={busy || !!preview} className="grid min-w-0 gap-3 text-sm">
         {group && <>
-          <legend className="mb-2 font-medium">Choose a cover</legend>
+          <legend className="mb-2 font-medium">{t('Choose a cover')}</legend>
           <div className="grid max-h-[35vh] grid-cols-2 gap-2 overflow-auto sm:grid-cols-3">
             {photos.map((photo, i) => <label key={photo.ulid} className="grid min-w-0 cursor-pointer gap-1 rounded-md border p-2 has-checked:border-primary has-checked:bg-muted">
               {photo.thumbnail_url && <ProtectedImage src={photo.thumbnail_url} fallbackSrc={photo.thumbnail_url_fallback} alt="" loading="lazy" className="h-24 w-full rounded object-contain" />}
               <span className="flex items-center gap-2"><input type="radio" name="cover" value={photo.ulid} checked={photo.ulid === cover} onChange={() => setCover(photo.ulid)} />
-                <span className="truncate">{photo.title || photo.original_filename || 'Photo ' + (i + 1)}</span></span>
-              <span className="truncate text-xs text-muted-foreground">{photo.uploader.display_name}{versionCount(photo) > 1 && ` · ${versionCount(photo)} versions`}</span>
+                <span className="truncate">{photo.title || photo.original_filename || t('Photo :i', { i: i + 1 })}</span></span>
+              <span className="truncate text-xs text-muted-foreground">{photo.uploader.display_name}{versionCount(photo) > 1 && ` · ${tc(':count versions', versionCount(photo))}`}</span>
             </label>)}
           </div>
         </>}
         {move && <>
-          <label className="grid gap-1">Move from {source?.name} to
+          <label className="grid gap-1">{t('Move from :name to', { name: source?.name })}
             <select className="h-10 min-w-0 rounded-md border bg-background px-2" value={destination} onChange={(e) => setDestination(e.target.value)}>
-              <option value="">Choose an Event</option>
+              <option value="">{t('Choose an Event')}</option>
               {destinations.map((event) => <option key={event.ulid} value={event.ulid}>{event.name}</option>)}
             </select>
           </label>
           {photos.every((photo) => photo.owned) && <label className="flex items-center gap-2">
             <input type="checkbox" checked={byFolder} onChange={(e) => setByFolder(e.target.checked)} />
-            Move my entire upload folder instead
+            {t('Move my entire upload folder instead')}
           </label>}
-          {byFolder && <label className="grid gap-1">Original folder path
-            <Input value={folder} maxLength={500} placeholder="Reception" onChange={(e) => setFolder(e.target.value)} />
-            <span className="text-xs text-muted-foreground">All your approved still photos in this folder and its subfolders in {source?.name}, including other versions, up to 1,000.</span>
+          {byFolder && <label className="grid gap-1">{t('Original folder path')}
+            <Input value={folder} maxLength={500} placeholder={t('Reception')} onChange={(e) => setFolder(e.target.value)} />
+            <span className="text-xs text-muted-foreground">{t('All your approved still photos in this folder and its subfolders in :name, including other versions, up to 1,000.', { name: source?.name })}</span>
           </label>}
         </>}
-        {group && unsupported > 0 && <p role="alert" className="text-destructive">Videos, GIF and AVIF images cannot be merged. Deselect {unsupported === 1 ? 'it' : 'them'} to continue.</p>}
-        {group && unsupported === 0 && versions > photos.length && <p>{photos.length} cards · {versions} versions you can see. Every version moves into the new group.</p>}
-        {move && !byFolder && <p>Only the {photos.length} selected {photos.length === 1 ? 'upload' : 'uploads'} will change. Other versions stay where they are.</p>}
+        {group && unsupported > 0 && <p role="alert" className="text-destructive">{tc('Videos, GIF and AVIF images cannot be merged. Deselect it to continue.|Videos, GIF and AVIF images cannot be merged. Deselect them to continue.', unsupported)}</p>}
+        {group && unsupported === 0 && versions > photos.length && <p>{tc(':count cards · :versions versions you can see. Every version moves into the new group.', photos.length, { versions })}</p>}
+        {move && !byFolder && <p>{tc('Only the :count selected upload will change. Other versions stay where they are.|Only the :count selected uploads will change. Other versions stay where they are.', photos.length)}</p>}
       </fieldset>
       {preview && <div role="status" className="grid gap-1 rounded-md bg-muted p-3 text-sm">
-        <strong>{preview.cards !== undefined && `${preview.cards} cards into 1 · `}{preview.count} {preview.count === 1 ? 'photo' : 'photos'} · {preview.uploaders} {preview.uploaders === 1 ? 'uploader' : 'uploaders'}</strong>
-        {preview.destination && <><p>From {audience(preview.source)}</p><p>To {audience(preview.destination)}</p></>}
+        <strong>{preview.cards !== undefined && `${tc(':count card into 1|:count cards into 1', preview.cards)} · `}{tc(':count photo|:count photos', preview.count)} · {tc(':count uploader|:count uploaders', preview.uploaders)}</strong>
+        {preview.destination && <><p>{t('From :source', { source: audience(preview.source) })}</p><p>{t('To :destination', { destination: audience(preview.destination) })}</p></>}
       </div>}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <DialogFooter>
-        {preview && <Button variant="ghost" disabled={busy} onClick={() => setPreview(null)}>Edit</Button>}
-        <Button variant="outline" disabled={busy} onClick={() => onClose(false)}>Cancel</Button>
+        {preview && <Button variant="ghost" disabled={busy} onClick={() => setPreview(null)}>{t('Edit')}</Button>}
+        <Button variant="outline" disabled={busy} onClick={() => onClose(false)}>{t('Cancel')}</Button>
         <Button disabled={busy || unsupported > 0 || (move && !destination) || (byFolder && !folder.trim())} onClick={() => void submit()}>
-          {!preview ? 'Preview changes' : move ? 'Move photos' : 'Merge photos'}
+          {!preview ? t('Preview changes') : move ? t('Move photos') : t('Merge photos')}
         </Button>
       </DialogFooter>
     </DialogContent>

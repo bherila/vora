@@ -40,7 +40,7 @@ class AdminUserRestrictionController extends Controller
             if ($user->restrictions()->active()->where('capability', $capability->value)->exists()) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'An active restriction already exists for this capability.',
+                    'message' => __('An active restriction already exists for this capability.'),
                 ], Response::HTTP_CONFLICT);
             }
 
@@ -66,7 +66,7 @@ class AdminUserRestrictionController extends Controller
     public function destroy(Request $request, User $user, UserRestriction $restriction): JsonResponse
     {
         if ($restriction->user_id !== $user->id) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
 
         if ($restriction->lifted_at === null) {

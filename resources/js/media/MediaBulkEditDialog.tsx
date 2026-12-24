@@ -12,11 +12,12 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t, tc } from '@/lib/i18n';
 import type { Audience, MediaItem } from '@/media/types';
 import type { CharacterOption } from '@/media/uploadDestination';
 
 function getErrorMessage(err: unknown): string {
-  return typeof err === 'string' ? err : err instanceof Error ? err.message : 'Request failed.';
+  return typeof err === 'string' ? err : err instanceof Error ? err.message : t('Request failed.');
 }
 
 interface MediaBulkEditDialogProps {
@@ -64,13 +65,13 @@ export function MediaBulkEditDialog({ open, onOpenChange, items, characters, onC
   };
 
   const remove = async (): Promise<void> => {
-    if (!window.confirm(`Delete ${ids.length} selected item${ids.length === 1 ? '' : 's'}? They will be hidden from your profile and retained for admin recovery.`)) {
+    if (!window.confirm(tc('Delete :count selected item? They will be hidden from your profile and retained for admin recovery.|Delete :count selected items? They will be hidden from your profile and retained for admin recovery.', ids.length))) {
       return;
     }
     setBusy(true);
     try {
       await fetchWrapper.delete('/api/media/bulk', { media_ids: ids });
-      finish('Selected media deleted.');
+      finish(t('Selected media deleted.'));
     } catch (err) {
       toast.error(getErrorMessage(err));
     } finally {
@@ -82,13 +83,13 @@ export function MediaBulkEditDialog({ open, onOpenChange, items, characters, onC
     <Dialog open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next); }}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Edit {ids.length} selected</DialogTitle>
-          <DialogDescription>Move them to a persona, change who can see them, or delete them.</DialogDescription>
+          <DialogTitle>{tc('Edit :count selected', ids.length)}</DialogTitle>
+          <DialogDescription>{t('Move them to a persona, change who can see them, or delete them.')}</DialogDescription>
         </DialogHeader>
         <div className="grid gap-5">
           {characters.length > 0 && (
             <div className="grid gap-2">
-              <label htmlFor="bulk-media-persona" className="text-sm font-medium">Persona</label>
+              <label htmlFor="bulk-media-persona" className="text-sm font-medium">{t('Persona')}</label>
               <select
                 id="bulk-media-persona"
                 value={characterId}
@@ -96,18 +97,18 @@ export function MediaBulkEditDialog({ open, onOpenChange, items, characters, onC
                 disabled={busy}
                 className="h-9 rounded-md border border-input bg-background px-2 text-sm"
               >
-                <option value="">Choose persona</option>
+                <option value="">{t('Choose persona')}</option>
                 {characters.map((character) => (
                   <option key={character.id} value={character.id}>{character.display_name}</option>
                 ))}
               </select>
-              <p className="text-xs text-muted-foreground">Media on a persona takes that persona&rsquo;s privacy setting.</p>
+              <p className="text-xs text-muted-foreground">{t('Media on a persona takes that persona’s privacy setting.')}</p>
               <div className="flex flex-wrap gap-2">
-                <Button type="button" size="sm" disabled={busy || characterId === ''} onClick={() => void update({ action: 'assign_character', character_id: Number(characterId) }, 'Selected media moved to the persona.')}>
-                  Move to persona
+                <Button type="button" size="sm" disabled={busy || characterId === ''} onClick={() => void update({ action: 'assign_character', character_id: Number(characterId) }, t('Selected media moved to the persona.'))}>
+                  {t('Move to persona')}
                 </Button>
-                <Button type="button" size="sm" variant="outline" disabled={busy || !hasPersonaMedia} onClick={() => void update({ action: 'clear_character' }, 'Selected media moved to your own profile.')}>
-                  Move to my own profile
+                <Button type="button" size="sm" variant="outline" disabled={busy || !hasPersonaMedia} onClick={() => void update({ action: 'clear_character' }, t('Selected media moved to your own profile.'))}>
+                  {t('Move to my own profile')}
                 </Button>
               </div>
             </div>
@@ -132,11 +133,11 @@ export function MediaBulkEditDialog({ open, onOpenChange, items, characters, onC
                   disabled={busy || hasPersonaMedia}
                   className="mt-0.5"
                 />
-                <span>Show in Explore</span>
+                <span>{t('Show in Explore')}</span>
               </label>
             )}
             {hasPersonaMedia && (
-              <p className="text-xs text-muted-foreground">Some selected items are on a persona and use its privacy setting. Move them to your own profile first, or change the persona&rsquo;s privacy on its profile.</p>
+              <p className="text-xs text-muted-foreground">{t('Some selected items are on a persona and use its privacy setting. Move them to your own profile first, or change the persona’s privacy on its profile.')}</p>
             )}
             <div>
               <Button
@@ -148,16 +149,16 @@ export function MediaBulkEditDialog({ open, onOpenChange, items, characters, onC
                   audience,
                   audience_user_ids: audience === 'specific' ? audienceUserIds : [],
                   discoverable: discoverable && !onlyMe,
-                }, 'Selected media privacy updated.')}
+                }, t('Selected media privacy updated.'))}
               >
-                Apply privacy
+                {t('Apply privacy')}
               </Button>
             </div>
           </div>
         </div>
         <DialogFooter>
           <Button type="button" variant="destructive" onClick={() => void remove()} disabled={busy}>
-            Delete selected
+            {t('Delete selected')}
           </Button>
         </DialogFooter>
       </DialogContent>

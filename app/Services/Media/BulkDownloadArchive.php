@@ -30,13 +30,13 @@ class BulkDownloadArchive
     /** @param list<string> $ulids @return list<array<string, mixed>> */
     public function preflight(User $user, string $source, array $ulids): array
     {
-        abort_unless(count($ulids) > 0 && count($ulids) <= self::MAX_FILES, 422, 'Select between 1 and 50 files.');
+        abort_unless(count($ulids) > 0 && count($ulids) <= self::MAX_FILES, 422, __('Select between 1 and 50 files.'));
         $items = $this->selection->resolve($user, $source, $ulids);
         $entries = [];
         $bytes = 0;
         foreach ($items as $item) {
             $media = $item instanceof LibraryItem ? $item->media : $item;
-            abort_unless($media instanceof Media && $media->isReady(), 404, 'Not found.');
+            abort_unless($media instanceof Media && $media->isReady(), 404, __('Not found.'));
             if (isset($entries[$media->id])) {
                 continue;
             }
@@ -48,15 +48,15 @@ class BulkDownloadArchive
             }
             foreach ($parts as $part => [$disk, $key]) {
                 $size = $this->storage->getFileSize($disk, $key);
-                abort_unless($size !== null && $size > 0, 404, 'Not found.');
+                abort_unless($size !== null && $size > 0, 404, __('Not found.'));
                 $bytes += $size;
                 if ($bytes > self::MAX_BYTES) {
-                    throw ValidationException::withMessages(['ulids' => 'ZIP downloads are limited to 50 files and 2 GiB total. Download larger videos individually.']);
+                    throw ValidationException::withMessages(['ulids' => __('ZIP downloads are limited to 50 files and 2 GiB total. Download larger videos individually.')]);
                 }
                 // Verify GET access to every original before returning a streamed
                 // response. Keep at most one resource open and never read its body.
                 $stream = $this->storage->readStream($disk, $key);
-                abort_unless(is_resource($stream), 404, 'Not found.');
+                abort_unless(is_resource($stream), 404, __('Not found.'));
                 fclose($stream);
                 $entries[$part === 'original' ? $media->id : $media->id.':live'] = [
                     'reference' => $item->ulid, 'media_id' => $media->id, 'part' => $part, 'disk' => $disk, 'key' => $key,
@@ -110,16 +110,16 @@ class BulkDownloadArchive
                     throw new RuntimeException('Download time limit reached.');
                 }
                 $viewer = User::findOrFail($user->id);
-                abort_unless($viewer->isActive() && $viewer->isApproved(), 404, 'Not found.');
+                abort_unless($viewer->isActive() && $viewer->isApproved(), 404, __('Not found.'));
                 $item = $this->selection->resolve($viewer, $source, [$entry['reference']])->first();
                 $media = $item instanceof LibraryItem ? $item->media : $item;
                 $live = ($entry['part'] ?? 'original') === 'live';
                 abort_unless($media instanceof Media && $media->id === $entry['media_id']
                     && ($live ? $media->live_disk : $media->disk) === $entry['disk']
                     && ($live ? $media->livePlaybackObjectKey() : $media->playbackObjectKey()) === $entry['key']
-                    && $this->storage->getFileSize($entry['disk'], $entry['key']) === $entry['size'], 404, 'Not found.');
+                    && $this->storage->getFileSize($entry['disk'], $entry['key']) === $entry['size'], 404, __('Not found.'));
                 $resource = $this->storage->readStream($entry['disk'], $entry['key']);
-                abort_unless(is_resource($resource), 404, 'Not found.');
+                abort_unless(is_resource($resource), 404, __('Not found.'));
                 $metadata = stream_get_meta_data($resource);
                 if (($metadata['wrapper_type'] ?? '') === 'http' || str_contains($metadata['stream_type'] ?? '', 'socket')) {
                     stream_set_timeout($resource, 30);

@@ -2,6 +2,7 @@
 
 namespace App\Rules;
 
+use App\Support\Locales;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Normalizer;
@@ -34,34 +35,34 @@ final class SourcePath implements ValidationRule
             return;
         }
         if (! is_string($value) || $value === '' || ! mb_check_encoding($value, 'UTF-8')) {
-            $fail('The :attribute must be a folder-relative path.');
+            $fail(__('The :attribute must be a folder-relative path.'));
 
             return;
         }
         if (mb_strlen($value) > self::MAX_CHARACTERS) {
-            $fail('The :attribute may not be longer than '.self::MAX_CHARACTERS.' characters.');
+            $fail(__('The :attribute may not be longer than :max characters.', ['max' => Locales::number(self::MAX_CHARACTERS)]));
 
             return;
         }
         if (Normalizer::isNormalized($value, Normalizer::FORM_C) !== true) {
-            $fail('The :attribute must be Unicode NFC.');
+            $fail(__('The :attribute must be Unicode NFC.'));
 
             return;
         }
         if (preg_match('/\p{Cc}/u', $value) === 1 || str_contains($value, '\\')) {
-            $fail('The :attribute may not contain control characters or backslashes.');
+            $fail(__('The :attribute may not contain control characters or backslashes.'));
 
             return;
         }
         $segments = explode('/', $value);
         if (count($segments) > self::MAX_SEGMENTS) {
-            $fail('The :attribute may not have more than '.self::MAX_SEGMENTS.' segments.');
+            $fail(__('The :attribute may not have more than :max segments.', ['max' => self::MAX_SEGMENTS]));
 
             return;
         }
         foreach ($segments as $segment) {
             if ($segment === '' || $segment === '.' || $segment === '..') {
-                $fail('The :attribute must be relative, without empty, "." or ".." segments.');
+                $fail(__('The :attribute must be relative, without empty, "." or ".." segments.'));
 
                 return;
             }

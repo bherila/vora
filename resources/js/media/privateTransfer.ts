@@ -6,6 +6,7 @@
  * Each side passes its own I/O: the page sends with XHR for progress and its
  * own retry policy; the worker sends with fetch inside a bounded sync event.
  */
+import { t } from '@/lib/i18n';
 import { UploadHttpError } from '@/media/uploadRequest';
 
 /** Where an upload-now, share-on-Submit file is meant to go (POST /api/uploads). */
@@ -96,7 +97,7 @@ export interface TransferIo {
   now(): number;
 }
 
-const HEIF_PREVIEW_FAILED = 'The HEIC/HEIF JPEG preview could not be uploaded. Please retry this photo.';
+const HEIF_PREVIEW_FAILED = t('The HEIC/HEIF JPEG preview could not be uploaded. Please retry this photo.');
 
 function isAbort(error: unknown): boolean {
   return typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'AbortError';
@@ -188,12 +189,12 @@ export async function sendDirect(options: DirectTransferOptions): Promise<void> 
   const transfer = (blob: Blob, offset: number): Promise<void> => io.retry(async () => {
     if (io.now() >= options.expiresAt()) {
       const renewed = await options.renew();
-      if (renewed.data.id !== created.data.id) throw new UploadHttpError(409, 'The original upload expired.');
+      if (renewed.data.id !== created.data.id) throw new UploadHttpError(409, t('The original upload expired.'));
       target = renewed;
     }
     const url = offset === 0 ? target.upload_url : target.live_upload_url;
     const headers = offset === 0 ? target.upload_headers : target.live_upload_headers;
-    if (!url) throw new UploadHttpError(422, 'Missing upload URL.');
+    if (!url) throw new UploadHttpError(422, t('Missing upload URL.'));
     await io.put(url, blob, headers ?? {}, signal, (fraction) => {
       options.onProgress((offset + fraction * blob.size) / totalBytes * 100);
     });
@@ -209,7 +210,7 @@ export async function sendDirect(options: DirectTransferOptions): Promise<void> 
   if (io.now() >= options.expiresAt() && (!done.has('display') || !done.has('thumbnail'))) {
     // Derivatives use the same reservation's URLs.
     const renewed = await options.renew();
-    if (renewed.data.id !== created.data.id) throw new UploadHttpError(409, 'The original upload expired.');
+    if (renewed.data.id !== created.data.id) throw new UploadHttpError(409, t('The original upload expired.'));
     target = renewed;
   }
   await uploadDerivatives(io, target, { thumbnail: options.thumbnail, display: options.display }, signal, options.heif, done, options.onStep);

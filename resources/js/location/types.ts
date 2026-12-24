@@ -1,3 +1,5 @@
+import { t } from '@/lib/i18n';
+
 export type LocationAudience = 'nobody' | 'mutuals' | 'followers' | 'everyone';
 
 /** A city from the server's local GeoNames copy. */
@@ -29,10 +31,10 @@ export interface VisibleLocation {
 
 /** Narrowest first; a city may never reach more people than its country. */
 export const LOCATION_AUDIENCE_OPTIONS: ReadonlyArray<{ value: LocationAudience; label: string }> = [
-  { value: 'nobody', label: 'Nobody' },
-  { value: 'mutuals', label: 'Mutuals (people you follow back)' },
-  { value: 'followers', label: 'People who follow you' },
-  { value: 'everyone', label: 'Everyone' },
+  { value: 'nobody', label: t('Nobody') },
+  { value: 'mutuals', label: t('Mutuals (people you follow back)') },
+  { value: 'followers', label: t('People who follow you') },
+  { value: 'everyone', label: t('Everyone') },
 ];
 
 export function audienceRank(value: LocationAudience): number {

@@ -36,8 +36,8 @@ final class EventTagController extends Controller
             $rows = $query->setEagerLoads([])->where('media.upload_status', 'ready')
                 ->orderBy('media.id')->limit(self::MAX_MATCHES + 1)->lockForUpdate()
                 ->get(['media.id', 'media.ulid', 'media.event_id', 'media.user_id', 'media.moderation_status']);
-            abort_if($selected && $rows->count() !== count($params['files']), 409, 'Your selection changed. Refresh and select again.');
-            abort_if($rows->count() > self::MAX_MATCHES, 422, 'Narrow your filters to 10,000 uploads or fewer.');
+            abort_if($selected && $rows->count() !== count($params['files']), 409, __('Your selection changed. Refresh and select again.'));
+            abort_if($rows->count() > self::MAX_MATCHES, 422, __('Narrow your filters to 10,000 uploads or fewer.'));
 
             $ids = $rows->modelKeys();
             $assigned = DB::table('media_tag_assignments')->where('media_tag_id', $tag->id)

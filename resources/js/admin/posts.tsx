@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t } from '@/lib/i18n';
 import type { ModerationStatusValue, PageMeta } from '@/media/types';
 
 type StatusFilter = 'pending' | 'approved' | 'rejected' | 'all';
@@ -44,12 +45,12 @@ const TABS: ReviewTab[] = ['posts', 'comments'];
 
 const REJECT_COPY: Record<ReviewTab, RejectCopy> = {
   posts: {
-    title: 'Reject this post?',
-    description: 'Rejection hides the post and its comments from everyone except its author. No placeholder is left in the feed.',
+    title: t('Reject this post?'),
+    description: t('Rejection hides the post and its comments from everyone except its author. No placeholder is left in the feed.'),
   },
   comments: {
-    title: 'Reject this comment?',
-    description: 'Rejection hides the comment and the replies under it. Only the author of the comment can still see it. No placeholder is left in the discussion.',
+    title: t('Reject this comment?'),
+    description: t('Rejection hides the comment and the replies under it. Only the author of the comment can still see it. No placeholder is left in the discussion.'),
   },
 };
 
@@ -93,7 +94,7 @@ export function AdminPostsPage() {
       setPage(nextPage);
       setHasMore(response.meta?.has_more ?? false);
     } catch (err) {
-      toast.error(typeof err === 'string' ? err : 'Could not load moderation queue.');
+      toast.error(typeof err === 'string' ? err : t('Could not load moderation queue.'));
     } finally {
       setLoading(false);
       setLoadingMore(false);
@@ -122,21 +123,23 @@ export function AdminPostsPage() {
     try {
       const url = type === 'posts' ? `/api/admin/posts/${id}/moderate` : `/api/admin/post-comments/${id}/moderate`;
       await fetchWrapper.post(url, { action, notes: note.trim() || null });
-      toast.success(`${type === 'posts' ? 'Post' : 'Comment'} ${action === 'approve' ? 'approved' : 'rejected'}.`);
+      toast.success(type === 'posts'
+        ? action === 'approve' ? t('Post approved.') : t('Post rejected.')
+        : action === 'approve' ? t('Comment approved.') : t('Comment rejected.'));
       setNotes((current) => ({ ...current, [key]: '' }));
       await load();
     } catch (err) {
-      toast.error(typeof err === 'string' ? err : 'Moderation failed.');
+      toast.error(typeof err === 'string' ? err : t('Moderation failed.'));
     } finally {
       setBusy((current) => ({ ...current, [key]: false }));
     }
   };
 
   return (
-    <AdminPage title="Posts review" description="Review live community posts and comments.">
+    <AdminPage title={t('Posts review')} description={t('Review live community posts and comments.')}>
       <div className="flex flex-wrap gap-2">
-        <Button type="button" size="sm" aria-pressed={tab === 'posts'} variant={tab === 'posts' ? 'default' : 'outline'} onClick={() => chooseTab('posts')}>Posts</Button>
-        <Button type="button" size="sm" aria-pressed={tab === 'comments'} variant={tab === 'comments' ? 'default' : 'outline'} onClick={() => chooseTab('comments')}>Comments</Button>
+        <Button type="button" size="sm" aria-pressed={tab === 'posts'} variant={tab === 'posts' ? 'default' : 'outline'} onClick={() => chooseTab('posts')}>{t('Posts')}</Button>
+        <Button type="button" size="sm" aria-pressed={tab === 'comments'} variant={tab === 'comments' ? 'default' : 'outline'} onClick={() => chooseTab('comments')}>{t('Comments')}</Button>
       </div>
       <div className="flex flex-wrap gap-2">
         {FILTERS.map((value) => (
@@ -154,17 +157,17 @@ export function AdminPostsPage() {
               <Card key={post.id}>
                 <CardHeader>
                   <CardTitle className="flex items-center justify-between gap-3 text-base">
-                    <span>{post.author?.display_name ?? 'Unknown'}</span>
+                    <span>{post.author?.display_name ?? t('Unknown')}</span>
                     <Badge variant={badgeVariant(post.moderation_status)}>{statusLabel(post.moderation_status)}</Badge>
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3">
                   <p className="whitespace-pre-wrap text-sm">{post.body}</p>
-                  <p className="text-xs text-muted-foreground">{post.audience}{post.discoverable ? '' : ' · unlisted'} · {post.reaction_count} reactions · {post.comment_count} comments</p>
+                  <p className="text-xs text-muted-foreground">{post.discoverable ? t(':audience · :reaction_count reactions · :comment_count comments', { audience: post.audience, reaction_count: post.reaction_count, comment_count: post.comment_count }) : t(':audience · unlisted · :reaction_count reactions · :comment_count comments', { audience: post.audience, reaction_count: post.reaction_count, comment_count: post.comment_count })}</p>
                   {post.attachments.length > 0 && (
-                    <p className="text-xs text-muted-foreground">Attachments: {post.attachments.map((attachment) => attachment.label).join(', ')}</p>
+                    <p className="text-xs text-muted-foreground">{t('Attachments: :attachments', { attachments: post.attachments.map((attachment) => attachment.label).join(', ') })}</p>
                   )}
-                  {post.moderation_notes && <p className="text-xs">Notes: {post.moderation_notes}</p>}
+                  {post.moderation_notes && <p className="text-xs">{t('Notes: :moderation_notes', { moderation_notes: post.moderation_notes })}</p>}
                   <ReviewControls
                     busy={busy[key] === true}
                     canApprove
@@ -174,7 +177,7 @@ export function AdminPostsPage() {
                     reject={REJECT_COPY.posts}
                   />
                   <Button type="button" size="sm" variant="outline" asChild>
-                    <a href={`/p/${post.ulid}`}>Open</a>
+                    <a href={`/p/${post.ulid}`}>{t('Open post')}</a>
                   </Button>
                 </CardContent>
               </Card>
@@ -189,14 +192,14 @@ export function AdminPostsPage() {
               <Card key={comment.id}>
                 <CardHeader>
                   <CardTitle className="flex items-center justify-between gap-3 text-base">
-                    <span>{comment.author?.display_name ?? 'Unknown'}</span>
+                    <span>{comment.author?.display_name ?? t('Unknown')}</span>
                     <Badge variant={badgeVariant(comment.moderation_status)}>{statusLabel(comment.moderation_status)}</Badge>
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3">
                   <p className="whitespace-pre-wrap text-sm">{comment.body}</p>
-                  {comment.post && <p className="line-clamp-2 text-xs text-muted-foreground">On: {comment.post.body}</p>}
-                  {comment.moderation_notes && <p className="text-xs">Notes: {comment.moderation_notes}</p>}
+                  {comment.post && <p className="line-clamp-2 text-xs text-muted-foreground">{t('On: :body', { body: comment.post.body })}</p>}
+                  {comment.moderation_notes && <p className="text-xs">{t('Notes: :moderation_notes', { moderation_notes: comment.moderation_notes })}</p>}
                   <ReviewControls
                     busy={busy[key] === true}
                     canApprove
@@ -207,7 +210,7 @@ export function AdminPostsPage() {
                   />
                   {comment.post && (
                     <Button type="button" size="sm" variant="outline" asChild>
-                      <a href={`/p/${comment.post.ulid}`}>Open post</a>
+                      <a href={`/p/${comment.post.ulid}`}>{t('Open post')}</a>
                     </Button>
                   )}
                 </CardContent>
@@ -220,7 +223,7 @@ export function AdminPostsPage() {
       {hasMore && (
         <div className="flex justify-center">
           <Button type="button" variant="outline" disabled={loadingMore} onClick={() => void load(page + 1)}>
-            {loadingMore ? 'Loading...' : 'Load more'}
+            {loadingMore ? t('Loading...') : t('Load more')}
           </Button>
         </div>
       )}

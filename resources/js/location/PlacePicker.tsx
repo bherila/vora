@@ -5,6 +5,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t } from '@/lib/i18n';
+import { tx } from '@/lib/i18n-rich';
 
 import { type PlaceOption } from './types';
 
@@ -28,9 +30,9 @@ function roundCoordinate(value: number): number {
 }
 
 function geolocationMessage(error: GeolocationPositionError): string {
-  if (error.code === error.PERMISSION_DENIED) return 'Location permission was denied. You can search for your city instead.';
-  if (error.code === error.TIMEOUT) return 'Finding your location took too long. Try again or search for your city.';
-  return 'Your location could not be found. Search for your city instead.';
+  if (error.code === error.PERMISSION_DENIED) return t('Location permission was denied. You can search for your city instead.');
+  if (error.code === error.TIMEOUT) return t('Finding your location took too long. Try again or search for your city.');
+  return t('Your location could not be found. Search for your city instead.');
 }
 
 /** City search over the server's local GeoNames copy, plus "use my location". */
@@ -102,7 +104,7 @@ export function PlacePicker({ value, onChange, disabled = false }: PlacePickerPr
 
   function useCurrentLocation() {
     if (!('geolocation' in navigator)) {
-      setError('This browser cannot share your location. Search for your city instead.');
+      setError(t('This browser cannot share your location. Search for your city instead.'));
       return;
     }
     setError('');
@@ -119,9 +121,9 @@ export function PlacePicker({ value, onChange, disabled = false }: PlacePickerPr
           .then((response: NearestPlaceResponse) => {
             if (!current()) return;
             if (response.data) choose(response.data);
-            else setError('No city was found near you. Search for your city instead.');
+            else setError(t('No city was found near you. Search for your city instead.'));
           })
-          .catch(() => { if (current()) setError('Your city could not be looked up. Search for it instead.'); })
+          .catch(() => { if (current()) setError(t('Your city could not be looked up. Search for it instead.')); })
           .finally(() => { if (current()) setLocating(false); });
       },
       (positionError) => {
@@ -138,16 +140,16 @@ export function PlacePicker({ value, onChange, disabled = false }: PlacePickerPr
 
   return (
     <div className="space-y-2">
-      <Label htmlFor={inputId}>City</Label>
+      <Label htmlFor={inputId}>{t('City')}</Label>
       {value ? (
         <div className="flex items-center justify-between gap-2 rounded-md border border-input px-3 py-2 text-sm">
           <span data-testid="selected-place">{value.label}</span>
-          <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={() => { lookup.current++; setLocating(false); onChange(null); }} aria-label="Remove city">
-            <X className="h-4 w-4" aria-hidden="true" /> Remove
+          <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={() => { lookup.current++; setLocating(false); onChange(null); }} aria-label={t('Remove city')}>
+            <X className="h-4 w-4" aria-hidden="true" />{' '}{t('Remove')}
           </Button>
         </div>
       ) : (
-        <p className="text-sm text-muted-foreground">No city set.</p>
+        <p className="text-sm text-muted-foreground">{t('No city set.')}</p>
       )}
       <div className="relative">
         <Input
@@ -158,7 +160,7 @@ export function PlacePicker({ value, onChange, disabled = false }: PlacePickerPr
           aria-controls={listId}
           aria-autocomplete="list"
           aria-activedescendant={highlighted >= 0 ? `${listId}-${results[highlighted]?.id}` : undefined}
-          placeholder={value ? 'Search to change your city' : 'Search for your city, e.g. Portland, Oregon'}
+          placeholder={value ? t('Search to change your city') : t('Search for your city, e.g. Portland, Oregon')}
           value={query}
           disabled={disabled}
           autoComplete="off"
@@ -166,7 +168,7 @@ export function PlacePicker({ value, onChange, disabled = false }: PlacePickerPr
           onKeyDown={onKeyDown}
         />
         {showList && (
-          <ul id={listId} role="listbox" aria-label="Matching cities" className="absolute z-50 mt-1 max-h-64 w-full overflow-auto rounded-md border border-border bg-popover p-1 text-sm shadow-md">
+          <ul id={listId} role="listbox" aria-label={t('Matching cities')} className="absolute z-50 mt-1 max-h-64 w-full overflow-auto rounded-md border border-border bg-popover p-1 text-sm shadow-md">
             {results.map((place, index) => (
               <li
                 key={place.id}
@@ -185,15 +187,13 @@ export function PlacePicker({ value, onChange, disabled = false }: PlacePickerPr
           </ul>
         )}
       </div>
-      {showNoResults && <p className="text-sm text-muted-foreground">No matching cities. Try adding a region or country, e.g. “Paris, France”.</p>}
+      {showNoResults && <p className="text-sm text-muted-foreground">{t('No matching cities. Try adding a region or country, e.g. “Paris, France”.')}</p>}
       <Button type="button" variant="outline" size="sm" disabled={disabled || locating} onClick={useCurrentLocation}>
-        <LocateFixed className="h-4 w-4" aria-hidden="true" /> {locating ? 'Finding your city…' : 'Use my current location'}
+        <LocateFixed className="h-4 w-4" aria-hidden="true" /> {locating ? t('Finding your city…') : t('Use my current location')}
       </Button>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <p className="text-xs text-muted-foreground">
-        Only the nearest city is saved, never your exact position. City data from{' '}
-        <a className="underline underline-offset-4" href="https://www.geonames.org/" target="_blank" rel="noreferrer">GeoNames</a>{' '}
-        (<a className="underline underline-offset-4" href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>).
+        {tx('Only the nearest city is saved, never your exact position. City data from <a>GeoNames</a> (<a2>CC BY 4.0</a2>).', { a: (text) => <a className="underline underline-offset-4" href="https://www.geonames.org/" target="_blank" rel="noreferrer">{text}</a>, a2: (text) => <a className="underline underline-offset-4" href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">{text}</a> })}
       </p>
     </div>
   );

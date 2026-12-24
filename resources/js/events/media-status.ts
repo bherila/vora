@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n';
 import type { MediaItem } from '@/media/types';
 
 export const EVENT_REFRESH_LIMIT = 40;
@@ -14,11 +15,18 @@ export function mediaNeedsRefresh(item: MediaItem): boolean {
     || item.upload_status === 'ready' && item.live?.status === 'processing';
 }
 
+/** Attendees can open it: nothing is left to upload, review or prepare. */
+export function isShared(item: MediaItem): boolean {
+  return item.upload_status === 'ready' && !item.gallery_hidden && !item.under_review
+    && !(item.type === 'video' && item.video?.status === 'processing')
+    && !!(item.type === 'photo' ? item.url : item.video?.master_url);
+}
+
 export function eventMediaStatus(item: MediaItem): string {
-  if (item.upload_status === 'pending') return 'Uploading';
-  if (item.upload_status !== 'ready') return 'Unavailable';
-  if (item.gallery_hidden) return item.review_requested ? 'Review requested' : 'Hidden by admin';
-  if (item.under_review) return 'Awaiting review';
-  if (item.type === 'video' && item.video?.status === 'processing') return 'Preparing video';
-  return (item.type === 'photo' ? item.url : item.video?.master_url) ? 'Shared' : 'Unavailable';
+  if (item.upload_status === 'pending') return t('Uploading');
+  if (item.upload_status !== 'ready') return t('Unavailable');
+  if (item.gallery_hidden) return item.review_requested ? t('Review requested') : t('Hidden by admin');
+  if (item.under_review) return t('Awaiting review');
+  if (item.type === 'video' && item.video?.status === 'processing') return t('Preparing video');
+  return isShared(item) ? t('Shared') : t('Unavailable');
 }

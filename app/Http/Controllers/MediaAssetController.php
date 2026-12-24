@@ -31,13 +31,13 @@ class MediaAssetController extends Controller
     {
         $media = Media::query()->where('ulid', $ulid)->first();
         $this->authorizeOr404('view', $media);
-        abort_unless($media instanceof Media && $media->isReady(), 404, 'Not found.');
+        abort_unless($media instanceof Media && $media->isReady(), 404, __('Not found.'));
 
         $viewer = $request->user();
         if ($viewer instanceof User
             && $media->user_id !== $viewer->id
             && $this->restrictions->denies($viewer, RestrictionCapability::MediaView)) {
-            abort(403, 'Your account is restricted from viewing media.');
+            abort(403, __('Your account is restricted from viewing media.'));
         }
         $isOwnerOrAdmin = $viewer instanceof User
             && ($viewer->id === $media->user_id || $viewer->isAdmin());

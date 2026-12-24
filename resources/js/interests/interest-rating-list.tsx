@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { Input } from '@/components/ui/input';
 import { buildInterestTree, flattenInterestTree, getDepthPaddingClass } from '@/interests/tree';
+import { t } from '@/lib/i18n';
 
 export interface RatableInterest {
   id: number;
@@ -74,7 +75,7 @@ export function InterestRatingList({ interests, onSave, onClear }: InterestRatin
   };
 
   if (rows.length === 0) {
-    return <p className="text-sm text-muted-foreground">No interests are available yet.</p>;
+    return <p className="text-sm text-muted-foreground">{t('No interests are available yet.')}</p>;
   }
 
   return (
@@ -100,7 +101,7 @@ export function InterestRatingList({ interests, onSave, onClear }: InterestRatin
                 min={-10}
                 max={10}
                 value={rowRating}
-                aria-label={`Rating for ${interest.name}`}
+                aria-label={t('Rating for :name', { name: interest.name })}
                 onChange={(event) => {
                   dirty.current.add(interest.id);
                   setRatings((current) => ({ ...current, [interest.id]: Number(event.target.value) }));

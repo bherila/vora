@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useIdentityStore } from '@/identity';
 import { AUDIENCE_SELECT_OPTIONS } from '@/lib/audience';
+import { t } from '@/lib/i18n';
 
 import { storiesApi } from './api';
 import { CoAuthorPanel } from './CoAuthorPanel';
@@ -77,7 +78,7 @@ export function StoryEditorPanel({ storyId, currentUserId, onBack, onChanged, on
       .then((data) => {
         if (active) hydrate(data);
       })
-      .catch((e) => active && setError(typeof e === 'string' ? e : 'Could not load story.'))
+      .catch((e) => active && setError(typeof e === 'string' ? e : t('Could not load story.')))
       .finally(() => active && setLoading(false));
     return () => {
       active = false;
@@ -129,10 +130,10 @@ export function StoryEditorPanel({ storyId, currentUserId, onBack, onChanged, on
       });
       // Adopt canonical values only where the author has not edited since submit.
       reconcileDetails(updated, submitted);
-      setMessage('Saved.');
+      setMessage(t('Saved.'));
       onChanged();
     } catch (e) {
-      setError(typeof e === 'string' ? e : 'Could not save.');
+      setError(typeof e === 'string' ? e : t('Could not save.'));
     } finally {
       setSaving(false);
     }
@@ -140,12 +141,12 @@ export function StoryEditorPanel({ storyId, currentUserId, onBack, onChanged, on
 
   const remove = async (): Promise<void> => {
     if (story === null) return;
-    if (!window.confirm('Delete this story permanently?')) return;
+    if (!window.confirm(t('Delete this story permanently?'))) return;
     try {
       await storiesApi.remove(story.id);
       onDeleted();
     } catch (e) {
-      setError(typeof e === 'string' ? e : 'Could not delete.');
+      setError(typeof e === 'string' ? e : t('Could not delete.'));
     }
   };
 
@@ -167,7 +168,7 @@ export function StoryEditorPanel({ storyId, currentUserId, onBack, onChanged, on
       );
       onAuthorsChanged(authors);
     } catch (e) {
-      setError(typeof e === 'string' ? e : 'Could not update your authoring identity.');
+      setError(typeof e === 'string' ? e : t('Could not update your authoring identity.'));
     } finally {
       setIdentitySaving(false);
     }
@@ -176,33 +177,33 @@ export function StoryEditorPanel({ storyId, currentUserId, onBack, onChanged, on
   const isOwner = useMemo(() => story?.authors.some((a) => a.is_owner && a.user_id === currentUserId) ?? false, [story, currentUserId]);
   const currentAuthor = story?.authors.find((author) => author.user_id === currentUserId) ?? null;
 
-  if (loading) return <p className="text-sm text-muted-foreground">Loading story…</p>;
-  if (story === null) return <p className="text-sm text-destructive">{error || 'Story not found.'}</p>;
+  if (loading) return <p className="text-sm text-muted-foreground">{t('Loading story…')}</p>;
+  if (story === null) return <p className="text-sm text-destructive">{error || t('Story not found.')}</p>;
 
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <Button type="button" variant="ghost" size="sm" onClick={onBack}>
-          <ArrowLeft className="mr-1 h-4 w-4" /> Back to stories
+          <ArrowLeft className="mr-1 h-4 w-4" />{' '}{t('Back to stories')}
         </Button>
         <a className="inline-flex items-center text-sm underline underline-offset-4" href={`/s/${story.ulid}`} target="_blank" rel="noopener noreferrer">
-          Open reader <ExternalLink className="ml-1 h-3 w-3" />
+          {t('Open reader')}{' '}<ExternalLink className="ml-1 h-3 w-3" />
         </a>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
         <div className="space-y-4">
           <div className="grid gap-2">
-            <label className="text-sm font-medium" htmlFor="story-title">Title</label>
+            <label className="text-sm font-medium" htmlFor="story-title">{t('Title')}</label>
             <Input id="story-title" value={title} onChange={(e) => setTitle(e.target.value)} />
           </div>
 
           {story.type === 'long_form' ? (
             <div className="grid gap-2">
               <div className="flex items-center justify-between">
-                <label className="text-sm font-medium" htmlFor="story-body">Story (markdown)</label>
+                <label className="text-sm font-medium" htmlFor="story-body">{t('Story (markdown)')}</label>
                 <Button type="button" variant="ghost" size="sm" onClick={() => setShowPreview((v) => !v)}>
-                  {showPreview ? 'Edit' : 'Preview'}
+                  {showPreview ? t('Edit') : t('Preview')}
                 </Button>
               </div>
               {showPreview ? (
@@ -210,7 +211,7 @@ export function StoryEditorPanel({ storyId, currentUserId, onBack, onChanged, on
                   <Markdown source={body} />
                 </div>
               ) : (
-                <Textarea id="story-body" value={body} rows={16} onChange={(e) => setBody(e.target.value)} placeholder="Write your story in markdown…" />
+                <Textarea id="story-body" value={body} rows={16} onChange={(e) => setBody(e.target.value)} placeholder={t('Write your story in markdown…')} />
               )}
             </div>
           ) : (
@@ -228,7 +229,7 @@ export function StoryEditorPanel({ storyId, currentUserId, onBack, onChanged, on
         <div className="space-y-4">
           {identities.length > 0 && currentAuthor && (
             <div className="grid gap-2">
-              <label className="text-sm font-medium" htmlFor="story-author-identity">Writing as</label>
+              <label className="text-sm font-medium" htmlFor="story-author-identity">{t('Writing as')}</label>
               <select
                 id="story-author-identity"
                 className="h-9 rounded-md border border-input bg-background px-2 text-sm"
@@ -243,21 +244,21 @@ export function StoryEditorPanel({ storyId, currentUserId, onBack, onChanged, on
             </div>
           )}
           <div className="grid gap-2">
-            <label className="text-sm font-medium" htmlFor="story-status">Status</label>
+            <label className="text-sm font-medium" htmlFor="story-status">{t('Status')}</label>
             <select id="story-status" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={status} onChange={(e) => setStatus(e.target.value as 'draft' | 'published')}>
-              <option value="draft">Draft</option>
-              <option value="published">Published</option>
+              <option value="draft">{t('Draft')}</option>
+              <option value="published">{t('Published')}</option>
             </select>
           </div>
           {story.status === 'published' && (
             <div className="grid gap-1 rounded-md border border-border p-3 text-sm">
-              <span className="font-medium">Review status</span>
+              <span className="font-medium">{t('Review status')}</span>
               <span className={story.review.status === 'rejected' ? 'text-destructive' : 'text-muted-foreground'}>{story.review.label}</span>
               {story.review.note && <p className="text-xs text-muted-foreground">{story.review.note}</p>}
             </div>
           )}
           <div className="grid gap-2">
-            <label className="text-sm font-medium" htmlFor="story-audience">Who can see this?</label>
+            <label className="text-sm font-medium" htmlFor="story-audience">{t('Who can see this?')}</label>
             <select id="story-audience" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={audience} onChange={(e) => setAudience(e.target.value as Audience)}>
               {AUDIENCE_SELECT_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>{option.label}</option>
@@ -265,14 +266,14 @@ export function StoryEditorPanel({ storyId, currentUserId, onBack, onChanged, on
             </select>
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={discoverable} onChange={(e) => setDiscoverable(e.target.checked)} />
-              List in discovery (otherwise link-only)
+              {t('List in discovery (otherwise link-only)')}
             </label>
           </div>
 
           <div className="grid gap-2">
-            <span className="text-sm font-medium">Involves</span>
+            <span className="text-sm font-medium">{t('Involves')}</span>
             {story.involvable_options.length === 0 ? (
-              <p className="text-xs text-muted-foreground">No people or characters available.</p>
+              <p className="text-xs text-muted-foreground">{t('No people or characters available.')}</p>
             ) : (
               <div className="max-h-40 overflow-y-auto rounded-md border border-input p-2">
                 {story.involvable_options.map((opt) => {
@@ -282,7 +283,7 @@ export function StoryEditorPanel({ storyId, currentUserId, onBack, onChanged, on
                       <input type="checkbox" checked={involved.has(key)} onChange={() => toggleInvolve(key)} />
                       <span>
                         {opt.name}
-                        {opt.type === 'character' && <span className="ml-1 text-xs text-muted-foreground">(character)</span>}
+                        {opt.type === 'character' && <span className="ml-1 text-xs text-muted-foreground">{t('(character)')}</span>}
                       </span>
                     </label>
                   );
@@ -292,7 +293,7 @@ export function StoryEditorPanel({ storyId, currentUserId, onBack, onChanged, on
           </div>
 
           <div className="grid gap-2">
-            <span className="text-sm font-medium">Interests</span>
+            <span className="text-sm font-medium">{t('Interests')}</span>
             <InterestPicker value={interestIds} onChange={setInterestIds} />
           </div>
 
@@ -309,14 +310,14 @@ export function StoryEditorPanel({ storyId, currentUserId, onBack, onChanged, on
       <div className="flex items-center justify-between border-t border-border pt-4">
         <div className="flex items-center gap-3">
           <Button type="button" onClick={() => void saveDetails()} disabled={saving}>
-            {saving ? 'Saving…' : 'Save details'}
+            {saving ? t('Saving…') : t('Save details')}
           </Button>
-          {!saving && (detailsDirty || message) && <span className="text-sm text-muted-foreground">{detailsDirty ? 'Unsaved details.' : message}</span>}
+          {!saving && (detailsDirty || message) && <span className="text-sm text-muted-foreground">{detailsDirty ? t('Unsaved details.') : message}</span>}
           {error && <span className="text-sm text-destructive">{error}</span>}
         </div>
         {isOwner && (
           <Button type="button" variant="destructive" onClick={() => void remove()}>
-            Delete story
+            {t('Delete story')}
           </Button>
         )}
       </div>

@@ -6,6 +6,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
 import { libraryTerms } from '@/instance';
+import { t } from '@/lib/i18n';
+import { tx } from '@/lib/i18n-rich';
 import { type LibraryCollection, libraryError } from '@/library/types';
 
 interface OrganizeSavedDialogProps {
@@ -49,7 +51,7 @@ export function OrganizeSavedDialog({ itemUlid, open, onOpenChange }: OrganizeSa
     try {
       await fetchWrapper.post(`/api/library/items/${encodeURIComponent(itemUlid)}/collections`, { collection_ulid: collection });
       onOpenChange(false);
-      toast.success('Added to collection. Your saved item stays private.');
+      toast.success(t('Added to collection. Your saved item stays private.'));
     } catch (error) {
       setError(libraryError(error));
     } finally {
@@ -60,21 +62,21 @@ export function OrganizeSavedDialog({ itemUlid, open, onOpenChange }: OrganizeSa
   return <Dialog open={open && itemUlid !== null} onOpenChange={(value) => { if (!busy) onOpenChange(value); }}>
     <DialogContent>
       <DialogHeader>
-        <DialogTitle>Organize your saved item</DialogTitle>
-        <DialogDescription>Already saved privately. Adding it to a collection is optional.</DialogDescription>
+        <DialogTitle>{t('Organize your saved item')}</DialogTitle>
+        <DialogDescription>{t('Already saved privately. Adding it to a collection is optional.')}</DialogDescription>
       </DialogHeader>
-      {error && <div role="alert" className="grid gap-2 text-sm text-destructive"><p>{error}</p>{collections.length === 0 && <Button variant="outline" disabled={loading} onClick={() => void loadCollections()}>Retry loading collections</Button>}</div>}
-      {loading ? <p role="status">Loading collections…</p> : collections.length > 0 ? <>
-        <Label htmlFor={`${fieldId}-collection`}>Collection</Label>
+      {error && <div role="alert" className="grid gap-2 text-sm text-destructive"><p>{error}</p>{collections.length === 0 && <Button variant="outline" disabled={loading} onClick={() => void loadCollections()}>{t('Retry loading collections')}</Button>}</div>}
+      {loading ? <p role="status">{t('Loading collections…')}</p> : collections.length > 0 ? <>
+        <Label htmlFor={`${fieldId}-collection`}>{t('Collection')}</Label>
         <select id={`${fieldId}-collection`} className="h-10 rounded-md border border-input bg-background px-3" value={collection} onChange={(event) => setCollection(event.target.value)} disabled={busy}>
-          <option value="">Choose a collection</option>
-          {collections.map((entry) => <option key={entry.ulid} value={entry.ulid}>{entry.name}{entry.member_ids.length > 0 ? ' (shared)' : ''}</option>)}
+          <option value="">{t('Choose a collection')}</option>
+          {collections.map((entry) => <option key={entry.ulid} value={entry.ulid}>{entry.name}{entry.member_ids.length > 0 ? ` ${t('(shared)')}` : ''}</option>)}
         </select>
-      </> : !error && <p className="text-sm">You don’t have any collections yet. <a className="underline" href="/library">Create one in {library.yours}</a> whenever you like.</p>}
-      <p className="text-sm text-muted-foreground">Items saved from someone else stay private to you, including in shared collections. You keep access if the uploader removes the item, deletes their account, or stops sharing it.</p>
+      </> : !error && <p className="text-sm">{tx('You don’t have any collections yet. <a>Create one in :yours</a> whenever you like.', { a: (text) => <a className="underline" href="/library">{text}</a>, yours: library.yours })}</p>}
+      <p className="text-sm text-muted-foreground">{t('Items saved from someone else stay private to you, including in shared collections. You keep access if the uploader removes the item, deletes their account, or stops sharing it.')}</p>
       <DialogFooter>
-        <Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>Done</Button>
-        {collections.length > 0 && <Button disabled={busy || loading || !collection} onClick={() => void organize()}>{busy ? 'Adding…' : 'Add to collection'}</Button>}
+        <Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>{t('Done')}</Button>
+        {collections.length > 0 && <Button disabled={busy || loading || !collection} onClick={() => void organize()}>{busy ? t('Adding…') : t('Add to collection')}</Button>}
       </DialogFooter>
     </DialogContent>
   </Dialog>;

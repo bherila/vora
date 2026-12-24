@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t, tc } from '@/lib/i18n';
 import { MediaPlayer } from '@/media/MediaPlayer';
 import type { AdminMediaItem } from '@/media/types';
 
@@ -36,11 +37,11 @@ interface DuplicateScanStatus {
 }
 
 function getErrorMessage(error: unknown): string {
-  return typeof error === 'string' ? error : 'Request failed.';
+  return typeof error === 'string' ? error : t('Request failed.');
 }
 
 function accountName(item: AdminMediaItem): string {
-  return item.user.name ?? item.user.email ?? `Account #${item.user.id}`;
+  return item.user.name ?? item.user.email ?? t('Account #:id', { id: item.user.id });
 }
 
 export function AdminMediaDuplicatesPage() {
@@ -80,7 +81,7 @@ export function AdminMediaDuplicatesPage() {
     try {
       await fetchWrapper.post(`/api/admin/media/${item.id}/duplicate-review`, {});
       setQueued((current) => new Set(current).add(item.id));
-      toast.success('Media sent to abuse review.');
+      toast.success(t('Media sent to abuse review.'));
     } catch (error) {
       toast.error(getErrorMessage(error));
     } finally {
@@ -94,18 +95,17 @@ export function AdminMediaDuplicatesPage() {
 
   return (
     <AdminPage
-      title="Duplicate clusters"
-      description="Photos from different accounts that look the same (a visual match), even after resizing or re-saving. Only admins see this. A match is a reason to look, not an automatic enforcement decision."
+      title={t('Duplicate clusters')}
+      description={t('Photos from different accounts that look the same (a visual match), even after resizing or re-saving. Only admins see this. A match is a reason to look, not an automatic enforcement decision.')}
     >
 
       {scanStatus?.truncated && (
         <p role="alert" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-800">
-          Only the newest {scanStatus.scanned_media_count} eligible photos were scanned.
-          Older photos may contain additional matches.
+          {tc('Only the newest :count eligible photos were scanned. Older photos may contain additional matches.', scanStatus.scanned_media_count)}
         </p>
       )}
 
-      <div className="flex flex-wrap gap-2" aria-label="Cluster sort order">
+      <div className="flex flex-wrap gap-2" aria-label={t('Cluster sort order')}>
         <Button
           type="button"
           size="sm"
@@ -113,7 +113,7 @@ export function AdminMediaDuplicatesPage() {
           variant={sort === 'size_desc' ? 'default' : 'outline'}
           onClick={() => setSort('size_desc')}
         >
-          Largest clusters
+          {t('Largest clusters')}
         </Button>
         <Button
           type="button"
@@ -122,14 +122,14 @@ export function AdminMediaDuplicatesPage() {
           variant={sort === 'newest_desc' ? 'default' : 'outline'}
           onClick={() => setSort('newest_desc')}
         >
-          Newest activity
+          {t('Newest activity')}
         </Button>
       </div>
 
       {loading ? (
-        <p className="text-muted-foreground">Loading…</p>
+        <p className="text-muted-foreground">{t('Loading…')}</p>
       ) : clusters.length === 0 ? (
-        <p className="text-muted-foreground">No photos from different accounts look the same.</p>
+        <p className="text-muted-foreground">{t('No photos from different accounts look the same.')}</p>
       ) : (
         <div className="space-y-6">
           {clusters.map((cluster) => (
@@ -138,7 +138,7 @@ export function AdminMediaDuplicatesPage() {
                 <CardHeader>
                   <CardTitle id={`${cluster.id}-title`} className="flex flex-wrap items-center gap-2 text-base">
                     <ShieldAlert className="h-4 w-4 text-amber-700 dark:text-amber-400" aria-hidden="true" />
-                    {cluster.media_count} media across {cluster.account_count} accounts
+                    {t(':media_count media across :account_count accounts', { media_count: cluster.media_count, account_count: cluster.account_count })}
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -167,7 +167,7 @@ export function AdminMediaDuplicatesPage() {
                       </div>
                       {queued.has(item.id) ? (
                         <Button asChild type="button" size="sm" variant="outline">
-                          <a href="/admin/reports">Open abuse reports</a>
+                          <a href="/admin/reports">{t('Open abuse reports')}</a>
                         </Button>
                       ) : (
                         <Button
@@ -177,7 +177,7 @@ export function AdminMediaDuplicatesPage() {
                           disabled={busy.has(item.id)}
                           onClick={() => void queueForReview(item)}
                         >
-                          Send to abuse review
+                          {t('Send to abuse review')}
                         </Button>
                       )}
                     </article>

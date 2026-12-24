@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { Avatar } from '@/components/avatar';
 import { switchActiveIdentity, useIdentityStore } from '@/identity';
+import { t } from '@/lib/i18n';
 
 interface UploadIdentityChipsProps {
   disabled?: boolean;
@@ -25,7 +26,7 @@ export function UploadIdentityChips({ disabled = false }: UploadIdentityChipsPro
     try {
       await switchActiveIdentity(id);
     } catch {
-      setError('Could not switch who you are posting as. Try again.');
+      setError(t('Could not switch who you are posting as. Try again.'));
     } finally {
       setSwitching(false);
     }
@@ -33,7 +34,7 @@ export function UploadIdentityChips({ disabled = false }: UploadIdentityChipsPro
 
   return (
     <div className="grid gap-2">
-      <span id="upload-post-as" className="text-sm font-medium">Post as</span>
+      <span id="upload-post-as" className="text-sm font-medium">{t('Post as')}</span>
       <div role="group" aria-labelledby="upload-post-as" className="flex flex-wrap gap-2">
         {identities.map((identity) => {
           const active = identity.id === activeIdentityId;
@@ -52,7 +53,7 @@ export function UploadIdentityChips({ disabled = false }: UploadIdentityChipsPro
           );
         })}
       </div>
-      <p className="text-xs text-muted-foreground">Picking one also switches &ldquo;Creating as&rdquo; in the navbar.</p>
+      <p className="text-xs text-muted-foreground">{t('Picking one also switches “Creating as” in the navbar.')}</p>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     </div>
   );

@@ -85,7 +85,7 @@ class StoryController extends Controller
     {
         $user = request()->user();
         if (! $user instanceof User) {
-            return response()->json(['success' => false, 'message' => 'Unauthenticated.'], 401);
+            return response()->json(['success' => false, 'message' => __('Unauthenticated.')], 401);
         }
 
         return response()->json([
@@ -118,7 +118,7 @@ class StoryController extends Controller
     {
         $user = $request->user();
         if (! $user instanceof User) {
-            return response()->json(['success' => false, 'message' => 'Unauthenticated.'], 401);
+            return response()->json(['success' => false, 'message' => __('Unauthenticated.')], 401);
         }
 
         $data = $request->validated();
@@ -236,7 +236,7 @@ class StoryController extends Controller
 
         $story->delete();
 
-        return response()->json(['success' => true, 'message' => 'Story deleted.']);
+        return response()->json(['success' => true, 'message' => __('Story deleted.')]);
     }
 
     /**
@@ -247,7 +247,7 @@ class StoryController extends Controller
         // 'update' on $story is authorized in SaveStoryGraphRequest::authorize(),
         // before validation, so a non-author 404s rather than leaking via a 422.
         if ($story->type !== StoryType::Cyoa) {
-            return response()->json(['success' => false, 'message' => 'This story is not a choose-your-own-adventure.'], 422);
+            return response()->json(['success' => false, 'message' => __('This story is not a choose-your-own-adventure.')], 422);
         }
 
         /** @var list<array{key: string, title?: ?string, body?: ?string, is_start?: bool, position_x?: float, position_y?: float}> $nodes */

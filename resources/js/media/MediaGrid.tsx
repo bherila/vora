@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Avatar } from '@/components/avatar';
 import { ProtectedImage } from '@/components/protected-image';
 import { Card, CardContent } from '@/components/ui/card';
+import { t } from '@/lib/i18n';
 import { CroppedImage, type ImageLoadProps } from '@/media/CroppedImage';
 import { TileTypeBadges, VersionsBadge } from '@/media/TileBadges';
 import type { MediaByline, MediaItem } from '@/media/types';
@@ -108,12 +109,12 @@ interface MediaCardProps {
 /** What a tile without a picture says instead, or null when it has one. */
 function placeholderText(item: MediaItem): string | null {
   if (item.thumbnail_url ?? (item.type === 'photo' ? item.url : null)) return null;
-  return item.upload_status === 'ready' ? 'No preview' : 'Processing…';
+  return item.upload_status === 'ready' ? t('No preview') : t('Processing…');
 }
 
 function MediaCard({ item, actions, href, compact, priority, selected, onSelectedChange, windowPreviews }: MediaCardProps) {
   const { ref, visible } = useNearbyPreview(windowPreviews, priority);
-  const label = item.title || item.original_filename || 'Untitled media';
+  const label = item.title || item.original_filename || t('Untitled media');
   const placeholder = placeholderText(item);
   const safeHref = safeInternalUrl(href);
   const versionCount = item.versions?.count ?? 0;
@@ -130,7 +131,7 @@ function MediaCard({ item, actions, href, compact, priority, selected, onSelecte
       <div className="relative">
         {onSelectedChange && (
           <label className="absolute left-2 top-2 z-10 flex h-8 w-8 items-center justify-center rounded border border-background/80 bg-background/90 shadow-sm">
-            <span className="sr-only">Select {label}</span>
+            <span className="sr-only">{t('Select :label', { label })}</span>
             <input
               type="checkbox"
               checked={selected}
@@ -140,7 +141,7 @@ function MediaCard({ item, actions, href, compact, priority, selected, onSelecte
           </label>
         )}
         {safeHref ? (
-          <a href={safeHref} className="block" aria-label={placeholder ? `Open ${label}, ${placeholder}` : `Open ${label}`}>
+          <a href={safeHref} className="block" aria-label={placeholder ? t('Open :label, :placeholder', { label, placeholder }) : t('Open :label', { label })}>
             {preview}
           </a>
         ) : preview}
@@ -169,7 +170,7 @@ interface UploaderBylineProps {
 
 function UploaderByline({ uploader, showAvatar }: UploaderBylineProps) {
   const href = safeInternalUrl(uploader.href);
-  const name = uploader.is_self ? `${uploader.display_name} (you)` : uploader.display_name;
+  const name = uploader.is_self ? t(':name (you)', { name: uploader.display_name }) : uploader.display_name;
   const content = (
     <>
       <Avatar name={uploader.display_name} src={showAvatar ? uploader.avatar_url : null} crop={uploader.avatar_crop} sizeClassName="h-5 w-5" />
@@ -192,10 +193,10 @@ interface VersionUploadersProps {
 
 /** Who shared the versions a card stands for, when bylines are on. */
 function VersionUploaders({ uploaders }: VersionUploadersProps) {
-  const names = uploaders.map((uploader) => uploader.is_self ? `${uploader.display_name} (you)` : uploader.display_name).join(', ');
+  const names = uploaders.map((uploader) => uploader.is_self ? t(':name (you)', { name: uploader.display_name }) : uploader.display_name).join(', ');
 
-  return <p className="truncate text-xs text-muted-foreground" title={`Versions shared by ${names}`} data-test="media-version-uploaders">
-    Versions shared by {names}
+  return <p className="truncate text-xs text-muted-foreground" title={t('Versions shared by :names', { names })} data-test="media-version-uploaders">
+    {t('Versions shared by :names', { names })}
   </p>;
 }
 
@@ -206,7 +207,7 @@ interface MediaThumbnailProps {
 }
 
 export function MediaThumbnail({ item, priority = false }: MediaThumbnailProps) {
-  const alt = item.title || item.original_filename || 'Untitled media';
+  const alt = item.title || item.original_filename || t('Untitled media');
 
   // Prefer the lightweight thumbnail/poster. Photos can fall back to the signed
   // original; videos without a poster show a neutral placeholder rather than

@@ -1,4 +1,5 @@
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { t } from '@/lib/i18n';
 import type { ActiveRestriction } from '@/restrictions';
 import { restrictionDescription } from '@/restrictions';
 
@@ -13,9 +14,9 @@ export function RestrictionNotice({ restriction, showAppealLink = true }: Restri
   return (
     <Alert>
       <AlertDescription>
-        <span className="font-medium">{restriction.label} restricted.</span>
+        <span className="font-medium">{t(':label restricted.', { label: restriction.label })}</span>
         {details && <> {details}.</>}
-        {showAppealLink && <> <a className="underline underline-offset-4" href="/account/restrictions">Review or appeal</a>.</>}
+        {showAppealLink && <> <a className="underline underline-offset-4" href="/account/restrictions">{t('Review or appeal')}</a>.</>}
       </AlertDescription>
     </Alert>
   );

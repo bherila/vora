@@ -24,7 +24,7 @@ class CanonicalDiscussionController extends Controller
     public function media(StartCanonicalDiscussionRequest $request, string $ulid): JsonResponse
     {
         $media = $request->content();
-        abort_unless($media instanceof Media, 404, 'Not found.');
+        abort_unless($media instanceof Media, 404, __('Not found.'));
 
         return $this->start($request, $media);
     }
@@ -32,7 +32,7 @@ class CanonicalDiscussionController extends Controller
     public function story(StartCanonicalDiscussionRequest $request, string $ulid): JsonResponse
     {
         $story = $request->content();
-        abort_unless($story instanceof Story, 404, 'Not found.');
+        abort_unless($story instanceof Story, 404, __('Not found.'));
 
         return $this->start($request, $story);
     }

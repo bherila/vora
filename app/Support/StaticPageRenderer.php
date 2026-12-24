@@ -25,7 +25,15 @@ class StaticPageRenderer
             'last_updated' => $page instanceof StaticPage
                 ? ($page->updated_at?->format('F j, Y') ?? DefaultStaticPages::REVISION_DATE)
                 : DefaultStaticPages::REVISION_DATE,
-        ], is_array($variables) ? $variables : [], ['age_eligibility' => app(AgeEligibility::class)->terms()]);
+        ], is_array($variables) ? $variables : [], ['age_eligibility' => app(AgeEligibility::class)->terms(self::language($page))]);
+    }
+
+    /** The built-in pages are only in English; anything else is the operator's own words, in the site's language. */
+    public static function language(StaticPage|array $page): string
+    {
+        return ($page['body_markdown'] ?? null) === (DefaultStaticPages::get((string) ($page['slug'] ?? ''))['body_markdown'] ?? null)
+            ? 'en'
+            : Locales::default();
     }
 
     public static function renderMarkdown(string $markdown, array $variables): string

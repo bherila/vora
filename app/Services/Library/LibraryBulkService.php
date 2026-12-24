@@ -34,10 +34,10 @@ class LibraryBulkService
                 Media::withTrashed()->whereIn('id', $mediaIds)->orderBy('id')->lockForUpdate()->get();
             }
             $items = $user->libraryItems()->whereIn('ulid', $ulids)->orderBy('id')->lockForUpdate()->get();
-            abort_unless($items->count() === count($ulids), 404, 'Not found.');
+            abort_unless($items->count() === count($ulids), 404, __('Not found.'));
             $ids = $items->modelKeys();
             if ($source !== null) {
-                abort_unless($source->items()->whereIn('library_items.id', $ids)->count() === count($ids), 404, 'Not found.');
+                abort_unless($source->items()->whereIn('library_items.id', $ids)->count() === count($ids), 404, __('Not found.'));
             }
 
             if ($target !== null) {

@@ -9,6 +9,8 @@ import { RestrictionNotice } from '@/components/restriction-notice';
 import { Button } from '@/components/ui/button';
 import { useActiveIdentityId } from '@/identity';
 import { libraryTerms } from '@/instance';
+import { t, tc } from '@/lib/i18n';
+import { audienceReaders, profileSharingText } from '@/media/audienceText';
 import { normalizeMediaFile } from '@/media/fileTypes';
 import type { FolderSelection } from '@/media/folderSelection';
 import { isClipCandidate, isStillCandidate, type LivePhotoPair, pairLivePhotos } from '@/media/livePhoto';
@@ -23,30 +25,15 @@ import { useScreenWakeLock } from '@/media/useScreenWakeLock';
 import { useUploadQueue } from '@/media/useUploadQueue';
 import { activeRestriction } from '@/restrictions';
 
-const AUDIENCE_READERS: Record<Exclude<Audience, 'specific'>, (owner: string) => string> = {
-  everyone: () => 'anyone signed in',
-  followers: (owner) => `people who follow ${owner}`,
-  mutuals: (owner) => `${owner === 'you' ? 'your' : `${owner}'s`} mutuals`,
-};
-
 /** A fresh batch id; null where the browser cannot make one (grouping then falls back to time). */
 function newUploadBatchId(): string | null {
   return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : null;
 }
 
-function sentenceStart(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
-function audienceReaders(audience: Audience, pickedCount: number, owner: string): string {
-  if (audience === 'specific') return pickedCount === 1 ? 'the person you picked' : `the ${pickedCount} people you picked`;
-  return AUDIENCE_READERS[audience](owner);
-}
-
 const PERSONA_AUDIENCE_LABELS: Record<Exclude<Audience, 'specific'>, string> = {
-  everyone: 'Everyone',
-  followers: 'Followers',
-  mutuals: 'Mutuals',
+  everyone: t('Everyone'),
+  followers: t('Followers'),
+  mutuals: t('Mutuals'),
 };
 
 /** Where a selection's hashes are checked: null until an Event or collection is chosen. */
@@ -60,8 +47,13 @@ function duplicateCheckUrl(destination: MediaUploadDestination, chosen: boolean,
   }
 }
 
-function skippedPlace(kind: MediaUploadDestination['kind']): string {
-  return kind === 'profile' ? 'uploaded' : kind === 'event' ? 'shared here' : `in ${libraryTerms().yours}`;
+function skippedText(kind: MediaUploadDestination['kind'], count: number): string {
+  switch (kind) {
+    case 'profile': return tc(':count file is already uploaded and was skipped.|:count files are already uploaded and were skipped.', count);
+    case 'event': return tc(':count file is already shared here and was skipped.|:count files are already shared here and were skipped.', count);
+    case 'library':
+    case 'collection': return tc(':count file is already in :library and was skipped.|:count files are already in :library and were skipped.', count, { library: libraryTerms().yours });
+  }
 }
 
 function defaultTitleForFile(file: File): string {
@@ -141,26 +133,29 @@ export function MediaUploader({
   const completed = pending.filter((item) => item.status === 'completed').length;
   const activeIndex = pending.findIndex((item) => item.status === 'preparing' || item.status === 'uploading');
   const activeItem = pending[activeIndex];
-  const uploadLabel = activeItem ? `${activeItem.status === 'preparing' ? 'Preparing' : 'Uploading'} ${activeIndex + 1} of ${pending.length}: ${activeItem.file.name}` : 'Uploading…';
+  const uploadLabel = activeItem ? activeItem.status === 'preparing'
+    ? t('Preparing :index of :total: :name', { index: activeIndex + 1, total: pending.length, name: activeItem.file.name })
+    : t('Uploading :index of :total: :name', { index: activeIndex + 1, total: pending.length, name: activeItem.file.name }) : t('Uploading…');
   const uploadAbortRef = useRef<AbortController | null>(null);
   // Profile uploads go to the navbar's active identity, chosen with Post as;
   // a persona's own privacy setting then applies.
   const uploadPersona = characterId === '' ? undefined : characters.find((character) => String(character.id) === characterId);
-  const uploaderName = characterId === '' ? null : uploadPersona?.display_name ?? 'a persona';
+  const uploaderName = characterId === '' ? null : uploadPersona?.display_name ?? t('a persona');
   const privacyKnown = characterId === '' || uploadPersona !== undefined;
   const effectiveAudience = uploadPersona?.audience ?? audience;
   const effectiveAudienceUserIds = uploadPersona?.audience_user_ids ?? audienceUserIds;
   const onlyMe = privacyKnown && effectiveAudience === 'specific' && effectiveAudienceUserIds.length === 0;
-  const owner = uploaderName ?? 'you';
-  const ownerPossessive = uploaderName === null ? 'your' : `${uploaderName}'s`;
   const plural = pending.length > 1;
   const skipReview = uploadsSkipReview();
   const sharingSummary = onlyMe
-    ? `Only you can see ${plural ? 'these uploads' : 'this upload'}. Nothing is posted to the feed.`
+    ? plural ? t('Only you can see these uploads. Nothing is posted to the feed.') : t('Only you can see this upload. Nothing is posted to the feed.')
     : [
-      sentenceStart(`${skipReview ? '' : 'After review, '}${privacyKnown ? audienceReaders(effectiveAudience, effectiveAudienceUserIds.length, owner) : 'people allowed by its privacy setting'} can see ${plural ? 'these uploads' : 'this upload'} on ${ownerPossessive} profile.`),
-      announce ? `${plural ? 'They are' : 'It is'} also posted to the feed.` : `${plural ? 'They are' : 'It is'} not posted to the feed.`,
-      ...(characterId === '' ? [discoverable ? `${plural ? 'They are' : 'It is'} listed in Explore.` : `${plural ? 'They are' : 'It is'} not listed in Explore.`] : []),
+      profileSharingText({
+        readers: privacyKnown ? audienceReaders(effectiveAudience, effectiveAudienceUserIds.length, uploaderName) : t('people allowed by its privacy setting'),
+        count: plural ? pending.length : 1, persona: uploaderName, skipReview,
+      }),
+      announce ? plural ? t('They are also posted to the feed.') : t('It is also posted to the feed.') : plural ? t('They are not posted to the feed.') : t('It is not posted to the feed.'),
+      ...(characterId === '' ? [discoverable ? plural ? t('They are listed in Explore.') : t('It is listed in Explore.') : plural ? t('They are not listed in Explore.') : t('It is not listed in Explore.')] : []),
     ].join(' ');
 
   // Follow the active identity (and the destination) until a batch starts.
@@ -215,12 +210,12 @@ export function MediaUploader({
       const { files, paths, skipped, unreadable } = await selection;
       await queueFiles(files, paths);
       setFolderNotice([
-        files.length === 0 ? 'No supported photos or videos found.' : '',
-        skipped ? `Skipped ${skipped} hidden, empty or unsupported file${skipped === 1 ? '' : 's'}.` : '',
-        unreadable ? `Could not read ${unreadable} file${unreadable === 1 ? '' : 's'} or folder${unreadable === 1 ? '' : 's'}.` : '',
+        files.length === 0 ? t('No supported photos or videos found.') : '',
+        skipped ? tc('Skipped :count hidden, empty or unsupported file.|Skipped :count hidden, empty or unsupported files.', skipped) : '',
+        unreadable ? tc('Could not read :count file or folder.|Could not read :count files or folders.', unreadable) : '',
       ].join(' ').trim());
     } catch {
-      setFolderNotice('Could not read this folder. Try choosing the files directly.');
+      setFolderNotice(t('Could not read this folder. Try choosing the files directly.'));
     } finally {
       setScanning(false);
     }
@@ -262,7 +257,7 @@ export function MediaUploader({
       }
       resetForm();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not clear unfinished uploads. Try again.');
+      toast.error(error instanceof Error ? error.message : t('Could not clear unfinished uploads. Try again.'));
     } finally {
       setDiscarding(false);
     }
@@ -277,7 +272,7 @@ export function MediaUploader({
       updateQueue((items) => items.filter((candidate) => candidate.id !== id));
       if (pending.length === 1) setBatchStarted(false);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not clear this unfinished upload. Try again.');
+      toast.error(error instanceof Error ? error.message : t('Could not clear this unfinished upload. Try again.'));
     } finally {
       setDiscarding(false);
     }
@@ -286,8 +281,8 @@ export function MediaUploader({
   const upload = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
     if (uploading || discarding || selecting || unchecked > 0 || uploadAbortRef.current !== null) return;
-    if (!hasDestination) { toast.error(destination.kind === 'collection' ? 'Choose a collection before uploading.' : 'Choose an available event before uploading.'); return; }
-    if (pending.length === 0) { toast.error('Choose at least one file to upload.'); return; }
+    if (!hasDestination) { toast.error(destination.kind === 'collection' ? t('Choose a collection before uploading.') : t('Choose an available event before uploading.')); return; }
+    if (pending.length === 0) { toast.error(t('Choose at least one file to upload.')); return; }
     if (completed === pending.length) {
       if (doneHref) { window.location.assign(doneHref); return; }
       resetForm();
@@ -333,7 +328,7 @@ export function MediaUploader({
             continue;
           }
           canceled = error instanceof UploadAttemptError ? error.canceled : error instanceof DOMException && error.name === 'AbortError';
-          lastError = error instanceof Error ? error.message : 'Upload failed.';
+          lastError = error instanceof Error ? error.message : t('Upload failed.');
           updateItem(item.id, { status: canceled ? 'canceled' : 'failed', error: canceled ? null : lastError,
             reservation: error instanceof UploadAttemptError ? error.reservation : null });
           if (canceled || controller.signal.aborted) { canceled = true; break; }
@@ -346,7 +341,7 @@ export function MediaUploader({
             await discardUploadReservation(item.reservation);
             updateItem(item.id, { status: 'canceled', reservation: null });
           } catch {
-            updateItem(item.id, { error: 'Could not clear this unfinished upload. Choose different files to retry cleanup.' });
+            updateItem(item.id, { error: t('Could not clear this unfinished upload. Choose different files to retry cleanup.') });
           }
         }
       }
@@ -357,15 +352,15 @@ export function MediaUploader({
         return;
       }
       if (canceled) {
-        toast.info(totalCompleted > 0 ? `${totalCompleted} upload${totalCompleted === 1 ? '' : 's'} completed before cancellation.` : 'Upload canceled.');
+        toast.info(totalCompleted > 0 ? tc(':count upload completed before cancellation.|:count uploads completed before cancellation.', totalCompleted) : t('Upload canceled.'));
       } else if (totalCompleted === total) {
         toast.success(destination.kind === 'event'
-          ? 'Upload complete. Each item shows its sharing and processing status.'
+          ? t('Upload complete. Each item shows its sharing and processing status.')
           : skipReview
-            ? (total === 1 ? 'Upload complete.' : 'Uploads complete.')
-            : total === 1 ? 'Upload complete. It will be reviewed before others can see it.' : 'Uploads complete. They will be reviewed before others can see them.');
+            ? (tc('Upload complete.|Uploads complete.', total))
+            : tc('Upload complete. It will be reviewed before others can see it.|Uploads complete. They will be reviewed before others can see them.', total));
       } else {
-        toast.error(total === 1 ? lastError : `${totalCompleted} of ${total} uploaded. Retry failed files below.`);
+        toast.error(total === 1 ? lastError : tc(':total_completed of :count uploaded. Retry failed files below.', total, { total_completed: totalCompleted }));
       }
     } finally {
       setUploading(false);
@@ -378,44 +373,44 @@ export function MediaUploader({
   }
 
   const personaPrivacy = uploadPersona
-    ? `${uploadPersona.display_name}'s privacy setting applies: ${uploadPersona.audience === 'specific' ? (uploadPersona.audience_user_ids.length === 0 ? 'Only me' : 'Specific people') : PERSONA_AUDIENCE_LABELS[uploadPersona.audience]}. Change it on ${uploadPersona.display_name}'s profile.`
+    ? t(':name\'s privacy setting applies: :value. Change it on :name\'s profile.', { name: uploadPersona.display_name, value: uploadPersona.audience === 'specific' ? (uploadPersona.audience_user_ids.length === 0 ? t('Only me') : t('Specific people')) : PERSONA_AUDIENCE_LABELS[uploadPersona.audience] })
     : null;
 
   const filesSection = <>
     <FileDropzone
       accept="image/*,video/*,.heic,.heif"
       files={pending.map((item) => item.file)}
-      label={pending.length > 0 ? 'Add more photos or videos' : 'Drop photos, videos or folders here'}
+      label={pending.length > 0 ? t('Add more photos or videos') : t('Drop photos, videos or folders here')}
       multiple
       onFilesChange={handleFilesChange}
       onFolders={(selection) => void addFolders(selection)}
       disabled={discarding || scanning}
-      browseLabel={pending.length > 0 ? 'Add more files' : 'Browse files'}
-      helperText="Includes photos and videos in subfolders. Folder names stay on this device."
+      browseLabel={pending.length > 0 ? t('Add more files') : t('Browse files')}
+      helperText={t('Includes photos and videos in subfolders. Folder names stay on this device.')}
     />
-    {selecting && <p role="status" className="text-sm">{scanning ? 'Reading folders…' : 'Checking for Live Photos…'}</p>}
+    {selecting && <p role="status" className="text-sm">{scanning ? t('Reading folders…') : t('Checking for Live Photos…')}</p>}
     {unchecked > 0 && <p aria-live="polite" className="text-sm text-muted-foreground">
-      {checkUrl ? 'Checking for duplicates' : 'Reading files'}… {unchecked} remaining
+      {checkUrl ? tc('Checking for duplicates… :count remaining', unchecked) : tc('Reading files… :count remaining', unchecked)}
     </p>}
-    {unverified && <p role="status" className="text-sm text-muted-foreground">Some files couldn’t be checked in advance. They’ll stay in the queue.</p>}
+    {unverified && <p role="status" className="text-sm text-muted-foreground">{t('Some files couldn’t be checked in advance. They’ll stay in the queue.')}</p>}
     {skippedCount > 0 && <p role="status" className="rounded-md bg-muted px-3 py-2 text-sm">
-      {skippedCount} {skippedCount === 1 ? 'file is' : 'files are'} already {skippedPlace(destination.kind)} and {skippedCount === 1 ? 'was' : 'were'} skipped.
+      {skippedText(destination.kind, skippedCount)}
     </p>}
     {folderNotice && <p role="status" className="text-sm text-muted-foreground">{folderNotice}</p>}
     {pending.length > 0 && <>
-      <p role="status" className="text-sm">{completed} of {pending.length} uploaded</p>
+      <p role="status" className="text-sm">{tc(':completed of :count uploaded', pending.length, { completed })}</p>
       <UploadQueue items={pending} locked={locked} busy={uploading || discarding || selecting} onRemove={(id) => void removeItem(id)} onTitleChange={(id, title) => updateItem(id, { title })} />
     </>}
   </>;
 
   const sharingSection = <>
     {destination.kind === 'event' ? (
-      <p className="text-sm text-muted-foreground">{eventUploadsRequireReview ? 'Uploads are shared with people who can access this event after review.' : 'Your account can publish completed Event uploads without review. Each item shows its current status.'} Event access controls who can view them.</p>
+      <p className="text-sm text-muted-foreground">{eventUploadsRequireReview ? t('Uploads are shared with people who can access this event after review.') : t('Your account can publish completed Event uploads without review. Each item shows its current status.')}{' '}{t('Event access controls who can view them.')}</p>
     ) : destination.kind === 'collection' && !selectedCollection ? (
-      <p className="text-sm text-muted-foreground">Choose one of your collections, or “{libraryTerms().unfiled}”.</p>
+      <p className="text-sm text-muted-foreground">{t('Choose one of your collections, or “:unfiled”.', { unfiled: libraryTerms().unfiled })}</p>
     ) : destination.kind === 'collection' || destination.kind === 'library' ? (
       <p className="text-sm text-muted-foreground">
-        {selectedCollection?.shared ? `This collection is shared. Its recipients can view and save new uploads${skipReview ? '' : ' after review'}.` : `Only you can see these uploads in ${libraryTerms().yours}.`}
+        {selectedCollection?.shared ? skipReview ? t('This collection is shared. Its recipients can view and save new uploads.') : t('This collection is shared. Its recipients can view and save new uploads after review.') : t('Only you can see these uploads in :yours.', { yours: libraryTerms().yours })}
       </p>
     ) : characterId === '' ? (
       <AudienceField
@@ -430,7 +425,7 @@ export function MediaUploader({
     ) : null}
     {destination.kind === 'profile' && <>
       {!onlyMe && <fieldset className="grid gap-3">
-        <legend className="mb-1 text-sm font-medium">Where it shows up</legend>
+        <legend className="mb-1 text-sm font-medium">{t('Where it shows up')}</legend>
         <div className="grid gap-0.5 text-sm">
           <label className="flex items-center gap-2">
             <input
@@ -440,10 +435,10 @@ export function MediaUploader({
               disabled={locked}
               aria-describedby="upload-feed-help"
             />
-            Post to the feed
+            {t('Post to the feed')}
           </label>
           <p id="upload-feed-help" className="pl-6 text-muted-foreground">
-            Adds a feed post and notifies {ownerPossessive} followers who can see it. This doesn&apos;t change who can see it.
+            {uploaderName === null ? t('Adds a feed post and notifies your followers who can see it. This doesn\'t change who can see it.') : t('Adds a feed post and notifies :name\'s followers who can see it. This doesn\'t change who can see it.', { name: uploaderName })}
           </p>
         </div>
         {characterId === '' && <div className="grid gap-0.5 text-sm">
@@ -455,13 +450,13 @@ export function MediaUploader({
               disabled={locked}
               aria-describedby="upload-explore-help"
             />
-            Show in Explore
+            {t('Show in Explore')}
           </label>
-          <p id="upload-explore-help" className="pl-6 text-muted-foreground">Otherwise people find it on your profile or by direct link.</p>
+          <p id="upload-explore-help" className="pl-6 text-muted-foreground">{t('Otherwise people find it on your profile or by direct link.')}</p>
         </div>}
       </fieldset>}
       <div className="grid gap-1">
-        <span className="text-sm">Interests</span>
+        <span className="text-sm">{t('Interests')}</span>
         <InterestPicker value={uploadInterestIds} onChange={setUploadInterestIds} disabled={locked} />
       </div>
       <p className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-950 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-100">{sharingSummary}</p>
@@ -471,10 +466,10 @@ export function MediaUploader({
   const actionsSection = <>
     <div className="flex flex-wrap items-center gap-3">
       <Button type="submit" disabled={uploading || discarding || selecting || unchecked > 0 || !hasDestination || pending.length === 0}>
-        {uploading ? 'Uploading…' : batchStarted ? (completed === pending.length ? 'Done' : pending.some((item) => item.status === 'queued' || item.status === 'canceled') ? 'Continue unfinished' : 'Retry failed') : 'Upload'}
+        {uploading ? t('Uploading…') : batchStarted ? (completed === pending.length ? t('Done') : pending.some((item) => item.status === 'queued' || item.status === 'canceled') ? t('Continue unfinished') : t('Retry failed')) : t('Upload')}
       </Button>
-      {!batchStarted && pending.length + skippedCount > 0 && <Button type="button" variant="outline" disabled={discarding || selecting} onClick={() => { setFolderNotice(''); updateQueue(() => []); }}>Clear selected files</Button>}
-      {batchStarted && !uploading && <Button type="button" variant="outline" disabled={discarding || selecting} onClick={() => void discardBatch()}>{discarding ? 'Clearing…' : 'Choose different files'}</Button>}
+      {!batchStarted && pending.length + skippedCount > 0 && <Button type="button" variant="outline" disabled={discarding || selecting} onClick={() => { setFolderNotice(''); updateQueue(() => []); }}>{t('Clear selected files')}</Button>}
+      {batchStarted && !uploading && <Button type="button" variant="outline" disabled={discarding || selecting} onClick={() => void discardBatch()}>{discarding ? t('Clearing…') : t('Choose different files')}</Button>}
     </div>
     {uploading && (
       <UploadProgress
@@ -491,15 +486,15 @@ export function MediaUploader({
       <div className="grid min-w-0 flex-[999_1_32rem] gap-4">
         {filesSection}
         <details className="rounded-md border border-border bg-card px-3 py-2 text-sm text-muted-foreground">
-          <summary className="cursor-pointer text-foreground">Tips for large batches and iCloud photos</summary>
+          <summary className="cursor-pointer text-foreground">{t('Tips for large batches and iCloud photos')}</summary>
           <div className="mt-2 grid gap-2">
-            <p>HEIC/HEIF originals are kept with JPEG previews. To keep Live Photos, export them from Photos on a Mac with File → Export → Export Unmodified Original, then add each photo and its .MOV together.</p>
-            <p className="text-sm text-muted-foreground">If iCloud photo selection is slow, choose 1–2 photos at a time and add more while uploads run. Your device may need to download photos before returning here. Vora keeps the original files your device supplies; previews are separate.</p>
-            <p className="text-xs text-muted-foreground">{screenAwake ? 'Your screen stays on while this window is open. Stay on this page until uploads finish.' : 'Keep this page open and your device awake until uploads finish.'} Use Continue unfinished or Retry failed to retry this queue without adding the same files again. After reloading the page, choose the same files and destination: videos may resume uploaded parts. Photos and some videos restart. Uploaded files are kept when you retry.</p>
+            <p>{t('HEIC/HEIF originals are kept with JPEG previews. To keep Live Photos, export them from Photos on a Mac with File → Export → Export Unmodified Original, then add each photo and its .MOV together.')}</p>
+            <p className="text-sm text-muted-foreground">{t('If iCloud photo selection is slow, choose 1–2 photos at a time and add more while uploads run. Your device may need to download photos before returning here. Vora keeps the original files your device supplies; previews are separate.')}</p>
+            <p className="text-xs text-muted-foreground">{screenAwake ? t('Your screen stays on while this window is open. Stay on this page until uploads finish.') : t('Keep this page open and your device awake until uploads finish.')}{' '}{t('Use Continue unfinished or Retry failed to retry this queue without adding the same files again. After reloading the page, choose the same files and destination: videos may resume uploaded parts. Photos and some videos restart. Uploaded files are kept when you retry.')}</p>
           </div>
         </details>
       </div>
-      <section aria-label="Sharing" className="grid min-w-0 flex-[1_1_22rem] gap-4 rounded-lg border border-border bg-card p-4">
+      <section aria-label={t('Sharing')} className="grid min-w-0 flex-[1_1_22rem] gap-4 rounded-lg border border-border bg-card p-4">
         <div className="grid gap-1">
           <UploadDestinationPicker
             destination={destination}
@@ -509,18 +504,18 @@ export function MediaUploader({
             disabled={locked}
             onChange={onDestinationChange}
           />
-          {batchStarted && <p className="text-xs text-muted-foreground">To change where these go, choose different files.</p>}
+          {batchStarted && <p className="text-xs text-muted-foreground">{t('To change where these go, choose different files.')}</p>}
         </div>
         {destination.kind === 'event' && <p className="text-sm text-muted-foreground">
-          {selectedEvent ? `${selectedEvent.name}: ${selectedEvent.visibility === 'specific' ? 'Only selected attendees can view uploads.' : 'All approved attendees can view uploads.'}`
-            : events?.length === 0 ? 'No events are available for uploads. Ask an administrator to add an event or grant access.'
-              : 'Choose where these photos and videos belong.'}
+          {selectedEvent ? selectedEvent.visibility === 'specific' ? t(':name: Only selected attendees can view uploads.', { name: selectedEvent.name }) : t(':name: All approved attendees can view uploads.', { name: selectedEvent.name })
+            : events?.length === 0 ? t('No events are available for uploads. Ask an administrator to add an event or grant access.')
+              : t('Choose where these photos and videos belong.')}
         </p>}
         {destination.kind === 'profile' && <UploadIdentityChips disabled={locked} />}
         {personaPrivacy !== null && <p className="rounded-md bg-muted px-3 py-2 text-sm">{personaPrivacy}</p>}
         {sharingSection}
         {actionsSection}
-        {allDone && destination.kind === 'profile' && <p className="text-sm"><a href="/me" className="font-medium underline underline-offset-4">See your uploads on your profile</a></p>}
+        {allDone && destination.kind === 'profile' && <p className="text-sm"><a href="/me" className="font-medium underline underline-offset-4">{t('See your uploads on your profile')}</a></p>}
       </section>
     </form>
   );

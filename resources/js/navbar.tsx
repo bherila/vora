@@ -1,6 +1,7 @@
 import { installNavigation } from 'bwh-ui/nav-menu';
 import { createRoot } from 'react-dom/client';
 
+import { LanguagePicker } from '@/components/language-picker';
 import type { AccountMenu, AdminNavLink, GuestMenuItem, NavbarBrand, NavLink } from '@/components/navbar';
 import Navbar from '@/components/navbar';
 import { RestrictionBanners } from '@/components/restriction-banners';
@@ -40,6 +41,9 @@ if (mount) {
 }
 
 installNavigation();
+
+const languageMount = document.getElementById('language-picker');
+if (languageMount) createRoot(languageMount).render(<LanguagePicker compact />);
 
 const restrictionMount = document.getElementById('restriction-banners');
 if (restrictionMount) {

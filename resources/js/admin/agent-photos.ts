@@ -1,4 +1,5 @@
 import { fetchWrapper } from '@/fetchWrapper';
+import { t, tc } from '@/lib/i18n';
 
 export function prepareReview(form: HTMLFormElement, images: HTMLImageElement[]) {
   const button = form.querySelector('button')!;
@@ -13,7 +14,7 @@ export function prepareReview(form: HTMLFormElement, images: HTMLImageElement[])
     const loading = images.some((image) => !image.complete);
     check.disabled = failed || loading;
     button.disabled = !check.checked || check.disabled;
-    status.textContent = failed ? 'A preview failed. Refresh before confirming.' : loading ? 'Loading previews…' : '';
+    status.textContent = failed ? t('A preview failed. Refresh before confirming.') : loading ? t('Loading previews…') : '';
   };
   for (const image of images) {
     image.addEventListener('load', update);
@@ -31,14 +32,14 @@ export function prepareReview(form: HTMLFormElement, images: HTMLImageElement[])
     let changed = 0;
     try {
       for (let step = 0; step < steps; step++) {
-        status.textContent = `Applying step ${step + 1} of ${steps}…`;
+        status.textContent = t('Applying step :step of :steps…', { step: step + 1, steps });
         const result: { changed: number } = await fetchWrapper.post(form.getAttribute('action')!, { confirmation, step });
         if (!result?.changed) throw new Error();
         changed += result.changed;
       }
-      status.textContent = `Updated ${changed} ${changed === 1 ? 'photo' : 'photos'}.`;
+      status.textContent = tc('Updated :count photo.|Updated :count photos.', changed);
     } catch {
-      status.textContent = `Confirmed ${changed} updates before stopping. Check the gallery and request a fresh preview for the remaining photos.`;
+      status.textContent = t('Confirmed :changed updates before stopping. Check the gallery and request a fresh preview for the remaining photos.', { changed });
     }
   });
 }

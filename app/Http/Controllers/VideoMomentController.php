@@ -102,7 +102,7 @@ class VideoMomentController extends Controller
     {
         [$viewer, $video] = $this->authorizeMoment($request, $moment, authorOnly: false);
         // Authors remove their own; uploaders curate moments on their video.
-        abort_unless($moment->user_id === $viewer->id || $video->user_id === $viewer->id || $viewer->isAdmin(), 403, 'You cannot remove this moment.');
+        abort_unless($moment->user_id === $viewer->id || $video->user_id === $viewer->id || $viewer->isAdmin(), 403, __('You cannot remove this moment.'));
         $this->moments->delete($moment);
 
         return response()->json(['success' => true]);
@@ -112,7 +112,7 @@ class VideoMomentController extends Controller
     {
         [$viewer] = $this->authorizeMoment($request, $moment, authorOnly: false);
         $bytes = $this->moments->imageBytes($moment, $viewer, $variant === 'thumb');
-        abort_if($bytes === null, 404, 'Not found.');
+        abort_if($bytes === null, 404, __('Not found.'));
 
         // A storage redirect would grant access even after the source
         // video's audience changed. Reauthorize every image request.
@@ -127,9 +127,9 @@ class VideoMomentController extends Controller
     {
         $viewer = $this->viewer($request);
         $video = $this->findVideo($viewer, $ulid);
-        abort_unless(Gate::allows('update', $video) && $video->isApprovedContent(), 403, 'Only the uploader can change the cover.');
+        abort_unless(Gate::allows('update', $video) && $video->isApprovedContent(), 403, __('Only the uploader can change the cover.'));
         $moment = $this->moments->visibleTo($video, $viewer, includeCopies: false)->where('ulid', (string) $request->validated('moment'))->first();
-        abort_unless($moment instanceof VideoMoment, 404, 'Not found.');
+        abort_unless($moment instanceof VideoMoment, 404, __('Not found.'));
         $this->moments->useAsCover($video, $moment);
 
         return response()->json(['success' => true]);
@@ -151,10 +151,10 @@ class VideoMomentController extends Controller
     private function authorizeVideo(User $viewer, ?Media $video): Media
     {
         abort_unless($video instanceof Media && $video->purpose === MediaPurpose::Gallery
-            && $video->type->isVideo() && ! $video->trashed() && ! $video->isRejected(), 404, 'Not found.');
+            && $video->type->isVideo() && ! $video->trashed() && ! $video->isRejected(), 404, __('Not found.'));
         $this->authorizeOr404('view', $video);
         if ($video->user_id !== $viewer->id && $this->restrictions->denies($viewer, RestrictionCapability::MediaView)) {
-            abort(403, 'Your account is restricted from viewing media.');
+            abort(403, __('Your account is restricted from viewing media.'));
         }
 
         return $video;
@@ -170,8 +170,8 @@ class VideoMomentController extends Controller
     {
         $viewer = $this->viewer($request);
         $video = $this->authorizeVideo($viewer, $moment->media);
-        abort_unless($this->moments->visibleTo($video, $viewer, includeCopies: false)->whereKey($moment->id)->exists(), 404, 'Not found.');
-        abort_if($authorOnly && $moment->user_id !== $viewer->id, 403, 'Only the author can change this moment.');
+        abort_unless($this->moments->visibleTo($video, $viewer, includeCopies: false)->whereKey($moment->id)->exists(), 404, __('Not found.'));
+        abort_if($authorOnly && $moment->user_id !== $viewer->id, 403, __('Only the author can change this moment.'));
 
         return [$viewer, $video];
     }

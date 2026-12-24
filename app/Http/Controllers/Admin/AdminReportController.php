@@ -119,20 +119,20 @@ class AdminReportController extends Controller
         // content row. Account-scoped actions below are the reviewed paths for
         // suspending or placing that user on legal hold.
         if ($action === 'delete_item' && $item instanceof User) {
-            return response()->json(['success' => false, 'message' => 'Use an account action for a reported user.'], 422);
+            return response()->json(['success' => false, 'message' => __('Use an account action for a reported user.')], 422);
         }
         if ($action === 'delete_item' && $report->reportable_type === 'chat_message') {
-            return response()->json(['success' => false, 'message' => 'Use an account action for a reported message.'], 422);
+            return response()->json(['success' => false, 'message' => __('Use an account action for a reported message.')], 422);
         }
 
         // Guard account-scoped actions: never the acting admin or the primary
         // admin account.
         if (in_array($action, ['suspend_owner', 'legal_hold_owner'], true)) {
             if (! $owner instanceof User) {
-                return response()->json(['success' => false, 'message' => 'The owning account is no longer available.'], 422);
+                return response()->json(['success' => false, 'message' => __('The owning account is no longer available.')], 422);
             }
             if ($owner->id === $admin->id || $owner->isPrimaryAdmin()) {
-                return response()->json(['success' => false, 'message' => 'You cannot take account actions against this user.'], 422);
+                return response()->json(['success' => false, 'message' => __('You cannot take account actions against this user.')], 422);
             }
         }
 
@@ -212,7 +212,7 @@ class AdminReportController extends Controller
             'reason_label' => $report->reason->label(),
             'details' => $report->details,
             'status' => $report->status->value,
-            'resolution' => $report->resolution,
+            'resolution' => $this->resolutionLabel($report->resolution),
             'created_at' => $report->created_at?->toIso8601String(),
             'reviewed_at' => $report->reviewed_at?->toIso8601String(),
             'evidence' => $report->evidence,
@@ -238,7 +238,7 @@ class AdminReportController extends Controller
                 // The author deleted the moment; its evidence and account remain.
                 'type' => $alias,
                 'id' => $evidence['moment_id'],
-                'label' => 'Moment at '.$this->clock((int) ($evidence['time_ms'] ?? 0)).' in '.(is_string($evidence['media_title'] ?? null) && $evidence['media_title'] !== '' ? $evidence['media_title'] : 'a video'),
+                'label' => $this->momentLabel((int) ($evidence['time_ms'] ?? 0), is_string($evidence['media_title'] ?? null) ? $evidence['media_title'] : null),
                 'href' => null,
                 'deleted' => true,
                 'owner' => $presentOwner($owner),
@@ -286,6 +286,24 @@ class AdminReportController extends Controller
         if ($item instanceof Model && ! $item instanceof User && ! $this->isTrashed($item) && method_exists($item, 'delete')) {
             $item->delete();
         }
+    }
+
+    /** The stored outcome, which is in English, in the reader's language. An admin's note after it stays as written. */
+    private function resolutionLabel(?string $resolution): ?string
+    {
+        foreach ([
+            'Resolved with a related report' => __('Resolved with a related report'),
+            'Dismissed — no action taken' => __('Dismissed — no action taken'),
+            'Reported content removed' => __('Reported content removed'),
+            'Owner suspended; content removed' => __('Owner suspended; content removed'),
+            'Owner placed on legal hold; content removed' => __('Owner placed on legal hold; content removed'),
+        ] as $stored => $label) {
+            if ($resolution === $stored || str_starts_with((string) $resolution, $stored.' — ')) {
+                return $label.substr((string) $resolution, strlen($stored));
+            }
+        }
+
+        return $resolution;
     }
 
     private function resolveReport(Report $report, ReportStatus $status, User $admin, ?string $resolution, ?string $notes): void
@@ -374,10 +392,10 @@ class AdminReportController extends Controller
             return $item->title ?: $item->original_filename;
         }
         if ($item instanceof Story) {
-            return $item->title ?: 'Untitled story';
+            return $item->title ?: __('Untitled story');
         }
         if ($item instanceof Post) {
-            return Str::limit((string) $item->body, 80) ?: 'Post';
+            return Str::limit((string) $item->body, 80) ?: __('Feed post');
         }
         if ($item instanceof Character) {
             return $item->display_name;
@@ -386,15 +404,20 @@ class AdminReportController extends Controller
             return $item->display_name ?: $item->name;
         }
         if ($item instanceof ChatMessage) {
-            return 'Private message';
+            return __('Private message');
         }
         if ($item instanceof VideoMoment) {
-            $title = $item->media?->title ?: 'a video';
-
-            return 'Moment at '.$this->clock($item->time_ms).' in '.$title;
+            return $this->momentLabel($item->time_ms, $item->media?->title);
         }
 
-        return 'Reported item';
+        return __('Reported item');
+    }
+
+    private function momentLabel(int $timeMs, ?string $title): string
+    {
+        return $title === null || $title === ''
+            ? __('Moment at :time in a video', ['time' => $this->clock($timeMs)])
+            : __('Moment at :time in :title', ['time' => $this->clock($timeMs), 'title' => $title]);
     }
 
     private function hrefFor(string $alias, Model $item): ?string

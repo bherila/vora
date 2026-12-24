@@ -22,16 +22,16 @@ enum ReportReason: string
     public function label(): string
     {
         return match ($this) {
-            self::ChildSafety => 'Child sexual abuse or endangerment',
-            self::NonconsensualIntimate => 'Non-consensual intimate imagery',
-            self::Violence => 'Violence or threats',
-            self::Harassment => 'Harassment or bullying',
-            self::Hate => 'Hate speech',
-            self::SelfHarm => 'Self-harm or suicide',
-            self::Spam => 'Spam or scam',
-            self::Impersonation => 'Impersonation',
-            self::IntellectualProperty => 'Intellectual-property violation',
-            self::Other => 'Something else',
+            self::ChildSafety => __('Child sexual abuse or endangerment'),
+            self::NonconsensualIntimate => __('Non-consensual intimate imagery'),
+            self::Violence => __('Violence or threats'),
+            self::Harassment => __('Harassment or bullying'),
+            self::Hate => __('Hate speech'),
+            self::SelfHarm => __('Self-harm or suicide'),
+            self::Spam => __('Spam or scam'),
+            self::Impersonation => __('Impersonation'),
+            self::IntellectualProperty => __('Intellectual-property violation'),
+            self::Other => __('Something else'),
         };
     }
 

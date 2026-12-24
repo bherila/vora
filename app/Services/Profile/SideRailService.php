@@ -39,7 +39,7 @@ class SideRailService
         $pending = [];
         if ($requests) {
             $pending[] = [
-                'label' => 'Follow requests',
+                'label' => __('Follow requests'),
                 'count' => $viewer->receivedFollowRequests()
                     ->whereNull('recipient_character_id')
                     ->where('status', FollowRequest::STATUS_PENDING)
@@ -60,14 +60,14 @@ class SideRailService
         }
         if ($requests && InstanceFeatures::enabled('stories')) {
             $pending[] = [
-                'label' => 'Co-author invites',
+                'label' => __('Co-author invites'),
                 'count' => $viewer->storyAuthorships()->pendingForActiveOwner()->count(),
                 'href' => route('users.follow-requests', [], false),
             ];
         }
         if ($galleries) {
             $pending[] = [
-                'label' => 'Items under review',
+                'label' => __('Items under review'),
                 'count' => $this->underReviewCount($viewer),
                 'href' => route('me', [], false),
             ];
@@ -77,7 +77,7 @@ class SideRailService
         $notSubmitted = $viewer->unsubmittedUploadCount();
         if ($notSubmitted > 0) {
             $pending[] = [
-                'label' => 'Uploads not submitted',
+                'label' => __('Uploads not submitted'),
                 'count' => $notSubmitted,
                 'href' => route('your-media', [], false),
             ];

@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { fetchWrapper } from '@/fetchWrapper';
 import { libraryTerms, moduleEnabled } from '@/instance';
+import { t, tc } from '@/lib/i18n';
 import { libraryItemHref } from '@/library/links';
 import { type LibraryCollection, libraryError, type LibraryItem, type LibraryPersona } from '@/library/types';
 
@@ -36,7 +37,7 @@ export function LibraryShareDialog({ target, onClose, onChanged }: ShareDialogPr
     setError('');
     try {
       await fetchWrapper.put(`/api/library/${target.kind}/${target.ulid}/sharing`, { user_ids: recipients });
-      toast.success(recipients.length === 0 ? 'Direct sharing removed.' : 'Sharing updated.');
+      toast.success(recipients.length === 0 ? t('Direct sharing removed.') : t('Sharing updated.'));
       onChanged();
       onClose();
     } catch (error) {
@@ -49,30 +50,30 @@ export function LibraryShareDialog({ target, onClose, onChanged }: ShareDialogPr
   const copyLink = async (): Promise<void> => {
     try {
       await navigator.clipboard.writeText(link);
-      toast.success('Link copied. Only people with access can open it.');
+      toast.success(t('Link copied. Only people with access can open it.'));
     } catch {
-      setError('Could not copy the link. Select and copy it from the field below.');
+      setError(t('Could not copy the link. Select and copy it from the field below.'));
     }
   };
 
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
     <DialogContent>
       <DialogHeader>
-        <DialogTitle>Share {target.title}</DialogTitle>
+        <DialogTitle>{t('Share :title', { title: target.title })}</DialogTitle>
         <DialogDescription>
-          Selected people can view and save this content. Saved items remain in their Libraries if you stop sharing or delete your account.
+          {t('Selected people can view and save this content. Saved items remain in their Libraries if you stop sharing or delete your account.')}
         </DialogDescription>
       </DialogHeader>
-      {target.kind === 'collections' && <p className="text-sm text-muted-foreground">Sharing includes all current and future items you upload or write, including notes. Items saved from someone else remain private to you.</p>}
-      {target.kind === 'items' && <p className="text-sm text-muted-foreground">These are direct recipients. People with access through a shared collection can also view this item.</p>}
+      {target.kind === 'collections' && <p className="text-sm text-muted-foreground">{t('Sharing includes all current and future items you upload or write, including notes. Items saved from someone else remain private to you.')}</p>}
+      {target.kind === 'items' && <p className="text-sm text-muted-foreground">{t('These are direct recipients. People with access through a shared collection can also view this item.')}</p>}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      {moduleEnabled('galleries') ? <UserPicker selectedIds={ids} onChange={setIds} disabled={busy} /> : moduleEnabled('events') ? <LibraryAttendeePicker selectedIds={ids} onChange={setIds} disabled={busy} /> : <p className="text-sm text-muted-foreground">Recipient selection is unavailable. You can still remove direct sharing.</p>}
-      <Label htmlFor="library-share-link">Link for recipients</Label>
+      {moduleEnabled('galleries') ? <UserPicker selectedIds={ids} onChange={setIds} disabled={busy} /> : moduleEnabled('events') ? <LibraryAttendeePicker selectedIds={ids} onChange={setIds} disabled={busy} /> : <p className="text-sm text-muted-foreground">{t('Recipient selection is unavailable. You can still remove direct sharing.')}</p>}
+      <Label htmlFor="library-share-link">{t('Link for recipients')}</Label>
       <Input id="library-share-link" value={link} readOnly />
-      <Button variant="outline" onClick={() => void copyLink()}>Copy link</Button>
+      <Button variant="outline" onClick={() => void copyLink()}>{t('Copy link')}</Button>
       <DialogFooter>
-        <Button variant="outline" disabled={busy} onClick={() => void save([])}>Stop direct sharing</Button>
-        <Button disabled={busy || !moduleEnabled('galleries') && !moduleEnabled('events')} onClick={() => void save(ids)}>{busy ? 'Saving…' : 'Save sharing'}</Button>
+        <Button variant="outline" disabled={busy} onClick={() => void save([])}>{t('Stop direct sharing')}</Button>
+        <Button disabled={busy || !moduleEnabled('galleries') && !moduleEnabled('events')} onClick={() => void save(ids)}>{busy ? t('Saving…') : t('Save sharing')}</Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>;
@@ -101,10 +102,10 @@ function LibraryAttendeePicker({ selectedIds, onChange, disabled }: LibraryAtten
     return () => { active = false; };
   }, []);
   return <fieldset className="grid gap-2 rounded border p-3" disabled={disabled}>
-    <legend className="text-sm font-medium">Specific attendees</legend>
-    <Label htmlFor="library-attendee-search">Search attendees</Label><Input id="library-attendee-search" value={query} onChange={(event) => setQuery(event.target.value)} />
+    <legend className="text-sm font-medium">{t('Specific attendees')}</legend>
+    <Label htmlFor="library-attendee-search">{t('Search attendees')}</Label><Input id="library-attendee-search" value={query} onChange={(event) => setQuery(event.target.value)} />
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-    {unlisted > 0 && <p className="text-sm text-muted-foreground">{unlisted === 1 ? '1 person you already share with is not listed here. They keep access.' : `${unlisted} people you already share with are not listed here. They keep access.`} Stop direct sharing to remove everyone.</p>}
+    {unlisted > 0 && <p className="text-sm text-muted-foreground">{tc('1 person you already share with is not listed here. They keep access. Stop direct sharing to remove everyone.|:count people you already share with are not listed here. They keep access. Stop direct sharing to remove everyone.', unlisted)}</p>}
     <div className="grid max-h-48 gap-2 overflow-auto">
       {(attendees ?? []).filter((attendee) => attendee.display_name.toLowerCase().includes(query.trim().toLowerCase())).map((attendee) => <label key={attendee.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={selectedIds.includes(attendee.id)} onChange={(event) => onChange(event.target.checked ? [...selectedIds, attendee.id] : selectedIds.filter((id) => id !== attendee.id))} />{attendee.display_name}</label>)}
     </div>
@@ -139,7 +140,7 @@ export function LibraryCollectionDialog({ collection, personasEnabled = true, on
           const selected = current.find((entry) => entry.ulid === personaUlid);
           return selected && !options.some((entry) => entry.ulid === selected.ulid) ? [selected, ...options] : options;
         });
-      }).catch(() => { if (active) setError('Could not load personas. You can create a collection without a persona link.'); });
+      }).catch(() => { if (active) setError(t('Could not load personas. You can create a collection without a persona link.')); });
     }, 250);
     return () => { active = false; window.clearTimeout(timer); };
   }, [query, personaUlid, personasEnabled]);
@@ -155,7 +156,7 @@ export function LibraryCollectionDialog({ collection, personasEnabled = true, on
     try {
       if (collection) await fetchWrapper.patch(`/api/library/collections/${collection.ulid}`, payload);
       else await fetchWrapper.post('/api/library/collections', payload);
-      toast.success(collection ? 'Collection updated.' : 'Private collection created.');
+      toast.success(collection ? t('Collection updated.') : t('Private collection created.'));
       onChanged();
       onClose();
     } catch (error) {
@@ -168,26 +169,26 @@ export function LibraryCollectionDialog({ collection, personasEnabled = true, on
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
     <DialogContent>
       <DialogHeader>
-        <DialogTitle>{collection ? 'Edit collection' : 'New private collection'}</DialogTitle>
-        <DialogDescription>{personasEnabled ? 'A related persona is a label for organizing your content. It grants no access and sends no notification.' : 'Organize uploads, saved media, and notes in a private collection. You choose whether to share your uploads and notes.'}</DialogDescription>
+        <DialogTitle>{collection ? t('Edit collection') : t('New private collection')}</DialogTitle>
+        <DialogDescription>{personasEnabled ? t('A related persona is a label for organizing your content. It grants no access and sends no notification.') : t('Organize uploads, saved media, and notes in a private collection. You choose whether to share your uploads and notes.')}</DialogDescription>
       </DialogHeader>
       <form onSubmit={(event) => void save(event)} className="grid gap-3">
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        <Label htmlFor="collection-name">Collection name</Label>
+        <Label htmlFor="collection-name">{t('Collection name')}</Label>
         <Input id="collection-name" value={name} onChange={(event) => setName(event.target.value)} required maxLength={255} disabled={busy} />
-        <Label htmlFor="collection-description">Description (optional)</Label>
+        <Label htmlFor="collection-description">{t('Description (optional)')}</Label>
         <Textarea id="collection-description" value={description} onChange={(event) => setDescription(event.target.value)} maxLength={2000} disabled={busy} />
-        {personasEnabled && <><Label htmlFor="persona-search">Search existing personas</Label>
-        <Input id="persona-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search public personas or paste a persona link" disabled={busy} />
-        <Label htmlFor="related-persona">Related persona (optional)</Label>
+        {personasEnabled && <><Label htmlFor="persona-search">{t('Search existing personas')}</Label>
+        <Input id="persona-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('Search public personas or paste a persona link')} disabled={busy} />
+        <Label htmlFor="related-persona">{t('Related persona (optional)')}</Label>
         <select id="related-persona" value={personaUlid} onChange={(event) => { setPersonaChanged(true); setPersonaUlid(event.target.value); }} disabled={busy} className="h-10 rounded-md border border-input bg-background px-3">
-          <option value="">{collection?.related_persona_unavailable && !personaChanged ? 'Keep unavailable persona link' : 'No related persona'}</option>
+          <option value="">{collection?.related_persona_unavailable && !personaChanged ? t('Keep unavailable persona link') : t('No related persona')}</option>
           {personas.map((persona) => <option key={persona.ulid} value={persona.ulid}>{persona.display_name}</option>)}
         </select>
-        {collection?.related_persona_unavailable && <Button type="button" variant="outline" disabled={busy} onClick={() => { setPersonaUlid(''); setPersonaChanged(true); }}>Clear unavailable persona link</Button>}</>}
+        {collection?.related_persona_unavailable && <Button type="button" variant="outline" disabled={busy} onClick={() => { setPersonaUlid(''); setPersonaChanged(true); }}>{t('Clear unavailable persona link')}</Button>}</>}
         <DialogFooter>
-          <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
-          <Button type="submit" disabled={busy}>{busy ? 'Saving…' : collection ? 'Save collection' : 'Create collection'}</Button>
+          <Button type="button" variant="outline" disabled={busy} onClick={onClose}>{t('Cancel')}</Button>
+          <Button type="submit" disabled={busy}>{busy ? t('Saving…') : collection ? t('Save collection') : t('Create collection')}</Button>
         </DialogFooter>
       </form>
     </DialogContent>
@@ -214,7 +215,7 @@ export function LibraryNoteDialog({ collections, selectedCollection, onClose, on
     setError('');
     try {
       await fetchWrapper.post('/api/library/notes', { title: title.trim() || null, body, collection_ulid: collection || null });
-      toast.success(`Note added to ${library.yours}.`);
+      toast.success(t('Note added to :yours.', { yours: library.yours }));
       onChanged();
       onClose();
     } catch (error) {
@@ -226,20 +227,20 @@ export function LibraryNoteDialog({ collections, selectedCollection, onClose, on
 
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
     <DialogContent>
-      <DialogHeader><DialogTitle>Add a note</DialogTitle><DialogDescription>Keep text received elsewhere, or write your own note. Adding it to a collection is optional.</DialogDescription></DialogHeader>
+      <DialogHeader><DialogTitle>{t('Add a note')}</DialogTitle><DialogDescription>{t('Keep text received elsewhere, or write your own note. Adding it to a collection is optional.')}</DialogDescription></DialogHeader>
       <form onSubmit={(event) => void save(event)} className="grid gap-3">
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        <Label htmlFor="note-title">Title (optional)</Label>
+        <Label htmlFor="note-title">{t('Title (optional)')}</Label>
         <Input id="note-title" value={title} onChange={(event) => setTitle(event.target.value)} maxLength={255} disabled={busy} />
-        <Label htmlFor="note-body">Note</Label>
+        <Label htmlFor="note-body">{t('Note')}</Label>
         <Textarea id="note-body" value={body} onChange={(event) => setBody(event.target.value)} required maxLength={100000} rows={8} disabled={busy} />
-        <Label htmlFor="note-collection">Collection (optional)</Label>
+        <Label htmlFor="note-collection">{t('Collection (optional)')}</Label>
         <select id="note-collection" value={collection} onChange={(event) => setCollection(event.target.value)} disabled={busy} className="h-10 rounded-md border border-input bg-background px-3">
-          <option value="">Just add to {library.name}</option>
-          {collections.filter((entry) => entry.owned).map((entry) => <option key={entry.ulid} value={entry.ulid}>{entry.name}{entry.member_ids.length > 0 ? ' (shared)' : ''}</option>)}
+          <option value="">{t('Just add to :name', { name: library.name })}</option>
+          {collections.filter((entry) => entry.owned).map((entry) => <option key={entry.ulid} value={entry.ulid}>{entry.name}{entry.member_ids.length > 0 ? ` ${t('(shared)')}` : ''}</option>)}
         </select>
-        {collections.some((entry) => entry.ulid === collection && entry.member_ids.length > 0) && <p className="text-sm text-muted-foreground">This note will be visible to this collection&apos;s recipients, who can save their own copy.</p>}
-        <DialogFooter><Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancel</Button><Button disabled={busy} type="submit">{busy ? 'Saving…' : 'Add note'}</Button></DialogFooter>
+        {collections.some((entry) => entry.ulid === collection && entry.member_ids.length > 0) && <p className="text-sm text-muted-foreground">{t('This note will be visible to this collection\'s recipients, who can save their own copy.')}</p>}
+        <DialogFooter><Button type="button" variant="outline" disabled={busy} onClick={onClose}>{t('Cancel')}</Button><Button disabled={busy} type="submit">{busy ? t('Saving…') : t('Add note')}</Button></DialogFooter>
       </form>
     </DialogContent>
   </Dialog>;

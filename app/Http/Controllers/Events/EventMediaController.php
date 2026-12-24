@@ -70,7 +70,7 @@ class EventMediaController extends Controller
     {
         $viewer = $request->user();
         $media = $this->queries->visibleTo($viewer)->where('ulid', $ulid)->first();
-        abort_unless($media instanceof Media, 404, 'Not found.');
+        abort_unless($media instanceof Media, 404, __('Not found.'));
         $hide = $this->hidden->covering($viewer, $media);
         [$item] = $this->items->present($viewer, collect([$media]), resolveHls: true, exceptHide: $hide?->set_ulid);
 
@@ -91,7 +91,7 @@ class EventMediaController extends Controller
     public function viewed(Request $request, string $ulid): JsonResponse
     {
         $media = $this->queries->visibleTo($request->user())->where('ulid', $ulid)->first();
-        abort_unless($media instanceof Media, 404, 'Not found.');
+        abort_unless($media instanceof Media, 404, __('Not found.'));
         $this->accessLog->viewed($request->user(), $media);
 
         return response()->json(['success' => true, 'data' => $this->accessLog->totals($media)]);
@@ -104,7 +104,7 @@ class EventMediaController extends Controller
     public function originalDownload(EventOriginalDownloadRequest $request, string $ulid): JsonResponse
     {
         $media = $this->queries->visibleTo($request->user())->where('ulid', $ulid)->first();
-        abort_unless($media instanceof Media && $media->user_id === $request->user()->id, 404, 'Not found.');
+        abort_unless($media instanceof Media && $media->user_id === $request->user()->id, 404, __('Not found.'));
         $media->forceFill(['original_download' => $request->validated('mode')])->save();
 
         return $this->show($request, $ulid);
@@ -114,7 +114,7 @@ class EventMediaController extends Controller
     {
         $viewer = $request->user();
         $anchor = $this->photoVersions->visiblePhotos($viewer)->where('ulid', $ulid)->first();
-        abort_unless($anchor instanceof Media, 404, 'Not found.');
+        abort_unless($anchor instanceof Media, 404, __('Not found.'));
         // Shown once, a hidden photo brings its own versions back with it, and nothing else.
         $exceptHide = $this->hidden->covering($viewer, $anchor)?->set_ulid;
         $query = HideGraph::excludeHidden($this->photoVersions->inGroup($this->photoVersions->visiblePhotos($viewer), $anchor), $viewer->id, $exceptHide);
@@ -136,7 +136,7 @@ class EventMediaController extends Controller
         if ($existing !== null) {
             return response()->json([
                 'success' => false,
-                'message' => 'You have already shared this file in this event.',
+                'message' => __('You have already shared this file in this event.'),
                 'duplicate' => ['id' => $existing->id, 'ulid' => $existing->ulid, 'title' => $existing->title],
             ], 409);
         }
@@ -169,14 +169,14 @@ class EventMediaController extends Controller
     public function download(Request $request, string $ulid, FileStorageService $storage): StreamedResponse
     {
         $media = $this->queries->visibleTo($request->user())->where('ulid', $ulid)->first();
-        abort_unless($media instanceof Media && $media->isReady(), 404, 'Not found.');
-        abort_unless($this->access->canDownloadOriginal($request->user(), $media), 403, 'The uploader has not allowed downloads of this item.');
+        abort_unless($media instanceof Media && $media->isReady(), 404, __('Not found.'));
+        abort_unless($this->access->canDownloadOriginal($request->user(), $media), 403, __('The uploader has not allowed downloads of this item.'));
         if ($media->hasLiveClip()) {
             // Both files of the Live Photo, through the ZIP path's own checks.
             return app(BulkDownloadArchive::class)->response($request->user(), 'events', [$media->ulid], 'event-media-'.$media->ulid.'.zip');
         }
         $stream = $storage->readStream($media->disk, $media->playbackObjectKey());
-        abort_unless(is_resource($stream), 404, 'Not found.');
+        abort_unless(is_resource($stream), 404, __('Not found.'));
         $extension = $media->downloadExtension();
         $finished = $this->accessLog->downloadStarted($request->user(), $media);
 

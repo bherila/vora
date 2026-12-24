@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t, tc } from '@/lib/i18n';
 
 interface StaticPage {
   id: number;
@@ -99,13 +100,13 @@ function listTitles(pages: PageSummary[]): string {
 /** What "Add missing default pages" did, for the result notice. */
 function seedResultMessage(result: SeedDefaultsResult): string {
   if (result.created.length === 0) {
-    return 'All default pages already exist. Nothing was changed.';
+    return t('All default pages already exist. Nothing was changed.');
   }
 
-  const added = result.created.length === 1 ? 'Added 1 page' : `Added ${result.created.length} pages`;
+  const added = tc('Added 1 page|Added :count pages', result.created.length);
   const kept = result.unchanged.length === 0
     ? ''
-    : ` Existing ${result.unchanged.length === 1 ? 'page' : 'pages'} left unchanged: ${listTitles(result.unchanged)}.`;
+    : ` ${tc('Existing page left unchanged: :unchanged.|Existing pages left unchanged: :unchanged.', result.unchanged.length, { unchanged: listTitles(result.unchanged) })}`;
 
   return `${added}: ${listTitles(result.created)}.${kept}`;
 }
@@ -117,7 +118,7 @@ function getErrorMessage(error: unknown): string {
     return error;
   }
 
-  return error instanceof Error ? error.message : 'Request failed.';
+  return error instanceof Error ? error.message : t('Request failed.');
 }
 
 export function AdminStaticPagesPage() {
@@ -176,7 +177,7 @@ export function AdminStaticPagesPage() {
       } else {
         await fetchWrapper.post('/api/admin/pages', payload);
       }
-      setMessage('Page saved.');
+      setMessage(t('Page saved.'));
       await loadPages();
     } catch (err) {
       setError(getErrorMessage(err));
@@ -207,27 +208,24 @@ export function AdminStaticPagesPage() {
 
   return (
     <AdminPage
-      title="Static pages"
-      description="Edit markdown pages, boilerplate legal text, footer links, and template variables."
+      title={t('Static pages')}
+      description={t('Edit markdown pages, boilerplate legal text, footer links, and template variables.')}
       actions={(
         <>
-          <Button type="button" variant="outline" onClick={newPage}>New page</Button>
+          <Button type="button" variant="outline" onClick={newPage}>{t('New page')}</Button>
           <AlertDialog open={confirmingSeed} onOpenChange={(next) => { if (!saving) setConfirmingSeed(next); }}>
-            <Button type="button" variant="secondary" disabled={saving || loading} onClick={() => setConfirmingSeed(true)}>Add missing default pages</Button>
+            <Button type="button" variant="secondary" disabled={saving || loading} onClick={() => setConfirmingSeed(true)}>{t('Add missing default pages')}</Button>
             <AlertDialogContent>
               <AlertDialogHeader>
-                <AlertDialogTitle>Add missing default pages?</AlertDialogTitle>
+                <AlertDialogTitle>{t('Add missing default pages?')}</AlertDialogTitle>
                 <AlertDialogDescription>
-                  {missingDefaults.length === 0
-                    ? 'All default pages already exist, so nothing will be added.'
-                    : `This adds the default ${missingDefaults.length === 1 ? 'page' : 'pages'} that don't exist yet: ${listTitles(missingDefaults)}.`}
-                  {' '}Pages that already exist are left unchanged, including any you have edited.
+                  {missingDefaults.length === 0 ? t('All default pages already exist, so nothing will be added.') : tc('This adds the default page that don\'t exist yet: :missing_defaults.|This adds the default pages that don\'t exist yet: :missing_defaults.', missingDefaults.length, { missing_defaults: listTitles(missingDefaults) })}{' '}{t('Pages that already exist are left unchanged, including any you have edited.')}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogCancel disabled={saving}>Cancel</AlertDialogCancel>
+                <AlertDialogCancel disabled={saving}>{t('Cancel')}</AlertDialogCancel>
                 <Button type="button" onClick={() => void seedDefaults()} disabled={saving}>
-                  {saving ? 'Adding…' : 'Add missing pages'}
+                  {saving ? t('Adding…') : t('Add missing pages')}
                 </Button>
               </AlertDialogFooter>
             </AlertDialogContent>
@@ -241,13 +239,13 @@ export function AdminStaticPagesPage() {
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <section className="rounded-lg border p-4">
-          <h2 className="mb-3 text-lg font-semibold text-ui-title">Pages</h2>
-          {loading ? <p>Loading…</p> : (
+          <h2 className="mb-3 text-lg font-semibold text-ui-title">{t('Pages')}</h2>
+          {loading ? <p>{t('Loading…')}</p> : (
             <div className="space-y-2">
               {pages.map((page) => (
                 <button key={page.id} type="button" className="block w-full rounded-md border p-3 text-left hover:bg-muted" onClick={() => editPage(page)}>
                   <span className="font-medium">{page.title}</span>
-                  <span className="block text-xs text-muted-foreground">/{page.slug} {page.show_in_footer ? '· footer' : ''} {page.is_published ? '' : '· draft'}</span>
+                  <span className="block text-xs text-muted-foreground">/{page.slug} {page.show_in_footer ? t('· footer') : ''} {page.is_published ? '' : t('· draft')}</span>
                 </button>
               ))}
             </div>
@@ -255,22 +253,22 @@ export function AdminStaticPagesPage() {
         </section>
 
         <form className="space-y-4 rounded-lg border p-4" onSubmit={(event) => void savePage(event)}>
-          <h2 className="text-lg font-semibold text-ui-title">{selected ? `Edit ${selected.title}` : 'Create page'}</h2>
+          <h2 className="text-lg font-semibold text-ui-title">{selected ? t('Edit :title', { title: selected.title }) : t('Create page')}</h2>
           <div className="grid gap-4 sm:grid-cols-2">
-            <label className="space-y-1 text-sm font-medium">Slug<Input value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} /></label>
-            <label className="space-y-1 text-sm font-medium">Title<Input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
-            <label className="space-y-1 text-sm font-medium">Footer label<Input value={form.footer_label} onChange={(e) => setForm({ ...form, footer_label: e.target.value })} /></label>
-            <label className="space-y-1 text-sm font-medium">Sort order<Input type="number" value={form.sort_order} onChange={(e) => setForm({ ...form, sort_order: e.target.value })} /></label>
+            <label className="space-y-1 text-sm font-medium">{t('Slug')}<Input value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} /></label>
+            <label className="space-y-1 text-sm font-medium">{t('Title')}<Input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
+            <label className="space-y-1 text-sm font-medium">{t('Footer label')}<Input value={form.footer_label} onChange={(e) => setForm({ ...form, footer_label: e.target.value })} /></label>
+            <label className="space-y-1 text-sm font-medium">{t('Sort order')}<Input type="number" value={form.sort_order} onChange={(e) => setForm({ ...form, sort_order: e.target.value })} /></label>
           </div>
           <div className="flex flex-wrap gap-4 text-sm">
-            <label className="flex items-center gap-2"><input type="checkbox" checked={form.is_published} onChange={(e) => setForm({ ...form, is_published: e.target.checked })} /> Published</label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={form.show_in_footer} onChange={(e) => setForm({ ...form, show_in_footer: e.target.checked })} /> Show in footer</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={form.is_published} onChange={(e) => setForm({ ...form, is_published: e.target.checked })} />{' '}{t('Published')}</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={form.show_in_footer} onChange={(e) => setForm({ ...form, show_in_footer: e.target.checked })} />{' '}{t('Show in footer')}</label>
           </div>
-          <label className="space-y-1 text-sm font-medium">Page variables (JSON)<Textarea rows={5} value={form.variables_json} onChange={(e) => setForm({ ...form, variables_json: e.target.value })} aria-describedby="page-variables-hint" /></label>
-          <p id="page-variables-hint" className="-mt-2 text-xs text-muted-foreground">Names and values the page text can use, for example {'{"last_updated": "2026-01-01"}'}. app_name and privacy_contact_email are filled in for you; a value here replaces them.</p>
-          <label className="space-y-1 text-sm font-medium">Markdown body<Textarea rows={18} value={form.body_markdown} onChange={(e) => setForm({ ...form, body_markdown: e.target.value })} /></label>
-          <p className="text-xs text-muted-foreground">Write a name in double braces, such as {'{{app_name}}'} or {'{{last_updated}}'}, in the body to insert its value.</p>
-          <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save page'}</Button>
+          <label className="space-y-1 text-sm font-medium">{t('Page variables (JSON)')}<Textarea rows={5} value={form.variables_json} onChange={(e) => setForm({ ...form, variables_json: e.target.value })} aria-describedby="page-variables-hint" /></label>
+          <p id="page-variables-hint" className="-mt-2 text-xs text-muted-foreground">{t('Names and values the page text can use, for example {"last_updated": "2026-01-01"}. app_name and privacy_contact_email are filled in for you; a value here replaces them.')}</p>
+          <label className="space-y-1 text-sm font-medium">{t('Markdown body')}<Textarea rows={18} value={form.body_markdown} onChange={(e) => setForm({ ...form, body_markdown: e.target.value })} /></label>
+          <p className="text-xs text-muted-foreground">{t('Write a name in double braces, such as {{app_name}} or {{last_updated}}, in the body to insert its value.')}</p>
+          <Button type="submit" disabled={saving}>{saving ? t('Saving…') : t('Save page')}</Button>
         </form>
       </div>
     </AdminPage>

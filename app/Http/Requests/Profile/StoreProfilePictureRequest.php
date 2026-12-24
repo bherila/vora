@@ -40,16 +40,16 @@ class StoreProfilePictureRequest extends FormRequest
             // after() runs even when the base `string` rule already failed, so a
             // non-string (e.g. an array) would raise "Array to string conversion".
             if (is_string($contentType) && $contentType !== '' && ! $type->allowsMimeType($contentType)) {
-                $validator->errors()->add('content_type', 'Profile pictures must be uploaded as an image.');
+                $validator->errors()->add('content_type', __('Profile pictures must be uploaded as an image.'));
             }
 
             if (is_string($contentType) && HeifPhoto::isMimeType($contentType)) {
-                $validator->errors()->add('content_type', 'Export this HEIC/HEIF profile picture as JPEG before uploading.');
+                $validator->errors()->add('content_type', __('Export this HEIC/HEIF profile picture as JPEG before uploading.'));
             }
 
             $size = $this->input('size');
             if (is_numeric($size) && (int) $size > $type->maxBytes()) {
-                $validator->errors()->add('size', 'This file exceeds the maximum allowed size.');
+                $validator->errors()->add('size', __('This file exceeds the maximum allowed size.'));
             }
         });
     }

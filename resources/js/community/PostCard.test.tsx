@@ -53,7 +53,7 @@ describe('PostCard', () => {
   it('suppresses every mutation affordance in a profile preview', () => {
     render(<PostCard post={post} readOnly />);
 
-    expect(screen.queryByRole('link', { name: 'Open' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'View post' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Vex' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Media: Portrait' })).toBeNull();
     expect(screen.queryByRole('link', { name: /A tale/ })).toBeNull();

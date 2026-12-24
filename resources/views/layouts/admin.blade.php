@@ -4,6 +4,11 @@
 --}}
 @extends('layouts.app')
 
+{{-- Before the page's own scripts, which read it as they load. --}}
+@prepend('head')
+  @vite(\App\Support\Locales::scripts('admin/'))
+@endprepend
+
 @php
   // Counted once per page: /admin passes both, since it shows them itself, and
   // layouts.app reads the counts for the Admin link's total. Null when counting failed.
@@ -16,7 +21,7 @@
 @section('main-class', 'flex flex-col')
 
 @section('content')
-  <x-ui::shell class="flex-1" label="Admin" menu-label="Admin menu" count-label="waiting for review" :sections="$adminSections">
+  <x-ui::shell class="flex-1" :label="__('Admin')" :menu-label="__('Admin menu')" :count-label="__('waiting for review')" :sections="$adminSections">
     <div class="px-4 py-6 sm:px-6 lg:px-8">
       @yield('page')
     </div>

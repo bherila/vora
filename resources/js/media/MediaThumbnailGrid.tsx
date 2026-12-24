@@ -1,6 +1,7 @@
 import { Check, Play } from 'lucide-react';
 import type { ReactNode } from 'react';
 
+import { t } from '@/lib/i18n';
 import { MediaThumbnail } from '@/media/MediaGrid';
 import type { MediaItem } from '@/media/types';
 import { useNearbyPreview } from '@/media/useNearbyPreview';
@@ -59,7 +60,7 @@ export function MediaThumbnailGrid({
       canFocus={(index) => selecting ? canSelect(items[index]!) : !!safeInternalUrl(getHref(items[index]!))}>
       {(index) => {
         const item = items[index]!;
-        const label = item.title || item.original_filename || 'Untitled media';
+        const label = item.title || item.original_filename || t('Untitled media');
         const href = safeInternalUrl(getHref(item));
         const selectable = selecting && !!onSelectionChange && canSelect(item);
         const tile = smallDay
@@ -74,7 +75,7 @@ export function MediaThumbnailGrid({
                 <input
                   type="checkbox"
                   className="peer absolute inset-0 z-10 h-full w-full cursor-pointer appearance-none opacity-0"
-                  aria-label={`Select ${label}`}
+                  aria-label={t('Select :label', { label })}
                   checked={selected.has(item.id)}
                   onChange={(event) => toggle(item, event.target.checked)}
                 />
@@ -85,7 +86,7 @@ export function MediaThumbnailGrid({
                 </span>
               </label>
             ) : href && !selecting ? (
-              <a href={href} className="block h-full w-full focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-ring" aria-label={`Open ${label}`}>{tile}</a>
+              <a href={href} className="block h-full w-full focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-ring" aria-label={t('Open :label', { label })}>{tile}</a>
             ) : (
               <div className={`h-full w-full ${selecting ? 'opacity-40' : ''}`}>{tile}</div>
             )}

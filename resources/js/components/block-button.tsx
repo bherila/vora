@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t } from '@/lib/i18n';
 
 type BlockableIdentityType = 'user' | 'character';
 
@@ -34,7 +35,7 @@ interface BlockResponse {
 }
 
 function errorMessage(error: unknown): string {
-  return typeof error === 'string' ? error : 'Could not update this block.';
+  return typeof error === 'string' ? error : t('Could not update this block.');
 }
 
 export function BlockButton({
@@ -63,7 +64,7 @@ export function BlockButton({
         {},
       ) as BlockResponse;
       finishChange(response.data.block_id);
-      toast.success(`${displayName} blocked.`);
+      toast.success(t(':name blocked.', { name: displayName }));
     } catch (error) {
       toast.error(errorMessage(error));
     } finally {
@@ -79,7 +80,7 @@ export function BlockButton({
     try {
       await fetchWrapper.delete(`/api/blocks/${blockId}`);
       finishChange(null);
-      toast.success(`${displayName} unblocked.`);
+      toast.success(t(':name unblocked.', { name: displayName }));
     } catch (error) {
       toast.error(errorMessage(error));
     } finally {
@@ -122,19 +123,19 @@ export function BlockButton({
             type="button"
             variant={blocking ? 'destructive' : 'outline'}
             size="sm"
-            aria-label={`${blocking ? 'Open block' : 'Open unblock'} confirmation for ${displayName}`}
+            aria-label={blocking ? t('Open block confirmation for :name', { name: displayName }) : t('Open unblock confirmation for :name', { name: displayName })}
           >
             <Ban className="h-4 w-4" aria-hidden="true" />
-            {blocking ? 'Block' : 'Unblock'}
+            {blocking ? t('Block') : t('Unblock')}
           </Button>
         </AlertDialogTrigger>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{blocking ? `Block ${displayName}` : `Unblock ${displayName}`}</AlertDialogTitle>
+            <AlertDialogTitle>{blocking ? t('Block :name', { name: displayName }) : t('Unblock :name', { name: displayName })}</AlertDialogTitle>
             <AlertDialogDescription>
               {blocking
-                ? `${displayName} won't be able to see your profile or posts, or interact with you. You won't see ${displayName} in your feed or search. ${displayName} isn't notified, but will be able to tell. Existing follow relationships will be removed.`
-                : `Unblocking ${displayName} restores visibility. Follow relationships removed when you blocked ${displayName} will not be restored.`}
+                ? t(':name won\'t be able to see your profile or posts, or interact with you. You won\'t see :name in your feed or search. :name isn\'t notified, but will be able to tell. Existing follow relationships will be removed.', { name: displayName })
+                : t('Unblocking :name restores visibility. Follow relationships removed when you blocked :name will not be restored.', { name: displayName })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {blocking && (
@@ -144,17 +145,17 @@ export function BlockButton({
                 checked={reportSelected}
                 onChange={(event) => setReportSelected(event.target.checked)}
               />
-              <span>Also report {displayName} to the moderation team</span>
+              <span>{t('Also report :name to the moderation team', { name: displayName })}</span>
             </label>
           )}
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t('Cancel')}</AlertDialogCancel>
             <AlertDialogAction
               className={buttonVariants({ variant: 'destructive' })}
-              aria-label={blocking ? `Block ${displayName}` : `Unblock ${displayName}`}
+              aria-label={blocking ? t('Block :name', { name: displayName }) : t('Unblock :name', { name: displayName })}
               onClick={confirm}
             >
-              {busy ? 'Saving…' : blocking ? 'Block' : 'Unblock'}
+              {busy ? t('Saving…') : blocking ? t('Block') : t('Unblock')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

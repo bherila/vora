@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { loadInterests, persistRatings, setInterestInheritance } from '@/interests/api';
 import { InterestRatingList, type RatableInterest } from '@/interests/interest-rating-list';
+import { t, tc } from '@/lib/i18n';
 
 interface CharacterInterestsEditorProps {
   characterId: number;
@@ -17,7 +18,7 @@ interface RatingSnapshot {
 }
 
 function getErrorMessage(err: unknown): string {
-  return typeof err === 'string' ? err : 'Request failed.';
+  return typeof err === 'string' ? err : t('Request failed.');
 }
 
 /**
@@ -148,7 +149,7 @@ export function CharacterInterestsEditor({ characterId, initialInherit, onInheri
       }));
       setUndoSnapshot(null);
       applyInherit(false);
-      toast.success('Restored custom interests.');
+      toast.success(t('Restored custom interests.'));
     } catch (err) {
       toast.error(getErrorMessage(err));
     } finally {
@@ -159,7 +160,7 @@ export function CharacterInterestsEditor({ characterId, initialInherit, onInheri
   return (
     <div className="space-y-3">
       <Button type="button" variant="secondary" size="sm" onClick={() => setOpen((value) => !value)}>
-        {open ? 'Hide interests' : 'Manage interests'}
+        {open ? t('Hide interests') : t('Manage interests')}
       </Button>
 
       {open && (
@@ -178,7 +179,7 @@ export function CharacterInterestsEditor({ characterId, initialInherit, onInheri
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => void switchToInherit()}
             >
-              Inherit from my profile
+              {t('Inherit from my profile')}
             </Button>
             <Button
               type="button"
@@ -187,21 +188,21 @@ export function CharacterInterestsEditor({ characterId, initialInherit, onInheri
               disabled={busy || !inherit || !loaded}
               onClick={() => void switchToOverride()}
             >
-              Set custom interests
+              {t('Set custom interests')}
             </Button>
           </div>
 
           {inherit ? (
             <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-              <span>This character uses your profile interests.</span>
+              <span>{t('This character uses your profile interests.')}</span>
               {undoSnapshot && (
                 <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void undoInherit()}>
-                  Undo (restore {undoSnapshot.length} custom rating{undoSnapshot.length === 1 ? '' : 's'})
+                  {tc('Undo (restore :count custom rating)|Undo (restore :count custom ratings)', undoSnapshot.length)}
                 </Button>
               )}
             </div>
           ) : loading && !loaded ? (
-            <p className="text-sm text-muted-foreground">Loading interests…</p>
+            <p className="text-sm text-muted-foreground">{t('Loading interests…')}</p>
           ) : (
             <InterestRatingList interests={interests} onSave={handleSave} onClear={handleClear} />
           )}

@@ -5,6 +5,7 @@ import { RestrictionNotice } from '@/components/restriction-notice';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t } from '@/lib/i18n';
 import { activeRestriction } from '@/restrictions';
 
 export interface CanonicalPostRef {
@@ -29,7 +30,7 @@ function errorMessage(error: unknown): string {
     ? error
     : error instanceof Error
       ? error.message
-      : 'Could not start the discussion.';
+      : t('Could not start the discussion.');
 }
 
 export function StartDiscussion({ endpoint, onStarted }: StartDiscussionProps) {
@@ -40,7 +41,7 @@ export function StartDiscussion({ endpoint, onStarted }: StartDiscussionProps) {
 
   if (commentRestriction) {
     return (
-      <section className="mx-auto w-full max-w-3xl" aria-label="Start discussion">
+      <section className="mx-auto w-full max-w-3xl" aria-label={t('Start discussion')}>
         <RestrictionNotice restriction={commentRestriction} />
       </section>
     );
@@ -63,18 +64,18 @@ export function StartDiscussion({ endpoint, onStarted }: StartDiscussionProps) {
   };
 
   return (
-    <section className="mx-auto w-full max-w-3xl space-y-2" aria-label="Start discussion">
-      <label htmlFor="first-discussion-comment" className="text-sm font-medium">Start a discussion</label>
+    <section className="mx-auto w-full max-w-3xl space-y-2" aria-label={t('Start discussion')}>
+      <label htmlFor="first-discussion-comment" className="text-sm font-medium">{t('Start a discussion')}</label>
       <Textarea
         id="first-discussion-comment"
         value={body}
         onChange={(event) => setBody(event.target.value)}
-        placeholder="Write the first comment…"
+        placeholder={t('Write the first comment…')}
         maxLength={2000}
         disabled={busy}
       />
       <Button type="button" onClick={() => void submit()} disabled={trimmedBody === '' || busy}>
-        {busy ? 'Posting…' : 'Post comment'}
+        {busy ? t('Posting…') : t('Post comment')}
       </Button>
     </section>
   );

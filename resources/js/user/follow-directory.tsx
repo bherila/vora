@@ -8,8 +8,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { type PersonaDiscoveryItem,PersonaGrid } from '@/explore/PersonaGrid';
 import { readInitialData } from '@/initialData';
+import { t, tc } from '@/lib/i18n';
 import { NearbyPeople } from '@/location/NearbyPeople';
 import type { BorderCrop } from '@/media/CroppedImage';
+import { GENDER_OPTIONS, profileOptionLabel, USER_TYPE_OPTIONS } from '@/profile-options';
 import { safeInternalUrl } from '@/security/dom-url';
 
 interface DirectoryUser {
@@ -47,17 +49,17 @@ function FollowDirectoryPage() {
   return (
     <div className={`${BROWSING_PAGE_WIDTH} space-y-6 px-4 py-8`}>
       <div>
-        <h1 className="text-2xl font-bold">Browse people</h1>
-        <p className="text-sm text-muted-foreground">View profiles, request to follow people, and discover their personas.</p>
+        <h1 className="text-2xl font-bold">{t('Browse people')}</h1>
+        <p className="text-sm text-muted-foreground">{t('View profiles, request to follow people, and discover their personas.')}</p>
       </div>
       <NearbyPeople />
-      <h2 className="text-lg font-semibold">All people</h2>
+      <h2 className="text-lg font-semibold">{t('All people')}</h2>
       <Input
         type="search"
         value={query}
         onChange={(event) => setQuery(event.target.value)}
-        placeholder="Search by name"
-        aria-label="Search people and personas by name"
+        placeholder={t('Search by name')}
+        aria-label={t('Search people and personas by name')}
       />
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         {filtered.map((user) => (
@@ -68,13 +70,13 @@ function FollowDirectoryPage() {
                 <div className="min-w-0">
                   <CardTitle className="truncate">{user.display_name}</CardTitle>
                   <CardDescription className="mt-1 flex flex-wrap gap-2">
-                    {user.user_type && <Badge variant="outline">{user.user_type}</Badge>}
-                    {user.gender && <Badge variant="outline">{user.gender}</Badge>}
-                    {user.interest_match_score !== null && <Badge variant="outline">{user.interest_match_score}% interest match</Badge>}
+                    {user.user_type && <Badge variant="outline">{profileOptionLabel(USER_TYPE_OPTIONS, user.user_type)}</Badge>}
+                    {user.gender && <Badge variant="outline">{profileOptionLabel(GENDER_OPTIONS, user.gender)}</Badge>}
+                    {user.interest_match_score !== null && <Badge variant="outline">{t(':interest_match_score% interest match', { interest_match_score: user.interest_match_score })}</Badge>}
                     {user.matching_interests_count !== null && user.matching_interests_count > 0 && (
-                      <Badge variant="outline">{user.matching_interests_count} shared</Badge>
+                      <Badge variant="outline">{tc(':count shared', user.matching_interests_count)}</Badge>
                     )}
-                    {user.restricted && <Badge variant="outline">Private</Badge>}
+                    {user.restricted && <Badge variant="outline">{t('Private')}</Badge>}
                   </CardDescription>
                 </div>
               </div>
@@ -84,7 +86,7 @@ function FollowDirectoryPage() {
                 className="text-sm font-medium underline underline-offset-4"
                 href={safeInternalUrl(`/users/${user.id}`) ?? '#'}
               >
-                View profile
+                {t('View profile')}
               </a>
             </CardContent>
           </Card>
@@ -92,15 +94,15 @@ function FollowDirectoryPage() {
         {filtered.length === 0 && (
           <Card className="md:col-span-2 lg:col-span-3">
             <CardHeader>
-              <CardTitle>{query.trim() ? 'No matching users yet' : 'No one to browse yet'}</CardTitle>
+              <CardTitle>{query.trim() ? t('No matching users yet') : t('No one to browse yet')}</CardTitle>
               <CardDescription>
                 {query.trim()
-                  ? `We could not find anyone named “${query.trim()}”. Try a different search or clear the filter.`
-                  : 'When more approved members join, this page will sort them by how closely their interests match yours.'}
+                  ? t('We could not find anyone named “:query”. Try a different search or clear the filter.', { query: query.trim() })
+                  : t('When more approved members join, this page will sort them by how closely their interests match yours.')}
               </CardDescription>
             </CardHeader>
             <CardContent className="text-sm text-muted-foreground">
-              Add interests on your profile to make future recommendations more relevant.
+              {t('Add interests on your profile to make future recommendations more relevant.')}
             </CardContent>
           </Card>
         )}
@@ -110,10 +112,10 @@ function FollowDirectoryPage() {
           Only personas opted into discovery are listed here — the cards never
           reference the human behind them. */}
       {filteredPersonas.length > 0 && (
-        <section aria-label="Personas" className="space-y-3">
+        <section aria-label={t('Personas')} className="space-y-3">
           <div>
-            <h2 className="text-lg font-semibold">Personas</h2>
-            <p className="text-sm text-muted-foreground">Characters made by members, with pages of their own.</p>
+            <h2 className="text-lg font-semibold">{t('Personas')}</h2>
+            <p className="text-sm text-muted-foreground">{t('Characters made by members, with pages of their own.')}</p>
           </div>
           <PersonaGrid items={filteredPersonas} />
         </section>

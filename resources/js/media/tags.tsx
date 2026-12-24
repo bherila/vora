@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t } from '@/lib/i18n';
 
 export interface MediaTag {
   id: number;
@@ -19,7 +20,7 @@ export function useTagCatalog() {
     let active = true;
     void fetchWrapper.get(tagCatalog).then((result: { data: MediaTag[] }) => {
       if (active) setTags(result.data);
-    }).catch(() => { if (active) setError('Could not load media tags. Close and try again.'); });
+    }).catch(() => { if (active) setError(t('Could not load media tags. Close and try again.')); });
     return () => { active = false; };
   }, []);
   return { tags, setTags, error, setError };

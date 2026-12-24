@@ -30,12 +30,12 @@ enum MediaDerivativeIssue: string
     public function label(): string
     {
         return match ($this) {
-            self::Missing => 'Missing',
-            self::PreviewMissing => 'HEIC preview missing',
-            self::ObjectMissing => 'Object missing',
-            self::Empty => 'Empty object',
-            self::Oversized => 'Oversized',
-            self::ReviewedCopyMissing => 'No reviewed copy',
+            self::Missing => __('Missing'),
+            self::PreviewMissing => __('HEIC preview missing'),
+            self::ObjectMissing => __('Object missing'),
+            self::Empty => __('Empty object'),
+            self::Oversized => __('Oversized'),
+            self::ReviewedCopyMissing => __('No reviewed copy'),
         };
     }
 

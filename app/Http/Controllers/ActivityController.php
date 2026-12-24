@@ -99,10 +99,10 @@ class ActivityController extends Controller
             ->where('user_id', $request->user()?->id)
             ->first();
         if (! $comment instanceof PostComment) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
         $comment->delete();
 
-        return response()->json(['success' => true, 'message' => 'Contribution deleted.']);
+        return response()->json(['success' => true, 'message' => __('Contribution deleted.')]);
     }
 }

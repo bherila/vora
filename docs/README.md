@@ -24,6 +24,8 @@ new surface.
 - [Schema and query portability](conventions/schema-portability.md) —
   SQLite + MariaDB rules, nullable-unique instead of partial indexes, keyset
   pagination indexes, FK delete behaviour
+- [Localization](localization.md) — the languages, how a person's is chosen, how
+  to write translatable text, and what stays as written
 
 ## Administration
 

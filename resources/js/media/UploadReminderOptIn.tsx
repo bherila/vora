@@ -1,5 +1,6 @@
 import { useId } from 'react';
 
+import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import type { UploadReminderControl } from '@/media/useUploadReminder';
 
@@ -19,7 +20,7 @@ export function UploadReminderOptIn({ reminder, className }: UploadReminderOptIn
 
   if (reminder.status === 'denied') {
     return <p className={cn('text-[13px] text-muted-foreground', className)}>
-      Notifications are blocked for this site, so there is no reminder if uploading stops. Uploading continues.
+      {t('Notifications are blocked for this site, so there is no reminder if uploading stops. Uploading continues.')}
     </p>;
   }
 
@@ -28,12 +29,12 @@ export function UploadReminderOptIn({ reminder, className }: UploadReminderOptIn
     <label className="flex min-h-6 items-center gap-2">
       <input type="checkbox" checked={on} disabled={reminder.saving} aria-describedby={helpId}
         onChange={(event) => { void (event.target.checked ? reminder.enable() : reminder.disable()); }} />
-      Remind me on this device if uploading stops
+      {t('Remind me on this device if uploading stops')}
     </label>
     <p id={helpId} className="pl-6 text-[13px] text-muted-foreground">
       {on
-        ? `One notification if nothing uploads for ${reminder.delayMinutes} minutes. It doesn’t name your files.`
-        : 'Sends one notification to this device. It doesn’t name your files.'}
+        ? t('One notification if nothing uploads for :delay_minutes minutes. It doesn’t name your files.', { delay_minutes: reminder.delayMinutes })
+        : t('Sends one notification to this device. It doesn’t name your files.')}
     </p>
     {reminder.message && <p role="status" className="pl-6 text-[13px]">{reminder.message}</p>}
   </div>;

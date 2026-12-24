@@ -17,7 +17,7 @@ final class MediaTagController extends Controller
 
     public function store(MediaTagRequest $request): JsonResponse
     {
-        abort_if(MediaTag::count() >= 100, 422, 'Remove an unused tag before creating another.');
+        abort_if(MediaTag::count() >= 100, 422, __('Remove an unused tag before creating another.'));
 
         return response()->json(['data' => MediaTag::create($request->validated())], 201);
     }
@@ -43,7 +43,7 @@ final class MediaTagController extends Controller
                 ->where('media_tag_assignments.media_tag_id', $locked->id)
                 ->whereNull('media.deleted_at')
                 ->exists();
-            abort_if($inUse, 409, 'Remove this tag from its uploads before deleting it.');
+            abort_if($inUse, 409, __('Remove this tag from its uploads before deleting it.'));
             $locked->delete();
         });
 

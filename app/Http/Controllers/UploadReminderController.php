@@ -36,7 +36,7 @@ class UploadReminderController extends Controller
     {
         $enabled = $this->reminders->setOptIn($request->user(), (string) $request->endpoint(), $request->boolean('enabled'));
         if ($enabled === null) {
-            return response()->json(['success' => false, 'message' => 'Turn on notifications for this device first.'], 404);
+            return response()->json(['success' => false, 'message' => __('Turn on notifications for this device first.')], 404);
         }
 
         return response()->json(['success' => true, 'data' => ['enabled' => $enabled]]);

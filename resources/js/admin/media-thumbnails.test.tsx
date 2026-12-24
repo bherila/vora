@@ -234,7 +234,7 @@ describe('Fix all', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Fix all' }));
 
     await waitFor(() => expect(screen.getByRole('status', { name: 'Fix all progress' })).toHaveTextContent(
-      'Scanned 140 · rebuilt 2 · failed 1 · 1 need the transcoder · 1 skipped · 2 could not be checked. Done.',
+      'Scanned 140 · rebuilt 2 · failed 1 · 1 needs the transcoder · 1 skipped · 2 could not be checked. Done.',
     ));
     expect(rebuild.mock.calls.map((call) => call[0])).toEqual([1, 3, 6]);
     expect(scanPage.mock.calls.map((call) => call[0])).toEqual([null, 100, 200]);

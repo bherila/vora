@@ -7,9 +7,13 @@ import {
 } from "lucide-react"
 import * as React from "react"
 import { DayButton, DayPicker, getDefaultClassNames } from "react-day-picker"
+import { es, fr, zhCN, zhTW } from "react-day-picker/locale"
 
 import { Button, buttonVariants } from "@/components/ui/button"
+import { formatLocale, pageLocale } from '@/lib/i18n';
 import { cn } from "@/lib/utils"
+
+const LOCALES = { es, fr, "zh-Hans": zhCN, "zh-Hant": zhTW }
 
 function Calendar({
   className,
@@ -27,6 +31,7 @@ function Calendar({
 
   return (
     <DayPicker
+      {...(pageLocale() in LOCALES ? { locale: LOCALES[pageLocale() as keyof typeof LOCALES] } : {})}
       showOutsideDays={showOutsideDays}
       className={cn(
         "bg-background group/calendar p-3 [--cell-size:--spacing(8)] [[data-slot=card-content]_&]:bg-transparent [[data-slot=popover-content]_&]:bg-transparent",
@@ -37,7 +42,7 @@ function Calendar({
       captionLayout={captionLayout}
       formatters={{
         formatMonthDropdown: (date) =>
-          date.toLocaleString("default", { month: "short" }),
+          date.toLocaleString(formatLocale(), { month: "short" }),
         ...formatters,
       }}
       classNames={{

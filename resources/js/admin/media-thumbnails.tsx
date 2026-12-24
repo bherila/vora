@@ -3,10 +3,13 @@ import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
 
 import { AdminPage } from '@/admin/AdminPage';
+import { statusLabel } from '@/admin/status-labels';
 import { ProtectedImage } from '@/components/protected-image';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { formatNumber, t, tc } from '@/lib/i18n';
+import { mediaTypeLabel } from '@/media/types';
 
 import { type DerivativeKind, rebuildOne as defaultRebuildOne } from './thumbnails/rebuildOne';
 import { type QueueSummary, type QueueUpdate, type RebuildStatus, runQueue } from './thumbnails/rebuildQueue';
@@ -51,52 +54,52 @@ interface FixTotals {
 }
 
 const ISSUE_LABELS: Record<string, string> = {
-  missing: 'Missing',
-  preview_missing: 'HEIC preview missing',
-  object_missing: 'Object missing',
-  empty: 'Empty object',
-  oversized: 'Oversized',
-  reviewed_copy_missing: 'No reviewed copy',
+  missing: t('Missing'),
+  preview_missing: t('HEIC preview missing'),
+  object_missing: t('Object missing'),
+  empty: t('Empty object'),
+  oversized: t('Oversized'),
+  reviewed_copy_missing: t('No reviewed copy'),
 };
 
 const BLOCKED_LABELS: Record<string, string> = {
-  needs_transcoder: 'Video poster: needs the transcoder',
-  chosen_poster: 'Poster chosen by the owner: never replaced',
-  review_snapshot: 'Review copy exists: review the item instead',
-  rejected: 'Rejected',
-  unavailable: 'Unavailable',
-  not_applicable: 'Videos have no display copy',
-  not_needed: 'Small enough to show as is',
+  needs_transcoder: t('Video poster: needs the transcoder'),
+  chosen_poster: t('Poster chosen by the owner: never replaced'),
+  review_snapshot: t('Review copy exists: review the item instead'),
+  rejected: t('Rejected'),
+  unavailable: t('Unavailable'),
+  not_applicable: t('Videos have no display copy'),
+  not_needed: t('Small enough to show as is'),
 };
 
 const KIND_LABELS: Record<DerivativeKind, string> = {
-  thumbnail: 'Thumbnails',
-  display: 'Display copies',
+  thumbnail: t('Thumbnails'),
+  display: t('Display copies'),
 };
 
 const STATUS_LABELS: Record<RebuildStatus, string> = {
-  queued: 'Queued',
-  running: 'Working',
-  done: 'Rebuilt',
-  failed: 'Failed',
-  stopped: 'Stopped',
+  queued: t('Queued'),
+  running: t('Working'),
+  done: t('Rebuilt'),
+  failed: t('Failed'),
+  stopped: t('Stopped'),
 };
 
 function errorText(error: unknown): string {
   if (error instanceof Error && error.message !== '') return error.message;
-  return typeof error === 'string' && error !== '' ? error : 'Request failed.';
+  return typeof error === 'string' && error !== '' ? error : t('Request failed.');
 }
 
 function count(value: number): string {
-  return value.toLocaleString('en-US');
+  return formatNumber(value);
 }
 
 function fixProgressText(totals: FixTotals): string {
-  const parts = [`Scanned ${count(totals.scanned)}`, `rebuilt ${count(totals.rebuilt)}`, `failed ${count(totals.failed)}`];
-  if (totals.needsTranscoder > 0) parts.push(`${count(totals.needsTranscoder)} need the transcoder`);
-  if (totals.skipped > 0) parts.push(`${count(totals.skipped)} skipped`);
-  if (totals.unchecked > 0) parts.push(`${count(totals.unchecked)} could not be checked`);
-  if (totals.stopped > 0) parts.push(`${count(totals.stopped)} stopped`);
+  const parts = [t('Scanned :scanned', { scanned: count(totals.scanned) }), t('rebuilt :rebuilt', { rebuilt: count(totals.rebuilt) }), t('failed :failed', { failed: count(totals.failed) })];
+  if (totals.needsTranscoder > 0) parts.push(tc(':count needs the transcoder|:count need the transcoder', totals.needsTranscoder));
+  if (totals.skipped > 0) parts.push(tc(':count skipped', totals.skipped));
+  if (totals.unchecked > 0) parts.push(t(':unchecked could not be checked', { unchecked: count(totals.unchecked) }));
+  if (totals.stopped > 0) parts.push(tc(':count stopped', totals.stopped));
   return parts.join(' · ');
 }
 
@@ -235,9 +238,9 @@ export function AdminMediaThumbnailsPage({
     });
     end(controller);
     setRunning(null);
-    const stopped = summary.stopped > 0 ? `, ${summary.stopped} stopped` : '';
-    if (summary.failed > 0) toast.error(`${summary.done} rebuilt, ${summary.failed} failed${stopped}.`);
-    else toast.success(`${summary.done} rebuilt${stopped}.`);
+    const { done, failed, stopped } = summary;
+    if (failed > 0) toast.error(stopped > 0 ? t(':done rebuilt, :failed failed, :stopped stopped.', { done, failed, stopped }) : t(':done rebuilt, :failed failed.', { done, failed }));
+    else toast.success(stopped > 0 ? t(':done rebuilt, :stopped stopped.', { done, stopped }) : t(':done rebuilt.', { done }));
   };
 
   /**
@@ -311,7 +314,9 @@ export function AdminMediaThumbnailsPage({
       publish();
       end(controller);
     }
-    const message = `${signal.aborted ? 'Stopped' : 'Fix all finished'}: ${totals.rebuilt} rebuilt, ${totals.failed} failed.`;
+    const message = signal.aborted
+      ? t('Stopped: :rebuilt rebuilt, :failed failed.', { rebuilt: totals.rebuilt, failed: totals.failed })
+      : t('Fix all finished: :rebuilt rebuilt, :failed failed.', { rebuilt: totals.rebuilt, failed: totals.failed });
     if (totals.failed > 0) toast.error(message);
     else toast.success(message);
   };
@@ -330,28 +335,25 @@ export function AdminMediaThumbnailsPage({
   const listFull = untried.length >= SCAN_FOUND_CAP;
 
   const scanStatus = (): string => {
-    if (activity === 'scanning') return 'Scanning…';
-    const prefix = activity === 'collecting' ? 'Scanning… ' : '';
-    const suffix = unchecked > 0 ? ` ${count(unchecked)} could not be checked.` : '';
-    if (fixTotals !== null) return `Scanned ${count(scanned)} items${finished ? ' (all)' : ''}.${suffix}`;
-    return `${prefix}Scanned ${count(scanned)} items${finished ? ' (all)' : ''}; ${count(candidates.length)} listed need attention.${suffix}`;
+    if (activity === 'scanning') return t('Scanning…');
+    const prefix = activity === 'collecting' ? `${t('Scanning…')} ` : '';
+    const suffix = unchecked > 0 ? ` ${t(':unchecked could not be checked.', { unchecked: count(unchecked) })}` : '';
+    const totals = { scanned: count(scanned), listed: count(candidates.length) };
+    if (fixTotals !== null) return (finished ? t('Scanned :scanned items (all).', totals) : t('Scanned :scanned items.', totals)) + suffix;
+    return prefix + (finished ? t('Scanned :scanned items (all); :listed listed need attention.', totals) : t('Scanned :scanned items; :listed listed need attention.', totals)) + suffix;
   };
 
   return (
     <AdminPage
-      title="Thumbnails"
+      title={t('Thumbnails')}
       description={(
         <>
-          Media whose thumbnail or display copy is missing or bad. Thumbnails fill grids; display copies, at most 2048 pixels on
-          the longest edge, are what viewers load instead of the original, and a HEIC photo's display copy is its JPEG preview.
-          Rebuilding reads the original through the app, makes the image in this browser with the upload code, and swaps it in once
-          the server has checked it. Approved media is rebuilt from its reviewed original; video posters need the transcoder and are
-          only listed.
+          {t('Media whose thumbnail or display copy is missing or bad. Thumbnails fill grids; display copies, at most 2048 pixels on the longest edge, are what viewers load instead of the original, and a HEIC photo\'s display copy is its JPEG preview. Rebuilding reads the original through the app, makes the image in this browser with the upload code, and swaps it in once the server has checked it. Approved media is rebuilt from its reviewed original; video posters need the transcoder and are only listed.')}
         </>
       )}
     >
 
-      <div className="flex flex-wrap items-center gap-2" aria-label="Derivative">
+      <div className="flex flex-wrap items-center gap-2" aria-label={t('Derivative')}>
         {(['thumbnail', 'display'] as const).map((option) => (
           <Button key={option} type="button" size="sm" variant={kind === option ? 'default' : 'outline'} disabled={busy} aria-pressed={kind === option} onClick={() => setKind(option)}>
             {KIND_LABELS[option]}
@@ -359,56 +361,56 @@ export function AdminMediaThumbnailsPage({
         ))}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2" aria-label="Media type">
+      <div className="flex flex-wrap items-center gap-2" aria-label={t('Media type')}>
         {(['all', 'photo', 'video'] as const).map((filter) => (
           <Button key={filter} type="button" size="sm" aria-pressed={type === filter} variant={type === filter ? 'default' : 'outline'} disabled={busy} onClick={() => setType(filter)}>
-            {filter === 'all' ? 'All media' : filter === 'photo' ? 'Photos' : 'Videos'}
+            {filter === 'all' ? t('All media') : filter === 'photo' ? t('Photos') : t('Videos')}
           </Button>
         ))}
         <span className="text-sm text-muted-foreground" aria-live="polite">{scanStatus()}</span>
       </div>
 
       <div className="flex flex-wrap gap-2">
-        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void scanOnce(null, type)}>Scan from the start</Button>
-        <Button type="button" size="sm" variant="outline" disabled={busy || finished} onClick={() => void scanOnce(cursor, type)}>Scan next batch</Button>
+        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void scanOnce(null, type)}>{t('Scan from the start')}</Button>
+        <Button type="button" size="sm" variant="outline" disabled={busy || finished} onClick={() => void scanOnce(cursor, type)}>{t('Scan next batch')}</Button>
         <Button
           type="button"
           size="sm"
           variant="outline"
           disabled={busy || finished || listFull}
-          title={listFull ? `${SCAN_FOUND_CAP} listed items are waiting: rebuild them first.` : undefined}
+          title={listFull ? t(':scan_found_cap listed items are waiting: rebuild them first.', { scan_found_cap: SCAN_FOUND_CAP }) : undefined}
           onClick={() => void scanToEnd()}
         >
-          Scan to the end
+          {t('Scan to the end')}
         </Button>
         <Button type="button" size="sm" disabled={busy || selected.size === 0} onClick={() => void start(candidates.filter((item) => selected.has(item.id)))}>
-          Rebuild selected ({selected.size})
+          {tc('Rebuild selected (:count)', selected.size)}
         </Button>
         <Button type="button" size="sm" disabled={busy || rebuildable.length === 0} onClick={() => void start(rebuildable)}>
-          Rebuild all listed ({rebuildable.length})
+          {tc('Rebuild all listed (:count)', rebuildable.length)}
         </Button>
         <Button type="button" size="sm" disabled={busy || (finished && rebuildable.length === 0)} onClick={() => void fixAll()}>
-          Fix all
+          {t('Fix all')}
         </Button>
-        {busy && <Button type="button" size="sm" variant="destructive" onClick={() => abortRef.current?.abort()}>Stop</Button>}
+        {busy && <Button type="button" size="sm" variant="destructive" onClick={() => abortRef.current?.abort()}>{t('Stop')}</Button>}
       </div>
 
       {running !== null && (
         <div className="space-y-1">
-          <progress className="h-2 w-full" max={running.total} value={Math.min(settled, running.total)} aria-label="Rebuild progress" />
-          <p className="text-sm text-muted-foreground">{Math.min(settled, running.total)} of {running.total} finished, {REBUILD_CONCURRENCY} at a time.</p>
+          <progress className="h-2 w-full" max={running.total} value={Math.min(settled, running.total)} aria-label={t('Rebuild progress')} />
+          <p className="text-sm text-muted-foreground">{tc(':settled of :count finished, :rebuild_concurrency at a time.', running.total, { settled: Math.min(settled, running.total), rebuild_concurrency: REBUILD_CONCURRENCY })}</p>
         </div>
       )}
 
       {fixTotals !== null && (
-        <p className="text-sm" role="status" aria-label="Fix all progress">
+        <p className="text-sm" role="status" aria-label={t('Fix all progress')}>
           {fixProgressText(fixTotals)}
-          {fixTotals.running ? '…' : finished ? '. Done.' : '.'}
+          {fixTotals.running ? '…' : '.'}{!fixTotals.running && finished ? ` ${t('Done.')}` : null}
         </p>
       )}
 
       {!busy && candidates.length === 0 ? (
-        <p className="text-muted-foreground">{finished ? 'Nothing to rebuild.' : 'Nothing listed. Scan on.'}</p>
+        <p className="text-muted-foreground">{finished ? t('Nothing to rebuild.') : t('Nothing listed. Scan on.')}</p>
       ) : (
         <ul className="divide-y divide-border rounded-md border border-border">
           {candidates.map((item) => {
@@ -421,18 +423,18 @@ export function AdminMediaThumbnailsPage({
                     disabled={!item.rebuildable || busy}
                     onCheckedChange={(checked) => toggle(item.id, checked === true)}
                   />
-                  <span className="sr-only">Select {item.title || item.original_filename}</span>
+                  <span className="sr-only">{t('Select :title', { title: item.title || item.original_filename })}</span>
                 </label>
                 <div className="min-w-0 flex-1 space-y-1 text-sm">
                   <a className="font-medium underline underline-offset-4" href={`/m/${item.ulid}`} target="_blank" rel="noreferrer">
                     {item.title || item.original_filename}
                   </a>
                   <p className="text-muted-foreground">
-                    {item.type} · {item.mime_type} · {item.moderation_status ?? 'unknown'} ·{' '}
+                    {mediaTypeLabel(item.type)} · {item.mime_type} · {item.moderation_status ? statusLabel(item.moderation_status) : t('Unknown')} ·{' '}
                     <a className="underline underline-offset-4" href={`/admin/users#user-${item.user.id ?? ''}`}>
-                      {item.user.name ?? item.user.email ?? `Account #${item.user.id ?? '?'}`}
+                      {item.user.name ?? item.user.email ?? t('Account #:id', { id: item.user.id ?? '?' })}
                     </a>
-                    {item.character_id !== null && ' (persona)'}
+                    {item.character_id !== null && ` ${t('(persona)')}`}
                   </p>
                   <div className="flex flex-wrap gap-1">
                     {item.issues.map((issue) => <Badge key={issue} variant="outline">{ISSUE_LABELS[issue] ?? issue}</Badge>)}
@@ -451,13 +453,13 @@ export function AdminMediaThumbnailsPage({
                 {state?.status === 'done' && (
                   <ProtectedImage
                     src={`/api/media/by-ulid/${item.ulid}/asset/${kind}`}
-                    alt={kind === 'display' ? 'Rebuilt display copy' : 'Rebuilt thumbnail'}
+                    alt={kind === 'display' ? t('Rebuilt display copy') : t('Rebuilt thumbnail')}
                     loading="lazy"
                     className="h-16 w-16 rounded object-cover"
                   />
                 )}
                 <Button type="button" size="sm" variant="outline" disabled={!item.rebuildable || busy || state?.status === 'done'} onClick={() => void start([item])}>
-                  Rebuild
+                  {t('Rebuild')}
                 </Button>
               </li>
             );

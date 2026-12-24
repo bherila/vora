@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n';
 import type { BorderCrop } from '@/media/CroppedImage';
 import type { MediaTag } from '@/media/tags';
 import type { MediaItem, ViewerHidden } from '@/media/types';
@@ -79,5 +80,5 @@ export interface EventMediaItem extends MediaItem {
 }
 
 export function eventError(error: unknown): string {
-  return error instanceof Error ? error.message : typeof error === 'string' ? error : 'The request could not be completed.';
+  return error instanceof Error ? error.message : typeof error === 'string' ? error : t('The request could not be completed.');
 }

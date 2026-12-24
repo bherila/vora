@@ -96,8 +96,10 @@ class PostCommentedOn extends Notification implements ShouldQueue
     public function toWebPush(object $notifiable, Notification $notification): WebPushMessage
     {
         $data = $this->toArray($notifiable);
-        $actor = (string) ($data['actor_name'] ?? 'Someone');
+        $actor = (string) ($data['actor_name'] ?? __('Someone'));
 
-        return $this->webPushMessage('New comment', $actor.($this->post->event_media_id === null ? ' commented on your post.' : ' commented on your event upload.'), $data);
+        return $this->webPushMessage(__('New comment'), $this->post->event_media_id === null
+            ? __(':actor commented on your post.', ['actor' => $actor])
+            : __(':actor commented on your event upload.', ['actor' => $actor]), $data);
     }
 }

@@ -23,7 +23,7 @@ class CommentRequest extends FormRequest
         if ($this->routeIs('events.comments.store')) {
             app(EventDiscussions::class)->anchor($user, (string) $this->route('ulid'));
         } else {
-            abort_unless($user->can('view', $this->route('post')), 404, 'Not found.');
+            abort_unless($user->can('view', $this->route('post')), 404, __('Not found.'));
         }
 
         return ! app(RestrictionGate::class)->denies($user, RestrictionCapability::CommentCreate);

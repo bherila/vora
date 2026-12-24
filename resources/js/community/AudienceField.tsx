@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { Label } from '@/components/ui/label';
 import { type Audience, AUDIENCE_SELECT_OPTIONS, AUDIENCE_WITH_SPECIFIC_OPTIONS } from '@/lib/audience';
+import { t } from '@/lib/i18n';
 
 import { UserPicker } from './UserPicker';
 
@@ -31,7 +32,7 @@ export function AudienceField({
   selectedUserIds,
   onSelectedUserIdsChange,
   disabled = false,
-  label = 'Who can see this?',
+  label = t('Who can see this?'),
   specificRelationship = 'all',
   offerOnlyMe = false,
 }: AudienceFieldProps) {
@@ -40,7 +41,7 @@ export function AudienceField({
   const [onlyMe, setOnlyMe] = useState(() => offerOnlyMe && audience === 'specific' && selectedUserIds.length === 0);
   const showingOnlyMe = offerOnlyMe && onlyMe && audience === 'specific';
   const options = offerOnlyMe
-    ? [...AUDIENCE_SELECT_OPTIONS, { value: 'specific', label: 'Specific people' }, { value: ONLY_ME, label: 'Only me' }]
+    ? [...AUDIENCE_SELECT_OPTIONS, { value: 'specific', label: t('Specific people') }, { value: ONLY_ME, label: t('Only me') }]
     : AUDIENCE_WITH_SPECIFIC_OPTIONS;
 
   const change = (value: string): void => {
@@ -77,7 +78,7 @@ export function AudienceField({
             relationship={specificRelationship}
           />
           {offerOnlyMe && selectedUserIds.length === 0 && (
-            <p className="text-xs text-muted-foreground">Pick at least one person. Until you do, only you can see it.</p>
+            <p className="text-xs text-muted-foreground">{t('Pick at least one person. Until you do, only you can see it.')}</p>
           )}
         </>
       )}

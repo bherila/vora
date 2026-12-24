@@ -207,7 +207,7 @@ jobs:
         run: |
           composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
           cat htaccess-append.txt >> public/.htaccess
-          tar --exclude='bootstrap/cache/config.php' -czf release.tgz app bootstrap config database public resources routes vendor artisan composer.json composer.lock scripts/deploy-instance-remote.sh scripts/publish-instance-remote.sh scripts/preflight-instance.php
+          tar --exclude='bootstrap/cache/config.php' -czf release.tgz app bootstrap config database lang public resources routes vendor artisan composer.json composer.lock scripts/deploy-instance-remote.sh scripts/publish-instance-remote.sh scripts/preflight-instance.php
 
       - name: Bind the release archive to the tested commit
         id: archive
@@ -633,6 +633,7 @@ jobs:
             release/bootstrap
             release/config
             release/database
+            release/lang
             release/public
             release/resources
             release/routes

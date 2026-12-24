@@ -3,6 +3,7 @@ import { displayName, formatDate, identityLine, primaryStatus, userFlags } from 
 import type { AdminUser } from '@/admin/accounts/types';
 import { Avatar } from '@/components/avatar';
 import { Badge } from '@/components/ui/badge';
+import { t } from '@/lib/i18n';
 
 const ROW_FLAG_LIMIT = 2;
 
@@ -19,19 +20,19 @@ export function AccountTable({ users, selectedId, libraryForAll, busy, onSelect,
   return (
     <div className="relative min-w-0 overflow-x-auto rounded-xl border">
       <table className="w-full text-sm">
-        <caption className="sr-only">Users</caption>
+        <caption className="sr-only">{t('Users')}</caption>
         <thead className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
           <tr>
-            <th scope="col" className="min-w-52 px-4 py-2.5 font-medium">User</th>
-            <th scope="col" className="px-4 py-2.5 font-medium">Status</th>
-            <th scope="col" className="hidden px-4 py-2.5 font-medium sm:table-cell">Joined</th>
-            <th scope="col" className="px-4 py-2.5"><span className="sr-only">Quick actions</span></th>
+            <th scope="col" className="min-w-52 px-4 py-2.5 font-medium">{t('User')}</th>
+            <th scope="col" className="px-4 py-2.5 font-medium">{t('Status')}</th>
+            <th scope="col" className="hidden px-4 py-2.5 font-medium sm:table-cell">{t('Joined')}</th>
+            <th scope="col" className="px-4 py-2.5"><span className="sr-only">{t('Quick actions')}</span></th>
           </tr>
         </thead>
         <tbody>
           {users.length === 0 && (
             <tr>
-              <td colSpan={4} className="px-4 py-8 text-center text-muted-foreground">No users match.</td>
+              <td colSpan={4} className="px-4 py-8 text-center text-muted-foreground">{t('No users match.')}</td>
             </tr>
           )}
           {users.map((user) => {
@@ -71,7 +72,7 @@ export function AccountTable({ users, selectedId, libraryForAll, busy, onSelect,
                     <Badge className={status.className}>{status.label}</Badge>
                     {flags.slice(0, ROW_FLAG_LIMIT).map((flag) => <Badge key={flag} variant="outline">{flag}</Badge>)}
                     {flags.length > ROW_FLAG_LIMIT && (
-                      <span className="text-xs text-muted-foreground">+{flags.length - ROW_FLAG_LIMIT} more</span>
+                      <span className="text-xs text-muted-foreground">{t('+:number more', { number: flags.length - ROW_FLAG_LIMIT })}</span>
                     )}
                   </div>
                 </td>

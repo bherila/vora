@@ -50,9 +50,9 @@ class EventMediaRequest extends FormRequest
             $from = CarbonImmutable::parse($this->input('from'));
             $to = CarbonImmutable::parse($this->input('to'));
             if ($to->lt($from)) {
-                $validator->errors()->add('to', 'The end date must be on or after the start date.');
+                $validator->errors()->add('to', __('The end date must be on or after the start date.'));
             } elseif ($to->gte($from->addYearsNoOverflow(10))) {
-                $validator->errors()->add('to', 'Choose a date range of ten years or less.');
+                $validator->errors()->add('to', __('Choose a date range of ten years or less.'));
             }
         }];
     }

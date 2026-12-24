@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import type { EventMediaItem } from '@/events/types';
 import type { EventPins } from '@/events/usePins';
+import { t, tc } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { MediaThumbnail } from '@/media/MediaGrid';
 import { tileDuration } from '@/media/TileBadges';
@@ -11,7 +12,7 @@ import { safeInternalUrl } from '@/security/dom-url';
 
 /** A pinned card is found by its words, so an untitled one says what it is. */
 function pinLabel(item: EventMediaItem): string {
-  return item.title || `${item.type === 'video' ? 'Video' : 'Photo'} by ${item.uploader.display_name}`;
+  return item.title || (item.type === 'video' ? t('Video by :name', { name: item.uploader.display_name }) : t('Photo by :name', { name: item.uploader.display_name }));
 }
 
 interface PinnedMediaProps {
@@ -55,21 +56,21 @@ export function PinnedMedia({ pins, canArrange, getHref }: PinnedMediaProps) {
     });
   };
   const move = (item: EventMediaItem, index: number, by: -1 | 1): void =>
-    change(item, index, by === 1 ? '1' : '-1', `${pinLabel(item)} is now ${index + by + 1} of ${items.length}.`, () => pins.move(item.ulid, by));
+    change(item, index, by === 1 ? '1' : '-1', tc(':item is now :index of :count.', items.length, { item: pinLabel(item), index: index + by + 1 }), () => pins.move(item.ulid, by));
   const unpin = (item: EventMediaItem, index: number, event: string): void =>
-    change(item, index, 'unpin', `${pinLabel(item)} is no longer pinned.`, () => pins.setPinned(event, [item], false));
+    change(item, index, 'unpin', t(':item is no longer pinned.', { item: pinLabel(item) }), () => pins.setPinned(event, [item], false));
 
   if (items.length === 0) {
-    if (editing) return <p ref={emptied} tabIndex={-1} className="text-sm text-muted-foreground">Nothing is pinned now.</p>;
+    if (editing) return <p ref={emptied} tabIndex={-1} className="text-sm text-muted-foreground">{t('Nothing is pinned now.')}</p>;
     return pins.failed
-      ? <p className="text-sm text-muted-foreground">Pinned items couldn’t load. <button type="button" className="underline underline-offset-4" onClick={pins.reload}>Try again</button></p>
+      ? <p className="text-sm text-muted-foreground">{t('Pinned items couldn’t load.')}{' '}<button type="button" className="underline underline-offset-4" onClick={pins.reload}>{t('Try again')}</button></p>
       : null;
   }
 
-  return <section aria-label="Pinned" data-pinned-media className="space-y-1 pb-2">
+  return <section aria-label={t('Pinned')} data-pinned-media className="space-y-1 pb-2">
     <div className="flex min-h-9 items-center justify-between gap-2">
-      <h3 className="flex items-center gap-1.5 text-sm font-semibold"><Pin aria-hidden="true" className="size-4" />Pinned</h3>
-      {canArrange && <Button type="button" variant="ghost" size="sm" aria-pressed={arranging} onClick={() => setArranging(!arranging)}>{arranging ? 'Done' : 'Arrange'}</Button>}
+      <h3 className="flex items-center gap-1.5 text-sm font-semibold"><Pin aria-hidden="true" className="size-4" />{t('Pinned')}</h3>
+      {canArrange && <Button type="button" variant="ghost" size="sm" aria-pressed={arranging} onClick={() => setArranging(!arranging)}>{arranging ? t('Done') : t('Arrange')}</Button>}
     </div>
     {/* A row to swipe on phones, so the days stay close; a grid from `sm`. */}
     <ul ref={list} className="-mx-4 flex gap-2.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-[repeat(auto-fill,minmax(17.5rem,1fr))] sm:gap-x-3 sm:gap-y-4 sm:overflow-visible sm:px-0">
@@ -88,11 +89,11 @@ export function PinnedMedia({ pins, canArrange, getHref }: PinnedMediaProps) {
         </>;
         const cardClass = 'grid gap-1.5 rounded-md';
         return <li key={item.ulid} className={cn('grid min-w-0 shrink-0 content-start gap-1.5 sm:w-auto', items.length === 1 ? 'w-full' : 'w-[78%]')}>
-          {href ? <a href={href} aria-label={`Open ${label}`} className={cn(cardClass, 'focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring')}>{card}</a> : <div className={cardClass}>{card}</div>}
-          {editing && <div role="group" aria-label={`Arrange ${label}`} className="flex gap-1.5">
-            <Button type="button" variant="outline" size="icon" data-pin={item.ulid} data-pin-control="-1" aria-label={`Move ${label} earlier`} title="Move earlier" disabled={index === 0} onClick={() => move(item, index, -1)}><ChevronLeft aria-hidden="true" /></Button>
-            <Button type="button" variant="outline" size="icon" data-pin={item.ulid} data-pin-control="1" aria-label={`Move ${label} later`} title="Move later" disabled={index === items.length - 1} onClick={() => move(item, index, 1)}><ChevronRight aria-hidden="true" /></Button>
-            <Button type="button" variant="outline" data-pin={item.ulid} data-pin-control="unpin" aria-label={`Unpin ${label}`} onClick={() => { if (item.event) unpin(item, index, item.event.ulid); }}>Unpin</Button>
+          {href ? <a href={href} aria-label={t('Open :label', { label })} className={cn(cardClass, 'focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring')}>{card}</a> : <div className={cardClass}>{card}</div>}
+          {editing && <div role="group" aria-label={t('Arrange :label', { label })} className="flex gap-1.5">
+            <Button type="button" variant="outline" size="icon" data-pin={item.ulid} data-pin-control="-1" aria-label={t('Move :label earlier', { label })} title={t('Move earlier')} disabled={index === 0} onClick={() => move(item, index, -1)}><ChevronLeft aria-hidden="true" /></Button>
+            <Button type="button" variant="outline" size="icon" data-pin={item.ulid} data-pin-control="1" aria-label={t('Move :label later', { label })} title={t('Move later')} disabled={index === items.length - 1} onClick={() => move(item, index, 1)}><ChevronRight aria-hidden="true" /></Button>
+            <Button type="button" variant="outline" data-pin={item.ulid} data-pin-control="unpin" aria-label={t('Unpin :label', { label })} onClick={() => { if (item.event) unpin(item, index, item.event.ulid); }}>{t('Unpin')}</Button>
           </div>}
         </li>;
       })}
@@ -114,12 +115,12 @@ export function PinButton({ pinned, full, eventName, toggle }: PinToggle) {
   const blocked = full && !pinned;
   return <div className="grid gap-1.5">
     <Button type="button" variant={pinned ? 'default' : 'outline'} aria-pressed={pinned} disabled={blocked} onClick={toggle}>
-      <Pin aria-hidden="true" className={cn(pinned && 'fill-current')} />{pinned ? 'Pinned' : 'Pin to top'}
+      <Pin aria-hidden="true" className={cn(pinned && 'fill-current')} />{pinned ? t('Pinned') : t('Pin to top')}
     </Button>
     <p className="text-xs text-muted-foreground">
-      {blocked ? 'This event has 6 pins. Unpin one first.'
-        : pinned ? `Shows first in ${eventName} for everyone who can see it. Select again to unpin.`
-          : `Shows it first in ${eventName}, above the days.`}
+      {blocked ? t('This event has 6 pins. Unpin one first.')
+        : pinned ? t('Shows first in :event_name for everyone who can see it. Select again to unpin.', { event_name: eventName })
+          : t('Shows it first in :event_name, above the days.', { event_name: eventName })}
     </p>
   </div>;
 }

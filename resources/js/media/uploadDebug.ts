@@ -1,3 +1,4 @@
+import { t, tc } from '@/lib/i18n';
 import { type QueueLimits, type QueueStats } from '@/media/uploadQueueStore';
 
 /**
@@ -149,13 +150,13 @@ export function formatDebugReading(reading: DebugReading): string[] {
   const { stats, estimate, tiles, kept, frames } = reading;
   const refused = stats ? Object.entries(stats.refused).map(([reason, count]) => `${reason} ${count}`).join(', ') : '';
   return [
-    `Mode: ${describeUploadDebug(reading.mode)}`,
-    `Files: ${tiles.total} selected, ${tiles.uploading} uploading, ${tiles.uploaded} uploaded, ${tiles.failed} failed`,
-    `Kept now: ${kept.files} files, ${mb(kept.bytes)}`,
-    `Attempted writes: ${stats ? mb(stats.attemptedBytes) : 'n/a'}; stored ${stats ? mb(stats.storedBytes) : 'n/a'}; peak staged ${stats ? mb(stats.peakStagedBytes) : 'n/a'}`,
-    `Quota errors: ${stats?.quotaErrors ?? 'n/a'}; refusals: ${refused || 'none'}`,
-    `Storage estimate: ${mb(estimate.usage)} used of ${mb(estimate.quota)}; peak ${mb(estimate.peakUsage)}`,
-    `Frame stalls over 50 ms: ${frames.stalls}; longest ${Math.round(frames.longestMs)} ms`,
-    `Times: selection to first upload ${since(reading.marks, 'firstUpload')}; first kept ${since(reading.marks, 'firstStored')}; all uploaded ${since(reading.marks, 'allUploaded')}`,
+    t('Mode: :mode', { mode: describeUploadDebug(reading.mode) }),
+    tc('Files: :count selected, :uploading uploading, :uploaded uploaded, :failed failed', tiles.total, { uploading: tiles.uploading, uploaded: tiles.uploaded, failed: tiles.failed }),
+    t('Kept now: :files files, :bytes', { files: kept.files, bytes: mb(kept.bytes) }),
+    t('Attempted writes: :attempted_bytes; stored :stored_bytes; peak staged :peak_staged_bytes', { attempted_bytes: stats ? mb(stats.attemptedBytes) : 'n/a', stored_bytes: stats ? mb(stats.storedBytes) : 'n/a', peak_staged_bytes: stats ? mb(stats.peakStagedBytes) : 'n/a' }),
+    t('Quota errors: :quota_errors; refusals: :refused', { quota_errors: stats?.quotaErrors ?? 'n/a', refused: refused || 'none' }),
+    t('Storage estimate: :usage used of :quota; peak :peak_usage', { usage: mb(estimate.usage), quota: mb(estimate.quota), peak_usage: mb(estimate.peakUsage) }),
+    t('Frame stalls over 50 ms: :stalls; longest :longest_ms ms', { stalls: frames.stalls, longest_ms: Math.round(frames.longestMs) }),
+    t('Times: selection to first upload :marks; first kept :marks2; all uploaded :marks3', { marks: since(reading.marks, 'firstUpload'), marks2: since(reading.marks, 'firstStored'), marks3: since(reading.marks, 'allUploaded') }),
   ];
 }

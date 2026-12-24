@@ -124,7 +124,7 @@ final class SiteFeatureChanges
             'changes' => array_map(static function (array $row): array {
                 if ($row['kind'] === 'feature') {
                     $feature = SiteFeature::tryFrom($row['key']);
-                    $value = static fn (mixed $on): ?string => is_bool($on) ? ($on ? 'On' : 'Off') : null;
+                    $value = static fn (mixed $on): ?string => is_bool($on) ? ($on ? __('On') : __('Off')) : null;
 
                     return ['kind' => 'feature', 'key' => $row['key'], 'label' => $feature?->label() ?? $row['key'], 'from' => $value($row['from']), 'to' => (string) $value($row['to'])];
                 }

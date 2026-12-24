@@ -45,16 +45,16 @@ class AttendeeAccess
         return $this->approvalBlocker($user) ?? ($user->isApproved() ? null : self::NOT_APPROVED);
     }
 
-    /** The sentence an admin sees when a write is refused for this reason. */
-    public function message(string $reason, string $action): string
+    /** What an admin sees when approving, or adding to an Event, is refused for this reason. */
+    public function message(string $reason): string
     {
         return match ($reason) {
-            self::ACCOUNT_UNAVAILABLE => "This account is disabled, deactivated or banned. Enable it before you {$action}.",
-            self::EMAIL_VERIFICATION => "This person must verify their email before you {$action}.",
-            self::NOT_APPROVED => "Approve this account before you {$action}.",
-            'minimum_age' => "This person doesn’t meet the minimum age, so you can’t {$action}.",
-            'verification_required' => "Verify this person’s age before you {$action}.",
-            default => "This account isn’t eligible, so you can’t {$action}.",
+            self::ACCOUNT_UNAVAILABLE => __('This account is disabled, deactivated or banned. Enable it first.'),
+            self::EMAIL_VERIFICATION => __('This person must verify their email first.'),
+            self::NOT_APPROVED => __('Approve this account first.'),
+            'minimum_age' => __('This person doesn’t meet the minimum age.'),
+            'verification_required' => __('Verify this person’s age first.'),
+            default => __('This account isn’t eligible.'),
         };
     }
 

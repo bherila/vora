@@ -9,6 +9,7 @@ import type { InterestRef } from '@/community/types';
 import { SideRailLayout } from '@/components/app-side-rail';
 import { BROWSING_PAGE_WIDTH } from '@/components/page-width';
 import { readInitialData } from '@/initialData';
+import { t } from '@/lib/i18n';
 
 export function FeedPage() {
   const initialData = readInitialData<{
@@ -34,13 +35,13 @@ export function FeedPage() {
             <div className="space-y-10">
               <DayOne onboarding={onboarding} onContinue={() => setDayOne(false)} onPosted={markPosted} />
               <section aria-labelledby="day-one-public" className="space-y-4">
-                <h2 id="day-one-public" className="border-b pb-2 text-lg font-semibold">Public posts from everyone</h2>
+                <h2 id="day-one-public" className="border-b pb-2 text-lg font-semibold">{t('Public posts from everyone')}</h2>
                 <FeedView hasFollowing={false} interests={initialData.feedInterests ?? []} showComposer={false} />
               </section>
             </div>
           ) : (
             <>
-              <h1 className="sr-only">Feed</h1>
+              <h1 className="sr-only">{t('Feed')}</h1>
               <FeedView
                 hasFollowing={hasFollowing}
                 onboarding={onboarding}

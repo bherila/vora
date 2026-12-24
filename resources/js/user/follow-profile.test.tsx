@@ -396,14 +396,14 @@ describe('FollowProfilePage (/me)', () => {
     ));
     render(<FollowProfilePage />);
     expect(screen.getByRole('button', { name: 'Message' })).toBeInTheDocument();
-    expect(screen.getByText('accepted')).toBeInTheDocument();
+    expect(screen.getByText('Accepted')).toBeInTheDocument();
     expect(screen.getByTestId('profile-location')).toHaveTextContent('Portland, Oregon, United States');
 
     fireEvent.click(screen.getByRole('button', { name: 'Open block confirmation for Ben' }));
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Block Ben' }));
     await screen.findByRole('button', { name: 'Open unblock confirmation for Ben' });
     expect(screen.queryByRole('button', { name: /^(Message|Follow back|Send follow request)$/ })).toBeNull();
-    expect(screen.queryByText('accepted')).toBeNull();
+    expect(screen.queryByText('Accepted')).toBeNull();
     expect(screen.queryByText('Hello there.')).toBeNull();
     expect(screen.queryByRole('group', { name: 'Profile content' })).toBeNull();
     expect(screen.getByRole('heading', { name: 'You blocked this account' })).toBeInTheDocument();
@@ -416,7 +416,7 @@ describe('FollowProfilePage (/me)', () => {
     await waitFor(() => expect(fetchWrapper.get).toHaveBeenCalledWith('/api/users/7'));
     expect(screen.getByText('Hello there.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^(Message|Follow back)$/ })).toBeNull();
-    expect(screen.queryByText('accepted')).toBeNull();
+    expect(screen.queryByText('Accepted')).toBeNull();
   });
 
   it('renders the identity rail with per-identity counts once a persona exists', async () => {

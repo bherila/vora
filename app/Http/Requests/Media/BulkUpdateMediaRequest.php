@@ -59,7 +59,7 @@ class BulkUpdateMediaRequest extends BulkMediaRequest
                     ->count();
 
                 if ($characterAssociatedCount > 0) {
-                    $validator->errors()->add('media_ids', 'Character media inherits character privacy. Clear the character first to change media privacy directly.');
+                    $validator->errors()->add('media_ids', __('Character media inherits character privacy. Clear the character first to change media privacy directly.'));
                 }
             }
         });

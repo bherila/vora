@@ -5,6 +5,7 @@ import { Toaster } from 'sonner';
 import { AccountIdentitySettings } from '@/auth/account-identity-settings';
 import { ageRequirementMessage, ageVerificationMessage, getAgePolicy } from '@/auth/age-policy';
 import { Avatar } from '@/components/avatar';
+import { LanguagePicker } from '@/components/language-picker';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -15,6 +16,7 @@ import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
 import { libraryTerms, moduleEnabled } from '@/instance';
 import { type Audience } from '@/lib/audience';
+import { formatLocale, t, tc } from '@/lib/i18n';
 import { StorageQuotaSummary } from '@/library/StorageQuotaSummary';
 import { type AccountStorageUsage, EMPTY_STORAGE_USAGE } from '@/library/types';
 import type { BorderCrop } from '@/media/CroppedImage';
@@ -374,7 +376,7 @@ export function UserSettingsPage() {
         if (active) setMutedIdentities((response as { data: MutedIdentity[] }).data);
       })
       .catch((error) => {
-        if (active) setMutesError(typeof error === 'string' ? error : 'Could not load muted identities.');
+        if (active) setMutesError(typeof error === 'string' ? error : t('Could not load muted identities.'));
       })
       .finally(() => {
         if (active) setMutesLoading(false);
@@ -386,7 +388,7 @@ export function UserSettingsPage() {
         if (active) setBlockedIdentities((response as { data: BlockedIdentity[] }).data);
       })
       .catch((error) => {
-        if (active) setBlocksError(typeof error === 'string' ? error : 'Could not load blocked identities.');
+        if (active) setBlocksError(typeof error === 'string' ? error : t('Could not load blocked identities.'));
       })
       .finally(() => {
         if (active) setBlocksLoading(false);
@@ -462,26 +464,26 @@ export function UserSettingsPage() {
   });
 
   const handleDeactivateAccount = async (): Promise<void> => {
-    if (!window.confirm('Deactivate your account? Other users will no longer be able to see you. You can reactivate any time by logging back in.')) {
+    if (!window.confirm(t('Deactivate your account? Other users will no longer be able to see you. You can reactivate any time by logging back in.'))) {
       return;
     }
     try {
       await fetchWrapper.post('/api/account/deactivate', {});
       window.location.href = '/account/deactivated';
     } catch (err) {
-      setDataError(typeof err === 'string' ? err : 'Failed to deactivate account.');
+      setDataError(typeof err === 'string' ? err : t('Failed to deactivate account.'));
     }
   };
 
   const handleDeleteAccount = async (): Promise<void> => {
-    if (!window.confirm('Delete your account? This cannot be undone by you — only an administrator can restore or permanently remove it. You will be logged out.')) {
+    if (!window.confirm(t('Delete your account? This cannot be undone by you — only an administrator can restore or permanently remove it. You will be logged out.'))) {
       return;
     }
     try {
       await fetchWrapper.post('/api/account/delete', {});
       window.location.href = '/login';
     } catch (err) {
-      setDataError(typeof err === 'string' ? err : 'Failed to delete account.');
+      setDataError(typeof err === 'string' ? err : t('Failed to delete account.'));
     }
   };
 
@@ -497,7 +499,7 @@ export function UserSettingsPage() {
         (item) => item.type !== identity.type || item.id !== identity.id,
       ));
     } catch (error) {
-      setMutesError(typeof error === 'string' ? error : 'Could not unmute this identity.');
+      setMutesError(typeof error === 'string' ? error : t('Could not unmute this identity.'));
     }
   };
 
@@ -507,7 +509,7 @@ export function UserSettingsPage() {
       await fetchWrapper.delete(`/api/blocks/${identity.block_id}`);
       setBlockedIdentities((current) => current.filter((item) => item.block_id !== identity.block_id));
     } catch (error) {
-      setBlocksError(typeof error === 'string' ? error : 'Could not unblock this identity.');
+      setBlocksError(typeof error === 'string' ? error : t('Could not unblock this identity.'));
     }
   };
 
@@ -521,10 +523,10 @@ export function UserSettingsPage() {
       setPushSubscriptionCount(count);
       setPushPermission(Notification.permission);
       setPushSubscribed(true);
-      setPushMessage('Browser push enabled for this device.');
+      setPushMessage(t('Browser push enabled for this device.'));
     } catch (err) {
       setPushPermission(isWebPushSupported() ? Notification.permission : 'denied');
-      setPushError(err instanceof Error ? err.message : 'Could not enable browser push.');
+      setPushError(err instanceof Error ? err.message : t('Could not enable browser push.'));
     } finally {
       setPushSaving(false);
     }
@@ -539,9 +541,9 @@ export function UserSettingsPage() {
       const count = await unsubscribeBrowserFromWebPush();
       setPushSubscriptionCount(count);
       setPushSubscribed(false);
-      setPushMessage('Browser push disabled for this device.');
+      setPushMessage(t('Browser push disabled for this device.'));
     } catch (err) {
-      setPushError(typeof err === 'string' ? err : 'Could not disable browser push.');
+      setPushError(typeof err === 'string' ? err : t('Could not disable browser push.'));
     } finally {
       setPushSaving(false);
     }
@@ -552,7 +554,7 @@ export function UserSettingsPage() {
 
     const name = accountName.trim();
     if (!name) {
-      setAccountError('Real name is required.');
+      setAccountError(t('Real name is required.'));
       return;
     }
 
@@ -564,10 +566,10 @@ export function UserSettingsPage() {
       const payload: AccountPayload = { name };
       const response = await fetchWrapper.patch('/api/account', payload) as UserSettingsResponse;
 
-      setAccountMessage(response.message ?? 'Account updated.');
+      setAccountMessage(response.message ?? t('Account updated.'));
       applyAccountResponseData(response.data);
     } catch (err) {
-      setAccountError(typeof err === 'string' ? err : 'Failed to update account.');
+      setAccountError(typeof err === 'string' ? err : t('Failed to update account.'));
     } finally {
       setAccountSaving(false);
     }
@@ -582,10 +584,10 @@ export function UserSettingsPage() {
     try {
       const response = await fetchWrapper.patch('/api/account', buildNotificationPayload()) as UserSettingsResponse;
 
-      setNotificationMessage(response.message ?? 'Notification preferences updated.');
+      setNotificationMessage(response.message ?? t('Notification preferences updated.'));
       applyNotificationResponseData(response.data);
     } catch (err) {
-      setNotificationError(typeof err === 'string' ? err : 'Failed to update notification preferences.');
+      setNotificationError(typeof err === 'string' ? err : t('Failed to update notification preferences.'));
     } finally {
       setNotificationSaving(false);
     }
@@ -593,34 +595,43 @@ export function UserSettingsPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 px-4 py-8">
-      <h1 className="text-2xl font-bold">Settings</h1>
+      <h1 className="text-2xl font-bold">{t('Settings')}</h1>
 
       {profilesEnabled ? <Card>
         <CardContent className="flex flex-wrap items-center justify-between gap-3 py-4">
           <div>
-            <p className="font-medium">Your public profile</p>
-            <p className="text-sm text-muted-foreground">Display name, photo, gender/type, audience, and interests are edited on your profile.</p>
+            <p className="font-medium">{t('Your public profile')}</p>
+            <p className="text-sm text-muted-foreground">{t('Display name, photo, gender/type, audience, and interests are edited on your profile.')}</p>
           </div>
-          <Button variant="outline" asChild><a href="/me/edit">Edit profile</a></Button>
+          <Button variant="outline" asChild><a href="/me/edit">{t('Edit profile')}</a></Button>
         </CardContent>
       </Card> : <AccountIdentitySettings displayName={initialData.display_name} />}
 
       <Tabs value={activeTab} onValueChange={handleTabChange}>
         <TabsList
-          aria-label="Settings sections"
+          aria-label={t('Settings sections')}
           className={`grid h-auto w-full grid-cols-2 gap-1 ${socialEnabled ? 'sm:grid-cols-5' : notificationsEnabled ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}
         >
-          <TabsTrigger value="account">Account</TabsTrigger>
-          {notificationsEnabled && <TabsTrigger value="notifications">Notifications</TabsTrigger>}
-          {socialEnabled && <TabsTrigger value="privacy">Privacy</TabsTrigger>}
-          <TabsTrigger value="security">Security</TabsTrigger>
-          <TabsTrigger value="data">Data &amp; account</TabsTrigger>
+          <TabsTrigger value="account">{t('Account')}</TabsTrigger>
+          {notificationsEnabled && <TabsTrigger value="notifications">{t('Notifications')}</TabsTrigger>}
+          {socialEnabled && <TabsTrigger value="privacy">{t('Privacy')}</TabsTrigger>}
+          <TabsTrigger value="security">{t('Security')}</TabsTrigger>
+          <TabsTrigger value="data">{t('Data & account')}</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="account">
+        <TabsContent value="account" className="space-y-4">
           <Card>
             <CardHeader>
-              <CardTitle>Account information</CardTitle>
+              <CardTitle>{t('Language')}</CardTitle>
+              <CardDescription>{t('Used on every device you sign in on, and in notifications. What people write is not translated.')}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <LanguagePicker />
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle>{t('Account information')}</CardTitle>
             </CardHeader>
             <CardContent>
               {accountError && (
@@ -635,7 +646,7 @@ export function UserSettingsPage() {
               )}
               <form className="space-y-4" onSubmit={(event) => void handleAccountSubmit(event)}>
                 <div className="space-y-1">
-                  <Label htmlFor="account-name">Real name</Label>
+                  <Label htmlFor="account-name">{t('Real name')}</Label>
                   <Input
                     id="account-name"
                     value={accountName}
@@ -645,35 +656,35 @@ export function UserSettingsPage() {
                     required
                   />
                   <p className="text-xs text-muted-foreground">
-                    Used for account review. Your real name is never displayed to others.
+                    {t('Used for account review. Your real name is never displayed to others.')}
                   </p>
                 </div>
                 <div className="space-y-1">
-                  <Label>Birth date</Label>
+                  <Label>{t('Birth date')}</Label>
                   <p className="rounded-md border border-input bg-muted/40 px-3 py-2 text-sm">
-                    {accountBirthDate || 'Not provided'}
+                    {accountBirthDate || t('Not provided')}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    Your birth date is never displayed to others. Contact an administrator if this date is incorrect. {getAgePolicy().minimum_age !== null && ageRequirementMessage(getAgePolicy())} {ageVerificationMessage(getAgePolicy())}
+                    {t('Your birth date is never displayed to others. Contact an administrator if this date is incorrect.')}{' '}{getAgePolicy().minimum_age !== null && ageRequirementMessage(getAgePolicy())}{' '}{ageVerificationMessage(getAgePolicy())}
                   </p>
                 </div>
                 <div className="space-y-1">
-                  <Label>Email</Label>
+                  <Label>{t('Email')}</Label>
                   <p className="rounded-md border border-input bg-muted/40 px-3 py-2 text-sm break-all">
                     {accountEmail}
                   </p>
                 </div>
                 <p className="text-sm text-muted-foreground">
-                  {nameLocked ? 'Real name is locked by an administrator.' : 'You can edit your real name.'}
+                  {nameLocked ? t('Real name is locked by an administrator.') : t('You can edit your real name.')}
                 </p>
                 <p className="text-sm text-muted-foreground">
-                  Your email is managed by your sign-in provider.
+                  {t('Your email is managed by your sign-in provider.')}
                 </p>
                 <p className="text-sm text-muted-foreground">
-                  ID verification: {accountVerificationDate ? `Verified (${new Date(accountVerificationDate).toLocaleString()})` : 'Not verified yet'}
+                  {accountVerificationDate ? t('ID verification: Verified (:account_verification_date)', { account_verification_date: new Date(accountVerificationDate).toLocaleString(formatLocale()) }) : t('ID verification: Not verified yet')}
                 </p>
                 <Button type="submit" disabled={accountSaving}>
-                  {accountSaving ? 'Saving...' : 'Save account information'}
+                  {accountSaving ? t('Saving...') : t('Save account information')}
                 </Button>
               </form>
             </CardContent>
@@ -683,9 +694,9 @@ export function UserSettingsPage() {
         {notificationsEnabled && <TabsContent value="notifications">
           <Card>
             <CardHeader>
-              <CardTitle>Notification preferences</CardTitle>
+              <CardTitle>{t('Notification preferences')}</CardTitle>
               <CardDescription>
-                Save in-app preferences with the button below. Browser push changes save immediately for this device.
+                {t('Save in-app preferences with the button below. Browser push changes save immediately for this device.')}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-5">
@@ -701,66 +712,66 @@ export function UserSettingsPage() {
               )}
               <form className="space-y-4" onSubmit={(event) => void handleNotificationSubmit(event)}>
                 <fieldset className="space-y-3 rounded-md border border-input p-3">
-                  <legend className="px-1 text-sm font-medium">In-app notifications</legend>
+                  <legend className="px-1 text-sm font-medium">{t('In-app notifications')}</legend>
                   {moduleEnabled('feed') && <><label className="flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={notifyNewPost} onChange={(event) => setNotifyNewPost(event.target.checked)} />
-                    Notify me when someone I follow posts
+                    {t('Notify me when someone I follow posts')}
                   </label>
                   <label className="flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={notifyPostReaction} onChange={(event) => setNotifyPostReaction(event.target.checked)} />
-                    Notify me when someone reacts to my post
+                    {t('Notify me when someone reacts to my post')}
                   </label>
                   <label className="flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={notifyPostComment} onChange={(event) => setNotifyPostComment(event.target.checked)} />
-                    Notify me when someone comments on my post
+                    {t('Notify me when someone comments on my post')}
                   </label></>}
                   {moduleEnabled('following') && <><label className="flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={notifyFollowRequest} onChange={(event) => setNotifyFollowRequest(event.target.checked)} />
-                    Notify me when I receive a follow request
+                    {t('Notify me when I receive a follow request')}
                   </label>
                   <label className="flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={notifyFollowAccepted} onChange={(event) => setNotifyFollowAccepted(event.target.checked)} />
-                    Notify me when one of my follow requests is accepted
+                    {t('Notify me when one of my follow requests is accepted')}
                   </label></>}
                   {moduleEnabled('stories') && <><label className="flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={notifyCoAuthorInvite} onChange={(event) => setNotifyCoAuthorInvite(event.target.checked)} />
-                    Notify me when I receive a co-author invite
+                    {t('Notify me when I receive a co-author invite')}
                   </label>
                   <label className="flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={notifyCoAuthorInviteAccepted} onChange={(event) => setNotifyCoAuthorInviteAccepted(event.target.checked)} />
-                    Notify me when a co-author invite is accepted
+                    {t('Notify me when a co-author invite is accepted')}
                   </label></>}
                   {moduleEnabled('favorites') && <label className="flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={notifyFavorite} onChange={(event) => setNotifyFavorite(event.target.checked)} />
-                    Notify me when someone favorites my content
+                    {t('Notify me when someone favorites my content')}
                   </label>}
                   {moduleEnabled('chat') && <label className="flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={notifyMessage} onChange={(event) => setNotifyMessage(event.target.checked)} />
-                    Notify me when I receive a private message
+                    {t('Notify me when I receive a private message')}
                   </label>}
                   <p className="text-xs text-muted-foreground">
-                    Notifications stay in your inbox. Account verification and security emails remain separate.
+                    {t('Notifications stay in your inbox. Account verification and security emails remain separate.')}
                   </p>
                 </fieldset>
                 <Button type="submit" disabled={notificationSaving}>
-                  {notificationSaving ? 'Saving...' : 'Save notification preferences'}
+                  {notificationSaving ? t('Saving...') : t('Save notification preferences')}
                 </Button>
               </form>
 
               <div className="space-y-3 rounded-md border border-input p-3">
                 <div>
-                  <p className="text-sm font-medium">Browser push notifications</p>
-                  <p className="text-xs text-muted-foreground">Enable and disable actions save immediately for this device.</p>
+                  <p className="text-sm font-medium">{t('Browser push notifications')}</p>
+                  <p className="text-xs text-muted-foreground">{t('Enable and disable actions save immediately for this device.')}</p>
                   <p className="text-xs text-muted-foreground">
                     {pushSupported
-                      ? `This account has ${pushSubscriptionCount} subscribed ${pushSubscriptionCount === 1 ? 'device' : 'devices'}.`
-                      : 'This browser does not support push notifications.'}
+                      ? tc('This account has :count subscribed device.|This account has :count subscribed devices.', pushSubscriptionCount)
+                      : t('This browser does not support push notifications.')}
                   </p>
                 </div>
                 {pushMessage && <Alert><AlertDescription>{pushMessage}</AlertDescription></Alert>}
                 {pushError && <Alert variant="destructive"><AlertDescription>{pushError}</AlertDescription></Alert>}
                 {pushSupported && !initialData.web_push_public_key && (
-                  <p className="text-sm text-muted-foreground">Browser push is not configured.</p>
+                  <p className="text-sm text-muted-foreground">{t('Browser push is not configured.')}</p>
                 )}
                 {pushSupported && initialData.web_push_public_key && (
                   <div className="flex flex-wrap items-center gap-3">
@@ -770,10 +781,10 @@ export function UserSettingsPage() {
                       disabled={pushSaving || pushStatusLoading || pushPermission === 'denied'}
                       onClick={() => void (pushSubscribed ? handleDisablePush() : handleEnablePush())}
                     >
-                      {pushStatusLoading ? 'Checking...' : pushSaving ? 'Saving...' : (pushSubscribed ? 'Disable on this device' : 'Enable on this device')}
+                      {pushStatusLoading ? t('Checking...') : pushSaving ? t('Saving...') : (pushSubscribed ? t('Disable on this device') : t('Enable on this device'))}
                     </Button>
                     {pushPermission === 'denied' && (
-                      <span className="text-sm text-muted-foreground">Push permission is blocked in this browser.</span>
+                      <span className="text-sm text-muted-foreground">{t('Push permission is blocked in this browser.')}</span>
                     )}
                   </div>
                 )}
@@ -786,44 +797,44 @@ export function UserSettingsPage() {
           {moduleEnabled('galleries') && (
             <Card>
               <CardHeader>
-                <CardTitle>Privacy check</CardTitle>
+                <CardTitle>{t('Privacy check')}</CardTitle>
                 <CardDescription>
-                  Review who can see each photo and video you&rsquo;ve posted, which ones Explore lists, and which have a public link.
+                  {t('Review who can see each photo and video you’ve posted, which ones Explore lists, and which have a public link.')}
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                <Button asChild variant="outline"><a href="/me/privacy">Run a privacy check</a></Button>
+                <Button asChild variant="outline"><a href="/me/privacy">{t('Run a privacy check')}</a></Button>
               </CardContent>
             </Card>
           )}
           {initialData.hidden_item_count !== null && (
             <Card>
               <CardHeader>
-                <CardTitle>Hidden items</CardTitle>
+                <CardTitle>{t('Hidden items')}</CardTitle>
                 <CardDescription>
                   {initialData.hidden_item_count === 0
-                    ? 'You haven’t hidden any photos or videos. To stop seeing one, open it and choose Hide.'
-                    : `You’ve hidden ${initialData.hidden_item_count} ${initialData.hidden_item_count === 1 ? 'item' : 'items'} from your own view. Everyone else still sees them.`}
+                    ? t('You haven’t hidden any photos or videos. To stop seeing one, open it and choose Hide.')
+                    : tc('You’ve hidden :count item from your own view. Everyone else still sees them.|You’ve hidden :count items from your own view. Everyone else still sees them.', initialData.hidden_item_count)}
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                <Button asChild variant="outline"><a href="/me/hidden">Review hidden items</a></Button>
+                <Button asChild variant="outline"><a href="/me/hidden">{t('Review hidden items')}</a></Button>
               </CardContent>
             </Card>
           )}
           <Card>
             <CardHeader>
-              <CardTitle>Blocked accounts and personas</CardTitle>
+              <CardTitle>{t('Blocked accounts and personas')}</CardTitle>
               <CardDescription>
-                You can review the accounts and personas you blocked. Unblocking restores visibility, but follow relationships removed by blocking are not restored.
+                {t('You can review the accounts and personas you blocked. Unblocking restores visibility, but follow relationships removed by blocking are not restored.')}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
               {blocksError && <Alert variant="destructive"><AlertDescription>{blocksError}</AlertDescription></Alert>}
               {blocksLoading ? (
-                <p className="text-sm text-muted-foreground">Loading blocked identities…</p>
+                <p className="text-sm text-muted-foreground">{t('Loading blocked identities…')}</p>
               ) : blockedIdentities.length === 0 ? (
-                <p className="text-sm text-muted-foreground">You have not blocked anyone.</p>
+                <p className="text-sm text-muted-foreground">{t('You have not blocked anyone.')}</p>
               ) : (
                 <ul className="divide-y rounded-md border">
                   {blockedIdentities.map((identity) => (
@@ -833,11 +844,11 @@ export function UserSettingsPage() {
                         <div className="min-w-0">
                           <p className="truncate">
                             {identity.display_name}
-                            {identity.type === 'character' && <span className="ml-2 text-xs text-muted-foreground">Persona</span>}
+                            {identity.type === 'character' && <span className="ml-2 text-xs text-muted-foreground">{t('Persona')}</span>}
                           </p>
                           {identity.blocked_at && (
                             <p className="text-xs text-muted-foreground">
-                              Blocked {new Date(identity.blocked_at).toLocaleDateString()}
+                              {t('Blocked :blocked_at', { blocked_at: new Date(identity.blocked_at).toLocaleDateString(formatLocale()) })}
                             </p>
                           )}
                         </div>
@@ -846,10 +857,10 @@ export function UserSettingsPage() {
                         type="button"
                         variant="outline"
                         size="sm"
-                        aria-label={`Unblock ${identity.display_name}`}
+                        aria-label={t('Unblock :name', { name: identity.display_name })}
                         onClick={() => void unblock(identity)}
                       >
-                        Unblock
+                        {t('Unblock')}
                       </Button>
                     </li>
                   ))}
@@ -859,17 +870,17 @@ export function UserSettingsPage() {
           </Card>
           <Card>
             <CardHeader>
-              <CardTitle>Muted accounts and personas</CardTitle>
+              <CardTitle>{t('Muted accounts and personas')}</CardTitle>
               <CardDescription>
-                Muted identities stay able to view and interact with you. You stop seeing that exact identity in feeds and listings, and they are not notified.
+                {t('Muted identities stay able to view and interact with you. You stop seeing that exact identity in feeds and listings, and they are not notified.')}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
               {mutesError && <Alert variant="destructive"><AlertDescription>{mutesError}</AlertDescription></Alert>}
               {mutesLoading ? (
-                <p className="text-sm text-muted-foreground">Loading muted identities…</p>
+                <p className="text-sm text-muted-foreground">{t('Loading muted identities…')}</p>
               ) : mutedIdentities.length === 0 ? (
-                <p className="text-sm text-muted-foreground">You have not muted anyone.</p>
+                <p className="text-sm text-muted-foreground">{t('You have not muted anyone.')}</p>
               ) : (
                 <ul className="divide-y rounded-md border">
                   {mutedIdentities.map((identity) => (
@@ -877,16 +888,16 @@ export function UserSettingsPage() {
                       <a className="flex min-w-0 items-center gap-3 underline-offset-4 hover:underline" href={identity.profile_url}>
                         <Avatar name={identity.display_name} src={identity.avatar_url} crop={identity.avatar_crop} sizeClassName="h-10 w-10" />
                         <span className="truncate">{identity.display_name}</span>
-                        {identity.type === 'character' && <span className="text-xs text-muted-foreground">Persona</span>}
+                        {identity.type === 'character' && <span className="text-xs text-muted-foreground">{t('Persona')}</span>}
                       </a>
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
-                        aria-label={`Unmute ${identity.display_name}`}
+                        aria-label={t('Unmute :name', { name: identity.display_name })}
                         onClick={() => void unmute(identity)}
                       >
-                        Unmute
+                        {t('Unmute')}
                       </Button>
                     </li>
                   ))}
@@ -899,14 +910,14 @@ export function UserSettingsPage() {
         <TabsContent value="security" className="space-y-4">
           <Card>
             <CardHeader>
-              <CardTitle>Sign-in and security</CardTitle>
-              <CardDescription>Your password, passkeys and email address are managed by your sign-in provider.</CardDescription>
+              <CardTitle>{t('Sign-in and security')}</CardTitle>
+              <CardDescription>{t('Your password, passkeys and email address are managed by your sign-in provider.')}</CardDescription>
             </CardHeader>
             <CardContent>
               {providerAccountUrl !== null ? (
-                <a href={providerAccountUrl} rel="noopener noreferrer" className={buttonVariants({ variant: 'outline' })}>Manage sign-in settings</a>
+                <a href={providerAccountUrl} rel="noopener noreferrer" className={buttonVariants({ variant: 'outline' })}>{t('Manage sign-in settings')}</a>
               ) : (
-                <p className="text-sm text-muted-foreground">Sign-in settings are unavailable. Try again later or contact your administrator.</p>
+                <p className="text-sm text-muted-foreground">{t('Sign-in settings are unavailable. Try again later or contact your administrator.')}</p>
               )}
             </CardContent>
           </Card>
@@ -916,61 +927,60 @@ export function UserSettingsPage() {
           {dataError && <Alert variant="destructive"><AlertDescription>{dataError}</AlertDescription></Alert>}
           <Card>
             <CardHeader>
-              <CardTitle>Storage usage</CardTitle>
+              <CardTitle>{t('Storage usage')}</CardTitle>
               <CardDescription>
-                Original photos and videos you uploaded or saved, including {moduleEnabled('personas') ? 'persona media and profile pictures' : 'profile pictures'}.
-                Thumbnails and processed copies are excluded. Reload this page to update usage.
+                {moduleEnabled('personas') ? t('Original photos and videos you uploaded or saved, including persona media and profile pictures. Thumbnails and processed copies are excluded. Reload this page to update usage.') : t('Original photos and videos you uploaded or saved, including profile pictures. Thumbnails and processed copies are excluded. Reload this page to update usage.')}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
               <StorageQuotaSummary usage={initialData.storage_usage} />
               <dl className="grid gap-3 sm:grid-cols-3">
                 <div>
-                  <dt className="text-sm text-muted-foreground">Active files ({initialData.storage_usage.active_file_count})</dt>
+                  <dt className="text-sm text-muted-foreground">{tc('Active files (:count)', initialData.storage_usage.active_file_count)}</dt>
                   <dd className="font-medium">{formatBytes(initialData.storage_usage.active_bytes)}</dd>
-                  <dd className="text-xs text-muted-foreground">Uploaded: {formatBytes(initialData.storage_usage.uploaded_bytes)} · Saved: {formatBytes(initialData.storage_usage.saved_bytes)}</dd>
+                  <dd className="text-xs text-muted-foreground">{t('Uploaded: :uploaded_bytes · Saved: :saved_bytes', { uploaded_bytes: formatBytes(initialData.storage_usage.uploaded_bytes), saved_bytes: formatBytes(initialData.storage_usage.saved_bytes) })}</dd>
                 </div>
                 <div>
-                  <dt className="text-sm text-muted-foreground">Retained deleted files ({initialData.storage_usage.retained_file_count})</dt>
+                  <dt className="text-sm text-muted-foreground">{tc('Retained deleted files (:count)', initialData.storage_usage.retained_file_count)}</dt>
                   <dd className="font-medium">{formatBytes(initialData.storage_usage.retained_bytes)}</dd>
                 </div>
                 <div>
-                  <dt className="text-sm text-muted-foreground">Total stored originals</dt>
+                  <dt className="text-sm text-muted-foreground">{t('Total stored originals')}</dt>
                   <dd className="font-medium">{formatBytes(initialData.storage_usage.total_bytes)}</dd>
                 </div>
               </dl>
-              <p className="text-sm text-muted-foreground">Deleted files remain stored until permanently removed by an administrator.</p>
+              <p className="text-sm text-muted-foreground">{t('Deleted files remain stored until permanently removed by an administrator.')}</p>
               {initialData.storage_usage.unknown_size_file_count > 0 && (
                 <p className="text-sm text-muted-foreground">
-                  Size unavailable for {initialData.storage_usage.unknown_size_file_count} {initialData.storage_usage.unknown_size_file_count === 1 ? 'file' : 'files'}; those bytes are excluded from these totals.
+                  {tc('Size unavailable for :count file; those bytes are excluded from these totals.|Size unavailable for :count files; those bytes are excluded from these totals.', initialData.storage_usage.unknown_size_file_count)}
                 </p>
               )}
             </CardContent>
           </Card>
           <Card>
             <CardHeader>
-              <CardTitle>Export account data</CardTitle>
-              <CardDescription>Download your account and content data, including your notes in {libraryTerms().yours} and how you organize its collections. Original files can be downloaded separately from {libraryTerms().yours}.</CardDescription>
+              <CardTitle>{t('Export account data')}</CardTitle>
+              <CardDescription>{t('Download your account and content data, including your notes in :yours and how you organize its collections. Original files can be downloaded separately from :yours.', { yours: libraryTerms().yours })}</CardDescription>
             </CardHeader>
             <CardContent>
               <Button type="button" variant="outline" onClick={handleExportAccount}>
-                Export account data
+                {t('Export account data')}
               </Button>
             </CardContent>
           </Card>
           <Card>
             <CardHeader>
-              <CardTitle>Deactivate or delete</CardTitle>
+              <CardTitle>{t('Deactivate or delete')}</CardTitle>
               <CardDescription>
-                Deactivating hides your account from other users and can be reversed by logging back in. Deleting is permanent for you — only an admin can restore it.
+                {t('Deactivating hides your account from other users and can be reversed by logging back in. Deleting is permanent for you — only an admin can restore it.')}
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-wrap gap-3">
               <Button type="button" variant="outline" onClick={() => void handleDeactivateAccount()}>
-                Deactivate account
+                {t('Deactivate account')}
               </Button>
               <Button type="button" variant="destructive" onClick={() => void handleDeleteAccount()}>
-                Delete account
+                {t('Delete account')}
               </Button>
             </CardContent>
           </Card>

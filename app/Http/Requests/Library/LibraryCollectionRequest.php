@@ -33,7 +33,7 @@ class LibraryCollectionRequest extends FormRequest
 
             $character = $this->relatedCharacter();
             if (! $character instanceof Character || ! $character->isViewableBy($this->user())) {
-                $validator->errors()->add('related_persona_ulid', 'Choose an available persona.');
+                $validator->errors()->add('related_persona_ulid', __('Choose an available persona.'));
             }
         });
     }

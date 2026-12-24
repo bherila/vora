@@ -6,6 +6,7 @@ use App\Models\StaticPage;
 use App\Models\User;
 use App\Support\DefaultStaticPages;
 use App\Support\InstanceFeatures;
+use App\Support\Locales;
 use App\Support\SiteFeatures;
 use App\Support\StaticPageRenderer;
 use Illuminate\Http\RedirectResponse;
@@ -50,6 +51,8 @@ class StaticPageController extends Controller
         $markdown = $page?->body_markdown ?? (string) $fallback['body_markdown'];
         $html = StaticPageRenderer::renderMarkdown($markdown, StaticPageRenderer::variables($page ?? $fallback));
 
-        return view('static-page', compact('title', 'html'));
+        $lang = Locales::htmlLang(StaticPageRenderer::language($page ?? $fallback));
+
+        return view('static-page', compact('title', 'html', 'lang'));
     }
 }

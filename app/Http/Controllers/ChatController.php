@@ -199,7 +199,7 @@ class ChatController extends Controller
                 ->where('ulid', $after)
                 ->first();
             if (! $boundary instanceof ChatMessage) {
-                throw ValidationException::withMessages(['after' => 'The message cursor is invalid.']);
+                throw ValidationException::withMessages(['after' => __('The message cursor is invalid.')]);
             }
 
             $query->where(function (Builder $newer) use ($boundary): void {
@@ -414,7 +414,7 @@ class ChatController extends Controller
     {
         return response()->json([
             'success' => false,
-            'message' => 'Messaging is unavailable.',
+            'message' => __('Messaging is unavailable.'),
         ], 422);
     }
 
@@ -422,7 +422,7 @@ class ChatController extends Controller
     {
         throw new HttpResponseException(response()->json([
             'success' => false,
-            'message' => 'Not found.',
+            'message' => __('Not found.'),
         ], 404));
     }
 }

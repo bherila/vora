@@ -71,10 +71,10 @@ class MuteController extends Controller
         $target = $this->resolveTarget($request);
 
         if ($target instanceof User && $viewer->is($target)) {
-            return response()->json(['success' => false, 'message' => 'You cannot mute yourself.'], 422);
+            return response()->json(['success' => false, 'message' => __('You cannot mute yourself.')], 422);
         }
         if ($target instanceof Character && $target->user_id === $viewer->id) {
-            return response()->json(['success' => false, 'message' => 'You cannot mute your own persona.'], 422);
+            return response()->json(['success' => false, 'message' => __('You cannot mute your own persona.')], 422);
         }
 
         $attributes = $target instanceof Character
@@ -112,7 +112,7 @@ class MuteController extends Controller
         if ($request->validated('type') === 'character') {
             $character = Character::query()->with('user')->find($id);
             if (! $character instanceof Character || ! $character->isViewableBy($viewer)) {
-                abort(404, 'Not found.');
+                abort(404, __('Not found.'));
             }
 
             return $character;
@@ -124,7 +124,7 @@ class MuteController extends Controller
             ->active()
             ->first();
         if (! $user instanceof User) {
-            abort(404, 'Not found.');
+            abort(404, __('Not found.'));
         }
 
         return $user;

@@ -127,6 +127,9 @@ CI enforces these. Each census prints the fix in its failure message, and every 
 - Strict TypeScript — no `any` unless unavoidable and commented.
 - Import aliases via `@/` where configured in `tsconfig.json`.
 - Use existing utility and component abstractions before creating new ones.
+- Text a person reads goes through `t()`/`tc()` (React) or `__()`/`trans_choice()`
+  (PHP, Blade), with a translation in every language: `pnpm run lint:translations`
+  names what is missing. See [docs/localization.md](docs/localization.md).
 - When a Blade view uses a new `@vite(...)` entrypoint, add that entrypoint to
   `vite.config.ts` so production builds and CI include it.
 - Blade-provided frontend bootstrap data should use

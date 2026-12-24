@@ -93,8 +93,8 @@ class FollowedUserPosted extends Notification implements ShouldQueue
     public function toWebPush(object $notifiable, Notification $notification): WebPushMessage
     {
         $data = $this->toArray($notifiable);
-        $actor = (string) ($data['actor_name'] ?? 'Someone');
+        $actor = (string) ($data['actor_name'] ?? __('Someone'));
 
-        return $this->webPushMessage('New post', $actor.' posted something new.', $data);
+        return $this->webPushMessage(__('New post'), __(':actor posted something new.', ['actor' => $actor]), $data);
     }
 }

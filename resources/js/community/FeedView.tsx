@@ -7,6 +7,8 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { moduleEnabled } from '@/instance';
+import { t } from '@/lib/i18n';
+import { tx } from '@/lib/i18n-rich';
 
 import { communityApi } from './api';
 import { OnboardingChecklist, type OnboardingData } from './OnboardingChecklist';
@@ -112,7 +114,7 @@ export function FeedView({ hasFollowing, onboarding = null, interest = null, int
     } catch (err) {
       if (requestSequence !== requestSequenceRef.current) return;
 
-      setError(typeof err === 'string' ? err : 'Could not load feed.');
+      setError(typeof err === 'string' ? err : t('Could not load feed.'));
     } finally {
       if (requestSequence === requestSequenceRef.current) {
         setLoading(false);
@@ -200,7 +202,7 @@ export function FeedView({ hasFollowing, onboarding = null, interest = null, int
         />
       )}
       <div className="space-y-3">
-        <div className="flex gap-6 border-b" role="group" aria-label="Feed scope">
+        <div className="flex gap-6 border-b" role="group" aria-label={t('Feed scope')}>
           {followingDisabled ? (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -212,12 +214,12 @@ export function FeedView({ hasFollowing, onboarding = null, interest = null, int
                     className={scopeTabClass(false)}
                     disabled
                   >
-                    Following
+                    {t('Following')}
                   </button>
                 </span>
               </TooltipTrigger>
               <TooltipContent role="tooltip" side="top">
-                you aren't following anyone yet.
+                {t('you aren\'t following anyone yet.')}
               </TooltipContent>
             </Tooltip>
           ) : (
@@ -228,7 +230,7 @@ export function FeedView({ hasFollowing, onboarding = null, interest = null, int
               className={scopeTabClass(scope === 'following')}
               onClick={() => selectScope('following')}
             >
-              Following
+              {t('Following')}
             </button>
           )}
           <button
@@ -238,15 +240,15 @@ export function FeedView({ hasFollowing, onboarding = null, interest = null, int
             className={scopeTabClass(scope === 'mixed')}
             onClick={() => selectScope('mixed')}
           >
-            Everyone
+            {t('Everyone')}
           </button>
-          <span id="feed-scope-following" className="sr-only">Only the people and personas you follow.</span>
-          <span id="feed-scope-mixed" className="sr-only">Public posts from everyone, plus the people and personas you follow.</span>
+          <span id="feed-scope-following" className="sr-only">{t('Only the people and personas you follow.')}</span>
+          <span id="feed-scope-mixed" className="sr-only">{t('Public posts from everyone, plus the people and personas you follow.')}</span>
         </div>
         {!contextLocked && interests.length > 0 && (
-          <div role="group" aria-label="Filter by Interest" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+          <div role="group" aria-label={t('Filter by Interest')} className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
             <button type="button" aria-pressed={selectedInterestSlug === ''} className={chipClass(selectedInterestSlug === '')} onClick={() => selectInterest('')}>
-              All
+              {t('All')}
             </button>
             {interests.map((item) => (
               <button
@@ -264,18 +266,18 @@ export function FeedView({ hasFollowing, onboarding = null, interest = null, int
       </div>
       {error && <p className="text-sm text-destructive">{error}</p>}
       {loading ? (
-        <p className="text-sm text-muted-foreground">Loading feed...</p>
+        <p className="text-sm text-muted-foreground">{t('Loading feed...')}</p>
       ) : posts.length === 0 ? (
         <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
           {scope === 'following' && !followingDisabled ? (
             <p>
-              Nothing new from the people you follow.{' '}
+              {t('Nothing new from the people you follow.')}{' '}
               <button type="button" className="font-medium text-foreground underline underline-offset-4" onClick={() => selectScope('mixed')}>
-                See posts from everyone
+                {t('See posts from everyone')}
               </button>
             </p>
           ) : (
-            <p>No posts yet. Share something above{moduleEnabled('galleries') && moduleEnabled('following') ? <>, or <a className="font-medium text-foreground underline underline-offset-4" href="/users">find people to follow</a></> : null}.</p>
+            <p>{t('No posts yet. Share something above')}{moduleEnabled('galleries') && moduleEnabled('following') ? <>{tx(', or <a>find people to follow</a>', { a: (text) => <a className="font-medium text-foreground underline underline-offset-4" href="/users">{text}</a> })}</> : null}.</p>
           )}
         </div>
       ) : (
@@ -286,7 +288,7 @@ export function FeedView({ hasFollowing, onboarding = null, interest = null, int
       {nextCursor && (
         <div ref={sentinelRef} className="flex justify-center">
           <Button type="button" variant="outline" disabled={loadingMore} onClick={() => void load(scope, nextCursor)}>
-            {loadingMore ? 'Loading...' : 'Load more'}
+            {loadingMore ? t('Loading...') : t('Load more')}
           </Button>
         </div>
       )}

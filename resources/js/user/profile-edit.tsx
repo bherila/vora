@@ -5,10 +5,12 @@ import { Toaster } from 'sonner';
 import { READING_PAGE_WIDTH } from '@/components/page-width';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { readInitialData } from '@/initialData';
+import { t } from '@/lib/i18n';
+import { tx } from '@/lib/i18n-rich';
 import { initialLocationSettings, ProfileLocationSection } from '@/location/ProfileLocation';
 import { type ProfileEditable, ProfileIdentityEditor } from '@/user/profile-identity-editor';
 
-const DISCARD_PROMPT = 'Discard your unsaved profile changes?';
+const DISCARD_PROMPT = t('Discard your unsaved profile changes?');
 
 /**
  * Edit profile as a page (/me/edit): picture, profile details, interests and
@@ -51,14 +53,13 @@ export function ProfileEditPage() {
   return (
     <main className={`${READING_PAGE_WIDTH} space-y-4 px-4 py-8`}>
       <a className="text-sm underline underline-offset-4" href="/me" onClick={confirmLeave}>
-        ← Back to profile
+        {t('← Back to profile')}
       </a>
       <Card>
         <CardHeader>
-          <CardTitle><h1>Edit profile</h1></CardTitle>
+          <CardTitle><h1>{t('Edit profile')}</h1></CardTitle>
           <CardDescription>
-            This is how others see you. Account and security settings live in{' '}
-            <a className="underline underline-offset-4" href="/user/settings" onClick={confirmLeave}>Account settings</a>.
+            {tx('This is how others see you. Account and security settings live in <a>Account settings</a>.', { a: (text) => <a className="underline underline-offset-4" href="/user/settings" onClick={confirmLeave}>{text}</a> })}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
@@ -74,7 +75,7 @@ export function ProfileEditPage() {
               )}
             </>
           ) : (
-            <p role="alert" className="text-sm text-destructive">Your profile could not be loaded. Reload the page to try again.</p>
+            <p role="alert" className="text-sm text-destructive">{t('Your profile could not be loaded. Reload the page to try again.')}</p>
           )}
         </CardContent>
       </Card>

@@ -8,6 +8,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { t } from '@/lib/i18n';
+import { tx } from '@/lib/i18n-rich';
 
 export type ViewAsMode = 'public' | 'follower';
 
@@ -30,16 +32,16 @@ export function ViewAsControl() {
       <DropdownMenuTrigger asChild>
         <Button type="button" variant="outline">
           <Eye className="h-4 w-4" aria-hidden="true" />
-          View as
+          {t('View as')}
           <ChevronDown className="h-3 w-3" aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem asChild>
-          <a href={previewHref('public')}>Public</a>
+          <a href={previewHref('public')}>{t('Public')}</a>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>
-          <a href={previewHref('follower')}>Follower</a>
+          <a href={previewHref('follower')}>{t('Follower')}</a>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -52,12 +54,12 @@ export function ViewAsBanner({ viewAs }: ViewAsBannerProps) {
       <Eye className="h-4 w-4" aria-hidden="true" />
       <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
         <span>
-          Viewing your profile as <strong>{viewAs.audience}</strong>. This is exactly what they see.
+          {tx('Viewing your profile as :value. This is exactly what they see.', { value: <strong>{viewAs.audience}</strong> })}
         </span>
         <span className="flex items-center gap-2">
           <ViewAsControl />
           <Button size="sm" variant="ghost" asChild>
-            <a href="/me">Exit preview</a>
+            <a href="/me">{t('Exit preview')}</a>
           </Button>
         </span>
       </AlertDescription>

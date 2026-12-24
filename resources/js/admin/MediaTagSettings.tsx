@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { eventError } from '@/events/types';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t } from '@/lib/i18n';
 import { type MediaTag, tagCatalog, useTagCatalog } from '@/media/tags';
 
 function Catalog() {
@@ -45,24 +46,24 @@ function Catalog() {
   }
 
   return <div className="mt-3 grid gap-3 text-sm">
-    <p>Tags are shared across the site. Apply them from the Events gallery. Community includes every upload without Official.</p>
+    <p>{t('Tags are shared across the site. Apply them from the Events gallery. Community includes every upload without Official.')}</p>
     {tags.length > 0 && <fieldset disabled={busy} className="grid gap-2">
       <form className="flex flex-wrap items-center gap-2" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-        <Input className="w-48" required maxLength={40} aria-label="Tag name" placeholder="e.g. Ceremony" value={name} onChange={(event) => setName(event.target.value)} />
-        <label className="flex items-center gap-2"><input type="checkbox" checked={promoted} onChange={(event) => setPromoted(event.target.checked)} />Gallery shortcut</label>
-        <Button size="sm" disabled={!name.trim()}>{editing ? 'Save changes' : 'Create tag'}</Button>
-        {editing && <Button size="sm" type="button" variant="ghost" onClick={() => edit(null)}>Cancel</Button>}
+        <Input className="w-48" required maxLength={40} aria-label={t('Tag name')} placeholder={t('e.g. Ceremony')} value={name} onChange={(event) => setName(event.target.value)} />
+        <label className="flex items-center gap-2"><input type="checkbox" checked={promoted} onChange={(event) => setPromoted(event.target.checked)} />{t('Gallery shortcut')}</label>
+        <Button size="sm" disabled={!name.trim()}>{editing ? t('Save changes') : t('Create tag')}</Button>
+        {editing && <Button size="sm" type="button" variant="ghost" onClick={() => edit(null)}>{t('Cancel')}</Button>}
       </form>
       <ul className="max-h-64 divide-y overflow-auto">{tags.map((tag) =>
         <li className="flex flex-wrap items-center gap-2 py-2" key={tag.id}>
           <strong className="break-all">{tag.name}</strong>
-          <span className="mr-auto break-all text-muted-foreground">{tag.slug}{tag.promoted && ' · Shortcut'}</span>
-          {tag.slug === 'official' ? <span>Built in</span> : deleting === tag.id ? <>
-            <Button size="sm" variant="destructive" onClick={() => void save(tag)}>Delete unused tag</Button>
-            <Button size="sm" variant="ghost" onClick={() => setDeleting(null)}>Cancel</Button>
+          <span className="mr-auto break-all text-muted-foreground">{tag.slug}{tag.promoted && ` · ${t('Shortcut')}`}</span>
+          {tag.slug === 'official' ? <span>{t('Built in')}</span> : deleting === tag.id ? <>
+            <Button size="sm" variant="destructive" onClick={() => void save(tag)}>{t('Delete unused tag')}</Button>
+            <Button size="sm" variant="ghost" onClick={() => setDeleting(null)}>{t('Cancel')}</Button>
           </> : <>
-            <Button size="sm" variant="outline" aria-label={'Edit ' + tag.name} onClick={() => edit(tag)}>Edit</Button>
-            <Button size="sm" variant="ghost" aria-label={'Delete ' + tag.name} onClick={() => setDeleting(tag.id)}>Delete</Button>
+            <Button size="sm" variant="outline" aria-label={t('Edit :name', { name: tag.name })} onClick={() => edit(tag)}>{t('Edit')}</Button>
+            <Button size="sm" variant="ghost" aria-label={t('Delete :name', { name: tag.name })} onClick={() => setDeleting(tag.id)}>{t('Delete')}</Button>
           </>}
         </li>,
       )}</ul>
@@ -74,7 +75,7 @@ function Catalog() {
 export function MediaTagSettings() {
   const [open, setOpen] = useState(false);
   return <details className="rounded-xl border bg-card p-4" onToggle={(event) => setOpen(event.currentTarget.open)}>
-    <summary className="cursor-pointer font-semibold">Media tags</summary>
+    <summary className="cursor-pointer font-semibold">{t('Media tags')}</summary>
     {open && <Catalog />}
   </details>;
 }

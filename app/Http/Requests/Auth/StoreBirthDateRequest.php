@@ -36,7 +36,7 @@ class StoreBirthDateRequest extends FormRequest
         $minimum = app(AgeEligibility::class)->policy()['minimum_age'];
 
         return $minimum === null ? [] : [
-            'birth_date.before_or_equal' => "You must be at least {$minimum} years old to hold an account on this site.",
+            'birth_date.before_or_equal' => trans_choice('You must be at least :count year old to hold an account on this site.|You must be at least :count years old to hold an account on this site.', $minimum),
         ];
     }
 }

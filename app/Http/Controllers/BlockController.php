@@ -86,10 +86,10 @@ class BlockController extends Controller
             || $target->approved_at === null
             || ! $target->isActive()
             || ! $this->profiles->canView($blocker, $target)) {
-            abort(404, 'Not found.');
+            abort(404, __('Not found.'));
         }
         if ($blocker->is($target)) {
-            return response()->json(['success' => false, 'message' => 'You cannot block this user.'], 422);
+            return response()->json(['success' => false, 'message' => __('You cannot block this user.')], 422);
         }
 
         $block = $this->blocks->block($blocker, $target);
@@ -104,7 +104,7 @@ class BlockController extends Controller
     {
         $blocker = $request->user();
         if (! $blocker instanceof User) {
-            return response()->json(['success' => false, 'message' => 'Unauthenticated.'], 401);
+            return response()->json(['success' => false, 'message' => __('Unauthenticated.')], 401);
         }
 
         $this->blocks->unblock($blocker, $user);
@@ -120,10 +120,10 @@ class BlockController extends Controller
             || ! $blocker instanceof User
             || ! $target->user instanceof User
             || ! $target->isViewableBy($blocker)) {
-            abort(404, 'Not found.');
+            abort(404, __('Not found.'));
         }
         if ($blocker->is($target->user)) {
-            return response()->json(['success' => false, 'message' => 'You cannot block this persona.'], 422);
+            return response()->json(['success' => false, 'message' => __('You cannot block this persona.')], 422);
         }
 
         $block = $this->blocks->block($blocker, $target->user, $target);
@@ -139,7 +139,7 @@ class BlockController extends Controller
         $blocker = $request->user();
         $character->loadMissing('user');
         if (! $blocker instanceof User || ! $character->user instanceof User) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
 
         $this->blocks->unblock($blocker, $character->user, $character);
@@ -156,7 +156,7 @@ class BlockController extends Controller
     {
         $blocker = $request->user();
         if (! $blocker instanceof User || $block->blocker_id !== $blocker->id) {
-            abort(404, 'Not found.');
+            abort(404, __('Not found.'));
         }
 
         $this->blocks->remove($block);
