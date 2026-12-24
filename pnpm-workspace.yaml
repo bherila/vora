@@ -15,9 +15,9 @@ overrides:
   js-yaml@<4.1.2: ">=4.1.2"
   # Upstream packages pin vulnerable versions even in their latest releases.
   # Remove these overrides when concurrently and typography accept the fixes.
-  # GHSA-pqg4-j6r4-53mv and GHSA-rj75-hqrm-r3gf respectively.
+  # GHSA-pqg4-j6r4-53mv, then GHSA-rj75-hqrm-r3gf and GHSA-67xj-gfww-g738.
   concurrently>shell-quote: "1.11.0"
-  "@tailwindcss/typography>postcss-selector-parser": "7.1.6"
+  "@tailwindcss/typography>postcss-selector-parser": "7.1.8"
 allowBuilds:
   # Published package includes the compiled files. Do not run its source prepare script.
   bwh-auth: false
