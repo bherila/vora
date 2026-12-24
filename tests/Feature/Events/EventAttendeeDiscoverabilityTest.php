@@ -163,7 +163,7 @@ class EventAttendeeDiscoverabilityTest extends TestCase
     {
         $a1 = $this->guest('Ada');
         $b1 = $this->guest('Bea');
-        $nobody = $this->guest('Nadia');
+        $nobody = $this->guest('Zzyxqa'); // Random names and addresses of others never match the search below.
         $wedding = $this->wedding('Wedding A', [$a1]);
         $this->wedding('Wedding B', [$b1]);
 
@@ -176,7 +176,7 @@ class EventAttendeeDiscoverabilityTest extends TestCase
         $form = $this->get('/events/'.$wedding->ulid.'/edit')->assertOk()->viewData('initialData')['eventForm']['attendees'];
         $this->assertContains($nobody->id, array_column($form, 'id'));
         $this->assertContains($b1->id, array_column($form, 'id'));
-        $this->getJson('/api/admin/events/attendees?search=Nadia')->assertOk()->assertJsonPath('data.0.id', $nobody->id);
+        $this->getJson('/api/admin/events/attendees?search=Zzyxqa')->assertOk()->assertJsonPath('data.0.id', $nobody->id);
     }
 
     public function test_an_undiscoverable_attendee_answers_as_a_missing_one(): void
