@@ -28,7 +28,7 @@ private infrastructure notes, not here.
   ones), the download is checked against it too.
 - Files are streamed in 8 MB parts, whatever the size of the video.
 - It runs hourly, smallest files first, and starts no new file after 20 minutes. The next
-  run skips verified copies and carries on. A photo is normally copied within an hour or so
+  run skips verified copies and carries on. Files that failed before are tried last. A photo is normally copied within an hour or so
   of its upload, so a loss can still take the newest ones.
 - The list is written when it changes, and at least daily.
 
@@ -117,7 +117,9 @@ On the server, in the site's folder, with its PHP:
 ## Restore
 
 A restore is a dry run until you add `--apply`. It never replaces a file that exists, and
-there is no option to. Files are checked against their SHA-256 before the restored object is
+there is no option to: storage is told to refuse if the key is taken by the time the file is
+ready. (With a provider that has no such condition, the command looks again just before
+writing instead.) Files are checked against their SHA-256 before the restored object is
 created. No database row changes.
 
 ```bash

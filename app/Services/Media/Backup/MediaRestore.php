@@ -80,7 +80,7 @@ final class MediaRestore
             throw new BackupException("The copy of {$key} in the backup has the wrong size.");
         }
 
-        BackupBucket::open($disk)->write($to, $copy['body'], $receipt['size'], $receipt['content_type'], sha256: $receipt['sha256']);
+        BackupBucket::open($disk)->write($to, $copy['body'], $receipt['size'], $receipt['content_type'], sha256: $receipt['sha256'], createOnly: true);
     }
 
     private function backup(): BackupBucket

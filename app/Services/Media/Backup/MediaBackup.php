@@ -2,6 +2,7 @@
 
 namespace App\Services\Media\Backup;
 
+use App\Models\MediaObject;
 use Aws\Exception\AwsException;
 use Carbon\CarbonImmutable;
 use GuzzleHttp\Psr7\Utils;
@@ -50,8 +51,8 @@ final class MediaBackup
             $copies[$name] = $object['size'];
         }
         $wanted = $this->uploads->keys();
-        if ($wanted === [] && $receipts !== []) {
-            $result['failures'][] = 'The database lists no uploads, but the backup has some. Check that it is the right database and has not been emptied.';
+        if ($wanted === [] && ($unexplained = $this->uploads->neverDeleted($this->originals(array_keys($receipts)))) > 0) {
+            $result['failures'][] = "The database lists no uploads, but the backup has {$unexplained} file(s) that were never deleted here. Check that it is the right database and has not been emptied.";
         }
 
         $sources = $queue = $missing = [];
@@ -73,8 +74,16 @@ final class MediaBackup
         $result['missing'] = $this->alertMissing($missing);
         unset($receipts, $copies, $wanted, $missing);
 
-        // Smallest first, so a huge or failing video cannot hold up the rest.
-        usort($queue, fn (array $a, array $b): int => $a[2]['size'] <=> $b[2]['size']);
+        // Smallest first, so a huge video cannot hold up the rest. Files that
+        // failed before go last, the longest untried of them first, so a few
+        // bad ones cannot use up every run.
+        $queued = [];
+        foreach ($queue as [$disk, $key]) {
+            $queued["{$disk}/{$key}"] = true;
+        }
+        $failed = array_intersect_key($this->monitor->failedFiles(), $queued);
+        unset($queued);
+        usort($queue, fn (array $a, array $b): int => [$failed["{$a[0]}/{$a[1]}"] ?? 0, $a[2]['size']] <=> [$failed["{$b[0]}/{$b[1]}"] ?? 0, $b[2]['size']]);
         $result['remaining'] = count($queue);
         $consecutiveFailures = 0;
 
@@ -86,12 +95,14 @@ final class MediaBackup
                 }
                 $result['remaining']--;
                 $consecutiveFailures = 0;
+                unset($failed["{$disk}/{$key}"]);
             } catch (Throwable $e) {
                 if ($e instanceof AwsException && $e->getStatusCode() === 412) {
                     // Replaced since it was listed. The next run copies it.
                     continue;
                 }
                 $result['failures'][] = "{$disk}/{$key}: ".BackupException::describe($e);
+                $failed["{$disk}/{$key}"] = now()->getTimestamp();
                 if (++$consecutiveFailures >= self::MAX_CONSECUTIVE_FAILURES) {
                     break;
                 }
@@ -102,11 +113,28 @@ final class MediaBackup
             }
         }
 
+        $this->monitor->rememberFailedFiles($failed);
         if ($result['failures'] === [] && $result['remaining'] === 0) {
             $this->monitor->recordSuccess();
         }
 
         return $result;
+    }
+
+    /**
+     * @param  list<string>  $receipts
+     * @return list<string> locators of the originals these belong to
+     */
+    private function originals(array $receipts): array
+    {
+        $locators = [];
+        foreach ($receipts as $name) {
+            if (($copy = BackupLayout::parse($name)) !== null) {
+                $locators[MediaObject::locator($copy['disk'], $copy['key'])] = true;
+            }
+        }
+
+        return array_keys($locators);
     }
 
     /**

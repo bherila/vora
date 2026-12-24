@@ -3,6 +3,7 @@
 namespace App\Services\Media\Backup;
 
 use App\Models\MediaObject;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -49,6 +50,24 @@ final class StoredUploads
         }
 
         return $present;
+    }
+
+    /**
+     * How many of these files the site has no record of deleting, by its own
+     * hand, for good. A deletion is recorded when it is scheduled
+     * (delete_after) and when it is done (retired_at).
+     *
+     * @param  list<string>  $locators
+     */
+    public function neverDeleted(array $locators): int
+    {
+        $deleted = 0;
+        foreach (array_chunk($locators, 500) as $some) {
+            $deleted += MediaObject::query()->whereIn('locator', $some)
+                ->where(fn (Builder $object) => $object->whereNotNull('retired_at')->orWhereNotNull('delete_after'))->count();
+        }
+
+        return count($locators) - $deleted;
     }
 
     /**

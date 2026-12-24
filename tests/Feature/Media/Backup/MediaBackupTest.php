@@ -314,6 +314,60 @@ final class MediaBackupTest extends TestCase
         $this->assertSame($before, $this->backup->keys('media/'));
     }
 
+    public function test_a_site_whose_uploads_were_all_deleted_still_completes_and_can_be_purged(): void
+    {
+        $photo = $this->photo();
+        $lost = $this->photo('its record is lost');
+        $this->backUp();
+        $this->retire($photo, 31);
+        $this->travel(27)->hours();
+
+        $object = $lost->original_object_id;
+        DB::table('media')->delete();
+        $this->command('media:backup')->expectsOutputToContain('1 file(s) that were never deleted here')->assertFailed()->run();
+
+        // Deleted, with the file itself still waiting to go.
+        DB::table('media_objects')->where('id', $object)->update(['delete_after' => now()->addHour()]);
+        $this->backUp();
+        $this->backup->mayDelete = ['eraser'];
+        $this->purge('eraser')->expectsOutputToContain('Deleted the backup copies of 1 file(s).')->assertSuccessful()->run();
+        $this->assertSame([$this->copyOf('photos', $lost->object_key)], $this->backup->keys('media/'));
+    }
+
+    public function test_files_that_keep_failing_do_not_hold_up_the_others(): void
+    {
+        $bad = [];
+        foreach (range(1, 7) as $size) {
+            $photo = $this->photo(str_repeat('x', $size));
+            $this->photos->objects[$photo->object_key]['etag'] = md5("damaged {$size}");
+            $bad[] = $photo->object_key;
+        }
+        $good = $this->photo('larger than all of the bad ones');
+
+        // The first run gives up on the five smallest. The next starts with the rest.
+        $this->command('media:backup')->assertFailed()->run();
+        $this->assertSame([], $this->backup->keys('media/'));
+        $this->travel(1)->hours();
+        $this->command('media:backup')->expectsOutputToContain('Copied 1 file(s)')->assertFailed()->run();
+        $this->assertSame([$this->copyOf('photos', $good->object_key)], $this->backup->keys('media/'));
+
+        // A new file goes ahead of all that failed before, whatever its size.
+        $this->travel(1)->hours();
+        $this->photos->calls = [];
+        $new = $this->photo('new, and the largest file of them all');
+        $this->command('media:backup')->assertFailed()->run();
+        $reads = array_values(array_column(array_filter($this->photos->calls, fn (array $call): bool => $call[0] === 'GetObject'), 1));
+        $this->assertSame($new->object_key, $reads[0]);
+        $this->assertCount(6, $reads);
+
+        // Mended files are copied, and nothing is remembered about them.
+        foreach ($bad as $key) {
+            $this->photos->put($key, 'mended '.$key);
+        }
+        $this->backUp();
+        $this->assertSame('{}', Storage::disk('local')->get('media-backup/failed-files'));
+    }
+
     public function test_the_list_says_what_each_file_is(): void
     {
         $user = User::factory()->create(['name' => 'Example Guest', 'display_name' => null, 'email' => 'guest@example.test']);
@@ -435,6 +489,47 @@ final class MediaBackupTest extends TestCase
         $this->assertSame($written, $this->photos->written());
         $this->command('media:backup-restore', ['what' => 'file', '--disk' => 'photos', '--key' => $photo->object_key, '--as' => 'restore-test/a.jpg', '--apply' => true])->assertSuccessful()->run();
         $this->assertSame('photo', $this->photos->objects['restore-test/a.jpg']['body']);
+    }
+
+    public function test_a_file_that_appears_during_a_restore_is_not_replaced(): void
+    {
+        $photo = $this->photo('photo');
+        $video = $this->video();
+        $this->backUp();
+        foreach ([['photos', $this->photos, $photo->object_key, 'PutObject'], ['s3', $this->videos, $video->object_key, 'CompleteMultipartUpload']] as [$disk, $bucket, $key, $commit]) {
+            // Written after every check, just before the restored object is committed.
+            unset($bucket->objects[$key]);
+            $bucket->intercept = function (string $operation, string $written, InMemoryS3 $bucket) use ($commit): null {
+                if ($operation === $commit) {
+                    $bucket->put($written, 'someone else');
+                }
+
+                return null;
+            };
+            $this->command('media:backup-restore', ['what' => 'file', '--disk' => $disk, '--key' => $key, '--apply' => true])
+                ->expectsOutputToContain('already exists in storage')->assertFailed()->run();
+            $this->assertSame('someone else', $bucket->objects[$key]['body']);
+            $this->assertSame([], $bucket->uploads);
+
+            // A provider without the condition still restores, and is asked
+            // once more (the third look) when the transfer is over.
+            unset($bucket->objects[$key]);
+            $bucket->refusesConditions = true;
+            $bucket->intercept = null;
+            $this->command('media:backup-restore', ['what' => 'file', '--disk' => $disk, '--key' => $key, '--apply' => true])->assertSuccessful()->run();
+            $heads = 0;
+            unset($bucket->objects[$key]);
+            $bucket->intercept = function (string $operation, string $read, InMemoryS3 $bucket) use (&$heads): null {
+                if ($operation === 'HeadObject' && ++$heads === 3) {
+                    $bucket->put($read, 'someone else');
+                }
+
+                return null;
+            };
+            $this->command('media:backup-restore', ['what' => 'file', '--disk' => $disk, '--key' => $key, '--apply' => true])
+                ->expectsOutputToContain('already exists in storage')->assertFailed()->run();
+            $this->assertSame('someone else', $bucket->objects[$key]['body']);
+        }
     }
 
     public function test_a_damaged_copy_is_not_restored(): void

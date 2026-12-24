@@ -15,7 +15,7 @@ use Psr\Http\Message\RequestInterface;
 /**
  * Storage for a real S3Client to talk to in tests: set it as a disk's
  * `handler`. Behaves like S3 where the backup depends on it (ETags, If-Match,
- * Content-MD5, multipart, atomic puts) and records every operation. Only a key
+ * If-None-Match, Content-MD5, multipart, atomic puts) and records every operation. Only a key
  * listed in $mayDelete can delete. Anything it does not know fails the test.
  */
 class InMemoryS3
@@ -31,6 +31,9 @@ class InMemoryS3
 
     /** Called before each operation; may return an S3 error code to fail with. */
     public ?Closure $intercept = null;
+
+    /** Like a provider that answers If-None-Match with "not implemented". */
+    public bool $refusesConditions = false;
 
     /** @var array<string, array{type: string, parts: array<int, string>}> */
     public array $uploads = [];
@@ -87,6 +90,14 @@ class InMemoryS3
         }
 
         $object = $this->objects[$key] ?? null;
+        if (isset($command['IfNoneMatch'])) {
+            if ($this->refusesConditions) {
+                return $this->fail($command, 'NotImplemented', 501);
+            }
+            if ($object !== null) {
+                return $this->fail($command, 'PreconditionFailed', 412);
+            }
+        }
         if (in_array($name, ['GetObject', 'HeadObject'], true)) {
             if ($object === null) {
                 return $this->fail($command, $name === 'GetObject' ? 'NoSuchKey' : 'NotFound', 404);

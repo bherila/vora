@@ -83,6 +83,22 @@ final class BackupMonitor
         return $this->time('last-success');
     }
 
+    /** @return array<string, int> when each file ("<disk>/<key>") that is still not backed up last failed */
+    public function failedFiles(): array
+    {
+        $files = json_decode((string) Storage::disk('local')->get($this->path('failed-files')), true);
+
+        return is_array($files) ? array_filter($files, is_int(...)) : [];
+    }
+
+    /** @param array<string, int> $files */
+    public function rememberFailedFiles(array $files): void
+    {
+        if ($files !== [] || $this->failedFiles() !== []) {
+            $this->put('failed-files', json_encode($files, JSON_THROW_ON_ERROR | JSON_FORCE_OBJECT | JSON_UNESCAPED_SLASHES));
+        }
+    }
+
     /**
      * Why the newest complete backup is too old, or null when it is recent
      * enough. Until the first success, time counts from the first check.

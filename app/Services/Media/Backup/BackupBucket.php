@@ -119,9 +119,10 @@ class BackupBucket
      * before the object is committed, so a cut-off or altered read never
      * becomes an object. Storage checks each request against its Content-MD5.
      *
+     * @param  bool  $createOnly  refuse, as the object is committed, if $key exists by then
      * @return string SHA-256 of what was stored
      */
-    public function write(string $key, StreamInterface $body, int $size, string $contentType, ?string $md5 = null, ?string $sha256 = null): string
+    public function write(string $key, StreamInterface $body, int $size, string $contentType, ?string $md5 = null, ?string $sha256 = null, bool $createOnly = false): string
     {
         $target = ['Bucket' => $this->bucket, 'Key' => $key];
         $hashes = ['md5' => hash_init('md5'), 'sha256' => hash_init('sha256')];
@@ -145,7 +146,7 @@ class BackupBucket
         if ($size <= self::PART_BYTES) {
             $content = $next($size);
             $actual = $verify();
-            $this->client->putObject([...$target, 'Body' => $content, 'ContentType' => $contentType, 'ContentMD5' => $this->contentMd5($content)]);
+            $this->commit('PutObject', [...$target, 'Body' => $content, 'ContentType' => $contentType, 'ContentMD5' => $this->contentMd5($content)], $createOnly);
         } else {
             $partSize = max(self::PART_BYTES, (int) ceil($size / self::MAX_PARTS));
             $upload = [...$target, 'UploadId' => $this->client->createMultipartUpload([...$target, 'ContentType' => $contentType])['UploadId']];
@@ -159,7 +160,7 @@ class BackupBucket
                     $parts[] = ['PartNumber' => $number, 'ETag' => $result['ETag']];
                 }
                 $actual = $verify();
-                $this->client->completeMultipartUpload([...$upload, 'MultipartUpload' => ['Parts' => $parts]]);
+                $this->commit('CompleteMultipartUpload', [...$upload, 'MultipartUpload' => ['Parts' => $parts]], $createOnly);
             } catch (Throwable $e) {
                 try {
                     $this->client->abortMultipartUpload($upload);
@@ -176,6 +177,38 @@ class BackupBucket
         }
 
         return $actual;
+    }
+
+    /**
+     * The request that makes the object appear. With $createOnly storage itself
+     * refuses if the key was taken while the content was on its way. A provider
+     * without that condition is still asked just before, which leaves a moment
+     * rather than the whole transfer in which another writer could get in.
+     *
+     * @param  array<string, mixed>  $request
+     */
+    private function commit(string $operation, array $request, bool $createOnly): void
+    {
+        if (! $createOnly) {
+            $this->client->execute($this->client->getCommand($operation, $request));
+
+            return;
+        }
+
+        $taken = "{$request['Key']} already exists in storage, so nothing was written.";
+        if ($this->size($request['Key']) !== null) {
+            throw new BackupException($taken);
+        }
+
+        try {
+            $this->client->execute($this->client->getCommand($operation, [...$request, 'IfNoneMatch' => '*']));
+        } catch (AwsException $e) {
+            match ($e->getStatusCode()) {
+                412 => throw new BackupException($taken),
+                501 => $this->client->execute($this->client->getCommand($operation, $request)),
+                default => throw $e,
+            };
+        }
     }
 
     private function readExactly(StreamInterface $body, int $bytes): string
