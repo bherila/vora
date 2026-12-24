@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { AppealOutcome } from '@/auth/AppealOutcome';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -12,16 +13,19 @@ interface BannedInitialData {
   reason: string | null;
   appeal_message: string | null;
   appeal_at: string | null;
+  appeal_reviewed_at: string | null;
 }
 
 function getInitialData(): BannedInitialData {
-  return readInitialData<{ banned?: BannedInitialData }>().banned ?? { reason: null, appeal_message: null, appeal_at: null };
+  return readInitialData<{ banned?: BannedInitialData }>().banned ?? { reason: null, appeal_message: null, appeal_at: null, appeal_reviewed_at: null };
 }
 
-function BannedPage() {
+export function BannedPage() {
   const initialData = getInitialData();
   const [message, setMessage] = useState(initialData.appeal_message ?? '');
-  const [appealSubmitted, setAppealSubmitted] = useState(initialData.appeal_at !== null);
+  const [reviewedAt, setReviewedAt] = useState(initialData.appeal_reviewed_at);
+  // An appeal that waits can be changed; one already reviewed is answered with a new one.
+  const [appealWaiting, setAppealWaiting] = useState(initialData.appeal_at !== null && initialData.appeal_reviewed_at === null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -40,7 +44,8 @@ function BannedPage() {
     try {
       const response = await fetchWrapper.post('/api/account/appeal', { message: message.trim() });
       if (response.success) {
-        setAppealSubmitted(true);
+        setAppealWaiting(true);
+        setReviewedAt(null);
         setNotice('Your appeal has been submitted. An administrator will review it.');
       } else {
         setError(response.message || 'Could not submit your appeal.');
@@ -109,6 +114,8 @@ function BannedPage() {
             </Alert>
           )}
 
+          {reviewedAt && <AppealOutcome reviewedAt={reviewedAt} sanction="ban" />}
+
           {error && (
             <Alert variant="destructive">
               <AlertDescription>{error}</AlertDescription>
@@ -133,7 +140,7 @@ function BannedPage() {
               placeholder="Explain why your account should be reinstated."
             />
             <Button type="submit" className="w-full" disabled={busy}>
-              {appealSubmitted ? 'Update appeal' : 'Submit appeal'}
+              {appealWaiting ? 'Update appeal' : reviewedAt ? 'Send new appeal' : 'Submit appeal'}
             </Button>
           </form>
 

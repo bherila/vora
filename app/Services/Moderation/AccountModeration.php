@@ -2,45 +2,136 @@
 
 namespace App\Services\Moderation;
 
+use App\Enums\AppealReview;
 use App\Models\User;
 use App\Services\Chat\ChatState;
 use App\Support\LogRetention;
+use Closure;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Account-level moderation shared by Admin → Users and Admin → Reports, so a
  * ban or legal hold works the same from either page.
  *
- * A ban's reason is shown to the person on their ban notice; a legal hold's
- * note is for admins only.
+ * A ban's reason is shown to the person on their ban notice; the notes on a
+ * legal hold and on an appeal's review are for admins only.
+ *
+ * Bans and scoped restrictions share one appeal per account. Everything that
+ * writes it takes the account's row lock first, so an appeal sent while an
+ * admin closes or clears the previous one is never lost.
  */
 final class AccountModeration
 {
+    /** The appeal and its review go together. */
+    private const array NO_APPEAL = [
+        'ban_appeal_message' => null,
+        'ban_appeal_at' => null,
+        'ban_appeal_reviewed_at' => null,
+        'ban_appeal_reviewed_by_user_id' => null,
+        'ban_appeal_review_note' => null,
+    ];
+
     public function __construct(private readonly ChatState $chatState) {}
 
     /** @param string|null $reasonShownToPerson Shown on the person's ban notice. */
     public function ban(User $target, User $actor, ?string $reasonShownToPerson, bool $hideContent): void
     {
-        $target->forceFill([
-            'banned_at' => now(),
-            'banned_by_user_id' => $actor->id,
-            'ban_reason' => $this->clean($reasonShownToPerson),
-            'ban_hides_content' => $hideContent,
-        ])->saveOrFail();
+        $this->locked($target, function () use ($target, $actor, $reasonShownToPerson, $hideContent): void {
+            if (! $target->isBanned()) {
+                $this->beginSanction($target);
+            }
+            $target->forceFill([
+                'banned_at' => now(),
+                'banned_by_user_id' => $actor->id,
+                'ban_reason' => $this->clean($reasonShownToPerson),
+                'ban_hides_content' => $hideContent,
+            ])->saveOrFail();
+        });
         $this->chatState->touchUserAndPeers($target);
     }
 
     /** Lift a ban. Clears the ban state and any recorded appeal. */
     public function unban(User $target): void
     {
-        $target->forceFill([
+        $this->locked($target, fn () => $target->forceFill([
             'banned_at' => null,
             'banned_by_user_id' => null,
             'ban_reason' => null,
             'ban_hides_content' => false,
-            'ban_appeal_message' => null,
-            'ban_appeal_at' => null,
-        ])->save();
+            ...self::NO_APPEAL,
+        ])->save());
         $this->chatState->touchUserAndPeers($target);
+    }
+
+    /**
+     * Call before adding a sanction to the account. An appeal that still waits
+     * stays for an admin to answer. One that was answered, or was left behind by
+     * an expired restriction, says nothing about the new sanction, so it goes.
+     */
+    public function beginSanction(User $target): void
+    {
+        $this->locked($target, function () use ($target): void {
+            if (! $target->hasAppealWaiting()) {
+                $target->forceFill(self::NO_APPEAL)->save();
+            }
+        });
+    }
+
+    /** Call after lifting a restriction: the appeal goes with the last sanction. */
+    public function endSanction(User $target): void
+    {
+        $this->locked($target, function () use ($target): void {
+            if (! $target->isUnderSanction()) {
+                $target->forceFill(self::NO_APPEAL)->save();
+            }
+        });
+    }
+
+    /**
+     * Store the person's appeal, replacing any earlier one. It waits for an
+     * admin again even when the earlier one was already answered.
+     *
+     * @return bool false when there is no sanction to appeal
+     */
+    public function submitAppeal(User $person, string $message): bool
+    {
+        return $this->locked($person, function () use ($person, $message): bool {
+            if (! $person->isUnderSanction()) {
+                return false;
+            }
+            $person->forceFill([
+                ...self::NO_APPEAL,
+                'ban_appeal_message' => $message,
+                'ban_appeal_at' => now(),
+            ])->saveOrFail();
+
+            return true;
+        });
+    }
+
+    /**
+     * Close the appeal and keep the sanction.
+     *
+     * @param  string  $version  {@see User::appealVersion()} of the appeal the admin read
+     * @param  string|null  $note  For admins only.
+     */
+    public function upholdAppeal(User $target, User $actor, string $version, ?string $note): AppealReview
+    {
+        return $this->locked($target, function () use ($target, $actor, $version, $note): AppealReview {
+            if (! $target->hasAppealWaiting()) {
+                return AppealReview::NotWaiting;
+            }
+            if (! hash_equals((string) $target->appealVersion(), $version)) {
+                return AppealReview::Changed;
+            }
+            $target->forceFill([
+                'ban_appeal_reviewed_at' => now(),
+                'ban_appeal_reviewed_by_user_id' => $actor->id,
+                'ban_appeal_review_note' => $this->clean($note),
+            ])->saveOrFail();
+
+            return AppealReview::Upheld;
+        });
     }
 
     /** @param string|null $note For admins only. */
@@ -60,6 +151,25 @@ final class AccountModeration
             'legal_hold_by_user_id' => null,
             'legal_hold_note' => null,
         ])->saveOrFail());
+    }
+
+    /**
+     * Run $work on the account as it is now, holding its row lock.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $work
+     * @return T
+     */
+    private function locked(User $user, Closure $work): mixed
+    {
+        return DB::transaction(static function () use ($user, $work): mixed {
+            $current = User::withTrashed()->lockForUpdate()->findOrFail($user->id);
+            $user->setRawAttributes($current->getAttributes(), sync: true);
+            $user->unsetRelation('restrictions')->unsetRelation('appealReviewedBy');
+
+            return $work();
+        });
     }
 
     private function clean(?string $text): ?string

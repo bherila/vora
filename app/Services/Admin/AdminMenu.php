@@ -22,7 +22,7 @@ class AdminMenu
         // Section, label, icon, route, whether this site has it, its queues, and the link's query.
         foreach ([
             [null, 'Work queue', 'inbox', 'admin.home', true, array_keys($counts ?? [])],
-            ['People', 'Users', 'users', 'admin.users', true, ['users']],
+            ['People', 'Users', 'users', 'admin.users', true, ['users', 'appeals']],
             ['People', 'Invites & signups', 'ticket', 'admin.invites', true],
             ['Events', 'Event upload review', 'calendar-check', 'events.index', $on('events'), ['events'], ['review' => 1]],
             ['Events', 'Manage attendees', 'users-round', 'events.organizer', $on('events')],

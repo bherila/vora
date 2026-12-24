@@ -117,6 +117,8 @@ class User extends Authenticatable implements MustVerifyEmail
         'remember_token',
         'pending_email',
         'pending_email_requested_at',
+        'ban_appeal_reviewed_by_user_id',
+        'ban_appeal_review_note',
     ];
 
     /**
@@ -135,6 +137,7 @@ class User extends Authenticatable implements MustVerifyEmail
             'banned_at' => 'datetime',
             'pending_email_requested_at' => 'datetime',
             'ban_appeal_at' => 'datetime',
+            'ban_appeal_reviewed_at' => 'datetime',
             'legal_hold_at' => 'datetime',
             'birth_date' => 'date',
             'profile_audience' => Audience::class,
@@ -237,6 +240,44 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->banned_at !== null;
     }
 
+    /** Banned or restricted right now, so there is something to appeal. */
+    public function isUnderSanction(): bool
+    {
+        return $this->isBanned() || $this->restrictions->contains(fn (UserRestriction $restriction): bool => $restriction->isActive());
+    }
+
+    /**
+     * An appeal waits for an administrator. Mirrors {@see self::scopeAppealWaiting()}.
+     */
+    public function hasAppealWaiting(): bool
+    {
+        return $this->ban_appeal_at !== null && $this->ban_appeal_reviewed_at === null && $this->isUnderSanction();
+    }
+
+    /**
+     * Accounts whose appeal no administrator has answered. An appeal left from
+     * a sanction that has since expired waits for nobody.
+     *
+     * @param  Builder<User>  $query
+     * @return Builder<User>
+     */
+    public function scopeAppealWaiting(Builder $query): Builder
+    {
+        return $query->whereNotNull('users.ban_appeal_at')
+            ->whereNull('users.ban_appeal_reviewed_at')
+            ->where(fn (Builder $sanctioned) => $sanctioned->whereNotNull('users.banned_at')
+                ->orWhereHas('restrictions', fn (Builder $restrictions) => $restrictions->active()));
+    }
+
+    /**
+     * Names one sent appeal, so an administrator can only close the one they
+     * read. The time alone would not do: it is stored to the second.
+     */
+    public function appealVersion(): ?string
+    {
+        return $this->ban_appeal_at === null ? null : hash('sha256', $this->ban_appeal_at->getTimestamp()."\n".$this->ban_appeal_message);
+    }
+
     /**
      * Whether the ban also hides the user's content from others. A ban without
      * this flag is "memorialized" — the account is gated but content stays visible.
@@ -305,6 +346,16 @@ class User extends Authenticatable implements MustVerifyEmail
     public function approvedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'approved_by_user_id');
+    }
+
+    /**
+     * The admin who read the current appeal and kept the sanction.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function appealReviewedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'ban_appeal_reviewed_by_user_id')->withTrashed();
     }
 
     /**

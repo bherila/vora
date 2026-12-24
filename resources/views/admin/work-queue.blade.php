@@ -25,6 +25,7 @@
         $queues = [
           'reports' => ['Abuse reports', 'Open abuse reports', 'Someone reported a person or something they shared', 'flag', route('admin.reports', ['status' => 'open'], false)],
           'users' => ['Accounts', 'Accounts awaiting approval', 'New people who can’t use the site yet', 'user-check', route('admin.users', ['status' => 'pending'], false)],
+          'appeals' => ['Appeals', 'Appeals to answer', 'A suspended or restricted person asked for another look', 'mail', route('admin.users', ['status' => 'appeals'], false)],
           'media' => ['Media', 'Media ready for review', isset($queueCounts['events']) ? 'New photos and videos, apart from Event uploads' : 'New photos and videos', 'image', route('admin.media', ['status' => 'pending'] + (isset($queueCounts['events']) ? ['events' => 'hide'] : []), false)],
           'media_requested' => ['Hidden media', 'Review requests for hidden media', 'An owner asked for another look at something an admin hid', 'eye-off', route('admin.media', ['status' => 'requested'], false)],
           'events' => ['Event uploads', 'Event uploads awaiting review', 'New photos and videos added to Events', 'calendar-check', route('events.index', ['review' => 1], false)],
@@ -35,7 +36,7 @@
         ];
         $waiting = array_filter($queueCounts);
         // Usually empty, so they are only worth a mention when something waits.
-        $clear = array_diff_key($queueCounts, $waiting, ['users' => 0, 'media_requested' => 0, 'interests' => 0]);
+        $clear = array_diff_key($queueCounts, $waiting, ['users' => 0, 'appeals' => 0, 'media_requested' => 0, 'interests' => 0]);
         $hidden = array_diff_key(['events' => 'Event uploads', 'stories' => 'Stories', 'posts' => 'Feed posts', 'interests' => 'Interest requests'], $queueCounts);
       @endphp
       @if ($waiting === [])

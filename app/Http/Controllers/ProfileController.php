@@ -23,6 +23,7 @@ use App\Services\Media\AccountStorageUsage;
 use App\Services\Media\MediaResponseService;
 use App\Services\Media\MediaService;
 use App\Services\Media\MediaUploadService;
+use App\Services\Moderation\AccountModeration;
 use App\Services\Moderation\RestrictionGate;
 use App\Services\Profile\RecentProfileTrail;
 use Illuminate\Http\JsonResponse;
@@ -242,7 +243,8 @@ class ProfileController extends Controller
 
     /**
      * The ban notice page. Non-banned users are sent home. Bootstraps the ban
-     * reason and any prior appeal for the React page.
+     * reason, any prior appeal and when it was reviewed for the React page. Who
+     * reviewed it and their note stay with the admins.
      */
     public function bannedPage(Request $request): RedirectResponse|View
     {
@@ -257,6 +259,7 @@ class ProfileController extends Controller
                 'reason' => $user->ban_reason,
                 'appeal_message' => $user->ban_appeal_message,
                 'appeal_at' => $user->ban_appeal_at?->toIso8601String(),
+                'appeal_reviewed_at' => $user->ban_appeal_reviewed_at?->toIso8601String(),
             ]],
         ]);
     }
@@ -277,15 +280,16 @@ class ProfileController extends Controller
                 'restrictions' => $restrictions->subjectPayload($user),
                 'appeal_message' => $user->ban_appeal_message,
                 'appeal_at' => $user->ban_appeal_at?->toIso8601String(),
+                'appeal_reviewed_at' => $user->ban_appeal_reviewed_at?->toIso8601String(),
             ]],
         ]);
     }
 
     /**
-     * Banned user's appeal to the admin. Stored on the account and surfaced in
-     * the admin users UI; reachable while banned (see EnsureNotBanned).
+     * A banned or restricted person's appeal. Stored on the account and listed
+     * in the admin work queue; reachable while banned (see EnsureNotBanned).
      */
-    public function appeal(BanAppealRequest $request, RestrictionGate $restrictions): JsonResponse
+    public function appeal(BanAppealRequest $request, AccountModeration $moderation): JsonResponse
     {
         $user = $request->user();
 
@@ -293,14 +297,9 @@ class ProfileController extends Controller
             return response()->json(['success' => false, 'message' => 'Unauthenticated.'], 401);
         }
 
-        if (! $user->isBanned() && $restrictions->activeFor($user)->isEmpty()) {
+        if (! $moderation->submitAppeal($user, $request->validated('message'))) {
             return response()->json(['success' => false, 'message' => 'Your account has no active sanction to appeal.'], 422);
         }
-
-        $user->forceFill([
-            'ban_appeal_message' => $request->validated('message'),
-            'ban_appeal_at' => now(),
-        ])->save();
 
         return response()->json(['success' => true, 'message' => 'Your appeal has been submitted.']);
     }

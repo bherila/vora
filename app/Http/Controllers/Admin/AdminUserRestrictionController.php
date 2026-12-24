@@ -8,6 +8,7 @@ use App\Http\Requests\Admin\StoreUserRestrictionRequest;
 use App\Models\User;
 use App\Models\UserRestriction;
 use App\Services\Admin\AdminActivityLog;
+use App\Services\Moderation\AccountModeration;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -15,6 +16,8 @@ use Symfony\Component\HttpFoundation\Response;
 
 class AdminUserRestrictionController extends Controller
 {
+    public function __construct(private readonly AccountModeration $moderation) {}
+
     public function index(User $user): JsonResponse
     {
         return response()->json([
@@ -41,6 +44,7 @@ class AdminUserRestrictionController extends Controller
                 ], Response::HTTP_CONFLICT);
             }
 
+            $this->moderation->beginSanction($user);
             $restriction = $user->restrictions()->create([
                 'capability' => $capability,
                 'restricted_by_user_id' => $request->user()?->id,
@@ -71,6 +75,7 @@ class AdminUserRestrictionController extends Controller
                     'lifted_at' => now(),
                     'lifted_by_user_id' => $request->user()?->id,
                 ])->save();
+                $this->moderation->endSanction($user);
                 app(AdminActivityLog::class)->record($request, AdminActivityLog::RESTRICTION_LIFTED, $user, [
                     'capability' => $restriction->capability->value,
                 ]);

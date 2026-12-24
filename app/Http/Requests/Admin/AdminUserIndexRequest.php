@@ -7,7 +7,7 @@ use Illuminate\Validation\Rule;
 
 class AdminUserIndexRequest extends FormRequest
 {
-    public const STATUSES = ['all', 'pending', 'restricted', 'banned', 'admins', 'deleted'];
+    public const STATUSES = ['all', 'pending', 'appeals', 'restricted', 'banned', 'admins', 'deleted'];
 
     public function authorize(): bool
     {

@@ -97,6 +97,16 @@ final class RateLimits
      */
     public const ADMIN_USER_INVITES_PER_MINUTE = 20;
 
+    /** Closing an appeal with the sanction kept (POST /api/admin/users/{user}/appeal/uphold), per administrator. */
+    public const ADMIN_APPEAL_REVIEWS_PER_MINUTE = 30;
+
+    /**
+     * Sending an appeal (POST /api/account/appeal), per account. Each one opens
+     * the appeal again and voids a review in progress, so a person can add to
+     * theirs but cannot keep an administrator from ever closing it.
+     */
+    public const APPEALS_PER_HOUR = 10;
+
     /** "Delete all not submitted" and discarding a batch, per account; each call deletes up to 500. */
     public const UPLOAD_DISCARD_PER_MINUTE = 10;
 
@@ -147,6 +157,15 @@ final class RateLimits
             ], 429, $headers)));
         RateLimiter::for('admin-user-invites', fn (Request $request): Limit => Limit::perMinute(self::ADMIN_USER_INVITES_PER_MINUTE)
             ->by('admin-user-invites:'.self::subject($request)));
+
+        RateLimiter::for('admin-appeal-reviews', fn (Request $request): Limit => Limit::perMinute(self::ADMIN_APPEAL_REVIEWS_PER_MINUTE)
+            ->by('admin-appeal-reviews:'.self::subject($request)));
+        RateLimiter::for('account-appeal', fn (Request $request): Limit => Limit::perHour(self::APPEALS_PER_HOUR)
+            ->by('account-appeal:'.self::subject($request))
+            ->response(fn (Request $request, array $headers) => response()->json([
+                'success' => false,
+                'message' => 'You have changed your appeal several times. Try again later.',
+            ], 429, $headers)));
 
         foreach (self::ADMIN_DERIVATIVE_PER_MINUTE as $name => $perMinute) {
             RateLimiter::for($name, fn (Request $request): Limit => Limit::perMinute($perMinute)->by($name.':'.($request->user() !== null

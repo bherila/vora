@@ -233,7 +233,7 @@ Route::middleware('auth')->group(function () {
     // deactivate, delete, or sign out.
     Route::get('/account/banned', [ProfileController::class, 'bannedPage'])->name('account.banned');
     Route::get('/account/restrictions', [ProfileController::class, 'restrictionsPage'])->name('account.restrictions');
-    Route::post('/api/account/appeal', [ProfileController::class, 'appeal'])->name('account.appeal');
+    Route::post('/api/account/appeal', [ProfileController::class, 'appeal'])->middleware('throttle:account-appeal')->name('account.appeal');
 
 });
 
@@ -632,6 +632,8 @@ Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('api/admin')->
     Route::patch('/users/{user}', [AdminUserController::class, 'update']);
     Route::post('/users/{user}/ban', [AdminUserController::class, 'ban']);
     Route::post('/users/{user}/unban', [AdminUserController::class, 'unban']);
+    // Read the appeal, keep the ban or restriction. Lifting either answers it too.
+    Route::post('/users/{user}/appeal/uphold', [AdminUserController::class, 'upholdAppeal'])->middleware('throttle:admin-appeal-reviews');
     Route::post('/users/{user}/legal-hold', [AdminUserController::class, 'legalHold']);
     Route::get('/users/{user}/restrictions', [AdminUserRestrictionController::class, 'index']);
     Route::post('/users/{user}/restrictions', [AdminUserRestrictionController::class, 'store']);

@@ -2,14 +2,17 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\AppealReview;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\AdminBanUserRequest;
 use App\Http\Requests\Admin\AdminIssueInvitesRequest;
 use App\Http\Requests\Admin\AdminLegalHoldRequest;
+use App\Http\Requests\Admin\AdminUpholdAppealRequest;
 use App\Http\Requests\Admin\AdminUserIndexRequest;
 use App\Http\Requests\Admin\AdminUserUpdateRequest;
 use App\Models\InviteGrant;
 use App\Models\User;
+use App\Models\UserRestriction;
 use App\Services\Admin\AdminActivityLog;
 use App\Services\Admin\AttendeeAccess;
 use App\Services\Auth\ApplicationAdministrators;
@@ -67,7 +70,7 @@ class AdminUserController extends Controller
     {
         $query = $this->usersForStatus($request->validated('status', 'all'));
         $this->access->search($query, (string) $request->validated('search', ''));
-        $page = $query->with(['invitedBy:id,display_name', 'restrictions'])
+        $page = $query->with(['invitedBy:id,display_name', 'restrictions', 'appealReviewedBy:id,name,display_name,deleted_at'])
             ->orderByDesc('id')->paginate(30);
         $balances = $this->inviteBalances($page->getCollection()->modelKeys(), $request->user());
         $defaultStorageLimit = $this->settings->defaultStorageLimitBytes();
@@ -109,6 +112,7 @@ class AdminUserController extends Controller
 
         return match ($status) {
             'pending' => $this->access->pending($query),
+            'appeals' => $this->access->appealing($query),
             'restricted' => $query->whereHas('restrictions', fn (Builder $restrictions) => $restrictions->active()),
             'banned' => $query->whereNotNull('banned_at'),
             // User::isAdmin() also recognizes the primary account without a flag.
@@ -332,6 +336,40 @@ class AdminUserController extends Controller
         });
 
         return response()->json(['success' => true, 'data' => $this->present($user, $this->settings->defaultStorageLimitBytes())]);
+    }
+
+    /**
+     * Mark the person's appeal reviewed with the ban or restriction kept. Only
+     * the appeal the admin read can be closed: one sent since stays open, and
+     * the answer carries it so the page can show it.
+     */
+    public function upholdAppeal(AdminUpholdAppealRequest $request, User $user): JsonResponse
+    {
+        $data = $request->validated();
+        $result = DB::transaction(function () use ($request, $user, $data): AppealReview {
+            $result = $this->moderation->upholdAppeal($user, $request->user(), $data['appeal_version'], $data['note'] ?? null);
+            if ($result === AppealReview::Upheld) {
+                $this->activity->record($request, AdminActivityLog::APPEAL_UPHELD, $user, [
+                    'suspended' => $user->isBanned(),
+                    'capabilities' => array_values($user->restrictions->filter(fn (UserRestriction $restriction): bool => $restriction->isActive())
+                        ->map(fn (UserRestriction $restriction): string => $restriction->capability->value)->unique()->all()),
+                    'note_added' => $user->ban_appeal_review_note !== null,
+                ]);
+            }
+
+            return $result;
+        });
+        $message = match ($result) {
+            AppealReview::Upheld => null,
+            AppealReview::Changed => 'This person has changed their appeal since you opened it. Read the new one, then decide.',
+            AppealReview::NotWaiting => 'This appeal is no longer waiting for an answer.',
+        };
+
+        return response()->json([
+            'success' => $message === null,
+            ...($message === null ? [] : ['message' => $message]),
+            'data' => $this->present($user, $this->settings->defaultStorageLimitBytes()),
+        ], $message === null ? 200 : 409);
     }
 
     /**
@@ -584,6 +622,11 @@ class AdminUserController extends Controller
             'ban_hides_content' => (bool) $user->ban_hides_content,
             'ban_appeal_message' => $user->ban_appeal_message,
             'ban_appeal_at' => $user->ban_appeal_at?->toIso8601String(),
+            'appeal_waiting' => $user->hasAppealWaiting(),
+            'appeal_version' => $user->appealVersion(),
+            'appeal_reviewed_at' => $user->ban_appeal_reviewed_at?->toIso8601String(),
+            'appeal_reviewed_by' => $user->appealReviewedBy?->display_name ?? $user->appealReviewedBy?->name,
+            'appeal_review_note' => $user->ban_appeal_review_note,
             'is_on_legal_hold' => $user->isOnLegalHold(),
             'legal_hold_note' => $user->legal_hold_note,
             'referrer_user_id' => $referrer?->id,
