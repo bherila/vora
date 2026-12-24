@@ -105,9 +105,16 @@ interface MediaCardProps {
   onSelectedChange?: ((checked: boolean) => void) | undefined;
 }
 
+/** What a tile without a picture says instead, or null when it has one. */
+function placeholderText(item: MediaItem): string | null {
+  if (item.thumbnail_url ?? (item.type === 'photo' ? item.url : null)) return null;
+  return item.upload_status === 'ready' ? 'No preview' : 'Processing…';
+}
+
 function MediaCard({ item, actions, href, compact, priority, selected, onSelectedChange, windowPreviews }: MediaCardProps) {
   const { ref, visible } = useNearbyPreview(windowPreviews, priority);
   const label = item.title || item.original_filename || 'Untitled media';
+  const placeholder = placeholderText(item);
   const safeHref = safeInternalUrl(href);
   const versionCount = item.versions?.count ?? 0;
   const preview = (
@@ -133,7 +140,7 @@ function MediaCard({ item, actions, href, compact, priority, selected, onSelecte
           </label>
         )}
         {safeHref ? (
-          <a href={safeHref} className="block" aria-label={`Open ${label}`}>
+          <a href={safeHref} className="block" aria-label={placeholder ? `Open ${label}, ${placeholder}` : `Open ${label}`}>
             {preview}
           </a>
         ) : preview}
@@ -216,7 +223,7 @@ export function MediaThumbnail({ item, priority = false }: MediaThumbnailProps) 
 
   return (
     <span className="flex h-full w-full items-center justify-center text-xs text-muted-foreground">
-      {item.upload_status === 'ready' ? 'No preview' : 'Processing…'}
+      {placeholderText(item)}
     </span>
   );
 }

@@ -405,7 +405,7 @@ describe('FollowProfilePage (/me)', () => {
     expect(screen.queryByRole('button', { name: /^(Message|Follow back|Send follow request)$/ })).toBeNull();
     expect(screen.queryByText('accepted')).toBeNull();
     expect(screen.queryByText('Hello there.')).toBeNull();
-    expect(screen.queryByRole('tablist', { name: 'Profile content' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Profile content' })).toBeNull();
     expect(screen.getByRole('heading', { name: 'You blocked this account' })).toBeInTheDocument();
     expect(screen.queryByTestId('profile-location')).toBeNull();
     expect(fetchWrapper.get).not.toHaveBeenCalledWith('/api/users/7'); // Blocked profiles return 404.

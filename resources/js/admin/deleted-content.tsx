@@ -283,7 +283,7 @@ export function AdminDeletedContentPage() {
 
   return (
     <AdminPage title="Deleted content" description="Restore retained user-deleted content or permanently remove it.">
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Deleted content type">
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Deleted content type">
         {TABS.map((item) => (
           <Button
             key={item.value}

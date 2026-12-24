@@ -588,7 +588,7 @@ export function FollowProfilePage() {
           <div className="min-w-0 space-y-4">
           {profile.is_self && <LatestStrip userId={userId} identity={identity} />}
 
-          <div className="flex flex-wrap gap-2" role="tablist" aria-label="Profile content">
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Profile content">
             {tabs.map(({ key, label, icon: Icon }) => (
               <Button key={key} type="button" size="sm" variant={activeTab === key ? 'default' : 'outline'} aria-pressed={activeTab === key} onClick={() => setTab(key)}>
                 <Icon className="h-4 w-4" /> {label}
