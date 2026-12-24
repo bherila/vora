@@ -7,12 +7,13 @@ use App\Notifications\Concerns\DeliversWebPush;
 use App\Notifications\Concerns\HasDatabaseActor;
 use App\Notifications\Concerns\RequiresSiteFeatures;
 use App\Notifications\Concerns\SuppressesMutedActor;
+use App\Notifications\Contracts\RechecksPush;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Notification;
 use NotificationChannels\WebPush\WebPushMessage;
 
-class CoAuthorInviteAccepted extends Notification implements ShouldQueue
+class CoAuthorInviteAccepted extends Notification implements RechecksPush, ShouldQueue
 {
     use DeliversWebPush;
     use HasDatabaseActor;

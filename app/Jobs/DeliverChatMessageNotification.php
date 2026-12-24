@@ -8,7 +8,6 @@ use App\Models\User;
 use App\Notifications\ChatMessageWakeup;
 use App\Services\Chat\ChatGate;
 use App\Support\InstanceFeatures;
-use App\Support\MuteGraph;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -54,16 +53,9 @@ final class DeliverChatMessageNotification implements ShouldQueue
         $recipient = $recipientParticipant?->user;
 
         if (! $recipient instanceof User
-            || ! $recipient->notify_message
-            || ! $recipient->isActive()
-            || $recipient->isBanned()
-            || ! $message->sender->isActive()
-            || $message->sender->isBanned()
-            || $recipientParticipant->unread_count < 1
             || ($recipientParticipant->last_read_message_id !== null
                 && $recipientParticipant->last_read_message_id >= $message->id)
-            || ! $gate->mayRead($recipient, $message->conversation)
-            || MuteGraph::isMutedIdentity($recipient->id, $message->sender_user_id, null)) {
+            || ! $gate->mayWake($recipient, $message->conversation)) {
             return;
         }
 

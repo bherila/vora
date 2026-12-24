@@ -3,9 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
-use App\Support\BlockGraph;
-use App\Support\MuteGraph;
-use App\Support\NotificationFeatures;
+use App\Support\BellNotifications;
 use App\Support\PaginationMeta;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -20,10 +18,7 @@ class NotificationController extends Controller
     public function index(Request $request): JsonResponse
     {
         $viewer = $request->user();
-        $query = $viewer->notifications()->getQuery();
-        BlockGraph::notificationsVisibleTo($query, $viewer);
-        MuteGraph::excludeMutedNotifications($query, $viewer->id);
-        NotificationFeatures::hideUnavailable($query);
+        $query = BellNotifications::visibleTo($viewer);
         $paginator = $query->paginate((int) config('media.page_size', 24));
 
         $meta = PaginationMeta::from($paginator);
@@ -45,10 +40,7 @@ class NotificationController extends Controller
     public function unreadCount(Request $request): JsonResponse
     {
         $viewer = $request->user();
-        $query = $viewer->unreadNotifications()->getQuery();
-        BlockGraph::notificationsVisibleTo($query, $viewer);
-        MuteGraph::excludeMutedNotifications($query, $viewer->id);
-        NotificationFeatures::hideUnavailable($query);
+        $query = BellNotifications::visibleTo($viewer)->whereNull('read_at');
 
         return response()->json([
             'success' => true,
@@ -59,10 +51,7 @@ class NotificationController extends Controller
     public function markRead(Request $request, string $id): JsonResponse
     {
         $viewer = $request->user();
-        $query = $viewer->notifications()->getQuery()->whereKey($id);
-        BlockGraph::notificationsVisibleTo($query, $viewer);
-        MuteGraph::excludeMutedNotifications($query, $viewer->id);
-        NotificationFeatures::hideUnavailable($query);
+        $query = BellNotifications::visibleTo($viewer)->whereKey($id);
         $notification = $query->first();
         if ($notification === null) {
             return response()->json(['success' => false, 'message' => 'Not found.'], 404);
@@ -76,10 +65,7 @@ class NotificationController extends Controller
     public function markAllRead(Request $request): JsonResponse
     {
         $viewer = $request->user();
-        $query = $viewer->unreadNotifications()->getQuery();
-        BlockGraph::notificationsVisibleTo($query, $viewer);
-        MuteGraph::excludeMutedNotifications($query, $viewer->id);
-        NotificationFeatures::hideUnavailable($query);
+        $query = BellNotifications::visibleTo($viewer)->whereNull('read_at');
         $query->update(['read_at' => now()]);
 
         return response()->json(['success' => true]);

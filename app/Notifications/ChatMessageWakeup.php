@@ -2,7 +2,12 @@
 
 namespace App\Notifications;
 
+use App\Models\ChatConversation;
+use App\Models\User;
 use App\Notifications\Concerns\RequiresSiteFeatures;
+use App\Notifications\Contracts\RechecksPush;
+use App\Notifications\Middleware\OnlyIfStillAllowed;
+use App\Services\Chat\ChatGate;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Notification;
@@ -10,7 +15,7 @@ use NotificationChannels\WebPush\WebPushChannel;
 use NotificationChannels\WebPush\WebPushMessage;
 
 /** Best-effort browser wakeup. Durable chat state never depends on this. */
-final class ChatMessageWakeup extends Notification implements ShouldQueue
+final class ChatMessageWakeup extends Notification implements RechecksPush, ShouldQueue
 {
     use Queueable;
     use RequiresSiteFeatures;
@@ -43,6 +48,19 @@ final class ChatMessageWakeup extends Notification implements ShouldQueue
             'conversation_id' => $this->conversationUlid,
             'url' => "/messages/{$this->conversationUlid}",
         ];
+    }
+
+    /** @return list<object> */
+    public function middleware(object $notifiable, string $channel): array
+    {
+        return [new OnlyIfStillAllowed];
+    }
+
+    public function pushStillAllowed(User $recipient): bool
+    {
+        $conversation = ChatConversation::query()->with('participants.user')->where('ulid', $this->conversationUlid)->first();
+
+        return $conversation !== null && app(ChatGate::class)->mayWake($recipient, $conversation);
     }
 
     public function toWebPush(object $notifiable, Notification $notification): WebPushMessage

@@ -10,6 +10,7 @@ use App\Notifications\Concerns\DeliversWebPush;
 use App\Notifications\Concerns\HasDatabaseActor;
 use App\Notifications\Concerns\RequiresSiteFeatures;
 use App\Notifications\Concerns\SuppressesMutedActor;
+use App\Notifications\Contracts\RechecksPush;
 use App\Services\Events\EventAccess;
 use App\Support\InstanceFeatures;
 use Illuminate\Bus\Queueable;
@@ -20,7 +21,7 @@ use NotificationChannels\WebPush\WebPushMessage;
 /**
  * Sent to a post's author when someone comments on it.
  */
-class PostCommentedOn extends Notification implements ShouldQueue
+class PostCommentedOn extends Notification implements RechecksPush, ShouldQueue
 {
     use DeliversWebPush;
     use HasDatabaseActor;
@@ -91,6 +92,11 @@ class PostCommentedOn extends Notification implements ShouldQueue
         }
 
         return '/events?item='.$item->ulid;
+    }
+
+    protected function subjectStillVisibleTo(User $recipient): bool
+    {
+        return Post::query()->whereKey($this->post->id)->exists();
     }
 
     public function toWebPush(object $notifiable, Notification $notification): WebPushMessage
