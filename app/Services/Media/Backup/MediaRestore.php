@@ -13,16 +13,19 @@ final class MediaRestore
     public function __construct(private readonly StoredUploads $uploads) {}
 
     /**
-     * Verified copies of one original.
+     * Copies of one original that are there and were verified.
      *
      * @return array<string, int> size by copy id
      */
     public function copies(string $disk, string $key): array
     {
+        $backup = $this->backup();
+        $stored = iterator_to_array($backup->list(BackupLayout::MEDIA."{$disk}/{$key}/"));
         $copies = [];
-        foreach ($this->backup()->list(BackupLayout::RECEIPTS."{$disk}/{$key}/") as $name => $_) {
+        foreach ($backup->list(BackupLayout::RECEIPTS."{$disk}/{$key}/") as $name => $_) {
             $copy = BackupLayout::parse($name);
-            if ($copy !== null && $copy['key'] === $key) {
+            if ($copy !== null && $copy['key'] === $key
+                && ($stored[BackupLayout::media($disk, $key, $copy['copy_id'])]['size'] ?? null) === $copy['size']) {
                 $copies[$copy['copy_id']] = $copy['size'];
             }
         }

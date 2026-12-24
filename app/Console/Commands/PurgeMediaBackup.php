@@ -6,6 +6,7 @@ use App\Services\Media\Backup\BackupException;
 use App\Services\Media\Backup\BackupMonitor;
 use App\Services\Media\Backup\BackupPurge;
 use App\Services\Media\Backup\ErasableBackupBucket;
+use App\Services\Media\Backup\MediaRestore;
 use Illuminate\Console\Command;
 use Throwable;
 
@@ -20,7 +21,7 @@ final class PurgeMediaBackup extends Command
 
     protected $description = 'Remove the backup\'s copies of uploads this site permanently deleted';
 
-    public function handle(BackupMonitor $monitor, BackupPurge $purge): int
+    public function handle(BackupMonitor $monitor, BackupPurge $purge, MediaRestore $restore): int
     {
         $problems = $monitor->configurationProblems();
         $days = (string) $this->option('older-than');
@@ -49,6 +50,15 @@ final class PurgeMediaBackup extends Command
             // be in the backup before this one leaves it.
             if ($monitor->lastSuccess() === null || $monitor->staleReason() !== null) {
                 $this->error('No complete backup has finished recently, so nothing was deleted. Fix that first: php artisan media:backup-check');
+
+                return self::FAILURE;
+            }
+
+            // If that other name's file was lost before it was backed up, the
+            // deleted file's copy may be the only one left.
+            $lost = count(array_filter($restore->missing(), fn (array $file): bool => $file['copies'] === []));
+            if ($lost > 0) {
+                $this->error("{$lost} file(s) of finished uploads are in neither storage nor the backup, so nothing was deleted: a copy this would delete may be the last one. See docs/media/backup.md.");
 
                 return self::FAILURE;
             }

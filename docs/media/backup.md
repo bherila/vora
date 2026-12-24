@@ -50,6 +50,14 @@ private infrastructure notes, not here.
   Run it monthly, and after any request to erase someone's data. It covers files the site
   recorded as permanently deleted at least 30 days ago (`--older-than`, minimum 7). A file
   that is merely missing is never touched. The key is used for that run and not stored.
+
+  It refuses to delete while a finished upload's file is in neither storage nor the backup.
+  The site sometimes moves a photo to a new key and deletes the old one, so a copy under the
+  old key may be the last one. `php artisan media:backup-restore missing` names the lost
+  files. Look for an earlier copy of each upload in the older lists, by its `ulid`, and
+  restore it with `--key=<old key> --as=<lost key>`. If there is none, permanently delete the
+  upload on the site.
+
   With versioning on, the old version goes when the bucket's rule for old versions expires it.
 
 ## Set up

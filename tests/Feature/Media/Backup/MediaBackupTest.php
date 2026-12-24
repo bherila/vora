@@ -580,8 +580,32 @@ final class MediaBackupTest extends TestCase
         $this->purge('eraser')->expectsOutputToContain('Deleted the backup copies of 1 file(s).')->assertSuccessful()->run();
         $this->assertSame($keep, $this->backup->keys('media/'));
         $this->assertCount(3, $this->backup->keys('receipts/'));
-        $this->assertSame([], $this->photos->calls);
+        $this->assertSame(['ListObjectsV2'], array_values(array_unique(array_column($this->photos->calls, 0))), 'A purge only looks at the originals.');
         $this->assertStringNotContainsString('typed-secret', implode("\n", $this->logged));
+    }
+
+    public function test_a_purge_refuses_while_a_replacement_is_lost_and_was_never_backed_up(): void
+    {
+        $this->photos->mayDelete = ['site-key'];
+        $this->backup->mayDelete = ['eraser'];
+        $photo = $this->photo('photo');
+        $this->backUp();
+        [$oldKey, $oldObject, $newKey] = [$photo->object_key, $photo->original_object_id, 'uploads/moved.jpg'];
+
+        // The site moves it to a new key, which is lost before the next run.
+        $photo->update(['object_key' => $newKey]);
+        $this->assertSame([], $this->photos->objects);
+        DB::table('media_objects')->where('id', $oldObject)->update(['retired_at' => now()->subDays(31)]);
+        $this->command('media:backup')->expectsOutputToContain('1 missing from storage')->assertSuccessful()->run();
+
+        $this->command('media:backup-purge', ['--apply' => true])->expectsOutputToContain('1 file(s) of finished uploads are in neither storage nor the backup')->assertFailed()->run();
+        $this->assertCount(1, $this->backup->keys('media/'));
+
+        // The old copy can take its place. Once that is backed up, the purge goes ahead.
+        $this->command('media:backup-restore', ['what' => 'file', '--disk' => 'photos', '--key' => $oldKey, '--as' => $newKey, '--apply' => true])->assertSuccessful()->run();
+        $this->backUp();
+        $this->purge('eraser')->expectsOutputToContain('Deleted the backup copies of 1 file(s).')->assertSuccessful()->run();
+        $this->assertSame([$this->copyOf('photos', $newKey)], $this->backup->keys('media/'));
     }
 
     public function test_a_purge_refuses_a_short_wait_or_an_overdue_backup(): void
