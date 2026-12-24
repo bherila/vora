@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
 
+import { AdminPage } from '@/admin/AdminPage';
 import { ExploreSettingsCard } from '@/admin/ExploreSettingsCard';
 import { HeifOriginalReview } from '@/admin/HeifOriginalReview';
 import { type ModerationAction, reviewRequest, runReviewBatch } from '@/admin/mediaReview';
@@ -687,14 +688,10 @@ export function AdminMediaPage() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8">
-      <h1 className="mb-2 text-2xl font-bold">Media review</h1>
-      <p className="mb-6 text-muted-foreground">
-        Check that uploaded photos and videos follow the Terms of Service and Acceptable Use Policy. Uploaders cannot see this review status.
-      </p>
-      <Button asChild type="button" size="sm" variant="outline" className="mb-6">
-        <a href="/admin/media-duplicates">Review cross-account duplicate clusters</a>
-      </Button>
+    <AdminPage
+      title="Media review"
+      description="Check that uploaded photos and videos follow the Terms of Service and Acceptable Use Policy. Uploaders cannot see this review status."
+    >
       <ExploreSettingsCard />
       <MediaTagSettings />
       {preparingVideos > 0 && (
@@ -975,7 +972,7 @@ export function AdminMediaPage() {
         </div>
       )}
       <Toaster position="top-right" richColors closeButton />
-    </div>
+    </AdminPage>
   );
 }
 

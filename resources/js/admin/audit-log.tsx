@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { BROWSING_PAGE_WIDTH } from '@/components/page-width';
+import { AdminPage } from '@/admin/AdminPage';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -129,11 +129,10 @@ export function AuditLogPage() {
     setQuery({ userId: draft.userId.trim(), event: draft.event.trim(), email: draft.email.trim(), perPage: draft.perPage, page: 1 });
   }
 
-  return <div className={`${BROWSING_PAGE_WIDTH} space-y-6 px-4 py-8`}>
-    <div>
-      <h1 className="text-2xl font-bold">Sign-in &amp; admin activity</h1>
-      <p className="mt-1 text-sm text-muted-foreground">Sign-ins and other access events, and changes administrators made to accounts and to the site, such as suspensions, legal holds, restrictions, deletions and page edits. Provider directory events are separate. Details show selected fields; credential and session data, and text admins typed, are omitted.</p>
-    </div>
+  return <AdminPage
+    title="Sign-in & admin activity"
+    description="Sign-ins and other access events, and changes administrators made to accounts and to the site, such as suspensions, legal holds, restrictions, deletions and page edits. Provider directory events are separate. Details show selected fields; credential and session data, and text admins typed, are omitted."
+  >
     <form onSubmit={applyFilters} className="flex flex-wrap items-end gap-3">
       <div className="grid gap-1"><Label htmlFor="audit-user">Local user ID</Label><Input id="audit-user" type="number" min="1" max={Number.MAX_SAFE_INTEGER} step="1" value={draft.userId} onChange={(event) => setDraft({ ...draft, userId: event.target.value })} /></div>
       <div className="grid min-w-48 flex-1 gap-1"><Label htmlFor="audit-email">Email (exact)</Label><Input id="audit-email" type="search" maxLength={255} value={draft.email} onChange={(event) => setDraft({ ...draft, email: event.target.value })} /></div>
@@ -167,7 +166,7 @@ export function AuditLogPage() {
         <Button variant="outline" disabled={response.current_page >= response.last_page} onClick={() => setQuery({ ...query, page: response.current_page + 1 })}>Next</Button>
       </nav>
     </>}
-  </div>;
+  </AdminPage>;
 }
 
 const mountEl = document.getElementById('admin-audit-log');

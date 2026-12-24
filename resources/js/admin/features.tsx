@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { AdminPage } from '@/admin/AdminPage';
 import {
   type AuditEntry,
   consequences,
@@ -17,7 +18,6 @@ import {
   type SitePreferenceRow,
   unmetRequirements,
 } from '@/admin/site-features';
-import { READING_PAGE_WIDTH } from '@/components/page-width';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -224,25 +224,22 @@ export function AdminFeaturesPage() {
 
   if (state === null) {
     return (
-      <div className={`${READING_PAGE_WIDTH} space-y-4`}>
-        <h1 className="text-2xl font-semibold">Features</h1>
+      <AdminPage title="Features" width="reading">
         {loadError ? <p role="alert" className="text-sm text-destructive">{loadError}</p> : <p role="status">Loading features…</p>}
-      </div>
+      </AdminPage>
     );
   }
 
-  const visiblePreferences = state.preferences.filter((preference) => preferenceApplies(preference, features));
+  // The site color is chosen on Admin → Appearance, where it can be previewed.
+  const visiblePreferences = state.preferences.filter((preference) => preference.key !== 'accent' && preferenceApplies(preference, features));
   const locked = saving || stale;
 
   return (
-    <div className={`${READING_PAGE_WIDTH} space-y-8`}>
-      <header className="space-y-2">
-        <h1 className="text-2xl font-semibold">Features</h1>
-        <p className="text-sm text-muted-foreground">
-          Choose what this site offers. Turning a feature off hides it everywhere without deleting anything, and turning it on publishes nothing.
-          All changes are saved together.
-        </p>
-      </header>
+    <AdminPage
+      width="reading"
+      title="Features"
+      description="Choose what this site offers. Turning a feature off hides it everywhere without deleting anything, and turning it on publishes nothing. All changes are saved together."
+    >
 
       <div ref={problemRef} tabIndex={-1} className="space-y-3 outline-none">
         {stale && (
@@ -266,7 +263,7 @@ export function AdminFeaturesPage() {
 
       <form className="space-y-8" onSubmit={(event) => { event.preventDefault(); void save(); }}>
         <fieldset className="space-y-2">
-          <legend className="text-lg font-semibold">Available features</legend>
+          <legend className="text-lg font-semibold text-ui-title">Available features</legend>
           <ul className="divide-y">
             {state.features.map((feature) => (
               <FeatureSwitch key={feature.key} feature={feature} features={state.features} values={features} disabled={locked} onChange={setFeature} />
@@ -300,7 +297,7 @@ export function AdminFeaturesPage() {
 
         <section aria-labelledby="site-preferences-heading" className="space-y-6">
           <div className="space-y-1">
-            <h2 id="site-preferences-heading" className="text-lg font-semibold">Site preferences</h2>
+            <h2 id="site-preferences-heading" className="text-lg font-semibold text-ui-title">Site preferences</h2>
             <p className="text-sm text-muted-foreground">These change how the site works, not what it offers. Preferences for a feature that is off are hidden.</p>
           </div>
           {visiblePreferences.map((preference) => (
@@ -332,8 +329,9 @@ export function AdminFeaturesPage() {
       </form>
 
       <section aria-labelledby="related-settings-heading" className="space-y-2">
-        <h2 id="related-settings-heading" className="text-lg font-semibold">Related settings</h2>
+        <h2 id="related-settings-heading" className="text-lg font-semibold text-ui-title">Related settings</h2>
         <ul className="list-disc space-y-1 pl-4 text-sm">
+          <li><a className="underline underline-offset-4" href="/admin/app-icon">Appearance</a>: the site color, app icon and Home Screen name.</li>
           <li><a className="underline underline-offset-4" href="/admin/invites">Invites &amp; signups</a>: registration and age requirements.</li>
           <li><a className="underline underline-offset-4" href="/admin/users">Users</a>: Library access, storage limits and upload review for each account.</li>
           <li><a className="underline underline-offset-4" href="/admin/media">Media review</a>: uploads waiting for review.</li>
@@ -341,10 +339,10 @@ export function AdminFeaturesPage() {
       </section>
 
       <section aria-labelledby="recent-changes-heading" className="space-y-2">
-        <h2 id="recent-changes-heading" className="text-lg font-semibold">Recent changes</h2>
+        <h2 id="recent-changes-heading" className="text-lg font-semibold text-ui-title">Recent changes</h2>
         <RecentChanges entries={state.changes} />
       </section>
-    </div>
+    </AdminPage>
   );
 }
 

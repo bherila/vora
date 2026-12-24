@@ -2,6 +2,7 @@ import { InvitationTree } from 'bwh-auth';
 import { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { AdminPage } from '@/admin/AdminPage';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import {
   AlertDialog,
@@ -172,11 +173,10 @@ export function AdminInvitesPage() {
   })), [data]);
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 px-4 py-8">
-      <h1 className="text-2xl font-bold">Admin — Invites &amp; Signups</h1>
-      <p className="text-sm text-muted-foreground">
-        People join through the identity provider. Invitations are sent from the Invites page, funded by the balances issued here.
-      </p>
+    <AdminPage
+      title="Invites & signups"
+      description="People join through the identity provider. Invitations are sent from the Invites page, funded by the balances issued here."
+    >
 
       {error && (
         <Alert variant="destructive">
@@ -191,7 +191,7 @@ export function AdminInvitesPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Account age</CardTitle>
+          <CardTitle className="text-ui-title">Account age</CardTitle>
           <CardDescription>
             The minimum age to hold an account, and whether an administrator confirms it.
           </CardDescription>
@@ -223,7 +223,7 @@ export function AdminInvitesPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Issue invites to everyone</CardTitle>
+          <CardTitle className="text-ui-title">Issue invites to everyone</CardTitle>
           <CardDescription>
             Top up every user permitted to receive invites. Unused invites expire after the configured number of days.
           </CardDescription>
@@ -291,7 +291,7 @@ export function AdminInvitesPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Invite tree</CardTitle>
+          <CardTitle className="text-ui-title">Invite tree</CardTitle>
           <CardDescription>Who invited whom, rooted at users who joined without an invite.</CardDescription>
         </CardHeader>
         <CardContent>
@@ -309,7 +309,7 @@ export function AdminInvitesPage() {
         </CardContent>
       </Card>
 
-    </div>
+    </AdminPage>
   );
 }
 

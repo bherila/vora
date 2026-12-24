@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
 
+import { AdminPage } from '@/admin/AdminPage';
 import type { ReviewAction } from '@/admin/mediaReview';
 import { emptyReviewText, type RejectCopy, ReviewControls, ReviewListState } from '@/admin/ReviewControls';
 import { statusLabel } from '@/admin/status-labels';
@@ -132,11 +133,7 @@ export function AdminPostsPage() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-8">
-      <div>
-        <h1 className="text-2xl font-bold">Post moderation</h1>
-        <p className="text-sm text-muted-foreground">Review live community posts and comments.</p>
-      </div>
+    <AdminPage title="Posts review" description="Review live community posts and comments.">
       <div className="flex flex-wrap gap-2">
         <Button type="button" size="sm" aria-pressed={tab === 'posts'} variant={tab === 'posts' ? 'default' : 'outline'} onClick={() => chooseTab('posts')}>Posts</Button>
         <Button type="button" size="sm" aria-pressed={tab === 'comments'} variant={tab === 'comments' ? 'default' : 'outline'} onClick={() => chooseTab('comments')}>Comments</Button>
@@ -228,7 +225,7 @@ export function AdminPostsPage() {
         </div>
       )}
       <Toaster position="top-right" richColors closeButton />
-    </div>
+    </AdminPage>
   );
 }
 

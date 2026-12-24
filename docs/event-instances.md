@@ -28,12 +28,13 @@ effect.
 ## Site features
 
 `App\Support\SiteFeatures` is the one place that decides which features are on
-(`App\Enums\SiteFeature`, listed below) and five site preferences
+(`App\Enums\SiteFeature`, listed below) and six site preferences
 (`App\Enums\SitePreference`): the guest home (Home page or Event welcome), the
 signed-in home (Events, Feed or Settings), Library access (accounts an admin
 enables, or everyone), the Library's name ("Library" or "My collection", used in
-the account menu, the Event page and every Library page) and the default order
-of Event galleries (Time taken or Recently uploaded).
+the account menu, the Event page and every Library page), the default order
+of Event galleries (Time taken or Recently uploaded) and the site color (Ocean,
+Forest, Amber, Rust, Plum, Rose or Mono), which is set on Admin → Appearance.
 Pages, APIs, route gates, Blade, the browser's initial data (`instance.ts`), jobs
 and notifications all read it. The deployment profile does not drive any of
 them.

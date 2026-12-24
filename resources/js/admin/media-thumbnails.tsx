@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
 
-import { BROWSING_PAGE_WIDTH } from '@/components/page-width';
+import { AdminPage } from '@/admin/AdminPage';
 import { ProtectedImage } from '@/components/protected-image';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -338,17 +338,18 @@ export function AdminMediaThumbnailsPage({
   };
 
   return (
-    <div className={`${BROWSING_PAGE_WIDTH} space-y-6 px-4 py-8`}>
-      <div className="space-y-1">
-        <h1 className="text-2xl font-bold">Thumbnail rebuild</h1>
-        <p className="text-muted-foreground">
+    <AdminPage
+      title="Thumbnails"
+      description={(
+        <>
           Media whose thumbnail or display copy is missing or bad. Thumbnails fill grids; display copies, at most 2048 pixels on
           the longest edge, are what viewers load instead of the original, and a HEIC photo's display copy is its JPEG preview.
           Rebuilding reads the original through the app, makes the image in this browser with the upload code, and swaps it in once
           the server has checked it. Approved media is rebuilt from its reviewed original; video posters need the transcoder and are
           only listed.
-        </p>
-      </div>
+        </>
+      )}
+    >
 
       <div className="flex flex-wrap items-center gap-2" aria-label="Derivative">
         {(['thumbnail', 'display'] as const).map((option) => (
@@ -464,7 +465,7 @@ export function AdminMediaThumbnailsPage({
         </ul>
       )}
       <Toaster position="top-right" richColors closeButton />
-    </div>
+    </AdminPage>
   );
 }
 

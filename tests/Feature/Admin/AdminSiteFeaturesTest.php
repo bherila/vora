@@ -46,6 +46,19 @@ class AdminSiteFeaturesTest extends TestCase
         return json_decode($matches[1], true, 512, JSON_THROW_ON_ERROR)['navbar'];
     }
 
+    public function test_an_admin_sets_the_site_color_for_everyone(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+        $this->get('/admin/app-icon')->assertOk()->assertSee('data-accent="ocean"', false);
+
+        $save = fn (string $accent) => $this->putJson('/api/admin/features', ['revision' => 0, 'features' => [], 'preferences' => ['accent' => $accent]]);
+        $save('crimson')->assertUnprocessable();
+        $save('forest')->assertOk();
+
+        $this->get('/admin')->assertOk()->assertSee('data-accent="forest"', false);
+        $this->actingAs(User::factory()->approved()->create())->get('/user/settings')->assertOk()->assertSee('data-accent="forest"', false);
+    }
+
     public function test_only_admins_can_open_or_change_site_features(): void
     {
         $this->get('/admin/features')->assertRedirect(route('login'));
@@ -60,11 +73,8 @@ class AdminSiteFeaturesTest extends TestCase
         $this->saveAs($member, ['chat' => false])->assertForbidden();
         $this->assertFalse(app(SiteFeatures::class)->isSaved());
 
-        $this->actingAs($admin)->get('/admin/features')->assertOk()->assertSee('id="admin-features"', false);
-        $this->assertContains(
-            ['type' => 'link', 'section' => 'Site settings', 'label' => 'Features', 'href' => '/admin/features'],
-            $this->navbar($admin)['adminMenu']['items'],
-        );
+        $this->actingAs($admin)->get('/admin/features')->assertOk()->assertSee('id="admin-features"', false)
+            ->assertSee('<a href="/admin/features" data-nav="admin.features" aria-current="page"', false);
     }
 
     public function test_the_page_lists_every_feature_and_preference_from_the_enums(): void

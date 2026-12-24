@@ -7,6 +7,7 @@ use App\Models\FollowRequest;
 use App\Models\InviteGrant;
 use App\Models\Report;
 use App\Models\User;
+use App\Services\Admin\AdminMenu;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -112,23 +113,22 @@ class NavbarHydrationTest extends TestCase
         $this->assertSame('/library', $items[3]['href']);
     }
 
-    public function test_event_admin_has_one_gallery_link_and_only_enabled_admin_tools(): void
+    public function test_event_admin_has_one_gallery_link(): void
     {
         config(['instance.modules.events' => true, 'instance.modules.feed' => false, 'instance.modules.explore' => false,
             'instance.modules.galleries' => false, 'instance.modules.following' => false, 'instance.modules.stories' => false, 'instance.modules.interests' => false]);
         $admin = User::factory()->admin()->create();
         $navbar = $this->initialData($this->actingAs($admin)->get('/events')->assertOk()->getContent())['navbar'];
-        $items = $navbar['adminMenu']['items'];
 
         $this->assertContains('/events', array_column($navbar['navItems'], 'href'));
-        $this->assertNotContains('/events', array_column($items, 'href'));
-        $this->assertSame(['Overview', 'People', 'Events', 'Moderation', 'Media tools', 'Site settings', 'Operations'], array_values(array_unique(array_column($items, 'section'))));
+        $sections = array_column(app(AdminMenu::class)->sections(request(), null), 'items', 'label');
+        $this->assertSame(['', 'People', 'Events', 'Moderation', 'Media tools', 'Site settings', 'Operations'], array_keys($sections));
         $this->assertSame([
             'Event upload review' => '/events?review=1',
             'Manage attendees' => '/events/organizer',
             'Create event' => '/events/new',
-        ], array_column(array_filter($items, fn (array $item): bool => $item['section'] === 'Events'), 'href', 'label'));
-        $this->assertSame([], array_intersect(['Posts review', 'Story review', 'City list', 'Interests'], array_column($items, 'label')));
+        ], array_column($sections['Events'], 'href', 'label'));
+        $this->assertSame([], array_intersect(['Posts review', 'Story review', 'City list', 'Interests'], array_column(array_merge(...array_values($sections)), 'label')));
     }
 
     public function test_admin_navbar_menu_is_hydrated_from_blade(): void
@@ -139,7 +139,7 @@ class NavbarHydrationTest extends TestCase
 
         $navbar = $payload['navbar'];
 
-        $this->assertSame('Admin', $navbar['adminMenu']['label']);
+        $this->assertSame(['label' => 'Admin', 'href' => '/admin', 'badge' => 0], $navbar['adminMenu']);
         $this->assertSame([
             'Work queue',
             'Users',
@@ -152,25 +152,18 @@ class NavbarHydrationTest extends TestCase
             'Deleted content',
             'Thumbnails',
             'Features',
+            'Appearance',
             'Static pages',
-            'App icon & name',
             'Interests',
             'City list',
             'Email delivery',
             'Views & downloads',
             'Sign-in & admin activity',
-        ], array_column($navbar['adminMenu']['items'], 'label'));
-        $this->assertSame('/admin', $navbar['adminMenu']['items'][0]['href']);
-        $this->assertSame('/admin/users', $navbar['adminMenu']['items'][1]['href']);
-        $this->assertSame('Moderation', array_column($navbar['adminMenu']['items'], 'section', 'label')['Duplicate clusters']);
-        $this->assertSame(0, $navbar['adminMenu']['badge']);
+        ], array_column(array_merge(...array_column(app(AdminMenu::class)->sections(request(), null), 'items')), 'label'));
 
-        // The total is on the menu; no page's own label carries a count.
         Report::factory()->targeting($admin)->create(['reporter_user_id' => $admin->id]);
         User::factory()->pendingApproval()->create();
-        $menu = $this->initialData($this->get('/me')->assertOk()->getContent())['navbar']['adminMenu'];
-        $this->assertSame(2, $menu['badge']);
-        $this->assertContains('Abuse reports', array_column($menu['items'], 'label'));
+        $this->assertSame(2, $this->initialData($this->get('/me')->assertOk()->getContent())['navbar']['adminMenu']['badge']);
     }
 
     public function test_admin_menu_is_withheld_from_an_admin_who_cannot_log_in(): void

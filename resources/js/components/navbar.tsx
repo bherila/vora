@@ -25,7 +25,7 @@ type NavbarProps = {
   brand?: NavbarBrand;
   authenticated: boolean;
   navItems: NavLink[];
-  adminMenu: NavMenu | null;
+  adminMenu: AdminNavLink | null;
   accountMenu: AccountMenu | null;
   guestMenuItems: GuestMenuItem[];
 };
@@ -65,11 +65,12 @@ export interface NavMenuActionItem {
 
 export type AccountMenuItem = NavMenuLinkItem | NavMenuActionItem;
 
-export interface NavMenu {
+/** The admin pages list each other in their own sidebar, so the site's menu only links to the first. */
+export interface AdminNavLink {
   label: string;
-  /** Items waiting across the menu's pages; null when they could not be counted. */
+  href: string;
+  /** Items waiting across the admin pages; null when they could not be counted. */
   badge?: number | null;
-  items: (NavMenuLinkItem & { section?: string })[];
 }
 
 export interface AccountMenu {
@@ -92,24 +93,11 @@ function navLabel(item: NavLink): string {
   return typeof item.badge === 'number' && item.badge > 0 ? `${item.label} (${item.badge})` : item.label;
 }
 
-function AdminMenuLabel({ menu }: { menu: NavMenu }) {
-  if (!menu.badge) return menu.label;
+function AdminLinkLabel({ link }: { link: AdminNavLink }) {
+  if (!link.badge) return link.label;
 
-  return <span>{menu.label} ({menu.badge.toLocaleString()})<span className="sr-only"> waiting for review</span></span>;
+  return <>{link.label} ({link.badge.toLocaleString()})<span className="sr-only"> waiting for review</span></>;
 }
-
-function adminSections(menu: NavMenu) {
-  const groups = new Map<string, NavMenuLinkItem[]>();
-  for (const item of menu.items) {
-    const section = item.section ?? '';
-    const links = groups.get(section) ?? [];
-    links.push(item);
-    groups.set(section, links);
-  }
-  return Array.from(groups);
-}
-
-const sectionClass = 'px-4 pb-1 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground';
 
 interface InternalNavLinkProps {
   href: string;
@@ -208,7 +196,6 @@ export default function Navbar({
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [identitySaving, setIdentitySaving] = useState(false);
   const [identityError, setIdentityError] = useState('');
-  const sections = adminMenu ? adminSections(adminMenu) : [];
   const [mobileOpen, setMobileOpen] = useState(false);
   const [theme, setTheme] = useState<ThemeMode>(() => (localStorage.getItem('theme') as ThemeMode) || 'system');
 
@@ -265,7 +252,8 @@ export default function Navbar({
 
   return (
     <>
-    <nav className='relative mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3'>
+    {/* Lines up with the sidebar on pages that have one. */}
+    <nav className='relative mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 [:has(.ui-shell)_&]:max-w-none lg:[:has(.ui-shell)_&]:px-6'>
       {/* Left: Branding + Main nav */}
       <div className='flex min-w-0 items-center gap-3 md:gap-6'>
         {authenticated && (
@@ -296,21 +284,9 @@ export default function Navbar({
           ))}
           {adminMenu && (
             <li>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button type="button" className="flex items-center gap-1 hover:underline underline-offset-4">
-                    <AdminMenuLabel menu={adminMenu} /> <ChevronDown aria-hidden="true" className="size-3" />
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" aria-label={adminMenu.label} className="w-56 p-0 py-1">
-                  {sections.map(([section, links]) => (
-                    <DropdownMenuGroup key={section} className="border-t first:border-t-0">
-                      {section && <DropdownMenuLabel className={sectionClass}>{section}</DropdownMenuLabel>}
-                      {links.map((item) => <MenuLink key={item.href} item={item} />)}
-                    </DropdownMenuGroup>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
+              <InternalNavLink href={adminMenu.href} className='font-medium whitespace-nowrap hover:underline underline-offset-4' invalidClassName='text-muted-foreground'>
+                <AdminLinkLabel link={adminMenu} />
+              </InternalNavLink>
             </li>
           )}
         </ul>
@@ -354,7 +330,7 @@ export default function Navbar({
                 disabled={identitySaving}
               >
                 <Avatar name={triggerName} src={triggerAvatarUrl} crop={triggerAvatarCrop} sizeClassName='h-7 w-7' />
-                <span data-identity-label className='hidden max-w-[10rem] truncate sm:inline'>{triggerName}</span>
+                <span data-identity-label className='hidden max-w-[10rem] truncate sm:inline md:hidden lg:inline'>{triggerName}</span>
                 <ChevronDown className='h-4 w-4' aria-hidden='true' />
               </button>
             </DropdownMenuTrigger>
@@ -479,27 +455,14 @@ export default function Navbar({
             ))}
             {adminMenu && (
               <li className='mt-1 border-t border-gray-200 pt-1 dark:border-[#3E3E3A]'>
-                <details className="group">
-                  <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-2.5 text-sm font-medium">
-                    <AdminMenuLabel menu={adminMenu} /> <ChevronDown aria-hidden="true" className="size-4 group-open:rotate-180" />
-                  </summary>
-                  {sections.map(([section, links]) => (
-                    <div key={section} className="bg-muted/40">
-                      {section && <p className={sectionClass}>{section}</p>}
-                      {links.map((item) => (
-                        <InternalNavLink
-                          key={item.href}
-                          className="block px-4 py-2.5 text-sm hover:bg-accent"
-                          href={item.href}
-                          onClick={() => setMobileOpen(false)}
-                          invalidClassName="block px-4 py-2.5 text-sm text-muted-foreground"
-                        >
-                          {item.label}
-                        </InternalNavLink>
-                      ))}
-                    </div>
-                  ))}
-                </details>
+                <InternalNavLink
+                  className='block px-4 py-2.5 text-sm font-medium hover:bg-gray-50 dark:hover:bg-[#262625]'
+                  href={adminMenu.href}
+                  onClick={() => setMobileOpen(false)}
+                  invalidClassName='block px-4 py-2.5 text-sm text-muted-foreground'
+                >
+                  <AdminLinkLabel link={adminMenu} />
+                </InternalNavLink>
               </li>
             )}
             {accountMenu && (
