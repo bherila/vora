@@ -52,7 +52,7 @@
         "tailwindcss": "^4.3.5",
         "tailwindcss-animate": "^1.0.7",
         "typescript": "^7.1.2",
-        "vite": "^8.4.4"
+        "vite": "^8.4.5"
     },
     "dependencies": {
         "@base-ui/react": "^1.10.0",
