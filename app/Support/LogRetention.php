@@ -82,15 +82,21 @@ final class LogRetention
      */
     public static function runProviderAuditCleanup(PruneAuditLog $job, Container $app): int
     {
-        $provider = DB::getDefaultConnection();
+        $context = $app->make(EmbeddedContext::class);
 
-        return DB::usingConnection($app->make(EmbeddedContext::class)->hostConnection(), static fn (): int => self::unlessHeld(
-            $job,
-            static fn (): int => DB::usingConnection($provider, static fn (): int => $job->handle(
-                $app->make(OffboxAuditExport::class),
-                $app->make(RecoveryHighWater::class),
-            )),
-        ));
+        // The provider enters its context when a command starts, but Laravel does not announce
+        // that in every process. Outside it, this would prune vora's own log.
+        return $context->run(static function () use ($job, $app, $context): int {
+            $provider = DB::getDefaultConnection();
+
+            return DB::usingConnection($context->hostConnection(), static fn (): int => self::unlessHeld(
+                $job,
+                static fn (): int => DB::usingConnection($provider, static fn (): int => $job->handle(
+                    $app->make(OffboxAuditExport::class),
+                    $app->make(RecoveryHighWater::class),
+                )),
+            ));
+        });
     }
 
     /** @param  Closure(): int  $cleanup */
