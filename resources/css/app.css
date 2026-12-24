@@ -14,6 +14,25 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * `dark:` follows the theme picked in vora (the `dark` class set by
+ * layouts/appearance.blade.php), not the device. Tailwind's default is the
+ * device, which mixed both themes whenever the two differed.
+ */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Scrollbars, date pickers and other native controls follow it too. `only`
+ * keeps a browser from darkening the light theme on a dark device.
+ */
+:root {
+  color-scheme: only light;
+}
+
+:root.dark {
+  color-scheme: dark;
+}
+
 /* Add your global styles here */
 
 /*
