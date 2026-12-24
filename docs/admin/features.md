@@ -39,6 +39,8 @@ when the feature returns; meanwhile people get the fallback the page names.
 The site color is saved with them but chosen on **Admin → Appearance**, beside
 the app icon and the Home Screen name. It colors the top bar everywhere, and the
 sidebar, headings and buttons of the admin pages, in light and dark.
+With [embedded sign-in](../auth-modes.md#embedded), the provider's own pages under
+`/auth` use it too.
 
 ## What switching never does
 
