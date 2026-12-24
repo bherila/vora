@@ -157,7 +157,7 @@ class ProviderInvitationController extends Controller
      */
     private function presentLink(InviteLink $link, User $viewer): array
     {
-        $status = $link->currentStatus();
+        $status = $link->inviteLinkStatus();
         $inviter = $viewer->isAdmin() ? $link->inviter : null;
 
         return [

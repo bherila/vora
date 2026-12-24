@@ -86,7 +86,7 @@ Schedule::command('vora:refresh-invitation-statuses')
     ->everyTenMinutes()
     ->withoutOverlapping()
     ->when(fn (): bool => ProviderInvitation::query()->where('status', ProviderInvitation::PENDING)->exists()
-        || InviteLink::query()->active()->exists());
+        || InviteLink::query()->activeInviteLinks()->exists());
 
 // Keep replay storage bounded even after delegated access is switched off.
 // This is a host command; it must not enter the embedded provider context.

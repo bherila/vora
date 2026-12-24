@@ -9,6 +9,7 @@ use BWH\Auth\OAuth\Invitations\ApplicationInvitationError;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationException;
 use BWH\Auth\OAuth\Invitations\ApplicationInviteLinks;
 use BWH\Auth\OAuth\Invitations\CreatedInviteLink;
+use BWH\Auth\OAuth\Invitations\StoredInviteLinks;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -29,6 +30,7 @@ class InviteLinkService
 
     public function __construct(
         private readonly ApplicationInviteLinks $provider,
+        private readonly StoredInviteLinks $stored,
         private readonly ProviderInviteRules $rules,
     ) {}
 
@@ -57,17 +59,7 @@ class InviteLinkService
                 $this->rules->forget($actor);
             }
 
-            return InviteLink::query()->create([
-                'oauth_provider' => SignIn::provider(),
-                'provider_link_id' => $made->link->id,
-                'inviter_user_id' => $actor->id,
-                'code_hash' => InviteLink::hash($made->code),
-                'code' => $made->code,
-                'provider_url' => $made->url,
-                'status' => InviteLink::ACTIVE,
-                'expires_at' => $made->link->expiresAt,
-                'status_checked_at' => now(),
-            ]);
+            return InviteLink::keepInviteLink($made, ['oauth_provider' => SignIn::provider(), 'inviter_user_id' => $actor->id]);
         });
     }
 
@@ -80,16 +72,7 @@ class InviteLinkService
     public function cancel(InviteLink $link): void
     {
         $inviter = User::withTrashed()->findOrFail($link->inviter_user_id);
-        try {
-            $status = $this->call(fn (): string => $this->provider->revokeLink($this->subject($inviter), $link->provider_link_id)->status);
-        } catch (ApplicationInvitationException $refused) {
-            if ($refused->error !== ApplicationInvitationError::CodeNotFound) {
-                throw $refused;
-            }
-            // The provider has no such link, so nobody can use it.
-            $status = InviteLink::REVOKED;
-        }
-        $link->record($status);
+        $this->call(fn (): string => $this->stored->cancel($link, $this->subject($inviter)));
         $this->rules->forget($inviter);
     }
 
@@ -99,7 +82,7 @@ class InviteLinkService
      */
     public function cancelForRestriction(User $inviter): void
     {
-        $links = InviteLink::query()->active()->where('inviter_user_id', $inviter->id)
+        $links = InviteLink::query()->activeInviteLinks()->where('inviter_user_id', $inviter->id)
             ->where('oauth_provider', SignIn::provider())->orderBy('id')->lockForUpdate()->get();
         foreach ($links as $link) {
             try {
@@ -107,7 +90,7 @@ class InviteLinkService
             } catch (ApplicationInvitationException $failure) {
                 // Someone who cannot sign in at the provider has no working links there.
                 if ($failure->error === ApplicationInvitationError::ActorNotEligible) {
-                    $link->record(InviteLink::REVOKED);
+                    $link->recordInviteLinkStatus(InviteLink::REVOKED);
 
                     continue;
                 }
@@ -120,19 +103,17 @@ class InviteLinkService
     /** The link this code opens, while it can be used and its inviter is in good standing. */
     public function usable(#[SensitiveParameter] string $code): ?InviteLink
     {
-        $link = InviteLink::query()->active()->where('code_hash', InviteLink::hash($code))
-            ->where('oauth_provider', SignIn::provider())->with('inviter')->first();
+        $link = InviteLink::query()->usableInviteCode($code)->where('oauth_provider', SignIn::provider())->with('inviter')->first();
         $inviter = $link?->inviter;
 
-        return $link !== null && $link->expires_at->isFuture() && $link->provider_url !== null
-            && $inviter !== null && $inviter->canLogin() && ! $inviter->isBanned() && ! $inviter->isDeactivated()
+        return $link?->provider_url !== null && $inviter !== null && $inviter->canLogin() && ! $inviter->isBanned() && ! $inviter->isDeactivated()
             ? $link : null;
     }
 
     /** Bring this person's links up to date for their own page, at most once a minute. */
     public function refreshFor(User $user): void
     {
-        if (! InviteLink::query()->active()->where('inviter_user_id', $user->id)->exists()
+        if (! InviteLink::query()->activeInviteLinks()->where('inviter_user_id', $user->id)->exists()
             || ! Cache::add('invite-links-refreshed:'.$user->id, true, 60)) {
             return;
         }
@@ -152,7 +133,7 @@ class InviteLinkService
      */
     public function refresh(int $limit = 100): array
     {
-        $inviters = InviteLink::query()->active()->where('oauth_provider', SignIn::provider())
+        $inviters = InviteLink::query()->activeInviteLinks()->where('oauth_provider', SignIn::provider())
             ->groupBy('inviter_user_id')->orderByRaw('MIN(status_checked_at)')->limit($limit)->pluck('inviter_user_id');
         $checked = $changed = 0;
         foreach ($inviters as $id) {
@@ -167,7 +148,7 @@ class InviteLinkService
                 if ($failure->error !== ApplicationInvitationError::ActorNotEligible) {
                     throw $failure;
                 }
-                InviteLink::query()->active()->where('inviter_user_id', $id)->update(['status_checked_at' => now()]);
+                InviteLink::query()->activeInviteLinks()->where('inviter_user_id', $id)->update(['status_checked_at' => now()]);
             }
             $checked++;
         }
@@ -178,25 +159,10 @@ class InviteLinkService
     /** @throws ApplicationInvitationException */
     private function refreshInviter(User $inviter): int
     {
-        $asked = InviteLink::query()->active()->where('inviter_user_id', $inviter->id)
+        $asked = InviteLink::query()->activeInviteLinks()->where('inviter_user_id', $inviter->id)
             ->where('oauth_provider', SignIn::provider())->get();
         $subject = $this->subject($inviter);
-        $answers = [];
-        foreach ($this->call(fn (): array => $this->provider->links($subject)) as $answer) {
-            $answers[$answer->id] = $answer->status;
-        }
-        $changed = 0;
-        foreach ($asked as $link) {
-            $status = $answers[$link->provider_link_id] ?? $link->currentStatus();
-            $changed += (int) DB::transaction(function () use ($link, $status): bool {
-                // Cancelled here while the provider was answering: that stands.
-                $current = InviteLink::query()->active()->lockForUpdate()->find($link->id);
-                $current?->record($status);
 
-                return $current !== null && $status !== InviteLink::ACTIVE;
-            });
-        }
-
-        return $changed;
+        return $this->call(fn (): int => $this->stored->refresh($subject, $asked));
     }
 }
