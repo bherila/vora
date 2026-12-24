@@ -73,6 +73,7 @@ const user = {
   appeal_review_note: null,
   is_on_legal_hold: false,
   legal_hold_note: null,
+  held_appeals: [],
   referrer_user_id: null,
   referrer_display_name: null,
   restrictions: [{
@@ -446,6 +447,31 @@ describe('AdminUsersPage list and detail panel', () => {
     expect(await screen.findByText('This person has changed their appeal.')).toBeInTheDocument();
     expect(screen.getByLabelText('Note for admins (optional)')).toHaveValue('My note');
     expect(screen.getByLabelText('Their appeal')).toHaveTextContent('New words.');
+  });
+
+  it('shows earlier appeals kept for a legal hold after the sanction is lifted', async () => {
+    const held = { ...active, id: 89, is_on_legal_hold: true, held_appeals: [
+      { id: 2, message: 'Second try.', sent_at: '2026-12-02T10:00:00Z', reviewed_at: null, reviewed_by: null, review_note: null },
+      { id: 1, message: 'First try.', sent_at: '2026-12-01T10:00:00Z', reviewed_at: '2026-12-01T12:00:00Z', reviewed_by: 'Sam', review_note: 'Same pattern.' },
+    ] };
+    jest.mocked(fetchWrapper.get).mockResolvedValue(directoryResponse({ success: true, data: [held], settings: { default_storage_limit_bytes: null } }));
+    window.history.replaceState({}, '', '/admin/users#user-89');
+    render(<AdminUsersPage />);
+    const kept = within(await screen.findByRole('region', { name: 'Kept for the legal hold' }));
+    expect(kept.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      expect.stringMatching(/^Second try\..*Not reviewed\.$/),
+      expect.stringMatching(/^First try\..*by Sam\.Admin note: Same pattern\.$/),
+    ]);
+    expect(kept.getByText(/deleted when the hold is lifted/)).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Appeal' })).not.toBeInTheDocument();
+
+    const confirm = jest.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Lift legal hold' }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('will be deleted'));
+    expect(fetchWrapper.post).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Lift legal hold' }));
+    await waitFor(() => expect(fetchWrapper.post).toHaveBeenCalledWith('/api/admin/users/89/legal-hold', { on_hold: false, note: null }));
+    confirm.mockRestore();
   });
 
   it('opens the Appeals queue and keeps showing the account once its appeal is answered', async () => {

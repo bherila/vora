@@ -3,6 +3,7 @@
 namespace App\Services\Moderation;
 
 use App\Enums\AppealReview;
+use App\Models\HeldAppeal;
 use App\Models\User;
 use App\Services\Chat\ChatState;
 use App\Support\LogRetention;
@@ -19,6 +20,9 @@ use Illuminate\Support\Facades\DB;
  * Bans and scoped restrictions share one appeal per account. Everything that
  * writes it takes the account's row lock first, so an appeal sent while an
  * admin closes or clears the previous one is never lost.
+ *
+ * Clearing or replacing an appeal on an account under legal hold keeps a copy
+ * for admins (HeldAppeal) until the hold is lifted.
  */
 final class AccountModeration
 {
@@ -53,13 +57,16 @@ final class AccountModeration
     /** Lift a ban. Clears the ban state and any recorded appeal. */
     public function unban(User $target): void
     {
-        $this->locked($target, fn () => $target->forceFill([
-            'banned_at' => null,
-            'banned_by_user_id' => null,
-            'ban_reason' => null,
-            'ban_hides_content' => false,
-            ...self::NO_APPEAL,
-        ])->save());
+        $this->locked($target, function () use ($target): void {
+            $this->keepIfHeld($target);
+            $target->forceFill([
+                'banned_at' => null,
+                'banned_by_user_id' => null,
+                'ban_reason' => null,
+                'ban_hides_content' => false,
+                ...self::NO_APPEAL,
+            ])->save();
+        });
         $this->chatState->touchUserAndPeers($target);
     }
 
@@ -72,6 +79,7 @@ final class AccountModeration
     {
         $this->locked($target, function () use ($target): void {
             if (! $target->hasAppealWaiting()) {
+                $this->keepIfHeld($target);
                 $target->forceFill(self::NO_APPEAL)->save();
             }
         });
@@ -82,6 +90,7 @@ final class AccountModeration
     {
         $this->locked($target, function () use ($target): void {
             if (! $target->isUnderSanction()) {
+                $this->keepIfHeld($target);
                 $target->forceFill(self::NO_APPEAL)->save();
             }
         });
@@ -99,6 +108,7 @@ final class AccountModeration
             if (! $person->isUnderSanction()) {
                 return false;
             }
+            $this->keepIfHeld($person);
             $person->forceFill([
                 ...self::NO_APPEAL,
                 'ban_appeal_message' => $message,
@@ -144,13 +154,33 @@ final class AccountModeration
         ])->saveOrFail());
     }
 
+    /** Lift a hold. Appeals kept only because of it go too. */
     public function releaseLegalHold(User $target): void
     {
-        LogRetention::withHoldLock(fn () => $target->forceFill([
-            'legal_hold_at' => null,
-            'legal_hold_by_user_id' => null,
-            'legal_hold_note' => null,
-        ])->saveOrFail());
+        LogRetention::withHoldLock(fn () => $this->locked($target, function () use ($target): void {
+            $target->forceFill([
+                'legal_hold_at' => null,
+                'legal_hold_by_user_id' => null,
+                'legal_hold_note' => null,
+            ])->saveOrFail();
+            $target->heldAppeals()->delete();
+        }));
+    }
+
+    /** Call under the row lock, before the account's current appeal is cleared or replaced. */
+    private function keepIfHeld(User $target): void
+    {
+        if ($target->ban_appeal_at === null || ! $target->isOnLegalHold()) {
+            return;
+        }
+        $target->heldAppeals()->make()->forceFill([
+            'message' => $target->ban_appeal_message,
+            'sent_at' => $target->ban_appeal_at,
+            'reviewed_at' => $target->ban_appeal_reviewed_at,
+            'reviewed_by_user_id' => $target->ban_appeal_reviewed_by_user_id,
+            'review_note' => $target->ban_appeal_review_note,
+            'kept_at' => now(),
+        ])->saveOrFail();
     }
 
     /**
@@ -166,7 +196,7 @@ final class AccountModeration
         return DB::transaction(static function () use ($user, $work): mixed {
             $current = User::withTrashed()->lockForUpdate()->findOrFail($user->id);
             $user->setRawAttributes($current->getAttributes(), sync: true);
-            $user->unsetRelation('restrictions')->unsetRelation('appealReviewedBy');
+            $user->unsetRelation('restrictions')->unsetRelation('appealReviewedBy')->unsetRelation('heldAppeals');
 
             return $work();
         });
