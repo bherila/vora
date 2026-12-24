@@ -48,6 +48,7 @@ use App\Http\Controllers\Follow\FollowController;
 use App\Http\Controllers\HiddenItemController;
 use App\Http\Controllers\IdentityController;
 use App\Http\Controllers\InterestController;
+use App\Http\Controllers\JoinController;
 use App\Http\Controllers\LibraryBulkController;
 use App\Http\Controllers\LibraryContentController;
 use App\Http\Controllers\LibraryController;
@@ -103,6 +104,11 @@ Route::get('/app-icon/{variant}.png', [AppIconController::class, 'icon'])
 Route::get('/privacy', [StaticPageController::class, 'show'])->defaults('slug', 'privacy')->name('privacy');
 Route::get('/terms', [StaticPageController::class, 'show'])->defaults('slug', 'terms')->name('terms');
 Route::get('/page/{slug}', [StaticPageController::class, 'show'])->name('pages.show');
+
+// Where an invite link opens: who is inviting, then on to the identity provider.
+// The limit is generous because guests at one venue share an address.
+Route::get('/join/{code}', JoinController::class)->where('code', '[A-Za-z0-9-]{6,40}')
+    ->middleware('throttle:120,1,join')->name('join');
 
 // Public share links (one read-only gallery item, no account needed). Each
 // request re-checks the link; see ShareLinkService and PublicShareController.
@@ -299,6 +305,8 @@ Route::middleware(['auth', 'approved'])->group(function () {
         Route::post('/api/invitations', [ProviderInvitationController::class, 'store']);
         Route::post('/api/invitations/{providerInvitation}/resend', [ProviderInvitationController::class, 'resend']);
         Route::post('/api/invitations/{providerInvitation}/revoke', [ProviderInvitationController::class, 'revoke']);
+        Route::post('/api/invite-links', [ProviderInvitationController::class, 'storeLink']);
+        Route::post('/api/invite-links/{inviteLink}/cancel', [ProviderInvitationController::class, 'cancelLink']);
     });
 
     // /media is retired: media now lives on the profile (upload + management) and

@@ -33,6 +33,26 @@ handles delivery, address verification and admission to the site's sign-in clien
 the provider keeps that flow in place. Configure the invitation client and signing key in
 either mode. Admission alone does not confer administrator privileges.
 
+### Invite links
+
+While the provider's invite rules are on and in force, `/invitations` also offers **Make a link**,
+for someone to send themselves. Anyone who has the link can join, one person per link, with
+whichever email address they prove. To invite one address only, email it.
+
+The provider owns the link: it decides who may make one, spends one invite, sets the expiry, gives
+the invite back when the link is cancelled (or expires unused, where that is turned on), and
+admits whoever uses it. vora keeps the link encrypted in `invite_links` so the person who made it
+can copy it again, and deletes it from there once it is used, cancelled or expired.
+
+`/join/{code}` is the page a link opens. It shows the display name of whoever made it to anyone
+with the link, and leads to the provider, which checks everything again. Opening it changes
+nothing, so link previews in message apps do not use a link up. It is not cached or indexed, and
+sends no referrer.
+
+Only the person who made a link sees its address; administrators see that it exists and can cancel
+it. An agent connection never sees links. The provider and auth-laravel releases need personal
+invite links; with an older provider, **Make a link** reports that invitations are unavailable.
+
 ### Agent access
 
 Choose **Invitation access only** on `/uploads/agent`. Revoke any current manual
@@ -145,14 +165,15 @@ asks the provider how up to 100 of them stand, least recently checked first. It 
 inviter, or as a bound administrator when the inviter can no longer act. An accepted or
 revoked invitation is recorded as such, so the Invites page does not show an accepted
 invitation as expired once its link's date passes. An invitation the provider no longer has
-is closed. Invitations that lapsed more than 30 days ago are not asked about again. If the
+is closed. The same run asks about the active invite links of up to 100 people; opening Invites
+also refreshes your own. Invitations that lapsed more than 30 days ago are not asked about again. If the
 provider cannot answer (unreachable, rate limited or misconfigured), the command fails and the next run
 continues where it stopped.
 
 ## Restricting an inviter
 
 Banning (including keeping content visible), disabling, deactivating or deleting
-an account retires its outstanding invitations. This includes expired invitations
+an account retires its outstanding invitations and cancels its invite links. This includes expired invitations
 that could otherwise be resent. The provider confirms each revocation. An
 invitation already consumed grants no further admission. Review that person's
 access separately if necessary.

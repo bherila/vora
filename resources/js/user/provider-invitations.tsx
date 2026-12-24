@@ -25,9 +25,26 @@ export interface InvitationRow {
   invited_by: string | null;
 }
 
+export type LinkStatus = 'active' | 'used' | 'revoked' | 'expired';
+
+export interface InviteLinkRow {
+  id: number;
+  status: LinkStatus;
+  /** Only for the person who made the link, while it works. */
+  url: string | null;
+  expires_at: string;
+  created_at: string | null;
+  invited_by: string | null;
+}
+
 export interface InvitationsData {
   is_admin: boolean;
+  /** Null: no limit. */
   balance: number | null;
+  can_invite: boolean;
+  /** Whether people here can invite with a link they share themselves. */
+  links_available: boolean;
+  links: InviteLinkRow[];
   invitations: InvitationRow[];
 }
 
@@ -62,6 +79,19 @@ function statusBadge(status: InvitationStatus) {
   }
 }
 
+function linkStatusBadge(status: LinkStatus) {
+  switch (status) {
+    case 'active':
+      return <Badge>Not used yet</Badge>;
+    case 'used':
+      return <Badge variant="secondary">Joined</Badge>;
+    case 'expired':
+      return <Badge variant="outline">Expired</Badge>;
+    default:
+      return <Badge variant="outline">Cancelled</Badge>;
+  }
+}
+
 function errorMessage(err: unknown, fallback: string): string {
   return typeof err === 'string' && err !== '' ? err : fallback;
 }
@@ -84,7 +114,7 @@ export function ProviderInvitationsPage({ initial }: ProviderInvitationsPageProp
     }
   };
 
-  const run = async (request: () => Promise<{ success: boolean; message?: string; data?: { link?: string; invitation?: InvitationRow } }>, fallback: string) => {
+  const run = async (request: () => Promise<{ success: boolean; message?: string; data?: { link?: string | InviteLinkRow; invitation?: InvitationRow } }>, fallback: string) => {
     setError('');
     setIssued(null);
     setBusy(true);
@@ -95,7 +125,7 @@ export function ProviderInvitationsPage({ initial }: ProviderInvitationsPageProp
         return;
       }
       const invitation = response.data?.invitation;
-      if (response.data?.link && invitation) {
+      if (typeof response.data?.link === 'string' && invitation) {
         setIssued({ email: invitation.email, link: response.data.link, emailSent: invitation.email_sent });
       }
       return true;
@@ -125,7 +155,11 @@ export function ProviderInvitationsPage({ initial }: ProviderInvitationsPageProp
   };
 
   const balance = data?.balance ?? null;
-  const canInvite = data?.is_admin === true || (balance ?? 0) > 0;
+  const canInvite = data?.can_invite === true;
+  const links = data?.links ?? [];
+
+  const createLink = () => run(() => fetchWrapper.post('/api/invite-links', {}), 'Could not make a link.');
+  const cancelLink = (id: number) => run(() => fetchWrapper.post(`/api/invite-links/${id}/cancel`, {}), 'Could not cancel the link.');
 
   return (
     <div className={`${READING_PAGE_WIDTH} px-4 py-8`}>
@@ -134,7 +168,9 @@ export function ProviderInvitationsPage({ initial }: ProviderInvitationsPageProp
         <CardHeader>
           <CardTitle>Invites</CardTitle>
           <CardDescription>
-            We email each person an invitation from the sign-in service. Their first sign-in creates their account here.
+            {data?.links_available
+              ? 'Email someone an invitation, or make a link to send them yourself. Each one is for one person.'
+              : 'We email each person an invitation from the sign-in service. Their first sign-in creates their account here.'}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
@@ -160,7 +196,7 @@ export function ProviderInvitationsPage({ initial }: ProviderInvitationsPageProp
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-muted-foreground">
-                {balance === null ? 'Administrators can invite anyone.' : `Invites available: ${balance}`}
+                {balance !== null ? `Invites available: ${balance}` : data?.is_admin ? 'Administrators can invite anyone.' : 'You can invite anyone.'}
               </p>
               <Button type="submit" disabled={busy || !canInvite || email.trim() === ''}>
                 Send invitation
@@ -189,6 +225,54 @@ export function ProviderInvitationsPage({ initial }: ProviderInvitationsPageProp
                 </div>
               </AlertDescription>
             </Alert>
+          )}
+
+          {(data?.links_available || links.length > 0) && (
+            <section className="space-y-3 rounded-md border p-4" aria-labelledby="invite-links-heading">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <h2 id="invite-links-heading" className="text-sm font-medium">Invite links</h2>
+                  <p className="text-sm text-muted-foreground">
+                    Anyone with the link can join, and it shows them your name. It works for one person.
+                  </p>
+                </div>
+                {data?.links_available && (
+                  <Button type="button" variant="outline" disabled={busy || !canInvite} onClick={() => void createLink()}>
+                    Make a link
+                  </Button>
+                )}
+              </div>
+              {links.length > 0 && (
+                <ul className="divide-y" aria-label="Invite links">
+                  {links.map((link) => (
+                    <li key={link.id} className="space-y-2 py-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2 text-sm">
+                          {linkStatusBadge(link.status)}
+                          <span className="text-muted-foreground">
+                            {link.status === 'active' ? `Works until ${formatDate(link.expires_at)}` : `Made ${formatDate(link.created_at)}`}
+                            {link.invited_by ? ` · ${link.invited_by}` : ''}
+                          </span>
+                        </div>
+                        {link.status === 'active' && (
+                          <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void cancelLink(link.id)}>
+                            Cancel link
+                          </Button>
+                        )}
+                      </div>
+                      {link.url && (
+                        <div className="flex items-center gap-2">
+                          <Input readOnly value={link.url} aria-label="Invite link" className="font-mono text-xs" onFocus={(event) => event.target.select()} />
+                          <Button type="button" variant="outline" size="sm" onClick={() => void copy(link.url ?? '')}>
+                            Copy
+                          </Button>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
           )}
 
           {data && data.invitations.length > 0 && (

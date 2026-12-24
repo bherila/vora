@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Services\Auth\InviteLinkService;
 use App\Services\Auth\ProviderInvitationService;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationException;
 use Illuminate\Console\Command;
@@ -16,11 +17,12 @@ class RefreshInvitationStatuses extends Command
 
     protected $description = 'Record which pending provider invitations were accepted or revoked';
 
-    public function handle(ProviderInvitationService $invitations): int
+    public function handle(ProviderInvitationService $invitations, InviteLinkService $links): int
     {
         $limit = max(1, min(1000, (int) $this->option('limit')));
         try {
             ['checked' => $checked, 'changed' => $changed] = $invitations->refreshStatuses($limit);
+            ['checked' => $inviters, 'changed' => $changedLinks] = $links->refresh($limit);
         } catch (ApplicationInvitationException $failure) {
             // The reason only: never an address.
             $this->components->error("The provider did not answer ({$failure->error->value}).");
@@ -29,6 +31,7 @@ class RefreshInvitationStatuses extends Command
         }
 
         $this->components->info("Asked about {$checked} invitation(s); {$changed} no longer pending.");
+        $this->components->info("Asked about the links of {$inviters} person(s); {$changedLinks} no longer active.");
 
         return self::SUCCESS;
     }

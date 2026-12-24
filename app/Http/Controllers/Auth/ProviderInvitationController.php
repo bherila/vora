@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\StoreProviderInvitationRequest;
+use App\Models\InviteLink;
 use App\Models\ProviderInvitation;
 use App\Models\User;
+use App\Services\Auth\InviteLinkService;
 use App\Services\Auth\ProviderInvitationService;
 use App\Services\Auth\SignIn;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationActorNotEligible;
@@ -20,14 +22,15 @@ use BWH\Auth\OAuth\Invitations\ApplicationInvitationRateLimited;
 use BWH\Auth\OAuth\Invitations\IssuedInvitation;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
-use Illuminate\View\View;
 
 /**
  * Email invitations sent through the identity provider.
  *
  * The acceptance link the provider returns is a bearer credential: it is shown
- * once, to the person who asked, and never stored or logged here.
+ * once, to the person who asked, and never stored or logged here. A link someone
+ * makes to share themselves is kept encrypted, for them alone (InviteLinkService).
  */
 class ProviderInvitationController extends Controller
 {
@@ -36,18 +39,20 @@ class ProviderInvitationController extends Controller
 
     public function __construct(
         private readonly ProviderInvitationService $invitations,
+        private readonly InviteLinkService $links,
     ) {}
 
-    public function page(Request $request): View
+    public function page(Request $request): Response
     {
-        return view('user.provider-invitations', ['initialData' => [
+        // The page carries the person's own working links.
+        return response()->view('user.provider-invitations', ['initialData' => [
             'invitations' => $this->payload($request->user()),
-        ]]);
+        ]])->header('Cache-Control', 'private, no-store');
     }
 
     public function index(Request $request): JsonResponse
     {
-        return response()->json(['success' => true, 'data' => $this->payload($request->user())]);
+        return response()->json(['success' => true, 'data' => $this->payload($request->user())])->header('Cache-Control', 'no-store');
     }
 
     public function store(StoreProviderInvitationRequest $request): JsonResponse
@@ -98,6 +103,72 @@ class ProviderInvitationController extends Controller
         }
 
         return response()->json(['success' => true, 'data' => ['invitation' => $this->present($providerInvitation->refresh(), $request->user()->isAdmin())]]);
+    }
+
+    /** Make a link that invites one person. */
+    public function storeLink(Request $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->invitations->reserveBrowserActions($user);
+        try {
+            $link = $this->links->create($user);
+        } catch (ApplicationInvitationException $refused) {
+            return $this->refused($refused);
+        }
+
+        return $this->linkResponse($link, $user, 201);
+    }
+
+    /** The person who made a link, or an administrator, cancels it. */
+    public function cancelLink(Request $request, InviteLink $inviteLink): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        if ($inviteLink->oauth_provider !== SignIn::provider() || ($inviteLink->inviter_user_id !== $user->id && ! $user->isAdmin())) {
+            return $this->failure(404, 'Link not found.');
+        }
+        if ($inviteLink->status !== InviteLink::ACTIVE) {
+            return $this->failure(409, 'This link can no longer be cancelled.');
+        }
+        $this->invitations->reserveBrowserActions($user);
+        try {
+            $this->links->cancel($inviteLink);
+        } catch (ApplicationInvitationException $refused) {
+            return $this->refused($refused);
+        }
+        if ($inviteLink->status === InviteLink::USED) {
+            return $this->failure(409, 'Someone already joined with this link.');
+        }
+
+        return $this->linkResponse($inviteLink, $user, 200);
+    }
+
+    private function linkResponse(InviteLink $link, User $viewer, int $status): JsonResponse
+    {
+        return response()->json(['success' => true, 'data' => ['link' => $this->presentLink($link, $viewer)]], $status)
+            ->header('Cache-Control', 'no-store');
+    }
+
+    /**
+     * The address goes only to the person who made the link, while it works.
+     *
+     * @return array<string, mixed>
+     */
+    private function presentLink(InviteLink $link, User $viewer): array
+    {
+        $status = $link->currentStatus();
+        $inviter = $viewer->isAdmin() ? $link->inviter : null;
+
+        return [
+            'id' => $link->id,
+            'status' => $status,
+            'url' => $status === InviteLink::ACTIVE && $link->inviter_user_id === $viewer->id && $link->code !== null
+                ? route('join', ['code' => $link->code]) : null,
+            'expires_at' => $link->expires_at->toIso8601String(),
+            'created_at' => $link->created_at?->toIso8601String(),
+            'invited_by' => $inviter === null ? null : ($inviter->display_name ?: $inviter->name),
+        ];
     }
 
     /** Only an invitation's sender or an administrator may act on it, and only while it is pending. */
@@ -163,6 +234,14 @@ class ProviderInvitationController extends Controller
     private function payload(User $user): array
     {
         $isAdmin = $user->isAdmin();
+        $this->links->refreshFor($user);
+        $links = InviteLink::query()
+            ->where('oauth_provider', SignIn::provider())
+            ->when(! $isAdmin, fn ($query) => $query->where('inviter_user_id', $user->id))
+            ->with('inviter:id,name,display_name')
+            ->latest('id')
+            ->limit(self::LIST_LIMIT)
+            ->get();
         $invitations = ProviderInvitation::query()
             ->where('oauth_provider', SignIn::provider())
             ->when(! $isAdmin, fn ($query) => $query->where('inviter_user_id', $user->id))
@@ -175,6 +254,10 @@ class ProviderInvitationController extends Controller
             'is_admin' => $isAdmin,
             // Null: no limit (administrators here, or the provider's rules say so).
             'balance' => $this->invitations->remaining($user),
+            'can_invite' => $this->invitations->canInvite($user),
+            // Links need the provider's invite rules, which count and return the invites they spend.
+            'links_available' => $this->links->available($user),
+            'links' => $links->map(fn (InviteLink $link): array => $this->presentLink($link, $user))->all(),
             'invitations' => $invitations->map(fn (ProviderInvitation $invitation): array => $this->present($invitation, $isAdmin))->all(),
         ];
     }

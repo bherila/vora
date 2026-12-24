@@ -2,8 +2,10 @@
 
 namespace App\Services\Auth;
 
+use App\Models\InviteLink;
 use App\Models\ProviderInvitation;
 use App\Models\User;
+use App\Services\Auth\Concerns\ActsAtProvider;
 use App\Services\InviteService;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationConflict;
 use BWH\Auth\OAuth\Invitations\ApplicationInvitationError;
@@ -13,12 +15,10 @@ use BWH\Auth\OAuth\Invitations\ApplicationInvitations;
 use BWH\Auth\OAuth\Invitations\InvitationStatus;
 use BWH\Auth\OAuth\Invitations\InviteAuthority;
 use BWH\Auth\OAuth\Invitations\IssuedInvitation;
-use Closure;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
-use InvalidArgumentException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /**
@@ -31,6 +31,8 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
  */
 class ProviderInvitationService
 {
+    use ActsAtProvider;
+
     public const NO_INVITES = 'You have no invites available. An administrator can issue you more.';
 
     /** How long after its link lapses an invitation is still worth asking about. */
@@ -40,6 +42,7 @@ class ProviderInvitationService
         private readonly ApplicationInvitations $provider,
         private readonly InviteService $invites,
         private readonly ProviderInviteRules $rules,
+        private readonly InviteLinkService $links,
     ) {}
 
     /** The route throttle counts submissions. A confirmed batch also spends one action per recipient. */
@@ -93,24 +96,13 @@ class ProviderInvitationService
     /** Whether to offer the Invites page: to invite, or to follow invitations already sent. */
     public function hasInvitesPage(User $user): bool
     {
-        return $this->canInvite($user) || ProviderInvitation::query()->where('inviter_user_id', $user->id)->exists();
+        return $this->canInvite($user) || ProviderInvitation::query()->where('inviter_user_id', $user->id)->exists()
+            || InviteLink::query()->where('inviter_user_id', $user->id)->exists();
     }
 
     public function canManage(User $user, ProviderInvitation $invitation): bool
     {
         return $user->isAdmin() || $invitation->inviter_user_id === $user->id;
-    }
-
-    /**
-     * Serialize link issuance with account restrictions. A visible-content ban
-     * still disallows invitations, so the public visibility scope is too broad.
-     */
-    private function lockInviter(?int $id): User
-    {
-        $user = User::query()->whereKey($id)->lockForUpdate()->first();
-        abort_if(! $user || $user->isBanned() || $user->isDeactivated() || ! $user->canLogin(), 403, self::NO_INVITES);
-
-        return $user;
     }
 
     /**
@@ -123,6 +115,7 @@ class ProviderInvitationService
     public function revokeForRestriction(User $inviter): void
     {
         $locked = User::withTrashed()->whereKey($inviter->id)->lockForUpdate()->firstOrFail();
+        $this->links->cancelForRestriction($locked);
         $links = ProviderInvitation::query()
             ->where('inviter_user_id', $locked->id)
             ->where('oauth_provider', SignIn::provider())
@@ -365,38 +358,5 @@ class ProviderInvitationService
         }
 
         return $user->oauth_subject;
-    }
-
-    /**
-     * The provider names the person asking by the subject this installation is
-     * bound to. An account bound elsewhere, or not at all, cannot ask.
-     *
-     * @throws ApplicationInvitationException
-     */
-    private function subject(User $actor): string
-    {
-        if ($actor->oauth_provider !== SignIn::provider() || ! is_string($actor->oauth_subject) || $actor->oauth_subject === '') {
-            throw ApplicationInvitationException::for(ApplicationInvitationError::ActorNotEligible);
-        }
-
-        return $actor->oauth_subject;
-    }
-
-    /**
-     * @template T
-     *
-     * @param  Closure(): T  $request
-     * @return T
-     *
-     * @throws ApplicationInvitationException
-     */
-    private function call(Closure $request): mixed
-    {
-        try {
-            return $request();
-        } catch (InvalidArgumentException) {
-            // A subject not in the provider's form cannot act at the provider.
-            throw ApplicationInvitationException::for(ApplicationInvitationError::ActorNotEligible);
-        }
     }
 }
