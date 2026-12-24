@@ -106,7 +106,7 @@ export function OwnerMediaManager({ userId, identity, characters }: OwnerMediaMa
               {(item.active_share_link_count ?? 0) > 0 && <Badge variant="outline">Public link</Badge>}
               {item.submitted === false
                 ? <Badge variant="outline" className="border-sky-600 text-sky-800 dark:text-sky-200">Not submitted</Badge>
-                : item.under_review && <Badge variant="outline" className="text-amber-600">In review</Badge>}
+                : item.under_review && <Badge variant="outline" className="text-amber-700 dark:text-amber-400">In review</Badge>}
               {item.video?.status === 'processing' && <Badge variant="outline">Processing…</Badge>}
             </div>
           )}

@@ -488,7 +488,7 @@ describe('EventsPage', () => {
     localStorage.setItem('vora:events:view', 'details');
     window.history.replaceState({}, '', '/events?event_ulid=event-one');
     render(<EventsPage />);
-    expect(await screen.findByRole('link', { name: 'Open Welcome video' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Open Welcome video, No preview' })).toBeInTheDocument();
     expect(screen.getAllByRole('heading', { name: 'Welcome' })).toHaveLength(1);
     expect(screen.getByText(/^Sam · [^·]+$/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Filter media' })).toBeInTheDocument();
@@ -1010,13 +1010,13 @@ describe('EventsPage', () => {
     localStorage.setItem('vora:events:view', 'details');
     jest.mocked(readInitialData).mockReturnValue({ instance: { modules: { favorites: false, library: false } } });
     render(<EventsPage />);
-    await screen.findByRole('link', { name: 'Open Welcome video' });
+    await screen.findByRole('link', { name: 'Open Welcome video, No preview' });
     expect(screen.queryByRole('link', { name: 'Sam’s favorites' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Library' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Manage featured curators' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Favorite' })).toBeNull();
     expect(screen.queryByLabelText('Favorites by')).toBeNull();
-    fireEvent.click(screen.getByRole('link', { name: 'Open Welcome video' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Open Welcome video, No preview' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).queryByRole('button', { name: 'Save to Library' })).toBeNull();
     expect(within(dialog).queryByRole('button', { name: 'Favorite' })).toBeNull();
