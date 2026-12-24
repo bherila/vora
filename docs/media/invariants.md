@@ -131,6 +131,9 @@ A failed storage request leaves a logged retry with bounded exponential backoff.
 Retired keys prevent a late attach. HLS output, including keys under each
 content ID, stays under transcoder cleanup.
 
+The optional [media backup](backup.md) keeps a copy of a permanently deleted file until an
+operator purges it. A completed deletion (`retired_at`) is the only grounds for that purge.
+
 ### Rollout
 
 1. Quiesce old writers and workers during migration and restart them on the new

@@ -13,8 +13,9 @@ final class MediaDeleteCensusTest extends TestCase
         foreach (File::allFiles(app_path()) as $file) {
             $path = $file->getRelativePathname();
             // The disk adapter implements the primitive. AppIcon only clears
-            // the local generated branding directory.
-            if (in_array($path, ['Services/FileStorageService.php', 'Services/Media/MediaObjectService.php'], true)) {
+            // the local generated branding directory. ErasableBackupBucket can
+            // open only the backup bucket, with a key typed in for one run.
+            if (in_array($path, ['Services/FileStorageService.php', 'Services/Media/MediaObjectService.php', 'Services/Media/Backup/ErasableBackupBucket.php'], true)) {
                 continue;
             }
             $source = $file->getContents();

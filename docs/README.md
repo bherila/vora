@@ -67,6 +67,7 @@ User-uploaded photos and videos with admin review and privacy controls.
 - [Overview](media/overview.md)
 - [Media storage invariants](media/invariants.md)
 - [Storage and buckets](media/storage-and-buckets.md)
+- [Media backup](media/backup.md) — a second copy of uploads: set-up, alerts, restore and purge
 - [Rebuilding thumbnails](media/thumbnail-rebuild.md) — the admin tool and `media:thumbnails:check`
 - [s3-hls video integration (app contract)](media/s3-hls-integration.md)
 - [Moderation and privacy](media/moderation-and-privacy.md)

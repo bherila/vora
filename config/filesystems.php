@@ -101,6 +101,22 @@ return [
             'report' => false,
         ],
 
+        // Second copy of the uploads (docs/media/backup.md): a private bucket
+        // for this site alone, preferably with another provider. Deliberately
+        // no fallback to the AWS_* values, and the key needs no delete right.
+        'media_backup' => [
+            'driver' => 's3',
+            'stream_reads' => true,
+            'key' => env('MEDIA_BACKUP_ACCESS_KEY_ID'),
+            'secret' => env('MEDIA_BACKUP_SECRET_ACCESS_KEY'),
+            'region' => env('MEDIA_BACKUP_REGION'),
+            'bucket' => env('MEDIA_BACKUP_BUCKET'),
+            'endpoint' => env('MEDIA_BACKUP_ENDPOINT'),
+            'use_path_style_endpoint' => env('MEDIA_BACKUP_USE_PATH_STYLE_ENDPOINT', false),
+            'throw' => true,
+            'report' => false,
+        ],
+
     ],
 
     /*

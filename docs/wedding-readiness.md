@@ -6,6 +6,9 @@ Rehearse with disposable accounts and synthetic media on an isolated Event
 instance. Record the build, counts and times. Keep identities, links, photos
 and logs out of public reports.
 
+**Turn on the [media backup](media/backup.md) and test a restore first.** Without it,
+guests' uploads exist only in the upload buckets.
+
 ## Size the rehearsal
 
 - Measure **upload** speed on the guest network where people will sit. For
