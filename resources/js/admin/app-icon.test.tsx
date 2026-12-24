@@ -5,6 +5,8 @@ import { fetchWrapper } from '@/fetchWrapper';
 import { AppIconPage } from './app-icon';
 
 jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.fn(), put: jest.fn(), delete: jest.fn() } }));
+// It loads and saves by itself: SiteColorPicker.test.tsx.
+jest.mock('@/admin/SiteColorPicker', () => ({ SiteColorPicker: () => null }));
 
 const none = { app_name: 'Example Gathering', short_name: null, icon_url: null, apple_touch_icon_url: null };
 const set = { app_name: 'Example Gathering', short_name: null, icon_url: '/app-icon/icon-512.png?v=abc', apple_touch_icon_url: '/app-icon/apple-touch-icon.png?v=abc' };

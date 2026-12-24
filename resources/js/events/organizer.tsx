@@ -2,7 +2,7 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client';
 
 import { type AccountChange, applyAccountChange, ApproveAccount, blockedMessage, EventUploadReview } from '@/admin/AccountControls';
-import { BROWSING_PAGE_WIDTH } from '@/components/page-width';
+import { AdminPage } from '@/admin/AdminPage';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -154,8 +154,7 @@ export function EventOrganizerPage() {
     setSearch(draftSearch.trim());
   }
 
-  return <div className={`mx-auto space-y-6 px-4 py-6 ${BROWSING_PAGE_WIDTH}`}>
-    <div className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-2xl font-semibold">Manage attendees</h1><a href="/events" className="text-sm underline">Back to Events</a></div>
+  return <AdminPage title="Manage attendees" actions={<a href="/events" className="text-sm underline">Back to Events</a>}>
     <p className="text-sm text-muted-foreground">Approve accounts and manage Event access here. Signup invitations create accounts; they do not grant access to selected-attendee Events.</p>
     <form onSubmit={submitSearch} className="flex flex-wrap items-end gap-3">
       <div className="grid min-w-48 flex-1 gap-1"><Label htmlFor="attendee-search">Search attendees</Label><Input id="attendee-search" type="search" maxLength={100} disabled={mutating} placeholder="Name or email" value={draftSearch} onChange={(event) => setDraftSearch(event.target.value)} /></div>
@@ -189,7 +188,7 @@ export function EventOrganizerPage() {
     </div>}
     {data && data.meta.last_page > 1 && <nav aria-label="Attendee pages" className="flex items-center justify-between gap-3"><Button variant="outline" disabled={loading || mutating || page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</Button><span className="text-sm">Page {data.meta.current_page} of {data.meta.last_page}</span><Button variant="outline" disabled={loading || mutating || !data.meta.has_more} onClick={() => setPage((value) => value + 1)}>Next</Button></nav>}
     {editing && data && <AttendeeAccessDialog key={editing.id} attendee={editing} events={data.events} onClose={() => setEditing(null)} onSaved={() => { setNotice(`Event access updated for ${editing.display_name}.`); void load(); }} />}
-  </div>;
+  </AdminPage>;
 }
 
 const organizerRoot = document.getElementById('event-organizer');

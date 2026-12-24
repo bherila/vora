@@ -93,49 +93,20 @@ describe('Navbar account and identity menu', () => {
     expect(screen.getByText('Unsafe brand').closest('span')).not.toBeNull();
   });
 
-  it('shares grouped admin links between the keyboard menu and a collapsed mobile section', async () => {
-    render(<Navbar authenticated navItems={[{ label: 'Events', href: '/events' }]}
-      adminMenu={{ label: 'Admin', badge: 0, items: [
-        { type: 'link', section: 'People', label: 'Users', href: '/admin/users' },
-        { type: 'link', section: 'Moderation', label: 'Abuse reports', href: '/admin/reports' },
-      ] }}
-      accountMenu={accountMenu} guestMenuItems={[]} />);
-    const trigger = screen.getByRole('button', { name: 'Admin' });
-    trigger.focus();
-    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
-    const users = await screen.findByRole('menuitem', { name: 'Users' });
-    await waitFor(() => expect(users).toHaveFocus());
-    expect(screen.getByText('People')).toBeVisible();
-    expect(screen.getByText('Moderation')).toBeVisible();
-    fireEvent.keyDown(users, { key: 'ArrowDown' });
-    const reports = screen.getByRole('menuitem', { name: 'Abuse reports' });
-    await waitFor(() => expect(reports).toHaveFocus());
-    fireEvent.keyDown(reports, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
-    expect(trigger).toHaveFocus();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Toggle navigation menu' }));
-    const toggle = screen.getByText('Admin', { selector: 'summary' });
-    expect(toggle.parentElement).not.toHaveAttribute('open');
-    fireEvent.click(toggle);
-    expect(screen.getByRole('link', { name: 'Users' })).toHaveAttribute('href', '/admin/users');
-    expect(screen.getByRole('link', { name: 'Abuse reports' })).toHaveAttribute('href', '/admin/reports');
-  });
-
-  it('shows the total waiting on the Admin menu, on desktop and in the drawer', () => {
-    const items = [{ type: 'link' as const, section: 'People', label: 'Users', href: '/admin/users' }];
-    const navbar = (badge: number | null) => <Navbar authenticated navItems={[]} adminMenu={{ label: 'Admin', badge, items }}
+  it('links to the admin pages with the total waiting, on desktop and in the drawer', () => {
+    const navbar = (badge: number | null) => <Navbar authenticated navItems={[]} adminMenu={{ label: 'Admin', href: '/admin', badge }}
       accountMenu={accountMenu} guestMenuItems={[]} />;
-    const { container, rerender } = render(navbar(1204));
+    const { rerender } = render(navbar(1204));
     fireEvent.click(screen.getByRole('button', { name: 'Toggle navigation menu' }));
 
-    expect(screen.getByRole('button', { name: 'Admin (1,204) waiting for review' })).toBeVisible();
-    expect(container.querySelector('summary')).toHaveTextContent('Admin (1,204) waiting for review');
+    const links = screen.getAllByRole('link', { name: 'Admin (1,204) waiting for review' });
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(['/admin', '/admin']);
 
     // Left out when it could not be counted, as when nothing waits.
     rerender(navbar(null));
-    expect(screen.getByRole('button', { name: 'Admin' })).toBeVisible();
-    expect(container.querySelector('summary')).toHaveTextContent(/^Admin$/);
+    expect(screen.getAllByRole('link', { name: 'Admin' })).toHaveLength(2);
+    rerender(navbar(0));
+    expect(screen.getAllByRole('link', { name: 'Admin' })).toHaveLength(2);
   });
 
   it('makes invalid desktop, mobile, admin, and account destinations inert', () => {
@@ -145,8 +116,8 @@ describe('Navbar account and identity menu', () => {
         authenticated
         navItems={[{ label: 'Unsafe nav', href: '//evil.example/nav' }]}
         adminMenu={{
-          label: 'Admin',
-          items: [{ type: 'link', label: 'Unsafe admin', href: 'data:text/html,unsafe' }],
+          label: 'Unsafe admin',
+          href: 'data:text/html,unsafe',
         }}
         accountMenu={{
           label: 'Human Name',
@@ -160,10 +131,6 @@ describe('Navbar account and identity menu', () => {
       />,
     );
 
-    const admin = screen.getByRole('button', { name: 'Admin' });
-    fireEvent.click(admin);
-    expect(screen.getByRole('menuitem', { name: 'Unsafe admin' })).toHaveAttribute('aria-disabled', 'true');
-    fireEvent.click(admin);
     fireEvent.click(screen.getByRole('button', { name: 'Toggle navigation menu' }));
 
     expect(container.querySelectorAll('a')).toHaveLength(0);

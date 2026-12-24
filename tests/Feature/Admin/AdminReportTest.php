@@ -23,7 +23,7 @@ class AdminReportTest extends TestCase
             'reporter_user_id' => User::factory()->approved()->create()->id,
         ]);
 
-        $this->actingAs($admin)->get('/me')->assertOk()->assertSee('"adminMenu":{"label":"Admin","badge":1,', false);
+        $this->actingAs($admin)->get('/me')->assertOk()->assertSee('"adminMenu":{"label":"Admin","href":"\/admin","badge":1}', false);
     }
 
     public function test_non_admin_cannot_list_reports(): void

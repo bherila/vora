@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
 
+import { AdminPage } from '@/admin/AdminPage';
 import { statusLabel } from '@/admin/status-labels';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -92,13 +93,10 @@ export function AdminMediaDuplicatesPage() {
   };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 px-4 py-8">
-      <div>
-        <h1 className="text-2xl font-bold">Cross-account duplicate clusters</h1>
-        <p className="text-muted-foreground">
-          Photos from different accounts that look the same (a visual match), even after resizing or re-saving. Only admins see this. A match is a reason to look, not an automatic enforcement decision.
-        </p>
-      </div>
+    <AdminPage
+      title="Duplicate clusters"
+      description="Photos from different accounts that look the same (a visual match), even after resizing or re-saving. Only admins see this. A match is a reason to look, not an automatic enforcement decision."
+    >
 
       {scanStatus?.truncated && (
         <p role="alert" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-800">
@@ -191,7 +189,7 @@ export function AdminMediaDuplicatesPage() {
         </div>
       )}
       <Toaster position="top-right" richColors closeButton />
-    </div>
+    </AdminPage>
   );
 }
 

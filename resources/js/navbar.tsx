@@ -1,6 +1,7 @@
+import { installNavigation } from 'bwh-ui/nav-menu';
 import { createRoot } from 'react-dom/client';
 
-import type { AccountMenu, GuestMenuItem, NavbarBrand, NavLink, NavMenu } from '@/components/navbar';
+import type { AccountMenu, AdminNavLink, GuestMenuItem, NavbarBrand, NavLink } from '@/components/navbar';
 import Navbar from '@/components/navbar';
 import { RestrictionBanners } from '@/components/restriction-banners';
 import { hydrateIdentityStore, type IdentityOption } from '@/identity';
@@ -14,7 +15,7 @@ interface NavbarInitialData {
     authenticated?: boolean;
     requestCount?: number;
     navItems?: NavLink[];
-    adminMenu?: NavMenu | null;
+    adminMenu?: AdminNavLink | null;
     accountMenu?: AccountMenu | null;
     guestMenuItems?: GuestMenuItem[];
     identities?: IdentityOption[];
@@ -37,6 +38,8 @@ if (mount) {
     />,
   );
 }
+
+installNavigation();
 
 const restrictionMount = document.getElementById('restriction-banners');
 if (restrictionMount) {
