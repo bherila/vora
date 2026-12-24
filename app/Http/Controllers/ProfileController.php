@@ -203,7 +203,7 @@ class ProfileController extends Controller
 
         // Protect the app from being left with no administrator who can restore
         // or manage accounts (mirrors the admin delete guards).
-        if ($user->id === 1) {
+        if ($user->isPrimaryAdmin()) {
             return response()->json(['success' => false, 'message' => 'The primary admin account cannot be deleted.'], 403);
         }
 

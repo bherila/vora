@@ -123,7 +123,7 @@ class AdminReportController extends Controller
             if (! $owner instanceof User) {
                 return response()->json(['success' => false, 'message' => 'The owning account is no longer available.'], 422);
             }
-            if ($owner->id === $admin->id || $owner->id === 1) {
+            if ($owner->id === $admin->id || $owner->isPrimaryAdmin()) {
                 return response()->json(['success' => false, 'message' => 'You cannot take account actions against this user.'], 422);
             }
         }

@@ -42,7 +42,7 @@ class ProviderIdentityDeletion implements IdentityTombstoneHandler
         // waits for an administrator, and the tombstone is retried until then.
         $reason = match (true) {
             $user->isOnLegalHold() => 'legal_hold',
-            $user->id === 1 => 'primary_admin',
+            $user->isPrimaryAdmin() => 'primary_admin',
             default => null,
         };
         if ($reason !== null) {

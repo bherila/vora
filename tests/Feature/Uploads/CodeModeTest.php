@@ -138,6 +138,9 @@ final class CodeModeTest extends TestCase
         [$url, $body] = $this->invitationPreview('send', ['guest@example.test', 'another@example.test']);
         $provider->assertNothingRequested();
         $this->post($url, [...$body, 'recipients' => ['wrong@example.test']])->assertUnprocessable();
+        $this->post($url.'?confirm=1', $body)->assertUnprocessable();
+        $this->postJson($url, ['confirmation' => 'short'])->assertUnprocessable()->assertJsonValidationErrors('confirmation');
+        $provider->assertNothingRequested();
         $this->post($url, $body)->assertOk()->assertViewHas('completed', 2);
         $this->post($url, $body)->assertConflict();
         $provider->assertRequestCount(2, 'create');
@@ -310,6 +313,9 @@ final class CodeModeTest extends TestCase
         $this->assertDatabaseCount('media_tag_assignments', 0);
         $this->actingAs($this->owner)->postJson($url, $body)->assertForbidden();
         $this->actingAs($this->other)->postJson($url, [...$body, 'files' => [$other->ulid]])->assertUnprocessable();
+        $this->postJson($url.'?step=0', $body)->assertUnprocessable();
+        $this->postJson($url, ['confirmation' => 'short', 'step' => 60])->assertUnprocessable()->assertJsonValidationErrors(['confirmation', 'step']);
+        $this->assertDatabaseCount('media_tag_assignments', 0);
         $this->postJson($url, $body)->assertOk()->assertJsonPath('changed', 1);
         $this->postJson($url, $body)->assertConflict();
         $this->assertTrue($photo->tags()->where('slug', 'official')->exists());
