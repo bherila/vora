@@ -17,6 +17,8 @@ return [
                 // (config/bherila-auth.php): auth-manager:prune-audit-log deletes older rows
                 // daily, except while any account is under a legal hold.
                 'retention_days' => LogRetention::days(env('BHERILA_AUTH_AUDIT_RETENTION_DAYS', 365)),
+                // Off whatever vora's own setting: that command would not wait for a legal hold.
+                'anonymize_after_days' => null,
             ],
             // MariaDB FK constraint names are schema-wide even though indexes
             // are table-scoped. These logical names differ from Vora's tables.
