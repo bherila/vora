@@ -28,7 +28,6 @@ class JoinController extends Controller
         return response()->view('auth.join', [
             'inviter' => $inviter === null ? null : ($inviter->display_name ?: $inviter->name),
             'providerUrl' => $link?->provider_url,
-            'expiresAt' => $link?->expires_at,
             'signedIn' => $request->user() !== null,
         ], $link === null ? 404 : 200, self::PRIVATE_HEADERS);
     }

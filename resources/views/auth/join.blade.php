@@ -16,7 +16,7 @@
         @if ($signedIn)
           <p class="text-muted-foreground">You already have an account here, so you don't need this link. It still works for someone else.</p>
         @else
-          <p class="text-muted-foreground">You'll give your email address and set up your sign-in next. The link works for one person, until {{ $expiresAt->isoFormat('MMMM D') }}.</p>
+          <p class="text-muted-foreground">You'll give your email address and set up your sign-in next. The link works for one person.</p>
           <a href="{{ $providerUrl }}" rel="noreferrer" class="inline-block rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">Join {{ config('app.name') }}</a>
         @endif
       @endif
