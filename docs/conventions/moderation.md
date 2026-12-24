@@ -111,6 +111,32 @@ the report (and with a legal hold), and **Reason shown to the person** is the on
 text that reaches `ban_reason`. Bans and legal holds from the Users page and from
 a report both go through `App\Services\Moderation\AccountModeration`.
 
+### Appeals
+
+A ban and any scoped restrictions share one appeal per account
+(`ban_appeal_message`, `ban_appeal_at`), sent from the ban notice or
+`/account/restrictions`. It waits under **Appeals** in the admin work queue until
+an admin does one of two things in Users:
+
+- **Lifts the sanction.** The appeal is cleared with the ban, or with the last
+  restriction. While another sanction is left, the appeal still waits.
+- **Marks it reviewed and keeps the sanction**, with an optional note. The person
+  sees on their notice that it was reviewed, when, and that the sanction stays.
+  They never see the note or who reviewed it.
+
+Rules for code that touches an appeal:
+
+- Every write goes through `AccountModeration`, under the account's row lock.
+- A review names the exact appeal the admin read (`User::appealVersion()`). If the
+  person has sent another one since, the review is refused with 409 and the page
+  shows the new one.
+- A new appeal always waits again, and the old review and its note go with the
+  message they answered. So does a finished appeal when a new sanction starts.
+- The review and its note stay with the message through a legal hold and while a
+  deleted account can still be restored, and go when the account is purged.
+  A legal hold does not stop lifting a sanction from clearing them, or the person
+  from replacing their appeal.
+
 ## Acting on a report
 
 Every action except Dismiss asks first and lists what it does:
@@ -136,6 +162,8 @@ the numbers are left out.
 
 - A row's count is exactly what its link lists. Add a row only for something an
   administrator's decision clears, with a link to a list of just those items.
+- An account waiting for approval that also sent an appeal is under accounts
+  awaiting approval only, until it is approved.
 - Nothing is in two rows, so the total counts each item once. Event uploads
   awaiting review have their own row and are left out of Media. While Events is
   off they are counted under Media.
@@ -152,7 +180,8 @@ on Admin → Sign-in & admin activity (`/admin/audit-log`). Each row names the
 administrator, the account acted on when there is one, and a few details.
 
 - Recorded: approvals, account setting changes (each value before and after),
-  suspensions and their lifting, legal holds, restrictions, invites given to
+  suspensions and their lifting, appeals reviewed with
+  the sanction kept, legal holds, restrictions, invites given to
   one person or to everyone (a count, not the names), permanent account deletions, restored accounts, refused sign-ins
   allowed again, Event access, report actions, deleted content restored or
   permanently deleted, page edits, default pages added, the app icon and short

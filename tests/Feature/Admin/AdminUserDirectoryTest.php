@@ -72,7 +72,7 @@ class AdminUserDirectoryTest extends TestCase
         UserRestriction::factory()->create(['user_id' => $inactiveRestriction->id, 'lifted_at' => now()]);
         UserRestriction::factory()->create(['user_id' => $deleted->id]);
 
-        $counts = ['all' => 7, 'pending' => 1, 'restricted' => 2, 'banned' => 1, 'admins' => 2, 'deleted' => 1];
+        $counts = ['all' => 7, 'pending' => 1, 'appeals' => 0, 'restricted' => 2, 'banned' => 1, 'admins' => 2, 'deleted' => 1];
         foreach (['pending' => [$pending->id], 'restricted' => [$bannedAdmin->id, $restricted->id],
             'banned' => [$bannedAdmin->id], 'admins' => [$bannedAdmin->id, 1], 'deleted' => [$deleted->id]] as $status => $ids) {
             $response = $this->getJson('/api/admin/users?status='.$status)->assertOk()->assertJsonPath('counts', $counts);

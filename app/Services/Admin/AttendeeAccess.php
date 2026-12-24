@@ -72,6 +72,19 @@ class AttendeeAccess
     }
 
     /**
+     * Accounts whose appeal waits for an answer, for the Appeals queue and its
+     * list. An account still waiting for approval is left to that queue until
+     * then, so it is never in both.
+     *
+     * @param  Builder<User>  $query
+     * @return Builder<User>
+     */
+    public function appealing(Builder $query): Builder
+    {
+        return $query->appealWaiting()->whereNotIn('users.id', $this->pending(User::query())->select('users.id'));
+    }
+
+    /**
      * Literal, case-insensitive substring search over name, display name and
      * email. '%' and '_' match themselves, and accents are kept: "cafe" does
      * not find "café".

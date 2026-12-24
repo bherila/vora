@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 
 import { type AccountChange, applyAccountChange, ApproveAccount, blockedMessage, EventUploadReview } from '@/admin/AccountControls';
 import { AdminPage } from '@/admin/AdminPage';
+import { type AppealedAccount, AppealReview } from '@/admin/AppealReview';
 import { RefusedSignIns } from '@/admin/RefusedSignIns';
 import { formatStorageLimit, StorageLimitDialog } from '@/admin/StorageLimitDialog';
 import { readUrlFilter, writeUrlFilter } from '@/admin/url-filters';
@@ -29,7 +30,7 @@ import { fetchWrapper } from '@/fetchWrapper';
 import { moduleEnabled, sitePreference } from '@/instance';
 import type { PageMeta } from '@/media/types';
 
-interface AdminUser {
+interface AdminUser extends AppealedAccount {
   id: number;
   name: string;
   display_name: string | null;
@@ -64,8 +65,6 @@ interface AdminUser {
   is_banned: boolean;
   ban_reason: string | null;
   ban_hides_content: boolean;
-  ban_appeal_message: string | null;
-  ban_appeal_at: string | null;
   is_on_legal_hold: boolean;
   legal_hold_note: string | null;
   referrer_user_id: number | null;
@@ -143,11 +142,12 @@ async function patchUser(id: number, body: Record<string, unknown>) {
   return response.json() as Promise<{ success: boolean; data: AdminUser }>;
 }
 
-type UserFilter = 'all' | 'pending' | 'restricted' | 'banned' | 'admins' | 'deleted';
+type UserFilter = 'all' | 'pending' | 'appeals' | 'restricted' | 'banned' | 'admins' | 'deleted';
 
 const FILTERS: Array<{ value: UserFilter; label: string }> = [
   { value: 'all', label: 'All' },
   { value: 'pending', label: 'Needs approval' },
+  { value: 'appeals', label: 'Appeals' },
   { value: 'restricted', label: 'Restricted' },
   { value: 'banned', label: 'Suspended' },
   { value: 'admins', label: 'Admins' },
@@ -209,7 +209,7 @@ function userFlags(user: AdminUser, libraryForAll: boolean): string[] {
   if (user.is_admin && primaryStatus(user).label !== 'Admin') flags.push('Admin');
   if (!user.email_verified) flags.push('Email unverified');
   for (const restriction of activeRestrictions(user)) flags.push(`Restricted: ${restriction.label}`);
-  if (user.is_banned && user.ban_appeal_at) flags.push('Appeal pending');
+  if (user.appeal_waiting) flags.push('Appeal pending');
   if (user.is_on_legal_hold) flags.push('Legal hold');
   if (user.id_verified) flags.push('ID/Age verified');
   if (user.uploads_auto_approved) flags.push('Uploads auto-approved');
@@ -245,7 +245,7 @@ interface DirectoryResponse {
   counts: Record<UserFilter, number>;
 }
 
-const EMPTY_COUNTS: Record<UserFilter, number> = { all: 0, pending: 0, restricted: 0, banned: 0, admins: 0, deleted: 0 };
+const EMPTY_COUNTS: Record<UserFilter, number> = { all: 0, pending: 0, appeals: 0, restricted: 0, banned: 0, admins: 0, deleted: 0 };
 
 interface ActionGroupProps {
   title: string;
@@ -784,7 +784,6 @@ export function AdminUsersPage() {
           {!user.is_deleted && user.is_banned && (
             <Callout>
               <p><span className="font-medium">Suspension reason:</span> {user.ban_reason ?? 'No reason given.'}</p>
-              {user.ban_appeal_at && <p><span className="font-medium">Appeal:</span> {user.ban_appeal_message}</p>}
             </Callout>
           )}
           {!user.is_deleted && restrictions.map((restriction) => (
@@ -799,6 +798,22 @@ export function AdminUsersPage() {
               </Button>
             </Callout>
           ))}
+          {!user.is_deleted && (user.is_banned || restrictions.length > 0) && (
+            <AppealReview
+              key={user.id}
+              account={user}
+              busy={busy}
+              onAccount={(account) => {
+                // Stay on this account when it leaves the Appeals list.
+                setSelectedId(account.id);
+                setSelectedUser(account);
+                // The same list when it is not in it, or it would be fetched again and its dialog lost.
+                setUsers((current) => (current.some((item) => item.id === account.id)
+                  ? current.map((item) => (item.id === account.id ? account : item)) : current));
+              }}
+              onReviewed={() => void loadUsers()}
+            />
+          )}
         </div>
 
         <dl className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-3 gap-y-2 border-b p-4 text-sm">
@@ -958,9 +973,9 @@ export function AdminUsersPage() {
         <div className="@container">
           <div className="mb-4 flex flex-wrap items-center gap-3">
             <div role="group" aria-label="Filter users" className="flex flex-wrap gap-1 rounded-lg border bg-muted/40 p-1">
-              {FILTERS.filter((item) => item.value !== 'deleted' || counts.deleted > 0 || filter === 'deleted').map((item) => {
+              {FILTERS.filter((item) => (item.value !== 'deleted' && item.value !== 'appeals') || counts[item.value] > 0 || filter === item.value).map((item) => {
                 const active = filter === item.value;
-                const highlight = item.value === 'pending' && counts.pending > 0;
+                const highlight = (item.value === 'pending' || item.value === 'appeals') && counts[item.value] > 0;
 
                 return (
                   <button

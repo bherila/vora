@@ -13,6 +13,7 @@ export const ADMIN_EVENT_LABELS: Record<string, string> = {
   admin_legal_hold_released: 'Legal hold released',
   admin_restriction_added: 'Restriction added',
   admin_restriction_lifted: 'Restriction lifted',
+  admin_appeal_upheld: 'Appeal reviewed, sanction kept',
   admin_invites_issued: 'Invites given',
   admin_invites_issued_to_all: 'Invites given to everyone',
   admin_account_purged: 'Account permanently deleted',
@@ -136,6 +137,15 @@ export function adminDetailLines(event: string, details: Details | null): Detail
         push('Expires', typeof details.expires_at === 'string' ? new Date(details.expires_at).toLocaleString() : 'Never');
       }
       break;
+    case 'admin_appeal_upheld': {
+      const kept = [
+        ...(details.suspended === true ? ['Suspension'] : []),
+        ...(Array.isArray(details.capabilities) ? details.capabilities.filter((item): item is string => typeof item === 'string').map((item) => `Restriction: ${item}`) : []),
+      ];
+      if (kept.length > 0) push('Kept', kept.join(', '));
+      push('Note added', yesNo(details.note_added));
+      break;
+    }
     case 'admin_invites_issued':
       push('Invites', typeof details.quantity === 'number' ? String(details.quantity) : null);
       push('Expire', typeof details.expires_in_days === 'number' ? `In ${details.expires_in_days} days` : 'Never');

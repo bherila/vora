@@ -36,6 +36,8 @@ final class AdminActivityLog
 
     public const RESTRICTION_LIFTED = 'admin_restriction_lifted';
 
+    public const APPEAL_UPHELD = 'admin_appeal_upheld';
+
     public const INVITES_ISSUED = 'admin_invites_issued';
 
     public const INVITES_ISSUED_TO_ALL = 'admin_invites_issued_to_all';

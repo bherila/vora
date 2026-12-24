@@ -16,6 +16,7 @@ jest.mock('@/fetchWrapper', () => ({
   fetchWrapper: {
     get: jest.fn(),
     post: jest.fn(),
+    postResponse: jest.fn(),
     patch: jest.fn(),
     put: jest.fn(),
     delete: jest.fn(),
@@ -65,6 +66,11 @@ const user = {
   ban_hides_content: false,
   ban_appeal_message: null,
   ban_appeal_at: null,
+  appeal_waiting: false,
+  appeal_version: null,
+  appeal_reviewed_at: null,
+  appeal_reviewed_by: null,
+  appeal_review_note: null,
   is_on_legal_hold: false,
   legal_hold_note: null,
   referrer_user_id: null,
@@ -362,7 +368,7 @@ describe('AdminUsersPage list and detail panel', () => {
   const pending = { ...active, id: 20, name: 'Daybright Pending', display_name: 'Daybright', email: 'daybright@example.test', is_approved: false, approved_at: null };
   const unverified = { ...pending, id: 21, name: 'Quinn Unverified', display_name: 'Quinn', email: 'quinn@example.test', email_verified: false, approval_blocker: 'email_verification' };
   const admin = { ...active, id: 22, name: 'Ada Admin', display_name: 'Ada', email: 'ada@example.test', is_admin: true };
-  const banned = { ...active, id: 23, name: 'Rook Banned', display_name: 'Rook', email: 'rook@example.test', is_banned: true, ban_reason: 'Spam', ban_appeal_at: '2026-09-01T00:00:00Z', ban_appeal_message: 'It was not me' };
+  const banned = { ...active, id: 23, name: 'Rook Banned', display_name: 'Rook', email: 'rook@example.test', is_banned: true, ban_reason: 'Spam', ban_appeal_at: '2026-09-01T00:00:00Z', ban_appeal_message: 'It was not me', appeal_waiting: true };
   const deleted = { ...active, id: 24, name: 'Gone Deleted', display_name: 'Gone', email: 'gone@example.test', is_deleted: true };
 
   beforeEach(() => {
@@ -418,6 +424,51 @@ describe('AdminUsersPage list and detail panel', () => {
     render(<AdminUsersPage />);
     await screen.findByRole('button', { name: /^All/ });
     expect(screen.queryByRole('button', { name: /^Deleted/ })).not.toBeInTheDocument();
+  });
+
+  it('keeps the appeal dialog and its note when a linked account outside the list changed its appeal', async () => {
+    window.history.replaceState({}, '', '/admin/users#user-88');
+    const waiting = { ...active, id: 88, is_banned: true, ban_appeal_message: 'Please look again.', ban_appeal_at: '2026-12-01T10:00:00Z', appeal_waiting: true, appeal_version: 'version-1' };
+    jest.mocked(fetchWrapper.get).mockImplementation((url: string) => Promise.resolve(url === '/api/admin/users/88'
+      ? { success: true, data: waiting }
+      : directoryResponse({ success: true, data: [active], settings: { default_storage_limit_bytes: null } })));
+    jest.mocked(fetchWrapper.postResponse).mockResolvedValue({ ok: false, status: 409, data: { success: false, message: 'This person has changed their appeal.', data: { ...waiting, ban_appeal_message: 'New words.', appeal_version: 'version-2' } } });
+    render(<AdminUsersPage />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep suspension…' }));
+    fireEvent.change(await screen.findByLabelText('Note for admins (optional)'), { target: { value: 'My note' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Mark reviewed/ }));
+    expect(await screen.findByText('This person has changed their appeal.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Note for admins (optional)')).toHaveValue('My note');
+    expect(screen.getByLabelText('Their appeal')).toHaveTextContent('New words.');
+  });
+
+  it('opens the Appeals queue and keeps showing the account once its appeal is answered', async () => {
+    window.history.replaceState({}, '', '/admin/users?status=appeals');
+    const waiting = { ...user, ban_appeal_message: 'Please look again.', ban_appeal_at: '2026-12-01T10:00:00Z', appeal_waiting: true, appeal_version: 'version-1', appeal_reviewed_at: null, appeal_reviewed_by: null, appeal_review_note: null };
+    const answered = { ...waiting, appeal_waiting: false, appeal_reviewed_at: '2026-12-02T10:00:00Z', appeal_reviewed_by: 'Sam' };
+    let current: typeof waiting | typeof answered = waiting;
+    jest.mocked(fetchWrapper.get).mockImplementation((url) => {
+      if (url === '/api/admin/users/8') return Promise.resolve({ success: true, data: current });
+      const response = directoryResponse({ success: true, data: current.appeal_waiting ? [current] : [], settings: { default_storage_limit_bytes: null } });
+      return Promise.resolve({ ...response, counts: { ...response.counts, appeals: response.data.length } });
+    });
+    jest.mocked(fetchWrapper.postResponse).mockImplementation(() => {
+      current = answered;
+      return Promise.resolve({ ok: true, status: 200, data: { success: true, data: answered } });
+    });
+    render(<AdminUsersPage />);
+
+    expect(await screen.findByRole('button', { name: /^Appeals/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(jest.mocked(fetchWrapper.get).mock.calls[0]?.[0]).toContain('status=appeals');
+    const details = screen.getByRole('complementary', { name: 'User details' });
+    expect(within(details).getByText('Appeal pending')).toBeInTheDocument();
+    fireEvent.click(within(details).getByRole('button', { name: 'Keep restriction…' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark reviewed, keep restriction' }));
+
+    expect(await screen.findByText('No users match.')).toBeInTheDocument();
+    expect(await screen.findByText(/by Sam\. The restriction was kept/)).toBeInTheDocument();
+    expect(screen.queryByText('Appeal pending')).not.toBeInTheDocument();
   });
 
   it('switches the detail panel to the selected user', async () => {

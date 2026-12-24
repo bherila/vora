@@ -117,7 +117,7 @@ class AdminWorkQueueTest extends TestCase
         }
 
         $page = $this->actingAs($admin)->get('/admin')->assertOk();
-        $counts = ['reports' => 1, 'users' => 1, 'media' => 2, 'media_requested' => 3, 'stories' => 1, 'posts' => 2, 'interests' => 2];
+        $counts = ['reports' => 1, 'users' => 1, 'appeals' => 0, 'media' => 2, 'media_requested' => 3, 'stories' => 1, 'posts' => 2, 'interests' => 2];
         $page->assertViewHas('queueCounts', $counts)->assertSee('Review requests for hidden media');
         $links = [
             'reports' => '/admin/reports?status=open',
@@ -196,7 +196,7 @@ class AdminWorkQueueTest extends TestCase
         Story::factory()->for($admin)->create();
         InterestRequest::create(['user_id' => $admin->id, 'name' => 'Kayaking']);
         $page = $this->actingAs($admin)->get('/admin')->assertOk()
-            ->assertViewHas('queueCounts', ['reports' => 0, 'users' => 0, 'media' => 0, 'media_requested' => 0])
+            ->assertViewHas('queueCounts', ['reports' => 0, 'users' => 0, 'appeals' => 0, 'media' => 0, 'media_requested' => 0])
             ->assertDontSee('Accounts awaiting approval')->assertDontSee('Review requests for hidden media')->assertDontSee('/events?review=1')
             ->assertSee('Hidden because the feature is off: Event uploads, Stories, Feed posts, Interest requests.')->assertDontSee('Requests for new interests')
             ->assertSee('Nothing is waiting for review')->assertDontSee('Stories awaiting review')->assertDontSee('Posts awaiting review');

@@ -20,7 +20,7 @@ use Throwable;
  */
 class AdminWorkQueue
 {
-    public function __construct(private readonly EventMediaQueries $events) {}
+    public function __construct(private readonly EventMediaQueries $events, private readonly AttendeeAccess $access) {}
 
     /**
      * Each count is exactly what its row's link lists (see the links in
@@ -41,6 +41,7 @@ class AdminWorkQueue
         $counts = [
             'reports' => Report::open()->count(),
             'users' => User::query()->pendingApproval()->count(),
+            'appeals' => $this->access->appealing(User::query())->count(),
             // Two rows, as the media page lists them: new uploads are approved
             // or rejected, while a review request on media an admin hid is
             // answered with Restore or Keep hidden.
