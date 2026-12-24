@@ -61,6 +61,17 @@ function Callout({ children }: CalloutProps) {
   return <div className="space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm">{children}</div>;
 }
 
+/** Admin lists narrowed to this account. Each links back here. */
+function recordLinks(id: number): Array<{ label: string; href: string }> {
+  return [
+    { label: 'View Vora audit history', href: `/admin/audit-log?user_id=${id}` },
+    { label: 'Reports about them', href: `/admin/reports?status=all&user_id=${id}` },
+    { label: 'Reports they sent', href: `/admin/reports?status=all&reporter_id=${id}` },
+    { label: 'Media', href: `/admin/media?status=all&user_id=${id}` },
+    { label: 'Views and downloads', href: `/admin/media-stats?user_id=${id}` },
+  ];
+}
+
 interface AccountDetailProps {
   user: AdminUser;
   libraryForAll: boolean;
@@ -96,7 +107,9 @@ export function AccountDetail({ user, libraryForAll, busy, actions, onOpen, onAc
           {userFlags(user, libraryForAll).map((flag) => <Badge key={flag} variant="outline">{flag}</Badge>)}
         </div>
         <IdentityOwnership identity={user.identity} />
-        <a className="text-sm underline underline-offset-4" href={`/admin/audit-log?user_id=${user.id}`}>View Vora audit history</a>
+        <nav aria-label="Records for this account" className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          {recordLinks(user.id).map((link) => <a key={link.href} className="underline underline-offset-4" href={link.href}>{link.label}</a>)}
+        </nav>
 
         {user.is_deleted && (
           <Callout>

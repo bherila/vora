@@ -656,6 +656,7 @@ Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('api/admin')->
     Route::get('/mail-deliveries', [AdminMailDeliveryController::class, 'apiIndex']);
     Route::get('/media-stats/events', [AdminMediaStatsController::class, 'events']);
     Route::get('/media-stats/events/{ulid}/items', [AdminMediaStatsController::class, 'eventItems'])->where('ulid', '[0-9A-Za-z]{26}|none');
+    Route::get('/media-stats/users/{user}/access', [AdminMediaStatsController::class, 'userAccess'])->withTrashed();
     Route::get('/media/{ulid}/access', [AdminMediaStatsController::class, 'mediaAccess'])->whereUlid('ulid');
     Route::get('/app-icon', [AdminAppIconController::class, 'show']);
     Route::post('/app-icon', [AdminAppIconController::class, 'store']);

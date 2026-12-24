@@ -83,6 +83,25 @@ describe('filter in the address', () => {
     expect(screen.getByRole('link', { name: 'show them here' })).toHaveAttribute('href', '/admin/media?status=approved');
   });
 
+  it('keeps one account’s uploads through a status change, and can show everyone’s again', async () => {
+    mockEventsEnabled = true;
+    window.history.replaceState(null, '', '/admin/media?status=all&events=hide&user_id=7');
+    jest.mocked(fetchWrapper.get).mockResolvedValue({ ...empty, filtered_user: { id: 7, name: 'Ada' } });
+    render(<AdminMediaPage />);
+
+    expect(await screen.findByRole('link', { name: 'Ada' })).toHaveAttribute('href', '/admin/users#user-7');
+    expect(listRequests().at(-1)).toContain('user_id=7');
+    expect(screen.getByRole('link', { name: 'show them here' })).toHaveAttribute('href', '/admin/media?status=all&user_id=7');
+    fireEvent.click(screen.getByRole('button', { name: 'Approved' }));
+    await waitFor(() => expect(listRequests().at(-1)).toMatch(/status=approved.*user_id=7/));
+    expect(window.location.search).toBe('?status=approved&events=hide&user_id=7');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show everyone’s' }));
+    await waitFor(() => expect(listRequests().at(-1)).not.toContain('user_id'));
+    expect(window.location.search).toBe('?status=approved&events=hide');
+    expect(screen.queryByText(/Uploads by/)).toBeNull();
+  });
+
   it('lists every upload when Events is off, whatever the link says', async () => {
     window.history.replaceState(null, '', '/admin/media?events=hide');
     render(<AdminMediaPage />);

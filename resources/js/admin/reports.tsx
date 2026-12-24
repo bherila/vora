@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
 
+import { AccountFilterNotice, type FilteredAccount } from '@/admin/AccountFilterNotice';
 import { AdminPage } from '@/admin/AdminPage';
 import { statusLabel } from '@/admin/status-labels';
-import { readUrlFilter, writeUrlFilter } from '@/admin/url-filters';
+import { accountHref, readUrlAccount, readUrlFilter, writeUrlFilter } from '@/admin/url-filters';
 import { PrivatePlayer } from '@/chat/PrivatePlayer';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -97,6 +98,8 @@ interface AdminReport {
 interface PagedReports {
   data: AdminReport[];
   meta?: { has_more: boolean };
+  filtered_user?: FilteredAccount | null;
+  filtered_reporter?: FilteredAccount | null;
 }
 
 const APPLIED: Record<ReportActionInput['action'], string> = {
@@ -128,13 +131,21 @@ function statusClass(status: AdminReport['status']): string {
 export function AdminReportsPage() {
   const [items, setItems] = useState<AdminReport[]>([]);
   const [filter, setFilter] = useState<StatusFilter>(() => readUrlFilter('status', FILTERS, 'open'));
+  // Links from the Users page narrow the list to one account.
+  const [aboutId, setAboutId] = useState(() => readUrlAccount('user_id'));
+  const [reporterId, setReporterId] = useState(() => readUrlAccount('reporter_id'));
+  const [about, setAbout] = useState<FilteredAccount | null>(null);
+  const [reporter, setReporter] = useState<FilteredAccount | null>(null);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [busy, setBusy] = useState<Record<number, boolean>>({});
 
-  const load = async (next: StatusFilter, nextPage = 1): Promise<void> => {
+  const latest = useRef(0);
+  const load = useCallback(async (next: StatusFilter, nextPage = 1): Promise<void> => {
+    // Ignore a list that arrives after another filter was chosen.
+    const request = ++latest.current;
     if (nextPage > 1) {
       setLoadingMore(true);
     } else {
@@ -145,18 +156,25 @@ export function AdminReportsPage() {
       if (next !== 'all') {
         params.set('status', next);
       }
+      if (aboutId !== null) params.set('user_id', String(aboutId));
+      if (reporterId !== null) params.set('reporter_id', String(reporterId));
       const response = (await fetchWrapper.get(`/api/admin/reports?${params.toString()}`)) as PagedReports;
+      if (request !== latest.current) return;
       const rows = response.data ?? [];
       setItems((current) => (nextPage > 1 ? [...current, ...rows] : rows));
       setHasMore(response.meta?.has_more ?? false);
       setPage(nextPage);
+      setAbout(response.filtered_user ?? null);
+      setReporter(response.filtered_reporter ?? null);
     } catch (err) {
-      toast.error(getErrorMessage(err));
+      if (request === latest.current) toast.error(getErrorMessage(err));
     } finally {
-      setLoading(false);
-      setLoadingMore(false);
+      if (request === latest.current) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
     }
-  };
+  }, [aboutId, reporterId]);
 
   const chooseFilter = (value: StatusFilter): void => {
     writeUrlFilter('status', value, 'open');
@@ -165,8 +183,7 @@ export function AdminReportsPage() {
 
   useEffect(() => {
     void load(filter, 1);
-     
-  }, [filter]);
+  }, [filter, load]);
 
   const act = async (report: AdminReport, input: ReportActionInput): Promise<void> => {
     setBusy((current) => ({ ...current, [report.id]: true }));
@@ -195,6 +212,12 @@ export function AdminReportsPage() {
           </Button>
         ))}
       </div>
+      {aboutId !== null && (
+        <AccountFilterNotice label="Reports about" id={aboutId} account={about} onClear={() => { writeUrlFilter('user_id', '', ''); setAboutId(null); }} />
+      )}
+      {reporterId !== null && (
+        <AccountFilterNotice label="Reports sent by" id={reporterId} account={reporter} onClear={() => { writeUrlFilter('reporter_id', '', ''); setReporterId(null); }} />
+      )}
 
       {loading ? (
         <p className="text-muted-foreground">Loading…</p>
@@ -233,7 +256,7 @@ export function AdminReportsPage() {
 
                   {owner && (
                     <p className="text-muted-foreground">
-                      Owner: <a className="font-medium text-foreground underline underline-offset-4" href={`/admin/users#user-${owner.id}`}>{owner.display_name}</a>{owner.email && <> ({owner.email})</>}
+                      Owner: <a className="font-medium text-foreground underline underline-offset-4" href={accountHref(owner.id)}>{owner.display_name}</a>{owner.email && <> ({owner.email})</>}
                       {owner.is_banned && <Badge variant="outline" className="ml-2 text-destructive">suspended</Badge>}
                       {owner.is_on_legal_hold && <Badge variant="outline" className="ml-2 text-amber-700 dark:text-amber-400">legal hold</Badge>}
                     </p>
@@ -279,7 +302,7 @@ export function AdminReportsPage() {
                   )}
 
                   <p className="text-xs text-muted-foreground">
-                    Reported by {report.reporter?.display_name ?? 'unknown'} · {formatDate(report.created_at)}
+                    Reported by {report.reporter ? <a className="underline underline-offset-4" href={accountHref(report.reporter.id)}>{report.reporter.display_name}</a> : 'unknown'} · {formatDate(report.created_at)}
                   </p>
 
                   {report.status !== 'open' ? (

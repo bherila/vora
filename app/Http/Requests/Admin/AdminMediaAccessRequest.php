@@ -6,7 +6,7 @@ use App\Services\Media\MediaAccessLog;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
-/** Who viewed, played or downloaded one item, newest first. */
+/** Views, plays and downloads of one item, or by one person, newest first. */
 class AdminMediaAccessRequest extends FormRequest
 {
     public function authorize(): bool

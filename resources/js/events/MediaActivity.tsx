@@ -1,48 +1,22 @@
 import { ChevronDown } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
+import { accountHref } from '@/admin/url-filters';
 import { Button } from '@/components/ui/button';
 import { fetchWrapper } from '@/fetchWrapper';
 import { cn } from '@/lib/utils';
+import { ACCESS_FILTERS, type AccessEvent, type AccessKind, describeAccess, formatAccessTime } from '@/media/access-events';
 import { formatBytes, type PageMeta } from '@/media/types';
 
-type Kind = 'view' | 'play' | 'download' | 'archive_download';
-
-interface AccessEvent {
-  id: number;
-  kind: Kind;
+interface ItemAccessEvent extends AccessEvent {
   user: { id: number; name: string } | null;
-  bytes_sent: number | null;
-  completed: boolean | null;
-  at: string;
 }
 
 interface AccessResponse {
   totals: { views: number; plays: number; downloads: number; bytes_sent: number };
   retention_days: number | null;
-  data: AccessEvent[];
+  data: ItemAccessEvent[];
   meta: PageMeta;
-}
-
-const FILTERS: { kind: Kind | ''; label: string }[] = [
-  { kind: '', label: 'All' },
-  { kind: 'view', label: 'Views' },
-  { kind: 'play', label: 'Plays' },
-  { kind: 'download', label: 'Downloads' },
-  { kind: 'archive_download', label: 'In a ZIP' },
-];
-
-function describe(event: AccessEvent): string {
-  switch (event.kind) {
-    case 'view': return 'Viewed';
-    case 'play': return 'Played';
-    case 'download':
-    case 'archive_download': {
-      const how = event.kind === 'download' ? 'Downloaded' : 'Downloaded in a ZIP';
-      if (event.completed) return `${how} · ${formatBytes(event.bytes_sent)}`;
-      return `${how}, stopped at ${formatBytes(event.bytes_sent ?? 0)}`;
-    }
-  }
 }
 
 /**
@@ -52,8 +26,8 @@ function describe(event: AccessEvent): string {
 export function MediaActivity({ ulid }: { ulid: string }) {
   const panelId = useId();
   const [open, setOpen] = useState(false);
-  const [kind, setKind] = useState<Kind | ''>('');
-  const [events, setEvents] = useState<AccessEvent[]>([]);
+  const [kind, setKind] = useState<AccessKind | ''>('');
+  const [events, setEvents] = useState<ItemAccessEvent[]>([]);
   const [response, setResponse] = useState<AccessResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -99,15 +73,15 @@ export function MediaActivity({ ulid }: { ulid: string }) {
         {totals.views.toLocaleString()} views · {totals.plays.toLocaleString()} plays · {totals.downloads.toLocaleString()} downloads · {formatBytes(totals.bytes_sent)} sent. {response.retention_days === null ? 'Names are kept.' : `Names are kept ${response.retention_days} days.`}
       </p>}
       <div role="group" aria-label="Show" className="flex flex-wrap gap-1">
-        {FILTERS.map((filter) => <Button key={filter.label} type="button" size="sm" variant={kind === filter.kind ? 'secondary' : 'ghost'} aria-pressed={kind === filter.kind} onClick={() => setKind(filter.kind)}>{filter.label}</Button>)}
+        {ACCESS_FILTERS.map((filter) => <Button key={filter.label} type="button" size="sm" variant={kind === filter.kind ? 'secondary' : 'ghost'} aria-pressed={kind === filter.kind} onClick={() => setKind(filter.kind)}>{filter.label}</Button>)}
       </div>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {response && events.length === 0 && !loading && <p className="text-sm text-muted-foreground">Nobody yet.</p>}
       <ul className="grid gap-1">
         {events.map((event) => <li key={event.id} className="flex flex-wrap items-baseline gap-x-2 text-sm">
-          <span className="font-medium">{event.user?.name ?? 'Deleted account'}</span>
-          <span className="text-muted-foreground">{describe(event)}</span>
-          <time className="ml-auto text-xs text-muted-foreground" dateTime={event.at}>{new Date(event.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</time>
+          {event.user ? <a className="font-medium underline-offset-4 hover:underline" href={accountHref(event.user.id)}>{event.user.name}</a> : <span className="font-medium">Deleted account</span>}
+          <span className="text-muted-foreground">{describeAccess(event)}</span>
+          <time className="ml-auto text-xs text-muted-foreground" dateTime={event.at}>{formatAccessTime(event.at)}</time>
         </li>)}
       </ul>
       {loading && <p role="status" className="text-xs text-muted-foreground">Loading…</p>}

@@ -1,7 +1,10 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { AccountActivity, mediaItemHref } from '@/admin/AccountActivity';
+import { AccountFilterNotice, type FilteredAccount } from '@/admin/AccountFilterNotice';
 import { AdminPage } from '@/admin/AdminPage';
+import { accountHref, readUrlAccount, writeUrlFilter } from '@/admin/url-filters';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -26,6 +29,7 @@ interface EventRow extends Numbers {
 interface EventsResponse {
   range: { from: string; to: string };
   totals: Numbers & { items: number };
+  filtered_user?: FilteredAccount | null;
   data: EventRow[];
 }
 
@@ -57,11 +61,6 @@ function failure(error: unknown, fallback: string): string {
   return typeof error === 'string' ? error : error instanceof Error ? error.message : fallback;
 }
 
-/** Where to see an item: the Event viewer, or its media page outside any Event. */
-function itemHref(event: { ulid: string } | null, ulid: string): string {
-  return event ? `/events?event_ulid=${encodeURIComponent(event.ulid)}&item=${encodeURIComponent(ulid)}` : `/m/${encodeURIComponent(ulid)}`;
-}
-
 /**
  * Admins only: how often media was viewed, played and downloaded, and the
  * bandwidth original downloads used, by Event and item. The viewer's Activity
@@ -78,6 +77,8 @@ export function MediaStatsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [open, setOpen] = useState<string | null>(null);
+  // A link from the Users page shows one account: its uploads, and what it viewed.
+  const [accountId, setAccountId] = useState(() => readUrlAccount());
 
   useEffect(() => {
     let active = true;
@@ -85,20 +86,22 @@ export function MediaStatsPage() {
     setLoading(true);
     setError('');
     const params = new URLSearchParams({ from: applied.from, to: applied.to, sort });
+    if (accountId !== null) params.set('user_id', String(accountId));
     (fetchWrapper.get(`/api/admin/media-stats/events?${params}`) as Promise<EventsResponse>)
       .then((result) => { if (active) setResponse(result); })
       .catch((caught: unknown) => { if (active) setError(failure(caught, 'Failed to load views and downloads.')); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [applied, sort]);
+  }, [applied, sort, accountId]);
 
   const apply = (event: FormEvent): void => {
     event.preventDefault();
     setOpen(null);
     setApplied({ from, to });
   };
+  const lastDays = (days: number) => ({ from: daysAgo(days - 1), to: daysAgo(0) });
   const preset = (days: number): void => {
-    const next = { from: daysAgo(days - 1), to: daysAgo(0) };
+    const next = lastDays(days);
     setFrom(next.from);
     setTo(next.to);
     setOpen(null);
@@ -115,12 +118,16 @@ export function MediaStatsPage() {
       </>
     )}
   >
+    {accountId !== null && <AccountFilterNotice label="Uploads by" id={accountId} account={response?.filtered_user ?? null} onClear={() => { writeUrlFilter('user_id', '', ''); setOpen(null); setAccountId(null); }} />}
     <form onSubmit={apply} className="flex flex-wrap items-end gap-3">
       <div className="grid gap-1"><Label htmlFor="stats-from">From</Label><Input id="stats-from" type="date" required value={from} max={to} onChange={(event) => setFrom(event.target.value)} /></div>
       <div className="grid gap-1"><Label htmlFor="stats-to">To</Label><Input id="stats-to" type="date" required value={to} min={from} onChange={(event) => setTo(event.target.value)} /></div>
       <Button type="submit">Show</Button>
       <div role="group" aria-label="Quick ranges" className="flex gap-1">
-        {[7, 30, 90, 365].map((days) => <Button key={days} type="button" variant="ghost" size="sm" onClick={() => preset(days)}>{days === 365 ? 'Year' : `${days} days`}</Button>)}
+        {[7, 30, 90, 365].map((days) => {
+          const active = applied.from === lastDays(days).from && applied.to === lastDays(days).to;
+          return <Button key={days} type="button" variant={active ? 'secondary' : 'ghost'} size="sm" aria-pressed={active} onClick={() => preset(days)}>{days === 365 ? 'Year' : `${days} days`}</Button>;
+        })}
       </div>
       <div className="ml-auto grid gap-1"><Label htmlFor="stats-sort">Sort by</Label>
         <select id="stats-sort" className="h-9 rounded-md border bg-background px-2 text-sm" value={sort} onChange={(event) => { setSort(event.target.value as Sort); setOpen(null); }}>
@@ -152,13 +159,14 @@ export function MediaStatsPage() {
                 <TableCell className="text-right tabular-nums">{formatBytes(row.bytes_sent)}</TableCell>
                 <TableCell className="text-right tabular-nums">{row.items.toLocaleString()}</TableCell>
               </TableRow>,
-              open === key && <TableRow key={`${key}-items`}><TableCell colSpan={6} className="bg-muted/30"><EventItems eventKey={key} range={applied} sort={sort} /></TableCell></TableRow>,
+              open === key && <TableRow key={`${key}-items`}><TableCell colSpan={6} className="bg-muted/30"><EventItems eventKey={key} range={applied} sort={sort} accountId={accountId} /></TableCell></TableRow>,
             ];
           })}
           {response.data.length === 0 && <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground">Nothing was viewed or downloaded in this range.</TableCell></TableRow>}
         </TableBody>
       </Table>
     </div>}
+    {accountId !== null && <AccountActivity key={accountId} userId={accountId} />}
   </AdminPage>;
 }
 
@@ -166,20 +174,22 @@ interface EventItemsProps {
   eventKey: string;
   range: { from: string; to: string };
   sort: Sort;
+  accountId: number | null;
 }
 
 /** The Event's top 50 items for the range and sort. */
-function EventItems({ eventKey, range, sort }: EventItemsProps) {
+function EventItems({ eventKey, range, sort, accountId }: EventItemsProps) {
   const [response, setResponse] = useState<ItemsResponse | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
     let active = true;
     const params = new URLSearchParams({ from: range.from, to: range.to, sort });
+    if (accountId !== null) params.set('user_id', String(accountId));
     (fetchWrapper.get(`/api/admin/media-stats/events/${encodeURIComponent(eventKey)}/items?${params}`) as Promise<ItemsResponse>)
       .then((result) => { if (active) setResponse(result); })
       .catch((caught: unknown) => { if (active) setError(failure(caught, 'Failed to load this Event’s items.')); });
     return () => { active = false; };
-  }, [eventKey, range, sort]);
+  }, [eventKey, range, sort, accountId]);
 
   if (error) return <p role="alert" className="text-sm text-destructive">{error}</p>;
   if (!response) return <p role="status" className="text-sm text-muted-foreground">Loading items…</p>;
@@ -189,8 +199,8 @@ function EventItems({ eventKey, range, sort }: EventItemsProps) {
       <TableHeader><TableRow><TableHead>Item</TableHead><TableHead>Uploader</TableHead><TableHead className="text-right">Views</TableHead><TableHead className="text-right">Plays</TableHead><TableHead className="text-right">Downloads</TableHead><TableHead className="text-right">Bandwidth</TableHead></TableRow></TableHeader>
       <TableBody>
         {response.data.map((item) => <TableRow key={item.ulid}>
-          <TableCell><a className="underline underline-offset-4" href={itemHref(response.event, item.ulid)}>{item.title || 'Untitled'}</a>{item.type === 'video' && <span className="ml-1 text-xs text-muted-foreground">video</span>}</TableCell>
-          <TableCell className="text-sm">{item.uploader?.name ?? '—'}</TableCell>
+          <TableCell><a className="underline underline-offset-4" href={mediaItemHref(response.event?.ulid ?? null, item.ulid)}>{item.title || 'Untitled'}</a>{item.type === 'video' && <span className="ml-1 text-xs text-muted-foreground">video</span>}</TableCell>
+          <TableCell className="text-sm">{item.uploader ? <a className="underline underline-offset-4" href={accountHref(item.uploader.id)}>{item.uploader.name}</a> : '—'}</TableCell>
           <TableCell className="text-right tabular-nums">{item.views.toLocaleString()}</TableCell>
           <TableCell className="text-right tabular-nums">{item.plays.toLocaleString()}</TableCell>
           <TableCell className="text-right tabular-nums">{item.downloads.toLocaleString()}</TableCell>
