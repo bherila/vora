@@ -206,7 +206,7 @@ export function PersonaProfileView({ persona, viewAs = null }: PersonaProfileVie
       </Card>
 
       <div className="space-y-4">
-        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Persona content">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Persona content">
           {TABS.map(({ key, label, icon: Icon }) => (
             <Button key={key} type="button" size="sm" variant={tab === key ? 'default' : 'outline'} aria-pressed={tab === key} onClick={() => setTab(key)}>
               <Icon className="h-4 w-4" /> {label}
