@@ -4,10 +4,12 @@ namespace App\Services\Chat;
 
 use App\Models\Block;
 use App\Models\ChatConversation;
+use App\Models\ChatParticipant;
 use App\Models\User;
 use App\Support\BlockGraph;
 use App\Support\FollowGraph;
 use App\Support\InstanceFeatures;
+use App\Support\MuteGraph;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 
@@ -54,6 +56,28 @@ final class ChatGate
 
         return ! BlockGraph::isDenied($viewer->id, $otherUserId)
             && ! BlockGraph::isHidden($viewer->id, $otherUserId);
+    }
+
+    /**
+     * Whether a browser may tell this person that something is waiting unread
+     * in the conversation. Asked when the wakeup is queued and again when it
+     * is delivered.
+     */
+    public function mayWake(User $recipient, ChatConversation $conversation): bool
+    {
+        $own = $conversation->participants->first(fn (ChatParticipant $participant): bool => $participant->user_id === $recipient->id);
+        $sender = $conversation->participants->first(fn (ChatParticipant $participant): bool => $participant->user_id !== $recipient->id)?->user;
+
+        return $own !== null
+            && $own->unread_count > 0
+            && $sender instanceof User
+            && $sender->isActive()
+            && ! $sender->isBanned()
+            && $recipient->notify_message
+            && $recipient->isActive()
+            && ! $recipient->isBanned()
+            && $this->mayRead($recipient, $conversation)
+            && ! MuteGraph::isMutedIdentity($recipient->id, $sender->id, null);
     }
 
     /**
