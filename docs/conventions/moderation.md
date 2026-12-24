@@ -134,8 +134,11 @@ Rules for code that touches an appeal:
   message they answered. So does a finished appeal when a new sanction starts.
 - The review and its note stay with the message through a legal hold and while a
   deleted account can still be restored, and go when the account is purged.
-  A legal hold does not stop lifting a sanction from clearing them, or the person
-  from replacing their appeal.
+- On an account under legal hold, an appeal that is cleared or replaced is first
+  copied, with its review and note, to `held_appeals`. Admins see it in Users under
+  **Kept for the legal hold**. The person does not, and is told nothing about the
+  hold. The copies go when the hold is lifted or the account is purged. Appeals
+  cleared before the hold was placed cannot be brought back.
 
 ## Acting on a report
 

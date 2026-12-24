@@ -6,6 +6,7 @@ import { activeRestrictions, displayName, formatDate, identityLine, primaryStatu
 import type { AdminIdentity, AdminUser } from '@/admin/accounts/types';
 import type { AccountActions } from '@/admin/accounts/useAccountActions';
 import { AppealReview } from '@/admin/AppealReview';
+import { HeldAppeals } from '@/admin/HeldAppeals';
 import { Avatar } from '@/components/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -152,6 +153,7 @@ export function AccountDetail({ user, libraryForAll, busy, actions, onOpen, onAc
             onReviewed={onReviewed}
           />
         )}
+        <HeldAppeals appeals={user.held_appeals} />
       </div>
 
       <dl className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-3 gap-y-2 border-b p-4 text-sm">
