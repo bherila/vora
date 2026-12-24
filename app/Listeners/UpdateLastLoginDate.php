@@ -3,6 +3,7 @@
 namespace App\Listeners;
 
 use App\Models\User;
+use App\Support\Locales;
 use Illuminate\Auth\Events\Login;
 
 class UpdateLastLoginDate
@@ -22,6 +23,9 @@ class UpdateLastLoginDate
         try {
             $user->forceFill([
                 'last_login_at' => now(),
+                // Notifications are written later, without this browser to ask,
+                // so a first sign-in keeps the language the site was shown in.
+                'locale' => $user->locale ?? Locales::match(app()->getLocale()),
             ])->saveQuietly();
         } finally {
             $user->timestamps = $usesTimestamps;

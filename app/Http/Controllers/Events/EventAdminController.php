@@ -11,6 +11,7 @@ use App\Services\Admin\AttendeeAccess;
 use App\Services\Events\EventPresenter;
 use App\Services\Events\EventSettings;
 use App\Support\BlockGraph;
+use App\Support\Locales;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -95,14 +96,14 @@ class EventAdminController extends Controller
             $ids = array_map('intval', $data['member_ids'] ?? []);
             $lockIds = array_unique([...$ids, $request->user()->id]);
             $users = User::query()->whereIn('id', $lockIds)->orderBy('id')->lockForUpdate()->get();
-            abort_unless($users->whereIn('id', $ids)->count() === count($ids), 422, 'An attendee no longer exists. Refresh and try again.');
+            abort_unless($users->whereIn('id', $ids)->count() === count($ids), 422, __('An attendee no longer exists. Refresh and try again.'));
             $event = $event === null ? new Event : Event::query()->whereKey($event->id)->lockForUpdate()->firstOrFail();
             // The same rule as Manage attendees: current members may stay or be
             // removed, and only people who qualify can be added.
             $current = $event->exists ? $event->members()->pluck('users.id')->all() : [];
             foreach ($users->whereIn('id', array_diff($ids, $current)) as $added) {
                 $blocker = $this->access->membershipBlocker($added);
-                abort_if($blocker !== null, 422, $this->access->message($blocker ?? '', 'add '.$added->display_name.' to an Event'));
+                abort_if($blocker !== null, 422, Locales::sentences(__(':name can’t be added to an Event yet.', ['name' => $added->display_name]), $this->access->message($blocker ?? '')));
             }
             $fields = Arr::except($data, ['member_ids']);
             foreach (['starts_at', 'ends_at'] as $field) {
@@ -112,12 +113,12 @@ class EventAdminController extends Controller
             }
             $event->fill($fields);
             if ($event->starts_at !== null && $event->ends_at !== null && $event->ends_at->lt($event->starts_at)) {
-                throw ValidationException::withMessages(['ends_at' => 'The end must be after the start.']);
+                throw ValidationException::withMessages(['ends_at' => __('The end must be after the start.')]);
             }
             // Rechecked under the lock: the rule needs both dates. Media
             // already in the Event stay, whatever the dates become.
             if ($event->capture_window_hours !== null && ($event->starts_at === null || $event->ends_at === null)) {
-                throw ValidationException::withMessages(['capture_window_hours' => EventUpdateRequest::WINDOW_NEEDS_DATES]);
+                throw ValidationException::withMessages(['capture_window_hours' => EventUpdateRequest::windowNeedsDates()]);
             }
             if (! $event->exists) {
                 $event->created_by = $request->user()->id;

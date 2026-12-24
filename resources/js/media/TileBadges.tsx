@@ -1,5 +1,6 @@
 import { Layers, Video } from 'lucide-react';
 
+import { t, tc } from '@/lib/i18n';
 import { formatClock } from '@/media/videoTime';
 
 /** The "LIVE" tile badge for a Live Photo. */
@@ -7,7 +8,7 @@ export function LiveBadge({ overlay = false }: { overlay?: boolean }) {
   return <span className={overlay
     ? 'rounded bg-black/65 px-1 py-0.5 text-[11px] font-semibold tracking-wide text-white'
     : 'rounded border px-1.5 py-0.5 text-xs font-semibold tracking-wide'}>
-    <span aria-hidden="true">LIVE</span><span className="sr-only">Live Photo</span>
+    <span aria-hidden="true">{t('LIVE')}</span><span className="sr-only">{t('Live Photo')}</span>
   </span>;
 }
 
@@ -26,7 +27,7 @@ export function VersionsBadge({ count, preferred = false }: VersionsBadgeProps) 
   return <span className="flex items-center gap-0.5 rounded bg-black/65 px-1 py-0.5 text-[11px] text-white" data-test="tile-versions-badge">
     <Layers aria-hidden="true" className="size-3" />
     <span aria-hidden="true">{count}</span>
-    <span className="sr-only">{count} versions{preferred ? ' · Preferred' : ''}</span>
+    <span className="sr-only">{preferred ? tc(':count versions · Preferred', count) : tc(':count versions', count)}</span>
   </span>;
 }
 
@@ -57,7 +58,7 @@ export function TileTypeBadges({ type, durationMs = null, live = false, clearSel
     return <>
       <span className={`${corner} flex h-5 w-6 items-center justify-center rounded bg-black/65 text-white`} data-test="tile-video-badge">
         <Video aria-hidden="true" className="size-4" strokeWidth={2} />
-        <span className="sr-only">Video</span>
+        <span className="sr-only">{t('Video')}</span>
       </span>
       {durationMs !== null && durationMs > 0 && <span className="pointer-events-none absolute bottom-1.5 right-1.5 text-xs font-semibold text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.7)]" data-test="tile-video-duration">
         <span className="sr-only">, </span>{tileDuration(durationMs)}

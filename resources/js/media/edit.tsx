@@ -5,11 +5,13 @@ import { Toaster } from 'sonner';
 import { READING_PAGE_WIDTH } from '@/components/page-width';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { readInitialData } from '@/initialData';
+import { t } from '@/lib/i18n';
+import { tx } from '@/lib/i18n-rich';
 import { MediaEditForm } from '@/media/MediaEditForm';
 import { MediaThumbnail } from '@/media/MediaGrid';
 import type { MediaItem } from '@/media/types';
 
-const DISCARD_PROMPT = 'Discard your unsaved changes to this media?';
+const DISCARD_PROMPT = t('Discard your unsaved changes to this media?');
 
 interface MediaEditPageProps {
   /** Injectable navigation boundary for tests. */
@@ -58,23 +60,23 @@ export function MediaEditPage({ navigate = (href) => window.location.assign(href
   if (!item?.editable) {
     return (
       <main className={`${READING_PAGE_WIDTH} px-4 py-8`}>
-        <p role="alert" className="text-sm text-destructive">This media could not be loaded. Reload the page to try again.</p>
+        <p role="alert" className="text-sm text-destructive">{t('This media could not be loaded. Reload the page to try again.')}</p>
       </main>
     );
   }
 
   const viewHref = `/m/${encodeURIComponent(item.ulid)}`;
-  const name = item.title || item.original_filename || 'Untitled media';
+  const name = item.title || item.original_filename || t('Untitled media');
 
   return (
     <main className={`${READING_PAGE_WIDTH} space-y-4 px-4 py-8`}>
       <a className="text-sm underline underline-offset-4" href={viewHref} onClick={confirmLeave}>
-        ← Back
+        {t('← Back')}
       </a>
       <Card>
         <CardHeader>
-          <CardTitle><h1>Edit media</h1></CardTitle>
-          <CardDescription>Fix the title, change its privacy, or attach a character.</CardDescription>
+          <CardTitle><h1>{t('Edit media')}</h1></CardTitle>
+          <CardDescription>{t('Fix the title, change its privacy, or attach a character.')}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
           <div className="flex items-center gap-3">
@@ -84,7 +86,7 @@ export function MediaEditPage({ navigate = (href) => window.location.assign(href
             <p className="min-w-0 truncate text-sm font-medium">{name}</p>
           </div>
           {(item.active_share_link_count ?? 0) > 0 && (
-            <p className="text-sm">A public link is active. Anyone with the link can still open this item even if you choose Only me. <a className="underline" href={viewHref} onClick={confirmLeave}>Manage public links</a></p>
+            <p className="text-sm">{tx('A public link is active. Anyone with the link can still open this item even if you choose Only me. <a>Manage public links</a>', { a: (text) => <a className="underline" href={viewHref} onClick={confirmLeave}>{text}</a> })}</p>
           )}
           <MediaEditForm
             mediaId={item.id}
@@ -96,7 +98,7 @@ export function MediaEditPage({ navigate = (href) => window.location.assign(href
               navigate(viewHref);
             }}
             secondaryAction={(
-              <a className="px-3 text-sm underline underline-offset-4" href={viewHref} onClick={confirmLeave}>Cancel</a>
+              <a className="px-3 text-sm underline underline-offset-4" href={viewHref} onClick={confirmLeave}>{t('Cancel')}</a>
             )}
           />
         </CardContent>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { fetchWrapper } from '@/fetchWrapper';
+import { formatLocale, t } from '@/lib/i18n';
 import type { PageMeta } from '@/media/types';
 
 export interface RefusedSignIn {
@@ -25,7 +26,13 @@ interface RefusedSignInsProps {
 }
 
 function refusedOn(value: string | null): string {
-  return value ? new Date(value).toLocaleDateString() : 'Unknown date';
+  return value ? new Date(value).toLocaleDateString(formatLocale()) : t('Unknown date');
+}
+
+function refusalText({ purged_user_id: account, refused_at, refused_by }: RefusedSignIn): string {
+  const date = refusedOn(refused_at);
+  const deleted = refused_by ? t('Deleted :date by :name', { date, name: refused_by }) : t('Deleted :date', { date });
+  return account === null ? deleted : `${t('Former account #:id', { id: account })} · ${deleted}`;
 }
 
 /**
@@ -49,7 +56,7 @@ export function RefusedSignIns({ refreshKey }: RefusedSignInsProps) {
       setRefusals(response.data);
       setMeta(response.meta);
     } catch (err) {
-      setError(typeof err === 'string' ? err : 'Refused sign-ins could not be loaded.');
+      setError(typeof err === 'string' ? err : t('Refused sign-ins could not be loaded.'));
     } finally {
       setLoading(false);
     }
@@ -63,10 +70,10 @@ export function RefusedSignIns({ refreshKey }: RefusedSignInsProps) {
     setNotice(null);
     try {
       const response = await fetchWrapper.delete(`/api/admin/refused-sign-ins/${refusal.id}`, {}) as { message?: string };
-      setNotice(response.message ?? 'This person can sign in again.');
+      setNotice(response.message ?? t('This person can sign in again.'));
       await load();
     } catch (err) {
-      setError(typeof err === 'string' ? err : 'The refusal could not be lifted.');
+      setError(typeof err === 'string' ? err : t('The refusal could not be lifted.'));
     } finally {
       setBusyId(null);
     }
@@ -80,10 +87,9 @@ export function RefusedSignIns({ refreshKey }: RefusedSignInsProps) {
   return (
     <section aria-labelledby="refused-sign-ins-heading" className="mt-8 space-y-3" data-test="admin-refused-sign-ins">
       <div className="space-y-1">
-        <h2 id="refused-sign-ins-heading" className="text-lg font-semibold text-ui-title">Refused sign-ins</h2>
+        <h2 id="refused-sign-ins-heading" className="text-lg font-semibold text-ui-title">{t('Refused sign-ins')}</h2>
         <p className="text-sm text-muted-foreground">
-          These sign-in identities belonged to accounts you permanently deleted. They cannot sign in here until you allow
-          them again. Allowing one gives that person a new, empty account the next time they sign in.
+          {t('These sign-in identities belonged to accounts you permanently deleted. They cannot sign in here until you allow them again. Allowing one gives that person a new, empty account the next time they sign in.')}
         </p>
       </div>
       {notice && <p role="status" className="text-sm">{notice}</p>}
@@ -95,21 +101,20 @@ export function RefusedSignIns({ refreshKey }: RefusedSignInsProps) {
               <div className="min-w-0 space-y-0.5">
                 <p className="break-all font-mono text-xs">{refusal.provider} · {refusal.subject}</p>
                 <p className="text-muted-foreground">
-                  {refusal.purged_user_id !== null ? `Former account #${refusal.purged_user_id}, ` : ''}
-                  deleted {refusedOn(refusal.refused_at)}{refusal.refused_by ? ` by ${refusal.refused_by}` : ''}
+                  {refusalText(refusal)}
                 </p>
               </div>
               <Button size="sm" variant="outline" disabled={busyId !== null} onClick={() => { void allow(refusal); }} data-test="admin-refused-sign-ins-allow">
-                {busyId === refusal.id ? 'Allowing...' : 'Allow again'}
+                {busyId === refusal.id ? t('Allowing...') : t('Allow again')}
               </Button>
             </li>
           ))}
         </ul>
       )}
-      {meta && meta.last_page > 1 && <nav aria-label="Refused sign-in pages" className="flex items-center justify-between gap-3">
-        <Button variant="outline" size="sm" disabled={loading || page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</Button>
-        <span className="text-sm">Page {meta.current_page} of {meta.last_page}</span>
-        <Button variant="outline" size="sm" disabled={loading || !meta.has_more} onClick={() => setPage((value) => value + 1)}>Next</Button>
+      {meta && meta.last_page > 1 && <nav aria-label={t('Refused sign-in pages')} className="flex items-center justify-between gap-3">
+        <Button variant="outline" size="sm" disabled={loading || page <= 1} onClick={() => setPage((value) => value - 1)}>{t('Previous')}</Button>
+        <span className="text-sm">{t('Page :page of :pages', { page: meta.current_page, pages: meta.last_page })}</span>
+        <Button variant="outline" size="sm" disabled={loading || !meta.has_more} onClick={() => setPage((value) => value + 1)}>{t('Next')}</Button>
       </nav>}
     </section>
   );

@@ -1,4 +1,5 @@
 import { fetchWrapper } from '@/fetchWrapper';
+import { t } from '@/lib/i18n';
 import { registerAppWorker } from '@/serviceWorkerRegistration';
 
 interface PushSubscriptionResponse {
@@ -37,16 +38,16 @@ export async function currentBrowserPushSubscription(): Promise<PushSubscription
 
 export async function subscribeBrowserToWebPush(publicKey: string): Promise<number> {
   if (!isWebPushSupported()) {
-    throw new Error('Browser push is not supported.');
+    throw new Error(t('Browser push is not supported.'));
   }
 
   if (!publicKey) {
-    throw new Error('Browser push is not configured.');
+    throw new Error(t('Browser push is not configured.'));
   }
 
   const permission = await Notification.requestPermission();
   if (permission !== 'granted') {
-    throw new Error('Browser push permission was not granted.');
+    throw new Error(t('Browser push permission was not granted.'));
   }
 
   const registration = await registerAppWorker();
@@ -68,7 +69,7 @@ export async function subscribeBrowserToWebPush(publicKey: string): Promise<numb
 
   const payload = subscription.toJSON();
   if (!payload.endpoint || !payload.keys?.p256dh || !payload.keys.auth) {
-    throw new Error('Browser push subscription was incomplete.');
+    throw new Error(t('Browser push subscription was incomplete.'));
   }
 
   const response = await fetchWrapper.post('/api/push-subscriptions', {

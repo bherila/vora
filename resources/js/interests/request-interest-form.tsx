@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { fetchWrapper } from '@/fetchWrapper';
 import { buildInterestTree, flattenInterestTree, type InterestNodeBase } from '@/interests/tree';
+import { t } from '@/lib/i18n';
 
 interface RequestInterestFormProps {
   interests: InterestNodeBase[];
@@ -20,7 +21,7 @@ interface RequestFormState {
 const EMPTY_FORM: RequestFormState = { name: '', description: '', parent_interest_id: '' };
 
 function getErrorMessage(err: unknown): string {
-  return typeof err === 'string' ? err : 'Request failed.';
+  return typeof err === 'string' ? err : t('Request failed.');
 }
 
 /**
@@ -43,7 +44,7 @@ export function RequestInterestForm({ interests }: RequestInterestFormProps) {
 
     const name = form.name.trim();
     if (!name) {
-      toast.error('Interest name is required.');
+      toast.error(t('Interest name is required.'));
       return;
     }
 
@@ -55,7 +56,7 @@ export function RequestInterestForm({ interests }: RequestInterestFormProps) {
         parent_interest_id: form.parent_interest_id ? Number(form.parent_interest_id) : null,
       });
       setForm(EMPTY_FORM);
-      toast.success('Interest request submitted for admin review.');
+      toast.success(t('Interest request submitted for admin review.'));
     } catch (err) {
       toast.error(getErrorMessage(err));
     } finally {
@@ -68,23 +69,23 @@ export function RequestInterestForm({ interests }: RequestInterestFormProps) {
       <Input
         value={form.name}
         onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
-        placeholder="Interest name"
+        placeholder={t('Interest name')}
         required
       />
       <Textarea
         value={form.description}
         onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))}
-        placeholder="Description (optional)"
+        placeholder={t('Description (optional)')}
         rows={3}
       />
       <label className="grid gap-1">
-        <span className="text-sm">Parent interest (optional)</span>
+        <span className="text-sm">{t('Parent interest (optional)')}</span>
         <select
           value={form.parent_interest_id}
           onChange={(event) => setForm((current) => ({ ...current, parent_interest_id: event.target.value }))}
           className="w-full rounded-md border border-input bg-background px-3 py-2"
         >
-          <option value="">No parent</option>
+          <option value="">{t('No parent')}</option>
           {parentOptions.map((option) => (
             <option key={option.id} value={option.id}>
               {option.label}
@@ -93,7 +94,7 @@ export function RequestInterestForm({ interests }: RequestInterestFormProps) {
         </select>
       </label>
       <Button type="submit" size="sm" className="w-fit" disabled={submitting}>
-        {submitting ? 'Submitting…' : 'Request item'}
+        {submitting ? t('Submitting…') : t('Request item')}
       </Button>
     </form>
   );

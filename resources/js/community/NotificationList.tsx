@@ -1,6 +1,7 @@
 import { type MouseEvent } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { t } from '@/lib/i18n';
 import { safeInternalUrl } from '@/security/dom-url';
 
 import { notificationDate, type NotificationItem, notificationLabel } from './notifications';
@@ -37,13 +38,13 @@ export function NotificationList({ items, pending, markRead }: NotificationListP
                 <a href={href} className={`block break-words hover:underline ${item.read_at === null ? 'font-semibold' : ''}`} onClick={(event) => follow(event, item, href)}>{label}</a>
               ) : <p className={item.read_at === null ? 'font-semibold' : ''}>{label}</p>}
               <p className="text-xs text-muted-foreground">
-                {date}{date && ' · '}{item.read_at === null ? 'Unread' : 'Read'}
+                {date}{date && ' · '}{item.read_at === null ? t('Unread') : t('Read')}
               </p>
             </div>
             {item.read_at === null && (
               <Button type="button" variant="ghost" size="sm" className="shrink-0" disabled={pending !== null}
-                aria-label={`Mark as read: ${label}`} onClick={() => void markRead(item)}>
-                {pending === item.id ? 'Saving…' : 'Mark read'}
+                aria-label={t('Mark as read: :label', { label })} onClick={() => void markRead(item)}>
+                {pending === item.id ? t('Saving…') : t('Mark read')}
               </Button>
             )}
           </li>

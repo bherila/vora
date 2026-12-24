@@ -24,18 +24,18 @@ final class AgentPhotoController
                 $extras = $previews->extras($item);
                 abort_unless($extras['url'] && (! $item->playbackThumbnailKey() || $extras['thumbnail_url'])
                     && (! $item->playbackDisplayKey() || $extras['display_url']), 409);
-                $images[$item->id] = array_filter(['Original' => $extras['url'], 'Thumbnail' => $extras['thumbnail_url'], 'Display' => $extras['display_url']]);
+                $images[$item->id] = array_filter([__('Original') => $extras['url'], __('Thumbnail') => $extras['thumbnail_url'], __('Display') => $extras['display_url']]);
             }
         }
         $confirmation = Str::random(64);
         Cache::put($this->confirmationKey($request, $id), hash('sha256', $confirmation), $plan['expires'] - now()->timestamp);
         $action = $plan['action'];
         $title = match ($action) {
-            'approve' => 'Approve pending photos',
-            'add' => 'Add tag · '.$plan['name'],
-            'remove' => 'Remove tag · '.$plan['name'],
-            'group' => 'Group ungrouped photo versions',
-            'consolidate' => 'Consolidate original uploads',
+            'approve' => __('Approve pending photos'),
+            'add' => __('Add tag :name', ['name' => $plan['name']]),
+            'remove' => __('Remove tag :name', ['name' => $plan['name']]),
+            'group' => __('Group ungrouped photo versions'),
+            'consolidate' => __('Consolidate original uploads'),
         };
         $items->first()->newCollection($items->all())->load('event:id,name');
         $steps = $plan['tag'] ? 1 : $items->count();

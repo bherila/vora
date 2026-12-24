@@ -15,6 +15,8 @@ import { ConfirmDestructive } from '@/components/confirm-destructive';
 import { Button } from '@/components/ui/button';
 import { fetchWrapper } from '@/fetchWrapper';
 import { sitePreference } from '@/instance';
+import { t } from '@/lib/i18n';
+import { tx } from '@/lib/i18n-rich';
 import type { PageMeta } from '@/media/types';
 
 /** `#user-<id>` links (e.g. from duplicate review) name the account to open. */
@@ -62,7 +64,7 @@ export function AdminUsersPage() {
       if (search) params.set('search', search);
       const response = await fetchWrapper.get(`/api/admin/users?${params}`) as DirectoryResponse;
       if (version !== requestVersion.current) return false;
-      if (!response.success || !response.settings || !response.meta || !response.counts) throw new Error('Failed to load users and storage settings.');
+      if (!response.success || !response.settings || !response.meta || !response.counts) throw new Error(t('Failed to load users and storage settings.'));
       setMeta(response.meta);
       setCounts(response.counts);
       if (page > response.meta.last_page) {
@@ -76,7 +78,7 @@ export function AdminUsersPage() {
       return true;
     } catch (err) {
       if (version !== requestVersion.current) return false;
-      setError(err instanceof Error ? err.message : typeof err === 'string' ? err : 'Failed to load users.');
+      setError(err instanceof Error ? err.message : typeof err === 'string' ? err : t('Failed to load users.'));
       return false;
     } finally {
       if (version === requestVersion.current) setLoading(false);
@@ -96,10 +98,10 @@ export function AdminUsersPage() {
     setSelectedUser(null);
     try {
       const response = await fetchWrapper.get(`/api/admin/users/${id}`) as { success: boolean; data: AdminUser };
-      if (!response.success || !response.data) throw new Error('This account is no longer available.');
+      if (!response.success || !response.data) throw new Error(t('This account is no longer available.'));
       if (version === selectionVersion.current) setSelectedUser(response.data);
     } catch (failure) {
-      if (version === selectionVersion.current) setSelectionError(failure instanceof Error ? failure.message : typeof failure === 'string' ? failure : 'The selected account could not be loaded.');
+      if (version === selectionVersion.current) setSelectionError(failure instanceof Error ? failure.message : typeof failure === 'string' ? failure : t('The selected account could not be loaded.'));
     } finally {
       if (version === selectionVersion.current) setSelectionLoading(false);
     }
@@ -171,16 +173,16 @@ export function AdminUsersPage() {
 
   return (
     <AdminPage
-      title="Users"
+      title={t('Users')}
       actions={(
         <section aria-labelledby="default-storage-heading" className="space-y-1 text-sm sm:text-right">
-          <h2 id="default-storage-heading" className="sr-only">Default account storage</h2>
+          <h2 id="default-storage-heading" className="sr-only">{t('Default account storage')}</h2>
           <p className="flex flex-wrap items-center gap-x-2 sm:justify-end">
-            <span>{storageSettingsLoaded ? `Site default storage: ${formatStorageLimit(defaultStorageLimit)}` : 'Site default storage unavailable until settings are loaded.'}</span>
-            <Button variant="link" size="sm" className="h-auto px-0" disabled={loading || !storageSettingsLoaded} onClick={() => setDefaultStorageOpen(true)}>Change site default</Button>
+            <span>{storageSettingsLoaded ? t('Site default storage: :default_storage_limit', { default_storage_limit: formatStorageLimit(defaultStorageLimit) }) : t('Site default storage unavailable until settings are loaded.')}</span>
+            <Button variant="link" size="sm" className="h-auto px-0" disabled={loading || !storageSettingsLoaded} onClick={() => setDefaultStorageOpen(true)}>{t('Change site default')}</Button>
           </p>
           <p className="max-w-md text-xs text-muted-foreground">
-            Applies to accounts without their own limit, including new ones. {libraryForAll ? 'Library access is available to all attendees.' : 'Library access is enabled separately.'}
+            {t('Applies to accounts without their own limit, including new ones.')}{' '}{libraryForAll ? t('Library access is available to all attendees.') : t('Library access is enabled separately.')}
           </p>
         </section>
       )}
@@ -188,12 +190,12 @@ export function AdminUsersPage() {
       {error && (
         <div role="alert" className="mb-4 rounded border border-destructive bg-destructive/10 p-3 text-sm text-destructive">
           {error}
-          <Button variant="outline" size="sm" className="ml-3" disabled={loading} onClick={() => void loadUsers()}>Retry</Button>
+          <Button variant="outline" size="sm" className="ml-3" disabled={loading} onClick={() => void loadUsers()}>{t('Retry')}</Button>
         </div>
       )}
 
       {loading && users.length === 0 ? (
-        <p className="text-muted-foreground">Loading users...</p>
+        <p className="text-muted-foreground">{t('Loading users...')}</p>
       ) : (
         // The detail panel stands beside the list where the page, not the window, has room for both.
         <div className="@container">
@@ -212,13 +214,13 @@ export function AdminUsersPage() {
             onSearch={() => { setSearch(query.trim()); setPage(1); resetSelection(); }}
           />
 
-          {loading && <p role="status" className="mb-3 text-sm text-muted-foreground">Loading users...</p>}
+          {loading && <p role="status" className="mb-3 text-sm text-muted-foreground">{t('Loading users...')}</p>}
           <div className="grid grid-cols-1 items-start gap-6 @4xl:grid-cols-[minmax(0,1fr)_26rem]">
             <AccountTable users={users} selectedId={selected?.id ?? null} libraryForAll={libraryForAll} busy={busy} onSelect={selectUser} onChange={actions.change} />
 
-            <aside ref={detailRef} aria-label="User details" className="min-w-0 rounded-xl border @4xl:sticky @4xl:top-4">
-              {selectionLoading ? <p role="status" className="p-4 text-sm">Loading selected account...</p>
-                : selectionError ? <div role="alert" className="space-y-2 p-4 text-sm"><p>{selectionError}</p><Button variant="outline" size="sm" onClick={() => { if (selectedId !== null) void loadSelectedUser(selectedId); }}>Retry account</Button></div>
+            <aside ref={detailRef} aria-label={t('User details')} className="min-w-0 rounded-xl border @4xl:sticky @4xl:top-4">
+              {selectionLoading ? <p role="status" className="p-4 text-sm">{t('Loading selected account...')}</p>
+                : selectionError ? <div role="alert" className="space-y-2 p-4 text-sm"><p>{selectionError}</p><Button variant="outline" size="sm" onClick={() => { if (selectedId !== null) void loadSelectedUser(selectedId); }}>{t('Retry account')}</Button></div>
                   : selected ? <AccountDetail
                     user={selected}
                     libraryForAll={libraryForAll}
@@ -234,13 +236,13 @@ export function AdminUsersPage() {
                         ? current.map((item) => (item.id === account.id ? account : item)) : current));
                     }}
                     onReviewed={() => void loadUsers()}
-                  /> : <p className="p-4 text-sm text-muted-foreground">Select a user to see details and actions.</p>}
+                  /> : <p className="p-4 text-sm text-muted-foreground">{t('Select a user to see details and actions.')}</p>}
             </aside>
           </div>
-          {meta && meta.last_page > 1 && <nav aria-label="User pages" className="mt-4 flex items-center justify-between gap-3">
-            <Button variant="outline" disabled={loading || page <= 1} onClick={() => { setPage((value) => value - 1); resetSelection(); }}>Previous</Button>
-            <span className="text-sm">Page {meta.current_page} of {meta.last_page}</span>
-            <Button variant="outline" disabled={loading || !meta.has_more} onClick={() => { setPage((value) => value + 1); resetSelection(); }}>Next</Button>
+          {meta && meta.last_page > 1 && <nav aria-label={t('User pages')} className="mt-4 flex items-center justify-between gap-3">
+            <Button variant="outline" disabled={loading || page <= 1} onClick={() => { setPage((value) => value - 1); resetSelection(); }}>{t('Previous')}</Button>
+            <span className="text-sm">{t('Page :page of :pages', { page: meta.current_page, pages: meta.last_page })}</span>
+            <Button variant="outline" disabled={loading || !meta.has_more} onClick={() => { setPage((value) => value + 1); resetSelection(); }}>{t('Next')}</Button>
           </nav>}
         </div>
       )}
@@ -258,11 +260,11 @@ export function AdminUsersPage() {
           setSelectedId(storageTarget.id);
           const response = await patchUser(storageTarget.id, { ...value });
           setUsers((current) => current.map((user) => user.id === storageTarget.id ? response.data : user));
-          if (!await loadUsers()) throw new Error('The account limit was saved, but users could not be refreshed. Try again to refresh the list.');
+          if (!await loadUsers()) throw new Error(t('The account limit was saved, but users could not be refreshed. Try again to refresh the list.'));
         }}
       />}
       {defaultStorageOpen && <StorageLimitDialog
-        userName="Site default"
+        userName={t('Site default')}
         siteDefault
         limitBytes={defaultStorageLimit}
         unlimitedOverride={defaultStorageLimit === null}
@@ -276,19 +278,16 @@ export function AdminUsersPage() {
           setDefaultStorageLimit(updated);
           setUsers((current) => current.map((user) => !user.storage_unlimited && user.storage_limit_bytes === null
             ? { ...user, effective_storage_limit_bytes: updated } : user));
-          if (!await loadUsers()) throw new Error('The site default was saved, but users could not be refreshed. Try again to refresh the list.');
+          if (!await loadUsers()) throw new Error(t('The site default was saved, but users could not be refreshed. Try again to refresh the list.'));
         }}
       />}
       <ConfirmDestructive
         open={deleteTarget !== null}
-        title="Permanently delete user?"
+        title={t('Permanently delete user?')}
         description={<>
-          Permanently delete <strong>{deleteTarget?.name}</strong> ({deleteTarget?.email}), including all of their
-          media, characters, and uploaded files? This cannot be undone. They will not be able to sign in here again
-          until you allow it under Refused sign-ins. To temporarily remove an account instead, ask the user to
-          deactivate it, or use Disable.
+          {tx('Permanently delete :value (:email), including all of their media, characters, and uploaded files? This cannot be undone. They will not be able to sign in here again until you allow it under Refused sign-ins. To temporarily remove an account instead, ask the user to deactivate it, or use Disable.', { value: <strong>{deleteTarget?.name}</strong>, email: deleteTarget?.email })}
         </>}
-        confirmLabel="Delete"
+        confirmLabel={t('Delete')}
         confirmTestId="admin-users-delete-confirm"
         onConfirm={() => { closeDialog(); if (deleteTarget) void actions.remove(deleteTarget, () => setRefusedRefresh((value) => value + 1)); }}
         onCancel={closeDialog}

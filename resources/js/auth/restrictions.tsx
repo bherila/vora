@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Textarea } from '@/components/ui/textarea';
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
+import { t } from '@/lib/i18n';
 import type { ActiveRestriction } from '@/restrictions';
 
 interface RestrictionAppealData {
@@ -39,7 +40,7 @@ export function RestrictedAccountPage() {
   const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
     if (!message.trim()) {
-      setError('Please describe your appeal.');
+      setError(t('Please describe your appeal.'));
       return;
     }
 
@@ -50,7 +51,7 @@ export function RestrictedAccountPage() {
       setSubmitted(true);
       setReviewedAt(null);
     } catch (err) {
-      setError(typeof err === 'string' ? err : 'Could not submit your appeal.');
+      setError(typeof err === 'string' ? err : t('Could not submit your appeal.'));
     } finally {
       setBusy(false);
     }
@@ -60,8 +61,8 @@ export function RestrictedAccountPage() {
     <div className={`${READING_PAGE_WIDTH} space-y-4`}>
       <Card>
         <CardHeader>
-          <CardTitle>Account restrictions</CardTitle>
-          <CardDescription>These restrictions limit only the capabilities listed below. The rest of your account remains available.</CardDescription>
+          <CardTitle>{t('Account restrictions')}</CardTitle>
+          <CardDescription>{t('These restrictions limit only the capabilities listed below. The rest of your account remains available.')}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           {reviewedAt && <AppealOutcome reviewedAt={reviewedAt} sanction="restrictions" />}
@@ -69,13 +70,13 @@ export function RestrictedAccountPage() {
             <RestrictionNotice key={restriction.capability} restriction={restriction} showAppealLink={false} />
           ))}
           {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
-          {submitted && <Alert><AlertDescription>Your appeal has been submitted. An administrator will review it.</AlertDescription></Alert>}
+          {submitted && <Alert><AlertDescription>{t('Your appeal has been submitted. An administrator will review it.')}</AlertDescription></Alert>}
           <form className="space-y-2" onSubmit={(event) => void submit(event)}>
-            <label className="text-sm font-medium" htmlFor="restriction-appeal">Appeal to the administrator</label>
-            <Textarea id="restriction-appeal" rows={5} value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Explain why the restriction should be lifted." />
+            <label className="text-sm font-medium" htmlFor="restriction-appeal">{t('Appeal to the administrator')}</label>
+            <Textarea id="restriction-appeal" rows={5} value={message} onChange={(event) => setMessage(event.target.value)} placeholder={t('Explain why the restriction should be lifted.')} />
             <div className="flex flex-wrap gap-2">
-              <Button type="submit" disabled={busy}>{submitted ? 'Update appeal' : reviewedAt ? 'Send new appeal' : 'Submit appeal'}</Button>
-              <Button type="button" variant="outline" asChild><a href="/">Back to the app</a></Button>
+              <Button type="submit" disabled={busy}>{submitted ? t('Update appeal') : reviewedAt ? t('Send new appeal') : t('Submit appeal')}</Button>
+              <Button type="button" variant="outline" asChild><a href="/">{t('Back to the app')}</a></Button>
             </div>
           </form>
         </CardContent>

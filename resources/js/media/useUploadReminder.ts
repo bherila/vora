@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 
+import { t } from '@/lib/i18n';
 import {
   disableReminderDevice,
   enableReminderDevice,
@@ -72,7 +73,7 @@ export function useUploadReminder({ batch, tiles, notice, finished }: UseUploadR
     } catch {
       const denied = typeof Notification !== 'undefined' && Notification.permission === 'denied';
       setDevice((current) => ({ ...current, status: denied ? 'denied' : 'off' }));
-      setMessage('No reminder is set. Uploading continues.');
+      setMessage(t('No reminder is set. Uploading continues.'));
     } finally {
       setSaving(false);
     }
@@ -84,7 +85,7 @@ export function useUploadReminder({ batch, tiles, notice, finished }: UseUploadR
     try {
       setDevice(await disableReminderDevice(device));
     } catch {
-      setMessage('Could not turn off reminders. Try again.');
+      setMessage(t('Could not turn off reminders. Try again.'));
     } finally {
       setSaving(false);
     }

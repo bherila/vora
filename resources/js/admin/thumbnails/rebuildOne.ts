@@ -21,6 +21,7 @@
  * 409 (stale) and 422 (refused) are never retried; their message is the error.
  */
 
+import { t } from '@/lib/i18n';
 import { prepareHeifPhoto } from '@/media/heifPhoto';
 import { generatePhotoDisplay, generatePhotoThumbnail, isAnimatedImage } from '@/media/imageProcessing';
 import { safeInternalUrl } from '@/security/dom-url';
@@ -64,12 +65,12 @@ async function deriveInBrowser(method: DerivativeMethod, source: File, signal: A
       return await generatePhotoThumbnail((await prepareHeifPhoto(source, signal)).preview);
     case 'photo_display':
       // As an upload does: a still JPEG would replace the animation viewers see.
-      if (await isAnimatedImage(source)) throw new Error('An animated photo is shown as it is, without a display copy.');
+      if (await isAnimatedImage(source)) throw new Error(t('An animated photo is shown as it is, without a display copy.'));
       return await generatePhotoDisplay(source);
     case 'photo_thumbnail':
       return await generatePhotoThumbnail(source);
   }
-  throw new Error('This browser cannot build that derivative.');
+  throw new Error(t('This browser cannot build that derivative.'));
 }
 
 export const browserRebuildDeps: RebuildDeps = {
@@ -87,18 +88,18 @@ function retrying(deps: RebuildDeps, signal: AbortSignal, retryStatuses: readonl
 
 function internal(url: unknown): string {
   const safe = safeInternalUrl(url);
-  if (safe === null) throw new Error('The server returned an unexpected URL.');
+  if (safe === null) throw new Error(t('The server returned an unexpected URL.'));
   return safe;
 }
 
 async function readSource(deps: RebuildDeps, started: StartedRebuild, signal: AbortSignal): Promise<File> {
   const url = internal(started.source_url);
   const response = await withRetry(() => deps.fetch(url, { signal, credentials: 'same-origin', cache: 'no-store' }), retrying(deps, signal, TRANSIENT_STATUSES));
-  if (!response.ok) throw new Error(response.status === 409 ? 'The media changed since this rebuild started. Scan again.' : 'Could not read the original.');
+  if (!response.ok) throw new Error(response.status === 409 ? t('The media changed since this rebuild started. Scan again.') : t('Could not read the original.'));
   const limit = started.media.source_max_bytes;
-  if (Number(response.headers.get('Content-Length')) > limit) throw new Error('The original is larger than the upload limit.');
+  if (Number(response.headers.get('Content-Length')) > limit) throw new Error(t('The original is larger than the upload limit.'));
   const blob = await response.blob();
-  if (blob.size > limit) throw new Error('The original is larger than the upload limit.');
+  if (blob.size > limit) throw new Error(t('The original is larger than the upload limit.'));
   return new File([blob], 'source', { type: started.media.mime_type });
 }
 
@@ -111,34 +112,34 @@ export async function rebuildOne(
 ): Promise<void> {
   const transient = retrying(deps, signal, TRANSIENT_STATUSES);
   const start = await withRetry(() => deps.post(`/api/admin/media/${mediaId}/derivative-rebuilds`, { kind }, signal), transient);
-  if (!start.ok) throw new Error(messageOf(start, 'Could not start the rebuild.'));
+  if (!start.ok) throw new Error(messageOf(start, t('Could not start the rebuild.')));
   const started = (start.data as { data: StartedRebuild }).data;
   signal.throwIfAborted();
 
-  step('Reading original');
+  step(t('Reading original'));
   const source = await readSource(deps, started, signal);
   signal.throwIfAborted();
 
-  step('Building');
+  step(t('Building'));
   const derivative = await deps.derive(started.method, source, signal);
   signal.throwIfAborted();
   if (derivative.type !== 'image/jpeg' || derivative.size < 1 || derivative.size > started.max_bytes) {
-    throw new Error('This browser could not build a JPEG within the size limit.');
+    throw new Error(t('This browser could not build a JPEG within the size limit.'));
   }
 
-  step('Uploading');
+  step(t('Uploading'));
   const uploadUrl = internal(started.upload_url);
   const signed = await withRetry(() => deps.post(uploadUrl, { size: derivative.size }, signal), transient);
-  if (!signed.ok) throw new Error(messageOf(signed, 'Could not get an upload URL.'));
+  if (!signed.ok) throw new Error(messageOf(signed, t('Could not get an upload URL.')));
   const target = (signed.data as { data: { url: string; headers: Record<string, string> } }).data;
   const put = await withRetry(
     () => deps.fetch(target.url, { method: 'PUT', headers: target.headers, body: derivative, signal, credentials: 'omit' }),
     retrying(deps, signal, STORAGE_RETRY_STATUSES),
   );
-  if (!put.ok) throw new Error('Storage refused the upload.');
+  if (!put.ok) throw new Error(t('Storage refused the upload.'));
   signal.throwIfAborted();
 
-  step('Verifying');
+  step(t('Verifying'));
   // Not aborted mid-request: once asked, the server finishes the swap anyway,
   // and the item should then read as rebuilt rather than stopped.
   const completeUrl = internal(started.complete_url);
@@ -156,7 +157,7 @@ export async function rebuildOne(
   if (complete.ok) return;
   const code = (complete.data as { code?: unknown } | null)?.code;
   if (unanswered && code === 'closed') {
-    throw new Error('The connection dropped while the server was checking this rebuild, and it has since been closed. Scan again to see whether it was rebuilt.');
+    throw new Error(t('The connection dropped while the server was checking this rebuild, and it has since been closed. Scan again to see whether it was rebuilt.'));
   }
-  throw new Error(messageOf(complete, 'The server refused the rebuilt file.'));
+  throw new Error(messageOf(complete, t('The server refused the rebuilt file.')));
 }

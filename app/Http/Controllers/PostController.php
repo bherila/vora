@@ -187,6 +187,6 @@ class PostController extends Controller
 
         $post->delete();
 
-        return response()->json(['success' => true, 'message' => 'Post deleted.']);
+        return response()->json(['success' => true, 'message' => __('Post deleted.')]);
     }
 }

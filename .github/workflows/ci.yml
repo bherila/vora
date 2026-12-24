@@ -52,6 +52,7 @@ jobs:
               - 'biome.unused-imports.json'
               - 'tools/oxlint/**'
               - 'resources/**'
+              - 'lang/**'
               - 'tests-ts/**'
               - '.github/workflows/**'
             backend:
@@ -61,6 +62,7 @@ jobs:
               - '.env.example'
               - 'phpunit.xml'
               - 'app/**'
+              - 'lang/**'
               - 'bootstrap/**'
               - 'config/**'
               - 'database/**'
@@ -157,6 +159,11 @@ jobs:
       - name: Lint toolchain contracts
         if: needs.changes.outputs.frontend == 'true'
         run: pnpm run lint:test
+
+      # Part of `pnpm run lint`; a backend-only change can add sentences too.
+      - name: Translations
+        if: needs.changes.outputs.frontend != 'true'
+        run: pnpm run lint:translations
 
       - name: Build frontend assets
         run: pnpm run build

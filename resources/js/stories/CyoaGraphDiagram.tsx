@@ -1,6 +1,8 @@
 import type { PointerEvent } from 'react';
 import { useMemo, useState } from 'react';
 
+import { t } from '@/lib/i18n';
+
 interface DiagramNode {
   key: string;
   title: string;
@@ -66,7 +68,7 @@ export function CyoaGraphDiagram({ nodes, edges, selectedKey, onSelect, onMove }
   }, [nodes]);
 
   if (layout === null) {
-    return <p className="text-sm text-muted-foreground">Add passages to see the story graph.</p>;
+    return <p className="text-sm text-muted-foreground">{t('Add passages to see the story graph.')}</p>;
   }
 
   const startDrag = (event: PointerEvent<SVGGElement>, key: string): void => {
@@ -93,7 +95,7 @@ export function CyoaGraphDiagram({ nodes, edges, selectedKey, onSelect, onMove }
         width={layout.width}
         height={layout.height}
         role="img"
-        aria-label="Story branch canvas"
+        aria-label={t('Story branch canvas')}
         onPointerMove={moveDrag}
         onPointerUp={() => setDrag(null)}
         onPointerCancel={() => setDrag(null)}
@@ -112,7 +114,7 @@ export function CyoaGraphDiagram({ nodes, edges, selectedKey, onSelect, onMove }
             return (
               <g key={`end-${index}`}>
                 <line x1={x1} y1={y1} x2={x1 + 30} y2={y1} className="stroke-muted-foreground" strokeWidth={1} strokeDasharray="3 3" />
-                <text x={x1 + 34} y={y1 + 4} className="fill-muted-foreground text-[10px]">END</text>
+                <text x={x1 + 34} y={y1 + 4} className="fill-muted-foreground text-[10px]">{t('END')}</text>
               </g>
             );
           }

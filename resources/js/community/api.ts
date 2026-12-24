@@ -1,4 +1,5 @@
 import { fetchWrapper } from '@/fetchWrapper';
+import { t } from '@/lib/i18n';
 
 import type { CommunityPost, Envelope, FeedResponse, FeedScope, PostAttachmentPage, PostComment } from './types';
 
@@ -67,7 +68,7 @@ export const communityApi = {
       return { changed: false, etag: response.headers.get('ETag') ?? etag };
     }
     if (!response.ok) {
-      throw new CommentApiError(response.statusText || 'Could not refresh comments.', response.status);
+      throw new CommentApiError(response.statusText || t('Could not refresh comments.'), response.status);
     }
 
     const payload = await response.json() as Envelope<PostComment[]>;

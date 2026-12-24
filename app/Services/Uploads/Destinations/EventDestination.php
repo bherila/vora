@@ -52,7 +52,7 @@ final class EventDestination implements UploadDestinationStrategy
         UploadDestinationUnavailable::unless(SiteFeature::Events);
         $event = $ulid === null ? null : $this->events->visibleTo(Event::query(), $user)->where('ulid', $ulid)->first();
 
-        return new UploadDestination($this, event: $event ?? abort(404, 'Not found.'));
+        return new UploadDestination($this, event: $event ?? abort(404, __('Not found.')));
     }
 
     public function ulidRule(): DestinationUlid
@@ -84,7 +84,7 @@ final class EventDestination implements UploadDestinationStrategy
 
     public function duplicateRefusal(): string
     {
-        return 'You have already shared this file in this event.';
+        return __('You have already shared this file in this event.');
     }
 
     public function postsAsIdentity(): bool
@@ -95,7 +95,7 @@ final class EventDestination implements UploadDestinationStrategy
     public function committedRefusal(Media $media, UploadDestination $destination, ?int $characterId, bool $sharedCollection): ?string
     {
         return $media->purpose === MediaPurpose::Event && $media->event_id === $destination->event?->id
-            ? null : 'Media shared elsewhere cannot be moved into an event.';
+            ? null : __('Media shared elsewhere cannot be moved into an event.');
     }
 
     /** Bind the event ACL under its lock, as reservation does. */
@@ -124,9 +124,9 @@ final class EventDestination implements UploadDestinationStrategy
         $errors = [];
         foreach ($drafts as $media) {
             if ($media->canonical_post_id !== null || $media->announcement_post_id !== null || $attached->has($media->id)) {
-                $errors[$media->id] = 'This file has a post or discussion, so it cannot become Event media.';
+                $errors[$media->id] = __('This file has a post or discussion, so it cannot become Event media.');
             } elseif ($saved->has($media->id)) {
-                $errors[$media->id] = 'Someone has saved this file privately, so it cannot become Event media.';
+                $errors[$media->id] = __('Someone has saved this file privately, so it cannot become Event media.');
             } elseif (($outside = $this->captureWindow->refusalForReported($event, $user, $media->reported_captured_at)) !== null) {
                 $errors[$media->id] = $outside;
             }
@@ -240,7 +240,7 @@ final class EventDestination implements UploadDestinationStrategy
     {
         UploadDestinationUnavailable::unless(SiteFeature::Events);
         $event = Event::query()->whereKey($this->event($destination)->id)->lockForUpdate()->first();
-        abort_unless($this->events->canView($lockedUser, $event), 404, 'Not found.');
+        abort_unless($this->events->canView($lockedUser, $event), 404, __('Not found.'));
         assert($event instanceof Event);
 
         return $event;

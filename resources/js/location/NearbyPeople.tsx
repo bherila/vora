@@ -6,7 +6,9 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t } from '@/lib/i18n';
 import type { BorderCrop } from '@/media/CroppedImage';
+import { GENDER_OPTIONS, profileOptionLabel, USER_TYPE_OPTIONS } from '@/profile-options';
 import { safeInternalUrl } from '@/security/dom-url';
 
 import { type VisibleLocation } from './types';
@@ -33,7 +35,7 @@ type LoadState = 'loading' | 'ready' | 'error';
 export const NEARBY_RADII_KM = [25, 50, 100, 250] as const;
 
 function distanceLabel(person: NearbyPerson): string {
-  return person.same_city ? 'In your city' : `Within ${person.within_km} km`;
+  return person.same_city ? t('In your city') : t('Within :within_km km', { within_km: person.within_km });
 }
 
 /** People near the viewer's own city, as far as each person's city audience allows. */
@@ -63,40 +65,40 @@ export function NearbyPeople() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 id={`${radiusId}-heading`} className="flex items-center gap-2 text-lg font-semibold">
-            <MapPin className="h-4 w-4" aria-hidden="true" /> Near me
+            <MapPin className="h-4 w-4" aria-hidden="true" />{' '}{t('Near me')}
           </h2>
-          <p className="text-sm text-muted-foreground">People who share their city with you, nearest first. Distances are between city centres.</p>
+          <p className="text-sm text-muted-foreground">{t('People who share their city with you, nearest first. Distances are between city centres.')}</p>
         </div>
         {hasLocation && (
           <div className="grid gap-1">
-            <Label htmlFor={radiusId}>Distance</Label>
+            <Label htmlFor={radiusId}>{t('Distance')}</Label>
             <select
               id={radiusId}
               className="h-9 rounded-md border border-input bg-background px-2 text-sm"
               value={radius}
               onChange={(event) => setRadius(Number(event.target.value))}
             >
-              {NEARBY_RADII_KM.map((km) => <option key={km} value={km}>Within {km} km</option>)}
+              {NEARBY_RADII_KM.map((km) => <option key={km} value={km}>{t('Within :km km', { km })}</option>)}
             </select>
           </div>
         )}
       </div>
 
-      {state === 'loading' && <p className="text-sm text-muted-foreground" role="status">Looking for people near you…</p>}
-      {state === 'error' && <p className="text-sm text-destructive" role="alert">People near you could not be loaded.</p>}
+      {state === 'loading' && <p className="text-sm text-muted-foreground" role="status">{t('Looking for people near you…')}</p>}
+      {state === 'error' && <p className="text-sm text-destructive" role="alert">{t('People near you could not be loaded.')}</p>}
       {state === 'ready' && !hasLocation && (
         <Card>
           <CardHeader>
-            <CardTitle>Set your city to see people near you</CardTitle>
-            <CardDescription>Your city is optional and only the people you choose can see it.</CardDescription>
+            <CardTitle>{t('Set your city to see people near you')}</CardTitle>
+            <CardDescription>{t('Your city is optional and only the people you choose can see it.')}</CardDescription>
           </CardHeader>
           <CardContent>
-            <a className="text-sm font-medium underline underline-offset-4" href="/me">Add your city on your profile</a>
+            <a className="text-sm font-medium underline underline-offset-4" href="/me">{t('Add your city on your profile')}</a>
           </CardContent>
         </Card>
       )}
       {state === 'ready' && hasLocation && people.length === 0 && (
-        <p className="text-sm text-muted-foreground">No one within {radius} km shares their city with you yet.</p>
+        <p className="text-sm text-muted-foreground">{t('No one within :radius km shares their city with you yet.', { radius })}</p>
       )}
       {state === 'ready' && people.length > 0 && (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -109,8 +111,8 @@ export function NearbyPeople() {
                     <CardTitle className="truncate">{person.display_name}</CardTitle>
                     <CardDescription className="mt-1 flex flex-wrap gap-2">
                       <Badge variant="outline">{distanceLabel(person)}</Badge>
-                      {person.user_type && <Badge variant="outline">{person.user_type}</Badge>}
-                      {person.gender && <Badge variant="outline">{person.gender}</Badge>}
+                      {person.user_type && <Badge variant="outline">{profileOptionLabel(USER_TYPE_OPTIONS, person.user_type)}</Badge>}
+                      {person.gender && <Badge variant="outline">{profileOptionLabel(GENDER_OPTIONS, person.gender)}</Badge>}
                     </CardDescription>
                   </div>
                 </div>
@@ -118,7 +120,7 @@ export function NearbyPeople() {
               <CardContent className="space-y-2">
                 <p className="text-sm text-muted-foreground">{person.location.label}</p>
                 <a className="text-sm font-medium underline underline-offset-4" href={safeInternalUrl(`/users/${person.id}`) ?? '#'}>
-                  View profile
+                  {t('View profile')}
                 </a>
               </CardContent>
             </Card>

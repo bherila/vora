@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { type DebugMarks, formatDebugReading, nextMarks, type TileCounts, type UploadDebugMode } from '@/media/uploadDebug';
 import { type QueueStats } from '@/media/uploadQueueStore';
@@ -109,10 +110,10 @@ export function UploadDebugReadout({ mode, tiles, kept, stats, className }: Uplo
     void navigator.clipboard?.writeText(lines.join('\n')).then(() => setCopied(true), () => setCopied(false));
   };
 
-  return <section aria-label="Upload measurement" className={cn('rounded-lg border border-dashed px-3 py-2 font-mono text-[12px] leading-snug', className)}>
+  return <section aria-label={t('Upload measurement')} className={cn('rounded-lg border border-dashed px-3 py-2 font-mono text-[12px] leading-snug', className)}>
     <div className="mb-1 flex items-center justify-between gap-2 font-sans text-[12px] font-semibold">
-      <span>Upload measurement (this device only)</span>
-      <button type="button" className="underline underline-offset-[3px]" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
+      <span>{t('Upload measurement (this device only)')}</span>
+      <button type="button" className="underline underline-offset-[3px]" onClick={copy}>{copied ? t('Copied') : t('Copy')}</button>
     </div>
     {lines.map((line) => <p key={line.slice(0, line.indexOf(':'))}>{line}</p>)}
   </section>;

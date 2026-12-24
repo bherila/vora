@@ -51,7 +51,7 @@ class CanonicalDiscussionService
     {
         $locked = $content::withTrashed()->whereKey($content->getKey())->lockForUpdate()->first();
         if (! $locked instanceof Media && ! $locked instanceof Story) {
-            throw new NotFoundHttpException('Not found.');
+            throw new NotFoundHttpException(__('Not found.'));
         }
 
         if ($locked->canonical_post_id !== null) {
@@ -63,7 +63,7 @@ class CanonicalDiscussionService
         }
 
         if (! $this->isDiscussionAvailable($locked)) {
-            throw new NotFoundHttpException('Not found.');
+            throw new NotFoundHttpException(__('Not found.'));
         }
 
         $post = $this->createHiddenPost($locked);

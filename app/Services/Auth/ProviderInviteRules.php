@@ -74,7 +74,7 @@ class ProviderInviteRules
     public function useProviderForIssue(User $admin): bool
     {
         $active = $this->inForce($admin, fresh: true);
-        abort_if($active === null, 503, 'The identity provider could not confirm the invite rules.');
+        abort_if($active === null, 503, __('The identity provider could not confirm the invite rules.'));
 
         return $active;
     }

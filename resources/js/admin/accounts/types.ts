@@ -1,4 +1,5 @@
 import type { AppealedAccount } from '@/admin/AppealReview';
+import { t } from '@/lib/i18n';
 import type { PageMeta } from '@/media/types';
 
 export interface AdminUser extends AppealedAccount {
@@ -68,13 +69,13 @@ export interface AdminRestriction {
 export type UserFilter = 'all' | 'pending' | 'appeals' | 'restricted' | 'banned' | 'admins' | 'deleted';
 
 export const FILTERS: Array<{ value: UserFilter; label: string }> = [
-  { value: 'all', label: 'All' },
-  { value: 'pending', label: 'Needs approval' },
-  { value: 'appeals', label: 'Appeals' },
-  { value: 'restricted', label: 'Restricted' },
-  { value: 'banned', label: 'Suspended' },
-  { value: 'admins', label: 'Admins' },
-  { value: 'deleted', label: 'Deleted' },
+  { value: 'all', label: t('All') },
+  { value: 'pending', label: t('Needs approval') },
+  { value: 'appeals', label: t('Appeals') },
+  { value: 'restricted', label: t('Restricted') },
+  { value: 'banned', label: t('Suspended') },
+  { value: 'admins', label: t('Admins') },
+  { value: 'deleted', label: t('Deleted') },
 ];
 
 export interface DirectoryResponse {

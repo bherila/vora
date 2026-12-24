@@ -19,7 +19,7 @@ class SaveStoryGraphRequest extends FormRequest
         // Authorize the target story before validation, so a non-author saving a
         // graph onto an existing story gets the same generic 404 as a missing story
         // rather than a 422 that would reveal the story exists.
-        abort_unless($user->can('update', $this->route('story')), 404, 'Not found.');
+        abort_unless($user->can('update', $this->route('story')), 404, __('Not found.'));
 
         return true;
     }

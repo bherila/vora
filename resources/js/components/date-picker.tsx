@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 interface DatePickerProps {
@@ -38,7 +39,7 @@ export function DatePicker({
   value,
   onChange,
   max,
-  placeholder = 'Select date',
+  placeholder = t('Select date'),
   disabled = false,
 }: DatePickerProps) {
   const [open, setOpen] = useState(false);

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { eventError } from '@/events/types';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t, tc } from '@/lib/i18n';
 import { type MediaTag, useTagCatalog } from '@/media/tags';
 
 interface TagFiltersProps {
@@ -23,15 +24,15 @@ export function TagFilters({ tags, source, tag, onChange }: TagFiltersProps) {
   const showSource = !!source || tags.some((entry) => entry.slug === 'official');
   const more = custom.length > shortcuts.length || (tag && !shortcuts.some((entry) => entry.slug === tag));
   return <div className="flex flex-wrap items-center gap-2">
-    {showSource && <div role="group" aria-label="Media source" className="inline-flex rounded-md border p-0.5">
+    {showSource && <div role="group" aria-label={t('Media source')} className="inline-flex rounded-md border p-0.5">
       {['', 'official', 'community'].map((value, i) =>
-        <Button key={value} size="sm" className="max-sm:px-2" variant={source === value ? 'default' : 'ghost'} aria-pressed={source === value} onClick={() => onChange('source', value)}>{['All', 'Official', 'Community'][i]}</Button>,
+        <Button key={value} size="sm" className="max-sm:px-2" variant={source === value ? 'default' : 'ghost'} aria-pressed={source === value} onClick={() => onChange('source', value)}>{[t('All'), t('Official'), t('Community')][i]}</Button>,
       )}
     </div>}
     {shortcuts.map((entry) => <Button key={entry.id} size="sm" className={showSource ? 'hidden max-w-full rounded-full sm:inline-flex' : 'max-w-full rounded-full'} variant={tag === entry.slug ? 'default' : 'outline'} aria-pressed={tag === entry.slug} onClick={() => onChange('tag', tag === entry.slug ? '' : entry.slug)}><span className="truncate">{entry.name}</span></Button>)}
-    {(more || (showSource && custom.length > 0)) && <select className={selectClass + (more ? '' : ' sm:hidden') + (showSource ? ' max-sm:w-24 max-sm:grow' : '')} aria-label="Filter by tag" value={tag} onChange={(event) => onChange('tag', event.target.value)}>
-      <option value="">All tags</option>
-      {tag && !custom.some((entry) => entry.slug === tag) && <option value={tag}>Unavailable tag</option>}
+    {(more || (showSource && custom.length > 0)) && <select className={selectClass + (more ? '' : ' sm:hidden') + (showSource ? ' max-sm:w-24 max-sm:grow' : '')} aria-label={t('Filter by tag')} value={tag} onChange={(event) => onChange('tag', event.target.value)}>
+      <option value="">{t('All tags')}</option>
+      {tag && !custom.some((entry) => entry.slug === tag) && <option value={tag}>{t('Unavailable tag')}</option>}
       {custom.map((entry) => <option key={entry.id} value={entry.slug}>{entry.name}</option>)}
     </select>}
   </div>;
@@ -77,7 +78,9 @@ export function EventTagEditor({ filters, selected, context, proposal, onClose }
       const { data } = await fetchWrapper.post('/api/admin/events/media/tags', body) as { data: TagPreview };
       if (!preview) setPreview(data);
       else {
-        toast.success(data.label + (adding ? ' added to ' : ' removed from ') + data.changed + (data.changed === 1 ? ' upload.' : ' uploads.'));
+        toast.success(adding
+          ? tc(':tag added to :count upload.|:tag added to :count uploads.', data.changed, { tag: data.label })
+          : tc(':tag removed from :count upload.|:tag removed from :count uploads.', data.changed, { tag: data.label }));
         onClose(true);
       }
     } catch (err) {
@@ -91,37 +94,37 @@ export function EventTagEditor({ filters, selected, context, proposal, onClose }
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(false); }}>
     <DialogContent className="max-h-[90vh] overflow-auto">
       <DialogHeader>
-        <DialogTitle>{proposal ? 'Review suggested tags' : 'Tag media'}</DialogTitle>
-        <DialogDescription>{context}. Tags leave sharing settings unchanged.</DialogDescription>
+        <DialogTitle>{proposal ? t('Review suggested tags') : t('Tag media')}</DialogTitle>
+        <DialogDescription>{context}. {t('Tags leave sharing settings unchanged.')}</DialogDescription>
       </DialogHeader>
       <fieldset className="grid min-w-0 gap-3 text-sm" disabled={busy || !!preview || !!proposal}>
-        <label className="grid gap-1">Apply to
+        <label className="grid gap-1">{t('Apply to')}
           <select className={selectClass} value={scope} onChange={(event) => setScope(event.target.value)}>
-            {selected.length > 0 && <option value="selected">Selected uploads ({selected.length})</option>}
-            <option value="matching">All matching uploads</option>
+            {selected.length > 0 && <option value="selected">{tc('Selected uploads (:count)', selected.length)}</option>}
+            <option value="matching">{t('All matching uploads')}</option>
           </select>
         </label>
-        {scope === 'matching' && <p>Includes every ready upload matching the current filters, across all pages and versions.</p>}
+        {scope === 'matching' && <p>{t('Includes every ready upload matching the current filters, across all pages and versions.')}</p>}
         <div className="flex gap-2">
-          <label className="grid gap-1">Action<select className={selectClass} value={action} onChange={(event) => setAction(event.target.value)}>
-            <option value="add">Add</option><option value="remove">Remove</option>
+          <label className="grid gap-1">{t('Action')}<select className={selectClass} value={action} onChange={(event) => setAction(event.target.value)}>
+            <option value="add">{t('Add')}</option><option value="remove">{t('Remove')}</option>
           </select></label>
-          <label className="grid min-w-0 grow gap-1">Tag<select className={selectClass} value={label} onChange={(event) => setLabel(event.target.value)}>
-            {!tag && <option value={label}>{tags.length ? 'Unavailable tag' : 'Loading…'}</option>}
+          <label className="grid min-w-0 grow gap-1">{t('Tag')}<select className={selectClass} value={label} onChange={(event) => setLabel(event.target.value)}>
+            {!tag && <option value={label}>{tags.length ? t('Unavailable tag') : t('Loading…')}</option>}
             {tags.map((entry) => <option key={entry.id} value={entry.slug}>{entry.name}</option>)}
           </select></label>
         </div>
       </fieldset>
       {preview && <div role="status" className="grid gap-1 rounded-md bg-muted p-3 text-sm">
-        <strong>{preview.changed} of {preview.matched} uploads will change</strong>
-        <span>{preview.events} {preview.events === 1 ? 'Event' : 'Events'} · {preview.uploaders} {preview.uploaders === 1 ? 'uploader' : 'uploaders'}</span>
+        <strong>{t(':changed of :matched uploads will change', { changed: preview.changed, matched: preview.matched })}</strong>
+        <span>{tc(':count Event|:count Events', preview.events)} · {tc(':count uploader|:count uploaders', preview.uploaders)}</span>
       </div>}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <DialogFooter>
-        {preview && !proposal && <Button variant="ghost" disabled={busy} onClick={() => setPreview(null)}>Edit</Button>}
-        <Button variant="outline" disabled={busy} onClick={() => onClose(false)}>Cancel</Button>
+        {preview && !proposal && <Button variant="ghost" disabled={busy} onClick={() => setPreview(null)}>{t('Edit')}</Button>}
+        <Button variant="outline" disabled={busy} onClick={() => onClose(false)}>{t('Cancel')}</Button>
         <Button disabled={busy || !tag || preview?.changed === 0} onClick={() => void submit()}>
-          {preview ? (adding ? 'Add ' : 'Remove ') + preview.label : 'Preview changes'}
+          {preview ? adding ? t('Add :tag', { tag: preview.label }) : t('Remove :tag', { tag: preview.label }) : t('Preview changes')}
         </Button>
       </DialogFooter>
     </DialogContent>

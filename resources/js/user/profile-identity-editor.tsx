@@ -15,6 +15,7 @@ import { fetchWrapper } from '@/fetchWrapper';
 import { loadInterests, persistRatings } from '@/interests/api';
 import { InterestRatingList, type RatableInterest } from '@/interests/interest-rating-list';
 import { type Audience } from '@/lib/audience';
+import { t } from '@/lib/i18n';
 import { type LocationSettings } from '@/location/types';
 import { GENDER_OPTIONS, normalizeProfileOptionValue, normalizeProfileSelections, USER_TYPE_OPTIONS } from '@/profile-options';
 import { activeRestriction } from '@/restrictions';
@@ -120,9 +121,9 @@ export function ProfileIdentityEditor({ editable, onSaved, onDirtyChange }: Prof
     try {
       await persistRatings(null, [{ interest_id: interestId, level }]);
       setInterests((current) => current.map((item) => item.id === interestId ? { ...item, rating: level } : item));
-      toast.success('Interest saved.');
+      toast.success(t('Interest saved.'));
     } catch (err) {
-      toast.error(typeof err === 'string' ? err : 'Failed to save interest.');
+      toast.error(typeof err === 'string' ? err : t('Failed to save interest.'));
       throw err; // keep the row pending for retry
     }
   };
@@ -132,15 +133,15 @@ export function ProfileIdentityEditor({ editable, onSaved, onDirtyChange }: Prof
       await persistRatings(null, [{ interest_id: interestId, level: null }]);
       setInterests((current) => current.map((item) => item.id === interestId ? { ...item, rating: null } : item));
     } catch (err) {
-      toast.error(typeof err === 'string' ? err : 'Failed to clear interest.');
+      toast.error(typeof err === 'string' ? err : t('Failed to clear interest.'));
     }
   };
 
   const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
-    if (!displayName.trim()) { setError('Display name is required.'); return; }
-    if (gender === 'other' && !genderOther.trim()) { setError('Specify your gender when choosing Other.'); return; }
-    if (userType === 'other' && !userTypeOther.trim()) { setError('Specify your type when choosing Other.'); return; }
+    if (!displayName.trim()) { setError(t('Display name is required.')); return; }
+    if (gender === 'other' && !genderOther.trim()) { setError(t('Specify your gender when choosing Other.')); return; }
+    if (userType === 'other' && !userTypeOther.trim()) { setError(t('Specify your type when choosing Other.')); return; }
 
     setSaving(true);
     setError('');
@@ -162,7 +163,7 @@ export function ProfileIdentityEditor({ editable, onSaved, onDirtyChange }: Prof
         profile_audience: audience,
         audience_user_ids: audience === 'specific' ? audienceUserIds : [],
       }) as AccountUpdateResponse;
-      toast.success('Profile updated.');
+      toast.success(t('Profile updated.'));
       setSavedSnapshot(formSnapshot);
       onSaved?.({
         display_name: response.data?.display_name ?? displayName.trim(),
@@ -172,7 +173,7 @@ export function ProfileIdentityEditor({ editable, onSaved, onDirtyChange }: Prof
         gender: response.data?.gender ?? blankToNull(gender),
       });
     } catch (err) {
-      setError(typeof err === 'string' ? err : 'Failed to update profile.');
+      setError(typeof err === 'string' ? err : t('Failed to update profile.'));
     } finally {
       setSaving(false);
     }
@@ -182,7 +183,7 @@ export function ProfileIdentityEditor({ editable, onSaved, onDirtyChange }: Prof
     const file = selectedFiles[0] ?? null;
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      setPictureError('Profile pictures must be images, not videos.');
+      setPictureError(t('Profile pictures must be images, not videos.'));
       setPictureMessage('');
       return;
     }
@@ -198,9 +199,9 @@ export function ProfileIdentityEditor({ editable, onSaved, onDirtyChange }: Prof
       setPictureMessage(await uploadProfilePicture(file, setPictureProgress, abortController.signal));
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
-        setPictureError('Profile picture upload canceled.');
+        setPictureError(t('Profile picture upload canceled.'));
       } else {
-        setPictureError(typeof err === 'string' ? err : 'Failed to upload profile picture.');
+        setPictureError(typeof err === 'string' ? err : t('Failed to upload profile picture.'));
       }
     } finally {
       setPictureUploading(false);
@@ -213,9 +214,9 @@ export function ProfileIdentityEditor({ editable, onSaved, onDirtyChange }: Prof
     setPictureMessage('');
     try {
       await fetchWrapper.delete('/api/account/profile-picture', {});
-      setPictureMessage('Profile picture removed.');
+      setPictureMessage(t('Profile picture removed.'));
     } catch (err) {
-      setPictureError(typeof err === 'string' ? err : 'Failed to remove profile picture.');
+      setPictureError(typeof err === 'string' ? err : t('Failed to remove profile picture.'));
     }
   };
 
@@ -223,8 +224,8 @@ export function ProfileIdentityEditor({ editable, onSaved, onDirtyChange }: Prof
     <div className="space-y-5">
       <div className="space-y-3 rounded-lg border border-border p-4">
         <div>
-          <h3 className="font-medium">Profile picture</h3>
-          <p className="text-sm text-muted-foreground">An admin reviews new images before other users can see them.</p>
+          <h3 className="font-medium">{t('Profile picture')}</h3>
+          <p className="text-sm text-muted-foreground">{t('An admin reviews new images before other users can see them.')}</p>
         </div>
         {pictureError && <Alert variant="destructive"><AlertDescription>{pictureError}</AlertDescription></Alert>}
         {pictureMessage && <Alert><AlertDescription>{pictureMessage}</AlertDescription></Alert>}
@@ -234,17 +235,17 @@ export function ProfileIdentityEditor({ editable, onSaved, onDirtyChange }: Prof
           <FileDropzone
             accept="image/*"
             files={[]}
-            label="Drop a profile image here"
+            label={t('Drop a profile image here')}
             onFilesChange={(nextFiles) => void onPictureChange(nextFiles)}
             disabled={pictureUploading}
-            helperText="Select one image. Drag and drop here, or click to browse."
+            helperText={t('Select one image. Drag and drop here, or click to browse.')}
           />
         )}
         {pictureUploading && (
-          <UploadProgress label="Uploading profile picture…" progress={pictureProgress} onCancel={() => pictureAbortRef.current?.abort()} />
+          <UploadProgress label={t('Uploading profile picture…')} progress={pictureProgress} onCancel={() => pictureAbortRef.current?.abort()} />
         )}
         <Button type="button" variant="outline" size="sm" disabled={pictureUploading} onClick={() => void removePicture()}>
-          Remove current picture
+          {t('Remove current picture')}
         </Button>
       </div>
 
@@ -252,44 +253,44 @@ export function ProfileIdentityEditor({ editable, onSaved, onDirtyChange }: Prof
 
       <form className="space-y-4" onSubmit={(event) => void submit(event)}>
         <div className="space-y-1">
-          <Label htmlFor="me-display-name">Display name</Label>
+          <Label htmlFor="me-display-name">{t('Display name')}</Label>
           <Input id="me-display-name" value={displayName} onChange={(event) => setDisplayName(event.target.value)} autoComplete="nickname" required />
         </div>
         <div className="space-y-1">
-          <Label htmlFor="me-pronouns">Pronouns</Label>
-          <Input id="me-pronouns" value={pronouns} onChange={(event) => setPronouns(event.target.value)} placeholder="e.g. she/her" maxLength={40} autoComplete="off" />
+          <Label htmlFor="me-pronouns">{t('Pronouns')}</Label>
+          <Input id="me-pronouns" value={pronouns} onChange={(event) => setPronouns(event.target.value)} placeholder={t('e.g. she/her')} maxLength={40} autoComplete="off" />
         </div>
         <div className="space-y-1">
-          <Label htmlFor="me-bio">Bio</Label>
-          <Textarea id="me-bio" value={bio} onChange={(event) => setBio(event.target.value)} rows={4} maxLength={1000} placeholder="A few lines about you — shown at the top of your profile." />
+          <Label htmlFor="me-bio">{t('Bio')}</Label>
+          <Textarea id="me-bio" value={bio} onChange={(event) => setBio(event.target.value)} rows={4} maxLength={1000} placeholder={t('A few lines about you — shown at the top of your profile.')} />
         </div>
-        <ProfileOptionButtonGroup legend="User type" name="me-user-type" options={USER_TYPE_OPTIONS} value={userType} onChange={setUserType} />
+        <ProfileOptionButtonGroup legend={t('User type')} name="me-user-type" options={USER_TYPE_OPTIONS} value={userType} onChange={setUserType} />
         {userType === 'other' && (
           <div className="space-y-1">
-            <Label htmlFor="me-user-type-other">Other user type</Label>
+            <Label htmlFor="me-user-type-other">{t('Other user type')}</Label>
             <Input id="me-user-type-other" value={userTypeOther} onChange={(event) => setUserTypeOther(event.target.value)} required />
           </div>
         )}
-        <ProfileOptionButtonGroup legend="Gender" name="me-gender" options={GENDER_OPTIONS} value={gender} onChange={setGender} />
+        <ProfileOptionButtonGroup legend={t('Gender')} name="me-gender" options={GENDER_OPTIONS} value={gender} onChange={setGender} />
         {gender === 'other' && (
           <div className="space-y-1">
-            <Label htmlFor="me-gender-other">Other gender</Label>
+            <Label htmlFor="me-gender-other">{t('Other gender')}</Label>
             <Input id="me-gender-other" value={genderOther} onChange={(event) => setGenderOther(event.target.value)} required />
           </div>
         )}
-        <ProfileOptionCheckboxGroup legend="User types you want to see" description="Used for discovery and matching." name="me-preferred-user-types" options={USER_TYPE_OPTIONS} values={preferredUserTypes} onChange={setPreferredUserTypes} />
-        <ProfileOptionCheckboxGroup legend="Genders you want to see" description="Used for discovery and matching." name="me-preferred-genders" options={GENDER_OPTIONS} values={preferredGenders} onChange={setPreferredGenders} />
+        <ProfileOptionCheckboxGroup legend={t('User types you want to see')} description={t('Used for discovery and matching.')} name="me-preferred-user-types" options={USER_TYPE_OPTIONS} values={preferredUserTypes} onChange={setPreferredUserTypes} />
+        <ProfileOptionCheckboxGroup legend={t('Genders you want to see')} description={t('Used for discovery and matching.')} name="me-preferred-genders" options={GENDER_OPTIONS} values={preferredGenders} onChange={setPreferredGenders} />
         <div className="space-y-2">
-          <AudienceField audience={audience} onAudienceChange={setAudience} selectedUserIds={audienceUserIds} onSelectedUserIdsChange={setAudienceUserIds} label="Who can see your profile" />
-          <p className="text-sm text-muted-foreground">Restricted profiles stay listed so people can still request to follow you — only your details are hidden.</p>
+          <AudienceField audience={audience} onAudienceChange={setAudience} selectedUserIds={audienceUserIds} onSelectedUserIdsChange={setAudienceUserIds} label={t('Who can see your profile')} />
+          <p className="text-sm text-muted-foreground">{t('Restricted profiles stay listed so people can still request to follow you — only your details are hidden.')}</p>
         </div>
-        <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save profile'}</Button>
+        <Button type="submit" disabled={saving}>{saving ? t('Saving…') : t('Save profile')}</Button>
       </form>
 
       {editable.can_manage_interests && (
         <div className="space-y-2 border-t border-border pt-4">
-          <h3 className="font-medium">Your interests</h3>
-          <p className="text-sm text-muted-foreground">Rate interests from -10 to +10. Characters inherit these unless you set custom interests.</p>
+          <h3 className="font-medium">{t('Your interests')}</h3>
+          <p className="text-sm text-muted-foreground">{t('Rate interests from -10 to +10. Characters inherit these unless you set custom interests.')}</p>
           <InterestRatingList interests={interests} onSave={saveInterest} onClear={clearInterest} />
         </div>
       )}

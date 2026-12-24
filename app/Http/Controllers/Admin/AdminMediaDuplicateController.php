@@ -54,7 +54,7 @@ class AdminMediaDuplicateController extends Controller
         if ($summary['match_count'] === 0) {
             return response()->json([
                 'success' => false,
-                'message' => 'This media has no current cross-account PDQ match.',
+                'message' => __('This media has no current cross-account PDQ match.'),
             ], 422);
         }
 
@@ -73,7 +73,7 @@ class AdminMediaDuplicateController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Media queued for abuse review.',
+            'message' => __('Media queued for abuse review.'),
         ], $report->wasRecentlyCreated ? 201 : 200);
     }
 }

@@ -96,11 +96,11 @@ class MediaAssetResponder
             $variant = 'original';
         }
         $asset = $this->asset($media, $variant, $allowVideoOriginal);
-        abort_unless($asset !== null, 404, 'Not found.');
+        abort_unless($asset !== null, 404, __('Not found.'));
         ['disk' => $disk, 'key' => $key, 'content_type' => $contentType] = $asset;
         if ($variant === 'original' && $media->purpose === MediaPurpose::Event) {
             $viewer = $request->user();
-            abort_unless($viewer instanceof User && app(EventAccess::class)->canDownloadOriginal($viewer, $media), 404, 'Not found.');
+            abort_unless($viewer instanceof User && app(EventAccess::class)->canDownloadOriginal($viewer, $media), 404, __('Not found.'));
         }
 
         if (! $privateChat && $this->canServeDirectly($media, $variant, $disk, $key)) {
@@ -108,7 +108,7 @@ class MediaAssetResponder
         }
 
         $metadata = $this->storage->objectMetadata($disk, $key);
-        abort_unless($metadata !== null, 404, 'Not found.');
+        abort_unless($metadata !== null, 404, __('Not found.'));
 
         $maxAge = $privateChat ? 0 : $this->cacheMaxAge($media, $variant);
         $headers = [
@@ -133,7 +133,7 @@ class MediaAssetResponder
         }
 
         $stream = $this->storage->readStream($disk, $key);
-        abort_unless(is_resource($stream), 404, 'Not found.');
+        abort_unless(is_resource($stream), 404, __('Not found.'));
         $headers['Content-Length'] = (string) $metadata['size'];
 
         return response()->stream(static function () use ($stream): void {

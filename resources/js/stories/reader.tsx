@@ -10,6 +10,7 @@ import { READING_PAGE_WIDTH } from '@/components/page-width';
 import { ReportButton } from '@/components/report-button';
 import { readInitialData } from '@/initialData';
 import { moduleEnabled } from '@/instance';
+import { t, tc } from '@/lib/i18n';
 
 import { CyoaPlayer } from './CyoaPlayer';
 import type { StoryReader } from './types';
@@ -20,7 +21,7 @@ function getInitialStory(): StoryReader | null {
 
 function StoryReaderPage() {
   const [story, setStory] = useState<StoryReader | null>(getInitialStory);
-  const error = 'This story is unavailable.';
+  const error = t('This story is unavailable.');
 
   if (story === null) return <div className={`${READING_PAGE_WIDTH} px-4 py-10 text-sm text-destructive`}>{error}</div>;
 
@@ -30,17 +31,17 @@ function StoryReaderPage() {
       <header className="space-y-2">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <h1 className="text-3xl font-bold">{story.title}</h1>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             {typeof story.favorite_count === 'number' && story.favorite_count > 0 && (
-              <span className="text-sm text-muted-foreground">{story.favorite_count} {story.favorite_count === 1 ? 'save' : 'saves'}</span>
+              <span className="text-sm text-muted-foreground">{tc(':count save|:count saves', story.favorite_count)}</span>
             )}
             {story.favorited !== undefined && <FavoriteButton type="story" id={story.id} initialFavorited={story.favorited} />}
             {story.can_report && <ReportButton type="story" id={story.id} />}
           </div>
         </div>
         <p className="text-sm text-muted-foreground">
-          {story.type === 'cyoa' ? 'Choose your own adventure' : 'Story'}
-          {authorNames && <> · by {authorNames}</>}
+          {story.type === 'cyoa' ? t('Choose your own adventure') : t('Story')}
+          {authorNames && <>{' '}· {t('by :author_names', { author_names: authorNames })}</>}
         </p>
         {(story.involves.length > 0 || story.interests.length > 0) && (
           <div className="flex flex-wrap gap-2 pt-1">
@@ -61,7 +62,7 @@ function StoryReaderPage() {
       {story.type === 'cyoa' ? <CyoaPlayer story={story} /> : <Markdown source={story.body} />}
       {moduleEnabled('discussions') && moduleEnabled('feed') && story.canonical_post && (
         <section>
-          <h2 className="mb-3 text-lg font-semibold">Discussion</h2>
+          <h2 className="mb-3 text-lg font-semibold">{t('Discussion')}</h2>
           <CommentThread postId={story.canonical_post.id} initialCount={story.canonical_post.comment_count} />
         </section>
       )}

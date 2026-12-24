@@ -21,6 +21,7 @@ class EnsureNotDeactivated
         'account.deactivated',
         'account.reactivate',
         'account.export',
+        'locale.update',
         'logout',
         'privacy',
         'terms',
@@ -36,7 +37,7 @@ class EnsureNotDeactivated
             if ($request->expectsJson()) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Your account is deactivated. Reactivate it to continue.',
+                    'message' => __('Your account is deactivated. Reactivate it to continue.'),
                 ], 403);
             }
 

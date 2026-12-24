@@ -85,7 +85,7 @@ class AdminInterestController extends Controller
         if ($interestRequest->status !== InterestRequest::STATUS_PENDING) {
             return response()->json([
                 'success' => false,
-                'message' => 'Only pending requests can be edited.',
+                'message' => __('Only pending requests can be edited.'),
             ], Response::HTTP_CONFLICT);
         }
 
@@ -111,14 +111,14 @@ class AdminInterestController extends Controller
         if ($interestRequest->status !== InterestRequest::STATUS_PENDING) {
             return response()->json([
                 'success' => false,
-                'message' => 'Only pending requests can be removed.',
+                'message' => __('Only pending requests can be removed.'),
             ], Response::HTTP_CONFLICT);
         }
 
         if ($request->user() === null) {
             return response()->json([
                 'success' => false,
-                'message' => 'Unauthenticated.',
+                'message' => __('Unauthenticated.'),
             ], Response::HTTP_UNAUTHORIZED);
         }
 
@@ -126,7 +126,7 @@ class AdminInterestController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Interest request deleted.',
+            'message' => __('Interest request deleted.'),
         ]);
     }
 
@@ -176,7 +176,7 @@ class AdminInterestController extends Controller
         if ($interest->children()->exists()) {
             return response()->json([
                 'success' => false,
-                'message' => 'Cannot delete an interest that has child interests.',
+                'message' => __('Cannot delete an interest that has child interests.'),
             ], 409);
         }
 
@@ -184,7 +184,7 @@ class AdminInterestController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Interest deleted.',
+            'message' => __('Interest deleted.'),
         ]);
     }
 
@@ -193,7 +193,7 @@ class AdminInterestController extends Controller
         if ($interestRequest->status !== InterestRequest::STATUS_PENDING) {
             return response()->json([
                 'success' => false,
-                'message' => 'Only pending requests can be approved.',
+                'message' => __('Only pending requests can be approved.'),
             ], Response::HTTP_CONFLICT);
         }
 
@@ -223,13 +223,13 @@ class AdminInterestController extends Controller
 
             return response()->json([
                 'success' => false,
-                'message' => 'Could not approve the request.',
+                'message' => __('Could not approve the request.'),
             ], Response::HTTP_CONFLICT);
         }
 
         return response()->json([
             'success' => true,
-            'message' => 'Interest request approved.',
+            'message' => __('Interest request approved.'),
         ]);
     }
 
@@ -238,7 +238,7 @@ class AdminInterestController extends Controller
         if ($interestRequest->status !== InterestRequest::STATUS_PENDING) {
             return response()->json([
                 'success' => false,
-                'message' => 'Only pending requests can be rejected.',
+                'message' => __('Only pending requests can be rejected.'),
             ], Response::HTTP_CONFLICT);
         }
 
@@ -246,7 +246,7 @@ class AdminInterestController extends Controller
         if ($admin === null) {
             return response()->json([
                 'success' => false,
-                'message' => 'Unauthenticated.',
+                'message' => __('Unauthenticated.'),
             ], Response::HTTP_UNAUTHORIZED);
         }
 
@@ -259,7 +259,7 @@ class AdminInterestController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Interest request rejected.',
+            'message' => __('Interest request rejected.'),
         ]);
     }
 

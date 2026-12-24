@@ -50,7 +50,7 @@ class AdminSiteFeaturesController extends Controller
         } catch (SiteFeaturesConflict $conflict) {
             return response()->json([
                 'success' => false,
-                'message' => 'Someone else changed these settings after you opened this page. Reload to see their changes, then make yours again.',
+                'message' => __('Someone else changed these settings after you opened this page. Reload to see their changes, then make yours again.'),
                 'data' => $this->state(),
             ], 409);
         } catch (InvalidArgumentException $invalid) {
@@ -63,7 +63,7 @@ class AdminSiteFeaturesController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => $change === null ? 'Nothing changed.' : 'Saved. Changes apply on everyone’s next page load.',
+            'message' => $change === null ? __('Nothing changed.') : __('Saved. Changes apply on everyone’s next page load.'),
             'data' => $this->state(),
         ]);
     }

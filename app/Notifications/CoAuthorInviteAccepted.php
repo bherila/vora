@@ -64,8 +64,8 @@ class CoAuthorInviteAccepted extends Notification implements ShouldQueue
     public function toWebPush(object $notifiable, Notification $notification): WebPushMessage
     {
         $data = $this->toArray($notifiable);
-        $actor = (string) ($data['actor_name'] ?? 'Someone');
+        $actor = (string) ($data['actor_name'] ?? __('Someone'));
 
-        return $this->webPushMessage('Co-author invitation accepted', $actor.' accepted your co-author invitation.', $data);
+        return $this->webPushMessage(__('Co-author invitation accepted'), __(':actor accepted your co-author invitation.', ['actor' => $actor]), $data);
     }
 }

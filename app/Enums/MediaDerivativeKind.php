@@ -43,8 +43,8 @@ enum MediaDerivativeKind: string
     public function label(): string
     {
         return match ($this) {
-            self::Thumbnail => 'Thumbnail',
-            self::Display => 'Display copy',
+            self::Thumbnail => __('Thumbnail'),
+            self::Display => __('Display copy'),
         };
     }
 

@@ -20,6 +20,7 @@ import { useIdentityStore } from '@/identity';
 import { readInitialData } from '@/initialData';
 import { moduleEnabled } from '@/instance';
 import { type Audience } from '@/lib/audience';
+import { t, tc } from '@/lib/i18n';
 import type { BorderCrop } from '@/media/CroppedImage';
 import type { MediaItem, PagedResponse } from '@/media/types';
 import type { StorySummary } from '@/stories/types';
@@ -57,23 +58,23 @@ interface PostComposerProps {
 }
 
 const AUDIENCE_LABELS: Record<Audience, string> = {
-  everyone: 'Everyone',
-  followers: 'Followers',
-  mutuals: 'Mutuals',
-  specific: 'Specific people',
+  everyone: t('Everyone'),
+  followers: t('Followers'),
+  mutuals: t('Mutuals'),
+  specific: t('Specific people'),
 };
 
 /** Attachment kinds follow the instance's modules; a disabled module offers nothing to attach. */
 function attachmentTypes(): Array<{ value: AttachmentType; label: string }> {
   return [
-    ...(moduleEnabled('personas') ? [{ value: 'character' as const, label: 'Character' }] : []),
-    ...(moduleEnabled('galleries') ? [{ value: 'media' as const, label: 'Media' }] : []),
-    ...(moduleEnabled('stories') ? [{ value: 'story' as const, label: 'Story' }] : []),
+    ...(moduleEnabled('personas') ? [{ value: 'character' as const, label: t('Character') }] : []),
+    ...(moduleEnabled('galleries') ? [{ value: 'media' as const, label: t('Media') }] : []),
+    ...(moduleEnabled('stories') ? [{ value: 'story' as const, label: t('Story') }] : []),
   ];
 }
 
 function getErrorMessage(err: unknown): string {
-  return typeof err === 'string' ? err : 'Request failed.';
+  return typeof err === 'string' ? err : t('Request failed.');
 }
 
 function identityValue(id: number | null | ''): string {
@@ -117,7 +118,7 @@ export function PostComposer({ onCreated, contextInterest = null, lockContext = 
   const [saving, setSaving] = useState(false);
   const [showAudience, setShowAudience] = useState(false);
   const [showAttachments, setShowAttachments] = useState(false);
-  const { gate, dialog: profileSetupDialog } = useProfileSetupGate('Publish post');
+  const { gate, dialog: profileSetupDialog } = useProfileSetupGate(t('Publish post'));
 
   // A persona-free account has no switcher identities; it posts as the account.
   const account = identities.find((identity) => identity.id === null) ?? accountIdentity();
@@ -169,7 +170,7 @@ export function PostComposer({ onCreated, contextInterest = null, lockContext = 
         return media.map((item) => ({
           type: 'media',
           id: item.id,
-          label: item.title ?? item.original_filename ?? 'Untitled media',
+          label: item.title ?? item.original_filename ?? t('Untitled media'),
         }));
       case 'story':
         return stories.map((story) => ({ type: 'story', id: story.id, label: story.title }));
@@ -185,7 +186,7 @@ export function PostComposer({ onCreated, contextInterest = null, lockContext = 
     if (!selected) return;
     if (attachments.some((item) => item.type === selected.type && item.id === selected.id)) return;
     if (attachments.length >= 4) {
-      toast.error('Posts can have up to four attachments.');
+      toast.error(t('Posts can have up to four attachments.'));
       return;
     }
 
@@ -197,11 +198,11 @@ export function PostComposer({ onCreated, contextInterest = null, lockContext = 
     event.preventDefault();
     const trimmed = body.trim();
     if (!trimmed) {
-      toast.error('Write something before posting.');
+      toast.error(t('Write something before posting.'));
       return;
     }
     if (audience === 'specific' && audienceUserIds.length === 0) {
-      toast.error('Choose at least one person for a specific-people post.');
+      toast.error(t('Choose at least one person for a specific-people post.'));
       return;
     }
 
@@ -232,7 +233,7 @@ export function PostComposer({ onCreated, contextInterest = null, lockContext = 
       setAttachments([]);
       setShowAudience(false);
       setShowAttachments(false);
-      toast.success('Post published.');
+      toast.success(t('Post published.'));
     } catch (err) {
       toast.error(getErrorMessage(err));
     } finally {
@@ -246,7 +247,7 @@ export function PostComposer({ onCreated, contextInterest = null, lockContext = 
   return (
     <>
     <form
-      aria-label="New post"
+      aria-label={t('New post')}
       className="space-y-3 rounded-xl border bg-card p-3 text-card-foreground sm:p-4"
       onSubmit={submit}
     >
@@ -257,7 +258,7 @@ export function PostComposer({ onCreated, contextInterest = null, lockContext = 
               <button
                 type="button"
                 className="relative shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-                aria-label={`Posting as ${postingAsName}. Change who this post is from`}
+                aria-label={t('Posting as :posting_as_name. Change who this post is from', { posting_as_name: postingAsName })}
                 disabled={saving}
               >
                 {avatar}
@@ -268,7 +269,7 @@ export function PostComposer({ onCreated, contextInterest = null, lockContext = 
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-60">
               <DropdownMenuRadioGroup value={identityValue(characterId)}>
-                <DropdownMenuLabel className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Post as</DropdownMenuLabel>
+                <DropdownMenuLabel className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('Post as')}</DropdownMenuLabel>
                 {identities.map((identity) => (
                   <DropdownMenuRadioItem
                     key={identity.id ?? 'user'}
@@ -285,13 +286,13 @@ export function PostComposer({ onCreated, contextInterest = null, lockContext = 
         ) : avatar}
         <Textarea
           id="post-composer-body"
-          aria-label="Share an update"
+          aria-label={t('Share an update')}
           value={body}
           onChange={(event) => setBody(event.target.value)}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           rows={expanded ? 4 : 1}
-          placeholder={firstName ? `What's on your mind, ${firstName}?` : "What's on your mind?"}
+          placeholder={firstName ? t('What\'s on your mind, :first_name?', { first_name: firstName }) : t('What\'s on your mind?')}
           className="min-h-10 resize-none border-0 bg-transparent px-0 py-2 text-base shadow-none focus-visible:ring-0 dark:bg-transparent"
           disabled={saving}
         />
@@ -308,7 +309,7 @@ export function PostComposer({ onCreated, contextInterest = null, lockContext = 
             disabled={saving}
           >
             <Paperclip aria-hidden="true" />
-            {attachments.length > 0 ? `Attach (${attachments.length})` : 'Attach'}
+            {attachments.length > 0 ? tc('Attach (:count)', attachments.length) : t('Attach')}
           </Button>
         )}
         <Button
@@ -317,7 +318,7 @@ export function PostComposer({ onCreated, contextInterest = null, lockContext = 
           size="sm"
           className="rounded-full"
           aria-expanded={showAudience}
-          aria-label={`Audience: ${AUDIENCE_LABELS[audience]}`}
+          aria-label={t('Audience: :audience_labels', { audience_labels: AUDIENCE_LABELS[audience] })}
           onClick={() => setShowAudience((value) => !value)}
           disabled={saving}
         >
@@ -335,12 +336,11 @@ export function PostComposer({ onCreated, contextInterest = null, lockContext = 
             onClick={() => setShowAudience(true)}
             disabled={saving}
           >
-            In {context.name}
+            {t('In :name', { name: context.name })}
           </Button>
         )}
-        <span className="flex-1" />
-        <Button type="submit" size="sm" disabled={saving || body.trim().length === 0}>
-          {saving ? 'Posting...' : 'Post'}
+        <Button type="submit" size="sm" className="ml-auto" disabled={saving || body.trim().length === 0}>
+          {saving ? t('Posting...') : t('Post')}
         </Button>
       </div>
 
@@ -355,7 +355,7 @@ export function PostComposer({ onCreated, contextInterest = null, lockContext = 
           />
           {interestsEnabled && (
             <div className="grid gap-2">
-              <Label htmlFor="post-interest-context">Interest context</Label>
+              <Label htmlFor="post-interest-context">{t('Interest context')}</Label>
               <select
                 id="post-interest-context"
                 className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
@@ -363,14 +363,14 @@ export function PostComposer({ onCreated, contextInterest = null, lockContext = 
                 onChange={(event) => setContextInterestSlug(event.target.value)}
                 disabled={saving || lockContext}
               >
-                <option value="">No Interest context</option>
+                <option value="">{t('No Interest context')}</option>
                 {interests.map((interest) => <option key={interest.slug} value={interest.slug}>{interest.name}</option>)}
               </select>
             </div>
           )}
           <label className="flex items-center gap-2 text-sm sm:col-span-2">
             <Checkbox checked={discoverable} onCheckedChange={(checked) => setDiscoverable(checked === true)} disabled={saving} />
-            <span>Discoverable when the audience allows it</span>
+            <span>{t('Discoverable when the audience allows it')}</span>
           </label>
         </div>
       )}
@@ -379,7 +379,7 @@ export function PostComposer({ onCreated, contextInterest = null, lockContext = 
         <div className="space-y-2 rounded-lg border p-3">
           <div className="grid gap-2 md:grid-cols-[160px_minmax(0,1fr)_auto]">
             <select
-              aria-label="Attachment type"
+              aria-label={t('Attachment type')}
               className="h-9 rounded-md border border-input bg-background px-2 text-sm"
               value={attachmentType}
               onChange={(event) => {
@@ -393,18 +393,18 @@ export function PostComposer({ onCreated, contextInterest = null, lockContext = 
               ))}
             </select>
             <select
-              aria-label="Item to attach"
+              aria-label={t('Item to attach')}
               className="h-9 rounded-md border border-input bg-background px-2 text-sm"
               value={attachmentId}
               onChange={(event) => setAttachmentId(event.target.value === '' ? '' : Number(event.target.value))}
               disabled={saving}
             >
-              <option value="">Choose item</option>
+              <option value="">{t('Choose item')}</option>
               {attachmentOptions.map((option) => (
                 <option key={`${option.type}-${option.id}`} value={option.id}>{option.label}</option>
               ))}
             </select>
-            <Button type="button" variant="outline" onClick={addAttachment} disabled={saving || attachmentId === ''}>Add</Button>
+            <Button type="button" variant="outline" onClick={addAttachment} disabled={saving || attachmentId === ''}>{t('Add')}</Button>
           </div>
         </div>
       )}
@@ -418,7 +418,7 @@ export function PostComposer({ onCreated, contextInterest = null, lockContext = 
                 type="button"
                 onClick={() => setAttachments((current) => current.filter((item) => item !== attachment))}
                 className="rounded-sm p-0.5 hover:bg-muted"
-                aria-label={`Remove ${attachment.label}`}
+                aria-label={t('Remove :label', { label: attachment.label })}
               >
                 <X className="h-3 w-3" />
               </button>

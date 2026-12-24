@@ -1,4 +1,5 @@
 import { readInitialData } from '@/initialData';
+import { t } from '@/lib/i18n';
 
 export interface AgePolicy {
   minimum_age: number | null;
@@ -27,12 +28,12 @@ export function getAgePolicy(): AgePolicy {
 
 export function ageRequirementMessage(policy: AgePolicy): string {
   return policy.minimum_age === null
-    ? 'Enter a birth date that is not in the future.'
-    : `You must be at least ${policy.minimum_age} years old to join.`;
+    ? t('Enter a birth date that is not in the future.')
+    : t('You must be at least :minimum_age years old to join.', { minimum_age: policy.minimum_age });
 }
 
 export function ageVerificationMessage(policy: AgePolicy): string {
   return policy.age_verification_required
-    ? 'An administrator must confirm your age before you can access shared content. Contact the organizer to arrange confirmation; do not upload identity documents here.'
-    : 'Manual age verification is not required by this site.';
+    ? t('An administrator must confirm your age before you can access shared content. Contact the organizer to arrange confirmation; do not upload identity documents here.')
+    : t('Manual age verification is not required by this site.');
 }

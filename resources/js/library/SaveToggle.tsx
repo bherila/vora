@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { fetchWrapper } from '@/fetchWrapper';
 import { libraryTerms } from '@/instance';
+import { t, tc } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { OrganizeSavedDialog } from '@/library/OrganizeSavedDialog';
 import { type LibraryItem } from '@/library/types';
@@ -40,10 +41,10 @@ export function useSaveToggle(mediaUlid: string, savedUlid: string | null): Save
     try {
       const response = await fetchWrapper.post('/api/library/save', { media_ulid: mediaUlid, collection_ulid: null }) as { data: LibraryItem };
       setSaved(response.data.ulid);
-      toast.success(`Saved privately to ${library.yours}.`, { action: { label: 'Organize…', onClick: () => setOrganizing(true) } });
+      toast.success(t('Saved privately to :yours.', { yours: library.yours }), { action: { label: t('Organize…'), onClick: () => setOrganizing(true) } });
     } catch {
       setShown(false);
-      toast.error(`Couldn’t save it to ${library.yours}. Try again.`);
+      toast.error(t('Couldn’t save it to :yours. Try again.', { yours: library.yours }));
     }
   };
 
@@ -54,7 +55,7 @@ export function useSaveToggle(mediaUlid: string, savedUlid: string | null): Save
       setSaved(null);
     } catch {
       setShown(true);
-      toast.error(`Couldn’t remove it from ${library.yours}. Try again.`);
+      toast.error(t('Couldn’t remove it from :yours. Try again.', { yours: library.yours }));
     }
   };
 
@@ -78,7 +79,7 @@ export function useSaveToggle(mediaUlid: string, savedUlid: string | null): Save
         const response = await fetchWrapper.get(`/api/library/items/${encodeURIComponent(item)}`) as { data: Pick<LibraryItem, 'collection_ulids'> };
         collections = response.data.collection_ulids.length;
       } catch {
-        toast.error('Couldn’t check collections. Try again before removing this item.');
+        toast.error(t('Couldn’t check collections. Try again before removing this item.'));
         return;
       }
       if (collections > 0) setConfirm({ item, collections });
@@ -91,18 +92,18 @@ export function useSaveToggle(mediaUlid: string, savedUlid: string | null): Save
     <Dialog open={confirm !== null} onOpenChange={(open) => { if (!open) setConfirm(null); }}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Remove from {library.yours}?</DialogTitle>
+          <DialogTitle>{t('Remove from :yours?', { yours: library.yours })}</DialogTitle>
           <DialogDescription>
-            It’s in {confirm?.collections === 1 ? 'a collection' : `${confirm?.collections ?? 0} collections`}, and removing it takes it out of {confirm?.collections === 1 ? 'that collection' : 'them'} too.
+            {tc('It’s in a collection, and removing it takes it out of that collection too.|It’s in :count collections, and removing it takes it out of them too.', confirm?.collections ?? 0)}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <Button variant="outline" onClick={() => setConfirm(null)}>Keep it</Button>
+          <Button variant="outline" onClick={() => setConfirm(null)}>{t('Keep it')}</Button>
           <Button variant="destructive" onClick={() => {
             const item = confirm?.item;
             setConfirm(null);
             if (item) void run(() => unsave(item));
-          }}>Remove</Button>
+          }}>{t('Remove')}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -135,7 +136,7 @@ export function SaveToggle({ mediaUlid, savedUlid, labelled = true, state }: Sav
       onClick={toggle}
     >
       <Bookmark aria-hidden="true" className={cn('h-4 w-4', shown && 'fill-current')} />
-      <span className={labelled ? undefined : 'sr-only'}>{shown ? 'Saved' : 'Save'}</span>
+      <span className={labelled ? undefined : 'sr-only'}>{shown ? t('Saved') : t('Save')}</span>
     </Button>
     {!state && own.dialogs}
   </>;

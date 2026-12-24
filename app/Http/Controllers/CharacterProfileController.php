@@ -158,11 +158,11 @@ class CharacterProfileController extends Controller
             ->with(['user', 'profilePicture'])
             ->first();
         if ($character === null) {
-            abort(404, 'Not found.');
+            abort(404, __('Not found.'));
         }
         $viewer = $this->viewAs->viewerFor($request, $character->user, $character);
         if (! $character->isViewableBy($viewer)) {
-            abort(404, 'Not found.');
+            abort(404, __('Not found.'));
         }
 
         return [$character, $viewer];

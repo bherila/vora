@@ -45,7 +45,7 @@ class LibraryContentController extends Controller
     {
         $item = LibraryItem::query()->where('ulid', $ulid)->with(['owner', 'media', 'members', 'collections.members'])->firstOrFail();
         abort_unless($this->access->canViewItem($viewer, $item)
-            && $item->media instanceof Media && $this->access->canViewMedia($viewer, $item->media), 404, 'Not found.');
+            && $item->media instanceof Media && $this->access->canViewMedia($viewer, $item->media), 404, __('Not found.'));
 
         return $item->media;
     }

@@ -4,6 +4,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t } from '@/lib/i18n';
 
 import { PlacePicker } from './PlacePicker';
 import {
@@ -65,10 +66,10 @@ export function LocationEditor({ initial, onSaved, onSavingChange, onDirtyChange
       setCountryAudience(saved.country_audience);
       setCityAudience(saved.city_audience);
       setLastSaved(saved);
-      setMessage(response.message ?? 'Location saved.');
+      setMessage(response.message ?? t('Location saved.'));
       onSaved?.(saved);
     } catch (err) {
-      setError(typeof err === 'string' ? err : 'Your location could not be saved.');
+      setError(typeof err === 'string' ? err : t('Your location could not be saved.'));
     } finally {
       setSaving(false);
       onSavingChange?.(false);
@@ -76,17 +77,17 @@ export function LocationEditor({ initial, onSaved, onSavingChange, onDirtyChange
   }
 
   return (
-    <form className="space-y-4" aria-label="Location" onSubmit={(event) => void submit(event)}>
+    <form className="space-y-4" aria-label={t('Location')} onSubmit={(event) => void submit(event)}>
       <div>
-        <h3 className="font-medium">Location</h3>
-        <p className="text-sm text-muted-foreground">Optional. Helps people near you find you. Applies to your account only — personas never show a location.</p>
+        <h3 className="font-medium">{t('Location')}</h3>
+        <p className="text-sm text-muted-foreground">{t('Optional. Helps people near you find you. Applies to your account only — personas never show a location.')}</p>
       </div>
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
       {message && <Alert><AlertDescription>{message}</AlertDescription></Alert>}
       <PlacePicker value={place} onChange={setPlace} disabled={saving} />
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="grid gap-2">
-          <Label htmlFor={countryId}>Who can see your country</Label>
+          <Label htmlFor={countryId}>{t('Who can see your country')}</Label>
           <select
             id={countryId}
             className="h-9 rounded-md border border-input bg-background px-2 text-sm"
@@ -98,7 +99,7 @@ export function LocationEditor({ initial, onSaved, onSavingChange, onDirtyChange
           </select>
         </div>
         <div className="grid gap-2">
-          <Label htmlFor={cityId}>Who can see your city</Label>
+          <Label htmlFor={cityId}>{t('Who can see your city')}</Label>
           <select
             id={cityId}
             className="h-9 rounded-md border border-input bg-background px-2 text-sm"
@@ -115,10 +116,10 @@ export function LocationEditor({ initial, onSaved, onSavingChange, onDirtyChange
         </div>
       </div>
       <p className="text-sm text-muted-foreground">
-        Your city can’t be shown to more people than your country. People who can see your city can find you in Near me, which shows distance only roughly.
+        {t('Your city can’t be shown to more people than your country. People who can see your city can find you in Near me, which shows distance only roughly.')}
       </p>
-      <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save location'}</Button>
-      {saving && <p className="text-xs text-muted-foreground" role="status">This dialog stays open until your location is saved.</p>}
+      <Button type="submit" disabled={saving}>{saving ? t('Saving…') : t('Save location')}</Button>
+      {saving && <p className="text-xs text-muted-foreground" role="status">{t('This dialog stays open until your location is saved.')}</p>}
     </form>
   );
 }

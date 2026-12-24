@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/button';
+import { t } from '@/lib/i18n';
 
 interface UploadProgressProps {
   label?: string;
@@ -7,7 +8,7 @@ interface UploadProgressProps {
   cancelDisabled?: boolean;
 }
 
-export function UploadProgress({ label = 'Uploading…', progress, onCancel, cancelDisabled = false }: UploadProgressProps) {
+export function UploadProgress({ label = t('Uploading…'), progress, onCancel, cancelDisabled = false }: UploadProgressProps) {
   const percent = Math.max(0, Math.min(100, Math.round(progress)));
 
   return (
@@ -20,7 +21,7 @@ export function UploadProgress({ label = 'Uploading…', progress, onCancel, can
       {onCancel && (
         <div>
           <Button type="button" variant="outline" size="sm" onClick={onCancel} disabled={cancelDisabled}>
-            Cancel upload
+            {t('Cancel upload')}
           </Button>
         </div>
       )}

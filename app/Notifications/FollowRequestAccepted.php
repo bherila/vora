@@ -60,8 +60,8 @@ class FollowRequestAccepted extends Notification implements ShouldQueue
     public function toWebPush(object $notifiable, Notification $notification): WebPushMessage
     {
         $data = $this->toArray($notifiable);
-        $actor = (string) ($data['actor_name'] ?? 'Someone');
+        $actor = (string) ($data['actor_name'] ?? __('Someone'));
 
-        return $this->webPushMessage('Follow request accepted', $actor.' accepted your follow request.', $data);
+        return $this->webPushMessage(__('Follow request accepted'), __(':actor accepted your follow request.', ['actor' => $actor]), $data);
     }
 }

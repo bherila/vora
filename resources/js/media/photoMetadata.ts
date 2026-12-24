@@ -1,3 +1,5 @@
+import { t } from '@/lib/i18n';
+
 export interface PhotoMetadataSummary {
   has_gps: boolean;
   has_capture_time: boolean;
@@ -71,7 +73,7 @@ export async function readPhotoMetadata(file: File, signal: AbortSignal): Promis
       chunked: true, firstChunkSize: CHUNK_BYTES, chunkSize: CHUNK_BYTES, chunkLimit: 5,
       multiSegment: false, makerNote: false, userComment: false,
       xmp: false, icc: false, iptc: false,
-      pick: ['GPSLatitude', 'GPSLongitude', 'DateTimeOriginal', 'CreateDate', 'OffsetTimeOriginal', 'OffsetTimeDigitized', 'Make', 'Model'],
+      pick: ['GPSLatitude', 'GPSLongitude', 'DateTimeOriginal', 'CreateDate', 'OffsetTimeOriginal', 'OffsetTimeDigitized', t('Make'), t('Model')],
     };
     const parsed = await parse(input, options) as Record<string, unknown> | undefined;
     signal.throwIfAborted();

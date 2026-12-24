@@ -7,8 +7,9 @@ import { EventForm } from '@/events/EventForm';
 import { eventFormReturnPath, openPage } from '@/events/links';
 import type { EventAttendee, EventProfile } from '@/events/types';
 import { readInitialData } from '@/initialData';
+import { t } from '@/lib/i18n';
 
-const DISCARD_PROMPT = 'Discard your unsaved event changes?';
+const DISCARD_PROMPT = t('Discard your unsaved event changes?');
 
 interface EventFormData {
   event: EventProfile | null;
@@ -16,7 +17,7 @@ interface EventFormData {
 }
 
 function backLabel(href: string): string {
-  return href.startsWith('/events/organizer') ? 'Back to Manage attendees' : href.startsWith('/attendees') ? 'Back to attendees' : 'Back to Events';
+  return href.startsWith('/events/organizer') ? t('Back to Manage attendees') : href.startsWith('/attendees') ? t('Back to attendees') : t('Back to Events');
 }
 
 /**
@@ -63,8 +64,8 @@ export function EventFormPage() {
 
   return (
     <AdminPage
-      title={editing ? 'Edit event' : 'Create event'}
-      description="Organize attendee uploads with access controlled by this event."
+      title={editing ? t('Edit event') : t('Create event')}
+      description={t('Organize attendee uploads with access controlled by this event.')}
       actions={<a className="text-sm underline underline-offset-4" href={backHref} onClick={confirmLeave}>← {backLabel(backHref)}</a>}
       width="reading"
     >
@@ -77,10 +78,10 @@ export function EventFormPage() {
               onSaved={saved}
               onDirtyChange={setDirty}
               onBusyChange={setBusy}
-              cancel={<a className="text-sm underline underline-offset-4" href={backHref} onClick={confirmLeave}>Cancel</a>}
+              cancel={<a className="text-sm underline underline-offset-4" href={backHref} onClick={confirmLeave}>{t('Cancel')}</a>}
             />
           ) : (
-            <p role="alert" className="text-sm text-destructive">This event could not be loaded. Reload the page to try again.</p>
+            <p role="alert" className="text-sm text-destructive">{t('This event could not be loaded. Reload the page to try again.')}</p>
           )}
         </CardContent>
       </Card>

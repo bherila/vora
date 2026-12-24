@@ -28,7 +28,7 @@ class PushSubscriptionController extends Controller
     {
         $user = $request->user();
         if (! $user instanceof User) {
-            return response()->json(['success' => false, 'message' => 'Unauthenticated.'], 401);
+            return response()->json(['success' => false, 'message' => __('Unauthenticated.')], 401);
         }
 
         /** @var array{endpoint: string, keys: array{p256dh: string, auth: string}, content_encoding?: ?string} $data */
@@ -51,7 +51,7 @@ class PushSubscriptionController extends Controller
     {
         $user = $request->user();
         if (! $user instanceof User) {
-            return response()->json(['success' => false, 'message' => 'Unauthenticated.'], 401);
+            return response()->json(['success' => false, 'message' => __('Unauthenticated.')], 401);
         }
 
         /** @var array{endpoint: string} $data */

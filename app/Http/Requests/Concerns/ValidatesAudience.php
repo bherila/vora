@@ -92,7 +92,7 @@ trait ValidatesAudience
             if ($userId === $user->id || ! FollowGraph::mutual($user->id, $userId)) {
                 $validator->errors()->add(
                     'audience_user_ids.'.$index,
-                    'Specific access can only be granted to mutual followers.',
+                    __('Specific access can only be granted to mutual followers.'),
                 );
             }
         }

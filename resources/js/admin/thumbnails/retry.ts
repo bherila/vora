@@ -1,3 +1,5 @@
+import { t } from '@/lib/i18n';
+
 /**
  * Requests and retries for the admin thumbnail rebuild page
  * (docs/media/thumbnail-rebuild.md). A long scan or "Fix all" run makes
@@ -164,7 +166,7 @@ export function messageOf(response: ApiResponse, fallback: string): string {
   const data = response.data as { message?: unknown } | string | null;
   if (typeof data === 'string' && data !== '' && data.length < 300 && !data.trimStart().startsWith('<')) return data;
   if (data !== null && typeof data === 'object' && typeof data.message === 'string' && data.message !== '') return data.message;
-  if (response.status === 429) return 'Too many requests. Wait a minute and try again.';
-  if ([502, 503, 504].includes(response.status)) return `The server is unavailable (${response.status}). Try again later.`;
+  if (response.status === 429) return t('Too many requests. Wait a minute and try again.');
+  if ([502, 503, 504].includes(response.status)) return t('The server is unavailable (:status). Try again later.', { status: response.status });
   return fallback;
 }

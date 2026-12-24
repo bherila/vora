@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 
 import type { EventMediaItem } from '@/events/types';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t } from '@/lib/i18n';
 
 /** Matches the server's limit, which is the one that counts. */
 export const MAX_PINS = 6;
@@ -28,9 +29,9 @@ export interface EventPins {
 }
 
 const FAILURES: Record<Change['action'], string> = {
-  pin: 'Couldn’t pin. Try again.',
-  unpin: 'Couldn’t unpin. Try again.',
-  reorder: 'Couldn’t change the order. Try again.',
+  pin: t('Couldn’t pin. Try again.'),
+  unpin: t('Couldn’t unpin. Try again.'),
+  reorder: t('Couldn’t change the order. Try again.'),
 };
 const NONE: EventMediaItem[] = [];
 

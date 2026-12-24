@@ -14,7 +14,7 @@ class SideRailController extends Controller
     {
         $viewer = $request->user();
         if (! $viewer instanceof User) {
-            return response()->json(['success' => false, 'message' => 'Unauthenticated.'], 401);
+            return response()->json(['success' => false, 'message' => __('Unauthenticated.')], 401);
         }
 
         return response()->json(['success' => true, 'data' => $sideRail->payload($viewer)]);
@@ -24,7 +24,7 @@ class SideRailController extends Controller
     {
         $viewer = $request->user();
         if (! $viewer instanceof User) {
-            return response()->json(['success' => false, 'message' => 'Unauthenticated.'], 401);
+            return response()->json(['success' => false, 'message' => __('Unauthenticated.')], 401);
         }
 
         $trail->clear($viewer);

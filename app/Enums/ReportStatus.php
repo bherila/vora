@@ -15,9 +15,9 @@ enum ReportStatus: string
     public function label(): string
     {
         return match ($this) {
-            self::Open => 'Open',
-            self::Resolved => 'Resolved',
-            self::Dismissed => 'Dismissed',
+            self::Open => __('Open'),
+            self::Resolved => __('Resolved'),
+            self::Dismissed => __('Dismissed'),
         };
     }
 

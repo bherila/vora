@@ -11,13 +11,14 @@
         "test:dependencies": "node --test tests/dependencies/*.test.cjs",
         "test:browser": "pnpm run build && playwright test",
         "type-check": "tsc --noEmit && tsc -p tests/browser/tsconfig.json && tsc -p tests/staging/tsconfig.json",
-        "lint": "pnpm run lint:toolchain && oxlint --type-aware && pnpm run lint:imports",
-        "lint:fix": "pnpm run lint:toolchain && oxlint --type-aware --fix && pnpm run lint:imports",
+        "lint": "pnpm run lint:toolchain && oxlint --type-aware && pnpm run lint:imports && pnpm run lint:translations",
+        "lint:fix": "pnpm run lint:toolchain && oxlint --type-aware --fix && pnpm run lint:imports && pnpm run lint:translations --fix",
         "postinstall": "node scripts/spotlight-noindex.mjs",
         "lint:toolchain": "node scripts/check-lint-toolchain.mjs",
         "lint:imports": "node scripts/lint-unused-imports.mjs",
         "lint:imports:fix": "node scripts/lint-unused-imports.mjs --fix",
-        "lint:test": "node --test tools/oxlint/*.test.mjs"
+        "lint:translations": "node scripts/check-translations.mjs",
+        "lint:test": "node --test tools/oxlint/*.test.mjs scripts/*.test.mjs"
     },
     "devDependencies": {
         "@biomejs/biome": "2.6.11",

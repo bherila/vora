@@ -29,7 +29,7 @@ class UpdateLocationRequest extends FormRequest
                     return;
                 }
                 if (! app(PlaceDirectory::class)->isOffered((int) $value)) {
-                    $fail('That city is not in the list any more. Choose another.');
+                    $fail(__('That city is not in the list any more. Choose another.'));
                 }
             }],
             'country_audience' => ['required', Rule::enum(LocationAudience::class)],
@@ -48,7 +48,7 @@ class UpdateLocationRequest extends FormRequest
                 $country = LocationAudience::tryFrom((string) $this->input('country_audience'));
                 $city = LocationAudience::tryFrom((string) $this->input('city_audience'));
                 if ($country !== null && $city !== null && $city->rank() > $country->rank()) {
-                    $validator->errors()->add('city_audience', 'Your city cannot be shown to more people than your country.');
+                    $validator->errors()->add('city_audience', __('Your city cannot be shown to more people than your country.'));
                 }
             },
         ];

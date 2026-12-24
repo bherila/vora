@@ -4,6 +4,7 @@ import { useEffect, useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { t } from '@/lib/i18n';
 import { captureFrame, MAX_MOMENT_CAPTION_LENGTH, saveMoment } from '@/media/moments';
 import type { VideoMoment } from '@/media/types';
 import { usePlaybackState, type VideoPlayback } from '@/media/videoPlayback';
@@ -47,7 +48,7 @@ export function MomentCapture({ mediaUlid, playback, onSaved, onClose }: MomentC
       }, capture);
       onSaved(moment, capture === null ? null : URL.createObjectURL(capture));
     } catch (err) {
-      setError(err instanceof Error ? err.message : typeof err === 'string' ? err : 'Could not save the moment.');
+      setError(err instanceof Error ? err.message : typeof err === 'string' ? err : t('Could not save the moment.'));
     } finally {
       setBusy(false);
     }
@@ -56,30 +57,30 @@ export function MomentCapture({ mediaUlid, playback, onSaved, onClose }: MomentC
   return (
     <section aria-labelledby="moment-capture-heading" className="space-y-3 rounded-lg border border-border p-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="moment-capture-heading" className="text-base font-semibold">Save a moment</h2>
+        <h2 id="moment-capture-heading" className="text-base font-semibold">{t('Save a moment')}</h2>
         <span className="font-mono text-sm tabular-nums">{formatTimecode(state.time, state.frameRate)}</span>
       </div>
-      <p className="text-sm text-muted-foreground">Use , and . to pick the exact frame, then save it.</p>
+      <p className="text-sm text-muted-foreground">{t('Use , and . to pick the exact frame, then save it.')}</p>
       <div className="space-y-1">
-        <Label htmlFor={captionId}>Caption (optional)</Label>
+        <Label htmlFor={captionId}>{t('Caption (optional)')}</Label>
         <Input id={captionId} value={caption} maxLength={MAX_MOMENT_CAPTION_LENGTH} onChange={(event) => setCaption(event.target.value)} disabled={busy} />
       </div>
       <fieldset className="space-y-1 text-sm">
-        <legend className="mb-1 font-medium">Who can see it</legend>
+        <legend className="mb-1 font-medium">{t('Who can see it')}</legend>
         <label className="flex items-center gap-2">
           <input type="radio" name="moment-visibility" checked={visibility === 'shared'} onChange={() => setVisibility('shared')} disabled={busy} />
-          Everyone who can see this video
+          {t('Everyone who can see this video')}
         </label>
         <label className="flex items-center gap-2">
           <input type="radio" name="moment-visibility" checked={visibility === 'private'} onChange={() => setVisibility('private')} disabled={busy} />
-          Only me
+          {t('Only me')}
         </label>
       </fieldset>
       {error !== null && <p className="text-sm text-destructive" role="alert">{error}</p>}
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
+        <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>{t('Cancel')}</Button>
         <Button type="button" onClick={() => void save()} disabled={busy}>
-          <Camera aria-hidden="true" /> {busy ? 'Saving…' : 'Save moment'}
+          <Camera aria-hidden="true" /> {busy ? t('Saving…') : t('Save moment')}
         </Button>
       </div>
     </section>

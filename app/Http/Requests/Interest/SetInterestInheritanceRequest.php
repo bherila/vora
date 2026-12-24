@@ -23,7 +23,7 @@ class SetInterestInheritanceRequest extends FormRequest
 
     protected function failedAuthorization(): void
     {
-        throw new NotFoundHttpException('Not found.');
+        throw new NotFoundHttpException(__('Not found.'));
     }
 
     /**
@@ -52,7 +52,7 @@ class SetInterestInheritanceRequest extends FormRequest
     protected function failedValidation(Validator $validator): void
     {
         if (isset($validator->failed()['character_id']['Exists'])) {
-            throw new NotFoundHttpException('Not found.');
+            throw new NotFoundHttpException(__('Not found.'));
         }
 
         parent::failedValidation($validator);

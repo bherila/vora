@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 type FavoritableType = 'media' | 'story' | 'post' | 'user' | 'character';
@@ -37,7 +38,7 @@ export function useFavoriteToggle(type: FavoritableType, id: number, initialFavo
       }
     } catch (err) {
       setFavorited(!next);
-      toast.error(typeof err === 'string' ? err : next ? 'Couldn’t add the favorite. Try again.' : 'Couldn’t remove the favorite. Try again.');
+      toast.error(typeof err === 'string' ? err : next ? t('Couldn’t add the favorite. Try again.') : t('Couldn’t remove the favorite. Try again.'));
     } finally {
       setBusy(false);
     }
@@ -73,7 +74,7 @@ export function FavoriteButton({ type, id, initialFavorited, className, labelCla
       className={cn(favorited && 'border-rose-300 dark:border-rose-800', className)}
     >
       <Heart aria-hidden="true" className={cn('h-4 w-4', favorited && 'fill-current text-rose-600 dark:text-rose-400')} />
-      <span className={labelClassName}>{favorited ? 'Favorited' : 'Favorite'}</span>
+      <span className={labelClassName}>{favorited ? t('Favorited') : t('Favorite')}</span>
     </Button>
   );
 }

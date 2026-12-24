@@ -70,7 +70,7 @@ class UpdateSiteFeaturesRequest extends FormRequest
                 $preference = SitePreference::from($key);
                 $needs = $preference->optionRequires($value);
                 if ($value !== $current[$key] && $needs !== null && ($proposed[$needs->value] ?? false) !== true) {
-                    $validator->errors()->add('preferences.'.$key, $preference->optionLabel($value).' needs '.$needs->label().'. Turn on '.$needs->label().' or choose another option.');
+                    $validator->errors()->add('preferences.'.$key, __(':option needs :required. Turn on :required or choose another option.', ['option' => $preference->optionLabel($value), 'required' => $needs->label()]));
                 }
             }
         }];
@@ -119,8 +119,8 @@ class UpdateSiteFeaturesRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'features.array' => 'Unknown feature.',
-            'preferences.array' => 'Unknown site preference.',
+            'features.array' => __('Unknown feature.'),
+            'preferences.array' => __('Unknown site preference.'),
         ];
     }
 }

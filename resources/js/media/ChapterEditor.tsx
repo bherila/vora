@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t } from '@/lib/i18n';
 import { chapterListProblems, MAX_CHAPTER_TITLE_LENGTH, MAX_CHAPTERS, parseChapterList } from '@/media/chapters';
 import type { SceneSuggestion, VideoChapter } from '@/media/types';
 import { FALLBACK_FRAME_RATE, type VideoPlayback } from '@/media/videoPlayback';
@@ -133,7 +134,7 @@ export function ChapterEditor({ mediaUlid, chapters, playback, durationMs, onSav
     }
     const added: DraftChapter[] = [];
     if (draft.length === 0 && at > 0) {
-      added.push({ key: nextKey(), startMs: 0, title: 'Beginning', timeText: formatEditTime(0) });
+      added.push({ key: nextKey(), startMs: 0, title: t('Beginning'), timeText: formatEditTime(0) });
     }
     const key = nextKey();
     added.push({ key, startMs: at, title: '', timeText: formatEditTime(at) });
@@ -163,11 +164,11 @@ export function ChapterEditor({ mediaUlid, chapters, playback, durationMs, onSav
     }
     const added: DraftChapter[] = [];
     if (draft.length === 0) {
-      added.push({ key: nextKey(), startMs: 0, title: 'Beginning', timeText: formatEditTime(0) });
+      added.push({ key: nextKey(), startMs: 0, title: t('Beginning'), timeText: formatEditTime(0) });
     }
     for (const suggestion of accepted.slice(0, Math.max(0, MAX_CHAPTERS - draft.length - added.length))) {
       const startMs = suggestionStartMs(suggestion);
-      added.push({ key: nextKey(), startMs, title: `Scene at ${formatClock(startMs / 1000)}`, timeText: formatEditTime(startMs) });
+      added.push({ key: nextKey(), startMs, title: t('Scene at :start_ms', { start_ms: formatClock(startMs / 1000) }), timeText: formatEditTime(startMs) });
     }
     setDraft(sortDraft([...draft, ...added]));
   };
@@ -176,14 +177,14 @@ export function ChapterEditor({ mediaUlid, chapters, playback, durationMs, onSav
     const parsed = parseChapterList(pasteText);
     const messages = [...parsed.errors];
     if (parsed.addedStart) {
-      messages.push('Added a "Beginning" chapter at 0:00.');
+      messages.push(t('Added a "Beginning" chapter at 0:00.'));
     }
     if (parsed.chapters.length > 0) {
       setDraft(toDraft(parsed.chapters));
       setPasteOpen(false);
       setPasteText('');
     }
-    setPasteMessages(parsed.chapters.length === 0 ? [...messages, 'No chapters found in the list.'] : messages);
+    setPasteMessages(parsed.chapters.length === 0 ? [...messages, t('No chapters found in the list.')] : messages);
   };
 
   const saved = draft.map((row) => ({ start_ms: row.startMs, title: row.title.trim() }));
@@ -199,7 +200,7 @@ export function ChapterEditor({ mediaUlid, chapters, playback, durationMs, onSav
       };
       onSaved(response.data);
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : typeof err === 'string' ? err : 'Could not save the chapters.');
+      setSaveError(err instanceof Error ? err.message : typeof err === 'string' ? err : t('Could not save the chapters.'));
     } finally {
       setBusy(false);
     }
@@ -208,20 +209,20 @@ export function ChapterEditor({ mediaUlid, chapters, playback, durationMs, onSav
   return (
     <section aria-labelledby="chapter-editor-heading" className="space-y-3 rounded-lg border border-border p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="chapter-editor-heading" className="text-base font-semibold">Edit chapters</h2>
+        <h2 id="chapter-editor-heading" className="text-base font-semibold">{t('Edit chapters')}</h2>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" size="sm" variant="outline" onClick={addAtPlayhead} disabled={draft.length >= MAX_CHAPTERS} aria-keyshortcuts="M" title="Add a chapter at the playhead (M)">
-            <Plus aria-hidden="true" /> Add at playhead
+          <Button type="button" size="sm" variant="outline" onClick={addAtPlayhead} disabled={draft.length >= MAX_CHAPTERS} aria-keyshortcuts="M" title={t('Add a chapter at the playhead (M)')}>
+            <Plus aria-hidden="true" />{' '}{t('Add at playhead')}
           </Button>
           <Button type="button" size="sm" variant="outline" onClick={() => setPasteOpen((open) => !open)} aria-expanded={pasteOpen}>
-            <ClipboardPaste aria-hidden="true" /> Paste a list
+            <ClipboardPaste aria-hidden="true" />{' '}{t('Paste a list')}
           </Button>
         </div>
       </div>
 
       {pasteOpen && (
         <div className="space-y-2">
-          <Label htmlFor="chapter-paste">One chapter per line, such as "0:00 Christmas '89" or "12:31 - Grandma's birthday".</Label>
+          <Label htmlFor="chapter-paste">{t('One chapter per line, such as "0:00 Christmas \'89" or "12:31 - Grandma\'s birthday".')}</Label>
           <textarea
             id="chapter-paste"
             value={pasteText}
@@ -230,8 +231,8 @@ export function ChapterEditor({ mediaUlid, chapters, playback, durationMs, onSav
             className="w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-sm"
           />
           <div className="flex gap-2">
-            <Button type="button" size="sm" onClick={applyPastedList} disabled={pasteText.trim() === ''}>Replace with this list</Button>
-            <Button type="button" size="sm" variant="ghost" onClick={() => setPasteOpen(false)}>Close</Button>
+            <Button type="button" size="sm" onClick={applyPastedList} disabled={pasteText.trim() === ''}>{t('Replace with this list')}</Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setPasteOpen(false)}>{t('Close')}</Button>
           </div>
         </div>
       )}
@@ -242,7 +243,7 @@ export function ChapterEditor({ mediaUlid, chapters, playback, durationMs, onSav
       )}
 
       {draft.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No chapters yet. Play to a moment and press "Add at playhead", or paste a list.</p>
+        <p className="text-sm text-muted-foreground">{t('No chapters yet. Play to a moment and press "Add at playhead", or paste a list.')}</p>
       ) : (
         <ol className="space-y-2">
           {draft.map((row, index) => {
@@ -251,7 +252,7 @@ export function ChapterEditor({ mediaUlid, chapters, playback, durationMs, onSav
             return (
               <li key={row.key} className="flex flex-wrap items-center gap-2">
                 <Input
-                  aria-label={`Chapter ${index + 1} start time`}
+                  aria-label={t('Chapter :index start time', { index: index + 1 })}
                   aria-invalid={timeInvalid || undefined}
                   value={row.timeText}
                   disabled={isFirst && row.startMs === 0}
@@ -272,25 +273,25 @@ export function ChapterEditor({ mediaUlid, chapters, playback, durationMs, onSav
                       titleRefs.current.set(row.key, element);
                     }
                   }}
-                  aria-label={`Chapter ${index + 1} title`}
+                  aria-label={t('Chapter :index title', { index: index + 1 })}
                   value={row.title}
                   maxLength={MAX_CHAPTER_TITLE_LENGTH}
-                  placeholder="Title"
+                  placeholder={t('Title')}
                   onChange={(event) => update(row.key, { title: event.target.value })}
                   className="min-w-40 flex-1"
                 />
                 {!(isFirst && row.startMs === 0) && (
                   <div className="flex items-center gap-1">
-                    <Button type="button" size="sm" variant="outline" onClick={() => setStart(row.key, row.startMs - 1000)} aria-label={`Chapter ${index + 1}: one second earlier`}>−1s</Button>
-                    <Button type="button" size="sm" variant="outline" onClick={() => setStart(row.key, row.startMs - frameMs())} aria-label={`Chapter ${index + 1}: one frame earlier`}>−1f</Button>
-                    <Button type="button" size="sm" variant="outline" onClick={() => setStart(row.key, row.startMs + frameMs())} aria-label={`Chapter ${index + 1}: one frame later`}>+1f</Button>
-                    <Button type="button" size="sm" variant="outline" onClick={() => setStart(row.key, row.startMs + 1000)} aria-label={`Chapter ${index + 1}: one second later`}>+1s</Button>
-                    <Button type="button" size="icon-sm" variant="outline" onClick={() => setStart(row.key, playheadMs())} aria-label={`Chapter ${index + 1}: set to playhead`} title="Set to playhead">
+                    <Button type="button" size="sm" variant="outline" onClick={() => setStart(row.key, row.startMs - 1000)} aria-label={t('Chapter :index: one second earlier', { index: index + 1 })}>−1s</Button>
+                    <Button type="button" size="sm" variant="outline" onClick={() => setStart(row.key, row.startMs - frameMs())} aria-label={t('Chapter :index: one frame earlier', { index: index + 1 })}>−1f</Button>
+                    <Button type="button" size="sm" variant="outline" onClick={() => setStart(row.key, row.startMs + frameMs())} aria-label={t('Chapter :index: one frame later', { index: index + 1 })}>+1f</Button>
+                    <Button type="button" size="sm" variant="outline" onClick={() => setStart(row.key, row.startMs + 1000)} aria-label={t('Chapter :index: one second later', { index: index + 1 })}>+1s</Button>
+                    <Button type="button" size="icon-sm" variant="outline" onClick={() => setStart(row.key, playheadMs())} aria-label={t('Chapter :index: set to playhead', { index: index + 1 })} title={t('Set to playhead')}>
                       <Crosshair aria-hidden="true" />
                     </Button>
                   </div>
                 )}
-                <Button type="button" size="icon-sm" variant="ghost" onClick={() => playback.seek(row.startMs / 1000)} aria-label={`Play from chapter ${index + 1}`} title="Play from here">
+                <Button type="button" size="icon-sm" variant="ghost" onClick={() => playback.seek(row.startMs / 1000)} aria-label={t('Play from chapter :index', { index: index + 1 })} title={t('Play from here')}>
                   <Play aria-hidden="true" />
                 </Button>
                 <Button
@@ -299,8 +300,8 @@ export function ChapterEditor({ mediaUlid, chapters, playback, durationMs, onSav
                   variant="ghost"
                   onClick={() => setDraft((rows) => rows.filter((candidate) => candidate.key !== row.key))}
                   disabled={isFirst && draft.length > 1}
-                  aria-label={`Delete chapter ${index + 1}`}
-                  title={isFirst && draft.length > 1 ? 'The first chapter starts the video' : 'Delete'}
+                  aria-label={t('Delete chapter :index', { index: index + 1 })}
+                  title={isFirst && draft.length > 1 ? t('The first chapter starts the video') : t('Delete')}
                 >
                   <Trash2 aria-hidden="true" />
                 </Button>
@@ -313,26 +314,25 @@ export function ChapterEditor({ mediaUlid, chapters, playback, durationMs, onSav
       {suggestions !== null && (analysed ? (
         <section aria-labelledby="chapter-suggestions-heading" className="space-y-2 border-t border-border pt-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 id="chapter-suggestions-heading" className="text-sm font-semibold">Suggested starts</h3>
+            <h3 id="chapter-suggestions-heading" className="text-sm font-semibold">{t('Suggested starts')}</h3>
             <div className="flex items-center gap-2">
               <label className="flex items-center gap-1 text-sm text-muted-foreground">
-                At least
+                {t('Least time apart')}
                 <select
                   value={suggestionGap}
                   onChange={(event) => setSuggestionGap(Number(event.target.value))}
                   className="rounded-md border border-input bg-background px-2 py-1 text-sm text-foreground"
                 >
-                  {SUGGESTION_GAPS.map((gap) => <option key={gap} value={gap}>{gap < 60 ? `${gap} s` : `${gap / 60} min`}</option>)}
+                  {SUGGESTION_GAPS.map((gap) => <option key={gap} value={gap}>{gap < 60 ? t(':gap s', { gap }) : t(':gap min', { gap: gap / 60 })}</option>)}
                 </select>
-                apart
               </label>
               <Button type="button" size="sm" variant="outline" onClick={() => acceptSuggestions(visibleSuggestions)} disabled={visibleSuggestions.length === 0}>
-                Accept all
+                {t('Accept all')}
               </Button>
             </div>
           </div>
           {visibleSuggestions.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No more suggestions at this spacing.</p>
+            <p className="text-sm text-muted-foreground">{t('No more suggestions at this spacing.')}</p>
           ) : (
             <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
               {visibleSuggestions.map((suggestion) => {
@@ -340,17 +340,17 @@ export function ChapterEditor({ mediaUlid, chapters, playback, durationMs, onSav
                 return (
                   <li key={suggestion.ms} className="space-y-1 rounded-md border border-border p-1.5">
                     {suggestion.thumbnail_url !== null ? (
-                      <img src={suggestion.thumbnail_url} alt={`Frame at ${label}`} loading="lazy" className="aspect-video w-full rounded bg-muted object-cover" />
+                      <img src={suggestion.thumbnail_url} alt={t('Frame at :label', { label })} loading="lazy" className="aspect-video w-full rounded bg-muted object-cover" />
                     ) : (
-                      <div className="flex aspect-video w-full items-center justify-center rounded bg-muted text-xs text-muted-foreground">No preview</div>
+                      <div className="flex aspect-video w-full items-center justify-center rounded bg-muted text-xs text-muted-foreground">{t('No preview')}</div>
                     )}
                     <div className="flex items-center justify-between gap-1">
-                      <button type="button" className="font-mono text-xs tabular-nums underline-offset-2 hover:underline" onClick={() => playback.seek(suggestionStartMs(suggestion) / 1000)} aria-label={`Play from ${label}`}>
-                        {label}{suggestion.kind === 'black' ? ' · after black' : ''}
+                      <button type="button" className="font-mono text-xs tabular-nums underline-offset-2 hover:underline" onClick={() => playback.seek(suggestionStartMs(suggestion) / 1000)} aria-label={t('Play from :label', { label })}>
+                        {label}{suggestion.kind === 'black' ? ` · ${t('after black')}` : ''}
                       </button>
                       <div className="flex gap-1">
-                        <Button type="button" size="sm" variant="outline" onClick={() => acceptSuggestions([suggestion])} aria-label={`Accept the suggestion at ${label}`}>Accept</Button>
-                        <Button type="button" size="sm" variant="ghost" onClick={() => setDismissed((current) => new Set(current).add(suggestion.ms))} aria-label={`Dismiss the suggestion at ${label}`}>Dismiss</Button>
+                        <Button type="button" size="sm" variant="outline" onClick={() => acceptSuggestions([suggestion])} aria-label={t('Accept the suggestion at :label', { label })}>{t('Accept')}</Button>
+                        <Button type="button" size="sm" variant="ghost" onClick={() => setDismissed((current) => new Set(current).add(suggestion.ms))} aria-label={t('Dismiss the suggestion at :label', { label })}>{t('Dismiss')}</Button>
                       </div>
                     </div>
                   </li>
@@ -360,21 +360,21 @@ export function ChapterEditor({ mediaUlid, chapters, playback, durationMs, onSav
           )}
         </section>
       ) : (
-        <p className="text-sm text-muted-foreground">Scene suggestions appear here once the video has been analysed.</p>
+        <p className="text-sm text-muted-foreground">{t('Scene suggestions appear here once the video has been analysed.')}</p>
       ))}
 
       {(problems.length > 0 || unreadTimes > 0 || saveError !== null) && (
         <ul className="space-y-1 text-sm text-destructive" aria-live="polite">
-          {unreadTimes > 0 && <li>Use times like 12:31 or 1:02:30.</li>}
+          {unreadTimes > 0 && <li>{t('Use times like 12:31 or 1:02:30.')}</li>}
           {problems.map((problem) => <li key={problem}>{problem}</li>)}
           {saveError !== null && <li>{saveError}</li>}
         </ul>
       )}
 
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" onClick={onCancel} disabled={busy}>Cancel</Button>
+        <Button type="button" variant="ghost" onClick={onCancel} disabled={busy}>{t('Cancel')}</Button>
         <Button type="button" onClick={() => void save()} disabled={busy || problems.length > 0 || unreadTimes > 0}>
-          {busy ? 'Saving…' : 'Save chapters'}
+          {busy ? t('Saving…') : t('Save chapters')}
         </Button>
       </div>
     </section>

@@ -232,7 +232,7 @@ class PostService
         $character = Character::query()->find($characterId);
         if ($character === null || $character->user_id !== $author->id) {
             throw ValidationException::withMessages([
-                'character_id' => 'You can only post as your own character.',
+                'character_id' => __('You can only post as your own character.'),
             ]);
         }
 
@@ -257,7 +257,7 @@ class PostService
             $class = self::ATTACHMENT_TYPES[$type] ?? null;
 
             if ($class === null) {
-                throw ValidationException::withMessages(["attachments.$i.type" => 'Unknown attachment type.']);
+                throw ValidationException::withMessages(["attachments.$i.type" => __('Unknown attachment type.')]);
             }
 
             $key = $type.':'.$id;
@@ -268,12 +268,12 @@ class PostService
 
             $model = $class::query()->lockForUpdate()->find($id);
             if ($model === null) {
-                throw ValidationException::withMessages(["attachments.$i.id" => 'That attachment does not exist.']);
+                throw ValidationException::withMessages(["attachments.$i.id" => __('That attachment does not exist.')]);
             }
 
             if ($model->user_id !== $author->id) {
                 throw ValidationException::withMessages([
-                    "attachments.$i.id" => 'You can only attach your own content.',
+                    "attachments.$i.id" => __('You can only attach your own content.'),
                 ]);
             }
 
@@ -281,20 +281,20 @@ class PostService
             // attaching a profile picture would yield a ULID that can't be opened.
             if ($model instanceof Media && ! $model->isGalleryMedia()) {
                 throw ValidationException::withMessages([
-                    "attachments.$i.id" => 'Only gallery media can be attached.',
+                    "attachments.$i.id" => __('Only gallery media can be attached.'),
                 ]);
             }
 
             if ($model instanceof Media && (! $model->isReady() || ! $model->isApprovedContent())) {
                 throw ValidationException::withMessages([
-                    "attachments.$i.id" => 'Media must finish review before it can be attached.',
+                    "attachments.$i.id" => __('Media must finish review before it can be attached.'),
                 ]);
             }
 
             if ($model instanceof Story
                 && ($model->status !== StoryStatus::Published || ! $model->isApprovedContent())) {
                 throw ValidationException::withMessages([
-                    "attachments.$i.id" => 'Stories must be published and approved before they can be attached.',
+                    "attachments.$i.id" => __('Stories must be published and approved before they can be attached.'),
                 ]);
             }
 
@@ -308,7 +308,7 @@ class PostService
     {
         if ($interestId !== null && ! Interest::query()->whereKey($interestId)->exists()) {
             throw ValidationException::withMessages([
-                'context_interest_id' => 'That Interest does not exist.',
+                'context_interest_id' => __('That Interest does not exist.'),
             ]);
         }
     }
@@ -332,7 +332,7 @@ class PostService
 
             if (ContentIdentity::crossesSeparatePersonaBoundary($postCharacter, $attachment)) {
                 throw ValidationException::withMessages([
-                    'attachments' => 'Content can only be attached by the same public identity.',
+                    'attachments' => __('Content can only be attached by the same public identity.'),
                 ]);
             }
         }

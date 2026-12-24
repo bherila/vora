@@ -65,7 +65,7 @@ class NotificationController extends Controller
         NotificationFeatures::hideUnavailable($query);
         $notification = $query->first();
         if ($notification === null) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
 
         $notification->markAsRead();

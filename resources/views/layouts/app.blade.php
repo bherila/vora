@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" data-accent="{{ app(\App\Support\SiteFeatures::class)->preference(\App\Enums\SitePreference::Accent) }}">
+<html lang="{{ \App\Support\Locales::htmlLang() }}" data-accent="{{ app(\App\Support\SiteFeatures::class)->preference(\App\Enums\SitePreference::Accent) }}">
   <head>
     @viteReactRefresh
     <meta charset="utf-8">
@@ -75,20 +75,20 @@
       $__navItems = array_values(array_filter([
         // Guests see the marketing home; logged-in users land on the feed, so
         // "Home" would just be a redirect — drop it from the authed nav.
-        $__isAuthenticated ? null : ['label' => 'Home', 'href' => route('home', [], false)],
-        $__isAuthenticated && $__enabled('events') ? ['label' => 'Events', 'href' => '/events'] : null,
-        $__isAuthenticated && $__enabled('events') ? ['label' => 'Attendees', 'href' => '/attendees'] : null,
-        $__isAuthenticated && $__enabled('feed') ? ['label' => 'Feed', 'href' => route('feed', [], false)] : null,
-        $__showMessages ? ['label' => 'Messages', 'href' => route('chat.index', [], false), 'badge' => $__chatUnreadCount] : null,
+        $__isAuthenticated ? null : ['label' => __('Home'), 'href' => route('home', [], false)],
+        $__isAuthenticated && $__enabled('events') ? ['label' => __('Events'), 'href' => '/events'] : null,
+        $__isAuthenticated && $__enabled('events') ? ['label' => __('Attendees'), 'href' => '/attendees'] : null,
+        $__isAuthenticated && $__enabled('feed') ? ['label' => __('Feed'), 'href' => route('feed', [], false)] : null,
+        $__showMessages ? ['label' => __('Messages'), 'href' => route('chat.index', [], false), 'badge' => $__chatUnreadCount] : null,
         // The profile (/me) hosts the user's media, stories, characters, posts,
         // and favorites.
-        $__isAuthenticated && $__enabled('galleries') ? ['label' => 'Profile', 'href' => route('me', [], false)] : null,
-        $__isAuthenticated && $__enabled('explore') ? ['label' => 'Explore', 'href' => route('explore', [], false)] : null,
+        $__isAuthenticated && $__enabled('galleries') ? ['label' => __('Profile'), 'href' => route('me', [], false)] : null,
+        $__isAuthenticated && $__enabled('explore') ? ['label' => __('Explore'), 'href' => route('explore', [], false)] : null,
         // Media, characters, and stories are all created and managed on the
         // profile now, so the standalone "Create" nav entry is gone.
-        $__isAuthenticated && $__enabled('galleries') ? ['label' => 'People', 'href' => route('users.directory', [], false)] : null,
+        $__isAuthenticated && $__enabled('galleries') ? ['label' => __('People'), 'href' => route('users.directory', [], false)] : null,
         // Only incoming requests live there: leave it out while none wait.
-        $__isAuthenticated && $__enabled('following') && $__requestCount > 0 ? ['label' => 'Requests', 'href' => route('users.follow-requests', [], false), 'badge' => $__requestCount] : null,
+        $__isAuthenticated && $__enabled('following') && $__requestCount > 0 ? ['label' => __('Requests'), 'href' => route('users.follow-requests', [], false), 'badge' => $__requestCount] : null,
       ]));
       // One total of the items waiting for an admin, on the Admin link. An
       // admin page has already counted them; when counting fails the link
@@ -99,7 +99,7 @@
         default => app(\App\Services\Admin\AdminWorkQueue::class)->countsOrNull($__currentUser),
       };
       $__adminMenu = $__isAdmin ? [
-        'label' => 'Admin',
+        'label' => __('Admin'),
         'href' => route('admin.home', [], false),
         'badge' => $__queueCounts === null ? null : array_sum($__queueCounts),
       ] : null;
@@ -111,21 +111,21 @@
         // The combined account/identity menu always exposes this profile destination.
         'profileHref' => $__profileHref,
         'items' => array_values(array_filter([
-          empty($__identities) || ! $__enabled('galleries') ? null : ['type' => 'link', 'label' => 'Profile', 'href' => route('me', [], false)],
-          $__enabled('feed') ? ['type' => 'link', 'label' => 'Your activity', 'href' => route('activity.index', [], false)] : null,
+          empty($__identities) || ! $__enabled('galleries') ? null : ['type' => 'link', 'label' => __('Profile'), 'href' => route('me', [], false)],
+          $__enabled('feed') ? ['type' => 'link', 'label' => __('Your activity'), 'href' => route('activity.index', [], false)] : null,
           // Every instance: the owner's uploads, unsubmitted ones included.
-          ['type' => 'link', 'label' => 'Your media', 'href' => route('your-media', [], false)],
+          ['type' => 'link', 'label' => __('Your media'), 'href' => route('your-media', [], false)],
           // Named by the site's Library name preference, like the Library pages.
           $__enabled('library') ? ['type' => 'link', 'label' => app(\App\Support\SiteFeatures::class)->libraryName(), 'href' => route('library', [], false)] : null,
-          ['type' => 'link', 'label' => 'Hidden items', 'href' => route('hidden-items', [], false)],
-          ['type' => 'link', 'label' => 'Settings', 'href' => route('user.settings', [], false)],
+          ['type' => 'link', 'label' => __('Hidden items'), 'href' => route('hidden-items', [], false)],
+          ['type' => 'link', 'label' => __('Settings'), 'href' => route('user.settings', [], false)],
           // Invitations are emailed by the identity provider.
-          app(\App\Services\Auth\ProviderInvitationService::class)->hasInvitesPage($__currentUser) ? ['type' => 'link', 'label' => 'Invites', 'href' => route('invitations', [], false)] : null,
-          ['type' => 'action', 'label' => 'Log out', 'action' => 'logout'],
+          app(\App\Services\Auth\ProviderInvitationService::class)->hasInvitesPage($__currentUser) ? ['type' => 'link', 'label' => __('Invites'), 'href' => route('invitations', [], false)] : null,
+          ['type' => 'action', 'label' => __('Log out'), 'action' => 'logout'],
         ])),
       ] : null;
       $__guestMenuItems = $__isAuthenticated ? [] : [
-        ['label' => 'Log in', 'href' => route('login', [], false), 'variant' => 'link'],
+        ['label' => __('Log in'), 'href' => route('login', [], false), 'variant' => 'link'],
       ];
       $__payload = ['agePolicy' => app(\App\Services\Auth\AgeEligibility::class)->policy(), 'instance' => app(\App\Support\SiteFeatures::class)->bootstrap(), 'restrictions' => $__restrictions, 'profileSetupNeeded' => $__currentUser instanceof \App\Models\User && \App\Support\ProfileSetup::needed($__currentUser), 'uploadsSkipReview' => $__currentUser instanceof \App\Models\User && $__currentUser->uploads_auto_approved && $__currentUser->hasVerifiedEmail(), 'navbar' => [
         'brand' => ['label' => config('app.name'), 'href' => route('home', [], false)],
@@ -141,7 +141,7 @@
       ]] + ($initialData ?? []);
     @endphp
     <script id="initial-data" type="application/json" @cspNonce>{!! json_encode($__payload, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT | JSON_THROW_ON_ERROR) !!}</script>
-    @vite(['resources/css/app.css', 'resources/js/navbar.tsx'])
+    @vite(['resources/css/app.css', ...\App\Support\Locales::scripts(), 'resources/js/navbar.tsx'])
     @stack('head')
     <script @cspNonce>(_=>{let a})()</script>
   </head>
@@ -155,12 +155,13 @@
       @yield('content')
     </main>
 
-    <footer class="border-t border-gray-200 dark:border-[#3E3E3A] py-6 text-sm text-center text-gray-600 dark:text-[#A1A09A]">
+    <footer class="border-t border-gray-200 dark:border-[#3E3E3A] px-4 py-6 text-sm text-center text-gray-600 dark:text-[#A1A09A]">
       <div class="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
         <span>© {{ date('Y') }} {{ config('app.name') }}</span>
         @foreach ($footerPages ?? [] as $footerPage)
           <a class="underline-offset-4 hover:underline" href="{{ $footerPage['url'] }}">{{ $footerPage['label'] }}</a>
         @endforeach
+        <div id="language-picker"></div>
       </div>
     </footer>
 

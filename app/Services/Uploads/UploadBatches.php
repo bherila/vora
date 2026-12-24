@@ -25,7 +25,7 @@ class UploadBatches
         if ($existing === null) {
             return $this->create($lockedUser, $batch, $destination);
         }
-        abort_if($existing->discarded === true, 409, 'This upload was discarded. Start a new batch.');
+        abort_if($existing->discarded === true, 409, __('This upload was discarded. Start a new batch.'));
         // A reserve already in flight must not erase a choice made meanwhile.
         if ($destination === null) {
             return $existing;
@@ -40,7 +40,7 @@ class UploadBatches
         }
         if (! $destination->isBatchDestination($existing)) {
             throw ValidationException::withMessages([
-                'destination' => 'This upload batch is for another destination. Start a new batch to upload somewhere else.',
+                'destination' => __('This upload batch is for another destination. Start a new batch to upload somewhere else.'),
             ]);
         }
 
@@ -64,7 +64,7 @@ class UploadBatches
         }
         if ($existing->destination_kind !== null && ($existing->destination_kind !== UploadDestinationKind::Event
             || $destination->kind !== UploadDestinationKind::Event)) {
-            throw ValidationException::withMessages(['destination' => 'This batch cannot switch destination types.']);
+            throw ValidationException::withMessages(['destination' => __('This batch cannot switch destination types.')]);
         }
         // A slow picker request must not rewrite a completed or partial Submit.
         abort_if(UploadSubmitRequest::query()->where('user_id', $lockedUser->id)->where('batch', $existing->batch)->exists(), 409);

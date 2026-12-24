@@ -34,7 +34,7 @@ class EventController extends Controller
         }
 
         // An attendee this account cannot discover answers as a missing one.
-        abort_if($user !== null && ! $this->directory->canDiscover($request->user(), $user->id), 404, 'Not found.');
+        abort_if($user !== null && ! $this->directory->canDiscover($request->user(), $user->id), 404, __('Not found.'));
 
         return view('events.index', ['initialData' => ['eventApp' => $this->settings->payload($request->user())]]);
     }

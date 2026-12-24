@@ -13,6 +13,7 @@ use App\Services\Auth\ProviderInviteRules;
 use App\Services\Auth\SignIn;
 use App\Services\InviteService;
 use App\Services\SettingsService;
+use App\Support\Locales;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -46,7 +47,7 @@ class AdminInviteController extends Controller
     public function apiIndex(Request $request): JsonResponse
     {
         $active = $this->rules->inForce($request->user());
-        abort_if($active === null, 503, 'The identity provider could not confirm the invite rules.');
+        abort_if($active === null, 503, __('The identity provider could not confirm the invite rules.'));
         $balances = $this->balances($request->user(), $active);
 
         // Nodes for the referral tree. referrer_user_id is the inviter (recorded from
@@ -146,7 +147,7 @@ class AdminInviteController extends Controller
         /** @var User $admin */
         $admin = $request->user();
         if (ProviderInviteRules::subject($admin) === null) {
-            return response()->json(['success' => false, 'message' => 'Sign out and sign in again before issuing invites.'], 409);
+            return response()->json(['success' => false, 'message' => __('Sign out and sign in again before issuing invites.')], 409);
         }
 
         // Queued work cannot be taken back, so the record is written first: if it
@@ -169,7 +170,10 @@ class AdminInviteController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => "Issuing {$quantity} invite(s) to {$count} user(s) at the identity provider. This takes about {$minutes} minute(s).",
+            'message' => Locales::sentences(
+                __('Issuing invites at the identity provider. Invites for each user: :quantity. Users: :users.', ['quantity' => Locales::number($quantity), 'users' => Locales::number($count)]),
+                trans_choice('This takes about :count minute.|This takes about :count minutes.', $minutes),
+            ),
         ]);
     }
 

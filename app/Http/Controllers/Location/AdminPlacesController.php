@@ -42,7 +42,7 @@ class AdminPlacesController extends Controller
     {
         $this->runs->updateSettings((string) $request->validated('dataset'), $request->boolean('auto_refresh'));
 
-        return response()->json(['success' => true, 'message' => 'City list settings saved.', 'data' => $this->payload()]);
+        return response()->json(['success' => true, 'message' => __('City list settings saved.'), 'data' => $this->payload()]);
     }
 
     public function import(AdminPlacesImportRequest $request): JsonResponse
@@ -67,7 +67,7 @@ class AdminPlacesController extends Controller
                 'preview_of' => $preview->id,
             ], 'admin', $request->user());
 
-            return $this->queued('Import queued. It starts within a minute.');
+            return $this->queued(__('Import queued. It starts within a minute.'));
         }
 
         $id = (string) Str::uuid();
@@ -88,7 +88,7 @@ class AdminPlacesController extends Controller
             'files_run_id' => $files,
         ], 'admin', $request->user(), $id);
 
-        return $this->queued($request->boolean('dry_run') ? 'Preview queued. It starts within a minute.' : 'Import queued. It starts within a minute.');
+        return $this->queued($request->boolean('dry_run') ? __('Preview queued. It starts within a minute.') : __('Import queued. It starts within a minute.'));
     }
 
     public function cancel(Request $request): JsonResponse
@@ -96,10 +96,10 @@ class AdminPlacesController extends Controller
         $id = $request->input('id');
         $id = is_string($id) && Str::isUuid($id) ? $id : $this->runs->nextPending()?->id;
         if ($id === null || ! $this->runs->cancel($id)) {
-            return response()->json(['success' => false, 'message' => 'That import has already started or ended.', 'data' => $this->payload()], 409);
+            return response()->json(['success' => false, 'message' => __('That import has already started or ended.'), 'data' => $this->payload()], 409);
         }
 
-        return response()->json(['success' => true, 'message' => 'Queued import cancelled.', 'data' => $this->payload()]);
+        return response()->json(['success' => true, 'message' => __('Queued import cancelled.'), 'data' => $this->payload()]);
     }
 
     private function queued(string $message): JsonResponse

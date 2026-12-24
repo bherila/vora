@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { PrivacyBadge } from '@/components/privacy-badge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { t, tc } from '@/lib/i18n';
 import { GalleryRestriction } from '@/media/GalleryRestriction';
 import { MediaBulkEditDialog } from '@/media/MediaBulkEditDialog';
 import { MediaGrid } from '@/media/MediaGrid';
@@ -57,38 +58,38 @@ export function OwnerMediaManager({ userId, identity, characters }: OwnerMediaMa
       <div className="flex flex-wrap items-center justify-between gap-2">
         {listing.items.length > 0 ? (
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm text-muted-foreground">{selectedIds.length} selected</span>
+            <span className="text-sm text-muted-foreground">{tc(':count selected', selectedIds.length)}</span>
             <Button type="button" size="sm" variant="outline" onClick={toggleVisibleSelection}>
-              {allVisibleSelected ? 'Clear visible' : 'Select visible'}
+              {allVisibleSelected ? t('Clear visible') : t('Select visible')}
             </Button>
             <Button type="button" size="sm" onClick={() => setBulkDialogOpen(true)} disabled={selectedIds.length === 0}>
-              Edit selected
+              {t('Edit selected')}
             </Button>
           </div>
         ) : <span />}
         <div className="flex flex-wrap items-center gap-2">
-          <label className="text-sm">Submitted
+          <label className="text-sm">{t('Submitted')}
             <select className="ml-2 rounded border bg-background p-1" value={submitted} onChange={(event) => setSubmitted(event.target.value)}>
-              <option value="">Any</option>
-              <option value="not_submitted">Not submitted</option>
-              <option value="submitted">Submitted</option>
+              <option value="">{t('Any')}</option>
+              <option value="not_submitted">{t('Not submitted')}</option>
+              <option value="submitted">{t('Submitted')}</option>
             </select>
           </label>
-          <a href="/me/media" className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">Manage all media</a>
+          <a href="/me/media" className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">{t('Manage all media')}</a>
           {/* The owner's profile always shows the active identity, which /upload also uploads as. */}
           <Button asChild size="sm">
-            <a href="/upload">Upload media</a>
+            <a href="/upload">{t('Upload media')}</a>
           </Button>
         </div>
       </div>
 
       {listing.loading ? (
-        <p className="text-muted-foreground">Loading…</p>
+        <p className="text-muted-foreground">{t('Loading…')}</p>
       ) : listing.error ? (
         <p className="text-destructive">{listing.error}</p>
       ) : listing.items.length === 0 ? (
         <p className="rounded-lg border border-dashed border-border px-6 py-12 text-center text-sm text-muted-foreground">
-          You haven’t added media to this profile yet. Use “Upload media” to add a photo or video.
+          {t('You haven’t added media to this profile yet. Use “Upload media” to add a photo or video.')}
         </p>
       ) : (
         <MediaGrid
@@ -101,13 +102,13 @@ export function OwnerMediaManager({ userId, identity, characters }: OwnerMediaMa
             <div className="flex flex-wrap items-center gap-2">
               {item.gallery_hidden ? <GalleryRestriction key={item.ulid} item={item} />
                 : item.audience === 'specific' && item.audience_member_count === 0
-                ? <Badge variant="secondary"><EyeOff size={14} aria-hidden />Only me</Badge>
+                ? <Badge variant="secondary"><EyeOff size={14} aria-hidden />{t('Only me')}</Badge>
                 : <PrivacyBadge audience={item.audience} discoverable={item.discoverable} />}
-              {(item.active_share_link_count ?? 0) > 0 && <Badge variant="outline">Public link</Badge>}
+              {(item.active_share_link_count ?? 0) > 0 && <Badge variant="outline">{t('Public link')}</Badge>}
               {item.submitted === false
-                ? <Badge variant="outline" className="border-sky-600 text-sky-800 dark:text-sky-200">Not submitted</Badge>
-                : item.under_review && <Badge variant="outline" className="text-amber-700 dark:text-amber-400">In review</Badge>}
-              {item.video?.status === 'processing' && <Badge variant="outline">Processing…</Badge>}
+                ? <Badge variant="outline" className="border-sky-600 text-sky-800 dark:text-sky-200">{t('Not submitted')}</Badge>
+                : item.under_review && <Badge variant="outline" className="text-amber-700 dark:text-amber-400">{t('In review')}</Badge>}
+              {item.video?.status === 'processing' && <Badge variant="outline">{t('Processing…')}</Badge>}
             </div>
           )}
         />
@@ -115,7 +116,7 @@ export function OwnerMediaManager({ userId, identity, characters }: OwnerMediaMa
       {listing.hasMore && (
         <div className="mt-2 flex justify-center">
           <Button type="button" variant="outline" disabled={listing.loadingMore} onClick={listing.loadMore}>
-            {listing.loadingMore ? 'Loading…' : 'Load more'}
+            {listing.loadingMore ? t('Loading…') : t('Load more')}
           </Button>
         </div>
       )}

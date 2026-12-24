@@ -170,7 +170,7 @@ class LibraryController extends Controller
     public function updateItem(LibraryItemRequest $request, string $ulid): JsonResponse
     {
         $item = $request->user()->libraryItems()->where('ulid', $ulid)->firstOrFail();
-        abort_if($item->media_id !== null && $request->has('body'), 422, 'Only notes have editable text.');
+        abort_if($item->media_id !== null && $request->has('body'), 422, __('Only notes have editable text.'));
         $item->update($request->safe()->only(['title', 'body']));
 
         return $this->itemResponse($request->user(), $item);
@@ -180,7 +180,7 @@ class LibraryController extends Controller
     {
         $item = $request->user()->libraryItems()->where('ulid', $ulid)->firstOrFail();
         $ids = $request->validated('user_ids');
-        abort_if($item->source === 'saved' && $ids !== [], 422, 'Saved items stay private in '.app(SiteFeatures::class)->yourLibrary().'.');
+        abort_if($item->source === 'saved' && $ids !== [], 422, __('Saved items stay private in :library.', ['library' => app(SiteFeatures::class)->yourLibrary()]));
         abort_unless($request->user()->canUseLibrary() || array_diff($ids, $item->members()->pluck('users.id')->all()) === [], 403, $this->storageOff());
         $item->members()->sync($ids);
 
@@ -220,7 +220,7 @@ class LibraryController extends Controller
         if ($existing !== null) {
             return response()->json([
                 'success' => false,
-                'message' => 'This file is already in '.app(SiteFeatures::class)->yourLibrary().'.',
+                'message' => __('This file is already in :library.', ['library' => app(SiteFeatures::class)->yourLibrary()]),
                 'duplicate' => ['id' => $existing->id, 'ulid' => $existing->ulid, 'title' => $existing->title],
             ], 409);
         }
@@ -291,7 +291,7 @@ class LibraryController extends Controller
     private function visibleItem(User $user, string $ulid): LibraryItem
     {
         $item = LibraryItem::query()->where('ulid', $ulid)->with(self::ITEM_RELATIONS)->firstOrFail();
-        abort_unless($this->access->canViewItem($user, $item), 404, 'Not found.');
+        abort_unless($this->access->canViewItem($user, $item), 404, __('Not found.'));
 
         return $item;
     }
@@ -299,7 +299,7 @@ class LibraryController extends Controller
     private function collection(User $user, string $ulid): LibraryCollection
     {
         $collection = LibraryCollection::query()->where('ulid', $ulid)->with(['owner', 'members'])->firstOrFail();
-        abort_unless($this->access->canViewCollection($user, $collection), 404, 'Not found.');
+        abort_unless($this->access->canViewCollection($user, $collection), 404, __('Not found.'));
 
         return $collection;
     }
@@ -318,7 +318,7 @@ class LibraryController extends Controller
     /** Why an account without Library storage cannot share with anyone new. */
     private function storageOff(): string
     {
-        return 'Storage for '.app(SiteFeatures::class)->yourLibrary().' is not enabled for this account.';
+        return __('Storage for :library is not enabled for this account.', ['library' => app(SiteFeatures::class)->yourLibrary()]);
     }
 
     private function itemResponse(User $user, LibraryItem $item, int $status = 200): JsonResponse

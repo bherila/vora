@@ -1,5 +1,6 @@
 import { accountHref } from '@/admin/url-filters';
 import { Button } from '@/components/ui/button';
+import { t } from '@/lib/i18n';
 
 export interface FilteredAccount {
   id: number;
@@ -20,9 +21,9 @@ export function AccountFilterNotice({ label, id, account, onClear }: AccountFilt
   return (
     <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border bg-muted/40 px-3 py-2 text-sm">
       <span className="min-w-0 break-words">
-        {label} <a className="font-medium underline underline-offset-4" href={accountHref(id)}>{account?.id === id ? account.name : `User #${id}`}</a>
+        {label} <a className="font-medium underline underline-offset-4" href={accountHref(id)}>{account?.id === id ? account.name : t('User #:id', { id })}</a>
       </span>
-      <Button type="button" variant="outline" size="sm" onClick={onClear}>Show everyone’s</Button>
+      <Button type="button" variant="outline" size="sm" onClick={onClear}>{t('Show everyone’s')}</Button>
     </p>
   );
 }

@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { fetchWrapper } from '@/fetchWrapper';
 import { moduleEnabled } from '@/instance';
+import { t, tc } from '@/lib/i18n';
 import type { BorderCrop } from '@/media/CroppedImage';
 import { safeInternalUrl } from '@/security/dom-url';
 import { useProfileSetupGate } from '@/user/profile-setup-gate';
@@ -88,7 +89,7 @@ interface FollowSuggestionButtonProps {
 export function FollowSuggestionButton({ person }: FollowSuggestionButtonProps) {
   const [state, setState] = useState<'idle' | 'busy' | 'requested'>('idle');
   const [error, setError] = useState('');
-  const { gate, dialog: profileSetupDialog } = useProfileSetupGate('Send follow request');
+  const { gate, dialog: profileSetupDialog } = useProfileSetupGate(t('Send follow request'));
   const followingOn = moduleEnabled('following');
 
   const follow = async (): Promise<void> => {
@@ -99,7 +100,7 @@ export function FollowSuggestionButton({ person }: FollowSuggestionButtonProps) 
       setState('requested');
     } catch (err) {
       setState('idle');
-      setError(typeof err === 'string' ? err : 'Could not send the follow request.');
+      setError(typeof err === 'string' ? err : t('Could not send the follow request.'));
     }
   };
 
@@ -112,10 +113,10 @@ export function FollowSuggestionButton({ person }: FollowSuggestionButtonProps) 
         size="sm"
         variant="outline"
         disabled={state !== 'idle'}
-        aria-label={state === 'requested' ? `Follow request sent to ${person.display_name}` : `Follow ${person.display_name}`}
+        aria-label={state === 'requested' ? t('Follow request sent to :name', { name: person.display_name }) : t('Follow :name', { name: person.display_name })}
         onClick={() => gate(follow)}
       >
-        {state === 'requested' ? 'Requested' : 'Follow'}
+        {state === 'requested' ? t('Requested') : t('Follow')}
       </Button>
       {error && <span role="alert" className="mt-1 max-w-32 text-right text-xs text-destructive">{error}</span>}
       {profileSetupDialog}
@@ -167,13 +168,12 @@ export function AppSideRail({ suggestions = true }: AppSideRailProps) {
   const waitingTotal = waiting.reduce((sum, action) => sum + action.count, 0);
 
   return (
-    <aside aria-label="Account overview" className="space-y-4">
+    <aside aria-label={t('Account overview')} className="space-y-4">
       {waiting.length > 0 && (
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-2 text-sm">
-              Needs you
-              <Badge>{waitingTotal}</Badge>
+              {t('Needs you')} <Badge>{waitingTotal}</Badge>
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-1">
@@ -204,7 +204,7 @@ export function AppSideRail({ suggestions = true }: AppSideRailProps) {
           <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-1.5 text-sm">
               <UserRoundPlus className="h-4 w-4" aria-hidden="true" />
-              People to discover
+              {t('People to discover')}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-1">
@@ -217,9 +217,7 @@ export function AppSideRail({ suggestions = true }: AppSideRailProps) {
                   href={person.href}
                   detail={
                     person.matching_interests_count > 0
-                      ? `${person.matching_interests_count} shared ${
-                          person.matching_interests_count === 1 ? 'interest' : 'interests'
-                        }`
+                      ? tc(':count shared interest|:count shared interests', person.matching_interests_count)
                       : undefined
                   }
                 />
@@ -235,10 +233,10 @@ export function AppSideRail({ suggestions = true }: AppSideRailProps) {
           <CardHeader className="flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="flex items-center gap-1.5 text-sm">
               <Clock3 className="h-4 w-4" aria-hidden="true" />
-              Recently visited
+              {t('Recently visited')}
             </CardTitle>
             <Button type="button" size="sm" variant="ghost" onClick={() => void clearHistory()}>
-              Clear
+              {t('Clear')}
             </Button>
           </CardHeader>
           <CardContent className="space-y-1">
@@ -309,7 +307,7 @@ export function SuggestedPeopleStrip() {
     <section aria-labelledby="people-strip-heading" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border bg-card px-3 py-2">
       <h2 id="people-strip-heading" className="order-1 flex shrink-0 items-center gap-1.5 text-sm font-medium">
         <UserRoundPlus className="h-4 w-4" aria-hidden="true" />
-        People to discover
+        {t('People to discover')}
       </h2>
       {/* Phones: heading and dismiss share the first line; the list scrolls below. */}
       <ul className="order-3 flex w-full min-w-0 gap-4 overflow-x-auto sm:order-2 sm:w-auto sm:flex-1">
@@ -322,7 +320,7 @@ export function SuggestedPeopleStrip() {
               href={person.href}
               detail={
                 person.matching_interests_count > 0
-                  ? `${person.matching_interests_count} shared ${person.matching_interests_count === 1 ? 'interest' : 'interests'}`
+                  ? tc(':count shared interest|:count shared interests', person.matching_interests_count)
                   : undefined
               }
             />
@@ -330,7 +328,7 @@ export function SuggestedPeopleStrip() {
           </li>
         ))}
       </ul>
-      <Button type="button" size="sm" variant="ghost" aria-label="Hide people to discover" onClick={dismiss} className="order-2 ml-auto sm:order-3">
+      <Button type="button" size="sm" variant="ghost" aria-label={t('Hide people to discover')} onClick={dismiss} className="order-2 ml-auto sm:order-3">
         <X className="h-4 w-4" aria-hidden="true" />
       </Button>
     </section>

@@ -1,6 +1,7 @@
 import { Maximize, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import { type KeyboardEvent, type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { t } from '@/lib/i18n';
 import { chapterIndexAt } from '@/media/chapters';
 import { prefetchAllowed } from '@/media/prefetch';
 import { cueAt, parseThumbnails, type ThumbnailCue, tooltipLeft } from '@/media/trickplay';
@@ -131,7 +132,7 @@ export function PreviewControls({ playback, track, chapters }: PreviewControlsPr
   }
   return (
     <div data-video-controls="" className="absolute inset-0 flex flex-col justify-end text-white">
-      <button type="button" aria-label={paused ? 'Play video' : 'Pause video'} tabIndex={-1}
+      <button type="button" aria-label={paused ? t('Play video') : t('Pause video')} tabIndex={-1}
         className="flex min-h-0 grow items-center justify-center"
         onPointerDown={event => { revealOnly.current = hidden && event.pointerType === 'touch'; }}
         onClick={event => {
@@ -144,8 +145,8 @@ export function PreviewControls({ playback, track, chapters }: PreviewControlsPr
         onPointerEnter={event => { if (event.pointerType === 'mouse') setHovering(true); }}
         onPointerLeave={() => setHovering(false)}
         className={`relative bg-gradient-to-t from-black via-black/80 to-transparent pt-2 transition-opacity has-[:focus-visible]:opacity-100 ${hidden ? 'pointer-events-none opacity-0' : ''}`}>
-        <div ref={slider} role="slider" tabIndex={0} aria-label="Seek" aria-valuemin={0} aria-valuemax={duration}
-          aria-valuenow={shown} aria-valuetext={formatClock(shown) + ' of ' + formatClock(duration)}
+        <div ref={slider} role="slider" tabIndex={0} aria-label={t('Seek')} aria-valuemin={0} aria-valuemax={duration}
+          aria-valuenow={shown} aria-valuetext={t(':shown of :duration', { shown: formatClock(shown), duration: formatClock(duration) })}
           className="relative flex h-9 touch-none cursor-pointer items-center select-none focus-visible:outline-2 focus-visible:-outline-offset-2"
           onKeyDown={seekByKey}
           onPointerDown={event => {
@@ -193,12 +194,12 @@ export function PreviewControls({ playback, track, chapters }: PreviewControlsPr
           )}
         </div>
         <div className="flex items-center px-1 pb-1 text-xs tabular-nums [&_button]:p-2.5 [&_svg]:size-5">
-          <button type="button" aria-label={paused ? 'Play' : 'Pause'} onClick={toggle}>{paused ? <Play /> : <Pause />}</button>
-          <button type="button" aria-label={volume ? 'Mute' : 'Unmute'} onClick={() => playback.toggleMute()}>{volume ? <Volume2 /> : <VolumeX />}</button>
-          <input className="mr-3 hidden w-20 accent-white md:block" type="range" min="0" max="1" step="0.01" value={volume} aria-label="Volume"
+          <button type="button" aria-label={paused ? t('Play') : t('Pause')} onClick={toggle}>{paused ? <Play /> : <Pause />}</button>
+          <button type="button" aria-label={volume ? t('Mute sound') : t('Unmute sound')} onClick={() => playback.toggleMute()}>{volume ? <Volume2 /> : <VolumeX />}</button>
+          <input className="mr-3 hidden w-20 accent-white md:block" type="range" min="0" max="1" step="0.01" value={volume} aria-label={t('Volume')}
             onChange={event => playback.setVolume(event.target.valueAsNumber)} />
           <span className="min-w-0 grow truncate">{formatClock(shown)} / {formatClock(duration)}</span>
-          <button type="button" aria-label="Toggle fullscreen" onClick={fullscreen}><Maximize /></button>
+          <button type="button" aria-label={t('Toggle fullscreen')} onClick={fullscreen}><Maximize /></button>
         </div>
       </div>
     </div>

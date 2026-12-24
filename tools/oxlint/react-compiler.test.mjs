@@ -15,17 +15,22 @@ let directory;
 let previous;
 let current;
 
-function lint(configuration, files, name) {
-    const portable = structuredClone(configuration);
+/** The configuration for a file outside the root, where relative plugin paths would not resolve. */
+function portable(configuration) {
+    const copy = structuredClone(configuration);
 
-    for (const plugin of portable.jsPlugins) {
+    for (const plugin of copy.jsPlugins) {
         if (plugin.specifier?.startsWith('.')) {
             plugin.specifier = resolve(root, plugin.specifier);
         }
     }
 
+    return copy;
+}
+
+function lint(configuration, files, name) {
     const path = join(directory, `${name}.json`);
-    writeFileSync(path, JSON.stringify(portable));
+    writeFileSync(path, JSON.stringify(portable(configuration)));
     const result = spawnSync(
         join(root, 'node_modules/.bin/oxlint'),
         ['--config', path, '--format', 'json', '--threads', '1', ...files],
@@ -226,7 +231,7 @@ void test('the retained JS config rule rejects invalid compiler options', () => 
     const path = join(directory, 'config.tsx');
     writeFileSync(path, 'export function Component() { return <div />; }');
     assert.deepEqual(lint(config, [path], 'config-valid').filter(({ code }) => code === 'react-hooks-js(config)'), []);
-    const invalid = structuredClone(config);
+    const invalid = portable(config);
     invalid.rules['react-hooks-js/config'] = ['error', { target: 'unsupported' }];
     const configPath = join(directory, 'config-invalid.json');
     writeFileSync(configPath, JSON.stringify(invalid));

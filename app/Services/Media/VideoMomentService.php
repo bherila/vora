@@ -106,11 +106,11 @@ class VideoMomentService
     public function create(Media $video, User $author, int $timeMs, ?string $caption, string $visibility, ?int $captureBytes): array
     {
         if (! $this->hls->ensureResolved($video) || $video->hls_content_id === null) {
-            throw ValidationException::withMessages(['time_ms' => 'This video is not ready for moments yet.']);
+            throw ValidationException::withMessages(['time_ms' => __('This video is not ready for moments yet.')]);
         }
         $this->hls->ensureVideoMetadata($video);
         if ($video->video_duration_ms !== null && $timeMs >= $video->video_duration_ms) {
-            throw ValidationException::withMessages(['time_ms' => 'That time is after the end of the video.']);
+            throw ValidationException::withMessages(['time_ms' => __('That time is after the end of the video.')]);
         }
 
         $moment = DB::transaction(function () use ($video, $author, $timeMs, $caption, $visibility): VideoMoment {
@@ -119,7 +119,7 @@ class VideoMomentService
             $total = VideoMoment::query()->where('media_id', $video->id)->count();
             $mine = VideoMoment::query()->where('media_id', $video->id)->where('user_id', $author->id)->count();
             if ($mine >= (int) config('media.moments.max_per_user_per_video') || $total >= (int) config('media.moments.max_per_video')) {
-                throw ValidationException::withMessages(['time_ms' => 'This video has reached its limit of saved moments.']);
+                throw ValidationException::withMessages(['time_ms' => __('This video has reached its limit of saved moments.')]);
             }
 
             return VideoMoment::query()->create([
@@ -169,7 +169,7 @@ class VideoMomentService
     public function completeProvisional(VideoMoment $moment): void
     {
         if ($moment->provisional_key === null || $moment->provisional_status !== VideoMoment::PROVISIONAL_AWAITING) {
-            throw ValidationException::withMessages(['moment' => 'There is no capture waiting for this moment.']);
+            throw ValidationException::withMessages(['moment' => __('There is no capture waiting for this moment.')]);
         }
         $disk = $this->provisionalDisk();
         $size = $this->storage->getFileSize($disk, $moment->provisional_key);
@@ -184,7 +184,7 @@ class VideoMomentService
 
         if (! $valid) {
             $this->deleteProvisional($moment);
-            throw ValidationException::withMessages(['moment' => 'The capture must be a JPEG or WebP image of at most 1.5 MB.']);
+            throw ValidationException::withMessages(['moment' => __('The capture must be a JPEG or WebP image of at most 1.5 MB.')]);
         }
         $moment->forceFill(['provisional_status' => VideoMoment::PROVISIONAL_UPLOADED, 'provisional_size_bytes' => $size])->save();
     }
@@ -338,7 +338,7 @@ class VideoMomentService
     {
         $bytes = $moment->frameReady() ? $this->frames->frameBytes($moment->content_id, $moment->time_ms) : null;
         if ($bytes === null || $bytes === '') {
-            throw ValidationException::withMessages(['moment' => 'That frame is not ready yet.']);
+            throw ValidationException::withMessages(['moment' => __('That frame is not ready yet.')]);
         }
         $disk = (string) config('media.thumbnail_disk');
         $stem = MediaObjectKeys::posterStem($video->ulid, Str::lower((string) Str::ulid()));
@@ -348,12 +348,12 @@ class VideoMomentService
         $key = $stem.'.jpg';
         $reviewedKey = $stem.'-reviewed.jpg';
         if (! $this->storage->putString($disk, $key, $bytes, 'image/jpeg')) {
-            throw ValidationException::withMessages(['moment' => 'The cover could not be saved. Try again.']);
+            throw ValidationException::withMessages(['moment' => __('The cover could not be saved. Try again.')]);
         }
         if (! $this->storage->putString($disk, $reviewedKey, $bytes, 'image/jpeg')) {
             app(MediaObjectService::class)->discard($disk, $key);
 
-            throw ValidationException::withMessages(['moment' => 'The cover could not be saved. Try again.']);
+            throw ValidationException::withMessages(['moment' => __('The cover could not be saved. Try again.')]);
         }
 
         $video->forceFill(['thumbnail_key' => $key, 'reviewed_thumbnail_key' => $reviewedKey])->save();

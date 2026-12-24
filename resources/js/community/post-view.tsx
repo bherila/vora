@@ -3,13 +3,14 @@ import { createRoot } from 'react-dom/client';
 import { Toaster } from 'sonner';
 
 import { readInitialData } from '@/initialData';
+import { t } from '@/lib/i18n';
 
 import { PostCard } from './PostCard';
 import type { CommunityPost } from './types';
 
 function SinglePostPage() {
   const [post] = useState<CommunityPost | null>(() => readInitialData<{ postView?: CommunityPost }>().postView ?? null);
-  const error = post === null ? 'This post is unavailable.' : '';
+  const error = post === null ? t('This post is unavailable.') : '';
 
   return (
     <div className="space-y-4">

@@ -82,8 +82,14 @@ class ContentFavorited extends Notification implements ShouldQueue
     public function toWebPush(object $notifiable, Notification $notification): WebPushMessage
     {
         $data = $this->toArray($notifiable);
-        $actor = (string) ($data['actor_name'] ?? 'Someone');
+        $actor = (string) ($data['actor_name'] ?? __('Someone'));
 
-        return $this->webPushMessage('New save', $actor.' saved your '.$this->itemType.'.', $data);
+        return $this->webPushMessage(__('New save'), match ($this->itemType) {
+            'post' => __(':actor saved your post.', ['actor' => $actor]),
+            'photo' => __(':actor saved your photo.', ['actor' => $actor]),
+            'video' => __(':actor saved your video.', ['actor' => $actor]),
+            'story' => __(':actor saved your story.', ['actor' => $actor]),
+            default => __(':actor saved something you shared.', ['actor' => $actor]),
+        }, $data);
     }
 }

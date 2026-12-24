@@ -25,11 +25,14 @@ import {
 } from '@/identity';
 import { readInitialData } from '@/initialData';
 import { moduleEnabled } from '@/instance';
+import { t } from '@/lib/i18n';
+import { tx } from '@/lib/i18n-rich';
 import { ProfileLocationLine } from '@/location/ProfileLocation';
 import { type VisibleLocation } from '@/location/types';
 import { type BorderCrop, CroppedImage } from '@/media/CroppedImage';
 import { OwnerMediaManager } from '@/media/OwnerMediaManager';
 import type { ProfileUploadContext } from '@/media/uploadDestination';
+import { GENDER_OPTIONS, profileOptionLabel, USER_TYPE_OPTIONS } from '@/profile-options';
 import { OwnerStoriesManager } from '@/stories/OwnerStoriesManager';
 import type { CharacterRecord } from '@/user/persona-editor';
 import { type PersonaProfileData, PersonaProfileView } from '@/user/persona-profile';
@@ -68,6 +71,12 @@ interface ProfileResponse { success: boolean; data: ProfileData; }
 type TabKey = 'media' | 'stories' | 'posts' | 'favorites';
 
 /** Whether the profile shows anything others could see; favorites are private. */
+const REQUEST_STATUS: Record<string, string> = {
+  pending: t('Pending'),
+  accepted: t('Accepted'),
+  declined: t('Declined'),
+};
+
 function hasSharedContent(counts: Record<TabKey, number> | null): boolean {
   return counts !== null && (counts.media > 0 || counts.stories > 0 || counts.posts > 0);
 }
@@ -138,7 +147,7 @@ function LatestStrip({ userId, identity }: { userId: number; identity: number | 
   if (loading) {
     return (
       <div className="flex gap-3 overflow-hidden" role="status" aria-busy="true">
-        <span className="sr-only">Loading latest content…</span>
+        <span className="sr-only">{t('Loading latest content…')}</span>
         {Array.from({ length: 4 }).map((_, index) => (
           <Skeleton key={index} className="h-28 w-28 shrink-0 rounded-lg" />
         ))}
@@ -148,8 +157,8 @@ function LatestStrip({ userId, identity }: { userId: number; identity: number | 
   if (error || items.length === 0) return null;
 
   return (
-    <section aria-label="Latest" className="space-y-2">
-      <h2 className="text-sm font-semibold text-muted-foreground">Latest</h2>
+    <section aria-label={t('Latest')} className="space-y-2">
+      <h2 className="text-sm font-semibold text-muted-foreground">{t('Latest')}</h2>
       <div className="flex gap-3 overflow-x-auto pb-1">
         {items.map((item) => (
           <a
@@ -162,7 +171,7 @@ function LatestStrip({ userId, identity }: { userId: number; identity: number | 
                 <CroppedImage
                   src={item.thumbnail_url}
                   fallbackSrc={item.thumbnail_url_fallback}
-                  alt={item.title ?? 'Media'}
+                  alt={item.title ?? t('Media')}
                   crop={item.display_crop}
                   fit="cover"
                   className="h-28 w-28 rounded-lg border border-border transition-opacity group-hover:opacity-90"
@@ -171,22 +180,22 @@ function LatestStrip({ userId, identity }: { userId: number; identity: number | 
                 <ProtectedImage
                   src={item.thumbnail_url}
                   fallbackSrc={item.thumbnail_url_fallback}
-                  alt={item.title ?? 'Media'}
+                  alt={item.title ?? t('Media')}
                   className="h-28 w-28 rounded-lg border border-border object-cover transition-opacity group-hover:opacity-90"
                 />
               ) : (
                 <span className="flex h-28 w-28 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground">
                   <Images className="h-6 w-6" aria-hidden="true" />
-                  <span className="sr-only">{item.title ?? 'Media'}</span>
+                  <span className="sr-only">{item.title ?? t('Media')}</span>
                 </span>
               )
             ) : (
               <span className="flex h-28 w-44 flex-col justify-between rounded-lg border border-border bg-muted/40 p-3 transition-colors group-hover:bg-muted">
-                <span className="line-clamp-3 text-xs text-foreground">{item.title || (item.type === 'story' ? 'Untitled story' : 'Post')}</span>
+                <span className="line-clamp-3 text-xs text-foreground">{item.title || (item.type === 'story' ? t('Untitled story') : t('Feed post'))}</span>
                 <span className="flex items-center gap-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                   {item.type === 'story'
-                    ? <><BookOpen className="h-3 w-3" aria-hidden="true" /> Story</>
-                    : <><MessageSquare className="h-3 w-3" aria-hidden="true" /> Post</>}
+                    ? <><BookOpen className="h-3 w-3" aria-hidden="true" />{' '}{t('Story')}</>
+                    : <><MessageSquare className="h-3 w-3" aria-hidden="true" />{' '}{t('Feed post')}</>}
                 </span>
               </span>
             )}
@@ -224,7 +233,7 @@ function IdentityRail({ profile, identity, counts, onSelect, createHref }: Ident
   ];
 
   return (
-    <nav aria-label="Identities" className="flex items-start gap-1 overflow-x-auto pb-1">
+    <nav aria-label={t('Identities')} className="flex items-start gap-1 overflow-x-auto pb-1">
       {railItems.map((item) => {
         const active = identity === item.id;
         return (
@@ -256,7 +265,7 @@ function IdentityRail({ profile, identity, counts, onSelect, createHref }: Ident
           <span className="flex h-12 w-12 items-center justify-center rounded-full border border-dashed border-border">
             <Plus className="h-5 w-5" aria-hidden="true" />
           </span>
-          <span className="w-full truncate text-xs font-medium">New persona</span>
+          <span className="w-full truncate text-xs font-medium">{t('New persona')}</span>
         </a>
       )}
     </nav>
@@ -272,8 +281,8 @@ function FavoritesTab({ userId, isSelf, viewAs }: { userId: number; isSelf: bool
       <TabEmpty
         icon={Star}
         title={isSelf
-          ? 'Tap Favorite on any media, story, post, or profile to keep it here.'
-          : 'No favorites to show.'}
+          ? t('Tap Favorite on any media, story, post, or profile to keep it here.')
+          : t('No favorites to show.')}
       />
     );
   }
@@ -309,10 +318,10 @@ function FavoritesTab({ userId, isSelf, viewAs }: { userId: number; isSelf: bool
 interface TabDef { key: TabKey; label: string; icon: typeof Images }
 
 const TABS: TabDef[] = [
-  { key: 'media', label: 'Media', icon: Images },
-  { key: 'stories', label: 'Stories', icon: BookOpen },
-  { key: 'posts', label: 'Posts', icon: MessageSquare },
-  { key: 'favorites', label: 'Favorites', icon: Star },
+  { key: 'media', label: t('Media'), icon: Images },
+  { key: 'stories', label: t('Stories'), icon: BookOpen },
+  { key: 'posts', label: t('Posts'), icon: MessageSquare },
+  { key: 'favorites', label: t('Favorites'), icon: Star },
 ];
 
 export function FollowProfilePage() {
@@ -323,7 +332,7 @@ export function FollowProfilePage() {
   const [profileCharacters, setProfileCharacters] = useState<CharacterRecord[]>(getProfileCharacters);
   const [identityCounts] = useState<IdentityCounts | null>(getIdentityCounts);
   const [message, setMessage] = useState('');
-  const { gate, dialog: profileSetupDialog } = useProfileSetupGate('Send follow request');
+  const { gate, dialog: profileSetupDialog } = useProfileSetupGate(t('Send follow request'));
   const [startingMessage, setStartingMessage] = useState(false);
   const [error, setError] = useState('');
   const { activeIdentityId } = useIdentityStore();
@@ -360,7 +369,7 @@ export function FollowProfilePage() {
     if (!userId) return;
     fetchWrapper.get(`/api/users/${userId}${profileQuery(null, viewAs)}`)
       .then((response) => setProfile((response as ProfileResponse).data))
-      .catch(() => setError('Unable to load profile.'));
+      .catch(() => setError(t('Unable to load profile.')));
   };
 
   const sendRequest = async () => {
@@ -369,10 +378,10 @@ export function FollowProfilePage() {
     setMessage('');
     try {
       await fetchWrapper.post(`/api/users/${userId}/follow-requests`, {});
-      setMessage('Follow request sent.');
+      setMessage(t('Follow request sent.'));
       loadProfile();
     } catch (err) {
-      setError(typeof err === 'string' ? err : 'Unable to send follow request.');
+      setError(typeof err === 'string' ? err : t('Unable to send follow request.'));
     }
   };
 
@@ -403,13 +412,13 @@ export function FollowProfilePage() {
       }) as { data: { id: string } };
       window.location.assign(`/messages/${encodeURIComponent(response.data.id)}`);
     } catch (err) {
-      setError(typeof err === 'string' ? err : 'Unable to start a conversation.');
+      setError(typeof err === 'string' ? err : t('Unable to start a conversation.'));
       setStartingMessage(false);
     }
   };
 
   const handleDeleteCharacter = async (record: CharacterRecord): Promise<void> => {
-    if (!window.confirm(`Delete ${record.display_name}? Art ownership stays with your user account.`)) return;
+    if (!window.confirm(t('Delete :name? Art ownership stays with your user account.', { name: record.display_name }))) return;
     try {
       await fetchWrapper.delete(`/api/characters/${record.id}`);
       if (activeIdentityId === record.id) {
@@ -424,12 +433,12 @@ export function FollowProfilePage() {
       }));
       if (viewedIdentity === record.id) setViewedIdentity(null);
     } catch (err) {
-      setError(typeof err === 'string' ? err : 'Failed to delete character.');
+      setError(typeof err === 'string' ? err : t('Failed to delete character.'));
     }
   };
 
   if (personaProfile && viewAs) return <PersonaProfileView persona={personaProfile} viewAs={viewAs} />;
-  if (!profile) return <div className={`${BROWSING_PAGE_WIDTH} px-4 py-8`}>Loading profile...</div>;
+  if (!profile) return <div className={`${BROWSING_PAGE_WIDTH} px-4 py-8`}>{t('Loading profile...')}</div>;
   const isPreview = viewAs !== null;
   const hasActiveRequest = profile.follow_request !== null && !profile.follow_request.can_retry;
   const hasPersonas = profile.characters.length > 0;
@@ -445,13 +454,13 @@ export function FollowProfilePage() {
       return;
     }
 
-    switchActiveIdentity(nextIdentity).catch(() => setError('Unable to switch identity.'));
+    switchActiveIdentity(nextIdentity).catch(() => setError(t('Unable to switch identity.')));
   };
 
   return (
     <div className={`${FULL_BROWSING_PAGE_WIDTH} space-y-6 px-4 py-8`} data-page-width="full-browsing">
       {viewAs && <ViewAsBanner viewAs={viewAs} />}
-      {!profile.is_self && <a className="text-sm underline underline-offset-4" href="/users">← Browse people</a>}
+      {!profile.is_self && <a className="text-sm underline underline-offset-4" href="/users">{t('← Browse people')}</a>}
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
       {message && <Alert><AlertDescription>{message}</AlertDescription></Alert>}
 
@@ -473,8 +482,8 @@ export function FollowProfilePage() {
               </CardTitle>
               {(profile.user_type || profile.gender) && (
                 <CardDescription className="mt-1 flex flex-wrap gap-2">
-                  {profile.user_type && <Badge variant="outline">{profile.user_type}</Badge>}
-                  {profile.gender && <Badge variant="outline">{profile.gender}</Badge>}
+                  {profile.user_type && <Badge variant="outline">{profileOptionLabel(USER_TYPE_OPTIONS, profile.user_type)}</Badge>}
+                  {profile.gender && <Badge variant="outline">{profileOptionLabel(GENDER_OPTIONS, profile.gender)}</Badge>}
                 </CardDescription>
               )}
               <ProfileLocationLine location={profile.restricted ? null : profile.location} />
@@ -482,8 +491,8 @@ export function FollowProfilePage() {
           </div>
           {profile.is_self ? (
             <div className="flex flex-wrap items-center gap-2" data-profile-actions>
-              {!isPreview && <Button asChild><a href="/me/edit">Edit profile</a></Button>}
-              <Button variant="outline" asChild><a href="/user/settings">Account settings</a></Button>
+              {!isPreview && <Button asChild><a href="/me/edit">{t('Edit profile')}</a></Button>}
+              <Button variant="outline" asChild><a href="/user/settings">{t('Account settings')}</a></Button>
               {/* Previewing an empty profile shows nothing: offer it once there is something to see. */}
               {hasSharedContent(counts) && <ViewAsControl />}
             </div>
@@ -491,7 +500,7 @@ export function FollowProfilePage() {
             <div className="flex flex-wrap items-center gap-2">
               {profile.can_message && (
                 <Button variant="outline" disabled={startingMessage} onClick={() => void startMessage()}>
-                  <MessageSquare className="h-4 w-4" aria-hidden="true" /> Message
+                  <MessageSquare className="h-4 w-4" aria-hidden="true" />{' '}{t('Message')}
                 </Button>
               )}
               {!profile.restricted && <FavoriteButton type="user" id={profile.id} initialFavorited={profile.viewer_favorited ?? false} />}
@@ -511,9 +520,9 @@ export function FollowProfilePage() {
               />
               <ReportButton type="user" id={profile.id} variant="ghost" />
               {profile.viewer_block_id != null || !moduleEnabled('following') ? null : !hasActiveRequest ? (
-                <Button onClick={() => gate(sendRequest)}>{profile.can_follow_back ? 'Follow back' : 'Send follow request'}</Button>
+                <Button onClick={() => gate(sendRequest)}>{profile.can_follow_back ? t('Follow back') : t('Send follow request')}</Button>
               ) : (
-                <span className="text-sm text-muted-foreground">Request: <strong>{profile.follow_request?.status}</strong></span>
+                <span className="text-sm text-muted-foreground">{tx('Request: :value', { value: <strong>{REQUEST_STATUS[profile.follow_request?.status ?? ''] ?? t('Pending')}</strong> })}</span>
               )}
             </div>
           )}
@@ -521,17 +530,17 @@ export function FollowProfilePage() {
         <CardContent className="space-y-5">
           {profile.restricted ? (
             <section>
-              <h2 className="font-semibold">{profile.viewer_block_id != null ? 'You blocked this account' : 'This profile is private'}</h2>
-              <p className="text-sm text-muted-foreground">{profile.viewer_block_id != null ? 'Unblock to view this profile again.' : moduleEnabled('following') ? 'Send a follow request to see more.' : 'Only people this member chose can see more.'}</p>
+              <h2 className="font-semibold">{profile.viewer_block_id != null ? t('You blocked this account') : t('This profile is private')}</h2>
+              <p className="text-sm text-muted-foreground">{profile.viewer_block_id != null ? t('Unblock to view this profile again.') : moduleEnabled('following') ? t('Send a follow request to see more.') : t('Only people this member chose can see more.')}</p>
             </section>
           ) : (
             <>
               {profile.bio && <p className="whitespace-pre-line text-sm">{profile.bio}</p>}
               <section>
-                <h2 className="font-semibold">{profile.is_self ? 'Your interests' : 'Mutual interests'}</h2>
+                <h2 className="font-semibold">{profile.is_self ? t('Your interests') : t('Mutual interests')}</h2>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {profile.mutual_interests.length === 0
-                    ? <span className="text-sm text-muted-foreground">{profile.is_self ? 'No interests set yet.' : 'No mutual interests yet.'}</span>
+                    ? <span className="text-sm text-muted-foreground">{profile.is_self ? t('No interests set yet.') : t('No mutual interests yet.')}</span>
                     : profile.mutual_interests.map((interest) => <Badge key={interest.id}>{interest.name}</Badge>)}
                 </div>
               </section>
@@ -542,14 +551,12 @@ export function FollowProfilePage() {
                 <div className="flex items-center gap-1">
                   <Button size="sm" variant="ghost" className="text-muted-foreground" asChild>
                     <a href="/personas/new">
-                      <Plus className="h-4 w-4" aria-hidden="true" /> Create a persona
+                      <Plus className="h-4 w-4" aria-hidden="true" />{' '}{t('Create a persona')}
                     </a>
                   </Button>
-                  <HelpHint label="Personas">
+                  <HelpHint label={t('Personas')}>
                     <p>
-                      Personas are characters you create — for fiction, art, and role-play.
-                      Each gets its own page, its own followers, and its own media. Your real
-                      profile stays separate. Most people never need one.
+                      {t('Personas are characters you create — for fiction, art, and role-play. Each gets its own page, its own followers, and its own media. Your real profile stays separate. Most people never need one.')}
                     </p>
                   </HelpHint>
                 </div>
@@ -574,11 +581,11 @@ export function FollowProfilePage() {
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="outline" asChild>
                 <a href={`/c/${activeCharacter.ulid}/edit`}>
-                  <Pencil className="h-4 w-4" /> Edit persona
+                  <Pencil className="h-4 w-4" />{' '}{t('Edit persona')}
                 </a>
               </Button>
               <Button type="button" size="sm" variant="ghost" onClick={() => void handleDeleteCharacter(activeCharacter)}>
-                <Trash2 className="h-4 w-4" /> Delete
+                <Trash2 className="h-4 w-4" />{' '}{t('Delete')}
               </Button>
             </div>
           )}
@@ -588,7 +595,7 @@ export function FollowProfilePage() {
           <div className="min-w-0 space-y-4">
           {profile.is_self && <LatestStrip userId={userId} identity={identity} />}
 
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Profile content">
+          <div className="flex flex-wrap gap-2" role="group" aria-label={t('Profile content')}>
             {tabs.map(({ key, label, icon: Icon }) => (
               <Button key={key} type="button" size="sm" variant={activeTab === key ? 'default' : 'outline'} aria-pressed={activeTab === key} onClick={() => setTab(key)}>
                 <Icon className="h-4 w-4" /> {label}
@@ -601,7 +608,7 @@ export function FollowProfilePage() {
             : (
               <MediaListTab
                 endpoint={`/api/users/${userId}/media${profileQuery(identity, viewAs)}`}
-                emptyTitle="No media to show."
+                emptyTitle={t('No media to show.')}
                 readOnly={isPreview}
               />
             ))}
@@ -613,15 +620,15 @@ export function FollowProfilePage() {
                 // For the owner this tab only renders on a character identity (the
                 // main identity uses the manager), so the empty state is
                 // persona-scoped.
-                emptyTitle={profile.is_self ? 'No stories written as this persona yet.' : 'No stories to show.'}
+                emptyTitle={profile.is_self ? t('No stories written as this persona yet.') : t('No stories to show.')}
                 readOnly={isPreview}
               />
             ))}
           {activeTab === 'posts' && (
             <PostsListTab
               endpoint={`/api/users/${userId}/posts${profileQuery(identity, viewAs)}`}
-              emptyTitle={profile.is_self ? 'You haven’t posted anything here yet.' : 'No posts to show.'}
-              emptyAction={profile.is_self ? <Button size="sm" variant="outline" asChild><a href="/feed">Go to your feed</a></Button> : undefined}
+              emptyTitle={profile.is_self ? t('You haven’t posted anything here yet.') : t('No posts to show.')}
+              emptyAction={profile.is_self ? <Button size="sm" variant="outline" asChild><a href="/feed">{t('Go to your feed')}</a></Button> : undefined}
               readOnly={isPreview}
             />
           )}

@@ -2,11 +2,13 @@ import { EyeOff, MessageCircle } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
-import { chatApi, ChatApiError } from '@/chat/api';
+import { ATTACHMENT_BODY, chatApi, ChatApiError } from '@/chat/api';
 import type { ChatConversation } from '@/chat/types';
 import { Button } from '@/components/ui/button';
 import { fetchWrapper } from '@/fetchWrapper';
 import { moduleEnabled } from '@/instance';
+import { t } from '@/lib/i18n';
+import { tx } from '@/lib/i18n-rich';
 import type { MediaItem } from '@/media/types';
 
 type RestrictedItem = Pick<MediaItem, 'ulid' | 'type' | 'character_id' | 'title' | 'gallery_hidden' | 'review_requested'>;
@@ -23,9 +25,9 @@ export function GalleryRestriction({ item, share = true }: { item: RestrictedIte
     try {
       const result = await fetchWrapper.postResponse(`/api/media/by-ulid/${item.ulid}/request-review`, {});
       if (result.ok) setRequested(true);
-      else toast.error('Could not request review. Refresh this item and try again.');
+      else toast.error(t('Could not request review. Refresh this item and try again.'));
     } catch {
-      toast.error('Could not reach the server. Please try again.');
+      toast.error(t('Could not reach the server. Please try again.'));
     } finally {
       setBusy(false);
     }
@@ -33,11 +35,11 @@ export function GalleryRestriction({ item, share = true }: { item: RestrictedIte
   return (
     <div className="space-y-2">
       <div className="space-y-1 text-sm" role="status">
-        <p className="font-medium"><EyeOff aria-hidden className="mr-1 inline" size={15} />Hidden by admin</p>
-        <p className="text-xs">You and admins can see this upload.{shareable && ' You can still share it in a private chat.'} If an admin clears it, your audience settings still apply.</p>
+        <p className="font-medium"><EyeOff aria-hidden className="mr-1 inline" size={15} />{t('Hidden by admin')}</p>
+        <p className="text-xs">{t('You and admins can see this upload.')}{shareable ? ` ${t('You can still share it in a private chat.')}` : ''}{' '}{t('If an admin clears it, your audience settings still apply.')}</p>
         {requested || item.review_requested
-          ? <span>Review requested</span>
-          : <button type="button" disabled={busy} className="underline" onClick={() => void requestReview()}>Request review</button>}
+          ? <span>{t('Review requested')}</span>
+          : <button type="button" disabled={busy} className="underline" onClick={() => void requestReview()}>{t('Request review')}</button>}
       </div>
       {shareable && <SharePrivately ulid={item.ulid} title={item.title} />}
     </div>
@@ -52,7 +54,7 @@ type Stage =
   | { step: 'sent'; thread: ChatConversation };
 
 function recipientName(thread: ChatConversation): string {
-  return thread.other_user?.display_name ?? 'this person';
+  return thread.other_user?.display_name ?? t('this person');
 }
 
 /** Send a hidden upload to one accepted conversation. Sending leaves the gallery audience unchanged. */
@@ -60,7 +62,7 @@ function SharePrivately({ ulid, title }: { ulid: string; title: string | null })
   const [stage, setStage] = useState<Stage>({ step: 'closed' });
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
-  const name = title ? `“${title}”` : 'this upload';
+  const name = title ? t('“:title”', { title }) : t('this upload');
 
   async function load(cursor: string | null, previous: ChatConversation[] = []): Promise<void> {
     setError('');
@@ -70,7 +72,7 @@ function SharePrivately({ ulid, title }: { ulid: string; title: string | null })
       const threads = [...previous, ...data.filter((thread) => thread.may_send && thread.other_user)];
       setStage({ step: 'choose', threads, cursor: next_cursor });
     } catch {
-      setError('Could not load conversations.');
+      setError(t('Could not load conversations.'));
       if (!cursor) setStage({ step: 'closed' });
     }
   }
@@ -79,13 +81,13 @@ function SharePrivately({ ulid, title }: { ulid: string; title: string | null })
     setSending(true);
     setError('');
     try {
-      await chatApi.send(thread.id, key, 'Private attachment', ulid);
+      await chatApi.send(thread.id, key, ATTACHMENT_BODY, ulid);
       setStage({ step: 'sent', thread });
     } catch (caught) {
       // A retry keeps the same key, so a lost response cannot send this upload twice.
-      if (caught instanceof ChatApiError && caught.status === 404) setError('This upload cannot be shared in a chat.');
-      else if (caught instanceof ChatApiError && caught.status === 422) setError(`You can no longer send messages to ${recipientName(thread)}.`);
-      else setError('Could not confirm delivery. Retry, or check Messages before sending again.');
+      if (caught instanceof ChatApiError && caught.status === 404) setError(t('This upload cannot be shared in a chat.'));
+      else if (caught instanceof ChatApiError && caught.status === 422) setError(t('You can no longer send messages to :thread.', { thread: recipientName(thread) }));
+      else setError(t('Could not confirm delivery. Retry, or check Messages before sending again.'));
     } finally {
       setSending(false);
     }
@@ -94,35 +96,34 @@ function SharePrivately({ ulid, title }: { ulid: string; title: string | null })
   if (stage.step === 'closed') {
     return <div className="space-y-1">
       <Button type="button" variant="outline" className="min-h-11" onClick={() => void load(null)}>
-        <MessageCircle aria-hidden />Share privately
+        <MessageCircle aria-hidden />{t('Share privately')}
       </Button>
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
     </div>;
   }
-  if (stage.step === 'loading') return <p role="status" className="text-xs text-muted-foreground">Loading conversations…</p>;
+  if (stage.step === 'loading') return <p role="status" className="text-xs text-muted-foreground">{t('Loading conversations…')}</p>;
   if (stage.step === 'sent') {
     return <p role="status" className="text-xs">
-      Sent to {recipientName(stage.thread)}. The gallery audience is unchanged.{' '}
-      <a className="underline" href={'/messages/' + encodeURIComponent(stage.thread.id)}>Open conversation</a>
+      {tx('Sent to :thread. The gallery audience is unchanged. <a>Open conversation</a>', { thread: recipientName(stage.thread), a: (text) => <a className="underline" href={'/messages/' + encodeURIComponent(stage.thread.id)}>{text}</a> })}
     </p>;
   }
 
-  const close = <Button type="button" variant="ghost" className="min-h-11" disabled={sending} onClick={() => { setError(''); setStage({ step: 'closed' }); }}>Cancel</Button>;
+  const close = <Button type="button" variant="ghost" className="min-h-11" disabled={sending} onClick={() => { setError(''); setStage({ step: 'closed' }); }}>{t('Cancel')}</Button>;
 
   if (stage.step === 'confirm') {
     const other = recipientName(stage.thread);
     return <div className="space-y-2 rounded border p-3 text-sm">
-      <p className="font-medium wrap-anywhere">Send {name} privately?</p>
-      <p className="text-xs">Only you and {other} see the message unless it is reported. Sharing leaves the gallery audience unchanged.</p>
+      <p className="font-medium wrap-anywhere">{t('Send :name privately?', { name })}</p>
+      <p className="text-xs">{t('Only you and :other see the message unless it is reported. Sharing leaves the gallery audience unchanged.', { other })}</p>
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
       <div className="flex flex-wrap gap-2">
         <Button type="button" className="h-auto min-h-11 max-w-full whitespace-normal wrap-anywhere" disabled={sending} onClick={() => void send(stage.thread, stage.key)}>
-          {sending ? 'Sending…' : `${error ? 'Retry sending to' : 'Send to'} ${other}`}
+          {sending ? t('Sending…') : error ? t('Retry sending to :other', { other }) : t('Send to :other', { other })}
         </Button>
         {error
-          ? <Button type="button" variant="ghost" className="min-h-11" asChild><a href="/messages">Check messages</a></Button>
+          ? <Button type="button" variant="ghost" className="min-h-11" asChild><a href="/messages">{t('Check messages')}</a></Button>
           : <>
-            <Button type="button" variant="outline" className="min-h-11" disabled={sending} onClick={() => setStage({ step: 'choose', threads: stage.threads, cursor: stage.cursor })}>Change recipient</Button>
+            <Button type="button" variant="outline" className="min-h-11" disabled={sending} onClick={() => setStage({ step: 'choose', threads: stage.threads, cursor: stage.cursor })}>{t('Change recipient')}</Button>
             {close}
           </>}
       </div>
@@ -130,8 +131,8 @@ function SharePrivately({ ulid, title }: { ulid: string; title: string | null })
   }
 
   return <div className="space-y-2 rounded border p-3 text-sm">
-    <p className="text-xs wrap-anywhere">Choose an accepted conversation for {name}.</p>
-    {stage.threads.length === 0 && !stage.cursor && <p className="text-xs text-muted-foreground">You have no conversations you can send to yet.</p>}
+    <p className="text-xs wrap-anywhere">{t('Choose an accepted conversation for :name.', { name })}</p>
+    {stage.threads.length === 0 && !stage.cursor && <p className="text-xs text-muted-foreground">{t('You have no conversations you can send to yet.')}</p>}
     <ul className="grid gap-1">
       {stage.threads.map((thread) => <li key={thread.id}>
         <Button type="button" variant="outline" className="h-auto min-h-11 w-full justify-start whitespace-normal wrap-anywhere"
@@ -142,7 +143,7 @@ function SharePrivately({ ulid, title }: { ulid: string; title: string | null })
     </ul>
     {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
     <div className="flex flex-wrap gap-2">
-      {stage.cursor && <Button type="button" variant="ghost" className="min-h-11" onClick={() => void load(stage.cursor, stage.threads)}>More conversations</Button>}
+      {stage.cursor && <Button type="button" variant="ghost" className="min-h-11" onClick={() => void load(stage.cursor, stage.threads)}>{t('More conversations')}</Button>}
       {close}
     </div>
   </div>;

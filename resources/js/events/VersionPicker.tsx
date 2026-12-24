@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import type { PhotoVersionsState } from '@/events/usePhotoVersions';
 import { severalUploaders, versionName, VersionThumb } from '@/events/version-parts';
+import { t, tc } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 interface VersionPickerProps {
@@ -58,10 +59,10 @@ export function VersionPicker({ versions, currentUlid, sheet, onChoose, onClose,
         : 'max-h-[85dvh] sm:max-w-3xl'}
     >
       <DialogHeader>
-        <DialogTitle>{list ? `${list.total} versions` : 'Versions'}</DialogTitle>
-        <DialogDescription>Choose one to show it. Favorite, Save and Download act on the version on screen.</DialogDescription>
+        <DialogTitle>{list ? tc(':count versions', list.total) : t('Versions')}</DialogTitle>
+        <DialogDescription>{t('Choose one to show it. Favorite, Save and Download act on the version on screen.')}</DialogDescription>
       </DialogHeader>
-      <ul ref={grid} aria-label="Versions" className={cn('grid min-h-0 content-start gap-3 overflow-y-auto p-1', sheet ? 'grid-cols-3' : 'grid-cols-3 sm:grid-cols-4')} onKeyDown={step}>
+      <ul ref={grid} aria-label={t('Versions')} className={cn('grid min-h-0 content-start gap-3 overflow-y-auto p-1', sheet ? 'grid-cols-3' : 'grid-cols-3 sm:grid-cols-4')} onKeyDown={step}>
         {entries.map((entry) => {
           const current = entry.variant.ulid === currentUlid;
           const label = versionName(entry, list?.preferredUlid ?? '') + (named ? ` · ${entry.variant.uploader.display_name}` : '');
@@ -83,10 +84,10 @@ export function VersionPicker({ versions, currentUlid, sheet, onChoose, onClose,
       </ul>
       {versions.moreError && <p role="alert" className="text-sm text-destructive">{versions.moreError}</p>}
       <DialogFooter className={cn('items-center', onUngroup && 'sm:justify-between')}>
-        {onUngroup && <Button type="button" variant="link" className="px-0" onClick={onUngroup}>Ungroup…</Button>}
+        {onUngroup && <Button type="button" variant="link" className="px-0" onClick={onUngroup}>{t('Ungroup…')}</Button>}
         <span className="flex flex-col-reverse gap-2 sm:flex-row">
-          {list?.hasMore && <Button type="button" variant="outline" disabled={versions.loadingMore} onClick={versions.loadMore}>{versions.loadingMore ? 'Loading…' : 'More versions'}</Button>}
-          <Button type="button" variant="secondary" onClick={onClose}>Close</Button>
+          {list?.hasMore && <Button type="button" variant="outline" disabled={versions.loadingMore} onClick={versions.loadMore}>{versions.loadingMore ? t('Loading…') : t('More versions')}</Button>}
+          <Button type="button" variant="secondary" onClick={onClose}>{t('Close')}</Button>
         </span>
       </DialogFooter>
     </DialogContent>

@@ -19,7 +19,7 @@ import { EventPhotoEditor, mergeable } from '@/events/EventPhotoEditor';
 import { EventTagEditor, TagFilters } from '@/events/EventTags';
 import { pendingUpload, useGridReview } from '@/events/GridReview';
 import { eventFormHref } from '@/events/links';
-import { EVENT_REFRESH_LIMIT, eventMediaStatus, eventRefreshDelay, mediaNeedsRefresh } from '@/events/media-status';
+import { EVENT_REFRESH_LIMIT, eventMediaStatus, eventRefreshDelay, isShared, mediaNeedsRefresh } from '@/events/media-status';
 import { PinnedMedia, type PinToggle } from '@/events/PinnedMedia';
 import type { ReviewAction } from '@/events/ReviewPanel';
 import { registerShareTarget } from '@/events/sharedFiles';
@@ -28,6 +28,8 @@ import { type ListingResponse, useGalleryPages } from '@/events/useGalleryPages'
 import { isPublished, usePins } from '@/events/usePins';
 import { fetchWrapper } from '@/fetchWrapper';
 import { libraryTerms, moduleEnabled, sitePreference } from '@/instance';
+import { formatLocale, t, tc } from '@/lib/i18n';
+import { tx } from '@/lib/i18n-rich';
 import { BulkTransferActions } from '@/media/BulkTransferActions';
 import { GalleryBackToTop } from '@/media/GalleryBackToTop';
 import { useGallerySentinel, warmThumbnails } from '@/media/galleryLoading';
@@ -68,24 +70,24 @@ function GallerySearchForm({ title, from, to, timezone, onSearch }: GallerySearc
   const [query, setQuery] = useState(title);
   const [start, setStart] = useState(from);
   const [end, setEnd] = useState(to);
-  return <form role="search" aria-label="Search event media" className="grid w-full min-w-0 gap-3 border-t pt-3 sm:grid-cols-2 lg:grid-cols-[1fr_11rem_11rem_auto] lg:items-end" onSubmit={(event) => {
+  return <form role="search" aria-label={t('Search event media')} className="grid w-full min-w-0 gap-3 border-t pt-3 sm:grid-cols-2 lg:grid-cols-[1fr_11rem_11rem_auto] lg:items-end" onSubmit={(event) => {
     event.preventDefault();
     onSearch({ title: query.trim(), from: start, to: end });
   }}>
     <div className="grid min-w-0 gap-1 sm:col-span-2 lg:col-span-1">
-      <Label htmlFor="event-title">Title contains</Label>
+      <Label htmlFor="event-title">{t('Title contains')}</Label>
       <Input id="event-title" type="search" name="title" maxLength={100} value={query} onChange={(event) => setQuery(event.target.value)} />
     </div>
     <div className="grid min-w-0 gap-1">
-      <Label htmlFor="event-from">From</Label>
+      <Label htmlFor="event-from">{t('From')}</Label>
       <Input id="event-from" type="date" name="from" min="1990-01-01" max="2100-12-31" value={start} onChange={(event) => setStart(event.target.value)} aria-describedby="event-date-help" />
     </div>
     <div className="grid min-w-0 gap-1">
-      <Label htmlFor="event-to">Through</Label>
+      <Label htmlFor="event-to">{t('Through')}</Label>
       <Input id="event-to" type="date" name="to" min={start || '1990-01-01'} max="2100-12-31" value={end} onChange={(event) => setEnd(event.target.value)} aria-describedby="event-date-help" />
     </div>
-    <Button type="submit" className="sm:col-span-2 lg:col-span-1">Search</Button>
-    <p id="event-date-help" className="col-span-full text-xs text-muted-foreground">Dates include both days in {timezone}. We use the time taken, or upload time when unknown.</p>
+    <Button type="submit" className="sm:col-span-2 lg:col-span-1">{t('Search')}</Button>
+    <p id="event-date-help" className="col-span-full text-xs text-muted-foreground">{t('Dates include both days in :timezone. We use the time taken, or upload time when unknown.', { timezone })}</p>
   </form>;
 }
 
@@ -186,7 +188,7 @@ function storedGalleryView(): GalleryView {
 function eventDate(event: EventProfile): string | null {
   if (!event.starts_at) return null;
   try {
-    return `${new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: event.timezone }).format(new Date(event.starts_at))} (${event.timezone})`;
+    return `${new Intl.DateTimeFormat(formatLocale(), { dateStyle: 'medium', timeStyle: 'short', timeZone: event.timezone }).format(new Date(event.starts_at))} (${event.timezone})`;
   } catch { return event.starts_at; }
 }
 
@@ -195,12 +197,12 @@ function EventManagement({ returnPath, onCurators }: { returnPath: string; onCur
   const action = 'h-10 w-full justify-start';
   return <Popover open={open} onOpenChange={setOpen}>
     <PopoverTrigger asChild>
-      <Button variant="outline" className="h-10 flex-1 sm:flex-none">Manage events <ChevronDown aria-hidden="true" /></Button>
+      <Button variant="outline" className="h-10 flex-1 sm:flex-none">{t('Manage events')}{' '}<ChevronDown aria-hidden="true" /></Button>
     </PopoverTrigger>
-    <PopoverContent aria-label="Manage events" align="start" className="w-60 p-1">
-      <Button asChild variant="ghost" className={action}><a href={eventFormHref(null, returnPath)}><CalendarPlus aria-hidden="true" />Create event</a></Button>
-      <Button asChild variant="ghost" className={action}><a href="/events/organizer"><Users aria-hidden="true" />Manage attendees</a></Button>
-      {onCurators && <Button variant="ghost" className={action} onClick={() => { setOpen(false); onCurators(); }}><Star aria-hidden="true" />Manage featured curators</Button>}
+    <PopoverContent aria-label={t('Manage events')} align="start" className="w-60 p-1">
+      <Button asChild variant="ghost" className={action}><a href={eventFormHref(null, returnPath)}><CalendarPlus aria-hidden="true" />{t('Create event')}</a></Button>
+      <Button asChild variant="ghost" className={action}><a href="/events/organizer"><Users aria-hidden="true" />{t('Manage attendees')}</a></Button>
+      {onCurators && <Button variant="ghost" className={action} onClick={() => { setOpen(false); onCurators(); }}><Star aria-hidden="true" />{t('Manage featured curators')}</Button>}
     </PopoverContent>
   </Popover>;
 }
@@ -529,7 +531,7 @@ export function EventsPage() {
     const request = warmed ? warmed.catch(() => fetchListing(query)) : fetchListing(query);
     void request.then((result) => {
       if (controller.signal.aborted) return;
-      if (result.meta.current_page !== target) throw new Error('Unexpected gallery page.');
+      if (result.meta.current_page !== target) throw new Error(t('Unexpected gallery page.'));
       put(result);
       if (openFirst && itemRef.current) {
         const next = result.data.find((item) => !byId.has(item.id));
@@ -628,7 +630,7 @@ export function EventsPage() {
   };
   // In the review queue, move straight to the next waiting item.
   const moderated = (action: ReviewAction): void => {
-    toast.success(action === 'approve' ? 'Approved. Attendees can now see it.' : 'Rejected.');
+    toast.success(action === 'approve' ? t('Approved. Attendees can now see it.') : t('Rejected.'));
     const next = reviewMode && activeIndex >= 0 ? items[activeIndex + 1] ?? items[activeIndex - 1] : undefined;
     if (next) replaceLocation(pageUrl(params, { item: next.ulid }));
     else if (reviewMode) closeItem();
@@ -678,10 +680,10 @@ export function EventsPage() {
     try {
       await navigator.clipboard.writeText(`${window.location.origin}/events/join/${selectedEvent.ulid}`);
       setJoiningLinkFallback('');
-      toast.success('Joining link copied. Attendees sign in and need access to this event.');
+      toast.success(t('Joining link copied. Attendees sign in and need access to this event.'));
     } catch {
       setJoiningLinkFallback(`${window.location.origin}/events/join/${selectedEvent.ulid}`);
-      toast.error('Clipboard access is unavailable. Select and copy the joining link below.');
+      toast.error(t('Clipboard access is unavailable. Select and copy the joining link below.'));
     }
   };
   const allMediaUrl = pageUrl(params, { ...clearSearch, review: null, event_ulid: null, section: null, attendee_id: null, favorites_of: null, featured: null, video: null, page: null, item: null }, '/events');
@@ -697,7 +699,7 @@ export function EventsPage() {
   const mineUrl = pageUrl(params, { ...clearSearch, review: null, section: 'mine', attendee_id: null, favorites_of: null, featured: null, video: null, page: null, item: null }, '/events');
 
   const curatorNames = settings?.featured_curators.map((curator) => curator.display_name).join(' & ') ?? '';
-  const featuredLabel = curatorNames ? `${curatorNames}’s favorites` : 'Featured favorites';
+  const featuredLabel = curatorNames ? t(':curator_names’s favorites', { curator_names: curatorNames }) : t('Featured favorites');
   const libraryName = libraryTerms().name;
   const searchActive = !!title || !!from || !!to || !!attendeeId || !!favoritesOf || featured || !!videoFilter || section === 'mine';
   const filtersActive = searchActive || !!source || !!tag;
@@ -714,7 +716,7 @@ export function EventsPage() {
   const pendingReviewCount = settings?.pending_review_count ?? 0;
   const clearFiltersUrl = pageUrl(params, { ...clearSearch, review: reviewMode ? '1' : null, attendee_id: null, favorites_of: null, featured: null, video: null, section: null, page: null, item: null }, '/events');
   const videoFilterUrl = (value: string): string => pageUrl(params, { video: videoFilter === value ? null : value, review: null, page: null, item: null }, '/events');
-  const mediaHeading = reviewMode ? 'Awaiting review' : featured ? featuredLabel : favoritesOf ? `${attendees.find((entry) => String(entry.id) === favoritesOf)?.display_name ?? 'Attendee'}’s favorites` : section === 'mine' ? 'My uploads' : selectedAttendee ? `Uploads by ${selectedAttendee.display_name}` : selectedEvent?.name ?? 'All photos & videos';
+  const mediaHeading = reviewMode ? t('Awaiting review') : featured ? featuredLabel : favoritesOf ? t(':name’s favorites', { name: attendees.find((entry) => String(entry.id) === favoritesOf)?.display_name ?? t('Attendee') }) : section === 'mine' ? t('My uploads') : selectedAttendee ? t('Uploads by :name', { name: selectedAttendee.display_name }) : selectedEvent?.name ?? t('All photos & videos');
 
   const tabClassName = 'shrink-0 whitespace-nowrap border-b-2 border-transparent py-2.5 text-sm max-[360px]:text-xs sm:px-1 font-medium text-muted-foreground hover:text-foreground aria-[current=page]:border-primary aria-[current=page]:text-foreground';
   const showEventHeading = !!selectedEvent && mediaHeading === selectedEvent.name;
@@ -738,9 +740,9 @@ export function EventsPage() {
   const pinSelection = (): void => {
     if (!pinEvent) return;
     const count = selectedItems.length;
-    const name = selectedItems[0]?.event?.name ?? 'the event';
+    const name = selectedItems[0]?.event?.name ?? t('the event');
     void pins.setPinned(pinEvent, selectedItems, !unpinning).then((saved) => {
-      if (saved) toast.success(unpinning ? `Unpinned ${count} ${count === 1 ? 'item' : 'items'}.` : `Pinned to the top of ${name}.`);
+      if (saved) toast.success(unpinning ? tc('Unpinned :count item.|Unpinned :count items.', count) : t('Pinned to the top of :name.', { name }));
     });
     setSelecting(false);
     setSelectedIds([]);
@@ -760,124 +762,124 @@ export function EventsPage() {
   });
   const reviewingSelection = reviewMode || (!!settings?.is_admin && selectedItems.some(pendingUpload));
   const canTag = showMedia && settings?.is_admin && !reviewMode && !itemUlid;
-  const tagButton = canTag && !loading && selectableItems.length > 0 && <Button size="sm" variant="outline" title={hasSelection ? 'Tag selected' : 'Tag media'} onClick={() => setTagging(true)}>
-    {hasSelection ? <span>Tag<span className="max-sm:sr-only"> selected</span></span> : <><Tags aria-hidden="true" /><span className="sr-only sm:not-sr-only">Tag media</span></>}
+  const tagButton = canTag && !loading && selectableItems.length > 0 && <Button size="sm" variant="outline" title={hasSelection ? t('Tag selected') : t('Tag media')} onClick={() => setTagging(true)}>
+    {hasSelection ? <span>{tx('Tag<span> selected</span>', { span: (text) => <span className="max-sm:sr-only">{text}</span> })}</span> : <><Tags aria-hidden="true" /><span className="sr-only sm:not-sr-only">{t('Tag media')}</span></>}
   </Button>;
   const tagContext = [
-    eventUlid ? selectedEvent?.name ?? eventUlid : 'All Events',
-    attendeeId ? selectedAttendee?.display_name ?? 'Uploader #' + attendeeId : section === 'mine' ? 'My uploads' : 'All uploaders',
+    eventUlid ? selectedEvent?.name ?? eventUlid : t('All Events'),
+    attendeeId ? selectedAttendee?.display_name ?? t('Uploader #:attendee_id', { attendee_id: attendeeId }) : section === 'mine' ? t('My uploads') : t('All uploaders'),
   ].join(' · ');
   const renderThumbnails = (list: EventMediaItem[], startIndex = 0): ReactNode => <MediaThumbnailGrid items={list} gallerySize={items.length} priorityCount={Math.max(0, THUMBNAIL_GRID_FIRST_ROW - startIndex)} selecting={selecting} selectedIds={selectedIds} onSelectionChange={setSelectedIds} canSelect={canSelectItem} getHref={(item) => pageUrl(params, { item: item.ulid })} keepMountedUlid={returnTile || undefined} renderOverlay={(media) => {
     const item = byId.get(media.id);
     if (!item) return null;
-    const status = eventMediaStatus(item);
+    const shared = isShared(item);
     const controls = !selecting && gridReview.actions([item], 'tile');
     const official = item.tags?.some((entry) => entry.slug === 'official');
     const pinned = pins.isPinned(item);
     return <>
-      {status === 'Shared' && !!item.discussion_count && <span className="pointer-events-none absolute bottom-1 left-1 rounded bg-black/75 px-1.5 py-0.5 text-xs text-white">{item.discussion_count} {item.discussion_count === 1 ? 'comment' : 'comments'}</span>}
+      {shared && !!item.discussion_count && <span className="pointer-events-none absolute bottom-1 left-1 rounded bg-black/75 px-1.5 py-0.5 text-xs text-white">{tc(':count comment|:count comments', item.discussion_count)}</span>}
       {(pinned || item.photo_versions || item.live || official) && <span className="pointer-events-none absolute left-1 top-1 flex max-w-[80%] flex-wrap gap-0.5">
-        {pinned && <span className="flex items-center rounded bg-black/75 p-1 text-white"><Pin aria-hidden="true" className="size-3 fill-current" /><span className="sr-only">Pinned</span></span>}
-        {official && <span className="rounded bg-black/75 px-1.5 py-0.5 text-[11px] font-medium text-white">Official</span>}
+        {pinned && <span className="flex items-center rounded bg-black/75 p-1 text-white"><Pin aria-hidden="true" className="size-3 fill-current" /><span className="sr-only">{t('Pinned')}</span></span>}
+        {official && <span className="rounded bg-black/75 px-1.5 py-0.5 text-[11px] font-medium text-white">{t('Official')}</span>}
         {item.live && <LiveBadge overlay />}
         {item.photo_versions && <VersionsBadge count={item.photo_versions.visible_count} preferred={item.photo_versions.is_preferred} />}
       </span>}
-      {controls || (status !== 'Shared' && <span className="pointer-events-none absolute bottom-1 left-1 max-w-[calc(100%-2rem)] truncate rounded bg-black/65 px-1.5 py-0.5 text-[11px] text-white">{status}</span>)}
+      {controls || (!shared && <span className="pointer-events-none absolute bottom-1 left-1 max-w-[calc(100%-2rem)] truncate rounded bg-black/65 px-1.5 py-0.5 text-[11px] text-white">{eventMediaStatus(item)}</span>)}
       {item.type === 'video' && <VideoQualityBadges quality={item.video_quality} overlay />}
-      {!controls && item.favorited && <span className="pointer-events-none absolute bottom-1 right-1 text-yellow-300 drop-shadow"><Star aria-hidden="true" className="size-4 fill-current" /><span className="sr-only">Favorited</span></span>}
+      {!controls && item.favorited && <span className="pointer-events-none absolute bottom-1 right-1 text-yellow-300 drop-shadow"><Star aria-hidden="true" className="size-4 fill-current" /><span className="sr-only">{t('Favorited')}</span></span>}
     </>;
   }} />;
   const renderBulkActions = (compact: boolean): ReactNode => <div className="flex flex-wrap items-center gap-1">
     {gridReview.actions(selectedItems, 'selection')}
-    {reviewingSelection ? <Button size="sm" variant="outline" onClick={() => setSelectedIds([])}>Clear selection</Button> : <>
-    {pinEvent && <Button size="sm" variant="outline" disabled={pinFull} title={pinFull ? 'An event can have 6 pins. Unpin one first.' : undefined} onClick={pinSelection}><Pin aria-hidden="true" />{unpinning ? 'Unpin' : <span>Pin<span className="max-sm:sr-only"> to top</span></span>}</Button>}
-    {pinFull && <span className="text-xs text-muted-foreground">An event can have 6 pins.</span>}
+    {reviewingSelection ? <Button size="sm" variant="outline" onClick={() => setSelectedIds([])}>{t('Clear selection')}</Button> : <>
+    {pinEvent && <Button size="sm" variant="outline" disabled={pinFull} title={pinFull ? t('An event can have 6 pins. Unpin one first.') : undefined} onClick={pinSelection}><Pin aria-hidden="true" />{unpinning ? t('Unpin') : <span>{tx('Pin<span> to top</span>', { span: (text) => <span className="max-sm:sr-only">{text}</span> })}</span>}</Button>}
+    {pinFull && <span className="text-xs text-muted-foreground">{t('An event can have 6 pins.')}</span>}
     {tagButton}
-    {canEditSelection && selectedItems.length > 1 && selectedItems.some(mergeable) && <Button size="sm" variant="outline" onClick={() => setEditPhotos('group')}><span>Merge<span className="max-sm:sr-only"> into group</span></span></Button>}
-    {canOrganize && destinations.length > 0 && <Button size="sm" variant="outline" onClick={() => setEditPhotos('move')}><span>Move<span className="max-sm:sr-only"> to Event</span></span></Button>}
+    {canEditSelection && selectedItems.length > 1 && selectedItems.some(mergeable) && <Button size="sm" variant="outline" onClick={() => setEditPhotos('group')}><span>{tx('Merge<span> into group</span>', { span: (text) => <span className="max-sm:sr-only">{text}</span> })}</span></Button>}
+    {canOrganize && destinations.length > 0 && <Button size="sm" variant="outline" onClick={() => setEditPhotos('move')}><span>{tx('Move<span> to Event</span>', { span: (text) => <span className="max-sm:sr-only">{text}</span> })}</span></Button>}
     <HideSelectedAction count={hideable.length} own={selectedItems.filter((item) => item.owned).length} busy={hidingSelection} onHide={() => void hideSelected()} />
     <BulkTransferActions compact={compact} source="events" ulids={selectedItems.map((item) => item.ulid)} saveUlids={selectedItems.filter((item) => item.can_save_to_library).map((item) => item.ulid)} downloadUlids={selectedItems.filter((item) => item.download_url !== null).map((item) => item.ulid)} canSave={moduleEnabled('library') && selectedItems.some((item) => item.can_save_to_library)} onSaved={() => { setSelectedIds([]); refresh(); }} onClear={() => setSelectedIds([])} /></>}</div>;
 
   return <div className={`mx-auto w-full ${BROWSING_PAGE_WIDTH} space-y-3 sm:px-4 sm:py-4`} onPointerDownCapture={captureGalleryPointer} onClick={followInternalLink}>
     <Toaster />
     <header className="flex flex-wrap items-center justify-between gap-x-5 gap-y-1 border-b">
-      <h1 ref={heading} tabIndex={-1} className="sr-only">Event photos & videos</h1>
-      {!initialLoading && !error && <div className="flex w-full items-center gap-2 sm:w-auto lg:order-last lg:pb-1">
+      <h1 ref={heading} tabIndex={-1} className="sr-only">{t('Event photos & videos')}</h1>
+      {!initialLoading && !error && <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto lg:order-last lg:pb-1">
         {settings?.is_admin && <EventManagement returnPath={returnPath} onCurators={favoritesEnabled ? () => setCuratorsOpen(true) : undefined} />}
         <Button asChild className="h-10 flex-1 sm:flex-none">
-          <a href={uploadUrl} aria-label="Add photos & videos"><ImagePlus aria-hidden="true" /><span className="hidden min-[400px]:inline">Add photos & videos</span><span className="min-[400px]:hidden">Add media</span></a>
+          <a href={uploadUrl} aria-label={t('Add photos & videos')}><ImagePlus aria-hidden="true" /><span className="hidden min-[400px]:inline">{t('Add photos & videos')}</span><span className="min-[400px]:hidden">{t('Add media')}</span></a>
         </Button>
       </div>}
-      <nav aria-label="Event navigation" className="flex w-full min-w-0 items-center justify-between gap-2 overflow-x-auto [scrollbar-width:none] sm:justify-start sm:gap-4 lg:w-auto lg:flex-1 lg:gap-5">
-        <a href={allMediaUrl} aria-current={showMedia && !filtersActive && !eventUlid && !reviewMode ? 'page' : undefined} className={tabClassName} aria-label="All media">All<span className="hidden sm:inline"> media</span></a>
-        {(!soleEvent || isEventIndex) && <a href={eventsUrl} aria-current={isEventIndex ? 'page' : undefined} className={tabClassName}>Events</a>}
+      <nav aria-label={t('Event navigation')} className="flex w-full min-w-0 items-center justify-between gap-2 overflow-x-auto [scrollbar-width:none] sm:justify-start sm:gap-4 lg:w-auto lg:flex-1 lg:gap-5">
+        <a href={allMediaUrl} aria-current={showMedia && !filtersActive && !eventUlid && !reviewMode ? 'page' : undefined} className={tabClassName} aria-label={t('All media')}>{tx('All<span> media</span>', { span: (text) => <span className="hidden sm:inline">{text}</span> })}</a>
+        {(!soleEvent || isEventIndex) && <a href={eventsUrl} aria-current={isEventIndex ? 'page' : undefined} className={tabClassName}>{t('Events')}</a>}
         {favoritesEnabled && curatorNames && <a href={featuredUrl} aria-current={featured ? 'page' : undefined} className={`${tabClassName} max-w-52 truncate`} title={featuredLabel} aria-label={featuredLabel}>
-          <span className="sm:hidden">Favorites</span><span className="hidden sm:inline">{featuredLabel}</span>
+          <span className="sm:hidden">{t('Favorites')}</span><span className="hidden sm:inline">{featuredLabel}</span>
         </a>}
-        {settings?.is_admin && (pendingReviewCount > 0 || reviewMode) && <a href={reviewUrl} aria-current={reviewMode ? 'page' : undefined} className={tabClassName} aria-label={`Awaiting review (${pendingReviewCount})`}>
-          <span className="sm:hidden">Review</span><span className="hidden sm:inline">Awaiting review</span> ({pendingReviewCount})
+        {settings?.is_admin && (pendingReviewCount > 0 || reviewMode) && <a href={reviewUrl} aria-current={reviewMode ? 'page' : undefined} className={tabClassName} aria-label={t('Awaiting review (:pending_review_count)', { pending_review_count: pendingReviewCount })}>
+          <span className="sm:hidden">{t('Review')}</span><span className="hidden sm:inline">{t('Awaiting review')}</span> ({pendingReviewCount})
         </a>}
         {moduleEnabled('library') && <a href="/library" className={tabClassName} aria-label={libraryName} title={libraryName}>
           <FolderHeart aria-hidden="true" className="size-5 sm:hidden" /><span className="hidden sm:inline">{libraryName}</span>
         </a>}
       </nav>
     </header>
-    {initialLoading ? <p role="status">Loading events…</p> : error ? <div role="alert" className="space-y-2 text-sm text-destructive"><p>{error}</p><Button variant="outline" onClick={refresh}>Try again</Button></div> : <>
-      {isEventIndex && <section aria-label="Available events" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {events.length === 0 && <p className="text-sm text-muted-foreground">No events are available yet. An organizer will add them here.</p>}
-        {events.map((event) => <Card key={event.ulid} className="py-0"><CardContent className="grid gap-2 p-4"><h2 className="font-semibold"><a href={pageUrl(params, { ...clearSearch, event_ulid: event.ulid, section: null, page: null, item: null }, '/events')} className="block underline underline-offset-4">{event.name}</a></h2>{eventDate(event) && <p className="text-xs text-muted-foreground">{eventDate(event)}</p>}<p className="text-xs text-muted-foreground">{event.visibility === 'everyone' ? 'All attendees' : 'Selected attendees'}</p>{event.description && <p className="text-sm">{event.description}</p>}{event.can_manage && <Button asChild size="sm" variant="outline"><a href={eventFormHref(event.ulid, returnPath)}>Edit {event.name}</a></Button>}</CardContent></Card>)}
+    {initialLoading ? <p role="status">{t('Loading events…')}</p> : error ? <div role="alert" className="space-y-2 text-sm text-destructive"><p>{error}</p><Button variant="outline" onClick={refresh}>{t('Try again')}</Button></div> : <>
+      {isEventIndex && <section aria-label={t('Available events')} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {events.length === 0 && <p className="text-sm text-muted-foreground">{t('No events are available yet. An organizer will add them here.')}</p>}
+        {events.map((event) => <Card key={event.ulid} className="py-0"><CardContent className="grid gap-2 p-4"><h2 className="font-semibold"><a href={pageUrl(params, { ...clearSearch, event_ulid: event.ulid, section: null, page: null, item: null }, '/events')} className="block underline underline-offset-4">{event.name}</a></h2>{eventDate(event) && <p className="text-xs text-muted-foreground">{eventDate(event)}</p>}<p className="text-xs text-muted-foreground">{event.visibility === 'everyone' ? t('All attendees') : t('Selected attendees')}</p>{event.description && <p className="text-sm">{event.description}</p>}{event.can_manage && <Button asChild size="sm" variant="outline"><a href={eventFormHref(event.ulid, returnPath)}>{t('Edit :name', { name: event.name })}</a></Button>}</CardContent></Card>)}
       </section>}
-      {listRefreshPaused && <p role="status" className="text-sm text-muted-foreground">Automatic updates have paused. Choose Check for updates to look again.</p>}
+      {listRefreshPaused && <p role="status" className="text-sm text-muted-foreground">{t('Automatic updates have paused. Choose Check for updates to look again.')}</p>}
       {!isEventIndex && <div className="flex flex-wrap items-center gap-1 sm:gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-1">
           <div className="relative min-w-0 flex-1 md:max-w-64">
             {soleEvent && selectedEvent === soleEvent ? <p className="truncate py-2 text-sm font-medium">{soleEvent.name}</p> : <>
-            <Label htmlFor="event-filter" className="sr-only">Event</Label>
-            <select id="event-filter" className="h-10 w-full min-w-0 appearance-none truncate rounded-md border bg-background pl-3 pr-7 text-sm font-medium hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" value={eventUlid} onChange={(event) => navigate(pageUrl(params, { ...clearSearch, event_ulid: event.target.value, section: null, page: null, item: null }))}><option value="">All events</option>{events.map((event) => <option key={event.ulid} value={event.ulid}>{event.name}</option>)}</select>
+            <Label htmlFor="event-filter" className="sr-only">{t('Event')}</Label>
+            <select id="event-filter" className="h-10 w-full min-w-0 appearance-none truncate rounded-md border bg-background pl-3 pr-7 text-sm font-medium hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" value={eventUlid} onChange={(event) => navigate(pageUrl(params, { ...clearSearch, event_ulid: event.target.value, section: null, page: null, item: null }))}><option value="">{t('All events')}</option>{events.map((event) => <option key={event.ulid} value={event.ulid}>{event.name}</option>)}</select>
             <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-1.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             </>}
           </div>
-          {selectedEvent && <Button variant="ghost" size="icon" aria-label="Copy joining link" title="Copy joining link" onClick={() => void copyJoiningLink()}><Link2 aria-hidden="true" /></Button>}
-          {selectedEvent?.can_manage && <Button asChild variant="ghost" size="icon"><a href={eventFormHref(selectedEvent.ulid, returnPath)} aria-label="Edit event" title="Edit event"><Pencil aria-hidden="true" /></a></Button>}
-          <Button ref={filterButton} variant="ghost" size="icon" className="relative" aria-label="Filter media" title="Filter media" aria-expanded={filtersVisible} aria-controls="event-media-filters" onClick={() => setFiltersOpen((value) => !(value ?? searchActive))}><SlidersHorizontal aria-hidden="true" />{filtersActive && <span aria-hidden="true" className="absolute right-1.5 top-1.5 size-2 rounded-full bg-primary" />}</Button>
-          <Button variant="ghost" size="icon" aria-label="Check for updates" title="Check for updates" onClick={refresh}><RefreshCw aria-hidden="true" /></Button>
+          {selectedEvent && <Button variant="ghost" size="icon" aria-label={t('Copy joining link')} title={t('Copy joining link')} onClick={() => void copyJoiningLink()}><Link2 aria-hidden="true" /></Button>}
+          {selectedEvent?.can_manage && <Button asChild variant="ghost" size="icon"><a href={eventFormHref(selectedEvent.ulid, returnPath)} aria-label={t('Edit event')} title={t('Edit event')}><Pencil aria-hidden="true" /></a></Button>}
+          <Button ref={filterButton} variant="ghost" size="icon" className="relative" aria-label={t('Filter media')} title={t('Filter media')} aria-expanded={filtersVisible} aria-controls="event-media-filters" onClick={() => setFiltersOpen((value) => !(value ?? searchActive))}><SlidersHorizontal aria-hidden="true" />{filtersActive && <span aria-hidden="true" className="absolute right-1.5 top-1.5 size-2 rounded-full bg-primary" />}</Button>
+          <Button variant="ghost" size="icon" aria-label={t('Check for updates')} title={t('Check for updates')} onClick={refresh}><RefreshCw aria-hidden="true" /></Button>
         </div>
-        {(searchActive || (filtersActive && filtersVisible)) && <a href={clearFiltersUrl} className="basis-full whitespace-nowrap text-sm underline underline-offset-4 lg:basis-auto">Clear filters</a>}
+        {(searchActive || (filtersActive && filtersVisible)) && <a href={clearFiltersUrl} className="basis-full whitespace-nowrap text-sm underline underline-offset-4 lg:basis-auto">{t('Clear filters')}</a>}
         {showMedia && (
           <div className="ml-auto flex w-full items-center justify-end gap-1.5 sm:flex-wrap sm:gap-2 md:w-auto">
-            <select aria-label="Sort media" className="mr-auto h-9 min-w-0 rounded-md border bg-background px-2 text-sm md:mr-0" value={recent ? 'recent' : 'taken'} onChange={(event) => navigate(pageUrl(params, { sort: event.target.value === defaultSort ? null : event.target.value, page: null, item: null }))}><option value="taken">Time taken</option><option value="recent">Recently uploaded</option></select>
+            <select aria-label={t('Sort media')} className="mr-auto h-9 min-w-0 rounded-md border bg-background px-2 text-sm md:mr-0" value={recent ? 'recent' : 'taken'} onChange={(event) => navigate(pageUrl(params, { sort: event.target.value === defaultSort ? null : event.target.value, page: null, item: null }))}><option value="taken">{t('Time taken')}</option><option value="recent">{t('Recently uploaded')}</option></select>
             {!hasSelection && tagButton}
-            {view === 'gallery' && !loading && selectableItems.length > 0 && <Button size="sm" variant={selecting ? 'default' : 'outline'} aria-pressed={selecting} onClick={() => { if (selecting) setSelectedIds([]); setSelecting(!selecting); }}>{selecting ? 'Cancel' : 'Select'}</Button>}
-            <div role="group" aria-label="Layout" className="inline-flex shrink-0 overflow-hidden rounded-md border">
-              <Button variant="ghost" size="icon-sm" className="rounded-none aria-pressed:bg-muted" aria-label="Gallery view" title="Gallery view" aria-pressed={view === 'gallery'} onClick={() => changeView('gallery')}><LayoutGrid aria-hidden="true" /></Button>
-              <Button variant="ghost" size="icon-sm" className="rounded-none aria-pressed:bg-muted" aria-label="Details view" title="Details view" aria-pressed={view === 'details'} onClick={() => changeView('details')}><List aria-hidden="true" /></Button>
+            {view === 'gallery' && !loading && selectableItems.length > 0 && <Button size="sm" variant={selecting ? 'default' : 'outline'} aria-pressed={selecting} onClick={() => { if (selecting) setSelectedIds([]); setSelecting(!selecting); }}>{selecting ? t('Cancel') : t('Select')}</Button>}
+            <div role="group" aria-label={t('Layout')} className="inline-flex shrink-0 overflow-hidden rounded-md border">
+              <Button variant="ghost" size="icon-sm" className="rounded-none aria-pressed:bg-muted" aria-label={t('Gallery view')} title={t('Gallery view')} aria-pressed={view === 'gallery'} onClick={() => changeView('gallery')}><LayoutGrid aria-hidden="true" /></Button>
+              <Button variant="ghost" size="icon-sm" className="rounded-none aria-pressed:bg-muted" aria-label={t('Details view')} title={t('Details view')} aria-pressed={view === 'details'} onClick={() => changeView('details')}><List aria-hidden="true" /></Button>
             </div>
           </div>
         )}
       </div>}
-      {!isEventIndex && filtersVisible && <section id="event-media-filters" aria-label="Media filters" className="flex flex-wrap items-end gap-4 rounded border p-4">
-        <div className="grid min-w-48 gap-1"><Label htmlFor="attendee-filter">Uploaded by</Label><select id="attendee-filter" className="rounded-md border bg-background p-2" value={section === 'mine' ? String(viewerId) : attendeeId} onChange={(event) => navigate(pageUrl(params, { attendee_id: event.target.value, section: null, page: null, item: null }, '/events'))}><option value="">All attendees</option>{attendees.map((attendee) => <option key={attendee.id} value={attendee.id}>{attendee.display_name}</option>)}</select></div>
-        {favoritesEnabled && <div className="grid min-w-48 gap-1"><Label htmlFor="favorites-filter">Favorites by</Label><select id="favorites-filter" className="rounded-md border bg-background p-2" value={favoritesOf} onChange={(event) => navigate(pageUrl(params, { favorites_of: event.target.value, featured: null, page: null, item: null }, '/events'))}><option value="">Everyone / unfiltered</option>{attendees.map((attendee) => <option key={attendee.id} value={attendee.id}>{attendee.display_name}</option>)}</select></div>}
-        <div className="grid gap-1"><span className="text-sm font-medium" id="video-filter-label">Videos</span><div className="flex gap-2" role="group" aria-labelledby="video-filter-label">{([['4k', '4K'], ['hfr', 'High frame rate']] as const).map(([value, label]) => <a key={value} href={videoFilterUrl(value)} aria-pressed={videoFilter === value} className={`rounded-full border px-3 py-1 text-sm ${videoFilter === value ? 'border-primary bg-primary text-primary-foreground' : ''}`}>{label}</a>)}</div></div>
-        <a href={mineUrl} className="text-sm underline underline-offset-4">My uploads</a><a href={attendeesUrl} className="text-sm underline underline-offset-4">Browse attendees</a>
+      {!isEventIndex && filtersVisible && <section id="event-media-filters" aria-label={t('Media filters')} className="flex flex-wrap items-end gap-4 rounded border p-4">
+        <div className="grid min-w-48 gap-1"><Label htmlFor="attendee-filter">{t('Uploaded by')}</Label><select id="attendee-filter" className="rounded-md border bg-background p-2" value={section === 'mine' ? String(viewerId) : attendeeId} onChange={(event) => navigate(pageUrl(params, { attendee_id: event.target.value, section: null, page: null, item: null }, '/events'))}><option value="">{t('All attendees')}</option>{attendees.map((attendee) => <option key={attendee.id} value={attendee.id}>{attendee.display_name}</option>)}</select></div>
+        {favoritesEnabled && <div className="grid min-w-48 gap-1"><Label htmlFor="favorites-filter">{t('Favorites by')}</Label><select id="favorites-filter" className="rounded-md border bg-background p-2" value={favoritesOf} onChange={(event) => navigate(pageUrl(params, { favorites_of: event.target.value, featured: null, page: null, item: null }, '/events'))}><option value="">{t('Everyone / unfiltered')}</option>{attendees.map((attendee) => <option key={attendee.id} value={attendee.id}>{attendee.display_name}</option>)}</select></div>}
+        <div className="grid gap-1"><span className="text-sm font-medium" id="video-filter-label">{t('Videos')}</span><div className="flex gap-2" role="group" aria-labelledby="video-filter-label">{([['4k', '4K'], ['hfr', t('High frame rate')]] as const).map(([value, label]) => <a key={value} href={videoFilterUrl(value)} aria-pressed={videoFilter === value} className={`rounded-full border px-3 py-1 text-sm ${videoFilter === value ? 'border-primary bg-primary text-primary-foreground' : ''}`}>{label}</a>)}</div></div>
+        <a href={mineUrl} className="text-sm underline underline-offset-4">{t('My uploads')}</a><a href={attendeesUrl} className="text-sm underline underline-offset-4">{t('Browse attendees')}</a>
         {showMedia && (selectedEvent
           ? <GallerySearchForm key={JSON.stringify([eventUlid, title, from, to])} title={title} from={from} to={to} timezone={selectedEvent.timezone}
               onSearch={searchGallery} />
-          : <p className="w-full text-sm text-muted-foreground">Select an event to search by title or date.</p>)}
+          : <p className="w-full text-sm text-muted-foreground">{t('Select an event to search by title or date.')}</p>)}
       </section>}
       {/* The picker above shows the name; this keeps it in the heading outline and adds only what is informative. */}
-      {selectedEvent && <section aria-label="Event details" className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      {selectedEvent && <section aria-label={t('Event details')} className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h2 className="sr-only">{selectedEvent.name}</h2>
-        {showEventHeading && showMedia && !loading && meta && <span className="text-sm text-muted-foreground">{meta.total} {meta.total === 1 ? 'item' : 'items'}</span>}
-        {(eventDate(selectedEvent) || selectedEvent.visibility !== 'everyone') && <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">{eventDate(selectedEvent) && <span>{eventDate(selectedEvent)}</span>}{selectedEvent.visibility !== 'everyone' && <Badge variant="outline">Selected attendees only</Badge>}</div>}
-        {joiningLinkFallback === `${window.location.origin}/events/join/${selectedEvent.ulid}` && <div className="grid gap-1"><Label htmlFor="event-joining-link">Joining link</Label><Input id="event-joining-link" readOnly value={joiningLinkFallback} onFocus={(event) => event.target.select()} /></div>}
+        {showEventHeading && showMedia && !loading && meta && <span className="text-sm text-muted-foreground">{tc(':count item|:count items', meta.total)}</span>}
+        {(eventDate(selectedEvent) || selectedEvent.visibility !== 'everyone') && <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">{eventDate(selectedEvent) && <span>{eventDate(selectedEvent)}</span>}{selectedEvent.visibility !== 'everyone' && <Badge variant="outline">{t('Selected attendees only')}</Badge>}</div>}
+        {joiningLinkFallback === `${window.location.origin}/events/join/${selectedEvent.ulid}` && <div className="grid gap-1"><Label htmlFor="event-joining-link">{t('Joining link')}</Label><Input id="event-joining-link" readOnly value={joiningLinkFallback} onFocus={(event) => event.target.select()} /></div>}
         {selectedEvent.description && <p className="min-w-0 whitespace-pre-wrap break-words text-sm">{selectedEvent.description}</p>}
       </section>}
-      {eventUlid && !selectedEvent && <p role="alert" className="text-sm text-destructive">This event is unavailable or you do not have access.</p>}
-      {attendeeIndex ? <section aria-label="Attendee galleries" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {attendees.length === 0 && <p>No attendee galleries are available yet.</p>}
-        {attendees.map((attendee) => <Card key={attendee.id}><CardContent className="grid gap-3 p-4"><h2 className="font-semibold">{attendee.display_name}</h2><a className="text-sm underline" href={pageUrl(params, { section: null, favorites_of: null, page: null, item: null }, `/attendees/${attendee.id}`)}>View uploads by {attendee.display_name}</a>{favoritesEnabled && <a className="text-sm underline" href={pageUrl(params, { section: null, favorites_of: String(attendee.id), page: null, item: null }, '/events')}>View favorites by {attendee.display_name}</a>}</CardContent></Card>)}
-      </section> : !isEventIndex && <section className="space-y-2" aria-label="Event media">
+      {eventUlid && !selectedEvent && <p role="alert" className="text-sm text-destructive">{t('This event is unavailable or you do not have access.')}</p>}
+      {attendeeIndex ? <section aria-label={t('Attendee galleries')} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {attendees.length === 0 && <p>{t('No attendee galleries are available yet.')}</p>}
+        {attendees.map((attendee) => <Card key={attendee.id}><CardContent className="grid gap-3 p-4"><h2 className="font-semibold">{attendee.display_name}</h2><a className="text-sm underline" href={pageUrl(params, { section: null, favorites_of: null, page: null, item: null }, `/attendees/${attendee.id}`)}>{t('View uploads by :name', { name: attendee.display_name })}</a>{favoritesEnabled && <a className="text-sm underline" href={pageUrl(params, { section: null, favorites_of: String(attendee.id), page: null, item: null }, '/events')}>{t('View favorites by :name', { name: attendee.display_name })}</a>}</CardContent></Card>)}
+      </section> : !isEventIndex && <section className="space-y-2" aria-label={t('Event media')}>
         {!reviewMode && <TagFilters tags={pages.get(page)?.tags ?? []} source={source} tag={tag} onChange={(filter, value) => navigate(pageUrl(params, { [filter]: value, page: null, item: null }))} />}
         {canEditSelection && editPhotos && <EventPhotoEditor action={editPhotos} photos={selectedItems} destinations={destinations} onClose={(changed) => {
           setEditPhotos(null);
@@ -894,31 +896,31 @@ export function EventsPage() {
         {selectedAttendee?.chat_id && selectedAttendee.id !== viewerId && <RequestChat key={selectedAttendee.chat_id} id={selectedAttendee.chat_id} name={selectedAttendee.display_name} />}
         {!showEventHeading && <h2 className={reviewMode || filtersActive ? 'truncate text-base font-semibold' : 'sr-only'}>{mediaHeading}</h2>}
         {selectedEvent && !reviewMode && !filtersActive && page === 1 && !loading && !mediaError && <PinnedMedia key={selectedEvent.ulid} pins={pins} canArrange={!!settings?.is_admin} getHref={(item) => pageUrl(params, { item: item.ulid })} />}
-        {!loading && selectableItems.length > 0 && (view === 'details' || selecting) && <Label className="flex w-fit items-center gap-2 text-sm text-muted-foreground"><Checkbox checked={selectedItems.length === selectableItems.length} indeterminate={selectedItems.length > 0 && selectedItems.length < selectableItems.length} onCheckedChange={(checked) => setSelectedIds(checked ? selectableItems.map((item) => item.id) : [])} />Select all loaded items</Label>}
+        {!loading && selectableItems.length > 0 && (view === 'details' || selecting) && <Label className="flex w-fit items-center gap-2 text-sm text-muted-foreground"><Checkbox checked={selectedItems.length === selectableItems.length} indeterminate={selectedItems.length > 0 && selectedItems.length < selectableItems.length} onCheckedChange={(checked) => setSelectedIds(checked ? selectableItems.map((item) => item.id) : [])} />{t('Select all loaded items')}</Label>}
         {reviewMode && !loading && !mediaError && !hasSelection && gridReview.actions(items, 'page')}
         {gridReview.dialog}
         {view === 'details' && hasSelection && renderBulkActions(false)}
-        {mediaError ? <div role="alert" className="space-y-2 text-sm text-destructive"><p>{mediaError}</p><Button variant="outline" onClick={refresh}>Try again</Button></div> : loading ? <p role="status">Loading media…</p> : items.length === 0 && reviewMode ? <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">{filtersActive ? 'No pending uploads match these filters.' : 'Nothing is waiting for review.'}</p> : items.length === 0 ? <div className="space-y-3 rounded-lg border border-dashed p-6 text-center"><p className="font-medium">{filtersActive ? 'No moments match these filters.' : events.length === 0 ? 'No events are available yet.' : 'Be the first to share a moment.'}</p><p className="text-sm text-muted-foreground">{filtersActive ? 'Change or clear the filters to see more.' : events.length === 0 ? 'An organizer will make events available here.' : 'Choose Add photos & videos to contribute.'}</p>{events.length === 0 && settings?.is_admin && <Button asChild><a href={eventFormHref(null, returnPath)}>Create event</a></Button>}{filtersActive && <a href={clearFiltersUrl} className="inline-block text-sm underline underline-offset-4">Show all media</a>}</div> : view === 'gallery' ? (recent ? renderThumbnails(items) : <div className="space-y-4">{gallerySections(items, selectedEvent?.timezone).map((section) => <section key={section.key} aria-label={section.label} className="space-y-1">
+        {mediaError ? <div role="alert" className="space-y-2 text-sm text-destructive"><p>{mediaError}</p><Button variant="outline" onClick={refresh}>{t('Try again')}</Button></div> : loading ? <p role="status">{t('Loading media…')}</p> : items.length === 0 && reviewMode ? <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">{filtersActive ? t('No pending uploads match these filters.') : t('Nothing is waiting for review.')}</p> : items.length === 0 ? <div className="space-y-3 rounded-lg border border-dashed p-6 text-center"><p className="font-medium">{filtersActive ? t('No moments match these filters.') : events.length === 0 ? t('No events are available yet.') : t('Be the first to share a moment.')}</p><p className="text-sm text-muted-foreground">{filtersActive ? t('Change or clear the filters to see more.') : events.length === 0 ? t('An organizer will make events available here.') : t('Choose Add photos & videos to contribute.')}</p>{events.length === 0 && settings?.is_admin && <Button asChild><a href={eventFormHref(null, returnPath)}>{t('Create event')}</a></Button>}{filtersActive && <a href={clearFiltersUrl} className="inline-block text-sm underline underline-offset-4">{t('Show all media')}</a>}</div> : view === 'gallery' ? (recent ? renderThumbnails(items) : <div className="space-y-4">{gallerySections(items, selectedEvent?.timezone).map((section) => <section key={section.key} aria-label={section.label} className="space-y-1">
           <h3 className="sticky top-0 z-10 -mx-4 flex items-baseline justify-between gap-2 bg-background/95 px-4 py-1.5 text-sm font-semibold backdrop-blur sm:mx-0 sm:px-0"><span>{section.label}</span>{section.span && <span className="text-xs font-normal text-muted-foreground">{section.span}</span>}</h3>
           {renderThumbnails(section.items, section.startIndex)}
         </section>)}</div>) : <MediaGrid items={items} thumbnailSize="compact" selectedIds={selectedIds} onSelectionChange={setSelectedIds} canSelect={canSelectItem} getHref={(item) => pageUrl(params, { item: item.ulid })} renderActions={(media) => {
           const item = byId.get(media.id);
-          return item && <div className="flex min-w-0 flex-wrap items-center gap-2">{gridReview.actions([item], 'details')}{pins.isPinned(item) && <Badge variant="secondary"><Pin aria-hidden="true" />Pinned</Badge>}<TagBadges tags={item.tags} />{favoritesEnabled && <FavoriteButton key={`${item.id}:${item.favorited}`} type="media" id={item.id} initialFavorited={item.favorited} />}<span className="min-w-0 break-words text-xs text-muted-foreground">{item.uploader.display_name}{item.event && item.event.ulid !== selectedEvent?.ulid ? ` · ${item.event.name}` : ''} · {eventMediaStatus(item)}</span>{!!item.discussion_count && <Badge variant="secondary">{item.discussion_count} {item.discussion_count === 1 ? 'comment' : 'comments'}</Badge>}{item.photo_versions && <Badge variant="secondary">{item.photo_versions.visible_count} versions{item.photo_versions.is_preferred ? ' · Preferred' : ''}</Badge>}</div>;
+          return item && <div className="flex min-w-0 flex-wrap items-center gap-2">{gridReview.actions([item], 'details')}{pins.isPinned(item) && <Badge variant="secondary"><Pin aria-hidden="true" />{t('Pinned')}</Badge>}<TagBadges tags={item.tags} />{favoritesEnabled && <FavoriteButton key={`${item.id}:${item.favorited}`} type="media" id={item.id} initialFavorited={item.favorited} />}<span className="min-w-0 break-words text-xs text-muted-foreground">{item.uploader.display_name}{item.event && item.event.ulid !== selectedEvent?.ulid ? ` · ${item.event.name}` : ''} · {eventMediaStatus(item)}</span>{!!item.discussion_count && <Badge variant="secondary">{tc(':count comment|:count comments', item.discussion_count)}</Badge>}{item.photo_versions && <Badge variant="secondary">{item.photo_versions.is_preferred ? tc(':count versions · Preferred', item.photo_versions.visible_count) : tc(':count versions', item.photo_versions.visible_count)}</Badge>}</div>;
         }} />}
         {/* Below the grid and pinned to the viewport, so tapping a tile never shifts the tiles. */}
         {view === 'gallery' && hasSelection && <div className="sticky bottom-2 z-20 rounded bg-background shadow-lg">{renderBulkActions(true)}</div>}
-        {!reviewMode && page > 1 && <Button variant="outline" onClick={() => navigate(pageUrl(params, { page: null, item: null }))}>Back to first page</Button>}
+        {!reviewMode && page > 1 && <Button variant="outline" onClick={() => navigate(pageUrl(params, { page: null, item: null }))}>{t('Back to first page')}</Button>}
         {!reviewMode && meta?.has_more && <div ref={sentinel} className="grid justify-items-center gap-2 py-4">
           {appendError && <p role="alert" className="text-sm text-destructive">{appendError}</p>}
-          <Button variant="outline" disabled={appending} onClick={() => loadNext()}>{appending ? 'Loading more…' : appendError ? 'Try again' : 'Load more'}</Button>
+          <Button variant="outline" disabled={appending} onClick={() => loadNext()}>{appending ? t('Loading more…') : appendError ? t('Try again') : t('Load more')}</Button>
         </div>}
-        {reviewMode && meta && meta.last_page > 1 && <nav className="flex items-center justify-between gap-3" aria-label="Media pages"><Button variant="outline" disabled={page <= 1 || loading} onClick={() => navigate(pageUrl(params, { page: String(page - 1), item: null }))}>Previous</Button><span className="text-sm">Page {meta.current_page} of {meta.last_page}</span><Button variant="outline" disabled={!meta.has_more || loading} onClick={() => navigate(pageUrl(params, { page: String(page + 1), item: null }))}>Next</Button></nav>}
+        {reviewMode && meta && meta.last_page > 1 && <nav className="flex items-center justify-between gap-3" aria-label={t('Media pages')}><Button variant="outline" disabled={page <= 1 || loading} onClick={() => navigate(pageUrl(params, { page: String(page - 1), item: null }))}>{t('Previous')}</Button><span className="text-sm">{t('Page :page of :pages', { page: meta.current_page, pages: meta.last_page })}</span><Button variant="outline" disabled={!meta.has_more || loading} onClick={() => navigate(pageUrl(params, { page: String(page + 1), item: null }))}>{t('Next')}</Button></nav>}
       </section>}
     </>}
     {showMedia && !reviewMode && !loading && items.length > 0 && !selecting && !hasSelection && !itemUlid && !curatorsOpen && <GalleryBackToTop heading={heading} />}
-    {detailLoading && <p role="status">Loading media details…</p>}
-    {detailError && <div role="alert" className="flex items-center gap-3 text-sm text-destructive"><p>{detailError}</p><Button variant="outline" onClick={reloadDetail}>Try again</Button><Button variant="outline" onClick={closeItem}>Dismiss</Button></div>}
-    {activeItem && <EventMediaDialog key={activeItem.ulid} item={activeItem} isAdmin={!!settings?.is_admin} pin={viewedPin} onClose={closeItem} onDeleted={refresh} onSeparate={finishEdit} canSeparate={(version) => version.owned || !!settings?.is_admin} onNavigate={browse} onChooseVersion={(ulid) => replaceLocation(pageUrl(params, { item: ulid }))} hasPrevious={activeIndex >= 0 && (activeIndex > 0 || page > 1)} hasNext={activeIndex >= 0 && (activeIndex < items.length - 1 || !!meta?.has_more)} navigationBusy={loading || detailLoading || appending} position={activeIndex >= 0 ? `Item ${(page - 1) * (meta?.per_page ?? items.length) + activeIndex + 1}${meta ? ` of ${meta.total}` : ''}` : 'Shared media'} refreshPaused={detailRefreshPaused} onRefresh={reloadDetail} onModerated={moderated} onSettled={setSettledUlid} onHidden={hiddenByViewer} onUnhidden={() => { refresh(); reloadDetail(); }} revealed={!!activeItem.viewer_hidden && activeItem.viewer_hidden.ulid === revealedHide} onReveal={() => setRevealedHide(activeItem.viewer_hidden?.ulid ?? '')} />}
+    {detailLoading && <p role="status">{t('Loading media details…')}</p>}
+    {detailError && <div role="alert" className="flex items-center gap-3 text-sm text-destructive"><p>{detailError}</p><Button variant="outline" onClick={reloadDetail}>{t('Try again')}</Button><Button variant="outline" onClick={closeItem}>{t('Dismiss')}</Button></div>}
+    {activeItem && <EventMediaDialog key={activeItem.ulid} item={activeItem} isAdmin={!!settings?.is_admin} pin={viewedPin} onClose={closeItem} onDeleted={refresh} onSeparate={finishEdit} canSeparate={(version) => version.owned || !!settings?.is_admin} onNavigate={browse} onChooseVersion={(ulid) => replaceLocation(pageUrl(params, { item: ulid }))} hasPrevious={activeIndex >= 0 && (activeIndex > 0 || page > 1)} hasNext={activeIndex >= 0 && (activeIndex < items.length - 1 || !!meta?.has_more)} navigationBusy={loading || detailLoading || appending} position={activeIndex >= 0 ? meta ? tc('Item :page of :count', meta.total, { page: (page - 1) * meta.per_page + activeIndex + 1 }) : t('Item :page', { page: (page - 1) * items.length + activeIndex + 1 }) : t('Shared media')} refreshPaused={detailRefreshPaused} onRefresh={reloadDetail} onModerated={moderated} onSettled={setSettledUlid} onHidden={hiddenByViewer} onUnhidden={() => { refresh(); reloadDetail(); }} revealed={!!activeItem.viewer_hidden && activeItem.viewer_hidden.ulid === revealedHide} onReveal={() => setRevealedHide(activeItem.viewer_hidden?.ulid ?? '')} />}
     {curatorsOpen && settings && <CuratorEditor settings={settings} attendees={attendees} onClose={() => setCuratorsOpen(false)} onSaved={refresh} />}
   </div>;
 }

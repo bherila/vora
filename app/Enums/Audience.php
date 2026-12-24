@@ -30,10 +30,10 @@ enum Audience: string
     public function label(): string
     {
         return match ($this) {
-            self::Everyone => 'Everyone',
-            self::Followers => 'Followers',
-            self::Mutuals => 'Mutuals (people you follow back)',
-            self::SpecificPeople => 'Only specific people',
+            self::Everyone => __('Everyone'),
+            self::Followers => __('Followers'),
+            self::Mutuals => __('Mutuals (people you follow back)'),
+            self::SpecificPeople => __('Only specific people'),
         };
     }
 

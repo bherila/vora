@@ -33,7 +33,10 @@ class ProviderInvitationService
 {
     use ActsAtProvider;
 
-    public const NO_INVITES = 'You have no invites available. An administrator can issue you more.';
+    public static function noInvites(): string
+    {
+        return __('You have no invites available. An administrator can issue you more.');
+    }
 
     /** How long after its link lapses an invitation is still worth asking about. */
     public const STATUS_CHECK_DAYS = 30;
@@ -50,7 +53,7 @@ class ProviderInvitationService
     {
         $key = 'provider-invitation-actions:'.$actor->id;
         abort_if(RateLimiter::remaining($key, 20) < $count || RateLimiter::increment($key, 60, $count) > 20,
-            429, 'Limit of 20 invitation actions per minute. Wait a minute before requesting a new review.');
+            429, __('Limit of 20 invitation actions per minute. Wait a minute before requesting a new review.'));
     }
 
     /**
@@ -135,7 +138,7 @@ class ProviderInvitationService
                     continue;
                 }
 
-                abort(503, 'The provider could not confirm invitation revocation. The account change was not applied. Please retry.');
+                abort(503, __('The provider could not confirm invitation revocation. The account change was not applied. Please retry.'));
             }
         }
         $this->rules->forget($locked);
@@ -160,19 +163,19 @@ class ProviderInvitationService
             throw ApplicationInvitationException::for(ApplicationInvitationError::Unavailable);
         }
         if ($authority !== false && ! $authority->allowed) {
-            abort(403, self::NO_INVITES);
+            abort(403, self::noInvites());
         }
         $atProvider = $authority !== false;
 
         return DB::transaction(function () use ($actor, $subject, $email, $atProvider): array {
             $actor = $this->lockInviter($actor->id);
-            abort_if($this->subject($actor) !== $subject, 403, self::NO_INVITES);
+            abort_if($this->subject($actor) !== $subject, 403, self::noInvites());
             $grant = null;
             if (! $atProvider && ! $actor->isAdmin()) {
                 // Held until the invitation is recorded, so concurrent requests
                 // cannot spend the same invite twice.
                 $grant = $this->invites->lockNextGrant($actor);
-                abort_if($grant === null, 403, self::NO_INVITES);
+                abort_if($grant === null, 403, self::noInvites());
             }
 
             try {
@@ -212,7 +215,7 @@ class ProviderInvitationService
                 $this->lockInviter($invitation->inviter_user_id);
                 $current = ProviderInvitation::query()->lockForUpdate()->findOrFail($invitation->id);
                 abort_unless($current->status === ProviderInvitation::PENDING && $current->oauth_provider === SignIn::provider()
-                    && $this->canManage($actor, $current), 409, 'This invitation is no longer pending.');
+                    && $this->canManage($actor, $current), 409, __('This invitation is no longer pending.'));
                 $issued = $this->call(fn (): IssuedInvitation => $this->provider->resend($subject, $current->provider_invitation_id));
                 $current->update(['expires_at' => $issued->expiresAt, 'email_sent' => $issued->emailSent]);
 

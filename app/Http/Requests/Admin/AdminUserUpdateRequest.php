@@ -41,7 +41,7 @@ class AdminUserUpdateRequest extends FormRequest
     {
         return [function (Validator $validator): void {
             if ($this->boolean('storage_unlimited') && $this->input('storage_limit_bytes') !== null) {
-                $validator->errors()->add('storage_limit_bytes', 'Choose either a finite limit or unlimited storage.');
+                $validator->errors()->add('storage_limit_bytes', __('Choose either a finite limit or unlimited storage.'));
             }
         }];
     }

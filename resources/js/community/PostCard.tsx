@@ -10,6 +10,7 @@ import { ReportButton } from '@/components/report-button';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { moduleEnabled } from '@/instance';
+import { formatLocale, formatNumber, t, tc } from '@/lib/i18n';
 import { CroppedImage } from '@/media/CroppedImage';
 
 import { communityApi } from './api';
@@ -20,7 +21,11 @@ interface PostCardProps { post: CommunityPost; expanded?: boolean; readOnly?: bo
 
 function formatDate(value: string | null): string {
   if (!value) return '';
-  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+  return new Intl.DateTimeFormat(formatLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+}
+
+function age(value: number, unit: 'minute' | 'hour' | 'day'): string {
+  return formatNumber(value, { style: 'unit', unit, unitDisplay: 'narrow' });
 }
 
 /** Compact age for the byline ("5m", "3h", "2d"); older posts show their date. */
@@ -28,12 +33,12 @@ export function relativeTime(value: string | null, now: number = Date.now()): st
   if (!value) return '';
 
   const minutes = Math.floor((now - new Date(value).getTime()) / 60_000);
-  if (minutes < 1) return 'now';
-  if (minutes < 60) return `${minutes}m`;
-  if (minutes < 60 * 24) return `${Math.floor(minutes / 60)}h`;
-  if (minutes < 60 * 24 * 7) return `${Math.floor(minutes / (60 * 24))}d`;
+  if (minutes < 1) return t('now');
+  if (minutes < 60) return age(minutes, 'minute');
+  if (minutes < 60 * 24) return age(Math.floor(minutes / 60), 'hour');
+  if (minutes < 60 * 24 * 7) return age(Math.floor(minutes / (60 * 24)), 'day');
 
-  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(value));
+  return new Intl.DateTimeFormat(formatLocale(), { dateStyle: 'medium' }).format(new Date(value));
 }
 
 function attachmentHref(attachment: PostAttachment): string | null {
@@ -79,14 +84,14 @@ function MediaGrid({ items, readOnly, showAll, moreHref, unloaded }: MediaGridPr
     <div className={`grid gap-0.5 ${items.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
       {shown.map((attachment, index) => {
         const video = attachment.media_type === 'video';
-        const label = attachment.label || (video ? 'Video' : 'Photo');
+        const label = attachment.label || (video ? t('Video') : t('Photo'));
         const more = hidden > 0 && index === shown.length - 1;
 
         return (
           <MaybeLink
             key={attachment.id}
             href={readOnly ? null : more ? moreHref : attachmentHref(attachment)}
-            label={more ? `Show all ${total} items` : `Open ${video ? 'video' : 'photo'}: ${label}`}
+            label={more ? tc('Show all :count items', total) : video ? t('Open video: :label', { label }) : t('Open photo: :label', { label })}
             className={`relative block overflow-hidden bg-muted ${items.length > 1 ? 'aspect-square' : 'aspect-[4/3]'}`}
           >
             {attachment.display_crop && attachment.thumbnail_url
@@ -114,7 +119,7 @@ function MediaGrid({ items, readOnly, showAll, moreHref, unloaded }: MediaGridPr
 export function PostCard({ post: initialPost, expanded = false, readOnly = false }: PostCardProps) {
   const [post, setPost] = useState(initialPost);
   const [showComments, setShowComments] = useState(expanded);
-  const authorLabel = post.as_character?.display_name ?? post.author?.display_name ?? 'Unknown';
+  const authorLabel = post.as_character?.display_name ?? post.author?.display_name ?? t('Unknown');
   const personaHref = !readOnly && post.as_character?.ulid ? `/c/${post.as_character.ulid}` : null;
   const avatarSrc = post.as_character ? post.as_character.avatar?.thumbnail_url ?? post.as_character.avatar?.url ?? null : post.author?.avatar_url ?? null;
   const avatarFallback = post.as_character
@@ -156,7 +161,7 @@ export function PostCard({ post: initialPost, expanded = false, readOnly = false
       setAttachmentPage(next);
       setLastAttachmentPage(page.meta.last_page);
     } catch (err) {
-      toast.error(typeof err === 'string' ? err : 'Could not load more items.');
+      toast.error(typeof err === 'string' ? err : t('Could not load more items.'));
     } finally {
       setLoadingAttachments(false);
     }
@@ -166,7 +171,7 @@ export function PostCard({ post: initialPost, expanded = false, readOnly = false
     try {
       const summary = post.viewer_reacted ? await communityApi.unreact(post.id) : await communityApi.react(post.id);
       setPost((current) => ({ ...current, ...summary }));
-    } catch (err) { toast.error(typeof err === 'string' ? err : 'Could not update reaction.'); }
+    } catch (err) { toast.error(typeof err === 'string' ? err : t('Could not update reaction.')); }
   };
 
   const postHref = `/p/${encodeURIComponent(post.ulid)}`;
@@ -179,7 +184,7 @@ export function PostCard({ post: initialPost, expanded = false, readOnly = false
         <div className="min-w-0 flex-1">
           <p className="flex min-w-0 items-center gap-2 font-medium">
             <span className="truncate">{personaHref ? <a href={personaHref} className="hover:underline">{authorLabel}</a> : authorLabel}</span>
-            {post.as_character && <Badge variant="outline" className="font-normal text-muted-foreground">Persona</Badge>}
+            {post.as_character && <Badge variant="outline" className="font-normal text-muted-foreground">{t('Persona')}</Badge>}
           </p>
           <p className="truncate text-xs text-muted-foreground">
             {age && (readOnly
@@ -200,7 +205,7 @@ export function PostCard({ post: initialPost, expanded = false, readOnly = false
         {!readOnly && (
           <div className="flex shrink-0 items-center gap-1">
             {post.can_report && <ReportButton type="post" id={post.id} variant="ghost" />}
-            <a className="rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-muted hover:text-foreground" href={postHref}>Open</a>
+            <a className="rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-muted hover:text-foreground" href={postHref} aria-label={t('View post')}>{t('View')}</a>
           </div>
         )}
       </header>
@@ -212,7 +217,7 @@ export function PostCard({ post: initialPost, expanded = false, readOnly = false
       {canLoadMore && (
         <div className="flex justify-center px-4 pt-3">
           <Button type="button" size="sm" variant="outline" disabled={loadingAttachments} onClick={() => void loadMoreAttachments()} data-test="post-load-more-attachments">
-            {loadingAttachments ? 'Loading…' : `Show more (${unloaded} more)`}
+            {loadingAttachments ? t('Loading…') : t('Show more (:unloaded more)', { unloaded })}
           </Button>
         </div>
       )}
@@ -229,10 +234,10 @@ export function PostCard({ post: initialPost, expanded = false, readOnly = false
                 <BookOpen className="h-5 w-5" />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block text-xs uppercase tracking-wide text-muted-foreground">Story</span>
+                <span className="block text-xs uppercase tracking-wide text-muted-foreground">{t('Story')}</span>
                 <span className="block truncate font-medium">{story.label}</span>
               </span>
-              {!readOnly && <span className="shrink-0 text-sm font-medium" aria-hidden="true">Read →</span>}
+              {!readOnly && <span className="shrink-0 text-sm font-medium" aria-hidden="true">{t('Read →')}</span>}
             </MaybeLink>
           ))}
         </div>
@@ -242,7 +247,7 @@ export function PostCard({ post: initialPost, expanded = false, readOnly = false
         <div className="flex flex-wrap gap-2 px-4 pt-3">
           {chips.map((attachment) => {
             const href = readOnly ? null : attachmentHref(attachment);
-            const label = attachment.type === 'character' ? `Character: ${attachment.label}` : `Media: ${attachment.label}`;
+            const label = attachment.type === 'character' ? t('Character: :label', { label: attachment.label }) : t('Media: :label', { label: attachment.label });
 
             return href
               ? <a key={`${attachment.type}-${attachment.id}`} href={href}><Badge variant="outline">{label}</Badge></a>
@@ -259,7 +264,7 @@ export function PostCard({ post: initialPost, expanded = false, readOnly = false
               size="sm"
               variant="ghost"
               aria-pressed={post.viewer_reacted}
-              aria-label={`${post.viewer_reacted ? 'Unlike' : 'Like'} (${post.reaction_count})`}
+              aria-label={post.viewer_reacted ? tc('Unlike (:count)', post.reaction_count) : tc('Like (:count)', post.reaction_count)}
               className={post.viewer_reacted ? 'text-rose-600 dark:text-rose-400' : 'text-muted-foreground'}
               onClick={() => void toggleReaction()}
             >
@@ -271,7 +276,7 @@ export function PostCard({ post: initialPost, expanded = false, readOnly = false
               size="sm"
               variant="ghost"
               aria-expanded={showComments}
-              aria-label={`Comments (${post.comment_count})`}
+              aria-label={tc('Comments (:count)', post.comment_count)}
               className="text-muted-foreground"
               onClick={() => setShowComments((value) => !value)}
             >

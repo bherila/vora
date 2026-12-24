@@ -54,24 +54,24 @@ enum SitePreference: string
     public function label(): string
     {
         return match ($this) {
-            self::GuestHome => 'Home page for signed-out visitors',
-            self::SignedInHome => 'Where signed-in people start',
-            self::LibraryAccess => 'Who can use the Library',
-            self::LibraryName => 'What the Library is called',
-            self::GallerySort => 'Default order of Event galleries',
-            self::Accent => 'Site color',
+            self::GuestHome => __('Home page for signed-out visitors'),
+            self::SignedInHome => __('Where signed-in people start'),
+            self::LibraryAccess => __('Who can use the Library'),
+            self::LibraryName => __('What the Library is called'),
+            self::GallerySort => __('Default order of Event galleries'),
+            self::Accent => __('Site color'),
         };
     }
 
     public function description(): string
     {
         return match ($this) {
-            self::GuestHome => 'What someone sees at the site address before signing in.',
-            self::SignedInHome => 'The page people land on after signing in. If its feature is off, they start at the next available page.',
-            self::LibraryAccess => 'Everyone lets every account save and upload to its own Library. Otherwise, admins enable it per account on Users.',
-            self::LibraryName => 'Used everywhere pages name it: the account menu, Library pages, uploads, Save and bulk actions. Its groups are always called collections.',
-            self::GallerySort => 'People can still switch the order while browsing.',
-            self::Accent => 'Colors the top bar, headings and admin sidebar, in light and dark.',
+            self::GuestHome => __('What someone sees at the site address before signing in.'),
+            self::SignedInHome => __('The page people land on after signing in. If its feature is off, they start at the next available page.'),
+            self::LibraryAccess => __('Everyone lets every account save and upload to its own Library. Otherwise, admins enable it per account on Users.'),
+            self::LibraryName => __('Used everywhere pages name it: the account menu, Library pages, uploads, Save and bulk actions. Its groups are always called collections.'),
+            self::GallerySort => __('People can still switch the order while browsing.'),
+            self::Accent => __('Colors the top bar, headings and admin sidebar, in light and dark.'),
         };
     }
 
@@ -79,17 +79,17 @@ enum SitePreference: string
     public function optionLabel(string $option): string
     {
         return match ($this->value.'.'.$option) {
-            'guest_home.home_page' => 'Home page',
-            'guest_home.event_welcome' => 'Event welcome',
-            'signed_in_home.events' => 'Events',
-            'signed_in_home.feed' => 'Feed',
-            'signed_in_home.settings' => 'Settings',
-            'library_access.per_account' => 'Accounts an admin enables',
-            'library_access.everyone' => 'Everyone',
-            'library_name.library' => 'Library',
-            'library_name.my_collection' => 'My collection',
-            'gallery_sort.taken' => 'Time taken',
-            'gallery_sort.recent' => 'Recently uploaded',
+            'guest_home.home_page' => __('Home page'),
+            'guest_home.event_welcome' => __('Event welcome'),
+            'signed_in_home.events' => __('Events'),
+            'signed_in_home.feed' => __('Feed'),
+            'signed_in_home.settings' => __('Settings'),
+            'library_access.per_account' => __('Accounts an admin enables'),
+            'library_access.everyone' => __('Everyone'),
+            'library_name.library' => __('Library'),
+            'library_name.my_collection' => __('My collection'),
+            'gallery_sort.taken' => __('Time taken'),
+            'gallery_sort.recent' => __('Recently uploaded'),
             default => $this === self::Accent ? Accent::from($option)->label() : $option,
         };
     }
@@ -101,7 +101,7 @@ enum SitePreference: string
     public function optionNotice(string $option): ?string
     {
         return match ($this->value.'.'.$option) {
-            'library_access.everyone' => 'Every account will be able to save and upload to its own Library, which uses storage.',
+            'library_access.everyone' => __('Every account will be able to save and upload to its own Library, which uses storage.'),
             default => null,
         };
     }

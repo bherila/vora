@@ -11,6 +11,10 @@
     {
       "name": "react-hooks-js",
       "specifier": "eslint-plugin-react-hooks"
+    },
+    {
+      "name": "vora",
+      "specifier": "./tools/oxlint/translated-text.mjs"
     }
   ],
   "categories": {
@@ -95,10 +99,19 @@
     },
     {
       "files": [
+        "resources/js/**/*.tsx"
+      ],
+      "rules": {
+        "vora/translated-text": "error"
+      }
+    },
+    {
+      "files": [
         "**/*.test.{ts,tsx}"
       ],
       "rules": {
-        "typescript/unbound-method": "off"
+        "typescript/unbound-method": "off",
+        "vora/translated-text": "off"
       }
     }
   ]

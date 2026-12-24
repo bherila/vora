@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { candidates, PhotoReviewBatch } from '@/events/PhotoReviewBatch';
 import type { EventMediaItem } from '@/events/types';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t, tc } from '@/lib/i18n';
 
 export function pendingUpload(item: EventMediaItem): item is EventMediaItem & { review: NonNullable<EventMediaItem['review']> } {
   return item.purpose === 'event' && item.upload_status === 'ready' && item.submitted !== false
@@ -30,11 +31,11 @@ export function useGridReview(enabled: boolean, onFinished: () => void) {
     setRejecting(true);
     const errors = await runReviewBatch(batch.targets, async ({ id, version }) => {
       const response: unknown = await fetchWrapper.post(...reviewRequest(id, version, { action: 'reject', note, pendingEventReview: true }));
-      return typeof response === 'object' && response !== null && 'success' in response && response.success === true ? null : 'Rejection was not confirmed.';
+      return typeof response === 'object' && response !== null && 'success' in response && response.success === true ? null : t('Rejection was not confirmed.');
     });
     const total = batch.targets.length;
-    if (!errors.length) toast.success(`Rejected ${total} ${total === 1 ? 'upload' : 'uploads'}.`);
-    else toast.error(`Rejected ${total - errors.length} of ${total}. Check the refreshed queue.`);
+    if (!errors.length) toast.success(tc('Rejected :count upload.|Rejected :count uploads.', total));
+    else toast.error(tc('Rejected :total of :count. Check the refreshed queue.', total, { total: total - errors.length }));
     running.current = false;
     setRejecting(false);
     finish();
@@ -48,22 +49,22 @@ export function useGridReview(enabled: boolean, onFinished: () => void) {
     const single = placement === 'tile' || placement === 'details';
     const approve = (): void => setBatch({ action: 'approve', photos, single });
     if (placement === 'page') return photos.length > 0 && <Button onClick={approve}>
-      <Images aria-hidden="true" />Review photos in bulk
+      <Images aria-hidden="true" />{t('Review photos in bulk')}
     </Button>;
     const ask = (): void => setBatch({ action: 'reject', single, targets: pending.map(({ id, review }) => ({ id, version: review.review_version })) });
     if (!single) return <>
-      {photos.length > 0 && <Button size="sm" onClick={approve}>Approve selected ({photos.length})</Button>}
-      <Button size="sm" variant="destructive" onClick={ask}>Reject selected ({pending.length})</Button>
-      {photos.length < pending.length && <span className="text-xs">Open the other uploads individually to approve.</span>}
+      {photos.length > 0 && <Button size="sm" onClick={approve}>{tc('Approve selected (:count)', photos.length)}</Button>}
+      <Button size="sm" variant="destructive" onClick={ask}>{tc('Reject selected (:count)', pending.length)}</Button>
+      {photos.length < pending.length && <span className="text-xs">{t('Open the other uploads individually to approve.')}</span>}
     </>;
     const item = pending[0]!;
     const name = item.title || item.review.original_filename;
     const tile = placement === 'tile';
     return <div className={tile ? 'pointer-events-none absolute inset-x-0 bottom-0 flex justify-between gap-1 bg-gradient-to-t from-black/70 p-1' : 'flex flex-wrap gap-1'}>
       {photos.length > 0 && <Button type="button" size={tile ? 'icon' : 'sm'} className="pointer-events-auto rounded-full bg-emerald-700 text-white hover:bg-emerald-800"
-        aria-label={`Approve ${name}`} title="Approve" onClick={approve}>{tile ? <Check aria-hidden="true" /> : 'Approve'}</Button>}
+        aria-label={t('Approve :name', { name })} title={t('Approve')} onClick={approve}>{tile ? <Check aria-hidden="true" /> : t('Approve')}</Button>}
       <Button type="button" size={tile ? 'icon' : 'sm'} variant="destructive" className="pointer-events-auto ml-auto rounded-full"
-        aria-label={`Reject ${name}`} title="Reject" onClick={ask}>{tile ? <X aria-hidden="true" /> : 'Reject'}</Button>
+        aria-label={t('Reject :name', { name })} title={t('Reject')} onClick={ask}>{tile ? <X aria-hidden="true" /> : t('Reject')}</Button>
     </div>;
   };
 

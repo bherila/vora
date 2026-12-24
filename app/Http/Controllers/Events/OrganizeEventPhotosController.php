@@ -48,14 +48,14 @@ final class OrganizeEventPhotosController extends Controller
             }
             $photos = $query->orderBy('media.id')->limit(1001)->lockForUpdate()->get();
             abort_if($photos->isEmpty() || (isset($params['files']) && $photos->count() !== count($params['files'])), 409,
-                'No matching photos or the selection changed. Select approved photos from one Event.');
+                __('No matching photos or the selection changed. Select approved photos from one Event.'));
             $cards = null;
             if ($action === 'group') {
                 [$photos, $cards] = $this->wholeGroups($actor, $versions, $source, $photos);
             }
-            abort_if($photos->count() > 1000, 422, 'Choose up to 1,000 photos at a time.');
+            abort_if($photos->count() > 1000, 422, __('Choose up to 1,000 photos at a time.'));
             $cover = $photos->firstWhere('ulid', $params['cover'] ?? '');
-            abort_if($action === 'group' && (! $cover || $photos->count() < 2), 422, 'Select at least two photos and choose one as the cover.');
+            abort_if($action === 'group' && (! $cover || $photos->count() < 2), 422, __('Select at least two photos and choose one as the cover.'));
             if ($moving) {
                 $edits->checkMove($actor, $photos, $destination);
             }
@@ -90,7 +90,7 @@ final class OrganizeEventPhotosController extends Controller
     private function wholeGroups(User $actor, EventPhotoVersions $versions, Event $source, Collection $selected): array
     {
         $anchors = $selected->unique(fn (Media $photo): string => EventPhotoVersions::partitionKey($photo));
-        abort_if($anchors->count() < 2, 422, 'These photos are already in one group. Select another photo or group to merge with it.');
+        abort_if($anchors->count() < 2, 422, __('These photos are already in one group. Select another photo or group to merge with it.'));
         $photos = $versions->visiblePhotos($actor)->where('media.event_id', $source->id)
             ->where(function (Builder $groups) use ($versions, $anchors): void {
                 foreach ($anchors as $anchor) {
@@ -98,7 +98,7 @@ final class OrganizeEventPhotosController extends Controller
                 }
             })->orderBy('media.id')->limit(1001)->lockForUpdate()->get();
         abort_if(! $actor->isAdmin() && $photos->contains(fn (Media $photo): bool => $photo->user_id !== $actor->id), 409,
-            'A selected group includes other people\'s versions. Ask an Event admin to merge it.');
+            __('A selected group includes other people\'s versions. Ask an Event admin to merge it.'));
 
         return [$photos, $anchors->count()];
     }

@@ -88,7 +88,7 @@ class AuthorshipInviteController extends Controller
     {
         $current = $request->user();
         if (! $current instanceof User || $storyAuthor->user_id !== $current->id || $storyAuthor->status !== StoryAuthor::STATUS_PENDING) {
-            return response()->json(['success' => false, 'message' => 'Invitation unavailable.'], 404);
+            return response()->json(['success' => false, 'message' => __('Invitation unavailable.')], 404);
         }
 
         // If the owner deactivated, was disabled, or deleted their account after
@@ -96,10 +96,10 @@ class AuthorshipInviteController extends Controller
         // by an inactive account — mirror the follow-request inactive guard.
         $owner = $storyAuthor->story?->user;
         if (! $owner instanceof User || $owner->isDeactivated() || ! $owner->canLogin()) {
-            return response()->json(['success' => false, 'message' => 'Invitation unavailable.'], 404);
+            return response()->json(['success' => false, 'message' => __('Invitation unavailable.')], 404);
         }
         if (! BlockGraph::canViewIdentity($current, $owner->id)) {
-            return response()->json(['success' => false, 'message' => 'Invitation unavailable.'], 404);
+            return response()->json(['success' => false, 'message' => __('Invitation unavailable.')], 404);
         }
 
         $storyAuthor->status = StoryAuthor::STATUS_ACCEPTED;
@@ -121,7 +121,7 @@ class AuthorshipInviteController extends Controller
     {
         $current = $request->user();
         if (! $current instanceof User || $storyAuthor->user_id !== $current->id || $storyAuthor->status !== StoryAuthor::STATUS_PENDING) {
-            return response()->json(['success' => false, 'message' => 'Invitation unavailable.'], 404);
+            return response()->json(['success' => false, 'message' => __('Invitation unavailable.')], 404);
         }
 
         $storyAuthor->delete();

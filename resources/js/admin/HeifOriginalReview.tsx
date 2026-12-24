@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { ProtectedImage } from '@/components/protected-image';
 import { Button } from '@/components/ui/button';
+import { t } from '@/lib/i18n';
 import { prepareHeifPreview } from '@/media/heifPhoto';
 import { type AdminMediaItem } from '@/media/types';
 import { safeHttpsUrl, safeLocalBlobUrl } from '@/security/dom-url';
@@ -31,12 +32,12 @@ export function originalUrl(value: string | null, page: Pick<Location, 'hostname
 }
 
 async function originalBlob(response: Response, limit: number): Promise<Blob> {
-  if (!response.ok) throw new Error('Could not fetch the original. Refresh the review queue and try again.');
+  if (!response.ok) throw new Error(t('Could not fetch the original. Refresh the review queue and try again.'));
   const length = Number(response.headers.get('Content-Length'));
-  if (length > limit) throw new Error('The original exceeds the photo review size limit.');
+  if (length > limit) throw new Error(t('The original exceeds the photo review size limit.'));
   if (response.body === null) {
     const blob = await response.blob();
-    if (blob.size > limit) throw new Error('The original exceeds the photo review size limit.');
+    if (blob.size > limit) throw new Error(t('The original exceeds the photo review size limit.'));
     return blob;
   }
   const reader = response.body.getReader();
@@ -47,7 +48,7 @@ async function originalBlob(response: Response, limit: number): Promise<Blob> {
       const result = await reader.read();
       if (result.done) break;
       size += result.value.byteLength;
-      if (size > limit) throw new Error('The original exceeds the photo review size limit.');
+      if (size > limit) throw new Error(t('The original exceeds the photo review size limit.'));
       chunks.push(new Uint8Array(result.value));
     }
   } finally { await reader.cancel(); reader.releaseLock(); }
@@ -59,7 +60,7 @@ let previousOriginalCheck: Promise<void> = Promise.resolve();
 /** Decode stored original bytes independently of the uploader-supplied preview. */
 async function decodeOriginal(item: HeifOriginalReviewProps['item'], signal: AbortSignal): Promise<Blob> {
   const url = originalUrl(item.download_url);
-  if (url === null) throw new Error('The original is unavailable. Refresh the review queue and try again.');
+  if (url === null) throw new Error(t('The original is unavailable. Refresh the review queue and try again.'));
   let release = (): void => {};
   const previous = previousOriginalCheck;
   previousOriginalCheck = new Promise<void>((resolve) => { release = resolve; });
@@ -68,7 +69,7 @@ async function decodeOriginal(item: HeifOriginalReviewProps['item'], signal: Abo
     signal.throwIfAborted();
     const response = await fetch(url, { signal, credentials: 'omit', cache: 'no-store' });
     const source = await originalBlob(response, Math.min(item.size_bytes ?? 25 * 1024 * 1024, 25 * 1024 * 1024));
-    if (item.size_bytes !== null && source.size !== item.size_bytes) throw new Error('The original changed. Refresh the review queue and try again.');
+    if (item.size_bytes !== null && source.size !== item.size_bytes) throw new Error(t('The original changed. Refresh the review queue and try again.'));
     const jpeg = await prepareHeifPreview(new File([source], item.original_filename, { type: item.mime_type }), signal);
     signal.throwIfAborted();
     return jpeg;
@@ -92,10 +93,10 @@ export function StoredHeifImage({ item, onVerified, onFailed, alt, className }: 
       if (controller.signal.aborted) return;
       raw = URL.createObjectURL(jpeg);
       const safe = safeLocalBlobUrl(raw);
-      if (!safe) throw new Error('Could not display the original photo.');
+      if (!safe) throw new Error(t('Could not display the original photo.'));
       setPreview(safe);
     }).catch((error: unknown) => {
-      if (!controller.signal.aborted) failure.current(error instanceof Error ? error.message : 'Could not check the original.');
+      if (!controller.signal.aborted) failure.current(error instanceof Error ? error.message : t('Could not check the original.'));
     });
     return () => {
       controller.abort();
@@ -103,7 +104,7 @@ export function StoredHeifImage({ item, onVerified, onFailed, alt, className }: 
     };
   }, [source]);
   return preview && <ProtectedImage src={preview} alt={alt} className={className} onLoad={onVerified}
-    onError={() => onFailed('Could not display the original photo. Refresh and try again.')} />;
+    onError={() => onFailed(t('Could not display the original photo. Refresh and try again.'))} />;
 }
 
 export function HeifOriginalReview({ item, onVerified, automatic = false }: HeifOriginalReviewProps) {
@@ -112,14 +113,14 @@ export function HeifOriginalReview({ item, onVerified, automatic = false }: Heif
   const [error, setError] = useState<string | null>(null);
   const failed = (message: string): void => { setError(message); setStarted(false); };
   return <div className="grid gap-2 p-3">
-    <p className="text-xs font-medium">Uploader preview — check the original file before approving.</p>
-    {item.url && <ProtectedImage src={item.url} alt="Uploader-supplied HEIC/HEIF preview" className="max-h-40 w-full object-contain" />}
+    <p className="text-xs font-medium">{t('Uploader preview — check the original file before approving.')}</p>
+    {item.url && <ProtectedImage src={item.url} alt={t('Uploader-supplied HEIC/HEIF preview')} className="max-h-40 w-full object-contain" />}
     <Button type="button" size="sm" variant="outline" onClick={() => { setError(null); setStarted(true); }} disabled={started}>
-      {checked ? 'Original checked' : started ? 'Checking original…' : 'Check original'}
+      {checked ? t('Original checked') : started ? t('Checking original…') : t('Check original')}
     </Button>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-    {started && <div className="grid gap-1">{checked && <p className="text-xs font-medium">Original file decoded here — review this image before approving.</p>}
-      <StoredHeifImage item={item} alt="Verified preview decoded from the stored original" className="max-h-64 w-full object-contain"
+    {started && <div className="grid gap-1">{checked && <p className="text-xs font-medium">{t('Original file decoded here — review this image before approving.')}</p>}
+      <StoredHeifImage item={item} alt={t('Verified preview decoded from the stored original')} className="max-h-64 w-full object-contain"
         onVerified={() => { setChecked(true); onVerified(); }} onFailed={failed} />
     </div>}
   </div>;

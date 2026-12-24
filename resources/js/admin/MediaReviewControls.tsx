@@ -1,17 +1,18 @@
 import type { ReviewAction } from '@/admin/mediaReview';
 import { RejectButton, type RejectCopy, RejectDialog, ReviewControls } from '@/admin/ReviewControls';
+import { t, tc } from '@/lib/i18n';
 
-const MEDIA_REJECTION = 'Rejection hides the upload and removes its processing copies. Other uploads sharing the same verified original will also be rejected.';
+const MEDIA_REJECTION = t('Rejection hides the upload and removes its processing copies. Other uploads sharing the same verified original will also be rejected.');
 
 function mediaRejectCopy(count: number | undefined): RejectCopy {
   return {
-    title: count === undefined ? 'Reject this upload?' : `Reject ${count} ${count === 1 ? 'item' : 'items'}?`,
+    title: count === undefined ? t('Reject this upload?') : tc('Reject :count item?|Reject :count items?', count),
     description: MEDIA_REJECTION,
   };
 }
 
 function bulkHint(count: number | undefined) {
-  return count !== undefined && <p className="text-sm text-muted-foreground">This reason applies to selected items without a review note. Each item keeps its own note.</p>;
+  return count !== undefined && <p className="text-sm text-muted-foreground">{t('This reason applies to selected items without a review note. Each item keeps its own note.')}</p>;
 }
 
 interface RejectProps {
@@ -26,7 +27,7 @@ export function RejectMediaButton({ busy, count, note, onReject }: RejectProps) 
     {...mediaRejectCopy(count)}
     busy={busy}
     disabled={count === 0}
-    label={count === undefined ? 'Reject' : 'Reject selected'}
+    label={count === undefined ? t('Reject') : t('Reject selected')}
     note={note}
     hint={bulkHint(count)}
     onReject={onReject}
@@ -54,7 +55,7 @@ export function MediaReviewControls({ busy, canApprove, restore, note, onNoteCha
   return <ReviewControls
     busy={busy}
     canApprove={canApprove}
-    approveLabel={restore ? 'Restore visibility' : 'Approve'}
+    approveLabel={restore ? t('Restore visibility') : t('Approve')}
     note={note}
     onNoteChange={onNoteChange}
     onReview={onReview}

@@ -1,5 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
+import { t } from '@/lib/i18n';
+import { tx } from '@/lib/i18n-rich';
 import { prefersReducedMotion } from '@/lib/utils';
 import { HlsVideoPlayer } from '@/media/HlsVideoPlayer';
 import type { LiveStatus } from '@/media/types';
@@ -51,9 +53,9 @@ export function LivePhotoView({ still, live }: LivePhotoViewProps) {
       className="pointer-events-none absolute inset-0 size-full object-contain" onEnded={stop} onError={() => { setFailed(true); stop(); }} />}
     <button type="button" className="absolute left-2 top-2 rounded bg-black/65 px-1.5 py-0.5 text-xs font-semibold tracking-wide text-white disabled:opacity-60"
       aria-pressed={playing} disabled={masterUrl === null}
-      title={masterUrl === null ? (failed ? 'The Live Photo’s motion could not be played.' : 'The Live Photo’s motion is still being prepared.') : 'Play the Live Photo'}
+      title={masterUrl === null ? (failed ? t('The Live Photo’s motion could not be played.') : t('The Live Photo’s motion is still being prepared.')) : t('Play the Live Photo')}
       onClick={() => (playing ? stop() : start())}>
-      LIVE<span className="sr-only">{playing ? ': playing; select to stop' : ': play the motion'}</span>
+      {playing ? tx('LIVE<span>: playing; select to stop</span>', { span: (text) => <span className="sr-only">{text}</span> }) : tx('LIVE<span>: play the motion</span>', { span: (text) => <span className="sr-only">{text}</span> })}
     </button>
   </div>;
 }

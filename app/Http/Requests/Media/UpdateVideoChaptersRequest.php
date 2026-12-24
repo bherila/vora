@@ -44,8 +44,8 @@ class UpdateVideoChaptersRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'chapters.*.start_ms.distinct' => 'Two chapters start at the same time.',
-            'chapters.*.title.not_regex' => 'Chapter titles must be a single line.',
+            'chapters.*.start_ms.distinct' => __('Two chapters start at the same time.'),
+            'chapters.*.title.not_regex' => __('Chapter titles must be a single line.'),
         ];
     }
 
@@ -58,7 +58,7 @@ class UpdateVideoChaptersRequest extends FormRequest
             }
             $starts = array_map(fn (mixed $chapter): mixed => is_array($chapter) ? ($chapter['start_ms'] ?? null) : null, $chapters);
             if (! in_array(0, array_map('intval', $starts), true)) {
-                $validator->errors()->add('chapters', 'The first chapter must start at 0:00.');
+                $validator->errors()->add('chapters', __('The first chapter must start at 0:00.'));
             }
         });
     }

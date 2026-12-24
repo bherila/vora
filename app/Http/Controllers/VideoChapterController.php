@@ -35,7 +35,7 @@ class VideoChapterController extends Controller
     public function update(UpdateVideoChaptersRequest $request, string $ulid): JsonResponse
     {
         $media = $this->findViewable($request, $ulid);
-        abort_unless(Gate::allows('editChapters', $media), 403, 'Only the uploader can edit chapters.');
+        abort_unless(Gate::allows('editChapters', $media), 403, __('Only the uploader can edit chapters.'));
 
         $chapters = $request->chapters();
         $this->hls->ensureVideoMetadata($media);
@@ -44,7 +44,7 @@ class VideoChapterController extends Controller
             foreach ($chapters as $index => $chapter) {
                 if ($chapter['start_ms'] >= $duration) {
                     throw ValidationException::withMessages([
-                        "chapters.{$index}.start_ms" => 'A chapter starts after the end of the video.',
+                        "chapters.{$index}.start_ms" => __('A chapter starts after the end of the video.'),
                     ]);
                 }
             }
@@ -64,7 +64,7 @@ class VideoChapterController extends Controller
     public function sceneSuggestions(SceneSuggestionsRequest $request, string $ulid): JsonResponse
     {
         $media = $this->findViewable($request, $ulid);
-        abort_unless(Gate::allows('editChapters', $media), 403, 'Only the uploader can edit chapters.');
+        abort_unless(Gate::allows('editChapters', $media), 403, __('Only the uploader can edit chapters.'));
 
         $result = $this->suggestions->suggestions($media, $request->minGapMs());
         $data = array_map(fn (array $suggestion): array => [
@@ -86,7 +86,7 @@ class VideoChapterController extends Controller
     public function sceneThumbnail(Request $request, string $ulid, int $ms): RedirectResponse
     {
         $media = $this->findViewable($request, $ulid);
-        abort_unless(Gate::allows('editChapters', $media), 404, 'Not found.');
+        abort_unless(Gate::allows('editChapters', $media), 404, __('Not found.'));
 
         $name = "scenes/{$ms}.jpg";
         $analysis = $this->hls->sceneAnalysis($media);
@@ -95,7 +95,7 @@ class VideoChapterController extends Controller
             || in_array($name, array_column($analysis['blackSegments'], 'thumbnail'), true)
         );
         $url = $named ? $this->hls->sceneThumbnailUrl($media, $name) : null;
-        abort_if($url === null, 404, 'Not found.');
+        abort_if($url === null, 404, __('Not found.'));
 
         return redirect()->away($url, 302)->header('Cache-Control', 'private, max-age=300');
     }
@@ -103,7 +103,7 @@ class VideoChapterController extends Controller
     public function vtt(Request $request, string $ulid): Response
     {
         $media = $this->findViewable($request, $ulid);
-        abort_unless($media->type->isVideo(), 404, 'Not found.');
+        abort_unless($media->type->isVideo(), 404, __('Not found.'));
 
         return response($this->chapters->toWebVtt($media->chapters()->get(), $media->video_duration_ms), 200, [
             'Content-Type' => 'text/vtt; charset=UTF-8',
@@ -122,7 +122,7 @@ class VideoChapterController extends Controller
         $viewer = $request->user();
         if ($viewer instanceof User && $media->user_id !== $viewer->id
             && $this->restrictions->denies($viewer, RestrictionCapability::MediaView)) {
-            abort(403, 'Your account is restricted from viewing media.');
+            abort(403, __('Your account is restricted from viewing media.'));
         }
 
         return $media;

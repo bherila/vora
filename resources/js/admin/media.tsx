@@ -18,11 +18,15 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { fetchWrapper } from '@/fetchWrapper';
 import { moduleEnabled } from '@/instance';
+import { audienceName } from '@/lib/audience';
+import { t, tc } from '@/lib/i18n';
+import { tx } from '@/lib/i18n-rich';
 import { CroppedImage } from '@/media/CroppedImage';
 import { isHeifMimeType } from '@/media/heifPhoto';
 import { HlsVideoPlayer } from '@/media/HlsVideoPlayer';
 import { withLivePlayback } from '@/media/LivePhotoView';
 import { MediaPlayer } from '@/media/MediaPlayer';
+import { mediaTypeLabel } from '@/media/types';
 import { type AdminMediaItem, formatBytes, type ModerationStatusValue, type PagedResponse } from '@/media/types';
 
 /** A moderation status, everything, or the photos with a solid border (boldest crop first). */
@@ -121,7 +125,7 @@ function holdsPlace(item: AdminMediaItem, filter: StatusFilter): boolean {
 }
 
 function getErrorMessage(err: unknown): string {
-  return typeof err === 'string' ? err : 'Request failed.';
+  return typeof err === 'string' ? err : t('Request failed.');
 }
 
 function badgeClass(status: ModerationStatusValue): string {
@@ -139,9 +143,9 @@ function ClipReview({ src }: { src: string }) {
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
   return <details onToggle={(event) => setOpen(event.currentTarget.open)}>
-    <summary className="cursor-pointer text-sm">Review Live Photo with sound</summary>
+    <summary className="cursor-pointer text-sm">{t('Review Live Photo with sound')}</summary>
     {open && <HlsVideoPlayer src={src} controls className="max-h-64 w-full" onError={() => setFailed(true)} />}
-    {failed && <p role="alert">Clip playback failed. Reload and check the audio before approving.</p>}
+    {failed && <p role="alert">{t('Clip playback failed. Reload and check the audio before approving.')}</p>}
   </details>;
 }
 
@@ -550,7 +554,7 @@ export function AdminMediaPage() {
           // review version, no stream from the old copy) to be checked again.
           showChanged(item.id, refusal.data);
         }
-        return typeof refusal.message === 'string' && refusal.message !== '' ? refusal.message : 'Request failed.';
+        return typeof refusal.message === 'string' && refusal.message !== '' ? refusal.message : t('Request failed.');
       }
       const response = result.data as ModerateResponse | null;
       if (!response?.data) {
@@ -620,7 +624,7 @@ export function AdminMediaPage() {
 
   const setBorderIgnored = async (item: AdminMediaItem, showWhole: boolean): Promise<void> => {
     const error = await sendBorder(item, showWhole);
-    if (error === null) toast.success(showWhole ? 'This photo is shown whole.' : 'This photo is shown without its border.');
+    if (error === null) toast.success(showWhole ? t('This photo is shown whole.') : t('This photo is shown without its border.'));
     else toast.error(error);
   };
 
@@ -642,11 +646,11 @@ export function AdminMediaPage() {
 
   const moderate = async (item: AdminMediaItem, action: ModerationAction, note: string): Promise<void> => {
     if ((action === 'approve' || action === 'restore') && needsOriginalCheck(item)) {
-      toast.error('Check the stored original before approving this HEIC/HEIF photo.');
+      toast.error(t('Check the stored original before approving this HEIC/HEIF photo.'));
       return;
     }
     const error = await send(item, action, applyExpected(item, action), note);
-    if (error === null) toast.success(`Media ${EXPECTED_STATUS[action]}.`);
+    if (error === null) toast.success(t('Media :expected_status.', { expected_status: EXPECTED_STATUS[action] }));
     else toast.error(error);
   };
 
@@ -673,10 +677,11 @@ export function AdminMediaPage() {
     setBulkRunning(false);
 
     const done = run.length - errors.length;
-    const what = `${done} ${done === 1 ? 'photo' : 'photos'}`;
-    const summary = showWhole ? `${what} shown whole.` : `${what} shown without ${done === 1 ? 'its' : 'their'} border.`;
+    const summary = showWhole
+      ? tc(':count photo shown whole.|:count photos shown whole.', done)
+      : tc(':count photo shown without its border.|:count photos shown without their border.', done);
     if (errors.length === 0) toast.success(summary);
-    else toast.error(`${summary} ${errors.length} failed: ${[...new Set(errors)].join(' ')}`);
+    else toast.error(`${summary} ${tc(':count failed: :errors', errors.length, { errors: [...new Set(errors)].join(' ') })}`);
   };
 
   // Every selected row is updated at once; the requests go out at most
@@ -687,7 +692,7 @@ export function AdminMediaPage() {
     const unchecked = action === 'approve' ? targets.filter(needsOriginalCheck) : [];
     const run = targets.filter((item) => !unchecked.includes(item));
     if (unchecked.length > 0) {
-      toast.error(`${unchecked.length} HEIC/HEIF ${unchecked.length === 1 ? 'photo was' : 'photos were'} left selected: check the stored original before approving.`);
+      toast.error(tc(':count HEIC/HEIF photo was left selected: check the stored original before approving.|:count HEIC/HEIF photos were left selected: check the stored original before approving.', unchecked.length));
     }
     if (run.length === 0) return;
     setBulkRunning(true);
@@ -695,31 +700,33 @@ export function AdminMediaPage() {
     const errors = await runReviewBatch(run, (item) => send(item, action, undos.get(item.id)!, notes[item.id]?.trim() || reason));
     setBulkRunning(false);
 
-    const verb = action === 'approve' ? 'Approved' : 'Rejected';
+    const approved = action === 'approve';
     const done = run.length - errors.length;
     if (errors.length === 0) {
-      toast.success(`${verb} ${done} ${done === 1 ? 'item' : 'items'}.`);
+      toast.success(approved ? tc('Approved :count item.|Approved :count items.', done) : tc('Rejected :count item.|Rejected :count items.', done));
     } else {
-      toast.error(`${verb} ${done} of ${run.length}. ${errors.length} failed and ${errors.length === 1 ? 'is' : 'are'} back in the list: ${[...new Set(errors)].join(' ')}`);
+      toast.error([
+        approved ? t('Approved :done of :total.', { done, total: run.length }) : t('Rejected :done of :total.', { done, total: run.length }),
+        tc(':count failed and is back in the list: :errors|:count failed and are back in the list: :errors', errors.length, { errors: [...new Set(errors)].join(' ') }),
+      ].join(' '));
     }
   };
 
   return (
     <AdminPage
-      title="Media review"
-      description="Check that uploaded photos and videos follow the Terms of Service and Acceptable Use Policy. Uploaders cannot see this review status."
+      title={t('Media review')}
+      description={t('Check that uploaded photos and videos follow the Terms of Service and Acceptable Use Policy. Uploaders cannot see this review status.')}
     >
       <ExploreSettingsCard />
       <MediaTagSettings />
       {preparingVideos > 0 && (
         <p role="status" className="mb-6 text-sm text-muted-foreground">
-          {preparingVideos} {preparingVideos === 1 ? 'video is' : 'videos are'} being prepared for review and will appear here shortly.
+          {tc(':count video is being prepared for review and will appear here shortly.|:count videos are being prepared for review and will appear here shortly.', preparingVideos)}
         </p>
       )}
       {scanStatus?.truncated && (
         <p role="alert" className="mb-6 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-800">
-          Duplicate signals cover only the newest {scanStatus.scanned_media_count} eligible photos.
-          Review the cluster page for the bounded scan details.
+          {tc('Duplicate signals cover only the newest :count eligible photos. Review the cluster page for the bounded scan details.', scanStatus.scanned_media_count)}
         </p>
       )}
 
@@ -742,37 +749,37 @@ export function AdminMediaPage() {
       </div>
       {uploaderId !== null && (
         <div className="-mt-2 mb-6">
-          <AccountFilterNotice label="Uploads by" id={uploaderId} account={uploader} onClear={() => { writeUrlFilter('user_id', '', ''); setUploaderId(null); }} />
+          <AccountFilterNotice label={t('Uploads by')} id={uploaderId} account={uploader} onClear={() => { writeUrlFilter('user_id', '', ''); setUploaderId(null); }} />
         </div>
       )}
       {leavesOutEventQueue() && (
         <p className="-mt-4 mb-6 text-sm text-muted-foreground">
-          Event uploads awaiting review are left out. <a className="underline underline-offset-4" href="/events?review=1">Review them in Events</a> or <a className="underline underline-offset-4" href={withEventQueueHref(filter, uploaderId)}>show them here</a>.
+          {tx('Event uploads awaiting review are left out. <a>Review them in Events</a> or <a2>show them here</a2>.', { a: (text) => <a className="underline underline-offset-4" href="/events?review=1">{text}</a>, a2: (text) => <a className="underline underline-offset-4" href={withEventQueueHref(filter, uploaderId)}>{text}</a> })}
         </p>
       )}
       {filter === 'borders' && (
         <p className="-mt-4 mb-6 text-sm text-muted-foreground">
-          Borders lists photos with a solid frame or band of one colour around the picture, the widest first. When photo borders are on, viewers see each one cropped to the picture inside, unless you choose to show it whole.
+          {t('Borders lists photos with a solid frame or band of one colour around the picture, the widest first. When photo borders are on, viewers see each one cropped to the picture inside, unless you choose to show it whole.')}
         </p>
       )}
 
       {loading ? (
-        <p className="text-muted-foreground">Loading…</p>
+        <p className="text-muted-foreground">{t('Loading…')}</p>
       ) : items.length === 0 && loadFailed ? (
         <div className="flex items-center gap-3 text-muted-foreground">
-          <p>The review queue could not be loaded.</p>
+          <p>{t('The review queue could not be loaded.')}</p>
           <Button type="button" size="sm" variant="outline" onClick={() => void load(filter)}>
-            Try again
+            {t('Try again')}
           </Button>
         </div>
       ) : items.length === 0 && filter === 'borders' ? (
         <p className="text-muted-foreground">
           {borderMode === 'off'
-            ? 'Solid photo borders are not read while MEDIA_PHOTO_BORDERS is off.'
-            : 'No photo has a solid border.'}
+            ? t('Solid photo borders are not read while MEDIA_PHOTO_BORDERS is off.')
+            : t('No photo has a solid border.')}
         </p>
       ) : items.length === 0 ? (
-        preparingVideos > 0 ? null : <p className="text-muted-foreground">Nothing to review here.</p>
+        preparingVideos > 0 ? null : <p className="text-muted-foreground">{t('Nothing to review here.')}</p>
       ) : (
         <>
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-md border border-border p-3">
@@ -782,13 +789,13 @@ export function AdminMediaPage() {
               indeterminate={shownSelected.length > 0 && !allSelected}
               onCheckedChange={(checked) => setSelected(checked === true ? new Set(items.map((item) => item.id)) : new Set())}
             />
-            Select all on page
+            {t('Select all on page')}
           </label>
           <span className="text-sm text-muted-foreground" aria-live="polite">
-            {shownSelected.length} selected
+            {tc(':count selected', shownSelected.length)}
           </span>
           <Button type="button" size="sm" disabled={shownSelected.length === 0 || bulkRunning || shownSelected.some(restricted)} onClick={() => void moderateSelected('approve')}>
-            Approve selected
+            {t('Approve selected')}
           </Button>
           <RejectMediaButton
             key={reviewTargets.map((item) => item.id).join(',')}
@@ -805,7 +812,7 @@ export function AdminMediaPage() {
                 disabled={bulkRunning || !shownSelected.some((item) => item.border_crop != null && item.border_ignored !== true)}
                 onClick={() => void setSelectedBordersIgnored(true)}
               >
-                Show selected whole
+                {t('Show selected whole')}
               </Button>
               <Button
                 type="button"
@@ -814,7 +821,7 @@ export function AdminMediaPage() {
                 disabled={bulkRunning || !shownSelected.some((item) => item.border_crop != null && item.border_ignored === true)}
                 onClick={() => void setSelectedBordersIgnored(false)}
               >
-                Crop selected borders
+                {t('Crop selected borders')}
               </Button>
             </>
           )}
@@ -828,7 +835,7 @@ export function AdminMediaPage() {
                     checked={selected.has(item.id)}
                     disabled={busy[item.id]}
                     onCheckedChange={(checked) => setRowSelected(item.id, checked === true)}
-                    aria-label={`Select ${item.title || item.original_filename}`}
+                    aria-label={t('Select :title', { title: item.title || item.original_filename })}
                   />
                   <span className="min-w-0 flex-1 truncate">{item.title || item.original_filename}</span>
                   <span className={`text-xs font-medium ${badgeClass(item.moderation_status)}`}>
@@ -839,7 +846,7 @@ export function AdminMediaPage() {
               <CardContent className="grid gap-3">
                 {changed.has(item.id) && (
                   <p role="status" className="rounded-md border border-amber-600/40 bg-amber-600/10 p-2 text-xs text-amber-700 dark:text-amber-400">
-                    This item changed after the page loaded (for a video, usually its copy for processing before review), so it was not approved. It is shown as it is now: check it again, then approve.
+                    {t('This item changed after the page loaded (for a video, usually its copy for processing before review), so it was not approved. It is shown as it is now: check it again, then approve.')}
                   </p>
                 )}
                 <div className="overflow-hidden rounded-md bg-muted">
@@ -851,12 +858,12 @@ export function AdminMediaPage() {
                 {item.display_url && !isHeifMimeType(item.mime_type) && (
                   <div className="grid gap-1">
                     <span className="text-xs text-muted-foreground">
-                      Display copy (shown in viewers — review this too)
+                      {t('Display copy (shown in viewers — review this too)')}
                     </span>
                     <div className="overflow-hidden rounded-md bg-muted">
                       <ProtectedImage
                         src={item.display_url}
-                        alt={`Display copy of ${item.title || item.original_filename}`}
+                        alt={t('Display copy of :title', { title: item.title || item.original_filename })}
                         className="max-h-64 w-full object-contain"
                       />
                     </div>
@@ -865,12 +872,12 @@ export function AdminMediaPage() {
                 {item.thumbnail_url && (
                   <div className="grid gap-1">
                     <span className="text-xs text-muted-foreground">
-                      Thumbnail/poster (shown in listings — review this too)
+                      {t('Thumbnail/poster (shown in listings — review this too)')}
                     </span>
                     <div className="overflow-hidden rounded-md bg-muted">
                       <ProtectedImage
                         src={item.thumbnail_url}
-                        alt={`Thumbnail for ${item.title || item.original_filename}`}
+                        alt={t('Thumbnail for :title', { title: item.title || item.original_filename })}
                         className="max-h-40 w-full object-contain"
                       />
                     </div>
@@ -880,16 +887,16 @@ export function AdminMediaPage() {
                   <div className="grid gap-1" data-testid="border-preview" data-media-id={item.id}>
                     {item.border_ignored ? (
                       <span className="text-xs text-muted-foreground">
-                        Solid border detected: keeps {Math.round(item.border_crop.width * 100)}% × {Math.round(item.border_crop.height * 100)}% of the image. Shown whole, as chosen by an admin.
+                        {t('Solid border detected: keeps :width% × :height% of the image. Shown whole, as chosen by an admin.', { width: Math.round(item.border_crop.width * 100), height: Math.round(item.border_crop.height * 100) })}
                       </span>
                     ) : (
                       <>
                         <span className="text-xs text-muted-foreground">
-                          Solid border detected: keeps {Math.round(item.border_crop.width * 100)}% × {Math.round(item.border_crop.height * 100)}% of the image. With photo borders on, it is shown like this:
+                          {t('Solid border detected: keeps :width% × :height% of the image. With photo borders on, it is shown like this:', { width: Math.round(item.border_crop.width * 100), height: Math.round(item.border_crop.height * 100) })}
                         </span>
                         <CroppedImage
                           src={(item.thumbnail_url ?? item.url) as string}
-                          alt={`Without its border: ${item.title || item.original_filename}`}
+                          alt={t('Without its border: :title', { title: item.title || item.original_filename })}
                           crop={item.border_crop}
                           className="max-h-80 w-full max-w-xs rounded-md bg-muted"
                         />
@@ -903,44 +910,43 @@ export function AdminMediaPage() {
                       disabled={borderBusy[item.id] === true}
                       onClick={() => { void setBorderIgnored(item, !item.border_ignored); }}
                     >
-                      {item.border_ignored ? 'Crop the border' : 'Show the whole image'}
+                      {item.border_ignored ? t('Crop the border') : t('Show the whole image')}
                     </Button>
                   </div>
                 )}
                 <dl className="text-xs text-muted-foreground">
                   <div className="flex justify-between">
-                    <dt>Uploader</dt>
-                    <dd>{item.user.id === null ? 'Former uploader' : <><a className="underline underline-offset-4" href={accountHref(item.user.id)}>{item.user.name}</a> ({item.user.email})</>}</dd>
+                    <dt>{t('Uploader')}</dt>
+                    <dd>{item.user.id === null ? t('Former uploader') : <><a className="underline underline-offset-4" href={accountHref(item.user.id)}>{item.user.name}</a> ({item.user.email})</>}</dd>
                   </div>
                   <div className="flex justify-between">
-                    <dt>Type / size</dt>
-                    <dd>{item.type} · {formatBytes(item.size_bytes)}</dd>
+                    <dt>{t('Type / size')}</dt>
+                    <dd>{mediaTypeLabel(item.type)} · {formatBytes(item.size_bytes)}</dd>
                   </div>
                   <div className="flex justify-between">
-                    <dt>Audience</dt>
-                    <dd>{item.audience}{item.discoverable ? '' : ' · link-only'}</dd>
+                    <dt>{t('Audience')}</dt>
+                    <dd>{audienceName(item.audience)}{item.discoverable ? '' : ` · ${t('link-only')}`}</dd>
                   </div>
                   {item.duplicate_of_media_id !== null && (
                     <div className="flex justify-between text-amber-700 dark:text-amber-400">
-                      <dt>Possible duplicate</dt>
-                      <dd>of media #{item.duplicate_of_media_id}</dd>
+                      <dt>{t('Possible duplicate')}</dt>
+                      <dd>{t('of media #:duplicate_of_media_id', { duplicate_of_media_id: item.duplicate_of_media_id })}</dd>
                     </div>
                   )}
                   {(item.cross_account_duplicates?.other_account_count ?? 0) > 0 && (
                     <div className="mt-2 border-t border-border pt-2 text-amber-700 dark:text-amber-400">
                       <dt>
-                        {item.cross_account_duplicates?.other_account_count}{' '}
-                        {item.cross_account_duplicates?.other_account_count === 1 ? 'other account' : 'other accounts'} uploaded near-identical media
+                        {tc(':count other account uploaded near-identical media|:count other accounts uploaded near-identical media', item.cross_account_duplicates?.other_account_count ?? 0)}
                       </dt>
                       <dd className="mt-1 space-y-1 text-right">
                         {item.cross_account_duplicates?.matches.map((match) => (
                           <span key={match.media_id} className="block">
                             <a className="underline underline-offset-4" href={match.media_href}>
-                              media #{match.media_id}
+                              {t('media #:media_id', { media_id: match.media_id })}
                             </a>
                             {' · '}
                             <a className="underline underline-offset-4" href={match.account_href}>
-                              {match.account_name ?? `account #${match.account_id}`}
+                              {match.account_name ?? t('account #:account_id', { account_id: match.account_id })}
                             </a>
                             {' · '}{similarityLabel(match.distance)}
                           </span>
@@ -953,13 +959,13 @@ export function AdminMediaPage() {
                   <p className="text-xs text-muted-foreground">{item.interests.map((i) => i.name).join(', ')}</p>
                 )}
                 {item.moderation_notes && (
-                  <p className="text-xs">Notes: {item.moderation_notes}</p>
+                  <p className="text-xs">{t('Notes: :moderation_notes', { moderation_notes: item.moderation_notes })}</p>
                 )}
                 {(item.type === 'video' || isHeifMimeType(item.mime_type)) && item.download_url && (
                   <Button asChild size="sm" variant="outline">
                     <a href={item.download_url} download={item.original_filename} target="_blank" rel="noreferrer">
                       <Download className="h-4 w-4" />
-                      Download original
+                      {t('Download original')}
                     </a>
                   </Button>
                 )}
@@ -975,9 +981,9 @@ export function AdminMediaPage() {
                   <div className="space-y-1">
                     <Button size="sm" variant="outline" disabled={!!busy[item.id]}
                       onClick={() => void moderate(item, restricted(item) ? 'keep_hidden' : 'hide', notes[item.id] ?? '')}>
-                      {restricted(item) ? 'Keep hidden' : 'Hide from galleries'}
+                      {restricted(item) ? t('Keep hidden') : t('Hide from galleries')}
                     </Button>
-                    <p className="text-xs text-muted-foreground">Public links are revoked. The uploader keeps the file and can still send it privately.</p>
+                    <p className="text-xs text-muted-foreground">{t('Public links are revoked. The uploader keeps the file and can still send it privately.')}</p>
                   </div>
                 )}
               </CardContent>
@@ -989,7 +995,7 @@ export function AdminMediaPage() {
       {hasMore && (
         <div className="mt-6 flex justify-center">
           <Button type="button" variant="outline" disabled={loadingMore} onClick={() => void load(filter, page + 1)}>
-            {loadingMore ? 'Loading…' : 'Load more'}
+            {loadingMore ? t('Loading…') : t('Load more')}
           </Button>
         </div>
       )}

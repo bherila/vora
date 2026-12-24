@@ -52,19 +52,19 @@ class ReportController extends Controller
         $item = $this->favorites->resolve($request->validated('type'), (int) $request->validated('id'));
 
         if ($item === null) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
         if (! BlockGraph::canViewModelIdentity($user, $item)) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
 
         if (! $this->favorites->canViewerSee($user, $item)) {
-            return response()->json(['success' => false, 'message' => 'You cannot report this.'], 403);
+            return response()->json(['success' => false, 'message' => __('You cannot report this.')], 403);
         }
 
         $owner = $this->favorites->ownerOf($item);
         if ($owner instanceof User && $owner->id === $user->id) {
-            return response()->json(['success' => false, 'message' => 'You cannot report your own content.'], 422);
+            return response()->json(['success' => false, 'message' => __('You cannot report your own content.')], 422);
         }
 
         $report = Report::query()->firstOrCreate(
@@ -92,7 +92,7 @@ class ReportController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Thanks — our team will review this report.',
+            'message' => __('Thanks — our team will review this report.'),
         ], 201);
     }
 
@@ -114,7 +114,7 @@ class ReportController extends Controller
             || ! Gate::allows('view', $video)
             || ($video->user_id !== $reporter->id && $this->restrictions->denies($reporter, RestrictionCapability::MediaView))
             || ! $this->moments->visibleTo($video, $reporter, includeCopies: false)->whereKey($moment->id)->exists()) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
 
         $presented = $this->moments->present($moment, $video, $reporter);
@@ -159,7 +159,7 @@ class ReportController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Thanks — our team will review this report.',
+            'message' => __('Thanks — our team will review this report.'),
         ], 201);
     }
 
@@ -174,7 +174,7 @@ class ReportController extends Controller
             || ($message->media_id !== null && $message->viewed_at === null)
             || $message->sender_user_id === $reporter->id
             || ! $this->chatGate->mayRead($reporter, $message->conversation)) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
 
         $report = Report::query()->firstOrCreate(
@@ -212,7 +212,7 @@ class ReportController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Thanks — our team will review this report.',
+            'message' => __('Thanks — our team will review this report.'),
         ], 201);
     }
 }

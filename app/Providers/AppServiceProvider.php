@@ -115,6 +115,10 @@ class AppServiceProvider extends ServiceProvider
             SignIn::mode();
         }
 
+        // Text that pages for members need not load: the admin pages' and the server's own.
+        $this->loadJsonTranslationsFrom(lang_path('admin'));
+        $this->loadJsonTranslationsFrom(lang_path('server'));
+
         RateLimits::register();
         // The auth package registers its routes during boot; harden them after.
 
@@ -144,16 +148,16 @@ class AppServiceProvider extends ServiceProvider
         // the hidden case to abort(404, 'Not found.')). Implicit binding would emit
         // Laravel's ModelNotFoundException message naming the model and id, which
         // re-opens the existence oracle the MediaPolicy closes.
-        Route::bind('media', fn (string $value, RoutingRoute $route): Media => ($route->allowsTrashedBindings() ? Media::withTrashed() : Media::query())->when(! in_array($route->uri(), ['api/media/{media}/complete', 'api/media/{media}/cancel-upload', 'api/media/{media}/multipart/init', 'api/media/{media}/multipart/parts', 'api/media/{media}/multipart/abort', 'api/media/{media}/multipart/complete'], true), fn ($query) => $query->where('purpose', '!=', MediaPurpose::Chat->value))->find($value) ?? abort(404, 'Not found.'));
+        Route::bind('media', fn (string $value, RoutingRoute $route): Media => ($route->allowsTrashedBindings() ? Media::withTrashed() : Media::query())->when(! in_array($route->uri(), ['api/media/{media}/complete', 'api/media/{media}/cancel-upload', 'api/media/{media}/multipart/init', 'api/media/{media}/multipart/parts', 'api/media/{media}/multipart/abort', 'api/media/{media}/multipart/complete'], true), fn ($query) => $query->where('purpose', '!=', MediaPurpose::Chat->value))->find($value) ?? abort(404, __('Not found.')));
 
         // Same generic 404 for Story/Post/Comment numeric routes. Their controllers
         // normalise the hidden case to abort(404) via authorizeOr404(), so a missing
         // row must answer identically — otherwise Laravel's implicit binding names the
         // model and id, re-opening the existence oracle the policies close.
-        Route::bind('story', fn (string $value): Story => Story::find($value) ?? abort(404, 'Not found.'));
-        Route::bind('post', fn (string $value): Post => Post::find($value) ?? abort(404, 'Not found.'));
-        Route::bind('comment', fn (string $value): PostComment => PostComment::find($value) ?? abort(404, 'Not found.'));
-        Route::bind('character', fn (string $value): Character => Character::find($value) ?? abort(404, 'Not found.'));
+        Route::bind('story', fn (string $value): Story => Story::find($value) ?? abort(404, __('Not found.')));
+        Route::bind('post', fn (string $value): Post => Post::find($value) ?? abort(404, __('Not found.')));
+        Route::bind('comment', fn (string $value): PostComment => PostComment::find($value) ?? abort(404, __('Not found.')));
+        Route::bind('character', fn (string $value): Character => Character::find($value) ?? abort(404, __('Not found.')));
 
         // Stable aliases for polymorphic story "involves" tags, so the database
         // stores short type keys instead of fully-qualified class names.
@@ -175,8 +179,8 @@ class AppServiceProvider extends ServiceProvider
             // default entry, and any other footer page is appended — so adding a
             // custom footer link never drops the legal links.
             $footerPages = collect([
-                'privacy' => ['label' => 'Privacy', 'url' => route('privacy'), 'sort_order' => 10],
-                'terms' => ['label' => 'Terms', 'url' => route('terms'), 'sort_order' => 20],
+                'privacy' => ['label' => __('Privacy'), 'url' => route('privacy'), 'sort_order' => 10],
+                'terms' => ['label' => __('Terms'), 'url' => route('terms'), 'sort_order' => 20],
             ]);
 
             if (Schema::hasTable('static_pages')) {

@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
+import { t } from '@/lib/i18n';
 import type { BorderCrop } from '@/media/CroppedImage';
 
 export interface IdentityOption {
@@ -89,7 +90,7 @@ export async function switchActiveIdentity(activeIdentityId: number | null): Pro
   const current = currentSnapshot();
   if (current.activeIdentityId === id) return;
   if (!current.identities.some((identity) => identity.id === id)) {
-    throw new Error('Identity is no longer available.');
+    throw new Error(t('Identity is no longer available.'));
   }
 
   await fetchWrapper.post('/api/identity', { character_id: id });

@@ -5,6 +5,7 @@ import { BROWSING_PAGE_WIDTH } from '@/components/page-width';
 import { Button } from '@/components/ui/button';
 import { readInitialData } from '@/initialData';
 import { moduleEnabled } from '@/instance';
+import { t } from '@/lib/i18n';
 import { ProfileMediaView } from '@/library/ProfileMediaView';
 
 interface YourMediaBootstrap {
@@ -24,14 +25,14 @@ export function YourMediaPage() {
     <main className={`mx-auto w-full ${BROWSING_PAGE_WIDTH} space-y-6 px-4 py-6`}>
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-2">
-          <h1 className="text-2xl font-semibold">Your media</h1>
+          <h1 className="text-2xl font-semibold">{t('Your media')}</h1>
           <p className="max-w-3xl text-sm text-muted-foreground">
             {profiles
-              ? <>Photos and videos you&rsquo;ve uploaded to your profile{characters.length > 0 ? ' and personas' : ''}, and uploads you haven&rsquo;t submitted yet. Select items to change who can see them.</>
-              : <>Uploads you haven&rsquo;t submitted yet. Only you can see them.</>}
+              ? <>{characters.length > 0 ? t('Photos and videos you’ve uploaded to your profile and personas, and uploads you haven’t submitted yet. Select items to change who can see them.') : t('Photos and videos you’ve uploaded to your profile, and uploads you haven’t submitted yet. Select items to change who can see them.')}</>
+              : <>{t('Uploads you haven’t submitted yet. Only you can see them.')}</>}
           </p>
         </div>
-        <Button asChild><a href="/upload">Upload</a></Button>
+        <Button asChild><a href="/upload">{t('Upload')}</a></Button>
       </header>
       <ProfileMediaView characters={characters} variant="uploads" />
       <Toaster position="top-right" richColors closeButton />

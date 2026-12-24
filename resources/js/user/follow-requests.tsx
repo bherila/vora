@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
+import { formatLocale, t } from '@/lib/i18n';
 import { safeInternalUrl } from '@/security/dom-url';
 
 interface FollowRequest { id: number; requester: { id: number; display_name: string; restricted: boolean; user_type: string | null; gender: string | null; }; created_at: string | null; }
@@ -26,59 +27,59 @@ function RequestsPage() {
 
   const decideFollow = async (id: number, action: 'accept' | 'decline'): Promise<void> => {
     await fetchWrapper.post(`/api/users/follow-requests/${id}/${action}`, {});
-    setMessage(action === 'accept' ? 'Follow request accepted. You can now follow back from their profile.' : 'Follow request declined.');
+    setMessage(action === 'accept' ? t('Follow request accepted. You can now follow back from their profile.') : t('Follow request declined.'));
     load();
   };
 
   const decideInvite = async (id: number, action: 'accept' | 'decline'): Promise<void> => {
     await fetchWrapper.post(`/api/authorship-invites/${id}/${action}`, {});
-    setMessage(action === 'accept' ? 'Co-author invitation accepted. The story is now in your stories list.' : 'Co-author invitation declined.');
+    setMessage(action === 'accept' ? t('Co-author invitation accepted. The story is now in your stories list.') : t('Co-author invitation declined.'));
     load();
   };
 
   return (
     <div className="mx-auto max-w-4xl space-y-8 px-4 py-8">
-      <h1 className="text-2xl font-bold">Requests</h1>
+      <h1 className="text-2xl font-bold">{t('Requests')}</h1>
       {message && <p className="text-sm text-muted-foreground">{message}</p>}
 
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold">Follow requests</h2>
-        {followRequests.length === 0 && <p className="text-sm text-muted-foreground">No pending follow requests.</p>}
+        <h2 className="text-lg font-semibold">{t('Follow requests')}</h2>
+        {followRequests.length === 0 && <p className="text-sm text-muted-foreground">{t('No pending follow requests.')}</p>}
         {followRequests.map((request) => (
           <Card key={request.id}>
             <CardHeader>
               <CardTitle>{request.requester.display_name}</CardTitle>
-              <CardDescription>Requested {request.created_at ? new Date(request.created_at).toLocaleString() : 'recently'}</CardDescription>
+              <CardDescription>{request.created_at ? t('Requested :date', { date: new Date(request.created_at).toLocaleString(formatLocale()) }) : t('Requested recently')}</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-wrap gap-3">
               <a
                 className="text-sm font-medium underline underline-offset-4"
                 href={safeInternalUrl(`/users/${request.requester.id}`) ?? '#'}
               >
-                View profile
+                {t('View profile')}
               </a>
-              <Button size="sm" onClick={() => void decideFollow(request.id, 'accept')}>Accept</Button>
-              <Button size="sm" variant="outline" onClick={() => void decideFollow(request.id, 'decline')}>Decline</Button>
+              <Button size="sm" onClick={() => void decideFollow(request.id, 'accept')}>{t('Accept')}</Button>
+              <Button size="sm" variant="outline" onClick={() => void decideFollow(request.id, 'decline')}>{t('Decline')}</Button>
             </CardContent>
           </Card>
         ))}
       </section>
 
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold">Co-author invitations</h2>
-        {invites.length === 0 && <p className="text-sm text-muted-foreground">No pending co-author invitations.</p>}
+        <h2 className="text-lg font-semibold">{t('Co-author invitations')}</h2>
+        {invites.length === 0 && <p className="text-sm text-muted-foreground">{t('No pending co-author invitations.')}</p>}
         {invites.map((invite) => (
           <Card key={invite.id}>
             <CardHeader>
               <CardTitle>{invite.story.title}</CardTitle>
               <CardDescription>
-                {invite.invited_by ? `Invited by ${invite.invited_by}` : 'Invitation'} ·{' '}
-                {invite.story.type === 'cyoa' ? 'Choose your own adventure' : 'Long form'}
+                {invite.invited_by ? t('Invited by :invited_by', { invited_by: invite.invited_by }) : t('Invitation')} ·{' '}
+                {invite.story.type === 'cyoa' ? t('Choose your own adventure') : t('Long form')}
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-wrap gap-3">
-              <Button size="sm" onClick={() => void decideInvite(invite.id, 'accept')}>Accept</Button>
-              <Button size="sm" variant="outline" onClick={() => void decideInvite(invite.id, 'decline')}>Decline</Button>
+              <Button size="sm" onClick={() => void decideInvite(invite.id, 'accept')}>{t('Accept')}</Button>
+              <Button size="sm" variant="outline" onClick={() => void decideInvite(invite.id, 'decline')}>{t('Decline')}</Button>
             </CardContent>
           </Card>
         ))}

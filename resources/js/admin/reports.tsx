@@ -11,6 +11,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { fetchWrapper } from '@/fetchWrapper';
+import { formatLocale, t } from '@/lib/i18n';
+import { tx } from '@/lib/i18n-rich';
 
 import { type ReportActionInput, ReportActions } from './ReportActions';
 
@@ -71,6 +73,17 @@ function formatMomentTime(ms: number): string {
   return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`;
 }
 
+/** What was reported, by the name AdminReportController::TYPES gives it. */
+const REPORTED_TYPES: Record<string, string> = {
+  user: t('User'),
+  character: t('Persona'),
+  media: t('Media'),
+  story: t('Story'),
+  post: t('Feed post'),
+  chat_message: t('Private message'),
+  video_moment: t('Saved moment'),
+};
+
 interface AdminReport {
   id: number;
   reason: string;
@@ -103,18 +116,18 @@ interface PagedReports {
 }
 
 const APPLIED: Record<ReportActionInput['action'], string> = {
-  dismiss: 'Report dismissed.',
-  delete_item: 'Content removed.',
-  suspend_owner: 'Content removed and account suspended.',
-  legal_hold_owner: 'Content removed and account placed on legal hold.',
+  dismiss: t('Report dismissed.'),
+  delete_item: t('Content removed.'),
+  suspend_owner: t('Content removed and account suspended.'),
+  legal_hold_owner: t('Content removed and account placed on legal hold.'),
 };
 
 function getErrorMessage(err: unknown): string {
-  return typeof err === 'string' ? err : 'Request failed.';
+  return typeof err === 'string' ? err : t('Request failed.');
 }
 
 function formatDate(value: string | null): string {
-  return value ? new Date(value).toLocaleString() : '';
+  return value ? new Date(value).toLocaleString(formatLocale()) : '';
 }
 
 function statusClass(status: AdminReport['status']): string {
@@ -204,7 +217,7 @@ export function AdminReportsPage() {
   };
 
   return (
-    <AdminPage title="Abuse reports" description="Review reported media, stories, and posts, and act on the item or the account.">
+    <AdminPage title={t('Abuse reports')} description={t('Review reported media, stories, and posts, and act on the item or the account.')}>
       <div className="flex flex-wrap gap-2">
         {FILTERS.map((value) => (
           <Button key={value} type="button" size="sm" aria-pressed={filter === value} variant={filter === value ? 'default' : 'outline'} onClick={() => chooseFilter(value)}>
@@ -213,16 +226,16 @@ export function AdminReportsPage() {
         ))}
       </div>
       {aboutId !== null && (
-        <AccountFilterNotice label="Reports about" id={aboutId} account={about} onClear={() => { writeUrlFilter('user_id', '', ''); setAboutId(null); }} />
+        <AccountFilterNotice label={t('Reports about')} id={aboutId} account={about} onClear={() => { writeUrlFilter('user_id', '', ''); setAboutId(null); }} />
       )}
       {reporterId !== null && (
-        <AccountFilterNotice label="Reports sent by" id={reporterId} account={reporter} onClear={() => { writeUrlFilter('reporter_id', '', ''); setReporterId(null); }} />
+        <AccountFilterNotice label={t('Reports sent by')} id={reporterId} account={reporter} onClear={() => { writeUrlFilter('reporter_id', '', ''); setReporterId(null); }} />
       )}
 
       {loading ? (
-        <p className="text-muted-foreground">Loading…</p>
+        <p className="text-muted-foreground">{t('Loading…')}</p>
       ) : items.length === 0 ? (
-        <p className="text-muted-foreground">No reports in this view.</p>
+        <p className="text-muted-foreground">{t('No reports in this view.')}</p>
       ) : (
         <div className="space-y-4">
           {items.map((report) => {
@@ -241,53 +254,53 @@ export function AdminReportsPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     {item ? (
                       <>
-                        <Badge variant="outline">{item.type}</Badge>
+                        <Badge variant="outline">{REPORTED_TYPES[item.type] ?? item.type}</Badge>
                         {item.href ? (
                           <a className="underline underline-offset-4" href={item.href} target="_blank" rel="noreferrer">{item.label}</a>
                         ) : (
                           <span className="font-medium">{item.label}</span>
                         )}
-                        {item.deleted && <Badge variant="outline" className="text-destructive">removed</Badge>}
+                        {item.deleted && <Badge variant="outline" className="text-destructive">{t('removed')}</Badge>}
                       </>
                     ) : (
-                      <span className="text-muted-foreground">The reported item no longer exists.</span>
+                      <span className="text-muted-foreground">{t('The reported item no longer exists.')}</span>
                     )}
                   </div>
 
                   {owner && (
                     <p className="text-muted-foreground">
-                      Owner: <a className="font-medium text-foreground underline underline-offset-4" href={accountHref(owner.id)}>{owner.display_name}</a>{owner.email && <> ({owner.email})</>}
-                      {owner.is_banned && <Badge variant="outline" className="ml-2 text-destructive">suspended</Badge>}
-                      {owner.is_on_legal_hold && <Badge variant="outline" className="ml-2 text-amber-700 dark:text-amber-400">legal hold</Badge>}
+                      {tx('Owner: :value', { value: <a className="font-medium text-foreground underline underline-offset-4" href={accountHref(owner.id)}>{owner.display_name}</a> })}{owner.email && <> ({owner.email})</>}
+                      {owner.is_banned && <Badge variant="outline" className="ml-2 text-destructive">{t('suspended')}</Badge>}
+                      {owner.is_on_legal_hold && <Badge variant="outline" className="ml-2 text-amber-700 dark:text-amber-400">{t('legal hold')}</Badge>}
                     </p>
                   )}
 
                   {report.details && <p className="rounded-md bg-muted px-3 py-2">{report.details}</p>}
 
                   {isMomentEvidence(report.evidence) && (
-                    <section className="space-y-2 rounded-md border border-border p-3" aria-label="Reported moment evidence">
+                    <section className="space-y-2 rounded-md border border-border p-3" aria-label={t('Reported moment evidence')}>
                       <p className="font-medium">
-                        Moment at {formatMomentTime(report.evidence.time_ms)} in {report.evidence.media_title ?? 'a video'}, saved by {report.evidence.author.display_name ?? 'someone'}
+                        {t('Moment at :time_ms in :media_title, saved by :name', { time_ms: formatMomentTime(report.evidence.time_ms), media_title: report.evidence.media_title ?? t('a video'), name: report.evidence.author.display_name ?? t('someone') })}
                       </p>
                       {report.moment_frame_url ? (
-                        <img src={report.moment_frame_url} alt="Reported frame" className="max-h-64 rounded-md bg-muted object-contain" />
+                        <img src={report.moment_frame_url} alt={t('Reported frame')} className="max-h-64 rounded-md bg-muted object-contain" />
                       ) : (
-                        <p className="text-xs text-muted-foreground">The frame is not available.</p>
+                        <p className="text-xs text-muted-foreground">{t('The frame is not available.')}</p>
                       )}
                       {report.evidence.caption !== null && <p className="whitespace-pre-wrap break-words">{report.evidence.caption}</p>}
-                      <p className="text-xs text-muted-foreground">Saved {formatDate(report.evidence.saved_at)}</p>
+                      <p className="text-xs text-muted-foreground">{t('Saved :saved_at', { saved_at: formatDate(report.evidence.saved_at) })}</p>
                     </section>
                   )}
 
                   {isChatEvidence(report.evidence) && (
-                    <section className="space-y-2 rounded-md border border-border p-3" aria-label="Reported message evidence">
-                      <p className="font-medium">Reported message from {report.evidence.sender.display_name}</p>
+                    <section className="space-y-2 rounded-md border border-border p-3" aria-label={t('Reported message evidence')}>
+                      <p className="font-medium">{t('Reported message from :name', { name: report.evidence.sender.display_name })}</p>
                       <p className="whitespace-pre-wrap break-words">{report.evidence.body}</p>
-                      <p className="text-xs text-muted-foreground">Sent {formatDate(report.evidence.sent_at)}</p>
-                      {report.evidence.video ? <PrivatePlayer src={'/api/admin/reports/' + report.id + '/play/master.m3u8'} /> : report.evidence.has_photo && <a className="underline" href={'/api/admin/reports/' + report.id + '/photo'} target="_blank" rel="noreferrer">View reported photo</a>}
+                      <p className="text-xs text-muted-foreground">{t('Sent :sent_at', { sent_at: formatDate(report.evidence.sent_at) })}</p>
+                      {report.evidence.video ? <PrivatePlayer src={'/api/admin/reports/' + report.id + '/play/master.m3u8'} /> : report.evidence.has_photo && <a className="underline" href={'/api/admin/reports/' + report.id + '/photo'} target="_blank" rel="noreferrer">{t('View reported photo')}</a>}
                       {report.adjacent_context.length > 1 && (
                         <details>
-                          <summary className="cursor-pointer text-xs text-muted-foreground">Show bounded adjacent context</summary>
+                          <summary className="cursor-pointer text-xs text-muted-foreground">{t('Show bounded adjacent context')}</summary>
                           <ol className="mt-2 space-y-2 border-l border-border pl-3">
                             {report.adjacent_context.map((message) => (
                               <li key={message.message_id} className={message.reported ? 'font-medium' : ''}>
@@ -302,12 +315,12 @@ export function AdminReportsPage() {
                   )}
 
                   <p className="text-xs text-muted-foreground">
-                    Reported by {report.reporter ? <a className="underline underline-offset-4" href={accountHref(report.reporter.id)}>{report.reporter.display_name}</a> : 'unknown'} · {formatDate(report.created_at)}
+                    {t('Reported by')}{' '}{report.reporter ? <a className="underline underline-offset-4" href={accountHref(report.reporter.id)}>{report.reporter.display_name}</a> : t('unknown')} · {formatDate(report.created_at)}
                   </p>
 
                   {report.status !== 'open' ? (
                     <p className="text-xs text-muted-foreground">
-                      {report.resolution} {report.reviewer && <>· by {report.reviewer.display_name}</>} {report.reviewed_at && <>· {formatDate(report.reviewed_at)}</>}
+                      {report.resolution} {report.reviewer && <>· {t('reviewed by :name', { name: report.reviewer.display_name })}</>} {report.reviewed_at && <>· {formatDate(report.reviewed_at)}</>}
                     </p>
                   ) : (
                     <ReportActions item={item} owner={owner} busy={isBusy} onAct={(input) => void act(report, input)} />
@@ -322,7 +335,7 @@ export function AdminReportsPage() {
       {hasMore && (
         <div className="mt-6 flex justify-center">
           <Button type="button" variant="outline" disabled={loadingMore} onClick={() => void load(filter, page + 1)}>
-            {loadingMore ? 'Loading…' : 'Load more'}
+            {loadingMore ? t('Loading…') : t('Load more')}
           </Button>
         </div>
       )}

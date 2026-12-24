@@ -1,4 +1,8 @@
 import type { ChatConversation, ChatEnvelope, ChatMediaSend, ChatMessage, ChatPageResponse } from '@/chat/types';
+import { t } from '@/lib/i18n';
+
+/** The stored text of a message that is only an attachment. Kept in English; pages show the attachment instead. */
+export const ATTACHMENT_BODY = 'Private attachment';
 
 export class ChatApiError extends Error {
   constructor(
@@ -39,7 +43,7 @@ async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
   if (!response.ok) {
     const message = typeof payload === 'object' && payload !== null && 'message' in payload
       ? String(payload.message)
-      : response.statusText || 'Request failed.';
+      : response.statusText || t('Request failed.');
     throw new ChatApiError(message, response.status);
   }
 
@@ -102,7 +106,7 @@ export const chatApi = {
   send(id: string, clientMessageId: string, body: string, photo?: string): Promise<ChatEnvelope<ChatMessage>> {
     return requestJson(`/api/chat/conversations/${encodedPath(id)}/messages`, {
       method: 'POST',
-      body: JSON.stringify({ client_message_id: clientMessageId, body: body || (photo ? 'Private attachment' : body), photo }),
+      body: JSON.stringify({ client_message_id: clientMessageId, body: body || (photo ? ATTACHMENT_BODY : body), photo }),
     });
   },
 
@@ -146,7 +150,7 @@ export const chatApi = {
       return { changed: false, etag: etag ?? response.headers.get('ETag') };
     }
     if (!response.ok) {
-      throw new ChatApiError(response.statusText || 'Could not refresh messages.', response.status);
+      throw new ChatApiError(response.statusText || t('Could not refresh messages.'), response.status);
     }
 
     return { changed: true, etag: response.headers.get('ETag') };
