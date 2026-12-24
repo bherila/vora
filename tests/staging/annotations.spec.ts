@@ -188,7 +188,7 @@ test('chapters, scene suggestions, frame stepping, and moments with reports on a
     // spacing allows it, and accepting it adds a Beginning chapter too.
     await uploader.getByRole('button', { name: 'Add chapters', exact: true }).click();
     await expect(uploader.getByRole('heading', { name: 'Suggested starts', exact: true })).toBeVisible();
-    await uploader.getByRole('combobox').selectOption('5');
+    await uploader.getByLabel('Least time apart').selectOption('5');
     const accept = uploader.getByRole('button', { name: 'Accept the suggestion at 0:08', exact: true });
     await expect(accept).toBeVisible({ timeout: 30_000 });
     await expect(uploader.getByRole('img', { name: 'Frame at 0:08', exact: true })).toBeVisible();
