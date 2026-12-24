@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" data-accent="{{ app(\App\Support\SiteFeatures::class)->preference(\App\Enums\SitePreference::Accent) }}">
   <head>
     @viteReactRefresh
     <meta charset="utf-8">
@@ -100,16 +100,18 @@
         // Only incoming requests live there: leave it out while none wait.
         $__isAuthenticated && $__enabled('following') && $__requestCount > 0 ? ['label' => 'Requests', 'href' => route('users.follow-requests', [], false), 'badge' => $__requestCount] : null,
       ]));
-      // One total of the items waiting for an admin, on the Admin menu. The
-      // landing page has already counted them; when counting fails the menu
+      // One total of the items waiting for an admin, on the Admin link. An
+      // admin page has already counted them; when counting fails the link
       // leaves the number out.
-      $__queueCounts = $__isAdmin
-        ? (request()->routeIs('admin.home') ? ($queueCounts ?? null) : app(\App\Services\Admin\AdminWorkQueue::class)->countsOrNull($__currentUser))
-        : null;
+      $__queueCounts = match (true) {
+        ! $__isAdmin => null,
+        array_key_exists('queueCounts', get_defined_vars()) => $queueCounts,
+        default => app(\App\Services\Admin\AdminWorkQueue::class)->countsOrNull($__currentUser),
+      };
       $__adminMenu = $__isAdmin ? [
         'label' => 'Admin',
+        'href' => route('admin.home', [], false),
         'badge' => $__queueCounts === null ? null : array_sum($__queueCounts),
-        'items' => app(\App\Services\Admin\AdminMenu::class)->items(),
       ] : null;
       $__profileHref = $__enabled('galleries') ? route('me', [], false) : ($__enabled('events') && $__isAuthenticated ? '/attendees/'.$__currentUser->id : route('user.settings', [], false));
       $__accountMenu = $__isAuthenticated ? [
@@ -154,12 +156,12 @@
     <script @cspNonce>(_=>{let a})()</script>
   </head>
   <body class="min-h-screen flex flex-col">
-    <header class="site-header border-b border-gray-200 dark:border-[#3E3E3A]{{ empty($__identities) ? ' h-14' : '' }}">
+    <header class="site-header ui-bar{{ empty($__identities) ? ' h-14' : '' }}">
       <div id="navbar"></div>
     </header>
     <div id="restriction-banners"></div>
 
-    <main class="flex-1 px-4 py-6 sm:px-6 lg:px-8">
+    <main class="flex-1 @yield('main-class', 'px-4 py-6 sm:px-6 lg:px-8')">
       @yield('content')
     </main>
 

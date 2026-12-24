@@ -28,12 +28,14 @@ effect.
 ## Site features
 
 `App\Support\SiteFeatures` is the one place that decides which features are on
-(`App\Enums\SiteFeature`, listed below) and five site preferences
+(`App\Enums\SiteFeature`, listed below) and six site preferences
 (`App\Enums\SitePreference`): the guest home (Home page or Event welcome), the
 signed-in home (Events, Feed or Settings), Library access (accounts an admin
 enables, or everyone), the Library's name ("Library" or "My collection", used in
-the account menu, the Event page and every Library page) and the default order
-of Event galleries (Time taken or Recently uploaded).
+the account menu, the Event page and every Library page), the default order
+of Event galleries (Time taken or Recently uploaded) and the site color (Ocean,
+Forest, Amber, Rust, Plum, Rose or Mono), which each site sets on Admin →
+Appearance and is Rust until then.
 Pages, APIs, route gates, Blade, the browser's initial data (`instance.ts`), jobs
 and notifications all read it. The deployment profile does not drive any of
 them.
@@ -141,7 +143,8 @@ surface an admin turned off, off.
 follows `.env` again, so if such a rollback will last, first copy the values
 `ops:site-features` prints into `MODULE_*`; returning to a current release
 restores the saved choices. A schema 1 release reads `community` and `profiles`
-as described above. Rolling back the migration keeps the row (its `down()` does
+as described above. A release from before the site color ignores it, and the first
+save made there drops it: choose it again after returning. Rolling back the migration keeps the row (its `down()` does
 nothing), and running it again changes nothing. A row written by a newer
 release is read key by key: keys this release does not know are ignored and
 missing ones use the deployment default.

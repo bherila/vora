@@ -2,10 +2,12 @@
 
 namespace App\Enums;
 
+use BWH\Ui\Accent;
+
 /**
  * Site preferences that are not feature switches: where people start, who may
- * use the Library, what the Library is called and how Event galleries are
- * ordered. Each has a fixed set of values. Their deployment defaults are
+ * use the Library, what the Library is called, how Event galleries are
+ * ordered and the site's color. Each has a fixed set of values. Their deployment defaults are
  * `instance.preferences` in `config/instance.php`, except the signed-in home,
  * which follows the enabled features until a choice is saved.
  */
@@ -21,6 +23,8 @@ enum SitePreference: string
     case LibraryName = 'library_name';
     /** The order an Event gallery opens in: when photos were taken, or newest uploads first. */
     case GallerySort = 'gallery_sort';
+    /** The color of the site's top bar, headings and admin sidebar (BWH\Ui\Accent), chosen on Admin → Appearance. */
+    case Accent = 'accent';
 
     /**
      * The values, in fallback order: a choice whose feature is off falls back
@@ -36,6 +40,7 @@ enum SitePreference: string
             self::LibraryAccess => ['per_account', 'everyone'],
             self::LibraryName => ['library', 'my_collection'],
             self::GallerySort => ['taken', 'recent'],
+            self::Accent => array_column(Accent::cases(), 'value'),
         };
     }
 
@@ -54,6 +59,7 @@ enum SitePreference: string
             self::LibraryAccess => 'Who can use the Library',
             self::LibraryName => 'What the Library is called',
             self::GallerySort => 'Default order of Event galleries',
+            self::Accent => 'Site color',
         };
     }
 
@@ -65,6 +71,7 @@ enum SitePreference: string
             self::LibraryAccess => 'Everyone lets every account save and upload to its own Library. Otherwise, admins enable it per account on Users.',
             self::LibraryName => 'Used everywhere pages name it: the account menu, Library pages, uploads, Save and bulk actions. Its groups are always called collections.',
             self::GallerySort => 'People can still switch the order while browsing.',
+            self::Accent => 'Colors the top bar, headings and admin sidebar, in light and dark.',
         };
     }
 
@@ -83,7 +90,7 @@ enum SitePreference: string
             'library_name.my_collection' => 'My collection',
             'gallery_sort.taken' => 'Time taken',
             'gallery_sort.recent' => 'Recently uploaded',
-            default => $option,
+            default => $this === self::Accent ? Accent::from($option)->label() : $option,
         };
     }
 
@@ -103,7 +110,7 @@ enum SitePreference: string
     public function feature(): ?SiteFeature
     {
         return match ($this) {
-            self::GuestHome, self::SignedInHome => null,
+            self::GuestHome, self::SignedInHome, self::Accent => null,
             self::LibraryAccess, self::LibraryName => SiteFeature::Library,
             self::GallerySort => SiteFeature::Events,
         };

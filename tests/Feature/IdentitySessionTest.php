@@ -86,7 +86,7 @@ class IdentitySessionTest extends TestCase
 
         $this->assertSame([], $payload['navbar']['identities']);
         $this->assertNull($payload['navbar']['activeIdentityId']);
-        $response->assertSee('site-header border-b border-gray-200 dark:border-[#3E3E3A] h-14', false);
+        $response->assertSee('<header class="site-header ui-bar h-14">', false);
     }
 
     public function test_stale_active_identity_is_cleared_during_hydration(): void

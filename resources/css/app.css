@@ -5,6 +5,8 @@
  * element, which CSP style-src 'self' would block.
  */
 @import 'sonner/dist/styles.css';
+@import 'bwh-ui/ui.css';
+@import 'bwh-ui/tailwind.css';
 @plugin "tailwindcss-animate";
 @plugin "@tailwindcss/typography";
 
@@ -51,7 +53,6 @@
   /* Add semantic colors */
   --color-background: hsl(var(--background));
   --color-foreground: hsl(var(--foreground));
-  --color-navbar: hsl(var(--navbar));
   /* shadcn-compatible tokens */
   --color-primary: hsl(var(--primary));
   --color-primary-foreground: hsl(var(--primary-foreground));
@@ -77,8 +78,6 @@
   /* Nearly white background, nearly black text */
   --background: 0 0% 99%;
   --foreground: 0 0% 10%;
-  /* Navbar is slightly darker than background in light mode */
-  --navbar: 0 0% 95%;
 
   /* shadcn base light palette */
   --primary: 240 5.9% 10%;
@@ -107,8 +106,6 @@
   /* Almost black background, almost white text */
   --background: 0 0% 6%;
   --foreground: 0 0% 96%;
-  /* Navbar is slightly lighter than background in dark mode */
-  --navbar: 0 0% 10%;
 
   /* shadcn base dark palette */
   --primary: 0 0% 98%;
@@ -133,6 +130,19 @@
   --color-border: #333;
 }
 
+/* On admin pages, buttons and checked boxes take the site color too. */
+:root:has(.ui-shell) {
+  --color-primary: var(--ui-heading);
+  --color-primary-foreground: hsl(var(--background));
+  /* The site's header, which scrolls away with the page. */
+  --ui-shell-above: 3.5rem;
+}
+
+/* The header's own links look the same on every page. */
+:root:has(.ui-shell) .ui-bar {
+  --color-primary: hsl(var(--primary));
+}
+
 /* Apply globally so individual pages/components don't repeat classes */
 @layer base {
   /*
@@ -151,10 +161,6 @@
   body {
     @apply bg-background text-foreground;
   }
-  .site-header {
-    @apply bg-navbar;
-  }
-  
   /* Default paragraph color (theme-aware, shadcn-compatible) */
   p, li {
     @apply text-muted-foreground;

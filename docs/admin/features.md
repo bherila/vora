@@ -36,6 +36,10 @@ start, who can use the Library, what it is called, and the default order of
 Event galleries. A preference whose feature is off is kept and applies again
 when the feature returns; meanwhile people get the fallback the page names.
 
+The site color is saved with them but chosen on **Admin → Appearance**, beside
+the app icon and the Home Screen name. It colors the top bar everywhere, and the
+sidebar, headings and buttons of the admin pages, in light and dark.
+
 ## What switching never does
 
 - **Nothing is deleted.** Turned-off content is hidden and comes back when the

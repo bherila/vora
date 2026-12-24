@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { BROWSING_PAGE_WIDTH } from '@/components/page-width';
+import { AdminPage } from '@/admin/AdminPage';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -106,14 +106,15 @@ export function MediaStatsPage() {
   };
   const totals = response?.totals;
 
-  return <div className={`mx-auto space-y-6 px-4 py-6 ${BROWSING_PAGE_WIDTH}`}>
-    <div>
-      <h1 className="text-2xl font-semibold">Views &amp; downloads</h1>
-      <p className="mt-1 text-sm text-muted-foreground">
+  return <AdminPage
+    title="Views & downloads"
+    description={(
+      <>
         How often media was viewed, played and downloaded, by Event. A view or play counts once per person and day, downloads every time, and the uploader’s own use never counts.
         Bandwidth is what original downloads sent; display copies and video stream from storage and are not included. Open an Event item to see recent activity and how long names are kept.
-      </p>
-    </div>
+      </>
+    )}
+  >
     <form onSubmit={apply} className="flex flex-wrap items-end gap-3">
       <div className="grid gap-1"><Label htmlFor="stats-from">From</Label><Input id="stats-from" type="date" required value={from} max={to} onChange={(event) => setFrom(event.target.value)} /></div>
       <div className="grid gap-1"><Label htmlFor="stats-to">To</Label><Input id="stats-to" type="date" required value={to} min={from} onChange={(event) => setTo(event.target.value)} /></div>
@@ -158,7 +159,7 @@ export function MediaStatsPage() {
         </TableBody>
       </Table>
     </div>}
-  </div>;
+  </AdminPage>;
 }
 
 interface EventItemsProps {

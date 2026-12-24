@@ -3,6 +3,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client';
 
 import { type AccountChange, applyAccountChange, ApproveAccount, blockedMessage, EventUploadReview } from '@/admin/AccountControls';
+import { AdminPage } from '@/admin/AdminPage';
 import { RefusedSignIns } from '@/admin/RefusedSignIns';
 import { formatStorageLimit, StorageLimitDialog } from '@/admin/StorageLimitDialog';
 import { readUrlFilter, writeUrlFilter } from '@/admin/url-filters';
@@ -10,7 +11,6 @@ import { todayDate } from '@/auth/age-policy';
 import { Avatar } from '@/components/avatar';
 import { ConfirmDestructive } from '@/components/confirm-destructive';
 import { DatePicker } from '@/components/date-picker';
-import { BROWSING_PAGE_WIDTH } from '@/components/page-width';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -734,9 +734,10 @@ export function AdminUsersPage() {
     setSelectedId(id);
     // Keep the address shareable without adding a history entry per click.
     window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}#user-${id}`);
-    // On narrow screens the panel stacks under the list; bring it into view.
-    if (window.matchMedia?.('(max-width: 1023px)').matches) {
-      detailRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    // Without room beside the list, the panel stacks under it; bring it into view.
+    const detail = detailRef.current;
+    if (detail && getComputedStyle(detail).position !== 'sticky') {
+      detail.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
     }
   };
 
@@ -928,9 +929,9 @@ export function AdminUsersPage() {
   };
 
   return (
-    <div className={`${BROWSING_PAGE_WIDTH} px-4 py-8`}>
-      <header className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-        <h1 className="text-2xl font-bold">Users</h1>
+    <AdminPage
+      title="Users"
+      actions={(
         <section aria-labelledby="default-storage-heading" className="space-y-1 text-sm sm:text-right">
           <h2 id="default-storage-heading" className="sr-only">Default account storage</h2>
           <p className="flex flex-wrap items-center gap-x-2 sm:justify-end">
@@ -941,8 +942,8 @@ export function AdminUsersPage() {
             Applies to accounts without their own limit, including new ones. {libraryForAll ? 'Library access is available to all attendees.' : 'Library access is enabled separately.'}
           </p>
         </section>
-      </header>
-
+      )}
+    >
       {error && (
         <div role="alert" className="mb-4 rounded border border-destructive bg-destructive/10 p-3 text-sm text-destructive">
           {error}
@@ -953,7 +954,8 @@ export function AdminUsersPage() {
       {loading && users.length === 0 ? (
         <p className="text-muted-foreground">Loading users...</p>
       ) : (
-        <>
+        // The detail panel stands beside the list where the page, not the window, has room for both.
+        <div className="@container">
           <div className="mb-4 flex flex-wrap items-center gap-3">
             <div role="group" aria-label="Filter users" className="flex flex-wrap gap-1 rounded-lg border bg-muted/40 p-1">
               {FILTERS.filter((item) => item.value !== 'deleted' || counts.deleted > 0 || filter === 'deleted').map((item) => {
@@ -1000,7 +1002,7 @@ export function AdminUsersPage() {
           </div>
 
           {loading && <p role="status" className="mb-3 text-sm text-muted-foreground">Loading users...</p>}
-          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_26rem]">
+          <div className="grid grid-cols-1 items-start gap-6 @4xl:grid-cols-[minmax(0,1fr)_26rem]">
             <div className="relative min-w-0 overflow-x-auto rounded-xl border">
               <table className="w-full text-sm">
                 <caption className="sr-only">Users</caption>
@@ -1072,7 +1074,7 @@ export function AdminUsersPage() {
               </table>
             </div>
 
-            <aside ref={detailRef} aria-label="User details" className="min-w-0 rounded-xl border lg:sticky lg:top-4">
+            <aside ref={detailRef} aria-label="User details" className="min-w-0 rounded-xl border @4xl:sticky @4xl:top-4">
               {selectionLoading ? <p role="status" className="p-4 text-sm">Loading selected account...</p>
                 : selectionError ? <div role="alert" className="space-y-2 p-4 text-sm"><p>{selectionError}</p><Button variant="outline" size="sm" onClick={() => { if (selectedId !== null) void loadSelectedUser(selectedId); }}>Retry account</Button></div>
                   : selected ? renderDetail(selected) : <p className="p-4 text-sm text-muted-foreground">Select a user to see details and actions.</p>}
@@ -1083,7 +1085,7 @@ export function AdminUsersPage() {
             <span className="text-sm">Page {meta.current_page} of {meta.last_page}</span>
             <Button variant="outline" disabled={loading || !meta.has_more} onClick={() => { setPage((value) => value + 1); resetSelection(); }}>Next</Button>
           </nav>}
-        </>
+        </div>
       )}
 
       <RefusedSignIns refreshKey={refusedRefresh} />
@@ -1330,7 +1332,7 @@ export function AdminUsersPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </AdminPage>
   );
 }
 

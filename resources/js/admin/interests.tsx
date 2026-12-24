@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { AdminPage } from '@/admin/AdminPage';
 import { ConfirmDestructive } from '@/components/confirm-destructive';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -265,8 +266,7 @@ export function AdminInterestsPage() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8">
-      <h1 className="mb-6 text-2xl font-bold">Admin — Interests</h1>
+    <AdminPage title="Interests">
 
       {error && (
         <div className="mb-4 rounded border border-destructive bg-destructive/10 p-3 text-sm text-destructive">
@@ -275,7 +275,7 @@ export function AdminInterestsPage() {
       )}
 
       <section className="mb-8 rounded border border-border p-4">
-        <h2 className="mb-4 text-lg font-semibold">Pending Interest Requests</h2>
+        <h2 className="mb-4 text-lg font-semibold text-ui-title">Pending Interest Requests</h2>
         {requestLoading ? (
           <p className="text-muted-foreground">Loading pending requests...</p>
         ) : pendingRequests.length === 0 ? (
@@ -388,7 +388,7 @@ export function AdminInterestsPage() {
       </section>
 
       <form onSubmit={(event) => void saveCreate(event)} className="mb-8 grid gap-4 rounded border border-border p-4">
-        <h2 className="text-lg font-semibold">Add Interest</h2>
+        <h2 className="text-lg font-semibold text-ui-title">Add Interest</h2>
         <Input
           value={createForm.name}
           onChange={(event) => setCreateForm((current) => ({ ...current, name: event.target.value }))}
@@ -519,7 +519,7 @@ export function AdminInterestsPage() {
         onConfirm={() => { if (deleteRequestTarget) void deleteRequest(deleteRequestTarget.id); }}
         onCancel={() => setDeleteRequestTarget(null)}
       />
-    </div>
+    </AdminPage>
   );
 }
 

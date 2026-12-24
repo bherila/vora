@@ -1,6 +1,6 @@
-@extends('layouts.app')
+@extends('layouts.admin')
 
-@section('content')
+@section('page')
   <div id="admin-stories"></div>
 @endsection
 
