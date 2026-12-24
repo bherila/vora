@@ -229,7 +229,9 @@ export function AdminUsersPage() {
                       // Stay on this account when it leaves the Appeals list.
                       setSelectedId(account.id);
                       setSelectedUser(account);
-                      setUsers((current) => current.map((item) => (item.id === account.id ? account : item)));
+                      // The same list when it is not in it, or it would be fetched again and its dialog lost.
+                      setUsers((current) => (current.some((item) => item.id === account.id)
+                        ? current.map((item) => (item.id === account.id ? account : item)) : current));
                     }}
                     onReviewed={() => void loadUsers()}
                   /> : <p className="p-4 text-sm text-muted-foreground">Select a user to see details and actions.</p>}

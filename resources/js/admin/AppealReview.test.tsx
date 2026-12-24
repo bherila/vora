@@ -82,6 +82,19 @@ describe('AppealReview', () => {
     await waitFor(() => expect(fetchWrapper.postResponse).toHaveBeenLastCalledWith('/api/admin/users/8/appeal/uphold', { appeal_version: 'version-2', note: 'My note' }));
   });
 
+  it('refreshes the queue when another admin already answered the appeal', async () => {
+    jest.mocked(fetchWrapper.postResponse).mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      data: { success: false, message: 'No appeal is waiting.', data: { ...account, appeal_waiting: false, appeal_reviewed_at: '2026-12-02T10:00:00Z', appeal_reviewed_by: 'Sam' } },
+    });
+    render(<Host initial={account} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Keep suspension…' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Mark reviewed/ }));
+    await waitFor(() => expect(onReviewed).toHaveBeenCalledTimes(1));
+    expect(screen.getByText(/by Sam\. The suspension was kept/)).toBeInTheDocument();
+  });
+
   it('reports a failed request and shows nothing without an appeal', async () => {
     jest.mocked(fetchWrapper.postResponse).mockRejectedValue(new TypeError('offline'));
     const { unmount } = render(<Host initial={account} />);

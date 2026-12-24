@@ -431,6 +431,23 @@ describe('AdminUsersPage list and detail panel', () => {
     expect(screen.queryByRole('button', { name: /^Deleted/ })).not.toBeInTheDocument();
   });
 
+  it('keeps the appeal dialog and its note when a linked account outside the list changed its appeal', async () => {
+    window.history.replaceState({}, '', '/admin/users#user-88');
+    const waiting = { ...active, id: 88, is_banned: true, ban_appeal_message: 'Please look again.', ban_appeal_at: '2026-12-01T10:00:00Z', appeal_waiting: true, appeal_version: 'version-1' };
+    jest.mocked(fetchWrapper.get).mockImplementation((url: string) => Promise.resolve(url === '/api/admin/users/88'
+      ? { success: true, data: waiting }
+      : directoryResponse({ success: true, data: [active], settings: { default_storage_limit_bytes: null } })));
+    jest.mocked(fetchWrapper.postResponse).mockResolvedValue({ ok: false, status: 409, data: { success: false, message: 'This person has changed their appeal.', data: { ...waiting, ban_appeal_message: 'New words.', appeal_version: 'version-2' } } });
+    render(<AdminUsersPage />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep suspension…' }));
+    fireEvent.change(await screen.findByLabelText('Note for admins (optional)'), { target: { value: 'My note' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Mark reviewed/ }));
+    expect(await screen.findByText('This person has changed their appeal.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Note for admins (optional)')).toHaveValue('My note');
+    expect(screen.getByLabelText('Their appeal')).toHaveTextContent('New words.');
+  });
+
   it('opens the Appeals queue and keeps showing the account once its appeal is answered', async () => {
     window.history.replaceState({}, '', '/admin/users?status=appeals');
     const waiting = { ...user, ban_appeal_message: 'Please look again.', ban_appeal_at: '2026-12-01T10:00:00Z', appeal_waiting: true, appeal_version: 'version-1', appeal_reviewed_at: null, appeal_reviewed_by: null, appeal_review_note: null };
