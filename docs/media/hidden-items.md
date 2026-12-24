@@ -30,16 +30,17 @@ next time.
 
 ## What a Hide covers
 
-One Hide writes one `media_hides` row per version, sharing a `set_ulid`, which
-is what Unhide and Undo name.
+The `media_hides` rows one Hide writes share a `set_ulid`, which is what Unhide
+and Undo name.
 
 - **One version** (`whole_photo` false): that upload only. The next best
   version takes the card.
-- **The whole photo** (`whole_photo` true): every version the person can see
-  now, by row, and every version that shares the photo's group, by group key.
-  A version that joins later is hidden too. One the person hid by row stays
-  hidden when it is taken out of the group; one that only joined later comes
-  back, because it was ungrouped as a different photo.
+- **The whole photo** (`whole_photo` true): every version that shares the
+  photo's group, by group key, so a version that joins later is hidden too. The
+  versions the person can see now also get a row each: the one they hid from,
+  and up to 200 of the group. A version with a row stays hidden when it is taken
+  out of the group. One without, because it joined later or was past that limit,
+  comes back, because it was ungrouped as a different photo.
 - A version hidden on its own before stays hidden when a later Hide of the
   whole photo is undone. Unhiding one entry says so when another still covers
   the item.
