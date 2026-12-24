@@ -179,6 +179,7 @@ number keeps the records.
 | Records | Setting | Default | Pruned by |
 |---|---|---|---|
 | Sign-in and admin activity (`auth_audit_log`) | `BHERILA_AUTH_AUDIT_RETENTION_DAYS` | 365 | `bherila-auth:prune-audit-log` |
+| The embedded provider's own sign-in and admin activity (`auth_manager_audit_log`) | `BHERILA_AUTH_AUDIT_RETENTION_DAYS` | 365 | `auth-manager:prune-audit-log` |
 | Email, network address, browser and session on that activity | `BHERILA_AUTH_AUDIT_ANONYMIZE_AFTER_DAYS` | 90 | `bherila-auth:anonymize-audit-log` |
 | Privacy, block and follow request history | `ACCOUNT_HISTORY_RETENTION_DAYS` | 365 | `accounts:prune-logs` |
 | Network address and browser on a privacy change | `ACCOUNT_HISTORY_NETWORK_RETENTION_DAYS` | 90 | `accounts:prune-logs` |
@@ -187,10 +188,11 @@ number keeps the records.
 
 - Every command runs daily.
 - Records naming an account under a legal hold are kept. Sign-in and admin activity cannot
-  yet be split by account, so a hold on any account pauses both of its commands for everyone.
+  yet be split by account, so a hold on any account pauses its commands for everyone, the
+  embedded provider's included.
   The commands check again when they start, even when run manually. They use the same
   database lock as placing or lifting a hold. If cleanup starts first, the hold waits
-  for it to finish. Once the hold commits, neither command can change records until
+  for it to finish. Once the hold commits, no such command can change records until
   all holds are released.
   The other two commands take the same lock for each batch of records, so a hold waits for
   one batch and then protects the rest of that account's records.

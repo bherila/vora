@@ -1,5 +1,7 @@
 <?php
 
+use App\Support\LogRetention;
+
 // The package's remaining defaults are merged only when AUTH_SIGN_IN=embedded.
 // Its users, sessions, keys and tables remain separate from Vora's.
 return [
@@ -9,7 +11,13 @@ return [
     'config' => [
         'bherila-auth' => [
             // Provider administration uses its own screens and administrator guard.
-            'audit' => ['table' => 'audit_log', 'routes_enabled' => false, 'admin_ability' => null],
+            'audit' => [
+                'table' => 'audit_log', 'routes_enabled' => false, 'admin_ability' => null,
+                // The provider keeps its own sign-in log. It has the same limit as vora's
+                // (config/bherila-auth.php): auth-manager:prune-audit-log deletes older rows
+                // daily, except while any account is under a legal hold.
+                'retention_days' => LogRetention::days(env('BHERILA_AUTH_AUDIT_RETENTION_DAYS', 365)),
+            ],
             // MariaDB FK constraint names are schema-wide even though indexes
             // are table-scoped. These logical names differ from Vora's tables.
             'two_factor' => ['table' => 'two_factor_attempts'],

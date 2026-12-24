@@ -5,7 +5,13 @@ namespace App\Support;
 use App\Models\User;
 use BWH\Auth\Console\AnonymizeAuthAuditLogCommand;
 use BWH\Auth\Console\PruneAuthAuditLogCommand;
+use BWH\AuthManager\Console\Commands\PruneAuditLog;
+use BWH\AuthManager\Embedded\EmbeddedContext;
+use BWH\AuthManager\Services\OffboxAuditExport;
+use BWH\AuthManager\Services\RecoveryHighWater;
 use Closure;
+use Illuminate\Console\Command;
+use Illuminate\Contracts\Container\Container;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
@@ -67,7 +73,30 @@ final class LogRetention
 
     public static function runAuditCleanup(PruneAuthAuditLogCommand|AnonymizeAuthAuditLogCommand $job): int
     {
-        return self::withHoldLock(static function () use ($job): int {
+        return self::unlessHeld($job, static fn (): int => $job->handle());
+    }
+
+    /**
+     * The embedded provider prunes its own sign-in log on its own connection. Holds and their
+     * lock are vora's, so those are read on the host's connection around the provider's work.
+     */
+    public static function runProviderAuditCleanup(PruneAuditLog $job, Container $app): int
+    {
+        $provider = DB::getDefaultConnection();
+
+        return DB::usingConnection($app->make(EmbeddedContext::class)->hostConnection(), static fn (): int => self::unlessHeld(
+            $job,
+            static fn (): int => DB::usingConnection($provider, static fn (): int => $job->handle(
+                $app->make(OffboxAuditExport::class),
+                $app->make(RecoveryHighWater::class),
+            )),
+        ));
+    }
+
+    /** @param  Closure(): int  $cleanup */
+    private static function unlessHeld(Command $job, Closure $cleanup): int
+    {
+        return self::withHoldLock(static function () use ($job, $cleanup): int {
             // A caller of Artisan::call may already have a repeatable-read snapshot
             // from before the hold committed. Only nested runs need a locking read.
             // Scheduled runs take their first snapshot after acquiring the guard,
@@ -82,7 +111,7 @@ final class LogRetention
                 return $job::SUCCESS;
             }
 
-            return $job->handle();
+            return $cleanup();
         });
     }
 

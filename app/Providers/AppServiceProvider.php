@@ -39,6 +39,7 @@ use BWH\Auth\Console\PruneAuthAuditLogCommand;
 use BWH\Auth\Contracts\AuthUserPolicy;
 use BWH\Auth\OAuth\DelegatedAccess\ApplicationAccessAdapter;
 use BWH\Auth\OAuth\Lifecycle\IdentityTombstoneHandler;
+use BWH\AuthManager\Console\Commands\PruneAuditLog;
 use BWH\AuthManager\Embedded\EmbeddedContext;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
@@ -77,6 +78,7 @@ class AppServiceProvider extends ServiceProvider
         foreach ([PruneAuthAuditLogCommand::class, AnonymizeAuthAuditLogCommand::class] as $command) {
             $this->app->bindMethod([$command, 'handle'], LogRetention::runAuditCleanup(...));
         }
+        $this->app->bindMethod([PruneAuditLog::class, 'handle'], LogRetention::runProviderAuditCleanup(...));
 
         // Deletions at the identity provider (provider sign-in; see routes/console.php).
         $this->app->bind(IdentityTombstoneHandler::class, ProviderIdentityDeletion::class);
