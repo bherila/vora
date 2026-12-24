@@ -705,7 +705,8 @@ additional instances, so primary production target defaults do not apply.
 Use separate database credentials and buckets even on a shared host. Set
 `AWS_BUCKET` for video inputs, `PHOTOS_BUCKET` for photos, and `HLS_BUCKET` for HLS
 outputs, with independent credentials where needed (`.env.example` documents the
-fallbacks). Private buckets stay private. Add each instance's exact origin to
+fallbacks). Private buckets stay private. Give
+each instance its own [backup bucket](media/backup.md) too. Add each instance's exact origin to
 its upload bucket's CORS rules and passkey origins. Never reuse `APP_KEY`,
 session cookies, cache prefixes, or Redis namespaces between instances.
 

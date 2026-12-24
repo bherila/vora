@@ -34,6 +34,12 @@ Schedule::command('media:resolve-derived')->everyFiveMinutes()->withoutOverlappi
 Schedule::command('media:group-photo-versions --limit=20')->everyMinute()->withoutOverlapping();
 Schedule::command('media:deduplicate-originals --limit=20')->everyFiveMinutes()
     ->when(fn (): bool => (bool) config('media.deduplicate_originals'))->withoutOverlapping();
+// Copy new uploads to the backup bucket, and alert when that has not worked
+// (docs/media/backup.md). Neither a long run nor a slow alert holds up the rest.
+Schedule::command('media:backup')->hourlyAt(17)->runInBackground()
+    ->when(fn (): bool => (bool) config('media.backup.enabled'));
+Schedule::command('media:backup-check')->hourlyAt(52)->runInBackground()
+    ->when(fn (): bool => (bool) config('media.backup.enabled'));
 // Mark rejected videos for the transcoder to skip (and its cleanup to reclaim).
 Schedule::command('media:exclude-rejected')->everyFiveMinutes()->withoutOverlapping();
 // Publish frames the transcoder's frame worker has written for new moments.
