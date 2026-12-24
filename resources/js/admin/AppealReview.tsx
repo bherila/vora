@@ -75,6 +75,8 @@ export function AppealReview<T extends AppealedAccount>({ account, busy, onAccou
       } else {
         // The dialog stays open: after a changed appeal it now shows the new one.
         setError(body?.message ?? 'The appeal could not be updated. Try again.');
+        // Someone else answered it: the list and its counts are out of date.
+        if (body?.data && !body.data.appeal_waiting) onReviewed();
       }
     } catch {
       setError('The appeal could not be updated. Check your connection and try again.');
