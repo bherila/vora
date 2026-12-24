@@ -33,6 +33,7 @@ import { type BorderCrop, CroppedImage } from '@/media/CroppedImage';
 import { OwnerMediaManager } from '@/media/OwnerMediaManager';
 import type { ProfileUploadContext } from '@/media/uploadDestination';
 import { GENDER_OPTIONS, profileOptionLabel, USER_TYPE_OPTIONS } from '@/profile-options';
+import { safeInternalUrl } from '@/security/dom-url';
 import { OwnerStoriesManager } from '@/stories/OwnerStoriesManager';
 import type { CharacterRecord } from '@/user/persona-editor';
 import { type PersonaProfileData, PersonaProfileView } from '@/user/persona-profile';
@@ -580,7 +581,7 @@ export function FollowProfilePage() {
           {!profile.restricted && userId && profile.is_self && activeCharacter && (
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="outline" asChild>
-                <a href={`/c/${activeCharacter.ulid}/edit`}>
+                <a href={safeInternalUrl(`/c/${encodeURIComponent(activeCharacter.ulid)}/edit`) ?? '#'}>
                   <Pencil className="h-4 w-4" />{' '}{t('Edit persona')}
                 </a>
               </Button>

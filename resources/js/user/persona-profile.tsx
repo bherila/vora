@@ -142,7 +142,7 @@ export function PersonaProfileView({ persona, viewAs = null }: PersonaProfileVie
                     persona's page never names the human behind it. */}
                 {persona.owner && (
                   <p className="mt-2 text-sm text-muted-foreground">
-                    {tx('A persona of <a>:name</a>', { a: (text) => <a className="font-medium text-foreground underline underline-offset-4" href={persona.owner?.href}>{text}</a>, name: persona.owner.display_name })}
+                    {tx('A persona of <a>:name</a>', { a: (text) => <a className="font-medium text-foreground underline underline-offset-4" href={safeInternalUrl(persona.owner?.href) ?? '#'}>{text}</a>, name: persona.owner.display_name })}
                   </p>
                 )}
                 {followData && (
@@ -158,7 +158,7 @@ export function PersonaProfileView({ persona, viewAs = null }: PersonaProfileVie
             <div className="flex max-w-full flex-wrap items-center gap-2">
               {readOnly ? null : persona.is_owner ? (
                 <Button variant="outline" asChild>
-                  <a href={`/c/${persona.ulid}/edit`}>
+                  <a href={safeInternalUrl(`/c/${encodeURIComponent(ulid)}/edit`) ?? '#'}>
                     <Pencil className="h-4 w-4" aria-hidden="true" />{' '}{t('Edit persona')}
                   </a>
                 </Button>
