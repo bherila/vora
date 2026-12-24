@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
 
+import { AdminPage } from '@/admin/AdminPage';
 import { ConfirmDestructive } from '@/components/confirm-destructive';
 import { ProtectedImage } from '@/components/protected-image';
 import { Button } from '@/components/ui/button';
@@ -281,13 +282,8 @@ export function AdminDeletedContentPage() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8">
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold">Deleted content</h1>
-        <p className="text-muted-foreground">Restore retained user-deleted content or permanently remove it.</p>
-      </div>
-
-      <div className="mb-6 flex flex-wrap gap-2" role="tablist" aria-label="Deleted content type">
+    <AdminPage title="Deleted content" description="Restore retained user-deleted content or permanently remove it.">
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Deleted content type">
         {TABS.map((item) => (
           <Button
             key={item.value}
@@ -323,7 +319,7 @@ export function AdminDeletedContentPage() {
         </div>
       )}
       <Toaster position="top-right" richColors closeButton />
-    </div>
+    </AdminPage>
   );
 }
 

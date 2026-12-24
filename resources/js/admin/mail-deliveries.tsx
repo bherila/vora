@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { BROWSING_PAGE_WIDTH } from '@/components/page-width';
+import { AdminPage } from '@/admin/AdminPage';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -81,11 +81,7 @@ export function MailDeliveriesPage() {
   const problems = PROBLEM_STATUSES.reduce((total, key) => total + (summary[key] ?? 0), 0);
   const reportsConfigured = response ? response.reports.brevo || response.reports.ses : true;
 
-  return <div className={`mx-auto space-y-6 px-4 py-6 ${BROWSING_PAGE_WIDTH}`}>
-    <div>
-      <h1 className="text-2xl font-semibold">Email delivery</h1>
-      <p className="mt-1 text-sm text-muted-foreground">What the mail provider reported for each email. Opens and clicks are not tracked. Records are kept for 90 days.</p>
-    </div>
+  return <AdminPage title="Email delivery" description="What the mail provider reported for each email. Opens and clicks are not tracked. Records are kept for 90 days.">
     {!reportsConfigured && <p role="status" className="rounded border border-dashed p-3 text-sm">Delivery reports are not configured, so emails stay at “Sent, awaiting report”. Set <code>BREVO_WEBHOOK_SECRET</code> or <code>SES_NOTIFICATION_TOPIC_ARN</code> and register the webhook with the provider.</p>}
     {response && <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="Last 7 days">
       <div className="rounded border p-3"><dt className="text-xs text-muted-foreground">Delivered (7 days)</dt><dd className="text-xl font-semibold">{summary.delivered ?? 0}</dd></div>
@@ -115,7 +111,7 @@ export function MailDeliveriesPage() {
       </Table>
     </div>}
     {response && response.meta.last_page > 1 && <nav aria-label="Email delivery pages" className="flex items-center justify-between gap-3"><Button variant="outline" disabled={loading || page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</Button><span className="text-sm">Page {response.meta.current_page} of {response.meta.last_page}</span><Button variant="outline" disabled={loading || !response.meta.has_more} onClick={() => setPage((value) => value + 1)}>Next</Button></nav>}
-  </div>;
+  </AdminPage>;
 }
 
 const mountEl = document.getElementById('admin-mail-deliveries');

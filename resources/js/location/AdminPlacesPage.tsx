@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useState } from 'react';
 
-import { READING_PAGE_WIDTH } from '@/components/page-width';
+import { AdminPage } from '@/admin/AdminPage';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -187,26 +187,24 @@ export function AdminPlacesPage() {
     void run(() => fetchWrapper.post('/api/admin/places/import', body), 'The import could not be queued.');
   }
 
-  if (!data) return <div className={`${READING_PAGE_WIDTH} px-4 py-6`}>Loading…</div>;
+  if (!data) return <p role="status">Loading…</p>;
 
   const uploadReady = source === 'download' || (cities !== null && admin1 !== null && countries !== null);
   const status = data.status;
 
   return (
-    <div className={`${READING_PAGE_WIDTH} space-y-6 px-4 py-6`}>
-      <div>
-        <h1 className="text-2xl font-bold">City list</h1>
-        <p className="text-sm text-muted-foreground">
-          The cities people choose for their location, from a local copy of GeoNames (CC BY 4.0). Imports run in the background within a minute of being queued.
-        </p>
-      </div>
+    <AdminPage
+      width="reading"
+      title="City list"
+      description="The cities people choose for their location, from a local copy of GeoNames (CC BY 4.0). Imports run in the background within a minute of being queued."
+    >
 
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
       {notice && <Alert><AlertDescription>{notice}</AlertDescription></Alert>}
 
       <Card>
         <CardHeader>
-          <CardTitle>Current list</CardTitle>
+          <CardTitle className="text-ui-title">Current list</CardTitle>
           <CardDescription>Last complete import: {formatDate(data.imported_at)}</CardDescription>
         </CardHeader>
         <CardContent>
@@ -222,14 +220,14 @@ export function AdminPlacesPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Settings</CardTitle>
+          <CardTitle className="text-ui-title">Settings</CardTitle>
           <CardDescription>The dataset used by downloads and the monthly refresh.</CardDescription>
         </CardHeader>
         <CardContent>
           <form className="space-y-4" onSubmit={saveSettings}>
             <div className="grid gap-2">
               <Label htmlFor="places-dataset">Dataset</Label>
-              <select id="places-dataset" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={dataset} onChange={(event) => setDataset(event.target.value)} disabled={busy}>
+              <select id="places-dataset" className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" value={dataset} onChange={(event) => setDataset(event.target.value)} disabled={busy}>
                 {data.datasets.map((value) => <option key={value} value={value}>{DATASET_LABELS[value] ?? value}</option>)}
               </select>
             </div>
@@ -244,7 +242,7 @@ export function AdminPlacesPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Import</CardTitle>
+          <CardTitle className="text-ui-title">Import</CardTitle>
           <CardDescription>Preview first to see what would change. Nothing removes a city someone has chosen unless you move them.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
@@ -307,7 +305,7 @@ export function AdminPlacesPage() {
       {data.pending && (
         <Card>
           <CardHeader>
-            <CardTitle>Queued</CardTitle>
+            <CardTitle className="text-ui-title">Queued</CardTitle>
             <CardDescription>
               {data.pending.dry_run ? 'Preview' : 'Import'} ({data.pending.mode}{data.pending.rehome ? ', moving people' : ''}{data.pending.uploaded ? ', uploaded files' : ''}) requested {formatDate(data.pending.requested_at)}. It starts within a minute.
             </CardDescription>
@@ -323,7 +321,7 @@ export function AdminPlacesPage() {
       {status && (
         <Card>
           <CardHeader>
-            <CardTitle>
+            <CardTitle className="text-ui-title">
               {status.state === 'running' ? 'Running'
                 : status.state === 'failed' ? 'Last run failed'
                   : status.state === 'interrupted' ? 'Last run was interrupted'
@@ -347,6 +345,6 @@ export function AdminPlacesPage() {
           </CardContent>
         </Card>
       )}
-    </div>
+    </AdminPage>
   );
 }

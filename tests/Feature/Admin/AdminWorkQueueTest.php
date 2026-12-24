@@ -13,6 +13,7 @@ use App\Models\Story;
 use App\Models\User;
 use App\Services\Admin\AdminWorkQueue;
 use App\Services\FileStorageService;
+use Dom\HTMLDocument;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -42,22 +43,49 @@ class AdminWorkQueueTest extends TestCase
         $this->get('/admin/work-queue')->assertRedirect('/admin');
     }
 
-    public function test_the_landing_page_lists_every_admin_menu_page_by_section(): void
+    public function test_every_admin_page_has_the_sidebar_and_marks_itself(): void
     {
         config(['instance.modules.events' => true, 'instance.modules.stories' => false]);
-        $page = $this->actingAs(User::factory()->admin()->create())->get('/admin')->assertOk();
-        $menu = $this->navbar($page)['adminMenu']['items'];
-        preg_match('/<nav aria-label="Admin pages".*?<\/nav>/s', (string) $page->getContent(), $index);
-        preg_match_all('/<a href="([^"]+)"/', $index[0] ?? '', $links);
+        $this->actingAs(User::factory()->admin()->create());
+        $links = $this->sidebar($this->get('/admin')->assertOk());
 
-        // Everything but the page itself, and nothing the menu leaves out.
-        $this->assertSame('/admin', $menu[0]['href']);
-        $this->assertSame(array_column(array_slice($menu, 1), 'href'), $links[1]);
-        $this->assertContains('/events/organizer', $links[1]);
-        $this->assertNotContains('/admin/stories', $links[1]);
-        foreach ($links[1] as $href) {
-            $this->get($href)->assertOk();
+        $this->assertSame('/admin', $links['Work queue']['href']);
+        $this->assertSame('/events/organizer', $links['Manage attendees']['href']);
+        $this->assertSame('/events/new', $links['Create event']['href']);
+        $this->assertSame('/events?review=1', $links['Event upload review']['href']);
+        $this->assertArrayNotHasKey('Story review', $links);
+        foreach ($links as $label => ['href' => $href]) {
+            $page = $this->get($href)->assertOk();
+            if ($label === 'Event upload review') {
+                // The Events gallery itself, which members open too.
+                $page->assertDontSee('ui-sidebar', false);
+
+                continue;
+            }
+            $shown = $this->sidebar($page);
+            $this->assertSame(array_keys($links), array_keys($shown), $label);
+            $this->assertSame([$label], array_keys(array_filter(array_column($shown, 'current', 'label'))), $label);
         }
+    }
+
+    public function test_the_landing_page_lists_the_other_pages_for_small_screens(): void
+    {
+        $page = $this->actingAs(User::factory()->admin()->create())->get('/admin')->assertOk();
+        $links = array_column($this->sidebar($page), 'href');
+
+        $this->assertSame(array_slice($links, 1), array_column($this->links($page, 'Admin pages'), 'href'));
+    }
+
+    public function test_the_sidebar_shows_what_waits_beside_its_page(): void
+    {
+        $admin = User::factory()->admin()->create();
+        User::factory()->count(2)->create(['approved_at' => null]);
+        Media::factory()->for($admin)->create();
+        Media::factory()->for($admin)->create(['moderation_status' => 'requested']);
+
+        $links = $this->sidebar($this->actingAs($admin)->get('/admin/features')->assertOk());
+
+        $this->assertSame(['Work queue' => '4', 'Users' => '2', 'Media review' => '2'], array_filter(array_column($links, 'count', 'label')));
     }
 
     public function test_counts_match_the_filtered_lists_and_omit_unfinished_copies(): void
@@ -132,7 +160,7 @@ class AdminWorkQueueTest extends TestCase
         $page = $this->actingAs($admin)->get('/admin')->assertOk()
             ->assertViewHas('queueCounts', fn ($counts) => $counts['events'] === 2 && $counts['media'] === 2 && $counts['media_requested'] === 1)
             ->assertSee('href="/events?review=1"', false)->assertSee('href="/admin/media?status=pending&amp;events=hide"', false)
-            ->assertDontSee('Queues hidden by feature settings');
+            ->assertDontSee('Hidden because the feature is off');
         $this->assertSame(5, $this->navbar($page)['adminMenu']['badge']);
         $this->getJson('/api/events/media?review=1')->assertOk()->assertJsonPath('meta.total', 2);
         $this->getJson('/api/events/settings')->assertOk()->assertJsonPath('data.pending_review_count', 2);
@@ -170,7 +198,7 @@ class AdminWorkQueueTest extends TestCase
         $page = $this->actingAs($admin)->get('/admin')->assertOk()
             ->assertViewHas('queueCounts', ['reports' => 0, 'users' => 0, 'media' => 0, 'media_requested' => 0])
             ->assertDontSee('Accounts awaiting approval')->assertDontSee('Review requests for hidden media')->assertDontSee('/events?review=1')
-            ->assertSee('Queues hidden by feature settings — Event uploads, Stories, Feed posts, Interest requests')->assertDontSee('Requests for new interests')
+            ->assertSee('Hidden because the feature is off: Event uploads, Stories, Feed posts, Interest requests.')->assertDontSee('Requests for new interests')
             ->assertSee('Nothing is waiting for review')->assertDontSee('Stories awaiting review')->assertDontSee('Posts awaiting review');
         $this->assertSame(0, $this->navbar($page)['adminMenu']['badge']);
     }
@@ -186,10 +214,10 @@ class AdminWorkQueueTest extends TestCase
     public function test_other_pages_open_without_the_total_when_counting_fails(): void
     {
         $this->partialMock(AdminWorkQueue::class)->shouldReceive('counts')->once()->andThrow(new RuntimeException('Queue unavailable'));
-        $menu = $this->navbar($this->actingAs(User::factory()->admin()->create())->get('/admin/users')->assertOk())['adminMenu'];
+        $page = $this->actingAs(User::factory()->admin()->create())->get('/admin/users')->assertOk();
 
-        $this->assertNull($menu['badge']);
-        $this->assertContains('/admin/reports', array_column($menu['items'], 'href'));
+        $this->assertNull($this->navbar($page)['adminMenu']['badge']);
+        $this->assertSame('/admin/reports', $this->sidebar($page)['Abuse reports']['href']);
     }
 
     public function test_each_page_counts_once_and_only_for_admins(): void
@@ -213,6 +241,34 @@ class AdminWorkQueueTest extends TestCase
         $reportCounts = 0;
         $this->assertNull($this->navbar($this->actingAs($member)->get('/user/settings')->assertOk())['adminMenu']);
         $this->assertSame(0, $reportCounts);
+    }
+
+    /** @return array<string, array{label: string, href: string, current: bool, count: string}> */
+    private function sidebar(TestResponse $page): array
+    {
+        $html = (string) $page->getContent();
+        $start = strpos($html, '<aside class="ui-sidebar">');
+        $this->assertNotFalse($start, 'The page has no sidebar.');
+
+        return $this->links($page, 'Admin', $start);
+    }
+
+    /** @return array<string, array{label: string, href: string, current: bool, count: string}> */
+    private function links(TestResponse $page, string $nav, int $from = 0): array
+    {
+        $document = HTMLDocument::createFromString('<!DOCTYPE html>'.substr((string) $page->getContent(), $from), LIBXML_NOERROR);
+        $links = [];
+        foreach ($document->querySelectorAll('nav[aria-label="'.$nav.'"] a') as $link) {
+            $label = trim((string) $link->querySelector('.ui-nav-label')?->textContent);
+            $links[$label] = [
+                'label' => $label,
+                'href' => (string) $link->getAttribute('href'),
+                'current' => $link->getAttribute('aria-current') === 'page',
+                'count' => preg_replace('/\D/', '', (string) $link->querySelector('.ui-count')?->textContent) ?? '',
+            ];
+        }
+
+        return $links;
     }
 
     /** @return array<string, mixed> */

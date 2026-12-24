@@ -127,10 +127,12 @@ actions apply to it.
 
 ## The admin work queue
 
-`/admin` lists what waits for an administrator, then every admin page.
+`/admin` lists what waits for an administrator. Every admin page extends
+`layouts.admin`, which puts the list of admin pages beside it, or in a menu bar
+on phones and tablets, with each queue's count at its page.
 `App\Services\Admin\AdminWorkQueue` counts the queues once per page, and the
-**Admin** menu shows their total. If counting fails, `/admin` offers a retry and
-the menu leaves the number out.
+**Admin** link shows their total. If counting fails, `/admin` offers a retry and
+the numbers are left out.
 
 - A row's count is exactly what its link lists. Add a row only for something an
   administrator's decision clears, with a link to a list of just those items.

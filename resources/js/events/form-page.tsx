@@ -1,8 +1,8 @@
 import { type MouseEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { READING_PAGE_WIDTH } from '@/components/page-width';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { AdminPage } from '@/admin/AdminPage';
+import { Card, CardContent } from '@/components/ui/card';
 import { EventForm } from '@/events/EventForm';
 import { eventFormReturnPath, openPage } from '@/events/links';
 import type { EventAttendee, EventProfile } from '@/events/types';
@@ -62,15 +62,13 @@ export function EventFormPage() {
   };
 
   return (
-    <main className={`${READING_PAGE_WIDTH} space-y-4 px-4 py-8`}>
-      <a className="text-sm underline underline-offset-4" href={backHref} onClick={confirmLeave}>
-        ← {backLabel(backHref)}
-      </a>
+    <AdminPage
+      title={editing ? 'Edit event' : 'Create event'}
+      description="Organize attendee uploads with access controlled by this event."
+      actions={<a className="text-sm underline underline-offset-4" href={backHref} onClick={confirmLeave}>← {backLabel(backHref)}</a>}
+      width="reading"
+    >
       <Card>
-        <CardHeader>
-          <CardTitle><h1>{editing ? 'Edit event' : 'Create event'}</h1></CardTitle>
-          <CardDescription>Organize attendee uploads with access controlled by this event.</CardDescription>
-        </CardHeader>
         <CardContent>
           {data ? (
             <EventForm
@@ -86,7 +84,7 @@ export function EventFormPage() {
           )}
         </CardContent>
       </Card>
-    </main>
+    </AdminPage>
   );
 }
 

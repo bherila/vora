@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
 
+import { AdminPage } from '@/admin/AdminPage';
 import { statusLabel } from '@/admin/status-labels';
 import { readUrlFilter, writeUrlFilter } from '@/admin/url-filters';
 import { PrivatePlayer } from '@/chat/PrivatePlayer';
@@ -186,13 +187,8 @@ export function AdminReportsPage() {
   };
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-8">
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold">Abuse reports</h1>
-        <p className="text-muted-foreground">Review reported media, stories, and posts, and act on the item or the account.</p>
-      </div>
-
-      <div className="mb-6 flex flex-wrap gap-2">
+    <AdminPage title="Abuse reports" description="Review reported media, stories, and posts, and act on the item or the account.">
+      <div className="flex flex-wrap gap-2">
         {FILTERS.map((value) => (
           <Button key={value} type="button" size="sm" aria-pressed={filter === value} variant={filter === value ? 'default' : 'outline'} onClick={() => chooseFilter(value)}>
             {statusLabel(value)}
@@ -309,7 +305,7 @@ export function AdminReportsPage() {
       )}
 
       <Toaster position="top-right" richColors closeButton />
-    </div>
+    </AdminPage>
   );
 }
 

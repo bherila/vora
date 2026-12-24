@@ -80,7 +80,7 @@ export function RefusedSignIns({ refreshKey }: RefusedSignInsProps) {
   return (
     <section aria-labelledby="refused-sign-ins-heading" className="mt-8 space-y-3" data-test="admin-refused-sign-ins">
       <div className="space-y-1">
-        <h2 id="refused-sign-ins-heading" className="text-lg font-semibold">Refused sign-ins</h2>
+        <h2 id="refused-sign-ins-heading" className="text-lg font-semibold text-ui-title">Refused sign-ins</h2>
         <p className="text-sm text-muted-foreground">
           These sign-in identities belonged to accounts you permanently deleted. They cannot sign in here until you allow
           them again. Allowing one gives that person a new, empty account the next time they sign in.

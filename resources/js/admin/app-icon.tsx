@@ -1,7 +1,8 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { READING_PAGE_WIDTH } from '@/components/page-width';
+import { AdminPage } from '@/admin/AdminPage';
+import { SiteColorPicker } from '@/admin/SiteColorPicker';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -89,11 +90,12 @@ export function AppIconPage() {
     }
   };
 
-  return <div className={`${READING_PAGE_WIDTH} space-y-6 px-4 py-6`}>
-    <header className="space-y-1">
-      <h1 className="text-2xl font-semibold">App icon & name</h1>
+  return <AdminPage title="Appearance" description="How this site looks to everyone who uses it." width="reading">
+    <SiteColorPicker />
+    <section aria-labelledby="app-icon-heading" className="space-y-1">
+      <h2 id="app-icon-heading" className="ui-heading">App icon &amp; name</h2>
       <p className="text-sm text-muted-foreground">Shown in browser tabs and when someone adds {data?.app_name ?? 'this site'} to their Home Screen. Use a square PNG, JPEG or WebP image, at least 512 pixels wide.</p>
-    </header>
+    </section>
     {data && <section aria-label="Current icon" className="flex items-center gap-4">
       {data.apple_touch_icon_url
         ? <img src={data.apple_touch_icon_url} alt="Current app icon" width={90} height={90} className="size-[90px] rounded-[20px] border" />
@@ -120,7 +122,7 @@ export function AppIconPage() {
     </form>
     {notice && <p role="status" className="text-sm">{notice}</p>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-  </div>;
+  </AdminPage>;
 }
 
 const mountEl = document.getElementById('admin-app-icon');

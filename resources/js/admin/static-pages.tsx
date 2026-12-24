@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { AdminPage } from '@/admin/AdminPage';
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -205,13 +206,11 @@ export function AdminStaticPagesPage() {
   const missingDefaults = defaults.filter((page) => !existingSlugs.has(page.slug));
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-3xl font-bold">Static pages</h1>
-          <p className="text-sm text-muted-foreground">Edit markdown pages, boilerplate legal text, footer links, and template variables.</p>
-        </div>
-        <div className="flex gap-2">
+    <AdminPage
+      title="Static pages"
+      description="Edit markdown pages, boilerplate legal text, footer links, and template variables."
+      actions={(
+        <>
           <Button type="button" variant="outline" onClick={newPage}>New page</Button>
           <AlertDialog open={confirmingSeed} onOpenChange={(next) => { if (!saving) setConfirmingSeed(next); }}>
             <Button type="button" variant="secondary" disabled={saving || loading} onClick={() => setConfirmingSeed(true)}>Add missing default pages</Button>
@@ -233,15 +232,16 @@ export function AdminStaticPagesPage() {
               </AlertDialogFooter>
             </AlertDialogContent>
           </AlertDialog>
-        </div>
-      </header>
+        </>
+      )}
+    >
 
       {error && <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{error}</div>}
       {message && <div className="rounded-md border border-green-500/40 bg-green-500/10 p-3 text-sm text-green-700 dark:text-green-300">{message}</div>}
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <section className="rounded-lg border p-4">
-          <h2 className="mb-3 text-lg font-semibold">Pages</h2>
+          <h2 className="mb-3 text-lg font-semibold text-ui-title">Pages</h2>
           {loading ? <p>Loading…</p> : (
             <div className="space-y-2">
               {pages.map((page) => (
@@ -255,7 +255,7 @@ export function AdminStaticPagesPage() {
         </section>
 
         <form className="space-y-4 rounded-lg border p-4" onSubmit={(event) => void savePage(event)}>
-          <h2 className="text-lg font-semibold">{selected ? `Edit ${selected.title}` : 'Create page'}</h2>
+          <h2 className="text-lg font-semibold text-ui-title">{selected ? `Edit ${selected.title}` : 'Create page'}</h2>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="space-y-1 text-sm font-medium">Slug<Input value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} /></label>
             <label className="space-y-1 text-sm font-medium">Title<Input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
@@ -273,7 +273,7 @@ export function AdminStaticPagesPage() {
           <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save page'}</Button>
         </form>
       </div>
-    </div>
+    </AdminPage>
   );
 }
 

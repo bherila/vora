@@ -1,3 +1,5 @@
+import type { Accent } from 'bwh-ui';
+
 import { readInitialData } from '@/initialData';
 
 /** App\Enums\SiteFeature values. */
@@ -10,6 +12,7 @@ export interface SitePreferences {
   library_access: 'per_account' | 'everyone';
   library_name: 'library' | 'my_collection';
   gallery_sort: 'taken' | 'recent';
+  accent: Accent;
 }
 
 /** The layout's `instance` initial data, from App\Support\SiteFeatures::bootstrap(). */
