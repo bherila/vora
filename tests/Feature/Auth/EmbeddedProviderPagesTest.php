@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Auth;
 
+use App\Support\SiteFeatures;
 use Tests\Support\EmbeddedAuthTestCase;
 
 /**
@@ -29,6 +30,15 @@ class EmbeddedProviderPagesTest extends EmbeddedAuthTestCase
         $this->assertStringNotContainsString('theme-v1.css', $html);
         $this->assertStringNotContainsString('/auth/branding/', $html);
         $this->get('/auth/branding/theme-v1.css')->assertNotFound();
+    }
+
+    public function test_the_providers_pages_use_the_site_color(): void
+    {
+        $this->get('/auth/login')->assertOk()->assertSee('data-accent="rust"', false);
+
+        app(SiteFeatures::class)->save([], ['accent' => 'plum'], 0);
+
+        $this->freshRequest()->get('/auth/login')->assertOk()->assertSee('data-accent="plum"', false);
     }
 
     public function test_a_member_signing_in_at_the_provider_goes_on_to_vora_with_no_registered_application(): void
