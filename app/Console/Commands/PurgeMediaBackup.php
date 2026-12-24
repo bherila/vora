@@ -46,19 +46,8 @@ final class PurgeMediaBackup extends Command
                 return self::SUCCESS;
             }
 
-            // A deleted file's bytes can live on under another name, which must
-            // be in the backup before this one leaves it.
-            if ($monitor->lastSuccess() === null || $monitor->staleReason() !== null) {
-                $this->error('No complete backup has finished recently, so nothing was deleted. Fix that first: php artisan media:backup-check');
-
-                return self::FAILURE;
-            }
-
-            // If that other name's file was lost before it was backed up, the
-            // deleted file's copy may be the only one left.
-            $lost = count(array_filter($restore->missing(), fn (array $file): bool => $file['copies'] === []));
-            if ($lost > 0) {
-                $this->error("{$lost} file(s) of finished uploads are in neither storage nor the backup, so nothing was deleted: a copy this would delete may be the last one. See docs/media/backup.md.");
+            if (($refusal = $this->refusal($monitor, $restore)) !== null) {
+                $this->error($refusal);
 
                 return self::FAILURE;
             }
@@ -68,6 +57,13 @@ final class PurgeMediaBackup extends Command
             $secret = (string) $this->secret('Secret access key');
             if ($keyId === '' || $secret === '' || ! $this->confirm('Delete the backup copies of '.count($candidates).' file(s)?')) {
                 $this->warn('Nothing was deleted.');
+
+                return self::FAILURE;
+            }
+
+            // Again, because the questions can wait for hours.
+            if (($refusal = $this->refusal($monitor, $restore)) !== null) {
+                $this->error($refusal);
 
                 return self::FAILURE;
             }
@@ -85,5 +81,22 @@ final class PurgeMediaBackup extends Command
         }
 
         return self::SUCCESS;
+    }
+
+    /** Why nothing may be deleted now, or null when it may. */
+    private function refusal(BackupMonitor $monitor, MediaRestore $restore): ?string
+    {
+        // A deleted file's bytes can live on under another name, which must be
+        // in the backup before this one leaves it.
+        if ($monitor->lastSuccess() === null || $monitor->staleReason() !== null) {
+            return 'No complete backup has finished recently, so nothing was deleted. Fix that first: php artisan media:backup-check';
+        }
+
+        // If that other name's file was lost before it was backed up, the
+        // deleted file's copy may be the only one left.
+        $lost = count(array_filter($restore->missing(), fn (array $file): bool => $file['copies'] === []));
+
+        return $lost === 0 ? null
+            : "{$lost} file(s) of finished uploads are in neither storage nor the backup, so nothing was deleted: a copy this would delete may be the last one. See docs/media/backup.md.";
     }
 }

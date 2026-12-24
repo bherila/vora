@@ -258,6 +258,15 @@ final class MediaBackupTest extends TestCase
         $this->command('media:backup')->expectsOutputToContain('1 still to copy')->assertSuccessful()->run();
         $this->assertSame([], $this->backup->keys('media/'));
 
+        // It counts towards the time limit like any other file.
+        $this->photos->put($photo->object_key, 'listed');
+        $other = $this->photo('larger than the changed one');
+        $this->photos->calls = [];
+        $this->command('media:backup', ['--minutes' => 0])->expectsOutputToContain('2 still to copy')->assertSuccessful()->run();
+        $this->assertNotContains(['GetObject', $other->object_key], $this->photos->calls);
+        $this->photos->intercept = null;
+        $other->forceDelete();
+
         $this->photos->intercept = function (string $operation, string $key, InMemoryS3 $bucket): null {
             if ($operation === 'GetObject') {
                 unset($bucket->objects[$key]);
@@ -532,6 +541,27 @@ final class MediaBackupTest extends TestCase
         }
     }
 
+    public function test_a_file_deleted_for_good_during_its_restore_stays_deleted(): void
+    {
+        foreach ([[$this->photo('photo'), $this->photos, 'photos'], [$this->video(), $this->videos, 's3']] as [$media, $bucket, $disk]) {
+            $this->backUp();
+            unset($bucket->objects[$media->object_key]);
+            $this->backup->intercept = function (string $operation, string $key) use ($media): null {
+                if ($operation === 'GetObject' && str_starts_with($key, 'media/')) {
+                    DB::table('media_objects')->where('id', $media->original_object_id)->update(['retired_at' => now()]);
+                }
+
+                return null;
+            };
+
+            $this->command('media:backup-restore', ['what' => 'file', '--disk' => $disk, '--key' => $media->object_key, '--apply' => true])
+                ->expectsOutputToContain('was permanently deleted on this site')->assertFailed()->run();
+            $this->assertSame([[], []], [$bucket->objects, $bucket->uploads]);
+            $this->backup->intercept = null;
+            $media->forceDelete();
+        }
+    }
+
     public function test_a_damaged_copy_is_not_restored(): void
     {
         $photo = $this->photo('photo');
@@ -599,6 +629,20 @@ final class MediaBackupTest extends TestCase
         $this->command('media:backup')->expectsOutputToContain('1 missing from storage')->assertSuccessful()->run();
 
         $this->command('media:backup-purge', ['--apply' => true])->expectsOutputToContain('1 file(s) of finished uploads are in neither storage nor the backup')->assertFailed()->run();
+        $this->assertCount(1, $this->backup->keys('media/'));
+
+        // Nor when the file is lost while the command waits for the key.
+        $this->photos->put($newKey, 'moved');
+        $asked = 0;
+        $this->photos->intercept = function (string $operation, string $key, InMemoryS3 $bucket) use (&$asked, $newKey): null {
+            if ($operation === 'ListObjectsV2' && ++$asked === 2) {
+                unset($bucket->objects[$newKey]);
+            }
+
+            return null;
+        };
+        $this->purge('eraser')->expectsOutputToContain('1 file(s) of finished uploads are in neither storage nor the backup')->assertFailed()->run();
+        $this->photos->intercept = null;
         $this->assertCount(1, $this->backup->keys('media/'));
 
         // The old copy can take its place. Once that is backed up, the purge goes ahead.

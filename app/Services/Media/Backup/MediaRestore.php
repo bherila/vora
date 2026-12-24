@@ -3,6 +3,8 @@
 namespace App\Services\Media\Backup;
 
 use App\Models\MediaObject;
+use Closure;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Copies files back from the backup. It never writes over a file that exists
@@ -55,7 +57,7 @@ final class MediaRestore
     public function refusal(string $disk, string $to): ?string
     {
         if (MediaObject::query()->where('locator', MediaObject::locator($disk, $to))->whereNotNull('retired_at')->exists()) {
-            return "{$to} was permanently deleted on this site. Use --as to restore a copy beside it.";
+            return $this->deleted($to);
         }
 
         return BackupBucket::open($disk)->size($to) === null ? null
@@ -83,7 +85,21 @@ final class MediaRestore
             throw new BackupException("The copy of {$key} in the backup has the wrong size.");
         }
 
-        BackupBucket::open($disk)->write($to, $copy['body'], $receipt['size'], $receipt['content_type'], sha256: $receipt['sha256'], createOnly: true);
+        BackupBucket::open($disk)->write($to, $copy['body'], $receipt['size'], $receipt['content_type'], sha256: $receipt['sha256'], createOnly: true,
+            // Someone may delete it for good during the transfer. Deleting
+            // takes this same lock, so it is either seen here or comes after,
+            // when it removes the restored file.
+            around: fn (Closure $commit) => DB::transaction(function () use ($disk, $to, $commit): void {
+                if (MediaObject::query()->where('locator', MediaObject::locator($disk, $to))->lockForUpdate()->first()?->retired_at !== null) {
+                    throw new BackupException($this->deleted($to));
+                }
+                $commit();
+            }));
+    }
+
+    private function deleted(string $to): string
+    {
+        return "{$to} was permanently deleted on this site. Use --as to restore a copy beside it.";
     }
 
     private function backup(): BackupBucket

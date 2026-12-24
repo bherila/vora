@@ -97,14 +97,13 @@ final class MediaBackup
                 $consecutiveFailures = 0;
                 unset($failed["{$disk}/{$key}"]);
             } catch (Throwable $e) {
-                if ($e instanceof AwsException && $e->getStatusCode() === 412) {
-                    // Replaced since it was listed. The next run copies it.
-                    continue;
-                }
-                $result['failures'][] = "{$disk}/{$key}: ".BackupException::describe($e);
-                $failed["{$disk}/{$key}"] = now()->getTimestamp();
-                if (++$consecutiveFailures >= self::MAX_CONSECUTIVE_FAILURES) {
-                    break;
+                // 412: replaced since it was listed. The next run copies it.
+                if (! $e instanceof AwsException || $e->getStatusCode() !== 412) {
+                    $result['failures'][] = "{$disk}/{$key}: ".BackupException::describe($e);
+                    $failed["{$disk}/{$key}"] = now()->getTimestamp();
+                    if (++$consecutiveFailures >= self::MAX_CONSECUTIVE_FAILURES) {
+                        break;
+                    }
                 }
             }
 

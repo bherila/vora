@@ -72,7 +72,7 @@ final class RestoreMediaBackup extends Command
             return false;
         }
 
-        $to = (string) ($this->option('as') ?: $key);
+        $to = filled($this->option('as')) ? (string) $this->option('as') : $key;
         if (($refusal = $restore->refusal($disk, $to)) !== null) {
             throw new BackupException($refusal);
         }

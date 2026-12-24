@@ -4,6 +4,7 @@ namespace App\Services\Media\Backup;
 
 use Aws\Exception\AwsException;
 use Aws\S3\S3Client;
+use Closure;
 use Generator;
 use Illuminate\Filesystem\AwsS3V3Adapter;
 use Illuminate\Support\Facades\Storage;
@@ -120,10 +121,12 @@ class BackupBucket
      * becomes an object. Storage checks each request against its Content-MD5.
      *
      * @param  bool  $createOnly  refuse, as the object is committed, if $key exists by then
+     * @param  (Closure(Closure): void)|null  $around  runs the committing request it is given, e.g. under a lock
      * @return string SHA-256 of what was stored
      */
-    public function write(string $key, StreamInterface $body, int $size, string $contentType, ?string $md5 = null, ?string $sha256 = null, bool $createOnly = false): string
+    public function write(string $key, StreamInterface $body, int $size, string $contentType, ?string $md5 = null, ?string $sha256 = null, bool $createOnly = false, ?Closure $around = null): string
     {
+        $around ??= fn (Closure $commit) => $commit();
         $target = ['Bucket' => $this->bucket, 'Key' => $key];
         $hashes = ['md5' => hash_init('md5'), 'sha256' => hash_init('sha256')];
         $next = function (int $bytes) use ($body, $hashes): string {
@@ -146,7 +149,7 @@ class BackupBucket
         if ($size <= self::PART_BYTES) {
             $content = $next($size);
             $actual = $verify();
-            $this->commit('PutObject', [...$target, 'Body' => $content, 'ContentType' => $contentType, 'ContentMD5' => $this->contentMd5($content)], $createOnly);
+            $around(fn () => $this->commit('PutObject', [...$target, 'Body' => $content, 'ContentType' => $contentType, 'ContentMD5' => $this->contentMd5($content)], $createOnly));
         } else {
             $partSize = max(self::PART_BYTES, (int) ceil($size / self::MAX_PARTS));
             $upload = [...$target, 'UploadId' => $this->client->createMultipartUpload([...$target, 'ContentType' => $contentType])['UploadId']];
@@ -160,7 +163,7 @@ class BackupBucket
                     $parts[] = ['PartNumber' => $number, 'ETag' => $result['ETag']];
                 }
                 $actual = $verify();
-                $this->commit('CompleteMultipartUpload', [...$upload, 'MultipartUpload' => ['Parts' => $parts]], $createOnly);
+                $around(fn () => $this->commit('CompleteMultipartUpload', [...$upload, 'MultipartUpload' => ['Parts' => $parts]], $createOnly));
             } catch (Throwable $e) {
                 try {
                     $this->client->abortMultipartUpload($upload);
