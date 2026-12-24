@@ -48,6 +48,6 @@ return [
         'library_name' => $event ? 'my_collection' : 'library',
         // Capture time suits Events; "recent" opens on the newest uploads.
         'gallery_sort' => 'taken',
-        'accent' => 'ocean',
+        'accent' => 'rust',
     ],
 ];

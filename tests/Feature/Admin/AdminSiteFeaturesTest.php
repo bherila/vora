@@ -49,7 +49,7 @@ class AdminSiteFeaturesTest extends TestCase
     public function test_an_admin_sets_the_site_color_for_everyone(): void
     {
         $this->actingAs(User::factory()->admin()->create());
-        $this->get('/admin/app-icon')->assertOk()->assertSee('data-accent="ocean"', false);
+        $this->get('/admin/app-icon')->assertOk()->assertSee('data-accent="rust"', false);
 
         $save = fn (string $accent) => $this->putJson('/api/admin/features', ['revision' => 0, 'features' => [], 'preferences' => ['accent' => $accent]]);
         $save('crimson')->assertUnprocessable();

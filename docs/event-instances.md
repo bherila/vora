@@ -34,7 +34,8 @@ signed-in home (Events, Feed or Settings), Library access (accounts an admin
 enables, or everyone), the Library's name ("Library" or "My collection", used in
 the account menu, the Event page and every Library page), the default order
 of Event galleries (Time taken or Recently uploaded) and the site color (Ocean,
-Forest, Amber, Rust, Plum, Rose or Mono), which is set on Admin → Appearance.
+Forest, Amber, Rust, Plum, Rose or Mono), which each site sets on Admin →
+Appearance and is Rust until then.
 Pages, APIs, route gates, Blade, the browser's initial data (`instance.ts`), jobs
 and notifications all read it. The deployment profile does not drive any of
 them.
