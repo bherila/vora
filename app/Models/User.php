@@ -369,6 +369,16 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
     }
 
     /**
+     * Earlier appeals kept because of a legal hold. For admins only.
+     *
+     * @return HasMany<HeldAppeal, $this>
+     */
+    public function heldAppeals(): HasMany
+    {
+        return $this->hasMany(HeldAppeal::class);
+    }
+
+    /**
      * The admin who read the current appeal and kept the sanction.
      *
      * @return BelongsTo<User, $this>

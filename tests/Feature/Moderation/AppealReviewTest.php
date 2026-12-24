@@ -273,6 +273,59 @@ class AppealReviewTest extends TestCase
         $this->assertDatabaseMissing('users', ['id' => $person->id]);
     }
 
+    public function test_appeals_cleared_during_a_legal_hold_are_kept_for_admins_until_it_is_lifted(): void
+    {
+        $person = $this->banned();
+        $reviewer = User::factory()->admin()->create(['display_name' => 'Sam']);
+        $this->hold($person);
+
+        // Replaced by the person, then cleared by lifting the ban.
+        $this->appeal($person, 'First.');
+        $this->uphold($person, 'No.', by: $reviewer)->assertOk();
+        $this->appeal($person, 'Second.');
+        $this->actingAs($this->admin)->postJson("/api/admin/users/{$person->id}/unban")->assertOk()
+            ->assertJsonPath('data.held_appeals.0.message', 'Second.')
+            ->assertJsonPath('data.held_appeals.0.reviewed_at', null)
+            ->assertJsonPath('data.held_appeals.1.message', 'First.')
+            ->assertJsonPath('data.held_appeals.1.reviewed_by', 'Sam')
+            ->assertJsonPath('data.held_appeals.1.review_note', 'No.');
+        $this->assertAppealCleared($person);
+        $this->assertSame(0, $this->waiting());
+
+        // Lifted with the last restriction, and answered before a new sanction.
+        $restriction = UserRestriction::factory()->for($person)->create();
+        $this->appeal($person, 'Third.');
+        $this->liftRestriction($person, $restriction);
+        $this->postJson("/api/admin/users/{$person->id}/ban")->assertOk();
+        $this->appeal($person, 'Fourth.');
+        $this->uphold($person)->assertOk();
+        $this->travelTo(now()->addMinute());
+        $person->refresh()->forceFill(['banned_at' => null])->save();
+        $this->postJson("/api/admin/users/{$person->id}/ban")->assertOk();
+        $this->assertSame(['First.', 'Second.', 'Third.', 'Fourth.'], $person->heldAppeals()->orderBy('id')->pluck('message')->all());
+        $this->assertAppealCleared($person);
+
+        $list = $this->getJson('/api/admin/users?search='.urlencode($person->email))->assertOk();
+        $this->assertCount(4, $list->json('data.0.held_appeals'));
+
+        // The person sees their current state only.
+        $this->appeal($person, 'Fifth.');
+        $this->actingAs($person);
+        foreach (['/api/account/export', '/account/restrictions'] as $url) {
+            $body = (string) $this->get($url)->baseResponse->getContent();
+            $this->assertStringNotContainsString('Fourth.', $body, $url);
+            $this->assertStringNotContainsString('held_appeals', $body, $url);
+        }
+
+        // Lifting the hold drops the copies and leaves the current appeal.
+        $this->actingAs($this->admin)->postJson("/api/admin/users/{$person->id}/legal-hold", ['on_hold' => false])->assertOk()
+            ->assertJsonPath('data.held_appeals', [])
+            ->assertJsonPath('data.ban_appeal_message', 'Fifth.');
+        $this->assertDatabaseCount('held_appeals', 0);
+        $this->appeal($person, 'Sixth.');
+        $this->assertDatabaseCount('held_appeals', 0);
+    }
+
     public function test_sending_appeals_is_limited_per_person(): void
     {
         $person = $this->banned();
@@ -317,6 +370,11 @@ class AppealReviewTest extends TestCase
             'appeal_version' => $version ?? User::findOrFail($person->id)->appealVersion(),
             'note' => $note,
         ]);
+    }
+
+    private function hold(User $person): void
+    {
+        $this->actingAs($this->admin)->postJson("/api/admin/users/{$person->id}/legal-hold", ['on_hold' => true])->assertOk();
     }
 
     private function liftRestriction(User $person, ?UserRestriction $restriction): void

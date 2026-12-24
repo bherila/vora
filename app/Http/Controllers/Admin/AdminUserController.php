@@ -10,6 +10,7 @@ use App\Http\Requests\Admin\AdminLegalHoldRequest;
 use App\Http\Requests\Admin\AdminUpholdAppealRequest;
 use App\Http\Requests\Admin\AdminUserIndexRequest;
 use App\Http\Requests\Admin\AdminUserUpdateRequest;
+use App\Models\HeldAppeal;
 use App\Models\InviteGrant;
 use App\Models\User;
 use App\Models\UserRestriction;
@@ -70,7 +71,7 @@ class AdminUserController extends Controller
     {
         $query = $this->usersForStatus($request->validated('status', 'all'));
         $this->access->search($query, (string) $request->validated('search', ''));
-        $page = $query->with(['invitedBy:id,display_name', 'restrictions', 'appealReviewedBy:id,name,display_name,deleted_at'])
+        $page = $query->with(['invitedBy:id,display_name', 'restrictions', 'appealReviewedBy:id,name,display_name,deleted_at', 'heldAppeals.reviewedBy:id,name,display_name,deleted_at'])
             ->orderByDesc('id')->paginate(30);
         $balances = $this->inviteBalances($page->getCollection()->modelKeys(), $request->user());
         $defaultStorageLimit = $this->settings->defaultStorageLimitBytes();
@@ -579,6 +580,7 @@ class AdminUserController extends Controller
     {
         $balance ??= $this->inviteBalances([$user->id], auth()->user())[$user->id] ?? 0;
         $referrer = $user->invitedBy;
+        $user->loadMissing('heldAppeals.reviewedBy:id,name,display_name,deleted_at');
 
         return [
             'id' => $user->id,
@@ -627,6 +629,14 @@ class AdminUserController extends Controller
             'appeal_reviewed_at' => $user->ban_appeal_reviewed_at?->toIso8601String(),
             'appeal_reviewed_by' => $user->appealReviewedBy?->display_name ?? $user->appealReviewedBy?->name,
             'appeal_review_note' => $user->ban_appeal_review_note,
+            'held_appeals' => $user->heldAppeals->sortByDesc('id')->map(fn (HeldAppeal $appeal): array => [
+                'id' => $appeal->id,
+                'message' => $appeal->message,
+                'sent_at' => $appeal->sent_at?->toIso8601String(),
+                'reviewed_at' => $appeal->reviewed_at?->toIso8601String(),
+                'reviewed_by' => $appeal->reviewedBy?->display_name ?? $appeal->reviewedBy?->name,
+                'review_note' => $appeal->review_note,
+            ])->values(),
             'is_on_legal_hold' => $user->isOnLegalHold(),
             'legal_hold_note' => $user->legal_hold_note,
             'referrer_user_id' => $referrer?->id,

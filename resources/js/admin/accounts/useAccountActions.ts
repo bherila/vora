@@ -88,7 +88,10 @@ export function useAccountActions({ onSelect, onError, reload }: AccountActionsO
       await fetchWrapper.post(`${url(user)}/legal-hold`, { on_hold: true, note: note.trim() || null });
       onSaved();
     }, t('Failed to update legal hold.')),
-    releaseLegalHold: (user: AdminUser) => perform(user.id, () => fetchWrapper.post(`${url(user)}/legal-hold`, { on_hold: false, note: null }), t('Failed to update legal hold.')),
+    releaseLegalHold: async (user: AdminUser) => {
+      if (user.held_appeals.length > 0 && !window.confirm(t('Lift the legal hold? The earlier appeals kept for it will be deleted. This cannot be undone.'))) return;
+      await perform(user.id, () => fetchWrapper.post(`${url(user)}/legal-hold`, { on_hold: false, note: null }), t('Failed to update legal hold.'));
+    },
     issueInvites: (user: AdminUser, values: { quantity: string; expiryDays: string }, onSaved: () => void) => perform(user.id, async () => {
       await fetchWrapper.post(`${url(user)}/invites`, {
         quantity: Number(values.quantity),

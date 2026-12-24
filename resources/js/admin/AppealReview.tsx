@@ -54,7 +54,7 @@ export function AppealReview<T extends AppealedAccount>({ account, busy, onAccou
 
   if (account.ban_appeal_at === null) return null;
 
-  const sanction = account.is_banned ? 'suspension' : 'restriction';
+  const sanction = account.is_banned ? t('suspension') : t('restriction');
   const close = (): void => {
     setOpen(false);
     setError('');
