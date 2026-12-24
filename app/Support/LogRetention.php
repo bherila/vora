@@ -79,6 +79,10 @@ final class LogRetention
     /**
      * The embedded provider prunes its own sign-in log on its own connection. Holds and their
      * lock are vora's, so those are read on the host's connection around the provider's work.
+     *
+     * In SQLite both connections open one file, which has a single write lock. Holding it on the
+     * host's connection would lock the provider out, so there the provider's connection takes it.
+     * A hold placed meanwhile waits for it all the same.
      */
     public static function runProviderAuditCleanup(PruneAuditLog $job, Container $app): int
     {
@@ -89,13 +93,21 @@ final class LogRetention
         return $context->run(static function () use ($job, $app, $context): int {
             $provider = DB::getDefaultConnection();
 
-            return DB::usingConnection($context->hostConnection(), static fn (): int => self::unlessHeld(
-                $job,
-                static fn (): int => DB::usingConnection($provider, static fn (): int => $job->handle(
-                    $app->make(OffboxAuditExport::class),
-                    $app->make(RecoveryHighWater::class),
-                )),
+            $prune = static fn (): int => DB::usingConnection($provider, static fn (): int => $job->handle(
+                $app->make(OffboxAuditExport::class),
+                $app->make(RecoveryHighWater::class),
             ));
+            $own = DB::connection($provider);
+            $host = DB::connection($context->hostConnection());
+
+            return DB::usingConnection($context->hostConnection(), static fn (): int => $own->getDriverName() === 'sqlite' && $own->getDatabaseName() === $host->getDatabaseName()
+                ? $own->transaction(static function () use ($own, $job, $prune): int {
+                    // Deletes nothing. The transaction only gets the write lock with its first write.
+                    $own->table((string) config('bherila-auth.audit.table'))->whereRaw('1 = 0')->delete();
+
+                    return self::pauseForHold($job) ?? $prune();
+                })
+                : self::unlessHeld($job, $prune));
         });
     }
 
@@ -107,18 +119,19 @@ final class LogRetention
             // from before the hold committed. Only nested runs need a locking read.
             // Scheduled runs take their first snapshot after acquiring the guard,
             // avoiding a shared lock on the entire users table during cleanup.
-            $holds = self::heldAccounts();
-            if (DB::transactionLevel() > 1) {
-                $holds->sharedLock();
-            }
-            if ($holds->first(['id']) !== null) {
-                $job->info('Auth audit cleanup paused for a legal hold.');
-
-                return $job::SUCCESS;
-            }
-
-            return $cleanup();
+            return self::pauseForHold($job, lock: DB::transactionLevel() > 1) ?? $cleanup();
         });
+    }
+
+    /** The exit code when an account is under a legal hold, or null to go on. */
+    private static function pauseForHold(Command $job, bool $lock = false): ?int
+    {
+        if (self::heldAccounts()->when($lock, static fn (Builder $holds) => $holds->sharedLock())->first(['id']) === null) {
+            return null;
+        }
+        $job->info('Auth audit cleanup paused for a legal hold.');
+
+        return $job::SUCCESS;
     }
 
     /** @return Builder<User> */
