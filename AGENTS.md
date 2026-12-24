@@ -40,8 +40,9 @@ Never run `npm`, `npm ci`, or `npx` in this repo.
 - **Dependency management**: Composer (PHP) + pnpm (JS). Do not mix.
 - **Sign-in**: always through an auth-manager identity provider. `AUTH_SIGN_IN`
   is `embedded` (mounted under `/auth`) or `provider` (a separate one), with no
-  default and no local mode. vora has no registration, password, reset or invite
-  link pages, and checks no passwords. Break-glass access is a single-use link an
+  default and no local mode. vora has no registration, password or reset
+  pages, and checks no passwords. `/join/{code}` only introduces an invite link the
+  provider issued and checks. Break-glass access is a single-use link an
   operator issues on the host (`php artisan bherila-auth:sign-in-link`). See [docs/auth-modes.md](docs/auth-modes.md); tests sign
   in as described in TESTING.AGENTS.md.
 - **Docs**: README.md is the human-facing project overview; AGENTS.md is the

@@ -1,6 +1,7 @@
 <?php
 
 use App\Console\Commands\QueueHealthCommand;
+use App\Models\InviteLink;
 use App\Models\MailDelivery;
 use App\Models\ProviderInvitation;
 use App\Services\Auth\InviteLineage;
@@ -84,7 +85,8 @@ Schedule::command('vora:sync-invite-lineage')
 Schedule::command('vora:refresh-invitation-statuses')
     ->everyTenMinutes()
     ->withoutOverlapping()
-    ->when(fn (): bool => ProviderInvitation::query()->where('status', ProviderInvitation::PENDING)->exists());
+    ->when(fn (): bool => ProviderInvitation::query()->where('status', ProviderInvitation::PENDING)->exists()
+        || InviteLink::query()->activeInviteLinks()->exists());
 
 // Keep replay storage bounded even after delegated access is switched off.
 // This is a host command; it must not enter the embedded provider context.
