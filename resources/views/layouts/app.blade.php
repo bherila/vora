@@ -15,17 +15,7 @@
       <link rel="icon" type="image/png" sizes="32x32" href="{{ $__appIcon->url('favicon') }}">
       <link rel="apple-touch-icon" href="{{ $__appIcon->url('apple-touch-icon') }}">
     @endif
-    <meta name="color-scheme" content="dark light">
-    <script @cspNonce>
-      (function() {
-        try {
-          var theme = localStorage.getItem('theme') || 'system';
-          var d = document.documentElement;
-          var isDark = theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-          if (isDark) d.classList.add('dark'); else d.classList.remove('dark');
-        } catch (e) { /* no-op */ }
-      })();
-    </script>
+    @include('layouts.appearance')
     @php
       $__enabled = fn (string $module): bool => \App\Support\InstanceFeatures::enabled($module);
       $__currentUser = auth()->user();
