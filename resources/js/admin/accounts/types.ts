@@ -1,4 +1,5 @@
 import type { AppealedAccount } from '@/admin/AppealReview';
+import type { HeldAppeal } from '@/admin/HeldAppeals';
 import type { PageMeta } from '@/media/types';
 
 export interface AdminUser extends AppealedAccount {
@@ -38,6 +39,8 @@ export interface AdminUser extends AppealedAccount {
   ban_hides_content: boolean;
   is_on_legal_hold: boolean;
   legal_hold_note: string | null;
+  /** Earlier appeals kept until the legal hold is lifted, newest first. */
+  held_appeals: HeldAppeal[];
   referrer_user_id: number | null;
   referrer_display_name: string | null;
   restrictions: AdminRestriction[];
