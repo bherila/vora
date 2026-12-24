@@ -158,4 +158,18 @@ describe('AuditLogPage', () => {
     expect(screen.getByText('101 events match.')).toBeInTheDocument();
     expect(screen.queryByText(/No audit log entries/)).not.toBeInTheDocument();
   });
+
+  it('records the applied account in the address, never the email, and removes it when cleared', async () => {
+    window.history.replaceState(null, '', '/admin/audit-log?from=queue');
+    render(<AuditLogPage />);
+    await screen.findByText('101 events match.');
+    fireEvent.change(screen.getByLabelText('Local user ID'), { target: { value: '9' } });
+    fireEvent.change(screen.getByLabelText('Email (exact)'), { target: { value: 'guest@example.test' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply filters' }));
+    expect(window.location.search).toBe('?from=queue&user_id=9');
+    await screen.findByText('101 events match.');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(window.location.search).toBe('?from=queue');
+    await screen.findByText('101 events match.');
+  });
 });

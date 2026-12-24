@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Enums\ReportStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\AdminActOnReportRequest;
+use App\Http\Requests\Admin\AdminReportIndexRequest;
 use App\Models\Character;
 use App\Models\ChatMessage;
 use App\Models\Media;
@@ -20,8 +21,8 @@ use App\Services\Moderation\AccountModeration;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 
@@ -59,16 +60,21 @@ class AdminReportController extends Controller
 
     /**
      * JSON list of reports for review, newest first, filtered by ?status=
-     * (defaults to open). Each row carries the reporter, the reported item (with
-     * its owner), and — once reviewed — the resolution.
+     * (defaults to open), and by ?user_id= (about that account or its content)
+     * or ?reporter_id= (filed by it). Each row carries the reporter, the
+     * reported item (with its owner), and — once reviewed — the resolution.
      */
-    public function apiIndex(Request $request): JsonResponse
+    public function apiIndex(AdminReportIndexRequest $request): JsonResponse
     {
         $status = $request->query('status', ReportStatus::Open->value);
+        $about = $request->accountId();
+        $reporter = $request->accountId('reporter_id');
 
         $paginator = Report::query()
             ->with(['reporter', 'reviewer'])
             ->when(in_array($status, ReportStatus::values(), true), fn (Builder $q) => $q->where('status', $status))
+            ->when($about !== null, fn (Builder $q) => $this->aboutAccount($q, (int) $about))
+            ->when($reporter !== null, fn (Builder $q) => $q->where('reporter_user_id', $reporter))
             // Open first, then newest, so the live queue surfaces what needs action.
             ->orderByRaw('CASE WHEN status = ? THEN 0 ELSE 1 END', [ReportStatus::Open->value])
             ->latest()
@@ -86,6 +92,8 @@ class AdminReportController extends Controller
                 'total' => $paginator->total(),
                 'has_more' => $paginator->hasMorePages(),
             ],
+            'filtered_user' => $request->account(),
+            'filtered_reporter' => $request->account('reporter_id'),
         ]);
     }
 
@@ -123,7 +131,7 @@ class AdminReportController extends Controller
             if (! $owner instanceof User) {
                 return response()->json(['success' => false, 'message' => 'The owning account is no longer available.'], 422);
             }
-            if ($owner->id === $admin->id || $owner->id === 1) {
+            if ($owner->id === $admin->id || $owner->isPrimaryAdmin()) {
                 return response()->json(['success' => false, 'message' => 'You cannot take account actions against this user.'], 422);
             }
         }
@@ -305,6 +313,34 @@ class AdminReportController extends Controller
         }
 
         return null;
+    }
+
+    /**
+     * The same accounts reportOwner() names: the reported person, the owner of
+     * the reported item (deleted or not), or a deleted moment's author.
+     *
+     * @param  Builder<Report>  $query
+     * @return Builder<Report>
+     */
+    private function aboutAccount(Builder $query, int $userId): Builder
+    {
+        return $query->where(function (Builder $reports) use ($userId): void {
+            foreach (self::TYPES as $alias => $class) {
+                $reports->orWhere(function (Builder $report) use ($alias, $class, $userId): void {
+                    $report->whereIn('reportable_type', array_values(array_unique([(new $class)->getMorphClass(), $class])));
+                    if ($class === User::class) {
+                        $report->where('reportable_id', $userId);
+
+                        return;
+                    }
+                    $owned = $class::query()->withoutGlobalScope(SoftDeletingScope::class)
+                        ->where($class === ChatMessage::class ? 'sender_user_id' : 'user_id', $userId)
+                        ->select('id');
+                    $report->where(fn (Builder $item) => $item->whereIn('reportable_id', $owned)
+                        ->when($alias === 'video_moment', fn (Builder $q) => $q->orWhere('evidence->author_user_id', $userId)));
+                });
+            }
+        });
     }
 
     private function ownerOf(Model $item): ?User

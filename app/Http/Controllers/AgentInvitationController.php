@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\Auth\ApplyAgentInvitationsRequest;
 use App\Mcp\Code\Invitations;
 use App\Models\ProviderInvitation;
 use App\Services\Auth\ProviderInvitationService;
@@ -33,10 +34,9 @@ final class AgentInvitationController
         return $this->page(['id' => $id, 'action' => $plan['action'], 'confirmation' => $plan['confirmation'], 'recipients' => $recipients]);
     }
 
-    public function apply(Request $request, string $id): Response
+    public function apply(ApplyAgentInvitationsRequest $request, string $id): Response
     {
-        abort_if($request->query->count() || array_diff(array_keys($request->all()), ['_token', 'confirmation']), 422);
-        $data = $request->validate(['confirmation' => ['required', 'string', 'size:64']]);
+        $data = $request->validated();
         $actor = $request->user();
         $binding = $this->invitations->binding($actor);
 

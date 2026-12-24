@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Requests\Admin\ApplyAgentPhotosRequest;
 use App\Mcp\Code\PhotoReview;
 use App\Services\Media\AdminMediaResponseService;
 use Illuminate\Http\JsonResponse;
@@ -49,10 +50,9 @@ final class AgentPhotoController
         return 'photo-confirm:'.$id.':'.hash('sha256', $request->session()->token());
     }
 
-    public function apply(Request $request, string $id, PhotoReview $reviews): JsonResponse
+    public function apply(ApplyAgentPhotosRequest $request, string $id, PhotoReview $reviews): JsonResponse
     {
-        abort_if($request->query->count() || array_diff(array_keys($request->all()), ['_token', 'confirmation', 'step']), 422);
-        $data = $request->validate(['confirmation' => ['required', 'string', 'size:64'], 'step' => ['required', 'integer', 'min:0', 'max:59']]);
+        $data = $request->validated();
         $actor = $request->user();
         $plan = $reviews->plan($actor, $id);
         abort_unless(hash_equals((string) Cache::get($this->confirmationKey($request, $id)), hash('sha256', $data['confirmation'])), 409);

@@ -51,6 +51,7 @@ describe('MediaActivity', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Activity/ }));
     expect(await screen.findByText('Sam Rivera')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Sam Rivera' })).toHaveAttribute('href', '/admin/users#user-7');
     expect(screen.getByText('Downloaded · 5.00 MB')).toBeInTheDocument();
     expect(screen.getByText(/Downloaded in a ZIP, stopped at/)).toBeInTheDocument();
     expect(screen.getByText(/3 views · 1 plays · 2 downloads · 5.00 MB sent\. Names are kept 90 days\./)).toBeInTheDocument();

@@ -155,4 +155,59 @@ class AdminMediaStatsTest extends TestCase
             'purpose' => MediaPurpose::Event, 'event_id' => $event->id, 'audience' => Audience::Everyone, 'discoverable' => false, 'title' => $title,
         ]);
     }
+
+    public function test_totals_and_items_can_be_narrowed_to_one_accounts_uploads(): void
+    {
+        [$owner, $other, $guest] = $this->accounts(3);
+        $shower = $this->event('Shower');
+        $cake = $this->photo($owner, $shower, 'Cake');
+        $dance = $this->photo($other, $shower, 'Dance');
+        $log = app(MediaAccessLog::class);
+        $log->viewed($guest, $cake);
+        $log->viewed($guest, $dance);
+
+        $this->actingAs($this->admin())->getJson("/api/admin/media-stats/events?user_id={$owner->id}")->assertOk()
+            ->assertJsonPath('filtered_user', ['id' => $owner->id, 'name' => $owner->display_name ?: $owner->name])
+            ->assertJsonPath('totals.views', 1)
+            ->assertJsonPath('data.0.items', 1);
+        $this->getJson("/api/admin/media-stats/events/{$shower->ulid}/items?user_id={$owner->id}")->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.title', 'Cake');
+        $this->getJson('/api/admin/media-stats/events?user_id=nobody')->assertUnprocessable();
+    }
+
+    public function test_only_admins_see_what_one_person_viewed_and_downloaded_within_the_retention(): void
+    {
+        config(['media.access_log.retention_days' => 7]);
+        [$owner, $sam, $alex] = $this->accounts(3);
+        $shower = $this->event('Shower');
+        $old = $this->photo($owner, $shower, 'Old');
+        $cake = $this->photo($owner, $shower, 'Cake');
+        $gone = $this->photo($owner, $shower, 'Gone');
+        $log = app(MediaAccessLog::class);
+        $log->viewed($sam, $old);
+        $this->travel(8)->days();
+        $log->viewed($sam, $cake);
+        $log->viewed($alex, $cake);
+        $this->travel(1)->minutes();
+        ($log->downloadStarted($sam, $gone))(400, true);
+        $gone->delete();
+        $url = "/api/admin/media-stats/users/{$sam->id}/access";
+
+        // Not the uploader, and not the person themselves.
+        foreach ([$owner, $sam] as $user) {
+            $this->actingAs($user)->getJson($url)->assertForbidden();
+        }
+        $this->actingAs($this->admin())->getJson($url)->assertOk()->assertHeader('Cache-Control', 'no-store, private')
+            ->assertJsonPath('user.id', $sam->id)
+            ->assertJsonPath('retention_days', 7)
+            ->assertJsonPath('meta.total', 2)
+            ->assertJsonPath('data.0.kind', 'download')
+            ->assertJsonPath('data.0.bytes_sent', 400)
+            ->assertJsonPath('data.0.media', ['ulid' => $gone->ulid, 'title' => 'Gone', 'event_ulid' => $shower->ulid, 'deleted' => true])
+            ->assertJsonPath('data.1.media', ['ulid' => $cake->ulid, 'title' => 'Cake', 'event_ulid' => $shower->ulid, 'deleted' => false]);
+        $this->getJson($url.'?kind=view')->assertOk()->assertJsonCount(1, 'data');
+        $sam->delete();
+        $this->getJson($url)->assertOk()->assertJsonPath('meta.total', 2);
+    }
 }

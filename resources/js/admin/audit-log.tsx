@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { AdminPage } from '@/admin/AdminPage';
+import { accountHref, readUrlAccount, writeUrlFilter } from '@/admin/url-filters';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -48,11 +49,7 @@ const REASONS = new Map([
 ]);
 
 function initialFilters(): Filters {
-  const userId = new URLSearchParams(window.location.search).get('user_id') ?? '';
-  return {
-    ...EMPTY_FILTERS,
-    userId: /^[1-9]\d*$/.test(userId) && Number.isSafeInteger(Number(userId)) ? userId : '',
-  };
+  return { ...EMPTY_FILTERS, userId: String(readUrlAccount() ?? '') };
 }
 
 interface LocalUserProps {
@@ -67,7 +64,7 @@ function LocalUser({ id }: LocalUserProps) {
   // Only host audit identity columns identify local users. Provider subjects and
   // other metadata must never be interpreted as local user IDs.
   return typeof id === 'number' && Number.isSafeInteger(id) && id > 0
-    ? <a className="text-primary underline" href={`/admin/users#user-${id}`}>User #{id}</a>
+    ? <a className="text-primary underline" href={accountHref(id)}>User #{id}</a>
     : <span className="text-muted-foreground">Not recorded</span>;
 }
 
@@ -126,6 +123,8 @@ export function AuditLogPage() {
 
   function applyFilters(event: FormEvent): void {
     event.preventDefault();
+    // Only the account goes in the address: an email is personal data.
+    writeUrlFilter('user_id', draft.userId.trim(), '');
     setQuery({ userId: draft.userId.trim(), event: draft.event.trim(), email: draft.email.trim(), perPage: draft.perPage, page: 1 });
   }
 
@@ -140,7 +139,7 @@ export function AuditLogPage() {
       <div className="grid gap-1"><Label htmlFor="audit-page-size">Per page</Label><select id="audit-page-size" className="h-9 rounded-md border bg-background px-2 text-sm" value={draft.perPage} onChange={(event) => setDraft({ ...draft, perPage: event.target.value })}>{[25, 50, 100, 200].map((size) => <option key={size} value={size}>{size}</option>)}</select></div>
       <datalist id="audit-event-names">{Object.entries(ADMIN_EVENT_LABELS).map(([name, label]) => <option key={name} value={name}>{label}</option>)}</datalist>
       <Button type="submit">Apply filters</Button>
-      <Button type="button" variant="outline" onClick={() => { setDraft(EMPTY_FILTERS); setQuery({ ...EMPTY_FILTERS, page: 1 }); }}>Clear filters</Button>
+      <Button type="button" variant="outline" onClick={() => { writeUrlFilter('user_id', '', ''); setDraft(EMPTY_FILTERS); setQuery({ ...EMPTY_FILTERS, page: 1 }); }}>Clear filters</Button>
     </form>
     {error && <div role="alert" className="flex flex-wrap items-center gap-3 rounded border border-destructive p-3 text-sm"><p>Could not load the audit log. Check your connection and administrator access, then try again.</p><Button variant="outline" onClick={() => setQuery({ ...query })}>Retry</Button></div>}
     {loading && <p role="status" className="text-muted-foreground">Loading audit log…</p>}

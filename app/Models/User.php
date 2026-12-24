@@ -182,7 +182,16 @@ class User extends Authenticatable implements MustVerifyEmail
      */
     public function isAdmin(): bool
     {
-        return $this->id === 1 || $this->is_admin === true;
+        return $this->isPrimaryAdmin() || $this->is_admin === true;
+    }
+
+    /**
+     * The site's first account. Always an administrator, and no one can disable,
+     * suspend or delete it.
+     */
+    public function isPrimaryAdmin(): bool
+    {
+        return $this->id === 1;
     }
 
     /**

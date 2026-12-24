@@ -208,14 +208,14 @@ class AdminUserController extends Controller
         $data = $request->validated();
 
         if (array_key_exists('is_disabled', $data)) {
-            if ($user->id === $actor->id || $user->id === 1) {
+            if ($user->id === $actor->id || $user->isPrimaryAdmin()) {
                 return $this->forbidden('You cannot disable this account.');
             }
             $user->is_disabled = (bool) $data['is_disabled'];
         }
 
         if (array_key_exists('is_admin', $data)) {
-            if ($user->id === 1 || ((bool) $data['is_admin'] !== $user->isAdmin() && ! $roleEditable)) {
+            if ($user->isPrimaryAdmin() || ((bool) $data['is_admin'] !== $user->isAdmin() && ! $roleEditable)) {
                 return $this->forbidden('You cannot change this administrator role.');
             }
             $user->is_admin = (bool) $data['is_admin'];
@@ -305,7 +305,7 @@ class AdminUserController extends Controller
     {
         $actor = $request->user();
 
-        if ($user->id === $actor->id || $user->id === 1) {
+        if ($user->id === $actor->id || $user->isPrimaryAdmin()) {
             return $this->forbidden('You cannot ban this account.');
         }
 
@@ -470,7 +470,7 @@ class AdminUserController extends Controller
      */
     public function destroy(Request $request, User $user): JsonResponse
     {
-        if ($user->id === $request->user()->id || $user->id === 1) {
+        if ($user->id === $request->user()->id || $user->isPrimaryAdmin()) {
             return $this->forbidden('You cannot delete this account.');
         }
 

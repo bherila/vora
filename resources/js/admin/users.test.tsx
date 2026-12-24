@@ -417,6 +417,11 @@ describe('AdminUsersPage list and detail panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
     await screen.findByText('No users match.');
     expect(screen.getByText('Select a user to see details and actions.')).toBeInTheDocument();
+
+    // The page reloads from an empty list here; the box still shows the search it applies.
+    fireEvent.click(screen.getByRole('button', { name: /^Admins/ }));
+    await screen.findByText('Loading users...');
+    expect(await screen.findByRole('searchbox', { name: 'Search users' })).toHaveValue('nobody');
   });
 
   it('only offers the Deleted filter when deleted accounts exist', async () => {
@@ -614,6 +619,10 @@ describe('AdminUsersPage sign-in ownership', () => {
     expect(within(panel).queryByRole('button', { name: /local email/ })).not.toBeInTheDocument();
     expect(within(panel).queryByRole('link', { name: 'Provider self-service' })).not.toBeInTheDocument();
     expect(within(panel).getByRole('link', { name: 'View Vora audit history' })).toHaveAttribute('href', '/admin/audit-log?user_id=8');
+    expect(within(panel).getByRole('link', { name: 'Reports about them' })).toHaveAttribute('href', '/admin/reports?status=all&user_id=8');
+    expect(within(panel).getByRole('link', { name: 'Reports they sent' })).toHaveAttribute('href', '/admin/reports?status=all&reporter_id=8');
+    expect(within(panel).getByRole('link', { name: 'Media' })).toHaveAttribute('href', '/admin/media?status=all&user_id=8');
+    expect(within(panel).getByRole('link', { name: 'Views and downloads' })).toHaveAttribute('href', '/admin/media-stats?user_id=8');
     fireEvent.click(within(panel).getByRole('button', { name: 'Disable Vora account' }));
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('/api/admin/users/8', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ is_disabled: true }) })));
   });

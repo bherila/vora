@@ -20,3 +20,15 @@ export function writeUrlFilter(name: string, value: string, fallback: string): v
   else url.searchParams.set(name, value);
   window.history.replaceState(window.history.state, '', url);
 }
+
+/** An account ID from the query string, or null when it is missing or not one. */
+export function readUrlAccount(name = 'user_id'): number | null {
+  const value = new URLSearchParams(window.location.search).get(name) ?? '';
+  const id = Number(value);
+  return /^[1-9]\d*$/.test(value) && Number.isSafeInteger(id) ? id : null;
+}
+
+/** The account's row and details on the Users page. */
+export function accountHref(id: number): string {
+  return `/admin/users#user-${id}`;
+}

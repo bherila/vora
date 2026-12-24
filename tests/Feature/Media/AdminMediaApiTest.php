@@ -266,4 +266,24 @@ class AdminMediaApiTest extends TestCase
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.moderation_status', 'pending');
     }
+
+    public function test_the_list_can_be_narrowed_to_one_accounts_uploads_while_paging(): void
+    {
+        $this->fakeStorage();
+        config(['media.page_size' => 1]);
+        $admin = User::factory()->admin()->create();
+        [$person, $other] = User::factory()->approved()->count(2)->create()->all();
+        Media::factory()->for($person)->create();
+        Media::factory()->for($person)->approved()->create();
+        Media::factory()->for($other)->create();
+
+        $this->actingAs($admin)->getJson("/api/admin/media?user_id={$person->id}&offset=1")->assertOk()
+            ->assertJsonPath('meta.total', 2)
+            ->assertJsonPath('meta.has_more', false)
+            ->assertJsonPath('data.0.user.id', $person->id)
+            ->assertJsonPath('filtered_user', ['id' => $person->id, 'name' => $person->display_name ?: $person->name]);
+        $this->getJson("/api/admin/media?status=pending&user_id={$person->id}")->assertOk()->assertJsonPath('meta.total', 1);
+        $this->getJson('/api/admin/media')->assertOk()->assertJsonPath('meta.total', 3)->assertJsonPath('filtered_user', null);
+        $this->getJson('/api/admin/media?user_id=-1')->assertUnprocessable();
+    }
 }

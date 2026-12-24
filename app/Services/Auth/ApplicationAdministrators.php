@@ -33,7 +33,7 @@ final class ApplicationAdministrators
     /** @param Collection<int, User> $directory */
     public function canChange(User $actor, User $target, Collection $directory): bool
     {
-        return $this->eligible($actor) && $target->id !== 1 && $target->id !== $actor->id
+        return $this->eligible($actor) && ! $target->isPrimaryAdmin() && $target->id !== $actor->id
             && ! ($this->eligible($target) && $directory->filter(fn (User $user): bool => $this->eligible($user))->count() <= 1);
     }
 

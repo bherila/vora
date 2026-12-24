@@ -6,6 +6,7 @@ use App\Enums\MediaPurpose;
 use App\Enums\MediaType;
 use App\Enums\ModerationStatus;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\AdminMediaIndexRequest;
 use App\Http\Requests\Admin\MediaProcessingStateRequest;
 use App\Http\Requests\Admin\ModerateMediaRequest;
 use App\Http\Requests\Admin\UpdatePhotoBorderRequest;
@@ -20,7 +21,6 @@ use App\Services\SettingsService;
 use App\Support\InstanceFeatures;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
@@ -53,18 +53,20 @@ class AdminMediaController extends Controller
      * is off, when that queue does not exist. Includes the internal moderation
      * fields (admin-only view).
      */
-    public function apiIndex(Request $request): JsonResponse
+    public function apiIndex(AdminMediaIndexRequest $request): JsonResponse
     {
         $status = $request->query('status');
         $borders = $status === 'borders';
         $perPage = (int) config('media.page_size', 24);
         $viewer = $request->user();
+        $uploader = $request->accountId();
         $withoutEventQueue = $request->query('events') === 'hide' && InstanceFeatures::enabled('events');
 
         $query = Media::query()->inReviewQueue()->with(['interests', 'user'])
             ->when(in_array($status, ModerationStatus::values(), true), function (Builder $q) use ($status): void {
                 $q->where('moderation_status', $status);
             })
+            ->when($uploader !== null, fn (Builder $q) => $q->where('user_id', $uploader))
             ->when($withoutEventQueue, fn (Builder $q) => $this->events->exceptAwaitingReview($q, $viewer));
         if ($borders) {
             // Rejected photos are never shown, so their borders do not matter.
@@ -117,8 +119,10 @@ class AdminMediaController extends Controller
             'preparing_videos' => $borders || in_array($status, [ModerationStatus::Approved->value, ModerationStatus::Rejected->value], true)
                 ? 0
                 : $this->preparing()
+                    ->when($uploader !== null, fn (Builder $q) => $q->where('user_id', $uploader))
                     ->when($withoutEventQueue, fn (Builder $q) => $this->events->exceptAwaitingReview($q, $viewer))
                     ->count(),
+            'filtered_user' => $request->account(),
             // What the app does with solid photo borders (off, detect or on).
             'photo_border_mode' => PdqImageService::photoBorderMode(),
             // Rows whose worker results are being read in the background; poll

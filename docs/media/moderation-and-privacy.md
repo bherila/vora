@@ -232,14 +232,17 @@ Event media records views, video plays and downloads of the original
 | The uploader | The same totals. Never who viewed or downloaded it |
 | Admins | Everything: who viewed, played and downloaded what, when, and how many bytes |
 
-Admins find this in two places. **Admin → Operations → Views & downloads**
+Admins find this in three places. **Admin → Operations → Views & downloads**
 (`/admin/media-stats`) shows totals and bandwidth for a date range (at most a
 year), by Event, and each Event's top 50 items by views, downloads or
 bandwidth, linking to the viewer. In the Event viewer, the admin-only
 **Activity** section lists who viewed, played and downloaded the item on
-screen, newest first, within the retention period. The JSON behind both is
-under `/api/admin/media-stats` and `/api/admin/media/{ulid}/access`, behind
-`can:admin-only`.
+screen, newest first, within the retention period. From an account in
+**Admin → Users**, **Views and downloads** (`/admin/media-stats?user_id=N`)
+narrows the totals to that person's uploads and lists what that person viewed,
+played and downloaded, within the same retention period. The JSON behind all
+three is under `/api/admin/media-stats` and `/api/admin/media/{ulid}/access`,
+behind `can:admin-only`.
 
 - **What counts.** A view is the viewer showing the item for 1.5 seconds,
   so paging past it does not count. A play is fetching a video's manifest. A

@@ -20,6 +20,7 @@ const items = {
 
 describe('MediaStatsPage', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '/admin/media-stats');
     jest.mocked(fetchWrapper.get).mockReset().mockImplementation((url: string) => Promise.resolve(url.includes('/items') ? items : events));
   });
 
@@ -64,5 +65,38 @@ describe('MediaStatsPage', () => {
     jest.mocked(fetchWrapper.get).mockResolvedValue({ ...events, totals: { views: 0, plays: 0, downloads: 0, bytes_sent: 0, items: 0 }, data: [] });
     render(<MediaStatsPage />);
     expect(await screen.findByText('Nothing was viewed or downloaded in this range.')).toBeInTheDocument();
+  });
+
+  it('marks the quick range on show', async () => {
+    render(<MediaStatsPage />);
+    await screen.findByText('41');
+    expect(screen.getByRole('button', { name: '30 days' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: '7 days' }));
+    expect(screen.getByRole('button', { name: '7 days' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: '30 days' })).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-01-01' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Show' }));
+    expect(screen.getByRole('button', { name: '7 days' })).toHaveAttribute('aria-pressed', 'false');
+    await screen.findByText('41');
+  });
+
+  it('shows one account’s uploads and activity from a link, until everyone’s are asked for', async () => {
+    window.history.replaceState(null, '', '/admin/media-stats?user_id=3');
+    jest.mocked(fetchWrapper.get).mockImplementation((url: string) => Promise.resolve(url.includes('/access') ? { user: { id: 3, name: 'Ben' }, retention_days: 90, data: [], meta: { current_page: 1, last_page: 1, per_page: 50, total: 0, has_more: false } }
+      : url.includes('/items') ? items : { ...events, filtered_user: { id: 3, name: 'Ben' } }));
+    render(<MediaStatsPage />);
+    expect(await screen.findByRole('link', { name: 'Ben' })).toHaveAttribute('href', '/admin/users#user-3');
+    expect(await screen.findByRole('heading', { name: 'What Ben viewed and downloaded' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Shower' }));
+    const top = await screen.findByRole('table', { name: 'Top items in Shower' });
+    expect(within(top).getByRole('link', { name: 'Ben' })).toHaveAttribute('href', '/admin/users#user-3');
+    const urls = jest.mocked(fetchWrapper.get).mock.calls.map(([url]) => String(url));
+    expect(urls.filter((url) => url.includes('/events')).every((url) => url.endsWith('&user_id=3'))).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show everyone’s' }));
+    await waitFor(() => expect(String(jest.mocked(fetchWrapper.get).mock.calls.at(-1)?.[0])).toMatch(/sort=views$/));
+    expect(window.location.search).toBe('');
+    expect(screen.queryByRole('heading', { name: /viewed and downloaded/ })).toBeNull();
+    await screen.findByText('41');
   });
 });

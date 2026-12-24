@@ -4,6 +4,7 @@ namespace Tests\Feature\Admin;
 
 use App\Enums\ReportStatus;
 use App\Models\Character;
+use App\Models\ChatMessage;
 use App\Models\Media;
 use App\Models\Report;
 use App\Models\User;
@@ -273,5 +274,60 @@ class AdminReportTest extends TestCase
             ->assertStatus(422);
 
         $this->assertFalse($primary->fresh()->isBanned());
+    }
+
+    public function test_reports_can_be_narrowed_to_the_account_they_are_about(): void
+    {
+        $admin = User::factory()->admin()->create();
+        [$person, $other, $reporter] = User::factory()->approved()->count(3)->create()->all();
+        $media = Media::factory()->for($person)->approved()->create();
+        $removed = Media::factory()->for($person)->approved()->create();
+        $removed->delete();
+        // The admin page already names the account behind a Separate persona.
+        $persona = Character::factory()->for($person)->create();
+        $message = ChatMessage::factory()->create();
+        $message->forceFill(['sender_user_id' => $person->id])->save();
+        $mine = collect([$media, $removed, $persona, $person, $message])
+            ->map(fn ($item): int => Report::factory()->targeting($item)->create(['reporter_user_id' => $reporter->id])->id);
+        // Its author deleted this moment; only the evidence still names them.
+        $mine->push(Report::factory()->create([
+            'reporter_user_id' => $reporter->id,
+            'reportable_type' => 'video_moment',
+            'reportable_id' => 999_999,
+            'evidence' => ['moment_id' => '01HZZZZZZZZZZZZZZZZZZZZZZZ', 'author_user_id' => $person->id],
+        ])->id);
+        // Same item IDs, another kind of item or another owner.
+        Report::factory()->targeting(Media::factory()->for($other)->approved()->create())->create(['reporter_user_id' => $person->id]);
+        Report::factory()->targeting($other)->create(['reporter_user_id' => $reporter->id]);
+
+        $response = $this->actingAs($admin)->getJson("/api/admin/reports?status=all&user_id={$person->id}")->assertOk()
+            ->assertJsonPath('filtered_user', ['id' => $person->id, 'name' => $person->display_name ?: $person->name])
+            ->assertJsonPath('filtered_reporter', null);
+        $this->assertEqualsCanonicalizing($mine->all(), array_column($response->json('data'), 'id'));
+
+        // A deleted account's reports stay reachable, and stay named.
+        $person->delete();
+        $this->getJson("/api/admin/reports?status=all&user_id={$person->id}")->assertOk()
+            ->assertJsonPath('meta.total', 6)
+            ->assertJsonPath('filtered_user.id', $person->id);
+    }
+
+    public function test_reports_can_be_narrowed_to_the_account_that_filed_them_and_keep_the_filter_while_paging(): void
+    {
+        config(['media.page_size' => 1]);
+        $admin = User::factory()->admin()->create();
+        [$reporter, $other] = User::factory()->approved()->count(2)->create()->all();
+        Report::factory()->count(2)->create(['reporter_user_id' => $reporter->id]);
+        Report::factory()->create(['reporter_user_id' => $other->id]);
+
+        $this->actingAs($admin)->getJson("/api/admin/reports?reporter_id={$reporter->id}&page=2")->assertOk()
+            ->assertJsonPath('meta.total', 2)
+            ->assertJsonPath('meta.has_more', false)
+            ->assertJsonPath('data.0.reporter.id', $reporter->id)
+            ->assertJsonPath('filtered_reporter.id', $reporter->id);
+        $this->getJson('/api/admin/reports?user_id=0')->assertUnprocessable()->assertJsonValidationErrors('user_id');
+        $this->getJson('/api/admin/reports?user_id=999999')->assertOk()->assertJsonPath('meta.total', 0)->assertJsonPath('filtered_user', null);
+        // An unknown status still lists everything.
+        $this->getJson('/api/admin/reports?status=bogus')->assertOk()->assertJsonPath('meta.total', 3);
     }
 }

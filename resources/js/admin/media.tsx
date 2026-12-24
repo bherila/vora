@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
 
+import { AccountFilterNotice, type FilteredAccount } from '@/admin/AccountFilterNotice';
 import { AdminPage } from '@/admin/AdminPage';
 import { ExploreSettingsCard } from '@/admin/ExploreSettingsCard';
 import { HeifOriginalReview } from '@/admin/HeifOriginalReview';
@@ -10,7 +11,7 @@ import { type ModerationAction, reviewRequest, runReviewBatch } from '@/admin/me
 import { MediaReviewControls, RejectMediaButton } from '@/admin/MediaReviewControls';
 import { MediaTagSettings } from '@/admin/MediaTagSettings';
 import { similarityLabel, statusLabel } from '@/admin/status-labels';
-import { readUrlFilter, writeUrlFilter } from '@/admin/url-filters';
+import { accountHref, readUrlAccount, readUrlFilter, writeUrlFilter } from '@/admin/url-filters';
 import { ProtectedImage } from '@/components/protected-image';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -44,6 +45,7 @@ interface AdminMediaResponse extends PagedResponse<AdminMediaItem> {
   refreshing?: number[];
   /** What the app does with solid photo borders (MEDIA_PHOTO_BORDERS). */
   photo_border_mode?: 'off' | 'detect' | 'on';
+  filtered_user?: FilteredAccount | null;
 }
 
 interface ModerateResponse {
@@ -79,6 +81,14 @@ const EXPECTED_STATUS: Record<ModerationAction, ModerationStatusValue> = { appro
  */
 function leavesOutEventQueue(): boolean {
   return moduleEnabled('events') && readUrlFilter('events', ['show', 'hide'], 'show') === 'hide';
+}
+
+/** This list with the Event queue's uploads back in. */
+function withEventQueueHref(filter: StatusFilter, uploaderId: number | null): string {
+  const params = new URLSearchParams();
+  if (filter !== 'pending') params.set('status', filter);
+  if (uploaderId !== null) params.set('user_id', String(uploaderId));
+  return `/admin/media${params.size > 0 ? `?${params}` : ''}`;
 }
 
 function restricted(item: AdminMediaItem): boolean {
@@ -140,6 +150,9 @@ export function AdminMediaPage() {
   const [borderBusy, setBorderBusy] = useState<Record<number, boolean>>({});
   const [borderMode, setBorderMode] = useState<'off' | 'detect' | 'on' | null>(null);
   const [filter, setFilter] = useState<StatusFilter>(() => readUrlFilter('status', FILTERS, 'pending'));
+  // A link from the Users page narrows the list to one account's uploads.
+  const [uploaderId, setUploaderId] = useState(() => readUrlAccount());
+  const [uploader, setUploader] = useState<FilteredAccount | null>(null);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
@@ -288,6 +301,9 @@ export function AdminMediaPage() {
       params.set('status', next);
     }
     if (leavesOutEventQueue()) params.set('events', 'hide');
+    // Read from the address, like the Event setting, so every later check asks for the same list.
+    const account = readUrlAccount();
+    if (account !== null) params.set('user_id', String(account));
     return (await fetchWrapper.get(`/api/admin/media?${params.toString()}`)) as AdminMediaResponse;
   };
 
@@ -336,6 +352,7 @@ export function AdminMediaPage() {
       setScanStatus(response.duplicate_scan ?? null);
       setPreparingVideos(response.preparing_videos ?? 0);
       setBorderMode(response.photo_border_mode ?? null);
+      setUploader(response.filtered_user ?? null);
       setPage(nextPage);
       watch(response.refreshing ?? []);
     } catch (err) {
@@ -476,7 +493,7 @@ export function AdminMediaPage() {
 
   useEffect(() => {
     void load(filter);
-  }, [filter]);
+  }, [filter, uploaderId]);
 
   const needsOriginalCheck = (item: AdminMediaItem): boolean => isHeifMimeType(item.mime_type)
     && checkedOriginals[item.id] !== `${reviewEpoch}:${item.download_url}`;
@@ -723,9 +740,14 @@ export function AdminMediaPage() {
           </Button>
         ))}
       </div>
+      {uploaderId !== null && (
+        <div className="-mt-2 mb-6">
+          <AccountFilterNotice label="Uploads by" id={uploaderId} account={uploader} onClear={() => { writeUrlFilter('user_id', '', ''); setUploaderId(null); }} />
+        </div>
+      )}
       {leavesOutEventQueue() && (
         <p className="-mt-4 mb-6 text-sm text-muted-foreground">
-          Event uploads awaiting review are left out. <a className="underline underline-offset-4" href="/events?review=1">Review them in Events</a> or <a className="underline underline-offset-4" href={filter === 'pending' ? '/admin/media' : `/admin/media?status=${filter}`}>show them here</a>.
+          Event uploads awaiting review are left out. <a className="underline underline-offset-4" href="/events?review=1">Review them in Events</a> or <a className="underline underline-offset-4" href={withEventQueueHref(filter, uploaderId)}>show them here</a>.
         </p>
       )}
       {filter === 'borders' && (
@@ -888,7 +910,7 @@ export function AdminMediaPage() {
                 <dl className="text-xs text-muted-foreground">
                   <div className="flex justify-between">
                     <dt>Uploader</dt>
-                    <dd>{item.user.id === null ? 'Former uploader' : <>{item.user.name} ({item.user.email})</>}</dd>
+                    <dd>{item.user.id === null ? 'Former uploader' : <><a className="underline underline-offset-4" href={accountHref(item.user.id)}>{item.user.name}</a> ({item.user.email})</>}</dd>
                   </div>
                   <div className="flex justify-between">
                     <dt>Type / size</dt>
