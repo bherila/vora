@@ -55,7 +55,8 @@ class EventFormPageTest extends TestCase
         $event = Event::create(['name' => 'Private shower', 'visibility' => 'specific', 'timezone' => 'Europe/London', 'original_downloads' => 'owners_and_organizers']);
         $event->members()->attach($member);
 
-        $response = $this->actingAs($this->admin)->get('/events/'.$event->ulid.'/edit')->assertOk();
+        $response = $this->actingAs($this->admin)->get('/events/'.$event->ulid.'/edit')->assertOk()
+            ->assertSee('<span class="ui-nav-menu-current">Edit event</span>', false);
         $listed = $this->getJson('/api/events')->assertOk()->json('data.0');
         $form = $this->initialData($response)['eventForm'];
 

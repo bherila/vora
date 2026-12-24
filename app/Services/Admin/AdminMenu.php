@@ -27,6 +27,8 @@ class AdminMenu
             ['Events', 'Event upload review', 'calendar-check', 'events.index', $on('events'), ['events'], ['review' => 1]],
             ['Events', 'Manage attendees', 'users-round', 'events.organizer', $on('events')],
             ['Events', 'Create event', 'calendar-plus', 'events.create', $on('events')],
+            // Only while editing one, so the page has its name on the phone menu bar.
+            ['Events', 'Edit event', 'calendar-days', 'events.edit', $request->routeIs('events.edit'), [], $request->route()?->originalParameters() ?? []],
             ['Moderation', 'Abuse reports', 'flag', 'admin.reports', true, ['reports']],
             ['Moderation', 'Media review', 'image', 'admin.media', true, ['media', 'media_requested']],
             ['Moderation', 'Story review', 'book-open', 'admin.stories', $on('stories'), ['stories']],

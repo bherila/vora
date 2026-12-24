@@ -142,7 +142,8 @@ surface an admin turned off, off.
 follows `.env` again, so if such a rollback will last, first copy the values
 `ops:site-features` prints into `MODULE_*`; returning to a current release
 restores the saved choices. A schema 1 release reads `community` and `profiles`
-as described above. Rolling back the migration keeps the row (its `down()` does
+as described above. A release from before the site color ignores it, and the first
+save made there drops it: choose it again after returning. Rolling back the migration keeps the row (its `down()` does
 nothing), and running it again changes nothing. A row written by a newer
 release is read key by key: keys this release does not know are ignored and
 missing ones use the deployment default.

@@ -73,7 +73,7 @@ export function SiteColorPicker() {
           {row.options.map((option) => (
             <label
               key={option.value}
-              className="flex min-h-12 cursor-pointer items-center gap-3 rounded-lg bg-ui-panel px-3 text-sm font-medium has-[:checked]:bg-ui-selected has-[:checked]:font-semibold has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring"
+              className="flex min-h-12 cursor-pointer items-center gap-3 rounded-lg bg-ui-panel px-3 text-sm font-medium has-[:checked]:bg-ui-selected has-[:checked]:font-semibold has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-foreground"
             >
               <input
                 type="radio"
