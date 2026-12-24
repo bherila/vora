@@ -19,6 +19,7 @@ COPY scripts/spotlight-noindex.mjs scripts/spotlight-noindex.mjs
 RUN pnpm install --frozen-lockfile
 COPY scripts/mcp-runner.cjs scripts/build-mcp.mjs scripts/
 COPY resources resources
+COPY lang lang
 COPY public public
 COPY vite.config.ts tsconfig.json postcss.config.js ./
 RUN pnpm run build
