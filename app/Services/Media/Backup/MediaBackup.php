@@ -193,7 +193,9 @@ final class MediaBackup
             $this->monitor->resolve('list-retention');
         }
 
-        if ($last === null || $list['fingerprint'] !== $last['fingerprint'] || $last['at']->lt($now->subHours(self::LIST_EVERY_HOURS))) {
+        // An empty list says nothing, and after a lost database it would hide
+        // the one that says what the files are.
+        if ($list['rows'] > 0 && ($last === null || $list['fingerprint'] !== $last['fingerprint'] || $last['at']->lt($now->subHours(self::LIST_EVERY_HOURS)))) {
             $backup->write(BackupLayout::list($now, $list['rows'], $list['fingerprint']), Utils::streamFor($list['content']), strlen($list['content']), 'application/gzip');
         }
 

@@ -316,9 +316,12 @@ final class MediaBackupTest extends TestCase
         $this->photo();
         $this->backUp();
         $before = $this->backup->keys('media/');
+        $list = $this->newestList();
         DB::table('media')->delete();
+        $this->travel(25)->hours();
 
         $this->command('media:backup')->expectsOutputToContain('The database lists no uploads')->assertFailed()->run();
+        $this->assertSame($list, $this->newestList(), 'The newest list still says what the files are.');
         $this->command('media:backup-purge')->expectsOutputToContain('0 file(s) in the backup were permanently deleted here')->assertSuccessful()->run();
         $this->assertSame($before, $this->backup->keys('media/'));
     }
@@ -571,6 +574,22 @@ final class MediaBackupTest extends TestCase
 
         $this->command('media:backup-restore', ['what' => 'missing', '--apply' => true])->expectsOutputToContain('does not match its checksum')->assertFailed()->run();
         $this->assertSame([], $this->photos->objects);
+    }
+
+    public function test_a_copy_that_is_not_the_file_the_site_verified_is_not_restored(): void
+    {
+        $photo = $this->photo('photo');
+        $this->backUp();
+        unset($this->photos->objects[$photo->object_key]);
+        $restore = fn (): PendingCommand => $this->command('media:backup-restore', ['what' => 'missing', '--apply' => true]);
+
+        DB::table('media_objects')->where('id', $photo->original_object_id)->update(['sha256' => hash('sha256', 'another')]);
+        $restore()->expectsOutputToContain('is not the file this site verified')->assertFailed()->run();
+        $this->assertSame([], $this->photos->objects);
+
+        DB::table('media_objects')->where('id', $photo->original_object_id)->update(['sha256' => hash('sha256', 'photo')]);
+        $restore()->assertSuccessful()->run();
+        $this->assertSame('photo', $this->photos->objects[$photo->object_key]['body']);
     }
 
     public function test_a_permanently_deleted_file_is_not_restored_to_its_own_name(): void

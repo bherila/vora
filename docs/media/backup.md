@@ -30,7 +30,7 @@ private infrastructure notes, not here.
 - It runs hourly, smallest files first, and starts no new file after 20 minutes. The next
   run skips verified copies and carries on. Files that failed before are tried last. A photo is normally copied within an hour or so
   of its upload, so a loss can still take the newest ones.
-- The list is written when it changes, and at least daily.
+- The list is written when it changes, and at least daily. An empty one is never written.
 
 ## Personal data
 
@@ -138,7 +138,11 @@ php artisan media:backup-restore missing --apply
 php artisan media:backup-restore file --disk=photos --key=uploads/example.jpg --apply
 ```
 
-- If the database was lost too, restore it first from the host's backup, then run `missing`.
+- If the database was lost too, set `MEDIA_BACKUP_ENABLED=false` and run
+  `php artisan config:cache`. Restore the database from the host's backup, then run `missing`. **An older database has forgotten every deletion
+  since it was made**, so `missing` would bring those files back. Before `--apply`, compare the
+  site's uploads with the newest list in the bucket. An upload that is on the site but not in
+  that list was probably deleted later: delete it again first. Then turn the backup on again.
 - If a file has several copies, the command lists them. Choose with `--copy`.
 - To replace a bad original, restore the good copy beside it with
   `--as=restore-test/example.jpg`, look at it, remove the bad original by hand, then

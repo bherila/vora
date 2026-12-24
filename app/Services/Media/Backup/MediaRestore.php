@@ -89,9 +89,13 @@ final class MediaRestore
             // Someone may delete it for good during the transfer. Deleting
             // takes this same lock, so it is either seen here or comes after,
             // when it removes the restored file.
-            around: fn (Closure $commit) => DB::transaction(function () use ($disk, $to, $commit): void {
-                if (MediaObject::query()->where('locator', MediaObject::locator($disk, $to))->lockForUpdate()->first()?->retired_at !== null) {
+            around: fn (Closure $commit) => DB::transaction(function () use ($disk, $to, $receipt, $commit): void {
+                $object = MediaObject::query()->where('locator', MediaObject::locator($disk, $to))->lockForUpdate()->first();
+                if ($object?->retired_at !== null) {
                     throw new BackupException($this->deleted($to));
+                }
+                if ($object?->sha256 !== null && ! hash_equals($object->sha256, $receipt['sha256'])) {
+                    throw new BackupException("The copy is not the file this site verified as {$to}, so nothing was written.");
                 }
                 $commit();
             }));
