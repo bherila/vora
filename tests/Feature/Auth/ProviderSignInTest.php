@@ -380,8 +380,11 @@ class ProviderSignInTest extends TestCase
 
     public function test_an_expired_session_still_hands_browser_sign_out_to_the_provider(): void
     {
-        $response = $this->post('/logout')->assertRedirect();
-        $this->assertStringStartsWith(self::PROVIDER_URL.'/oauth/end-session?', (string) $response->headers->get('Location'));
+        $target = self::PROVIDER_URL.'/oauth/end-session?client_id=client-1&post_logout_redirect_uri='.urlencode(url('/'));
+        $response = $this->post('/logout')->assertOk()
+            ->assertSee('<meta http-equiv="refresh" content="0;url='.e($target).'">', false)
+            ->assertSee('href="'.e($target).'"', false);
+        $this->assertTrue($response->headers->hasCacheControlDirective('no-store'));
 
         $this->assertGuest();
     }
