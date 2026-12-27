@@ -339,4 +339,31 @@ return [
         'playback_audit_retention_days' => LogRetention::days(env('MEDIA_PLAYBACK_AUDIT_RETENTION_DAYS', 90)),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Backup
+    |--------------------------------------------------------------------------
+    |
+    | A second copy of every stored upload, and a list of what each file is, on
+    | the `media_backup` disk (docs/media/backup.md). Off until configured. The
+    | app adds to the backup; only media:backup-purge, run by hand with a key of
+    | its own, removes anything from it.
+    |
+    */
+
+    'backup' => [
+        'enabled' => env('MEDIA_BACKUP_ENABLED', false) === true,
+        'disk' => 'media_backup',
+        // A run starts no new file after this long; the next run carries on.
+        'max_run_minutes' => (int) env('MEDIA_BACKUP_MAX_RUN_MINUTES', 20),
+        // Alert when no run has completed for this long.
+        'max_age_hours' => (int) env('MEDIA_BACKUP_MAX_AGE_HOURS', 26),
+        // Must match the bucket's rule that expires lists/: the scheduled runs
+        // cannot delete there, they only alert if the rule isn't working.
+        'list_retention_days' => (int) env('MEDIA_BACKUP_LIST_RETENTION_DAYS', 90),
+        // Log channel (config/logging.php) that also gets alerts, e.g. "slack".
+        // Alerts always go to the default log.
+        'alert_channel' => env('MEDIA_BACKUP_ALERT_CHANNEL'),
+    ],
+
 ];

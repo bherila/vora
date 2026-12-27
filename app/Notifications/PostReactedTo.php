@@ -8,6 +8,7 @@ use App\Notifications\Concerns\DeliversWebPush;
 use App\Notifications\Concerns\HasDatabaseActor;
 use App\Notifications\Concerns\RequiresSiteFeatures;
 use App\Notifications\Concerns\SuppressesMutedActor;
+use App\Notifications\Contracts\RechecksPush;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Notification;
@@ -16,7 +17,7 @@ use NotificationChannels\WebPush\WebPushMessage;
 /**
  * Sent to a post's author when someone reacts to it.
  */
-class PostReactedTo extends Notification implements ShouldQueue
+class PostReactedTo extends Notification implements RechecksPush, ShouldQueue
 {
     use DeliversWebPush;
     use HasDatabaseActor;
@@ -64,6 +65,11 @@ class PostReactedTo extends Notification implements ShouldQueue
     public function toDatabase(object $notifiable): array
     {
         return $this->withDatabaseActor($this->toArray($notifiable), $this->actor->id);
+    }
+
+    protected function subjectStillVisibleTo(User $recipient): bool
+    {
+        return Post::query()->whereKey($this->post->id)->exists();
     }
 
     public function toWebPush(object $notifiable, Notification $notification): WebPushMessage

@@ -13,13 +13,17 @@ final class MediaDeleteCensusTest extends TestCase
         foreach (File::allFiles(app_path()) as $file) {
             $path = $file->getRelativePathname();
             // The disk adapter implements the primitive. AppIcon only clears
-            // the local generated branding directory.
+            // the local generated branding directory. ErasableBackupBucket's one
+            // delete is from the backup bucket, with a key typed in for one run.
             if (in_array($path, ['Services/FileStorageService.php', 'Services/Media/MediaObjectService.php'], true)) {
                 continue;
             }
             $source = $file->getContents();
             if ($path === 'Services/Branding/AppIcon.php') {
                 $source = str_replace("Storage::disk('local')->deleteDirectory(self::DIRECTORY)", '', $source);
+            }
+            if ($path === 'Services/Media/Backup/ErasableBackupBucket.php') {
+                $source = str_replace('$this->client->deleteObject([\'Bucket\' => $this->bucket, \'Key\' => $key])', '', $source);
             }
             if (preg_match('/(?:->|(?<!File)::)\s*(?:deleteFile|deleteObjects?|deleteDirectory)\s*\(|Storage::[^;]+?->delete\s*\(|Storage::delete\s*\(|\$(?:disk|storage|filesystem)->delete\s*\(/s', $source)) {
                 $violations[] = $path;

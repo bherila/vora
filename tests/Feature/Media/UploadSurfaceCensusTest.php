@@ -66,6 +66,9 @@ final class UploadSurfaceCensusTest extends TestCase
         'App\Services\Media\VideoMomentService@create' => 'A single still frame the browser captures from a video '
             .'while marking a moment, not a file the user chose; bounded and checked on acceptance. Exempt from '
             .'duplicate checks.',
+        'App\Services\Media\Backup\BackupBucket@write' => 'Signs nothing for a browser. The scheduled backup, or an '
+            .'operator restoring from it, streams a stored upload to the same key in the other bucket '
+            .'(docs/media/backup.md). No row is reserved and no media is added, so there is no duplicate to refuse.',
     ];
 
     /**

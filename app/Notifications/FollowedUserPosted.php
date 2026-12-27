@@ -3,10 +3,12 @@
 namespace App\Notifications;
 
 use App\Models\Post;
+use App\Models\User;
 use App\Notifications\Concerns\DeliversWebPush;
 use App\Notifications\Concerns\HasDatabaseActor;
 use App\Notifications\Concerns\RequiresSiteFeatures;
 use App\Notifications\Concerns\SuppressesMutedActor;
+use App\Notifications\Contracts\RechecksPush;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Notification;
@@ -16,7 +18,7 @@ use NotificationChannels\WebPush\WebPushMessage;
  * Sent to a follower when an account or persona they follow publishes a post
  * they are allowed to see.
  */
-class FollowedUserPosted extends Notification implements ShouldQueue
+class FollowedUserPosted extends Notification implements RechecksPush, ShouldQueue
 {
     use DeliversWebPush;
     use HasDatabaseActor;
@@ -88,6 +90,13 @@ class FollowedUserPosted extends Notification implements ShouldQueue
             $this->post->user_id,
             $this->post->character_id,
         );
+    }
+
+    protected function subjectStillVisibleTo(User $recipient): bool
+    {
+        $post = Post::query()->find($this->post->id);
+
+        return $post !== null && $post->isApprovedContent() && $post->isViewableBy($recipient);
     }
 
     public function toWebPush(object $notifiable, Notification $notification): WebPushMessage

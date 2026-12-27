@@ -125,6 +125,17 @@ control.
   so its API calls get the disabled feature's 404. A notification queued
   before the change is checked again when it is delivered.
 
+## A push is checked again when it is delivered
+
+A web push waits in the queue and then shows on a lock screen. Every queued
+push carries `App\Notifications\Middleware\OnlyIfStillAllowed`, which drops
+it unless its recipient can still use the site, still wants that kind, and
+still sees the same notification in the bell (`App\Support\BellNotifications`:
+blocks, mutes and features). A notification about a post, a report or a chat
+also checks that. A new notification with a push uses `DeliversWebPush` and
+overrides `subjectStillVisibleTo()` if it is about something that can be
+hidden or deleted. `QueuedPushTest` runs these through a real queue.
+
 `SiteFeatureCombinationsTest` checks these rules for a single wedding, two
 restricted weddings with overlapping guests, a community without Events and a
 mixed site. `SiteFeatureRuntimeTest` covers turning features off and on while

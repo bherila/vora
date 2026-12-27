@@ -2,7 +2,10 @@
 
 namespace App\Notifications\Concerns;
 
+use App\Models\User;
+use App\Notifications\Middleware\OnlyIfStillAllowed;
 use App\Services\Branding\AppIcon;
+use App\Support\BellNotifications;
 use NotificationChannels\WebPush\WebPushChannel;
 use NotificationChannels\WebPush\WebPushMessage;
 
@@ -34,6 +37,24 @@ trait DeliversWebPush
             'database' => 'sync',
             WebPushChannel::class => (string) config('queue.default', 'sync'),
         ];
+    }
+
+    /** @return list<object> */
+    public function middleware(object $notifiable, string $channel): array
+    {
+        return $channel === WebPushChannel::class ? [new OnlyIfStillAllowed] : [];
+    }
+
+    /** The bell row was written first, under the same id: push only what the bell still shows. */
+    public function pushStillAllowed(User $recipient): bool
+    {
+        return BellNotifications::shows($recipient, $this->id) && $this->subjectStillVisibleTo($recipient);
+    }
+
+    /** Whether what the notification is about is still there for them to open. */
+    protected function subjectStillVisibleTo(User $recipient): bool
+    {
+        return true;
     }
 
     /**

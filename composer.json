@@ -11,9 +11,9 @@
     "require": {
         "php": "^8.5",
         "aws/aws-php-sns-message-validator": "^1.10",
-        "bherila/auth-laravel": "^0.35.2",
-        "bherila/auth-manager": "0.1.53",
-        "bherila/ui": "^0.1",
+        "bherila/auth-laravel": "^0.35.3",
+        "bherila/auth-manager": "0.1.57",
+        "bherila/ui": "^0.2.1",
         "erusev/parsedown": "^1.8.0",
         "laravel-notification-channels/webpush": "^13.0.1",
         "laravel/framework": "^13.46.0",
@@ -115,12 +115,12 @@
             "type": "package",
             "package": {
                 "name": "bherila/auth-manager",
-                "version": "0.1.53",
+                "version": "0.1.57",
                 "type": "project",
                 "require": {
                     "php": "^8.5",
                     "bherila/auth-laravel": "^0.35.1",
-                    "bherila/ui": "^0.1",
+                    "bherila/ui": "^0.2.1",
                     "firebase/php-jwt": "^7.3",
                     "laravel/framework": "^13.46.0",
                     "laravel/passport": "^13.13",
@@ -146,14 +146,14 @@
                 },
                 "dist": {
                     "type": "zip",
-                    "url": "https://github.com/bherila/auth-manager/releases/download/v0.1.53/auth-manager-source-v0.1.53.zip",
-                    "reference": "30c63a8c6c95fa2e3cf690ece66fbc38eb89aa61",
-                    "shasum": "d1b909608fc063c30896cec7f60fc3b026a67a9c"
+                    "url": "https://github.com/bherila/auth-manager/releases/download/v0.1.57/auth-manager-source-v0.1.57.zip",
+                    "reference": "9afe04f3e496f9364a57c219f80986df12c07de2",
+                    "shasum": "28d5bc1e6953b0ced580fc1f141ab6f314c67f8a"
                 },
                 "source": {
                     "type": "git",
                     "url": "https://github.com/bherila/auth-manager.git",
-                    "reference": "30c63a8c6c95fa2e3cf690ece66fbc38eb89aa61"
+                    "reference": "9afe04f3e496f9364a57c219f80986df12c07de2"
                 }
             }
         }

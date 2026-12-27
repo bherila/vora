@@ -3,8 +3,10 @@
 namespace App\Notifications;
 
 use App\Models\Report;
+use App\Models\User;
 use App\Notifications\Concerns\DeliversWebPush;
 use App\Notifications\Concerns\HasDatabaseActor;
+use App\Notifications\Contracts\RechecksPush;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Notification;
@@ -14,7 +16,7 @@ use NotificationChannels\WebPush\WebPushMessage;
  * Sent to admins when a new abuse report is filed, so the review queue isn't
  * something they have to remember to check.
  */
-class AbuseReportFiled extends Notification implements ShouldQueue
+class AbuseReportFiled extends Notification implements RechecksPush, ShouldQueue
 {
     use DeliversWebPush;
     use HasDatabaseActor;
@@ -46,6 +48,11 @@ class AbuseReportFiled extends Notification implements ShouldQueue
     public function toDatabase(object $notifiable): array
     {
         return $this->withDatabaseActor($this->toArray($notifiable), $this->report->reporter_user_id);
+    }
+
+    protected function subjectStillVisibleTo(User $recipient): bool
+    {
+        return $recipient->isAdmin();
     }
 
     public function toWebPush(object $notifiable, Notification $notification): WebPushMessage

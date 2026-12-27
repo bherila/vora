@@ -8,6 +8,7 @@ use App\Notifications\Concerns\DeliversWebPush;
 use App\Notifications\Concerns\HasDatabaseActor;
 use App\Notifications\Concerns\RequiresSiteFeatures;
 use App\Notifications\Concerns\SuppressesMutedActor;
+use App\Notifications\Contracts\RechecksPush;
 use App\Support\NotificationFeatures;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -19,7 +20,7 @@ use NotificationChannels\WebPush\WebPushMessage;
  * and url are resolved by the caller (via FavoriteService::present) so this
  * notification carries no model and stays consistent with the favorites cards.
  */
-class ContentFavorited extends Notification implements ShouldQueue
+class ContentFavorited extends Notification implements RechecksPush, ShouldQueue
 {
     use DeliversWebPush;
     use HasDatabaseActor;
