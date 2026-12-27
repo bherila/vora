@@ -332,13 +332,17 @@ so existing Vora sessions are checked within the provider-status freshness windo
 Retire these identities through the dedicated CLI lifecycle
 before exporting a live directory.
 
-**Release updates.** The provider uses the signed and attested `0.1.53`
-[source release](https://github.com/bherila/auth-manager/releases/tag/v0.1.53),
-from commit `30c63a8c6c95fa2e3cf690ece66fbc38eb89aa61`. Its
-[embedded guide](https://github.com/bherila/auth-manager/blob/v0.1.53/docs/embedded-mode.md)
+**Release updates.** The provider uses the signed and attested `0.1.57`
+[source release](https://github.com/bherila/auth-manager/releases/tag/v0.1.57),
+from commit `9afe04f3e496f9364a57c219f80986df12c07de2`. Its
+[embedded guide](https://github.com/bherila/auth-manager/blob/v0.1.57/docs/embedded-mode.md)
 covers the isolated provider integration. The archive requires auth-laravel `^0.35.1`,
-and the host locks the published 0.35.1 client alongside it, preserving activation
-boundaries. Provider migrations since `0.1.32`, all applied by the deploy script's
+and the host locks the published 0.35.3 client alongside it, preserving activation
+boundaries. The upgrade from `0.1.53` adds nullable email confirmation and locale
+fields on provider users and minimum sign-in settings on registered applications.
+Existing applications keep their sign-in rules.
+
+Provider migrations since `0.1.32`, all applied by the deploy script's
 `auth-manager:migrate`: federation tables (`0.1.34`; federated sign-in stays off until
 configured), a unique `users.email_key` (`0.1.35`) and a nullable
 `registered_applications.icon_source` (`0.1.36`). The email-key migration refuses,
@@ -420,17 +424,17 @@ For an upgrade from `0.1.3`, also review the
 Embedded confirmation/report names use `auth-manager.two-factor.*`; vora registers
 no credential routes of its own. Rebuild route caches when activating this version.
 
-The adopted `auth-manager-source-v0.1.53.zip` has SHA-256
-`409fe896bd767576f10cbf99c0b930f7b8106a2722d0ff662c88d600e69446ec`.
+The adopted `auth-manager-source-v0.1.57.zip` has SHA-256
+`35faa913ea8b8a64816e447caf9bbcda643b5408eeaea50e91083549ac32087f`.
 Its `SHA256SUMS-source` and provenance were verified against the exact source
-commit, `refs/tags/v0.1.53` and the provider's release workflow. The Composer
+commit, `refs/tags/v0.1.57` and the provider's release workflow. The Composer
 package definition repeats the archive's actual dependency/autoload/provider
 metadata and pins its release URL, version, source reference and SHA-1 checksum.
 For future updates, repeat the checksum and provenance checks in the provider's
-[packaging guide](https://github.com/bherila/auth-manager/blob/v0.1.53/docs/embedded-mode.md#packaging),
+[packaging guide](https://github.com/bherila/auth-manager/blob/v0.1.57/docs/embedded-mode.md#packaging),
 then run the host and embedded CI checks against the resulting lock file.
 
-The shared `auth-laravel` client uses the tagged `0.35.1` release. Mailed
+The shared `auth-laravel` client uses the tagged `0.35.3` release. Mailed
 confirmation/report links require the independent secret captured from the email;
 the public challenge token cannot finish sign-in or claim a mailbox-owner report.
 vora uses none of the package's email-code or password routes. vora's settings link to the provider and expose no
