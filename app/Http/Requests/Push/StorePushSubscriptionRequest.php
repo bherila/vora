@@ -51,7 +51,7 @@ class StorePushSubscriptionRequest extends FormRequest
                         return;
                     }
                     if (! WebPushKeyMaterial::isValidP256dh($value)) {
-                        $fail('The p256dh key is not valid Web Push key material.');
+                        $fail(__('The p256dh key is not valid Web Push key material.'));
                     }
                 },
             ],
@@ -65,7 +65,7 @@ class StorePushSubscriptionRequest extends FormRequest
                         return;
                     }
                     if (! WebPushKeyMaterial::isValidAuthToken($value)) {
-                        $fail('The auth key is not valid Web Push key material.');
+                        $fail(__('The auth key is not valid Web Push key material.'));
                     }
                 },
             ],

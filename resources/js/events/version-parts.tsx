@@ -1,6 +1,7 @@
 import { ProtectedImage } from '@/components/protected-image';
 import type { EventMediaItem } from '@/events/types';
 import type { PhotoVersion } from '@/events/usePhotoVersions';
+import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { CroppedImage } from '@/media/CroppedImage';
 
@@ -11,8 +12,8 @@ export function photoFormat(item: EventMediaItem): string {
 
 /** "Preferred" or "Version 2", as the picker and the Ungroup panel label versions. */
 export function versionName(version: PhotoVersion | null, preferredUlid: string): string {
-  if (!version) return 'This version';
-  return version.variant.ulid === preferredUlid ? 'Preferred' : `Version ${version.number}`;
+  if (!version) return t('This version');
+  return version.variant.ulid === preferredUlid ? t('Preferred') : t('Version :number', { number: version.number });
 }
 
 /** Whether the loaded versions come from more than one uploader, so labels name them. */

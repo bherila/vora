@@ -4,8 +4,10 @@ namespace App\Exceptions;
 
 use App\Enums\SiteFeature;
 use App\Support\InstanceFeatures;
+use App\Support\Locales;
 use App\Support\SiteFeatures;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Str;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /**
@@ -36,13 +38,13 @@ final class UploadDestinationUnavailable extends HttpException
     public static function describe(SiteFeature $feature): string
     {
         $where = match ($feature) {
-            SiteFeature::Events => 'Events are turned off on this site, so files can’t be added to an Event right now.',
-            SiteFeature::Galleries => 'Personal galleries are turned off on this site, so files can’t be posted to your profile right now.',
-            SiteFeature::Library => ucfirst(app(SiteFeatures::class)->yourLibrary()).' is turned off on this site, so files can’t be added to it right now.',
-            default => $feature->label().' is turned off on this site.',
+            SiteFeature::Events => __('Events are turned off on this site, so files can’t be added to an Event right now.'),
+            SiteFeature::Galleries => __('Personal galleries are turned off on this site, so files can’t be posted to your profile right now.'),
+            SiteFeature::Library => __(':library is turned off on this site, so files can’t be added to it right now.', ['library' => Str::ucfirst(app(SiteFeatures::class)->yourLibrary())]),
+            default => __(':feature is turned off on this site.', ['feature' => $feature->label()]),
         };
 
-        return $where.' Files already uploaded stay private in Your media and are not shared. You can keep them there, choose another place yourself, or remove them.';
+        return Locales::sentences($where, __('Files already uploaded stay private in Your media and are not shared. You can keep them there, choose another place yourself, or remove them.'));
     }
 
     public function render(): JsonResponse

@@ -21,6 +21,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
 import { moduleEnabled } from '@/instance';
+import { t, tc } from '@/lib/i18n';
+import { tx } from '@/lib/i18n-rich';
 import { useAdaptivePolling } from '@/lib/useAdaptivePolling';
 import { cn } from '@/lib/utils';
 import { SaveToLibraryButton } from '@/library/SaveToLibraryButton';
@@ -38,6 +40,7 @@ import { listMoments } from '@/media/moments';
 import { MomentsStrip } from '@/media/MomentsStrip';
 import { NeighbourNav, type Neighbours } from '@/media/NeighbourNav';
 import { ShareLinksDialog } from '@/media/ShareLinksDialog';
+import { mediaTypeLabel } from '@/media/types';
 import { formatBytes, type MediaItem, type VideoChapter, type VideoMoment } from '@/media/types';
 import type { VideoPlayback } from '@/media/videoPlayback';
 import { formatClock } from '@/media/videoTime';
@@ -45,7 +48,7 @@ import { VideoToolbar } from '@/media/VideoToolbar';
 import { safeInternalUrl } from '@/security/dom-url';
 
 function getErrorMessage(err: unknown): string {
-  return typeof err === 'string' ? err : err instanceof Error ? err.message : 'Request failed.';
+  return typeof err === 'string' ? err : err instanceof Error ? err.message : t('Request failed.');
 }
 
 interface MediaViewBootstrap {
@@ -145,16 +148,16 @@ export function MediaViewPage() {
   if (deleted) {
     return (
       <div className="mx-auto max-w-3xl space-y-3 px-4 py-8">
-        <h1 className="text-xl font-semibold">Media deleted.</h1>
-        <p className="text-muted-foreground">The item is hidden from your profile and retained for admin recovery.</p>
-        <a href={profiles ? '/me' : '/me/media'} className="inline-flex text-sm underline underline-offset-4">{profiles ? 'Return to your profile' : 'Return to Your media'}</a>
+        <h1 className="text-xl font-semibold">{t('Media deleted.')}</h1>
+        <p className="text-muted-foreground">{t('The item is hidden from your profile and retained for admin recovery.')}</p>
+        <a href={profiles ? '/me' : '/me/media'} className="inline-flex text-sm underline underline-offset-4">{profiles ? t('Return to your profile') : t('Return to Your media')}</a>
         <Toaster position="top-right" richColors closeButton />
       </div>
     );
   }
 
   if (!item) {
-    return <div className="mx-auto max-w-3xl px-4 py-8"><p className="text-muted-foreground">This media is unavailable.</p></div>;
+    return <div className="mx-auto max-w-3xl px-4 py-8"><p className="text-muted-foreground">{t('This media is unavailable.')}</p></div>;
   }
 
   const isVideo = item.type === 'video';
@@ -171,24 +174,24 @@ export function MediaViewPage() {
   const makeChapterFromMoment = async (moment: VideoMoment): Promise<void> => {
     const start = moment.time_ms + 1;
     if (chapters.some((chapter) => Math.abs(chapter.start_ms - start) < 1000)) {
-      toast.error('A chapter already starts there.');
+      toast.error(t('A chapter already starts there.'));
       return;
     }
     const next = [
-      ...(chapters.length === 0 && start > 0 ? [{ start_ms: 0, title: 'Beginning' }] : []),
+      ...(chapters.length === 0 && start > 0 ? [{ start_ms: 0, title: t('Beginning') }] : []),
       ...chapters,
-      { start_ms: start, title: moment.caption ?? `Moment at ${formatClock(start / 1000)}` },
+      { start_ms: start, title: moment.caption ?? t('Moment at :start', { start: formatClock(start / 1000) }) },
     ].sort((a, b) => a.start_ms - b.start_ms);
     const problems = chapterListProblems(next, item.video_duration_ms ?? null);
     if (problems.length > 0) {
-      toast.error(problems[0] ?? 'Could not add the chapter.');
+      toast.error(problems[0] ?? t('Could not add the chapter.'));
       return;
     }
     try {
       const response = await fetchWrapper.put(`/api/media/by-ulid/${encodeURIComponent(item.ulid)}/chapters`, { chapters: next }) as { data: VideoChapter[] };
       setChapters(response.data);
       setChaptersVersion((version) => version + 1);
-      toast.success('Chapter added.');
+      toast.success(t('Chapter added.'));
     } catch (err) {
       toast.error(getErrorMessage(err));
     }
@@ -204,7 +207,7 @@ export function MediaViewPage() {
   const exploreBack = safeInternalUrl(backHrefFromServer);
   const fromExplore = exploreBack !== null;
   const backHref = exploreBack ?? (profiles ? '/explore' : '/me/media');
-  const backLabel = profiles || fromExplore ? 'Back to Explore' : 'Back to Your media';
+  const backLabel = profiles || fromExplore ? t('Back to Explore') : t('Back to Your media');
   const favoriteCount = typeof item.favorite_count === 'number' ? item.favorite_count : 0;
   const viewerHidden = item.viewer_hidden ?? null;
   const covered = viewerHidden !== null && !shownOnce;
@@ -234,7 +237,7 @@ export function MediaViewPage() {
     try {
       const still = await unhideMedia(viewerHidden.ulid);
       setItem((current) => current === null ? current : { ...current, viewer_hidden: still });
-      unhiddenToast(`${isVideo ? 'Video' : 'Photo'} back in your view.`, still);
+      unhiddenToast(isVideo ? t('Video back in your view.') : t('Photo back in your view.'), still);
     } catch (err) {
       toast.error(getErrorMessage(err));
     } finally {
@@ -247,13 +250,17 @@ export function MediaViewPage() {
     try {
       await fetchWrapper.delete(`/api/media/${item.id}`);
       setDeleted(true);
-      toast.success('Media deleted.');
+      toast.success(t('Media deleted.'));
     } catch (err) {
       toast.error(getErrorMessage(err));
     } finally {
       setDeleteBusy(false);
     }
   };
+
+  const ownerName = owner && (ownerHref
+    ? <a href={ownerHref} className="underline underline-offset-4" title={owner.is_self ? t('Go to your profile') : t('View profile')}>{owner.display_name}</a>
+    : owner.display_name);
 
   return (
     // A wide container plus a viewport-sized stage so the media uses the space
@@ -278,22 +285,19 @@ export function MediaViewPage() {
         ) : (
           <span className="shrink-0"><Avatar name={owner.display_name} src={owner.avatar_url} crop={owner.avatar_crop} sizeClassName="h-8 w-8" /></span>
         ))}
-        title={<h1 className="truncate text-lg font-semibold leading-tight">{item.title || item.original_filename || 'Untitled media'}</h1>}
+        title={<h1 className="truncate text-lg font-semibold leading-tight">{item.title || item.original_filename || t('Untitled media')}</h1>}
         subtitle={(owner || favoriteCount > 0) && (
           <p className="truncate text-xs text-muted-foreground" data-test="media-byline">
             {owner && (
               <>
-                {owner.is_self ? null : 'by '}
-                {ownerHref
-                  ? <a href={ownerHref} className="underline underline-offset-4" title={owner.is_self ? 'Go to your profile' : 'View profile'}>{owner.display_name}</a>
-                  : owner.display_name}
-                {owner.is_self && ' · Your media'}
+                {owner.is_self ? ownerName : tx('by :name', { name: ownerName })}
+                {owner.is_self && ` · ${t('Your media')}`}
               </>
             )}
-            {favoriteCount > 0 && `${owner ? ' · ' : ''}${favoriteCount} ${favoriteCount === 1 ? 'favorite' : 'favorites'}`}
+            {favoriteCount > 0 && `${owner ? ' · ' : ''}${tc(':count favorite|:count favorites', favoriteCount)}`}
           </p>
         )}
-        nav={<NeighbourNav neighbours={neighbours} settled={!imageSettles || imageSettled} label={fromExplore ? 'Explore' : 'Gallery'} variant="compact" />}
+        nav={<NeighbourNav neighbours={neighbours} settled={!imageSettles || imageSettled} label={fromExplore ? t('Explore') : t('Gallery')} variant="compact" />}
         actions={(
           <>
             {/* Kept while the cover is up: each button holds what the viewer changed on this page. */}
@@ -301,22 +305,22 @@ export function MediaViewPage() {
               {item.favorited !== undefined && <FavoriteButton type="media" id={item.id} initialFavorited={item.favorited} labelClassName="sr-only sm:not-sr-only" />}
               {(item.can_save_to_library || item.library_item_ulid) && <SaveToLibraryButton mediaUlid={item.ulid} savedUlid={item.library_item_ulid ?? null} />}
             </span>
-            {editable && profiles && <Button asChild size="sm" variant="outline"><a href={`/m/${encodeURIComponent(item.ulid)}/edit`}>Edit</a></Button>}
+            {editable && profiles && <Button asChild size="sm" variant="outline"><a href={`/m/${encodeURIComponent(item.ulid)}/edit`}>{t('Edit')}</a></Button>}
             {hasMenu && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button type="button" variant="outline" size="icon-sm" aria-label="More actions" data-test="media-more-actions"><MoreHorizontal aria-hidden="true" /></Button>
+                  <Button type="button" variant="outline" size="icon-sm" aria-label={t('More actions')} data-test="media-more-actions"><MoreHorizontal aria-hidden="true" /></Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  {item.share_links?.available && <DropdownMenuItem onClick={() => setShareOpen(true)} data-test="media-share-link">Public link</DropdownMenuItem>}
+                  {item.share_links?.available && <DropdownMenuItem onClick={() => setShareOpen(true)} data-test="media-share-link">{t('Public link')}</DropdownMenuItem>}
                   {item.can_hide && (viewerHidden
-                    ? <DropdownMenuItem disabled={hideBusy} onClick={() => void unhide()}><Eye aria-hidden="true" /> Unhide</DropdownMenuItem>
-                    : <DropdownMenuItem disabled={hideBusy} onClick={() => void hide()} data-test="media-hide"><EyeOff aria-hidden="true" /> Hide</DropdownMenuItem>)}
-                  {item.can_report && <DropdownMenuItem onClick={() => setReportOpen(true)}><Flag aria-hidden="true" /> Report</DropdownMenuItem>}
+                    ? <DropdownMenuItem disabled={hideBusy} onClick={() => void unhide()}><Eye aria-hidden="true" />{' '}{t('Unhide')}</DropdownMenuItem>
+                    : <DropdownMenuItem disabled={hideBusy} onClick={() => void hide()} data-test="media-hide"><EyeOff aria-hidden="true" />{' '}{t('Hide')}</DropdownMenuItem>)}
+                  {item.can_report && <DropdownMenuItem onClick={() => setReportOpen(true)}><Flag aria-hidden="true" />{' '}{t('Report')}</DropdownMenuItem>}
                   {editable && (
                     <>
                       {(item.share_links?.available || item.can_hide || item.can_report) && <DropdownMenuSeparator />}
-                      <DropdownMenuItem variant="destructive" onClick={() => setDeleteOpen(true)}><Trash2 aria-hidden="true" /> Delete…</DropdownMenuItem>
+                      <DropdownMenuItem variant="destructive" onClick={() => setDeleteOpen(true)}><Trash2 aria-hidden="true" />{' '}{t('Delete…')}</DropdownMenuItem>
                     </>
                   )}
                 </DropdownMenuContent>
@@ -329,13 +333,13 @@ export function MediaViewPage() {
 
       {owner?.is_self && item.submitted === false && (
         <p className="rounded-md border border-sky-300/60 bg-sky-50 px-3 py-2 text-sm text-sky-900 dark:border-sky-700/50 dark:bg-sky-950/40 dark:text-sky-100" data-test="not-submitted-notice">
-          Not submitted yet. Only you can see this until you submit it.
+          {t('Not submitted yet. Only you can see this until you submit it.')}
         </p>
       )}
       {owner?.is_self && <GalleryRestriction key={'restriction-' + item.ulid} item={item} />}
       {owner?.is_self && item.submitted !== false && item.under_review && (
         <p className="rounded-md border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-700/50 dark:bg-amber-950/40 dark:text-amber-200">
-          Only you can see this — it’s awaiting review before others can.
+          {t('Only you can see this — it’s awaiting review before others can.')}
         </p>
       )}
       {covered && <HiddenCover type={item.type} hide={viewerHidden} disabled={hideBusy} onUnhide={() => void unhide()} onShowOnce={() => setShownOnce(true)} />}
@@ -358,7 +362,7 @@ export function MediaViewPage() {
         </div>
         {showChapterRail && playback !== null && (
           <aside className="lg:h-[78svh] lg:overflow-y-auto">
-            <h2 className="mb-2 px-2 text-sm font-semibold">Chapters</h2>
+            <h2 className="mb-2 px-2 text-sm font-semibold">{t('Chapters')}</h2>
             <ChapterList chapters={chapters} playback={playback} />
           </aside>
         )}
@@ -369,7 +373,7 @@ export function MediaViewPage() {
             <VideoToolbar playback={playback} mediaUlid={item.ulid} chapters={chapters} onSaveMoment={() => setCapturing(true)} />
             {item.can_edit_chapters && !editingChapters && (
               <Button type="button" size="sm" variant="outline" onClick={() => setEditingChapters(true)}>
-                <ListOrdered aria-hidden="true" /> {chapters.length > 0 ? 'Edit chapters' : 'Add chapters'}
+                <ListOrdered aria-hidden="true" /> {chapters.length > 0 ? t('Edit chapters') : t('Add chapters')}
               </Button>
             )}
           </div>
@@ -386,7 +390,7 @@ export function MediaViewPage() {
                 }
                 setPendingPolls(0);
                 setCapturing(false);
-                toast.success('Moment saved.');
+                toast.success(t('Moment saved.'));
               }}
             />
           )}
@@ -412,14 +416,14 @@ export function MediaViewPage() {
                 setChapters(saved);
                 setChaptersVersion((version) => version + 1);
                 setEditingChapters(false);
-                toast.success('Chapters saved.');
+                toast.success(t('Chapters saved.'));
               }}
             />
           )}
         </>
       )}
       <p className="text-xs text-muted-foreground">
-        {item.type} · {formatBytes(item.size_bytes)}
+        {mediaTypeLabel(item.type)} · {formatBytes(item.size_bytes)}
       </p>
       {item.interests.length > 0 && (
         <p className="text-sm text-muted-foreground">{item.interests.map((i) => i.name).join(', ')}</p>
@@ -431,19 +435,19 @@ export function MediaViewPage() {
       <AlertDialog open={deleteOpen} onOpenChange={(open) => { if (!deleteBusy) setDeleteOpen(open); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete this item?</AlertDialogTitle>
+            <AlertDialogTitle>{t('Delete this item?')}</AlertDialogTitle>
             <AlertDialogDescription>
-              It will be hidden from your profile and retained for admin recovery.
+              {t('It will be hidden from your profile and retained for admin recovery.')}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleteBusy}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={deleteBusy}>{t('Cancel')}</AlertDialogCancel>
             <AlertDialogAction
               className="bg-destructive text-white hover:bg-destructive/90"
               disabled={deleteBusy}
               onClick={() => void deleteItem()}
             >
-              {deleteBusy ? 'Deleting…' : 'Delete'}
+              {deleteBusy ? t('Deleting…') : t('Delete')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

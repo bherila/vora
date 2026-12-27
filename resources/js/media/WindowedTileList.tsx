@@ -1,5 +1,6 @@
 import { type Key, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 
+import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 interface TileWindow {
@@ -100,7 +101,7 @@ export function WindowedTileList({ count, layout, expanded = -1, keepMounted = -
     if (list.current) list.current.style.gridTemplateRows = rows;
   }, [rows]);
 
-  return <ul role="list" ref={list} aria-label={gallery ? undefined : 'Files in this upload'} data-layout={gallery ? 'media-thumbnails' : undefined}
+  return <ul role="list" ref={list} aria-label={gallery ? undefined : t('Files in this upload')} data-layout={gallery ? 'media-thumbnails' : undefined}
     onFocus={(event) => setFocused(Number(event.target.closest('li')?.getAttribute('aria-posinset')) - 1)}
     onBlur={(event) => {
       // Tab dispatches blur before focus. Keep the neighbour mounted until

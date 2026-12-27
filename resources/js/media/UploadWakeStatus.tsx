@@ -1,6 +1,7 @@
 import { Sun, TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
+import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import type { ScreenWakeState } from '@/media/useScreenWakeLock';
 
@@ -29,7 +30,7 @@ export function UploadWakeStatus({ state, compact }: UploadWakeStatusProps) {
   const shown = current ?? last;
 
   return <p role="status" aria-live="polite" className={cn('flex items-start gap-1.5', compact ? 'text-xs' : 'px-1 text-[13px]', shown === 'held' ? 'text-muted-foreground' : 'text-foreground')}>
-    {shown === 'held' && <><Sun aria-hidden="true" className="mt-px size-3.5 flex-none" strokeWidth={2.2} />Keeping screen awake</>}
-    {shown === 'not-held' && <><TriangleAlert aria-hidden="true" className="mt-px size-3.5 flex-none" strokeWidth={2.2} />Keep Vora open and your screen awake. Uploads may pause if you lock your {compact ? 'phone' : 'device'}.</>}
+    {shown === 'held' && <><Sun aria-hidden="true" className="mt-px size-3.5 flex-none" strokeWidth={2.2} />{t('Keeping screen awake')}</>}
+    {shown === 'not-held' && <><TriangleAlert aria-hidden="true" className="mt-px size-3.5 flex-none" strokeWidth={2.2} />{compact ? t('Keep Vora open and your screen awake. Uploads may pause if you lock your phone.') : t('Keep Vora open and your screen awake. Uploads may pause if you lock your device.')}</>}
   </p>;
 }

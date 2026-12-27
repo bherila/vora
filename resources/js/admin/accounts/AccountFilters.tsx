@@ -3,6 +3,7 @@ import { Search } from 'lucide-react';
 import { FILTERS, type UserFilter } from '@/admin/accounts/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { t } from '@/lib/i18n';
 
 interface AccountFiltersProps {
   filter: UserFilter;
@@ -18,7 +19,7 @@ interface AccountFiltersProps {
 export function AccountFilters({ filter, counts, loading, query, onQuery, onFilter, onSearch }: AccountFiltersProps) {
   return (
     <div className="mb-4 flex flex-wrap items-center gap-3">
-      <div role="group" aria-label="Filter users" className="flex flex-wrap gap-1 rounded-lg border bg-muted/40 p-1">
+      <div role="group" aria-label={t('Filter users')} className="flex flex-wrap gap-1 rounded-lg border bg-muted/40 p-1">
         {FILTERS.filter((item) => (item.value !== 'deleted' && item.value !== 'appeals') || counts[item.value] > 0 || filter === item.value).map((item) => {
           const active = filter === item.value;
           const highlight = (item.value === 'pending' || item.value === 'appeals') && counts[item.value] > 0;
@@ -46,14 +47,14 @@ export function AccountFilters({ filter, counts, loading, query, onQuery, onFilt
           <Input
             type="search"
             maxLength={100}
-            aria-label="Search users"
-            placeholder="Search name, display name or email"
+            aria-label={t('Search users')}
+            placeholder={t('Search name, display name or email')}
             className="pl-9"
             value={query}
             onChange={(event) => onQuery(event.target.value)}
           />
         </div>
-        <Button type="submit" variant="outline" disabled={loading}>Search</Button>
+        <Button type="submit" variant="outline" disabled={loading}>{t('Search')}</Button>
       </form>
     </div>
   );

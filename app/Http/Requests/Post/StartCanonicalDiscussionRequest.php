@@ -46,7 +46,7 @@ class StartCanonicalDiscussionRequest extends FormRequest
             parent::failedAuthorization();
         }
 
-        throw new NotFoundHttpException('Not found.');
+        throw new NotFoundHttpException(__('Not found.'));
     }
 
     /** @return array<string, mixed> */
@@ -60,7 +60,7 @@ class StartCanonicalDiscussionRequest extends FormRequest
     public function content(): Media|Story
     {
         if (! $this->discussionContent instanceof Media && ! $this->discussionContent instanceof Story) {
-            throw new NotFoundHttpException('Not found.');
+            throw new NotFoundHttpException(__('Not found.'));
         }
 
         return $this->discussionContent;

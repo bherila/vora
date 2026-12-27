@@ -68,8 +68,8 @@ final class ChatMessageWakeup extends Notification implements RechecksPush, Shou
         $data = $this->toArray($notifiable);
 
         return (new WebPushMessage)
-            ->title('New private message')
-            ->body($this->senderPublicName.' sent you a message.')
+            ->title(__('New private message'))
+            ->body(__(':actor sent you a message.', ['actor' => $this->senderPublicName]))
             ->icon('/favicon.ico')
             ->data([
                 'url' => $data['url'],

@@ -21,7 +21,7 @@ use Illuminate\Support\Facades\Route;
 // the same response, including when a deployment disables the Event module.
 Route::bind('event', fn (string $ulid): Event => app(EventAccess::class)
     ->visibleTo(Event::query(), request()->user())->where('ulid', $ulid)->first()
-    ?? abort(404, 'Not found.'));
+    ?? abort(404, __('Not found.')));
 
 Route::get('/events/join/{ulid}', [EventJoinController::class, 'start'])->whereUlid('ulid')
     ->middleware('module:events')->name('events.join');

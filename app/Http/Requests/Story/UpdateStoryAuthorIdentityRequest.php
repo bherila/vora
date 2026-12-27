@@ -67,6 +67,6 @@ class UpdateStoryAuthorIdentityRequest extends FormRequest
             parent::failedAuthorization();
         }
 
-        throw new NotFoundHttpException('Not found.');
+        throw new NotFoundHttpException(__('Not found.'));
     }
 }

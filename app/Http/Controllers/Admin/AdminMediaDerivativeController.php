@@ -85,13 +85,13 @@ class AdminMediaDerivativeController extends Controller
     {
         $this->ownRebuild($request, $rebuild);
         $media = $this->rebuilds->sourceMedia($rebuild);
-        abort_unless($media instanceof Media, 409, 'The media changed since this rebuild started. Scan again.');
+        abort_unless($media instanceof Media, 409, __('The media changed since this rebuild started. Scan again.'));
 
         $metadata = $storage->objectMetadata($media->disk, $rebuild->source_key);
-        abort_unless($metadata !== null, 404, 'The original was not found in storage.');
-        abort_if($metadata['size'] > $media->type->maxBytes(), 422, 'The original exceeds the upload size limit.');
+        abort_unless($metadata !== null, 404, __('The original was not found in storage.'));
+        abort_if($metadata['size'] > $media->type->maxBytes(), 422, __('The original exceeds the upload size limit.'));
         $stream = $storage->readStream($media->disk, $rebuild->source_key);
-        abort_unless(is_resource($stream), 404, 'The original was not found in storage.');
+        abort_unless(is_resource($stream), 404, __('The original was not found in storage.'));
 
         return response()->stream(static function () use ($stream): void {
             try {
@@ -128,7 +128,7 @@ class AdminMediaDerivativeController extends Controller
     /** A rebuild is driven only by the administrator who started it. */
     private function ownRebuild(Request $request, MediaDerivativeRebuild $rebuild): void
     {
-        abort_unless($rebuild->user_id !== null && $rebuild->user_id === $this->admin($request)->id, 404, 'Not found.');
+        abort_unless($rebuild->user_id !== null && $rebuild->user_id === $this->admin($request)->id, 404, __('Not found.'));
     }
 
     private function admin(Request $request): User

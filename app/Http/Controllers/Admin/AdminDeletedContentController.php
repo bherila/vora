@@ -59,13 +59,13 @@ class AdminDeletedContentController extends Controller
     {
         $normalized = $this->normalizeType($type);
         $model = $this->findDeleted($normalized, $id);
-        abort_if($model instanceof Media && $model->user_id === null, 422, 'The uploader no longer exists. Retained files cannot be restored as a publication.');
+        abort_if($model instanceof Media && $model->user_id === null, 422, __('The uploader no longer exists. Retained files cannot be restored as a publication.'));
         DB::transaction(function () use ($request, $model, $normalized, $id): void {
             $model->restore();
             $this->activity->record($request, AdminActivityLog::CONTENT_RESTORED, null, ['type' => $normalized, 'id' => $id, 'owner_user_id' => $this->ownerId($model)]);
         });
 
-        return response()->json(['success' => true, 'message' => 'Content restored.']);
+        return response()->json(['success' => true, 'message' => __('Content restored.')]);
     }
 
     public function destroy(Request $request, string $type, int $id): JsonResponse
@@ -80,7 +80,7 @@ class AdminDeletedContentController extends Controller
                 $this->mediaService->delete($model);
                 $this->activity->record($request, AdminActivityLog::CONTENT_DELETED, null, [...$details, 'files_retained' => true]);
 
-                return response()->json(['success' => true, 'message' => 'Saved access removed. Files remain retained until their last Library reference is removed.']);
+                return response()->json(['success' => true, 'message' => __('Saved access removed. Files remain retained until their last Library reference is removed.')]);
             }
             $this->mediaService->delete($model);
         } else {
@@ -88,7 +88,7 @@ class AdminDeletedContentController extends Controller
         }
         $this->activity->record($request, AdminActivityLog::CONTENT_DELETED, null, [...$details, 'files_retained' => false]);
 
-        return response()->json(['success' => true, 'message' => 'Content permanently deleted.']);
+        return response()->json(['success' => true, 'message' => __('Content permanently deleted.')]);
     }
 
     /**
@@ -243,7 +243,7 @@ class AdminDeletedContentController extends Controller
 
     private function normalizeType(string $type): string
     {
-        abort_unless(in_array($type, self::TYPES, true), 404, 'Not found.');
+        abort_unless(in_array($type, self::TYPES, true), 404, __('Not found.'));
 
         return $type;
     }

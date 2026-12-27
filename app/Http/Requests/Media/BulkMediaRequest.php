@@ -42,7 +42,7 @@ class BulkMediaRequest extends FormRequest
                 ->count();
 
             if ($ownedCount !== count($ids)) {
-                $validator->errors()->add('media_ids', 'One or more selected media items could not be found.');
+                $validator->errors()->add('media_ids', __('One or more selected media items could not be found.'));
             }
         });
     }

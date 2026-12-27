@@ -181,7 +181,7 @@ class UserAccountService
             ->select('user_id');
         $held = User::withTrashed()->whereIn('id', $peers)->orderBy('id')->lockForUpdate()
             ->get(['id', 'legal_hold_at'])->contains(fn (User $participant) => $participant->isOnLegalHold());
-        abort_if($user->isOnLegalHold() || $held, 403, 'A legal hold protects data that would be deleted.');
+        abort_if($user->isOnLegalHold() || $held, 403, __('A legal hold protects data that would be deleted.'));
     }
 
     /**

@@ -12,29 +12,33 @@ use RuntimeException;
  */
 final class MediaDerivativeRebuildRefused extends RuntimeException
 {
-    private const MESSAGES = [
-        'unavailable' => 'This media is deleted or its upload never finished.',
-        'rejected' => 'Rejected media is never rebuilt.',
-        'chosen_poster' => 'The owner chose this poster from a moment; it is never replaced.',
-        'needs_transcoder' => 'Video posters cannot be rebuilt in the browser; they need the transcoder.',
-        'review_snapshot' => 'A copy made for review would be published as is; review the item instead.',
-        'stale' => 'The media changed since this rebuild started (review, another rebuild, or deletion). Scan again.',
-        'closed' => 'This rebuild is already finished.',
-        'not_uploaded' => 'Nothing was uploaded for this rebuild.',
-        'upload_missing' => 'The uploaded file was not found in storage.',
-        'too_large' => 'The file is larger than this derivative allows.',
-        'size_mismatch' => 'The uploaded file is not the size that was signed.',
-        'not_jpeg' => 'The uploaded file is not a JPEG image.',
-        'too_large_dimensions' => 'The image is larger than this derivative allows.',
-        'copy_failed' => 'The reviewed copy could not be made. Try again.',
-        'abandoned' => 'This rebuild was never finished.',
-    ];
-
     private const CONFLICTS = ['stale', 'closed'];
 
     public function __construct(public readonly string $reason)
     {
-        parent::__construct(self::MESSAGES[$reason] ?? 'The rebuild was refused.');
+        parent::__construct(self::message($reason));
+    }
+
+    private static function message(string $reason): string
+    {
+        return match ($reason) {
+            'unavailable' => __('This media is deleted or its upload never finished.'),
+            'rejected' => __('Rejected media is never rebuilt.'),
+            'chosen_poster' => __('The owner chose this poster from a moment; it is never replaced.'),
+            'needs_transcoder' => __('Video posters cannot be rebuilt in the browser; they need the transcoder.'),
+            'review_snapshot' => __('A copy made for review would be published as is; review the item instead.'),
+            'stale' => __('The media changed since this rebuild started (review, another rebuild, or deletion). Scan again.'),
+            'closed' => __('This rebuild is already finished.'),
+            'not_uploaded' => __('Nothing was uploaded for this rebuild.'),
+            'upload_missing' => __('The uploaded file was not found in storage.'),
+            'too_large' => __('The file is larger than this derivative allows.'),
+            'size_mismatch' => __('The uploaded file is not the size that was signed.'),
+            'not_jpeg' => __('The uploaded file is not a JPEG image.'),
+            'too_large_dimensions' => __('The image is larger than this derivative allows.'),
+            'copy_failed' => __('The reviewed copy could not be made. Try again.'),
+            'abandoned' => __('This rebuild was never finished.'),
+            default => __('The rebuild was refused.'),
+        };
     }
 
     public function status(): int

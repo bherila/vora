@@ -1,5 +1,6 @@
 import { ExternalLink } from 'lucide-react'
 
+import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils'
 
 interface CustomLinkProps extends React.AnchorHTMLAttributes<HTMLAnchorElement> {
@@ -30,7 +31,7 @@ export default function CustomLink({ className, children, target, href, noUnderl
             width: '0.8em',
             height: '0.8em',
           }}
-          aria-label="Opens in a new window"
+          aria-label={t('Opens in a new window')}
         />
       )}
     </a>

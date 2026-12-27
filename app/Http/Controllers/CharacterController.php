@@ -48,7 +48,7 @@ class CharacterController extends Controller
 
         // Owner scope plus the same generic body for a foreign and missing ULID:
         // this page must not become a persona-existence oracle.
-        abort_unless($character instanceof Character, 404, 'Not found.');
+        abort_unless($character instanceof Character, 404, __('Not found.'));
 
         return $this->editorPage($character);
     }
@@ -69,7 +69,7 @@ class CharacterController extends Controller
         $user = request()->user();
 
         if (! $user instanceof User) {
-            return response()->json(['success' => false, 'message' => 'Unauthenticated.'], 401);
+            return response()->json(['success' => false, 'message' => __('Unauthenticated.')], 401);
         }
 
         return response()->json([
@@ -93,7 +93,7 @@ class CharacterController extends Controller
         $user = $request->user();
 
         if (! $user instanceof User) {
-            return response()->json(['success' => false, 'message' => 'Unauthenticated.'], 401);
+            return response()->json(['success' => false, 'message' => __('Unauthenticated.')], 401);
         }
 
         // Populate creation defaults on the in-memory model before audit
@@ -113,7 +113,7 @@ class CharacterController extends Controller
         $user = $request->user();
 
         if (! $user instanceof User || $character->user_id !== $user->id) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
 
         return DB::transaction(function () use ($request, $character, $user): JsonResponse {
@@ -136,7 +136,7 @@ class CharacterController extends Controller
         $user = request()->user();
 
         if (! $user instanceof User || $character->user_id !== $user->id) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
 
         $avatar = $character->profilePicture;
@@ -156,7 +156,7 @@ class CharacterController extends Controller
         $user = $request->user();
 
         if (! $user instanceof User || $character->user_id !== $user->id) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
 
         $result = $this->uploads->createPendingUpload(
@@ -191,11 +191,11 @@ class CharacterController extends Controller
         $user = $request->user();
 
         if (! $user instanceof User || $character->user_id !== $user->id || $media->user_id !== $user->id || ! $media->isProfilePicture()) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
 
         if (! $this->uploads->completeUpload($media)) {
-            return response()->json(['success' => false, 'message' => 'Upload could not be verified.'], 422);
+            return response()->json(['success' => false, 'message' => __('Upload could not be verified.')], 422);
         }
 
         $previousMediaId = $character->profile_picture_media_id;
@@ -218,7 +218,7 @@ class CharacterController extends Controller
         $user = request()->user();
 
         if (! $user instanceof User || $character->user_id !== $user->id) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
 
         $mediaId = $character->profile_picture_media_id;

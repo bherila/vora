@@ -33,7 +33,7 @@ class FeedController extends Controller
     {
         $interest = $request->query('interest');
         if ($interest !== null && (! is_string($interest) || ! Interest::query()->where('slug', $interest)->exists())) {
-            abort(404, 'Not found.');
+            abort(404, __('Not found.'));
         }
 
         return view('feed', [
@@ -71,7 +71,7 @@ class FeedController extends Controller
         $interest = $request->query('interest');
         $context = is_string($interest) ? Interest::query()->where('slug', $interest)->first() : null;
         if ($interest !== null && $context === null) {
-            abort(404, 'Not found.');
+            abort(404, __('Not found.'));
         }
 
         $posts = $this->feeds->build($viewer, $scope, $context)

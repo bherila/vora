@@ -42,6 +42,8 @@ const appConfig = defineConfig({
                 'resources/js/app.jsx',
                 'resources/js/home.tsx',
                 'resources/js/navbar.tsx',
+                // Each language's translations; App\Support\Locales::scripts() names them.
+                ...['es', 'fr', 'zh_Hans', 'zh_Hant'].flatMap((locale) => [`resources/js/lang/${locale}.ts`, `resources/js/lang/admin/${locale}.ts`]),
                 'resources/js/auth/verify-email.tsx',
                 'resources/js/auth/pending-approval.tsx',
                 'resources/js/auth/user-settings.tsx',

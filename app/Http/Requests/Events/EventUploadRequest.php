@@ -14,7 +14,7 @@ class EventUploadRequest extends StoreMediaRequest
             return false;
         }
         $event = $this->route('event');
-        abort_unless($event instanceof Event && app(EventAccess::class)->canView($this->user(), $event), 404, 'Not found.');
+        abort_unless($event instanceof Event && app(EventAccess::class)->canView($this->user(), $event), 404, __('Not found.'));
 
         return true;
     }

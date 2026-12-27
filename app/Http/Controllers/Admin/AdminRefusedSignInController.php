@@ -55,6 +55,6 @@ class AdminRefusedSignInController extends Controller
         Log::info('Refused sign-in allowed again.', ['refused_sign_in_id' => $refusedSignIn->id,
             'purged_user_id' => $refusedSignIn->purged_user_id, 'admin_id' => $request->user()?->id]);
 
-        return response()->json(['success' => true, 'message' => 'This person can sign in again. They will get a new, empty account.']);
+        return response()->json(['success' => true, 'message' => __('This person can sign in again. They will get a new, empty account.')]);
     }
 }

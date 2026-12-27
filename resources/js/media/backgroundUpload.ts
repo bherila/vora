@@ -20,6 +20,7 @@
  * alone. A visible page and this worker never send the same file at once: both
  * hold the file's Web Lock (vora:upload:<sha256>) and the queue's lease.
  */
+import { t } from '@/lib/i18n';
 import { privateUploadPayload, sendDirect, type ServerUploadDestination, type SignedTargets, type TransferIo, type TransferStep } from '@/media/privateTransfer';
 import type { BackgroundCandidate, ItemState, UploadQueue } from '@/media/uploadQueueStore';
 import { isDestinationUnavailable, readUploadResponse, UploadHttpError } from '@/media/uploadRequest';
@@ -127,7 +128,7 @@ export interface WorkerSession {
   token: string;
 }
 
-const PAUSED = 'Background upload paused.';
+const PAUSED = t('Background upload paused.');
 
 function abortError(message = PAUSED): DOMException {
   return new DOMException(message, 'AbortError');
@@ -179,7 +180,7 @@ export async function readSession(env: Pick<BackgroundEnv, 'fetch' | 'origin'>, 
 /** A stop the worker found at a checkpoint. */
 class Stopped extends Error {
   constructor(readonly state: Exclude<ItemState, 'ok'>) {
-    super(`Background upload stopped: ${state}.`);
+    super(t('Background upload stopped: :state.', { state }));
   }
 }
 
@@ -213,7 +214,7 @@ export class BackgroundUploader {
 
   /** A page changed this batch: the file in flight re-checks now. */
   interrupt(owner: number, batch: string): void {
-    if (this.current && this.current.owner === owner && this.current.batch === batch) this.current.controller.abort(abortError('Background upload interrupted.'));
+    if (this.current && this.current.owner === owner && this.current.batch === batch) this.current.controller.abort(abortError(t('Background upload interrupted.')));
   }
 
   async run(): Promise<RunOutcome> {
@@ -265,7 +266,7 @@ export class BackgroundUploader {
     const abort = (): void => controller.abort(signal.reason);
     if (signal.aborted) abort();
     else signal.addEventListener('abort', abort, { once: true });
-    const cancel = this.env.after(this.limits.requestMs, () => controller.abort(new UploadHttpError(408, 'Upload request timed out.')));
+    const cancel = this.env.after(this.limits.requestMs, () => controller.abort(new UploadHttpError(408, t('Upload request timed out.'))));
     controller.signal.addEventListener('abort', () => { cancel(); signal.removeEventListener('abort', abort); }, { once: true });
     return controller.signal;
   }
@@ -281,7 +282,7 @@ export class BackgroundUploader {
           // Our own request timeout is a 408; a pause or interruption stays an abort.
           throw signal.reason instanceof UploadHttpError ? signal.reason : abortError();
         }
-        throw new UploadHttpError(0, error instanceof Error ? error.message : 'Network error.');
+        throw new UploadHttpError(0, error instanceof Error ? error.message : t('Network error.'));
       }
     };
     return {
@@ -307,13 +308,13 @@ export class BackgroundUploader {
           body: JSON.stringify(body),
         }, this.withTimeout(deadline));
         // A redirect here is a sign-in page: never followed, treated as signed out.
-        if (response.type === 'opaqueredirect') throw new UploadHttpError(401, 'Signed out.');
+        if (response.type === 'opaqueredirect') throw new UploadHttpError(401, t('Signed out.'));
         return readUploadResponse<T>(response);
       },
       retry: async <T>(operation: () => Promise<T>, signal: AbortSignal): Promise<T> => {
         for (let attempt = 1; ; attempt++) {
           signal.throwIfAborted();
-          if (!env.online()) throw new UploadHttpError(0, 'Offline.');
+          if (!env.online()) throw new UploadHttpError(0, t('Offline.'));
           try {
             return await operation();
           } catch (error) {
@@ -598,7 +599,7 @@ export function installUploadSync(scope: SyncScope, channel: ChannelLike | null,
   scope.addEventListener('sync', (event) => {
     if (event.tag !== BACKGROUND_SYNC_TAG) return;
     event.waitUntil(run().then((outcome) => {
-      if ((outcome === 'retry' || outcome === 'more') && !event.lastChance) throw new Error('Background upload continues later.');
+      if ((outcome === 'retry' || outcome === 'more') && !event.lastChance) throw new Error(t('Background upload continues later.'));
     }));
   });
   return { running: () => running };

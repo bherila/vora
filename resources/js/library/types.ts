@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n';
 import type { MediaItem } from '@/media/types';
 
 export interface AccountStorageUsage {
@@ -57,5 +58,5 @@ export interface LibraryItem {
 }
 
 export function libraryError(error: unknown): string {
-  return typeof error === 'string' ? error : error instanceof Error ? error.message : 'Request failed. Please try again.';
+  return typeof error === 'string' ? error : error instanceof Error ? error.message : t('Request failed. Please try again.');
 }

@@ -10,6 +10,7 @@ import { readUrlFilter, writeUrlFilter } from '@/admin/url-filters';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t } from '@/lib/i18n';
 
 interface AdminStory {
   id: number;
@@ -35,8 +36,8 @@ function badgeClass(status: string): string {
 }
 
 const REJECT_COPY: RejectCopy = {
-  title: 'Reject this story?',
-  description: 'Rejection takes the story away from its readers. Its author still sees it, marked as rejected, and readers get it back only after it is approved again.',
+  title: t('Reject this story?'),
+  description: t('Rejection takes the story away from its readers. Its author still sees it, marked as rejected, and readers get it back only after it is approved again.'),
 };
 
 interface PaginationMeta {
@@ -68,7 +69,7 @@ export function AdminStoriesPage() {
       setHasMore(response.meta?.has_more ?? false);
       setPage(nextPage);
     } catch (e) {
-      toast.error(typeof e === 'string' ? e : 'Could not load stories.');
+      toast.error(typeof e === 'string' ? e : t('Could not load stories.'));
     } finally {
       setLoading(false);
       setLoadingMore(false);
@@ -86,18 +87,18 @@ export function AdminStoriesPage() {
     setBusyId(story.id);
     try {
       await fetchWrapper.post(`/api/admin/stories/${story.id}/moderate`, { action, notes: note.trim() || null });
-      toast.success(`Story ${action === 'approve' ? 'approved' : 'rejected'}.`);
+      toast.success(action === 'approve' ? t('Story approved.') : t('Story rejected.'));
       setNotes((current) => ({ ...current, [story.id]: '' }));
       await load(filter, 1);
     } catch (e) {
-      toast.error(typeof e === 'string' ? e : 'Could not moderate story.');
+      toast.error(typeof e === 'string' ? e : t('Could not moderate story.'));
     } finally {
       setBusyId(null);
     }
   };
 
   return (
-    <AdminPage title="Story review">
+    <AdminPage title={t('Story review')}>
 
       <div className="flex flex-wrap gap-2">
         {STATUS_FILTERS.map((f) => (
@@ -111,12 +112,12 @@ export function AdminStoriesPage() {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Title</TableHead>
-              <TableHead>Owner</TableHead>
-              <TableHead>Type</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Review</TableHead>
-              <TableHead>Actions</TableHead>
+              <TableHead>{t('Title')}</TableHead>
+              <TableHead>{t('Owner')}</TableHead>
+              <TableHead>{t('Type')}</TableHead>
+              <TableHead>{t('Status')}</TableHead>
+              <TableHead>{t('Review')}</TableHead>
+              <TableHead>{t('Actions')}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -126,11 +127,11 @@ export function AdminStoriesPage() {
                   <a className="underline underline-offset-4" href={`/s/${story.ulid}`} target="_blank" rel="noopener noreferrer">{story.title}</a>
                 </TableCell>
                 <TableCell>{story.owner?.display_name ?? '—'}</TableCell>
-                <TableCell>{story.type === 'cyoa' ? `Adventure (${story.node_count ?? 0})` : 'Long form'}</TableCell>
+                <TableCell>{story.type === 'cyoa' ? t('Adventure (:node_count)', { node_count: story.node_count ?? 0 }) : t('Long form')}</TableCell>
                 <TableCell>{statusLabel(story.status)}</TableCell>
                 <TableCell>
                   <span className={`rounded px-2 py-0.5 text-xs ${badgeClass(story.moderation_status)}`}>{statusLabel(story.moderation_status)}</span>
-                  {story.moderation_notes && <p className="mt-1 text-xs text-muted-foreground">Notes: {story.moderation_notes}</p>}
+                  {story.moderation_notes && <p className="mt-1 text-xs text-muted-foreground">{t('Notes: :moderation_notes', { moderation_notes: story.moderation_notes })}</p>}
                 </TableCell>
                 <TableCell>
                   <div className="grid min-w-56 gap-2">
@@ -154,7 +155,7 @@ export function AdminStoriesPage() {
       {hasMore && (
         <div className="flex justify-center">
           <Button type="button" variant="outline" disabled={loadingMore} onClick={() => void load(filter, page + 1)}>
-            {loadingMore ? 'Loading…' : 'Load more'}
+            {loadingMore ? t('Loading…') : t('Load more')}
           </Button>
         </div>
       )}

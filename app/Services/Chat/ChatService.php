@@ -19,7 +19,7 @@ final class ChatService
     public function conversationBetween(User $sender, User $recipient): ChatConversation
     {
         if (! $this->gate->mayCreateOrSend($sender, $recipient)) {
-            throw new DomainException('Messaging is unavailable.');
+            throw new DomainException(__('Messaging is unavailable.'));
         }
 
         [$lowerUserId, $higherUserId] = $this->orderedPair($sender->id, $recipient->id);
@@ -84,14 +84,14 @@ final class ChatService
     ): ChatMessage {
         $body = trim($body);
         if ($body === '' || mb_strlen($body) > 5000) {
-            throw new DomainException('The message must contain between 1 and 5,000 characters.');
+            throw new DomainException(__('The message must contain between 1 and 5,000 characters.'));
         }
 
         $otherUserId = $conversation->otherUserId($sender->id);
         $recipient = $otherUserId === null ? null : User::query()->find($otherUserId);
 
         if (! $recipient instanceof User || ! $this->gate->mayCreateOrSend($sender, $recipient)) {
-            throw new DomainException('Messaging is unavailable.');
+            throw new DomainException(__('Messaging is unavailable.'));
         }
 
         try {
@@ -196,7 +196,7 @@ final class ChatService
     {
         return DB::transaction(function () use ($recipient, $conversation, $message, $unsend): ChatMessage {
             $locked = ChatMessage::query()->whereKey($message->id)->unexpired()->lockForUpdate()->firstOrFail();
-            abort_if($unsend && ! $locked->unopened, 409, 'Already viewed.');
+            abort_if($unsend && ! $locked->unopened, 409, __('Already viewed.'));
             if ($locked->viewed_at !== null) {
                 return $locked;
             }
@@ -239,7 +239,7 @@ final class ChatService
         ?string $photo = null,
     ): ChatMessage {
         if ($message->attachment_ulid !== $photo || $message->expires_at?->lessThanOrEqualTo(now()) || $message->conversation_id !== $conversation->id || ! hash_equals($message->body, $body)) {
-            throw new DomainException('That message key has already been used.');
+            throw new DomainException(__('That message key has already been used.'));
         }
 
         return $message;

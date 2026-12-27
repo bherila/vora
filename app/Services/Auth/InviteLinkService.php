@@ -48,11 +48,11 @@ class InviteLinkService
         if ($inForce === null) {
             throw ApplicationInvitationException::for(ApplicationInvitationError::Unavailable);
         }
-        abort_unless($inForce, 403, 'Invite links are not turned on for this site.');
+        abort_unless($inForce, 403, __('Invite links are not turned on for this site.'));
 
         return DB::transaction(function () use ($actor, $subject): InviteLink {
             $actor = $this->lockInviter($actor->id);
-            abort_if($this->subject($actor) !== $subject, 403, ProviderInvitationService::NO_INVITES);
+            abort_if($this->subject($actor) !== $subject, 403, ProviderInvitationService::noInvites());
             try {
                 $made = $this->call(fn (): CreatedInviteLink => $this->provider->createLink($subject));
             } finally {
@@ -95,7 +95,7 @@ class InviteLinkService
                     continue;
                 }
 
-                abort(503, 'The provider could not confirm invitation revocation. The account change was not applied. Please retry.');
+                abort(503, __('The provider could not confirm invitation revocation. The account change was not applied. Please retry.'));
             }
         }
     }

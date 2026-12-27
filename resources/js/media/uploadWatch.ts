@@ -1,3 +1,5 @@
+import { t } from '@/lib/i18n';
+
 /**
  * Upload requests in flight, so the page can tell a live transfer from one a
  * suspended phone left behind. Each request keeps its own inactivity watchdog;
@@ -59,7 +61,7 @@ export function expediteStalledRequests(query: StallQuery): number {
 
 /** The reason an internal restart gives an AbortController. Unlike Stop, a
  * pause keeps the reservation and any confirmed multipart parts. */
-export const UPLOAD_PAUSED = 'Upload paused.';
+export const UPLOAD_PAUSED = t('Upload paused.');
 
 export function pauseReason(): DOMException {
   return new DOMException(UPLOAD_PAUSED, 'AbortError');

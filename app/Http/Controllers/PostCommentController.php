@@ -155,7 +155,7 @@ class PostCommentController extends Controller
                 $posts = $events->posts($viewer, $anchor);
                 $parent = PostComment::query()->whereIn('post_id', $posts->keys())->find($parentId);
                 if ($parent === null) {
-                    throw ValidationException::withMessages(['parent_id' => 'You can only reply within this discussion.']);
+                    throw ValidationException::withMessages(['parent_id' => __('You can only reply within this discussion.')]);
                 }
                 $post = $posts[$parent->post_id];
             }
@@ -217,7 +217,7 @@ class PostCommentController extends Controller
     private function remove(Request $request, Post $post, PostComment $comment): JsonResponse
     {
         if ($comment->post_id !== $post->id) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
 
         $user = $request->user();
@@ -226,10 +226,10 @@ class PostCommentController extends Controller
         } elseif ($user !== null && Gate::forUser($user)->allows('removeFromPost', $comment)) {
             $comment->forceFill(['removed_by_user_id' => $user->id, 'removed_at' => now()])->save();
         } else {
-            abort(404, 'Not found.');
+            abort(404, __('Not found.'));
         }
 
-        return response()->json(['success' => true, 'message' => 'Comment deleted.']);
+        return response()->json(['success' => true, 'message' => __('Comment deleted.')]);
     }
 
     /**
@@ -247,7 +247,7 @@ class PostCommentController extends Controller
         // comment would surface a reply whose parent the viewer cannot see.
         $parent = PostComment::query()->visibleTo($request->user())->find($parentId);
         if ($parent === null || $parent->post_id !== $post->id || $parent->parent_id !== null) {
-            throw ValidationException::withMessages(['parent_id' => 'You can only reply to a comment on this post.']);
+            throw ValidationException::withMessages(['parent_id' => __('You can only reply to a comment on this post.')]);
         }
 
         return (int) $parentId;

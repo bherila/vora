@@ -1,6 +1,7 @@
 import { Check, Hourglass, Info, LoaderCircle, X } from 'lucide-react';
 import { memo, type ReactNode, useEffect, useRef, useState } from 'react';
 
+import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { heifMimeType } from '@/media/heifPhoto';
 import { TileTypeBadges } from '@/media/TileBadges';
@@ -76,13 +77,13 @@ function StatusDot({ children, light = false }: { children: ReactNode; light?: b
 export function tileLabel(tile: GridTile): string {
   const percent = Math.round(tile.progress);
   switch (tile.status) {
-    case 'checking': return `${tile.name}, checking for duplicates`;
-    case 'waiting': return `${tile.name}, waiting`;
-    case 'preparing': return `${tile.name}, preparing`;
-    case 'uploading': return `${tile.name}, uploading ${percent}%`;
-    case 'uploaded': return tile.processing ? `${tile.name}, uploaded, processing` : `${tile.name}, uploaded`;
-    case 'failed': return tile.file ? `${tile.name}, failed. Retry` : `${tile.name}, did not finish uploading`;
-    case 'skipped': return `${tile.name}, skipped. Show why`;
+    case 'checking': return t(':name, checking for duplicates', { name: tile.name });
+    case 'waiting': return t(':name, waiting', { name: tile.name });
+    case 'preparing': return t(':name, preparing', { name: tile.name });
+    case 'uploading': return t(':name, uploading :percent%', { name: tile.name, percent });
+    case 'uploaded': return tile.processing ? t(':name, uploaded, processing', { name: tile.name }) : t(':name, uploaded', { name: tile.name });
+    case 'failed': return tile.file ? t(':name, failed. Retry', { name: tile.name }) : t(':name, did not finish uploading', { name: tile.name });
+    case 'skipped': return t(':name, skipped. Show why', { name: tile.name });
   }
 }
 
@@ -113,7 +114,7 @@ export const UploadGridTile = memo(function UploadGridTile({ tile, compact, subm
   const skipped = tile.status === 'skipped';
   const failed = tile.status === 'failed';
   const removable = !compact && !submitted && tile.status !== 'checking';
-  const label = selecting ? `Select ${tile.name}` : tileLabel(tile);
+  const label = selecting ? t('Select :name', { name: tile.name }) : tileLabel(tile);
 
   return <>
     <button
@@ -133,24 +134,24 @@ export const UploadGridTile = memo(function UploadGridTile({ tile, compact, subm
       {(active || tile.status === 'checking') && <span className="pointer-events-none absolute inset-0 bg-zinc-900/45" />}
       {tile.status === 'waiting' && <span className="pointer-events-none absolute inset-0 bg-zinc-900/25" />}
       {failed && <span className="pointer-events-none absolute inset-0 bg-zinc-900/55" />}
-      {tile.status === 'checking' && <ProgressRing percent={25} label="Checking" compact={compact} spinning />}
-      {tile.status === 'preparing' && <ProgressRing percent={tile.progress} label="Preparing" compact={compact} />}
+      {tile.status === 'checking' && <ProgressRing percent={25} label={t('Checking')} compact={compact} spinning />}
+      {tile.status === 'preparing' && <ProgressRing percent={tile.progress} label={t('Preparing')} compact={compact} />}
       {tile.status === 'uploading' && <>
-        <ProgressRing percent={tile.progress} label={compact ? `${Math.round(tile.progress)}%` : `Uploading ${Math.round(tile.progress)}%`} compact={compact} />
+        <ProgressRing percent={tile.progress} label={compact ? `${Math.round(tile.progress)}%` : t('Uploading :progress%', { progress: Math.round(tile.progress) })} compact={compact} />
         <svg aria-hidden="true" viewBox="0 0 100 4" preserveAspectRatio="none" className="pointer-events-none absolute inset-x-0 bottom-0 h-1 w-full">
           <rect width="100" height="4" fill="rgba(255,255,255,.4)" />
           <rect width={Math.max(0, Math.min(100, tile.progress))} height="4" fill="#fff" />
         </svg>
       </>}
-      {tile.status === 'waiting' && <StatusDot><Hourglass aria-hidden="true" className="size-[13px] text-white" strokeWidth={2.4} /><span className="sr-only">Waiting</span></StatusDot>}
+      {tile.status === 'waiting' && <StatusDot><Hourglass aria-hidden="true" className="size-[13px] text-white" strokeWidth={2.4} /><span className="sr-only">{t('Waiting')}</span></StatusDot>}
       {tile.status === 'uploaded' && (tile.processing
         ? <StatusDot><LoaderCircle aria-hidden="true" className="size-3.5 animate-spin text-white motion-reduce:animate-[spin_2.4s_linear_infinite]" strokeWidth={3} /></StatusDot>
         : <StatusDot light><Check aria-hidden="true" className="size-3.5 text-green-700" strokeWidth={3} /></StatusDot>)}
       {failed && <span className="pointer-events-none absolute bottom-1.5 left-1.5 max-w-[calc(100%-12px)] truncate rounded-full bg-white px-2 text-[11.5px] font-semibold text-red-700">
-        {tile.file ? (compact ? 'Failed · retry' : 'Failed · tap to retry') : 'Didn’t finish'}
+        {tile.file ? (compact ? t('Failed · retry') : t('Failed · tap to retry')) : t('Didn’t finish')}
       </span>}
       {skipped && <span className="pointer-events-none absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded-full bg-white py-px pl-1 pr-2 text-[11.5px] font-semibold text-zinc-900 shadow-[0_1px_3px_rgba(0,0,0,0.25)]">
-        <Info aria-hidden="true" className="size-[13px] text-zinc-700" strokeWidth={2.4} />Skipped
+        <Info aria-hidden="true" className="size-[13px] text-zinc-700" strokeWidth={2.4} />{t('Skipped')}
       </span>}
       {selecting && <span className={cn(
         'pointer-events-none absolute bottom-1.5 right-1.5 flex size-6 items-center justify-center rounded-full border-2 border-white shadow-[0_1px_3px_rgba(0,0,0,0.35)]',
@@ -159,7 +160,7 @@ export const UploadGridTile = memo(function UploadGridTile({ tile, compact, subm
     </button>
     {removable && <button
       type="button"
-      aria-label={`Remove ${tile.name} from this upload`}
+      aria-label={t('Remove :name from this upload', { name: tile.name })}
       onClick={() => onRemove([tile.id])}
       className="absolute right-0.5 top-0.5 flex size-9 items-center justify-center focus-visible:outline-2 focus-visible:outline-ring"
     >

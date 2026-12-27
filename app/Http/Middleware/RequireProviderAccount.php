@@ -63,7 +63,7 @@ class RequireProviderAccount
             } catch (ProviderSessionExpired) {
                 return $this->end($request);
             } catch (ProviderStatusUnavailable) {
-                abort(503, 'Sign-in verification is unavailable. Please try again shortly.', ['Retry-After' => '30']);
+                abort(503, __('Sign-in verification is unavailable. Please try again shortly.'), ['Retry-After' => '30']);
             }
         }
 
@@ -77,7 +77,7 @@ class RequireProviderAccount
         $request->session()->regenerateToken();
 
         return $request->expectsJson()
-            ? response()->json(['message' => 'Please sign in again.'], 401)
+            ? response()->json(['message' => __('Please sign in again.')], 401)
             : redirect()->route('login');
     }
 }

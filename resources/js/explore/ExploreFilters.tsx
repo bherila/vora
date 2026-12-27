@@ -7,12 +7,13 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { sameInterestIds } from '@/explore/exploreUrlState';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t } from '@/lib/i18n';
 import type { MediaTypeFilter } from '@/media/types';
 
 const TYPE_OPTIONS: ReadonlyArray<{ value: MediaTypeFilter; label: string }> = [
-  { value: 'all', label: 'All' },
-  { value: 'photo', label: 'Photos' },
-  { value: 'video', label: 'Videos' },
+  { value: 'all', label: t('All') },
+  { value: 'photo', label: t('Photos') },
+  { value: 'video', label: t('Videos') },
 ];
 
 interface ExploreFiltersProps {
@@ -78,7 +79,7 @@ export function ExploreFilters({
   return (
     <div className="flex flex-wrap items-center gap-2">
       {type !== undefined && onTypeChange !== undefined && (
-        <div role="group" aria-label="Filter by type" className="inline-flex rounded-md border border-input bg-background p-0.5">
+        <div role="group" aria-label={t('Filter by type')} className="inline-flex rounded-md border border-input bg-background p-0.5">
           {TYPE_OPTIONS.map((option) => (
             <Button
               key={option.value}
@@ -103,14 +104,14 @@ export function ExploreFilters({
             disabled={disabled}
             onCheckedChange={(checked) => onIncludeOwnChange(checked === true)}
           />
-          Show my media
+          {t('Show my media')}
         </label>
       )}
 
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <Button type="button" size="sm" variant="outline" disabled={disabled}>
-            Interests
+            {t('Interests')}
             {interestIds.length > 0 && (
               <span className="rounded-full bg-primary px-1.5 text-xs text-primary-foreground tabular-nums">{interestIds.length}</span>
             )}
@@ -121,21 +122,21 @@ export function ExploreFilters({
           <InterestPicker value={interestIds} onChange={onInterestIdsChange} disabled={disabled} />
           <div className="flex items-center justify-between">
             <Button type="button" size="sm" variant="ghost" disabled={disabled || interestIds.length === 0} onClick={() => onInterestIdsChange([])}>
-              Clear all
+              {t('Clear all')}
             </Button>
-            <Button type="button" size="sm" onClick={() => setOpen(false)}>Done</Button>
+            <Button type="button" size="sm" onClick={() => setOpen(false)}>{t('Done')}</Button>
           </div>
         </PopoverContent>
       </Popover>
 
       {chips.length > 0 && (
-        <ul aria-label="Selected interests" className="flex flex-wrap gap-1.5">
+        <ul aria-label={t('Selected interests')} className="flex flex-wrap gap-1.5">
           {chips.map((chip) => (
             <li key={chip.id}>
               <button
                 type="button"
                 disabled={disabled}
-                aria-label={`Remove ${chip.name}`}
+                aria-label={t('Remove :name', { name: chip.name })}
                 onClick={() => onInterestIdsChange(interestIds.filter((id) => id !== chip.id))}
                 className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-sm text-foreground hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
               >
@@ -149,12 +150,12 @@ export function ExploreFilters({
 
       {defaultInterestIds.length > 0 && !showingDefaults && (
         <Button type="button" size="sm" variant="link" disabled={disabled} onClick={() => onInterestIdsChange(defaultInterestIds)}>
-          Reset to my interests
+          {t('Reset to my interests')}
         </Button>
       )}
       {interestIds.length > 1 && (
         <Button type="button" size="sm" variant="link" disabled={disabled} onClick={() => onInterestIdsChange([])}>
-          Clear
+          {t('Clear')}
         </Button>
       )}
     </div>

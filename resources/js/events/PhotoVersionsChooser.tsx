@@ -9,6 +9,7 @@ import { type PhotoVersion, type PhotoVersionsState, usePhotoVersions } from '@/
 import { photoFormat, versionName, VersionThumb } from '@/events/version-parts';
 import { VersionPicker } from '@/events/VersionPicker';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t, tc } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { formatBytes } from '@/media/types';
 
@@ -19,14 +20,14 @@ interface PhotoDetailsProps {
 /** Describe presence only. Original metadata, including coordinates, stays in the file. */
 export function PhotoDetails({ item }: PhotoDetailsProps) {
   const details = item.photo_details;
-  const metadata = !details?.metadata_known ? 'Metadata not inspected' : [
-    details.has_capture_time && 'Capture time',
-    details.has_camera && 'Camera details',
-    details.has_gps && 'Location metadata',
-  ].filter(Boolean).join(' · ') || 'No capture, camera or location metadata detected';
+  const metadata = !details?.metadata_known ? t('Metadata not inspected') : [
+    details.has_capture_time && t('Capture time'),
+    details.has_camera && t('Camera details'),
+    details.has_gps && t('Location metadata'),
+  ].filter(Boolean).join(' · ') || t('No capture, camera or location metadata detected');
 
   return <span className="grid gap-1 text-xs text-muted-foreground">
-    <span>{photoFormat(item)} · {details?.width && details.height ? `${details.width} × ${details.height} pixels · ` : ''}{formatBytes(item.size_bytes)}</span>
+    <span>{photoFormat(item)} · {details?.width && details.height ? `${t(':width × :height pixels', { width: details.width, height: details.height })} · ` : ''}{formatBytes(item.size_bytes)}</span>
     <span>{metadata}</span>
   </span>;
 }
@@ -65,26 +66,27 @@ interface VersionStripProps {
 
 function VersionStrip({ item, versions, slots, disabled, onChoose, onMore }: VersionStripProps) {
   const { list, error } = versions;
-  if (error) return <section aria-label="Photo versions" className="flex min-w-0 items-center gap-1 text-xs text-destructive">
-    <span role="alert" className="truncate" title={error}>Versions didn’t load</span>
-    <Button type="button" variant="ghost" size="icon-sm" aria-label="Try versions again" title={error} disabled={disabled} onClick={versions.reload}><RotateCw aria-hidden="true" /></Button>
+  if (error) return <section aria-label={t('Photo versions')} className="flex min-w-0 items-center gap-1 text-xs text-destructive">
+    <span role="alert" className="truncate" title={error}>{t('Versions didn’t load')}</span>
+    <Button type="button" variant="ghost" size="icon-sm" aria-label={t('Try versions again')} title={error} disabled={disabled} onClick={versions.reload}><RotateCw aria-hidden="true" /></Button>
   </section>;
   if (!list) {
     const expected = Math.min(item.photo_versions?.visible_count ?? 2, slots);
-    return <section aria-label="Photo versions" className="flex shrink-0 items-center gap-1.5 p-1">
-      <span role="status" className="sr-only">Loading versions…</span>
+    return <section aria-label={t('Photo versions')} className="flex shrink-0 items-center gap-1.5 p-1">
+      <span role="status" className="sr-only">{t('Loading versions…')}</span>
       {Array.from({ length: expected }, (_, index) => <span key={index} aria-hidden="true" className="size-10 animate-pulse rounded bg-muted" />)}
     </section>;
   }
   if (list.total < 2 || !list.entries.length) return null;
   const { shown, more } = stripSlots(list.entries, list.total, item, slots);
 
-  return <section aria-label="Photo versions" className="min-w-0 shrink-0">
+  return <section aria-label={t('Photo versions')} className="min-w-0 shrink-0">
     <ul className="flex flex-nowrap items-center gap-1.5 p-1">
       {shown.map((entry) => {
         const current = entry.variant.ulid === item.ulid;
-        const name = entry.number === null ? 'this version' : entry.variant.ulid === list.preferredUlid ? 'the preferred version' : `version ${entry.number}`;
-        const label = `Show ${name} · ${photoFormat(entry.variant)} · ${entry.variant.uploader.display_name}`;
+        const show = entry.number === null ? t('Show this version')
+          : entry.variant.ulid === list.preferredUlid ? t('Show the preferred version') : t('Show version :number', { number: entry.number });
+        const label = `${show} · ${photoFormat(entry.variant)} · ${entry.variant.uploader.display_name}`;
         return <li key={entry.variant.ulid} className="shrink-0">
           <button
             type="button"
@@ -106,8 +108,8 @@ function VersionStrip({ item, versions, slots, disabled, onChoose, onMore }: Ver
         <button
           type="button"
           className="grid size-10 cursor-pointer place-items-center rounded border bg-muted text-xs font-semibold hover:ring-2 hover:ring-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
-          aria-label={`Choose from all ${list.total} versions`}
-          title={`Choose from all ${list.total} versions`}
+          aria-label={tc('Choose from all :count versions', list.total)}
+          title={tc('Choose from all :count versions', list.total)}
           aria-haspopup="dialog"
           disabled={disabled}
           onClick={onMore}
@@ -201,9 +203,9 @@ export function useEventPhotoVersions({ item, enabled, wide, disabled, onChoose,
       // file's permission and binds the confirmation to this exact selection,
       // so a change in between is refused rather than applied.
       const { data: preview } = await fetchWrapper.post(ORGANIZE, body) as { data: { count: number; confirmation?: string } };
-      if (preview.count !== files.length || !preview.confirmation) throw new Error('These versions changed. Check them and try again.');
+      if (preview.count !== files.length || !preview.confirmation) throw new Error(t('These versions changed. Check them and try again.'));
       await fetchWrapper.post(ORGANIZE, { ...body, confirmation: preview.confirmation });
-      toast.success(files.length === 1 ? 'Ungrouped 1 version. It is its own photo now.' : `Ungrouped ${files.length} versions. They are their own photos now.`);
+      toast.success(tc('Ungrouped 1 version. It is its own photo now.|Ungrouped :count versions. They are their own photos now.', files.length));
       setMode(null);
       versions.reload();
       onSeparated?.(files);
@@ -221,8 +223,8 @@ export function useEventPhotoVersions({ item, enabled, wide, disabled, onChoose,
     onChoose={onChoose} onClose={() => setPicking(false)} onUngroup={canUngroup ? startUngroup : undefined}
   />;
   const versionLine = active && <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-    <span>{list.total} versions{current ? ` · ${versionName(current, preferredUlid)}` : ''}</span>
-    {canUngroup && <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs text-foreground" disabled={disabled} onClick={startUngroup}>Ungroup…</Button>}
+    <span>{current ? tc(':count versions · :current', list.total, { current: versionName(current, preferredUlid) }) : tc(':count versions', list.total)}</span>
+    {canUngroup && <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs text-foreground" disabled={disabled} onClick={startUngroup}>{t('Ungroup…')}</Button>}
   </p>;
   const panel = ungrouping && <UngroupPanel
     versions={versions} columns={wide ? 3 : 4} marked={mode.marked} stageUlid={mode.stage.ulid} separable={separable}

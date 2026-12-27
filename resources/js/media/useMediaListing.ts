@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { fetchWrapper } from '@/fetchWrapper';
+import { t } from '@/lib/i18n';
 import { warmThumbnails } from '@/media/galleryLoading';
 import type { MediaItem, MediaTypeFilter, PagedResponse,PageMeta } from '@/media/types';
 
@@ -51,7 +52,7 @@ interface UseMediaListing {
 }
 
 function getErrorMessage(err: unknown): string {
-  return typeof err === 'string' ? err : err instanceof Error ? err.message : 'Request failed.';
+  return typeof err === 'string' ? err : err instanceof Error ? err.message : t('Request failed.');
 }
 
 /**

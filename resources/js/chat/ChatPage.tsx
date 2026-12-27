@@ -1,7 +1,7 @@
 import { ArrowLeft, MessageCircle, RefreshCw, Send } from 'lucide-react';
 import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { chatApi, ChatApiError } from '@/chat/api';
+import { ATTACHMENT_BODY, chatApi, ChatApiError } from '@/chat/api';
 import { ChatPrivacy } from '@/chat/ChatPrivacy';
 import { AttachPhoto, PrivatePhoto, type SendOutcome, uploadAttachment } from '@/chat/Photos';
 import type { ChatConversation, ChatMessage } from '@/chat/types';
@@ -14,6 +14,7 @@ import { Card } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { moduleEnabled } from '@/instance';
+import { formatLocale, t, tc } from '@/lib/i18n';
 import {
   ACTIVE_THREAD_POLL_MS,
   INBOX_POLL_MS,
@@ -53,15 +54,15 @@ function Reveal({ thread, id, onView }: { thread: string; id: string; onView: (t
     };
   }, [open]);
 
-  return <button type="button" ref={element} onClick={open}>{retry ? 'Retry opening message' : 'Open private message'}</button>;
+  return <button type="button" ref={element} onClick={open}>{retry ? t('Retry opening message') : t('Open private message')}</button>;
 }
 
 function MessageFrame({ expanded, mine, close, children }: { expanded: boolean; mine: boolean; close: () => void; children: ReactNode }) {
   if (!expanded) return <li className={mine ? 'flex justify-end' : 'flex justify-start'}>{children}</li>;
   return <li><Dialog open onOpenChange={(open) => { if (!open) close(); }}>
     <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
-      <DialogTitle>{mine ? 'Your upload' : 'Shared with you'}</DialogTitle>
-      <DialogDescription className="sr-only">Private conversation attachment</DialogDescription>
+      <DialogTitle>{mine ? t('Your upload') : t('Shared with you')}</DialogTitle>
+      <DialogDescription className="sr-only">{t('Private conversation attachment')}</DialogDescription>
       {children}
     </DialogContent>
   </Dialog></li>;
@@ -85,7 +86,7 @@ function displayTime(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? ''
-    : new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'short' }).format(date);
+    : new Intl.DateTimeFormat(formatLocale(), { dateStyle: 'short', timeStyle: 'short' }).format(date);
 }
 
 function mergeMessages(current: ChatMessage[], incoming: ChatMessage[]): ChatMessage[] {
@@ -242,14 +243,14 @@ export function ChatPage() {
         setMessages([]);
         setSelectedId(null);
         window.history.replaceState({}, '', '/messages');
-        setError('That conversation is unavailable.');
+        setError(t('That conversation is unavailable.'));
         return;
       }
       if (caught instanceof ChatApiError && (caught.status === 401 || caught.status === 403)) {
-        clearPrivateState('Your messaging session is no longer available.');
+        clearPrivateState(t('Your messaging session is no longer available.'));
         return;
       }
-      setError('Could not load this conversation.');
+      setError(t('Could not load this conversation.'));
     } finally {
       setLoadingThread(false);
     }
@@ -266,9 +267,9 @@ export function ChatPage() {
       if (initialId) await loadThread(initialId);
     } catch (caught) {
       if (!cancelled() && caught instanceof ChatApiError && (caught.status === 401 || caught.status === 403)) {
-        clearPrivateState('Your messaging session is no longer available.');
+        clearPrivateState(t('Your messaging session is no longer available.'));
       } else if (!cancelled()) {
-        setError('Could not load messages.');
+        setError(t('Could not load messages.'));
       }
     } finally {
       if (!cancelled()) setLoadingInbox(false);
@@ -335,7 +336,7 @@ export function ChatPage() {
       setError(null);
     } catch (caught) {
       if (caught instanceof ChatApiError && (caught.status === 401 || caught.status === 403)) {
-        clearPrivateState('Your messaging session is no longer available.');
+        clearPrivateState(t('Your messaging session is no longer available.'));
         return;
       }
       throw caught;
@@ -368,7 +369,7 @@ export function ChatPage() {
       const incoming = latest ? response.data : [...response.data].reverse();
       if (incoming.length === 0) return;
       setMessages((current) => mergeMessages(current, incoming));
-      setAnnouncement(`${incoming.length} new ${incoming.length === 1 ? 'message' : 'messages'}.`);
+      setAnnouncement(tc(':count new message.|:count new messages.', incoming.length));
       if (!mediaOnly) requestAnimationFrame(() => endRef.current?.scrollIntoView({ block: 'end' }));
     } catch (caught) {
       if (selectedIdRef.current !== conversationId) return;
@@ -382,11 +383,11 @@ export function ChatPage() {
         setMessages([]);
         setSelectedId(null);
         window.history.replaceState({}, '', '/messages');
-        setError('That conversation is unavailable.');
+        setError(t('That conversation is unavailable.'));
         return;
       }
       if (caught instanceof ChatApiError && (caught.status === 401 || caught.status === 403)) {
-        clearPrivateState('Your messaging session is no longer available.');
+        clearPrivateState(t('Your messaging session is no longer available.'));
         return;
       }
       throw caught;
@@ -419,14 +420,14 @@ export function ChatPage() {
       setMessages((current) => mergeMessages([...response.data].reverse(), current));
       setOlderCursor(response.next_cursor);
     } catch {
-      setError('Could not load older messages.');
+      setError(t('Could not load older messages.'));
     }
   };
 
   const sendWithKey = async (body: string, clientMessageId: string, photo?: string): Promise<void> => {
     if (!selectedId) return;
     setSending(true);
-    setAnnouncement('Sending message.');
+    setAnnouncement(t('Sending message.'));
     const optimisticId = `pending:${clientMessageId}`;
     setMessages((current) => {
       const withoutPreviousAttempt = current.filter((message) => message.client_message_id !== clientMessageId);
@@ -451,12 +452,12 @@ export function ChatPage() {
       setConversations((current) => current.map((conversation) => conversation.id === selectedId
         ? { ...conversation, latest_message: response.data, last_activity_at: response.data.created_at }
         : conversation));
-      setAnnouncement('Message sent.');
+      setAnnouncement(t('Message sent.'));
     } catch (caught) {
       setMessages((current) => current.map((message) => message.client_message_id === clientMessageId
         ? { ...message, local_status: 'failed' }
         : message));
-      setAnnouncement('Message failed. Retry when you are ready.');
+      setAnnouncement(t('Message failed. Retry when you are ready.'));
       if (caught instanceof ChatApiError && caught.status === 422) {
         setConversations((current) => current.map((conversation) => conversation.id === selectedId
           ? { ...conversation, may_send: false }
@@ -481,13 +482,13 @@ export function ChatPage() {
       uploaded = true;
       if (selectedIdRef.current !== selectedId) return 'failed';
       // Once uploaded, the message's Retry action owns the attachment and its idempotency key.
-      setProgress('Sending…');
+      setProgress(t('Sending…'));
       await sendWithKey('', crypto.randomUUID(), photo);
       return 'sent';
     } catch {
       if (!uploaded && upload.signal.aborted) {
         setUploadCanceled(true);
-        setAnnouncement('Upload canceled. No message sent.');
+        setAnnouncement(t('Upload canceled. No message sent.'));
         return 'canceled';
       }
       return 'failed';
@@ -512,53 +513,53 @@ export function ChatPage() {
   return (
     <div className={`${BROWSING_PAGE_WIDTH} px-0 sm:px-4`}>
       <div className="mb-5 px-4 sm:px-0">
-        <h1 className="text-2xl font-bold">Messages</h1>
+        <h1 className="text-2xl font-bold">{t('Messages')}</h1>
         <ChatPrivacy />
       </div>
       {!online && (
-        <Alert className="mb-4"><AlertDescription>You are offline. Messages will refresh when you reconnect.</AlertDescription></Alert>
+        <Alert className="mb-4"><AlertDescription>{t('You are offline. Messages will refresh when you reconnect.')}</AlertDescription></Alert>
       )}
       {error && (
         <Alert className="mb-4">
           <AlertDescription className="flex items-center justify-between gap-3">
             <span>{error}</span>
-            <Button variant="outline" size="sm" onClick={() => { setError(null); retryInbox(); }}>Retry</Button>
+            <Button variant="outline" size="sm" onClick={() => { setError(null); retryInbox(); }}>{t('Retry')}</Button>
           </AlertDescription>
         </Alert>
       )}
       <Card className="min-h-[36rem] overflow-hidden p-0">
         <div className="grid min-h-[36rem] grid-cols-1 lg:grid-cols-[22rem_minmax(0,1fr)]">
           <aside
-            aria-label="Conversations"
+            aria-label={t('Conversations')}
             className={`border-r border-border ${selectedId ? 'hidden lg:block' : 'block'}`}
           >
-            {requests.length > 0 && <section aria-label="Message requests" className="border-b p-4">
-              <h2 className="text-sm font-semibold">Message requests</h2>
+            {requests.length > 0 && <section aria-label={t('Message requests')} className="border-b p-4">
+              <h2 className="text-sm font-semibold">{t('Message requests')}</h2>
               {requests.map((person) => <div className="mt-3 space-y-2" key={person.id}>
-                <p className="text-sm">{person.display_name} would like to chat and share photos.</p>
-                {(['accept', 'decline'] as const).map((action) => <Button key={action} aria-label={`${action === 'accept' ? 'Accept' : 'Decline'} request from ${person.display_name}`} size="sm" className="min-h-11" variant={action === 'accept' ? 'default' : 'ghost'} onClick={async () => {
+                <p className="text-sm">{t(':name would like to chat and share photos.', { name: person.display_name })}</p>
+                {(['accept', 'decline'] as const).map((action) => <Button key={action} aria-label={action === 'accept' ? t('Accept request from :name', { name: person.display_name }) : t('Decline request from :name', { name: person.display_name })} size="sm" className="min-h-11" variant={action === 'accept' ? 'default' : 'ghost'} onClick={async () => {
                   try {
                     const { data } = await chatApi.connection(person.id, action);
                     await loadInbox();
                     if (data.conversation) selectConversation(data.conversation);
                   } catch {
-                    setError('Could not respond. Refresh and try again.');
+                    setError(t('Could not respond. Refresh and try again.'));
                   }
-                }}>{action === 'accept' ? 'Accept' : 'Decline'}</Button>)}
+                }}>{action === 'accept' ? t('Accept') : t('Decline')}</Button>)}
               </div>)}
             </section>}
             {loadingInbox ? (
-              <p className="p-4 text-sm text-muted-foreground" role="status">Loading conversations…</p>
+              <p className="p-4 text-sm text-muted-foreground" role="status">{t('Loading conversations…')}</p>
             ) : conversations.length === 0 ? (
               <div className="p-8 text-center">
                 <MessageCircle className="mx-auto mb-3 h-8 w-8 text-muted-foreground" aria-hidden="true" />
-                <p className="font-medium">No conversations yet</p>
-                <p className="mt-1 text-sm text-muted-foreground">{moduleEnabled('events') && 'Request a chat from an attendee page.'} {moduleEnabled('following') && 'You can message mutual followers from their profiles.'}</p>
+                <p className="font-medium">{t('No conversations yet')}</p>
+                <p className="mt-1 text-sm text-muted-foreground">{moduleEnabled('events') && t('Request a chat from an attendee page.')} {moduleEnabled('following') && t('You can message mutual followers from their profiles.')}</p>
               </div>
             ) : (
               <div>
                 {conversations.map((conversation) => {
-                  const name = conversation.other_user?.display_name ?? 'Unavailable account';
+                  const name = conversation.other_user?.display_name ?? t('Unavailable account');
                   return (
                     <button
                       key={conversation.id}
@@ -575,11 +576,11 @@ export function ChatPage() {
                         </span>
                         <span className="mt-0.5 flex items-center justify-between gap-2">
                           <span className="truncate text-xs text-muted-foreground">
-                            {conversation.latest_message ? 'Private message' : 'Conversation started'}
+                            {conversation.latest_message ? t('Private message') : t('Conversation started')}
                           </span>
                           {conversation.unread_count > 0 && (
                             <span className="rounded-full bg-foreground px-1.5 py-0.5 text-[11px] font-medium text-background">
-                              <span className="sr-only">Unread messages: </span>{conversation.unread_count}
+                              <span className="sr-only">{t('Unread messages:')} </span>{conversation.unread_count}
                             </span>
                           )}
                         </span>
@@ -590,7 +591,7 @@ export function ChatPage() {
                 {nextConversationCursor && (
                   <div className="p-3 text-center">
                     <Button variant="outline" size="sm" onClick={() => void loadInbox(nextConversationCursor)}>
-                      Load more conversations
+                      {t('Load more conversations')}
                     </Button>
                   </div>
                 )}
@@ -604,79 +605,79 @@ export function ChatPage() {
           >
             {!selectedId ? (
               <div className="flex flex-1 items-center justify-center p-8 text-center text-muted-foreground">
-                Select a conversation to read your messages.
+                {t('Select a conversation to read your messages.')}
               </div>
             ) : (
               <>
                 <header className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-3">
-                  <Button variant="ghost" size="icon" className="lg:hidden" onClick={closeConversation} aria-label="Back to conversations">
+                  <Button variant="ghost" size="icon" className="lg:hidden" onClick={closeConversation} aria-label={t('Back to conversations')}>
                     <ArrowLeft className="h-4 w-4" />
                   </Button>
                   <Avatar
-                    name={selected?.other_user?.display_name ?? 'Unavailable account'}
+                    name={selected?.other_user?.display_name ?? t('Unavailable account')}
                     src={selected?.other_user?.avatar_url} crop={selected?.other_user?.avatar_crop}
                     sizeClassName="h-9 w-9"
                   />
                   <h2 ref={headingRef} id="conversation-heading" tabIndex={-1} className="min-w-0 flex-1 basis-24 wrap-anywhere font-semibold outline-none">
-                    {selected?.other_user?.display_name ?? 'Conversation'}
+                    {selected?.other_user?.display_name ?? t('Conversation')}
                   </h2>
                   <Button type="button" className="ml-auto" size="sm" variant="outline" disabled={loadingThread} onClick={() => {
                     setMessages([]);
                     void loadThread(selectedId, !gallery);
-                  }}>{gallery ? 'Back to chat' : 'Shared gallery'}</Button>
+                  }}>{gallery ? t('Back to chat') : t('Shared gallery')}</Button>
                 </header>
 
                 <div className="flex-1 overflow-y-auto p-4" role="log" aria-live="polite" aria-relevant="additions text">
                   {gallery && <>
-                    <h3 className="font-medium">Your shared gallery</h3>
-                    <p className="mb-3 text-xs text-muted-foreground">You both can add photos and videos. Each person owns their uploads. Saving in chat keeps an item here for both of you.</p>
+                    <h3 className="font-medium">{t('Your shared gallery')}</h3>
+                    <p className="mb-3 text-xs text-muted-foreground">{t('You both can add photos and videos. Each person owns their uploads. Saving in chat keeps an item here for both of you.')}</p>
                     <WindowedTileList layout="gallery" count={tiles.length} itemKey={(index) => tiles[index]!.id}>
                       {(index) => {
                         const message = tiles[index]!;
                         if (expanded && message.needs_view) return null;
                         return message.needs_view ? <Reveal thread={selectedId} id={message.id} onView={reveal} /> :
                           <button type="button" aria-pressed={message.id === opened} className="relative h-full w-full aria-pressed:ring-2 aria-pressed:ring-inset" onClick={() => setOpened(message.id === opened ? null : message.id)}>
-                            <img className="h-full w-full object-cover" alt={message.is_mine ? 'Your upload' : 'Shared with you'} loading="lazy" src={'/api/chat/messages/' + message.id + '/photo?size=tile'} />
-                            {message.saved && <span className="absolute bottom-1 left-1 rounded bg-black/75 px-1 text-xs text-white">Saved</span>}
+                            <img className="h-full w-full object-cover" alt={message.is_mine ? t('Your upload') : t('Shared with you')} loading="lazy" src={'/api/chat/messages/' + message.id + '/photo?size=tile'} />
+                            {message.saved && <span className="absolute bottom-1 left-1 rounded bg-black/75 px-1 text-xs text-white">{t('Saved')}</span>}
                           </button>;
                       }}
                     </WindowedTileList>
                   </>}
                   {olderCursor && (
                     <div className="mb-4 text-center">
-                      <Button variant="outline" size="sm" onClick={() => void loadOlder()}>{gallery ? 'Load older photos and videos' : 'Load older messages'}</Button>
+                      <Button variant="outline" size="sm" onClick={() => void loadOlder()}>{gallery ? t('Load older photos and videos') : t('Load older messages')}</Button>
                     </div>
                   )}
                   {loadingThread ? (
-                    <p className="text-center text-sm text-muted-foreground" role="status">Loading messages…</p>
+                    <p className="text-center text-sm text-muted-foreground" role="status">{t('Loading messages…')}</p>
                   ) : messages.length === 0 ? (
-                    <p className="text-center text-sm text-muted-foreground">{gallery ? 'No shared photos or videos yet.' : 'No messages yet. Say hello when you are ready.'}</p>
+                    <p className="text-center text-sm text-muted-foreground">{gallery ? t('No shared photos or videos yet.') : t('No messages yet. Say hello when you are ready.')}</p>
                   ) : (
                     <ol className="space-y-3">
                       {messages.filter((message) => !gallery || message.id === opened || !!message.local_status && message.local_status !== 'sent').map((message) => (
                         <MessageFrame key={message.id} expanded={gallery && message.id === opened} mine={message.is_mine} close={() => setOpened(null)}>
                           <div className={`${gallery ? 'w-full' : 'max-w-[85%]'} rounded-lg px-3 py-2 ${message.is_mine ? 'bg-foreground text-background' : 'bg-muted text-foreground'}`}>
-                            <p className="sr-only">{message.is_mine ? 'You' : selected?.other_user?.display_name ?? 'Other participant'} said:</p>
+                            <p className="sr-only">{message.is_mine ? t('You said:') : t(':name said:', { name: selected?.other_user?.display_name ?? t('Other participant') })}</p>
                             {message.needs_view && selectedId ? <Reveal thread={selectedId} id={message.id} onView={reveal} /> : <>
                               {message.has_photo && <PrivatePhoto id={message.id} />}
-                              {(!message.has_photo || !['Private photo', 'Private attachment'].includes(message.body)) && <p className="whitespace-pre-wrap wrap-anywhere text-sm text-inherit">{message.body}</p>}
+                              {(!message.has_photo || !['Private photo', ATTACHMENT_BODY].includes(message.body)) && <p className="whitespace-pre-wrap wrap-anywhere text-sm text-inherit">{message.body}</p>}
                               {selectedId && message.local_status !== 'pending' && message.local_status !== 'failed' && <div className="flex flex-wrap items-center gap-x-3 text-xs">
                                 <button type="button" className="py-2 underline" onClick={() => void chatApi.keep(selectedId, message.id, !message.saved)
                                   .then(({ data }) => updateMessage(message.id, data))
-                                  .catch(() => setError('Could not update this message. Refresh to check its status.'))}>
-                                  {message.saved ? 'Unsave for both' : 'Save in chat for both'}
+                                  .catch(() => setError(t('Could not update this message. Refresh to check its status.')))}>
+                                  {message.saved ? t('Unsave for both') : t('Save in chat for both')}
                                 </button>
-                                {message.saved ? 'Saved for both' : message.expires_at ? 'Expires ' + displayTime(message.expires_at) : null}
+                                {message.saved ? t('Saved for both') : message.expires_at ? t('Expires :expires_at', { expires_at: displayTime(message.expires_at) }) : null}
                                 {message.can_unsend && <button type="button" className="py-2 underline" onClick={() => void chatApi.unsend(selectedId, message.id)
                                   .then(() => updateMessage(message.id))
-                                  .catch(() => setError('Could not unsend. The recipient may have opened it.'))}>Unsend</button>}
+                                  .catch(() => setError(t('Could not unsend. The recipient may have opened it.')))}>{t('Unsend')}</button>}
                               </div>}
                             </>}
                             <p className={`mt-1 text-[11px] ${message.is_mine ? 'text-background/70' : 'text-muted-foreground'}`}>
-                              {displayTime(message.created_at)}{message.is_mine ? ` · ${message.local_status === 'pending' ? 'Sending' : message.local_status === 'failed' ? 'Failed' : message.can_unsend ? 'Unopened' : 'Sent'}` : ''}
+                              {displayTime(message.created_at)}{message.is_mine ? ` · ${message.local_status === 'pending' ? t('Sending') : message.local_status === 'failed' ? t('Failed') : message.can_unsend ? t('Unopened') : t('Sent')}` : ''}
                             </p>
                             {!message.is_mine && !message.needs_view && message.local_status !== 'pending' && (
-                              <ReportButton type="chat_message" id={message.id} label="Report message" variant="ghost" />
+                              <ReportButton type="chat_message" id={message.id} label={t('Report message')} variant="ghost" />
                             )}
                             {message.local_status === 'failed' && message.client_message_id && (
                               <Button
@@ -685,7 +686,7 @@ export function ChatPage() {
                                 className="h-auto p-0 text-xs text-background underline"
                                 onClick={() => void sendWithKey(message.body, message.client_message_id as string, message.pending_photo)}
                               >
-                                Retry
+                                {t('Retry')}
                               </Button>
                             )}
                           </div>
@@ -700,19 +701,19 @@ export function ChatPage() {
                   {selected?.may_send && selected.other_user && <AttachPhoto key={selectedId} recipient={selected.other_user.display_name} onSend={sendPhoto} disabled={sending} />}
                   {progress && <div className="flex flex-wrap items-center gap-2">
                     <p role="status">{progress}</p>
-                    {progress !== 'Sending…' && <Button type="button" variant="outline" className="min-h-11" onClick={() => uploadRef.current?.abort()}>Cancel upload</Button>}
+                    {progress !== t('Sending…') && <Button type="button" variant="outline" className="min-h-11" onClick={() => uploadRef.current?.abort()}>{t('Cancel upload')}</Button>}
                   </div>}
-                  {!progress && uploadCanceled && <p aria-hidden="true" className="text-sm text-muted-foreground">Upload canceled. No message sent.</p>}
+                  {!progress && uploadCanceled && <p aria-hidden="true" className="text-sm text-muted-foreground">{t('Upload canceled. No message sent.')}</p>}
                   {gallery ? null : selected?.may_send ? (
                     <div className="flex items-end gap-2">
                       <div className="min-w-0 flex-1">
-                        <label htmlFor="chat-message" className="sr-only">Message</label>
+                        <label htmlFor="chat-message" className="sr-only">{t('Message')}</label>
                         <Textarea
                           id="chat-message"
                           value={composer}
                           maxLength={5000}
                           rows={2}
-                          placeholder="Write a message"
+                          placeholder={t('Write a message')}
                           onChange={(event) => setComposer(event.target.value)}
                           onKeyDown={(event) => {
                             if (event.key === 'Enter' && !event.shiftKey) {
@@ -723,12 +724,12 @@ export function ChatPage() {
                         />
                         <p className="mt-1 text-right text-xs text-muted-foreground">{composer.length}/5000</p>
                       </div>
-                      <Button type="submit" disabled={sending || composer.trim() === ''} aria-label="Send message">
+                      <Button type="submit" disabled={sending || composer.trim() === ''} aria-label={t('Send message')}>
                         {sending ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
                       </Button>
                     </div>
                   ) : (
-                    <p className="text-sm text-muted-foreground">Messaging is unavailable. Your existing history remains here.</p>
+                    <p className="text-sm text-muted-foreground">{t('Messaging is unavailable. Your existing history remains here.')}</p>
                   )}
                 </form>
               </>

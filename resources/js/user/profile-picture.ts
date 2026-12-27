@@ -1,4 +1,5 @@
 import { fetchWrapper } from '@/fetchWrapper';
+import { t } from '@/lib/i18n';
 import { putToSignedUrl } from '@/media/upload';
 
 interface ProfilePictureUploadResponse { success: boolean; data: { id: number }; upload_url: string; upload_headers: Record<string, string> }
@@ -23,6 +24,6 @@ export async function uploadProfilePicture(
   const completed = await fetchWrapper.post(`/api/account/profile-picture/${created.data.id}/complete`, {}) as ProfilePictureCompleteResponse;
 
   return completed.data.upload_status === 'ready'
-    ? 'Profile picture uploaded and waiting for admin review.'
-    : 'Profile picture upload started.';
+    ? t('Profile picture uploaded and waiting for admin review.')
+    : t('Profile picture upload started.');
 }

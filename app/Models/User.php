@@ -9,9 +9,11 @@ use App\Services\Admin\AttendeeAccess;
 use App\Services\Auth\ProviderInvitationService;
 use App\Services\Location\LocationVisibility;
 use App\Support\InstanceFeatures;
+use App\Support\Locales;
 use App\Support\SiteFeatures;
 use BWH\Auth\OAuth\Session\RememberedProviderLogins;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Illuminate\Contracts\Translation\HasLocalePreference;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -24,7 +26,7 @@ use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Str;
 use NotificationChannels\WebPush\HasPushSubscriptions;
 
-class User extends Authenticatable implements MustVerifyEmail
+class User extends Authenticatable implements HasLocalePreference, MustVerifyEmail
 {
     use HasFactory;
     use HasPushSubscriptions;
@@ -35,6 +37,15 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         return InstanceFeatures::enabled('library')
             && ($this->library_enabled || app(SiteFeatures::class)->libraryForEveryone());
+    }
+
+    /**
+     * The language of notifications to this person. Never null: Laravel would
+     * then use the language of whoever caused the notification.
+     */
+    public function preferredLocale(): string
+    {
+        return Locales::match($this->locale) ?? Locales::default();
     }
 
     protected static function booted(): void

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { t } from '@/lib/i18n';
 import type { PagedResponse } from '@/media/types';
 import { buildListingQuery } from '@/media/useMediaListing';
 import { storiesApi } from '@/stories/api';
@@ -15,7 +16,7 @@ interface UseStoryListing {
 }
 
 function getErrorMessage(err: unknown): string {
-  return typeof err === 'string' ? err : err instanceof Error ? err.message : 'Request failed.';
+  return typeof err === 'string' ? err : err instanceof Error ? err.message : t('Request failed.');
 }
 
 export function useStoryListing(interestIds: number[], initial?: PagedResponse<StoryDiscoveryItem>): UseStoryListing {

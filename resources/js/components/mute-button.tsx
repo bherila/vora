@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t } from '@/lib/i18n';
 
 type MutableIdentityType = 'user' | 'character';
 
@@ -43,9 +44,9 @@ export function MuteButton({
 
       setMuted(next);
       onChanged?.(next);
-      toast.success(next ? `${displayName} muted.` : `${displayName} unmuted.`);
+      toast.success(next ? t(':name muted.', { name: displayName }) : t(':name unmuted.', { name: displayName }));
     } catch (error) {
-      toast.error(typeof error === 'string' ? error : 'Could not update mute.');
+      toast.error(typeof error === 'string' ? error : t('Could not update mute.'));
     } finally {
       setBusy(false);
     }
@@ -62,11 +63,11 @@ export function MuteButton({
         onClick={() => void toggle()}
       >
         <VolumeX className="h-4 w-4" aria-hidden="true" />
-        {busy ? 'Saving…' : muted ? 'Unmute' : 'Mute'}
+        {busy ? t('Saving…') : muted ? t('Unmute') : t('Mute')}
       </Button>
       {muted && (
         <p className="max-w-56 text-right text-xs text-muted-foreground">
-          You won&apos;t see {displayName} in your feed. {displayName} won&apos;t know.
+          {t('You won\'t see :name in your feed. :name won\'t know.', { name: displayName })}
         </p>
       )}
     </div>

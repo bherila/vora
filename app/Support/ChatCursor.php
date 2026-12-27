@@ -27,20 +27,20 @@ final class ChatCursor
         try {
             $payload = json_decode(Crypt::decryptString($cursor), true, flags: JSON_THROW_ON_ERROR);
         } catch (DecryptException|JsonException) {
-            throw ValidationException::withMessages(['cursor' => 'The cursor is invalid.']);
+            throw ValidationException::withMessages(['cursor' => __('The cursor is invalid.')]);
         }
 
         if (! is_array($payload)
             || ($payload['kind'] ?? null) !== $kind
             || ! is_string($payload['timestamp'] ?? null)
             || ! is_string($payload['ulid'] ?? null)) {
-            throw ValidationException::withMessages(['cursor' => 'The cursor is invalid.']);
+            throw ValidationException::withMessages(['cursor' => __('The cursor is invalid.')]);
         }
 
         try {
             $timestamp = CarbonImmutable::parse($payload['timestamp'])->format('Y-m-d H:i:s');
         } catch (\Throwable) {
-            throw ValidationException::withMessages(['cursor' => 'The cursor is invalid.']);
+            throw ValidationException::withMessages(['cursor' => __('The cursor is invalid.')]);
         }
 
         return ['timestamp' => $timestamp, 'ulid' => $payload['ulid']];

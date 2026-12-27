@@ -67,7 +67,7 @@ final class ProfileDestination implements UploadDestinationStrategy
 
     public function duplicateRefusal(): string
     {
-        return 'You have already uploaded this file.';
+        return __('You have already uploaded this file.');
     }
 
     public function postsAsIdentity(): bool
@@ -78,8 +78,8 @@ final class ProfileDestination implements UploadDestinationStrategy
     public function committedRefusal(Media $media, UploadDestination $destination, ?int $characterId, bool $sharedCollection): ?string
     {
         return match (true) {
-            $media->purpose !== MediaPurpose::Gallery => 'Only media already on your profile can be included here.',
-            $media->character_id !== $characterId => 'This file is posted as another identity.',
+            $media->purpose !== MediaPurpose::Gallery => __('Only media already on your profile can be included here.'),
+            $media->character_id !== $characterId => __('This file is posted as another identity.'),
             default => null,
         };
     }

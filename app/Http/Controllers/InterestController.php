@@ -38,7 +38,7 @@ class InterestController extends Controller
     {
         $user = $request->user();
         if ($user === null) {
-            return response()->json(['success' => false, 'message' => 'Unauthenticated.'], 401);
+            return response()->json(['success' => false, 'message' => __('Unauthenticated.')], 401);
         }
 
         $characterId = $request->query('character_id');
@@ -49,12 +49,12 @@ class InterestController extends Controller
             // Eloquent find() would treat as a multi-key lookup and 500 on the
             // ->user_id access.
             if (! is_numeric($characterId)) {
-                return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+                return response()->json(['success' => false, 'message' => __('Not found.')], 404);
             }
 
             $character = Character::query()->find((int) $characterId);
             if ($character === null || $character->user_id !== $user->id) {
-                return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+                return response()->json(['success' => false, 'message' => __('Not found.')], 404);
             }
         }
 
@@ -174,7 +174,7 @@ class InterestController extends Controller
 
             if ($inherit && ! $lockedCharacter->is_linked) {
                 throw ValidationException::withMessages([
-                    'inherit' => 'Separate personas use their own interests.',
+                    'inherit' => __('Separate personas use their own interests.'),
                 ]);
             }
 
@@ -198,7 +198,7 @@ class InterestController extends Controller
     {
         $user = $request->user();
         if ($user === null) {
-            return response()->json(['success' => false, 'message' => 'Unauthenticated.'], 401);
+            return response()->json(['success' => false, 'message' => __('Unauthenticated.')], 401);
         }
 
         $data = $request->validated();

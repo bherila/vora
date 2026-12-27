@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { fetchWrapper } from '@/fetchWrapper';
+import { t } from '@/lib/i18n';
 import { askWorkerToCheck, onWorkerMessage, prepareBackgroundSync, requestBackgroundSync, saveDataRequested } from '@/media/backgroundSync';
 import { normalizeMediaFile } from '@/media/fileTypes';
 import { folderSourcePath } from '@/media/folderSelection';
@@ -56,9 +57,9 @@ export type UploadNotice = 'sign-in' | 'account' | 'destination' | 'check-failed
 type BlockKind = 'sign-in' | 'account' | 'destination';
 
 const BLOCKED_MESSAGES: Record<BlockKind, string> = {
-  'sign-in': 'Paused until you sign in again.',
-  account: 'Not uploaded. This browser is now signed in to a different account.',
-  destination: 'Paused. This destination is turned off on this site.',
+  'sign-in': t('Paused until you sign in again.'),
+  account: t('Not uploaded. This browser is now signed in to a different account.'),
+  destination: t('Paused. This destination is turned off on this site.'),
 };
 
 export function failureKind(status: number | null): FailureKind {
@@ -471,7 +472,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
         }
         patch(tile.id, {
           status: 'failed', progress: 0,
-          error: pausedAs ? BLOCKED_MESSAGES[pausedAs] : canceled ? 'Stopped before it finished.' : unavailable ? BLOCKED_MESSAGES.destination : error instanceof Error ? error.message : 'Upload failed.',
+          error: pausedAs ? BLOCKED_MESSAGES[pausedAs] : canceled ? t('Stopped before it finished.') : unavailable ? BLOCKED_MESSAGES.destination : error instanceof Error ? error.message : t('Upload failed.'),
           reservation, failure,
         });
         if (failure === 'sign-in' && !pausedAs) block('sign-in');
@@ -804,7 +805,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
         setNotice(null);
         update((items) => items.map((tile) => {
           if (tile.failure !== 'sign-in') return tile;
-          if (!canResume(tile)) return { ...tile, failure: 'transient', error: 'Could not confirm this upload.' };
+          if (!canResume(tile)) return { ...tile, failure: 'transient', error: t('Could not confirm this upload.') };
           return { ...tile, status: tile.reservation || tile.hash !== null ? 'waiting' : 'checking', error: null, failure: undefined };
         }));
         resumed++;
@@ -1010,7 +1011,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     for (let round = 0; round < DISCARD_ROUNDS; round++) {
       const response = await fetchWrapper.delete('/api/uploads/unsubmitted', { upload_batch: batchRef.current }) as { deleted_count?: number; remaining?: number };
       if (response?.remaining === 0) break;
-      if (!response?.deleted_count || round === DISCARD_ROUNDS - 1) throw new Error('Some uploads remain private. Try discarding again.');
+      if (!response?.deleted_count || round === DISCARD_ROUNDS - 1) throw new Error(t('Some uploads remain private. Try discarding again.'));
     }
     reset();
   }, [halt, reset, copies, nudgeWorker]);
@@ -1036,9 +1037,9 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     update(() => items.map((media): GridTile => {
       const ready = media.upload_status === 'ready';
       return {
-        id: nextId.current++, name: media.uploader_only?.source_path ?? media.original_filename ?? media.title ?? 'Upload', file: null, liveClip: null, type: media.type,
+        id: nextId.current++, name: media.uploader_only?.source_path ?? media.original_filename ?? media.title ?? t('Upload'), file: null, liveClip: null, type: media.type,
         status: ready ? 'uploaded' : 'failed', progress: ready ? 100 : 0,
-        error: ready ? null : 'This file did not finish uploading. Add it again to finish, or remove it.',
+        error: ready ? null : t('This file did not finish uploading. Add it again to finish, or remove it.'),
         hash: null, reservation: null, media: { id: media.id, ulid: media.ulid }, skip: null,
         thumbnailUrl: media.thumbnail_url, durationMs: media.video_duration_ms ?? null, live: !!media.live,
         processing: media.type === 'video' && media.video?.status === 'processing',
@@ -1096,7 +1097,7 @@ export function useUploadGrid({ destination, characterId }: UseUploadGridOptions
     // halt() invalidated the old workers, so their abort handlers cannot
     // clear an in-flight tile. Leave those files available for explicit retry.
     update((items) => items.map((tile) => tile.status === 'preparing' || tile.status === 'uploading'
-      ? { ...tile, status: 'failed', progress: 0, error: 'Stopped before it finished.', failure: 'stopped' }
+      ? { ...tile, status: 'failed', progress: 0, error: t('Stopped before it finished.'), failure: 'stopped' }
       : tile));
   }, [update, copies]);
 

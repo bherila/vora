@@ -2,6 +2,7 @@ import { BookOpen, GitBranch } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { t, tc } from '@/lib/i18n';
 import { safeInternalUrl } from '@/security/dom-url';
 import type { StoryDiscoveryItem } from '@/stories/types';
 
@@ -27,22 +28,22 @@ export function StoryGrid({
               <CardTitle className="text-base">{story.title}</CardTitle>
               <span className="inline-flex items-center gap-1 rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground">
                 {story.type === 'cyoa' ? <GitBranch className="h-3 w-3" /> : <BookOpen className="h-3 w-3" />}
-                {story.type === 'cyoa' ? 'Adventure' : 'Story'}
+                {story.type === 'cyoa' ? t('Adventure') : t('Story')}
               </span>
             </CardHeader>
             <CardContent className="grid gap-2 text-sm">
               <p className="text-xs text-muted-foreground">
-                by {[story.owner?.display_name, ...story.authors.filter((author) => !author.is_owner).map((author) => author.display_name)].filter(Boolean).join(', ') || 'Unknown author'}
+                {t('by :name', { name: [story.owner?.display_name, ...story.authors.filter((author) => !author.is_owner).map((author) => author.display_name)].filter(Boolean).join(', ') || t('Unknown author') })}
               </p>
               {story.type === 'cyoa' && (
-                <p className="text-xs text-muted-foreground">{story.node_count ?? 0} passages</p>
+                <p className="text-xs text-muted-foreground">{tc(':count passage|:count passages', story.node_count ?? 0)}</p>
               )}
               {story.interests.length > 0 && (
                 <p className="truncate text-xs text-muted-foreground">{story.interests.map((interest) => interest.name).join(', ')}</p>
               )}
               {href && (
                 <a className="text-sm underline underline-offset-4" href={href}>
-                  Read
+                  {t('Read')}
                 </a>
               )}
               {renderActions?.(story)}

@@ -2,6 +2,7 @@ import { ArrowUp } from 'lucide-react';
 import { type RefObject, useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { t } from '@/lib/i18n';
 import { prefersReducedMotion } from '@/lib/utils';
 
 interface GalleryBackToTopProps {
@@ -30,7 +31,7 @@ export function GalleryBackToTop({ heading }: GalleryBackToTopProps) {
   // Reserve the same space before restoring scroll, even at the very end.
   return <div className="pointer-events-none sticky bottom-0 z-20 flex justify-end px-3 pb-[calc(1rem+env(safe-area-inset-bottom))]">
     <div className="h-11">
-      {visible && <Button type="button" size="icon" className="pointer-events-auto size-11 rounded-full shadow-lg" aria-label="Back to top" title="Back to top" onClick={backToTop}>
+      {visible && <Button type="button" size="icon" className="pointer-events-auto size-11 rounded-full shadow-lg" aria-label={t('Back to top')} title={t('Back to top')} onClick={backToTop}>
         <ArrowUp className="size-5" aria-hidden="true" />
       </Button>}
     </div>

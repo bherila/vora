@@ -59,7 +59,7 @@ class AppIcon
     {
         $name = $name === null ? '' : trim($name);
         if (mb_strlen($name) > self::SHORT_NAME_MAX) {
-            throw new InvalidArgumentException('The Home Screen name must be at most '.self::SHORT_NAME_MAX.' characters.');
+            throw new InvalidArgumentException(__('The Home Screen name must be at most :max characters.', ['max' => self::SHORT_NAME_MAX]));
         }
         $this->settings->set(self::SHORT_NAME_SETTING, $name === '' ? null : $name);
     }
@@ -93,11 +93,11 @@ class AppIcon
     {
         $source = @imagecreatefromstring($bytes);
         if (! $source instanceof GdImage) {
-            throw new InvalidArgumentException('The icon must be a PNG, JPEG or WebP image.');
+            throw new InvalidArgumentException(__('The icon must be a PNG, JPEG or WebP image.'));
         }
         $edge = min(imagesx($source), imagesy($source));
         if ($edge < self::VARIANTS['icon-192']) {
-            throw new InvalidArgumentException('The icon must be at least 192 pixels square.');
+            throw new InvalidArgumentException(__('The icon must be at least 192 pixels square.'));
         }
         $x = intdiv(imagesx($source) - $edge, 2);
         $y = intdiv(imagesy($source) - $edge, 2);

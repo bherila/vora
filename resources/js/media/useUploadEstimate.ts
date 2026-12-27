@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
+import { formatNumber, t } from '@/lib/i18n';
 import { formatBytes } from '@/media/types';
 import { type GridTile, isBusy } from '@/media/useUploadGrid';
 
@@ -14,9 +15,9 @@ function transferred(tile: GridTile): number {
 }
 
 function timeLeft(seconds: number): string {
-  if (seconds < 60) return `${Math.ceil(seconds)} sec`;
-  if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
-  return `${(seconds / 3600).toFixed(1)} hr`;
+  if (seconds < 60) return t(':count sec', { count: Math.ceil(seconds) });
+  if (seconds < 3600) return t(':count min', { count: Math.round(seconds / 60) });
+  return t(':count hr', { count: formatNumber(seconds / 3600, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) });
 }
 
 /** Average across the job, including pauses between uploads and preparing the next files. */
@@ -47,7 +48,7 @@ function sample(tiles: readonly GridTile[], recent: Sample[]): string | null {
 
   const speed = (sent - first.sent) * 1000 / (now - first.at);
   if (speed < 1) return null;
-  return `${formatBytes(Math.round(speed))}/s · ~${timeLeft((total - sent) / speed)} left`;
+  return t(':speed/s · ~:time left', { speed: formatBytes(Math.round(speed)), time: timeLeft((total - sent) / speed) });
 }
 
 /** Estimate only the current local job. Discard history on retries and changes to the queue. */

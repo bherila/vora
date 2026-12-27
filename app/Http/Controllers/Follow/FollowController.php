@@ -100,13 +100,13 @@ class FollowController extends Controller
         if ($request->query('view_as') !== null) {
             // View-as belongs exclusively to the owner's /me surface.
             $this->viewAs->viewerFor($request, $user);
-            abort(404, 'Not found.');
+            abort(404, __('Not found.'));
         }
         if (! $current instanceof User || $current->is($user) || ! $this->isDiscoverable($user)) {
             abort(404);
         }
         if (! BlockGraph::canViewIdentity($current, $user->id)) {
-            abort(404, 'Not found.');
+            abort(404, __('Not found.'));
         }
 
         $profile = $this->profilePayload($current, $user);
@@ -132,7 +132,7 @@ class FollowController extends Controller
 
         if ($this->viewAs->mode() !== null && $activeCharacter instanceof Character) {
             if (! $activeCharacter->isViewableBy($viewer)) {
-                abort(404, 'Not found.');
+                abort(404, __('Not found.'));
             }
 
             return view('user.follow-profile', [
@@ -312,10 +312,10 @@ class FollowController extends Controller
             return response()->json(['success' => true, 'data' => $this->profilePayload($viewer, $user)]);
         }
         if (! $current instanceof User || $current->is($user) || ! $this->isDiscoverable($user)) {
-            return response()->json(['success' => false, 'message' => 'Profile unavailable.'], 404);
+            return response()->json(['success' => false, 'message' => __('Profile unavailable.')], 404);
         }
         if (! BlockGraph::canViewIdentity($current, $user->id)) {
-            return response()->json(['success' => false, 'message' => 'Profile unavailable.'], 404);
+            return response()->json(['success' => false, 'message' => __('Profile unavailable.')], 404);
         }
 
         return response()->json(['success' => true, 'data' => $this->profilePayload($current, $user)]);
@@ -443,10 +443,10 @@ class FollowController extends Controller
     {
         $current = $request->user();
         if (! $current instanceof User || $current->is($user) || ! $this->isDiscoverable($user)) {
-            return response()->json(['success' => false, 'message' => 'You cannot follow this user.'], 422);
+            return response()->json(['success' => false, 'message' => __('You cannot follow this user.')], 422);
         }
         if (! BlockGraph::canViewIdentity($current, $user->id)) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
 
         // A persona edge to this owner does not subsume the human request.
@@ -461,10 +461,10 @@ class FollowController extends Controller
         ]);
 
         if ($followRequest->exists && $followRequest->status === 'declined' && ! $this->declinedRequestCanBeRetried($followRequest)) {
-            return response()->json(['success' => false, 'message' => 'You can request again 24 hours after the request was declined.'], 429);
+            return response()->json(['success' => false, 'message' => __('You can request again 24 hours after the request was declined.')], 429);
         }
         if ($followRequest->exists && in_array($followRequest->status, ['pending', 'accepted'], true)) {
-            return response()->json(['success' => false, 'message' => 'A follow request already exists.'], 422);
+            return response()->json(['success' => false, 'message' => __('A follow request already exists.')], 422);
         }
 
         $followRequest->status = 'pending';
@@ -491,11 +491,11 @@ class FollowController extends Controller
         $owner = $character->user;
 
         if (! $current instanceof User || ! $owner instanceof User || ! $character->isViewableBy($current)) {
-            abort(404, 'Not found.');
+            abort(404, __('Not found.'));
         }
 
         if ($current->is($owner)) {
-            return response()->json(['success' => false, 'message' => 'You cannot follow your own persona.'], 422);
+            return response()->json(['success' => false, 'message' => __('You cannot follow your own persona.')], 422);
         }
 
         $followRequest = FollowRequest::query()->firstOrCreate(
@@ -511,7 +511,7 @@ class FollowController extends Controller
         );
 
         if (! $followRequest->wasRecentlyCreated) {
-            return response()->json(['success' => false, 'message' => 'A persona follow already exists.'], 422);
+            return response()->json(['success' => false, 'message' => __('A persona follow already exists.')], 422);
         }
 
         $this->audit($followRequest, $current, 'followed');
@@ -548,7 +548,7 @@ class FollowController extends Controller
     {
         $character = Character::query()->where('ulid', $ulid)->first();
         if ($character === null) {
-            abort(404, 'Not found.');
+            abort(404, __('Not found.'));
         }
         $viewer = $this->personaFollowers->viewerFor($request, $character);
 
@@ -655,7 +655,7 @@ class FollowController extends Controller
             || $followRequest->recipient_id !== $current->id
             || $followRequest->recipient_character_id !== null
             || $followRequest->status !== FollowRequest::STATUS_PENDING) {
-            return response()->json(['success' => false, 'message' => 'Follow request unavailable.'], 404);
+            return response()->json(['success' => false, 'message' => __('Follow request unavailable.')], 404);
         }
 
         // A requester who deactivated, was disabled, or deleted after sending must
@@ -663,10 +663,10 @@ class FollowController extends Controller
         // isActive() covers the deactivated + disabled states.
         $requester = $followRequest->requester;
         if ($requester === null || ! $requester->isActive()) {
-            return response()->json(['success' => false, 'message' => 'Follow request unavailable.'], 404);
+            return response()->json(['success' => false, 'message' => __('Follow request unavailable.')], 404);
         }
         if (! BlockGraph::canViewIdentity($current, $requester->id)) {
-            return response()->json(['success' => false, 'message' => 'Follow request unavailable.'], 404);
+            return response()->json(['success' => false, 'message' => __('Follow request unavailable.')], 404);
         }
 
         $followRequest->status = $status;

@@ -2,6 +2,7 @@ import { Globe, Lock, Users } from 'lucide-react';
 
 import { HelpHint } from '@/components/help-hint';
 import type { Audience } from '@/lib/audience';
+import { t } from '@/lib/i18n';
 
 interface PrivacyBadgeProps {
   audience: Audience;
@@ -10,10 +11,10 @@ interface PrivacyBadgeProps {
 }
 
 const COPY: Record<Audience, { label: string; detail: string }> = {
-  everyone: { label: 'Everyone', detail: 'Anyone signed in can see this.' },
-  followers: { label: 'Followers only', detail: 'Only people who follow you can see this.' },
-  mutuals: { label: 'Mutuals only', detail: 'Only people you follow who also follow you can see this.' },
-  specific: { label: 'Specific people', detail: 'Only the specific people you chose can see this.' },
+  everyone: { label: t('Everyone'), detail: t('Anyone signed in can see this.') },
+  followers: { label: t('Followers only'), detail: t('Only people who follow you can see this.') },
+  mutuals: { label: t('Mutuals only'), detail: t('Only people you follow who also follow you can see this.') },
+  specific: { label: t('Specific people'), detail: t('Only the specific people you chose can see this.') },
 };
 
 /**
@@ -35,7 +36,7 @@ export function PrivacyBadge({ audience, discoverable = false, className }: Priv
       <p>{copy.detail}</p>
       {audience === 'everyone' && (
         <p className="mt-2 text-xs">
-          {discoverable ? 'Also shown in Explore.' : 'Not shown in Explore — reachable by direct link or your profile.'}
+          {discoverable ? t('Also shown in Explore.') : t('Not shown in Explore — reachable by direct link or your profile.')}
         </p>
       )}
     </HelpHint>
@@ -60,11 +61,11 @@ interface PrivacyLabelProps {
  */
 export function PrivacyLabel({ audience, discoverable = false, onlyMe, className }: PrivacyLabelProps) {
   const copy = COPY[audience];
-  const label = audience === 'specific' && onlyMe !== undefined ? (onlyMe ? 'Only me' : 'Chosen people') : copy.label;
+  const label = audience === 'specific' && onlyMe !== undefined ? (onlyMe ? t('Only me') : t('Chosen people')) : copy.label;
   const detail = audience === 'specific' && onlyMe
-    ? 'Only you can see this.'
+    ? t('Only you can see this.')
     : audience === 'everyone'
-      ? `${copy.detail} ${discoverable ? 'Also shown in Explore.' : 'Not shown in Explore.'}`
+      ? `${copy.detail} ${discoverable ? t('Also shown in Explore.') : t('Not shown in Explore.')}`
       : copy.detail;
   const Icon = audience === 'everyone' ? Globe : audience === 'specific' ? Lock : Users;
 

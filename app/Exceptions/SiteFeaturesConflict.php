@@ -9,6 +9,6 @@ final class SiteFeaturesConflict extends RuntimeException
 {
     public function __construct()
     {
-        parent::__construct('Site features were changed by someone else. Reload them and try again.');
+        parent::__construct(__('Site features were changed by someone else. Reload them and try again.'));
     }
 }

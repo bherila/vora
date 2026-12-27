@@ -113,7 +113,7 @@ final class SiteFeatures
     /** The viewer's own Library mid-sentence: "your Library" or "My collection". */
     public function yourLibrary(): string
     {
-        return $this->preference(SitePreference::LibraryName) === 'my_collection' ? 'My collection' : 'your Library';
+        return $this->preference(SitePreference::LibraryName) === 'my_collection' ? __('My collection') : __('your Library');
     }
 
     /** Where a signed-in account starts; a chosen home whose feature is off falls back. */
@@ -268,8 +268,11 @@ final class SiteFeatures
                     $conflicts[] = [
                         'feature' => $feature->value,
                         'requires' => $required->value,
-                        'message' => trim($feature->label().' needs '.$required->label().'. '.$feature->requirementReason($required)
-                            .' Turn on '.$required->label().', or turn off '.$feature->label().'.'),
+                        'message' => Locales::sentences(
+                            __(':feature needs :required.', ['feature' => $feature->label(), 'required' => $required->label()]),
+                            $feature->requirementReason($required),
+                            __('Turn on :required, or turn off :feature.', ['feature' => $feature->label(), 'required' => $required->label()]),
+                        ),
                     ];
                 }
             }

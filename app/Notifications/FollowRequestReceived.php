@@ -62,8 +62,8 @@ class FollowRequestReceived extends Notification implements RechecksPush, Should
     public function toWebPush(object $notifiable, Notification $notification): WebPushMessage
     {
         $data = $this->toArray($notifiable);
-        $actor = (string) ($data['actor_name'] ?? 'Someone');
+        $actor = (string) ($data['actor_name'] ?? __('Someone'));
 
-        return $this->webPushMessage('New follow request', $actor.' wants to follow you.', $data);
+        return $this->webPushMessage(__('New follow request'), __(':actor wants to follow you.', ['actor' => $actor]), $data);
     }
 }

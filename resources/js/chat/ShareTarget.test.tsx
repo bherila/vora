@@ -7,7 +7,7 @@ import { readInitialData } from '@/initialData';
 
 jest.mock('@/initialData', () => ({ readInitialData: jest.fn() }));
 
-jest.mock('@/chat/api', () => ({ chatApi: { conversations: jest.fn(), send: jest.fn() } }));
+jest.mock('@/chat/api', () => ({ ATTACHMENT_BODY: 'Private attachment', chatApi: { conversations: jest.fn(), send: jest.fn() } }));
 jest.mock('@/chat/Photos', () => ({ uploadAttachment: jest.fn() }));
 
 it('requires an eligible recipient and confirmation before uploading, then retries the same message', async () => {

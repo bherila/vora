@@ -84,7 +84,7 @@ class SubmitUploadsRequest extends FormRequest
             $allowed = UploadDestinations::for(UploadDestinationKind::from((string) $this->input('destination.kind')))->allowedFields();
             foreach (array_diff(UploadDestinations::KIND_FIELDS, $allowed) as $field) {
                 if ($this->has($field)) {
-                    $validator->errors()->add($field, 'Only a '.implode(' or ', UploadDestinations::kindsAllowing($field)).' destination takes this field.');
+                    $validator->errors()->add($field, __('This field does not apply to this destination.'));
                 }
             }
             if (! $this->isProfile()) {
@@ -92,16 +92,16 @@ class SubmitUploadsRequest extends FormRequest
             }
             if ($this->input('character_id') === null) {
                 if (! $this->filled('audience')) {
-                    $validator->errors()->add('audience', 'Choose who can see these files.');
+                    $validator->errors()->add('audience', __('Choose who can see these files.'));
                 }
                 $this->validateSpecificAudienceMembersAreMutuals($validator);
             } elseif ($this->has('privacy_edits')) {
-                $validator->errors()->add('privacy_edits', 'Persona media follows the persona\'s privacy. Leave it unchanged.');
+                $validator->errors()->add('privacy_edits', __('Persona media follows the persona\'s privacy. Leave it unchanged.'));
             }
             $ulids = array_map('strtoupper', (array) $this->input('media_ulids', []));
             foreach ((array) $this->input('privacy_edits', []) as $index => $edit) {
                 if (! in_array(strtoupper((string) ($edit['ulid'] ?? '')), $ulids, true)) {
-                    $validator->errors()->add('privacy_edits.'.$index.'.ulid', 'Only a file in this Submit can take a privacy edit.');
+                    $validator->errors()->add('privacy_edits.'.$index.'.ulid', __('Only a file in this Submit can take a privacy edit.'));
                 }
             }
         });

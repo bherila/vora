@@ -1,24 +1,26 @@
+import { t } from '@/lib/i18n';
+
 /**
  * The words admin pages show for review states and list filters. The API and
  * URLs keep their lowercase values; only what an admin reads changes here.
  */
 const STATUS_LABELS: Record<string, string> = {
   // Review states (media, posts, comments, stories).
-  pending: 'Pending',
-  requested: 'Review requested',
-  hidden: 'Hidden',
-  approved: 'Approved',
-  rejected: 'Rejected',
+  pending: t('Pending'),
+  requested: t('Review requested'),
+  hidden: t('Hidden'),
+  approved: t('Approved'),
+  rejected: t('Rejected'),
   // Abuse reports.
-  open: 'Open',
-  resolved: 'Resolved',
-  dismissed: 'Dismissed',
+  open: t('Open'),
+  resolved: t('Resolved'),
+  dismissed: t('Dismissed'),
   // Story publishing.
-  draft: 'Draft',
-  published: 'Published',
+  draft: t('Draft'),
+  published: t('Published'),
   // List filters.
-  all: 'All',
-  borders: 'Borders',
+  all: t('All'),
+  borders: t('Borders'),
 };
 
 /** A plain label for a status or filter value; unknown values are tidied, not hidden. */
@@ -35,7 +37,7 @@ export function statusLabel(value: string): string {
  * cross-account search lists matches up to 15 by default.
  */
 export function similarityLabel(distance: number): string {
-  if (distance <= 0) return 'looks identical';
-  if (distance <= 8) return 'very close match';
-  return 'close match';
+  if (distance <= 0) return t('looks identical');
+  if (distance <= 8) return t('very close match');
+  return t('close match');
 }

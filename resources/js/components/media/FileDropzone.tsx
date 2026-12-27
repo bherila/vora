@@ -1,6 +1,7 @@
 import { type ChangeEvent, type DragEvent, useId, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { t, tc } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { droppedFolders, type FolderSelection, pickedFolder } from '@/media/folderSelection';
 
@@ -18,7 +19,7 @@ interface FileDropzoneProps {
 
 function formatFileList(files: File[]): string {
   if (files.length === 0) {
-    return 'No files selected.';
+    return t('No files selected.');
   }
 
   const firstFile = files[0];
@@ -26,7 +27,7 @@ function formatFileList(files: File[]): string {
     return firstFile.name;
   }
 
-  return `${files.length} files selected.`;
+  return tc(':count files selected.', files.length);
 }
 
 function filesFromList(fileList: FileList | null, multiple: boolean): File[] {
@@ -35,7 +36,7 @@ function filesFromList(fileList: FileList | null, multiple: boolean): File[] {
   return multiple ? files : files.slice(0, 1);
 }
 
-export function FileDropzone({ accept, disabled = false, files, label, multiple = false, onFilesChange, onFolders, helperText, browseLabel = 'Browse files' }: FileDropzoneProps) {
+export function FileDropzone({ accept, disabled = false, files, label, multiple = false, onFilesChange, onFolders, helperText, browseLabel = t('Browse files') }: FileDropzoneProps) {
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
@@ -96,7 +97,7 @@ export function FileDropzone({ accept, disabled = false, files, label, multiple 
         )}
       >
         <span className="block font-medium">{label}</span>
-        <span className="mt-1 block text-sm text-muted-foreground">{helperText ?? 'Drag and drop here, or click to browse.'}</span>
+        <span className="mt-1 block text-sm text-muted-foreground">{helperText ?? t('Drag and drop here, or click to browse.')}</span>
         <span className="mt-4 inline-flex h-8 items-center justify-center rounded-md border bg-background px-3 text-sm font-medium shadow-xs">
           {browseLabel}
         </span>
@@ -118,7 +119,7 @@ export function FileDropzone({ accept, disabled = false, files, label, multiple 
           }}
         />
         <Button type="button" variant="outline" className="justify-self-center" disabled={disabled} onClick={() => folderRef.current?.click()}>
-          Browse folders
+          {t('Browse folders')}
         </Button>
       </>}
       <p id={`${inputId}-selected`} className="break-words text-sm text-muted-foreground">

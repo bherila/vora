@@ -1,3 +1,5 @@
+import { formatList, t } from '@/lib/i18n';
+
 /**
  * Admin → Features: the state GET /api/admin/features returns and the pure
  * rules the page applies to a proposed configuration. Every feature, label,
@@ -113,11 +115,6 @@ export function preferenceApplies(preference: SitePreferenceRow, values: Feature
   return preference.feature === null || values[preference.feature] === true;
 }
 
-function joinNames(names: string[]): string {
-  if (names.length <= 1) return names.join('');
-  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-}
-
 /**
  * What saving would do, in plain sentences, for the summary shown before
  * saving. Empty when nothing changes.
@@ -130,10 +127,10 @@ export function consequences(state: SiteFeaturesState, features: FeatureValues, 
   const turnedOn = state.features.filter((feature) => !before[feature.key] && features[feature.key]);
 
   for (const feature of turnedOff) {
-    lines.push(`${feature.label} turns off.${feature.pages.length > 0 ? ` Removed from the site: ${joinNames(feature.pages)}.` : ''}`);
+    lines.push(feature.pages.length > 0 ? t(':label turns off. Removed from the site: :pages.', { label: feature.label, pages: formatList(feature.pages) }) : t(':label turns off.', { label: feature.label }));
   }
   for (const feature of turnedOn) {
-    lines.push(`${feature.label} turns on.${feature.pages.length > 0 ? ` Added to the site: ${joinNames(feature.pages)}.` : ''}`);
+    lines.push(feature.pages.length > 0 ? t(':label turns on. Added to the site: :pages.', { label: feature.label, pages: formatList(feature.pages) }) : t(':label turns on.', { label: feature.label }));
   }
 
   for (const preference of state.preferences) {
@@ -148,7 +145,7 @@ export function consequences(state: SiteFeaturesState, features: FeatureValues, 
     const chosenOption = preference.options.find((option) => option.value === chosen);
     if (will !== undefined && chosenOption !== undefined && will.value !== chosenOption.value && will.value !== was?.value) {
       const needs = state.features.find((feature) => feature.key === chosenOption.requires)?.label ?? chosenOption.requires;
-      lines.push(`${preference.label}: ${chosenOption.label} needs ${needs}, so people get ${will.label} until it is back on.`);
+      lines.push(t(':label: :label2 needs :needs, so people get :label3 until it is back on.', { label: preference.label, label2: chosenOption.label, needs, label3: will.label }));
     }
   }
 
@@ -159,8 +156,8 @@ export function consequences(state: SiteFeaturesState, features: FeatureValues, 
   }
 
   if (lines.length === 0) return [];
-  if (turnedOff.length > 0) lines.push('Nothing is deleted. Turned-off content is hidden and comes back, with its current permissions, when the feature is turned on again.');
-  if (turnedOn.length > 0) lines.push('Nothing is published or made discoverable: existing items keep their current audience.');
-  lines.push('Changes apply on everyone’s next page load.');
+  if (turnedOff.length > 0) lines.push(t('Nothing is deleted. Turned-off content is hidden and comes back, with its current permissions, when the feature is turned on again.'));
+  if (turnedOn.length > 0) lines.push(t('Nothing is published or made discoverable: existing items keep their current audience.'));
+  lines.push(t('Changes apply on everyone’s next page load.'));
   return lines;
 }

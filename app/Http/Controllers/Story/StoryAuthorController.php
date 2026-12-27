@@ -39,18 +39,18 @@ class StoryAuthorController extends Controller
         $invitee = User::query()->find((int) $request->validated('user_id'));
 
         if (! $invitee instanceof User || ! $this->isInvitable($invitee)) {
-            return response()->json(['success' => false, 'message' => 'This user cannot be invited.'], 422);
+            return response()->json(['success' => false, 'message' => __('This user cannot be invited.')], 422);
         }
         if (! $owner instanceof User || ! BlockGraph::canViewIdentity($owner, $invitee->id)) {
-            return response()->json(['success' => false, 'message' => 'This user cannot be invited.'], 422);
+            return response()->json(['success' => false, 'message' => __('This user cannot be invited.')], 422);
         }
 
         if ($invitee->id === $story->user_id) {
-            return response()->json(['success' => false, 'message' => 'You already own this story.'], 422);
+            return response()->json(['success' => false, 'message' => __('You already own this story.')], 422);
         }
 
         if ($story->authors()->where('user_id', $invitee->id)->exists()) {
-            return response()->json(['success' => false, 'message' => 'This user is already an author or has a pending invite.'], 422);
+            return response()->json(['success' => false, 'message' => __('This user is already an author or has a pending invite.')], 422);
         }
 
         $author = $story->authors()->create([
@@ -76,7 +76,7 @@ class StoryAuthorController extends Controller
             ->first();
 
         if (! $author instanceof StoryAuthor) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
 
         $author->character_id = $request->validated('character_id');
@@ -98,22 +98,22 @@ class StoryAuthorController extends Controller
 
         $current = request()->user();
         if (! $current instanceof User) {
-            return response()->json(['success' => false, 'message' => 'Unauthenticated.'], 401);
+            return response()->json(['success' => false, 'message' => __('Unauthenticated.')], 401);
         }
 
         $author = $story->authors()->where('user_id', $user->id)->first();
         if (! $author instanceof StoryAuthor) {
-            return response()->json(['success' => false, 'message' => 'Not an author of this story.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not an author of this story.')], 404);
         }
 
         if ($author->isOwner()) {
-            return response()->json(['success' => false, 'message' => 'The owner cannot be removed.'], 422);
+            return response()->json(['success' => false, 'message' => __('The owner cannot be removed.')], 422);
         }
 
         $isOwner = $story->user_id === $current->id;
         $isSelf = $user->id === $current->id;
         if (! $isOwner && ! $isSelf) {
-            return response()->json(['success' => false, 'message' => 'Not allowed.'], 403);
+            return response()->json(['success' => false, 'message' => __('Not allowed.')], 403);
         }
 
         $author->delete();

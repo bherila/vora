@@ -1,6 +1,7 @@
 import type { Accent } from 'bwh-ui';
 
 import { readInitialData } from '@/initialData';
+import { t } from '@/lib/i18n';
 
 /** App\Enums\SiteFeature values. */
 export type InstanceModule = 'events' | 'galleries' | 'personas' | 'stories' | 'chat' | 'discussions' | 'feed' | 'explore' | 'following' | 'interests' | 'library' | 'favorites';
@@ -64,9 +65,9 @@ export interface LibraryTerms {
 }
 
 const LIBRARY_TERMS: Record<SitePreferences['library_name'], LibraryTerms> = {
-  library: { name: 'Library', yours: 'your Library', unfiled: 'Not in a collection', removeItem: 'Remove from Library', removeItems: 'Remove from Library' },
+  library: { name: t('Library'), yours: t('your Library'), unfiled: t('Not in a collection'), removeItem: t('Remove from Library'), removeItems: t('Remove from Library') },
   // "Remove from My collection" would sit beside "Remove from collection".
-  my_collection: { name: 'My collection', yours: 'My collection', unfiled: 'Not in a collection', removeItem: 'Remove item', removeItems: 'Remove items' },
+  my_collection: { name: t('My collection'), yours: t('My collection'), unfiled: t('Not in a collection'), removeItem: t('Remove item'), removeItems: t('Remove items') },
 };
 
 /** The Library's name on this site, in every form a page uses. */

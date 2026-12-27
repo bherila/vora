@@ -45,18 +45,18 @@ class UploadReuse
     public function refusal(User $owner, Media $media, UploadDestination $destination, ?int $characterId, bool $sharedCollection): ?string
     {
         if ($media->user_id !== $owner->id) {
-            return 'This upload is not available.';
+            return __('This upload is not available.');
         }
         if ($media->trashed() || $media->isRejected() || $media->isGalleryHidden() || $media->purpose === MediaPurpose::Chat) {
-            return 'This upload cannot be shared.';
+            return __('This upload cannot be shared.');
         }
         if (! $media->isReady()) {
-            return 'This file is still uploading. Submit again when it finishes.';
+            return __('This file is still uploading. Submit again when it finishes.');
         }
         if ($media->purpose === MediaPurpose::Gallery && ! $media->isSubmitted()) {
             // An owner may already have assigned an Only me persona by PATCH.
             if ($media->character_id !== null && (! $destination->strategy->postsAsIdentity() || $media->character_id !== $characterId)) {
-                return 'Detach the persona before submitting this file elsewhere.';
+                return __('Detach the persona before submitting this file elsewhere.');
             }
 
             return null;

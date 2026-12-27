@@ -20,7 +20,7 @@ trait ActsAtProvider
     private function lockInviter(?int $id): User
     {
         $user = User::query()->whereKey($id)->lockForUpdate()->first();
-        abort_if(! $user || $user->isBanned() || $user->isDeactivated() || ! $user->canLogin(), 403, ProviderInvitationService::NO_INVITES);
+        abort_if(! $user || $user->isBanned() || $user->isDeactivated() || ! $user->canLogin(), 403, ProviderInvitationService::noInvites());
 
         return $user;
     }

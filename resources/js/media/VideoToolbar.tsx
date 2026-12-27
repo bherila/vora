@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
+import { t } from '@/lib/i18n';
 import { chapterIndexAt, nextChapterStart, previousChapterStart } from '@/media/chapters';
 import type { VideoChapter } from '@/media/types';
 import { formatFrameRate, usePlaybackState,type VideoPlayback } from '@/media/videoPlayback';
@@ -153,9 +154,9 @@ export function VideoToolbar({ playback, mediaUlid, chapters = [], onSaveMoment 
     url.hash = `t=${formatTimeFragment(playback.getState().time)}`;
     try {
       await navigator.clipboard.writeText(url.toString());
-      toast.success('Link copied.');
+      toast.success(t('Link copied.'));
     } catch {
-      toast.error('Could not copy the link.');
+      toast.error(t('Could not copy the link.'));
     }
   };
 
@@ -172,51 +173,51 @@ export function VideoToolbar({ playback, mediaUlid, chapters = [], onSaveMoment 
   const previousTarget = previousChapterStart(chapters, state.time);
   const nextTarget = nextChapterStart(chapters, state.time);
   const frameRateHint = state.frameRate === null
-    ? 'Frame rate not known yet; frame steps assume 30 fps.'
-    : `${formatFrameRate(state.frameRate)} fps`;
+    ? t('Frame rate not known yet; frame steps assume 30 fps.')
+    : t(':rate fps', { rate: formatFrameRate(state.frameRate) });
 
   return (
-    <div className="flex flex-wrap items-center gap-2" aria-label="Video controls" role="toolbar">
-      <span className="font-mono text-sm tabular-nums" title={frameRateHint}>
+    <div className="flex flex-wrap items-center gap-2" aria-label={t('Video controls')} role="toolbar">
+      <span className="font-mono text-sm tabular-nums" title={frameRateHint ?? undefined}>
         {formatTimecode(state.time, state.frameRate)}
         {hasDuration && <span className="text-muted-foreground"> / {formatClock(state.duration)}</span>}
       </span>
       <div className="flex items-center gap-1">
-        <Button type="button" size="icon-sm" variant="outline" onClick={() => playback.stepSeconds(-1)} aria-label="Back one second" aria-keyshortcuts="<" title="Back one second (<)">
+        <Button type="button" size="icon-sm" variant="outline" onClick={() => playback.stepSeconds(-1)} aria-label={t('Back one second')} aria-keyshortcuts="<" title={t('Back one second (<)')}>
           <ChevronsLeft aria-hidden="true" />
         </Button>
-        <Button type="button" size="icon-sm" variant="outline" onClick={() => playback.stepFrames(-1)} aria-label="Previous frame" aria-keyshortcuts="," title="Previous frame (,)">
+        <Button type="button" size="icon-sm" variant="outline" onClick={() => playback.stepFrames(-1)} aria-label={t('Previous frame')} aria-keyshortcuts="," title={t('Previous frame (,)')}>
           <ChevronLeft aria-hidden="true" />
         </Button>
-        <Button type="button" size="icon-sm" variant="outline" onClick={() => playback.stepFrames(1)} aria-label="Next frame" aria-keyshortcuts="." title="Next frame (.)">
+        <Button type="button" size="icon-sm" variant="outline" onClick={() => playback.stepFrames(1)} aria-label={t('Next frame')} aria-keyshortcuts="." title={t('Next frame (.)')}>
           <ChevronRight aria-hidden="true" />
         </Button>
-        <Button type="button" size="icon-sm" variant="outline" onClick={() => playback.stepSeconds(1)} aria-label="Forward one second" aria-keyshortcuts=">" title="Forward one second (>)">
+        <Button type="button" size="icon-sm" variant="outline" onClick={() => playback.stepSeconds(1)} aria-label={t('Forward one second')} aria-keyshortcuts=">" title={t('Forward one second (>)')}>
           <ChevronsRight aria-hidden="true" />
         </Button>
       </div>
       {chapters.length > 0 && (
         <div className="flex min-w-0 items-center gap-1">
-          <Button type="button" size="icon-sm" variant="outline" onClick={() => previousTarget !== null && playback.seek(previousTarget)} disabled={previousTarget === null} aria-label="Previous chapter" aria-keyshortcuts="[" title="Previous chapter ([)">
+          <Button type="button" size="icon-sm" variant="outline" onClick={() => previousTarget !== null && playback.seek(previousTarget)} disabled={previousTarget === null} aria-label={t('Previous chapter')} aria-keyshortcuts="[" title={t('Previous chapter ([)')}>
             <SkipBack aria-hidden="true" />
           </Button>
-          <Button type="button" size="icon-sm" variant="outline" onClick={() => nextTarget !== null && playback.seek(nextTarget)} disabled={nextTarget === null} aria-label="Next chapter" aria-keyshortcuts="]" title="Next chapter (])">
+          <Button type="button" size="icon-sm" variant="outline" onClick={() => nextTarget !== null && playback.seek(nextTarget)} disabled={nextTarget === null} aria-label={t('Next chapter')} aria-keyshortcuts="]" title={t('Next chapter (])')}>
             <SkipForward aria-hidden="true" />
           </Button>
           {currentChapter !== undefined && <span className="truncate text-sm" aria-live="polite">{currentChapter.title}</span>}
         </div>
       )}
       {onSaveMoment !== undefined && (
-        <Button type="button" size="sm" variant="outline" onClick={onSaveMoment} aria-keyshortcuts="S" title="Save this frame as a moment (S)">
-          <Camera aria-hidden="true" /> Save moment
+        <Button type="button" size="sm" variant="outline" onClick={onSaveMoment} aria-keyshortcuts="S" title={t('Save this frame as a moment (S)')}>
+          <Camera aria-hidden="true" />{' '}{t('Save moment')}
         </Button>
       )}
       <Button type="button" size="sm" variant="ghost" onClick={() => void copyLink()}>
-        <LinkIcon aria-hidden="true" /> Copy link at this time
+        <LinkIcon aria-hidden="true" />{' '}{t('Copy link at this time')}
       </Button>
       {resumeAt !== null && state.time < MIN_RESUME_SECONDS && (
         <Button type="button" size="sm" variant="secondary" onClick={resume}>
-          <RotateCcw aria-hidden="true" /> Resume at {formatClock(resumeAt)}
+          <RotateCcw aria-hidden="true" />{' '}{t('Resume at :resume_at', { resume_at: formatClock(resumeAt) })}
         </Button>
       )}
     </div>

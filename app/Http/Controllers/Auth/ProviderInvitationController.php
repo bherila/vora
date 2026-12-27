@@ -60,7 +60,7 @@ class ProviderInvitationController extends Controller
         /** @var User $user */
         $user = $request->user();
         if (! $this->invitations->canInvite($user)) {
-            return $this->failure(403, ProviderInvitationService::NO_INVITES);
+            return $this->failure(403, ProviderInvitationService::noInvites());
         }
 
         $this->invitations->reserveBrowserActions($request->user());
@@ -126,10 +126,10 @@ class ProviderInvitationController extends Controller
         /** @var User $user */
         $user = $request->user();
         if ($inviteLink->oauth_provider !== SignIn::provider() || ($inviteLink->inviter_user_id !== $user->id && ! $user->isAdmin())) {
-            return $this->failure(404, 'Link not found.');
+            return $this->failure(404, __('Link not found.'));
         }
         if ($inviteLink->status !== InviteLink::ACTIVE) {
-            return $this->failure(409, 'This link can no longer be cancelled.');
+            return $this->failure(409, __('This link can no longer be cancelled.'));
         }
         $this->invitations->reserveBrowserActions($user);
         try {
@@ -138,7 +138,7 @@ class ProviderInvitationController extends Controller
             return $this->refused($refused);
         }
         if ($inviteLink->status === InviteLink::USED) {
-            return $this->failure(409, 'Someone already joined with this link.');
+            return $this->failure(409, __('Someone already joined with this link.'));
         }
 
         return $this->linkResponse($inviteLink, $user, 200);
@@ -175,10 +175,10 @@ class ProviderInvitationController extends Controller
     private function unmanageable(User $user, ProviderInvitation $invitation): ?JsonResponse
     {
         if ($invitation->oauth_provider !== SignIn::provider() || ! $this->invitations->canManage($user, $invitation)) {
-            return $this->failure(404, 'Invitation not found.');
+            return $this->failure(404, __('Invitation not found.'));
         }
         if ($invitation->status !== ProviderInvitation::PENDING) {
-            return $this->failure(409, 'This invitation is no longer pending.');
+            return $this->failure(409, __('This invitation is no longer pending.'));
         }
 
         return null;
@@ -195,22 +195,22 @@ class ProviderInvitationController extends Controller
     private function refused(ApplicationInvitationException $refused): JsonResponse
     {
         [$status, $message] = match (true) {
-            $refused instanceof ApplicationInvitationInvalid => [422, $refused->errors['email'][0] ?? 'Enter a valid email address.'],
-            $refused instanceof ApplicationInvitationRateLimited => [429, 'Too many invitations for now. Try again later.'],
-            $refused instanceof ApplicationInvitationActorNotEligible => [403, 'Your sign-in account cannot send invitations for this site.'],
+            $refused instanceof ApplicationInvitationInvalid => [422, $refused->errors['email'][0] ?? __('Enter a valid email address.')],
+            $refused instanceof ApplicationInvitationRateLimited => [429, __('Too many invitations for now. Try again later.')],
+            $refused instanceof ApplicationInvitationActorNotEligible => [403, __('Your sign-in account cannot send invitations for this site.')],
             $refused instanceof ApplicationInvitationNotPermitted => [403, match ($refused->error) {
-                ApplicationInvitationError::InviteAllowanceSpent => ProviderInvitationService::NO_INVITES,
-                ApplicationInvitationError::InviteAllowanceExpired => 'Your invites have expired. An administrator can issue you more.',
-                default => 'You cannot send invitations for this site.',
+                ApplicationInvitationError::InviteAllowanceSpent => ProviderInvitationService::noInvites(),
+                ApplicationInvitationError::InviteAllowanceExpired => __('Your invites have expired. An administrator can issue you more.'),
+                default => __('You cannot send invitations for this site.'),
             }],
             $refused instanceof ApplicationInvitationConflict => [409, match ($refused->error) {
-                ApplicationInvitationError::InvitationAccepted => 'This invitation was already accepted.',
-                ApplicationInvitationError::ConcurrentInvitation => 'Another invitation to this address was being sent at the same moment. Try again.',
-                default => 'This invitation is no longer pending.',
+                ApplicationInvitationError::InvitationAccepted => __('This invitation was already accepted.'),
+                ApplicationInvitationError::ConcurrentInvitation => __('Another invitation to this address was being sent at the same moment. Try again.'),
+                default => __('This invitation is no longer pending.'),
             }],
-            $refused instanceof ApplicationInvitationNotFound => [404, 'The sign-in provider has no record of this invitation.'],
-            $refused instanceof ApplicationInvitationMisconfigured => [503, 'Invitations are not available right now. Ask an administrator to check the sign-in provider settings.'],
-            default => [503, 'The sign-in provider is unavailable. Try again shortly.'],
+            $refused instanceof ApplicationInvitationNotFound => [404, __('The sign-in provider has no record of this invitation.')],
+            $refused instanceof ApplicationInvitationMisconfigured => [503, __('Invitations are not available right now. Ask an administrator to check the sign-in provider settings.')],
+            default => [503, __('The sign-in provider is unavailable. Try again shortly.')],
         };
         if ($status === 503) {
             // The reason and status only: never the address or a credential.

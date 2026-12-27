@@ -133,7 +133,7 @@ class MediaUploadService
                 // Bind the immutable event ACL before an object key or URL can
                 // escape. Admin membership edits lock users before this row too.
                 $event = Event::query()->whereKey($eventId)->lockForUpdate()->first();
-                abort_unless(app(EventAccess::class)->canView($user, $event), 404, 'Not found.');
+                abort_unless(app(EventAccess::class)->canView($user, $event), 404, __('Not found.'));
                 // The Event's capture-time rule, before any key or URL exists.
                 $eventCapturedAt = CaptureTime::parse($capturedAt, $event->timezone);
                 if (! $captureWindowExempt) {
@@ -780,7 +780,7 @@ class MediaUploadService
             $this->quota->lock($user);
             $this->lockUpload($media);
             abort_unless($media->user_id === $user->id
-                && ($media->supportsMultipartUpload() || $media->purpose === MediaPurpose::ProfilePicture), 404, 'Not found.');
+                && ($media->supportsMultipartUpload() || $media->purpose === MediaPurpose::ProfilePicture), 404, __('Not found.'));
             if ($media->isReady()) {
                 return false;
             }

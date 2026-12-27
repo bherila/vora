@@ -219,11 +219,11 @@ class ProfileContentController extends Controller
         $viewer = $this->viewAs->viewerFor($request, $user);
 
         if (! BlockGraph::canViewIdentity($viewer, $user->id)) {
-            abort(404, 'Not found.');
+            abort(404, __('Not found.'));
         }
 
         if (! $this->gate->canListContent($viewer, $user)) {
-            abort(403, 'Profile unavailable.');
+            abort(403, __('Profile unavailable.'));
         }
 
         return $viewer;
@@ -243,7 +243,7 @@ class ProfileContentController extends Controller
             return null;
         }
 
-        abort_unless(is_numeric($characterId), 404, 'Not found.');
+        abort_unless(is_numeric($characterId), 404, __('Not found.'));
 
         $viewer = $request->user();
         $mayResolveSeparate = ! $request->has('view_as') && $viewer instanceof User
@@ -254,7 +254,7 @@ class ProfileContentController extends Controller
             ->where('user_id', $user->id)
             ->when(! $mayResolveSeparate, fn ($query) => $query->where('is_linked', true))
             ->first();
-        abort_if($character === null, 404, 'Not found.');
+        abort_if($character === null, 404, __('Not found.'));
 
         return $character;
     }

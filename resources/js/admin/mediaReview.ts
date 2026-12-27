@@ -1,3 +1,5 @@
+import { t } from '@/lib/i18n';
+
 export type ReviewAction = 'approve' | 'reject';
 export const BULK_CONCURRENCY = 4;
 export const REVIEW_NOTE_LIMIT = 2000;
@@ -30,7 +32,7 @@ export async function runReviewBatch<T>(
         const error = await submit(item);
         if (error !== null) errors.push(error);
       } catch (error) {
-        errors.push(error instanceof Error ? error.message : typeof error === 'string' ? error : 'Review failed.');
+        errors.push(error instanceof Error ? error.message : typeof error === 'string' ? error : t('Review failed.'));
       }
       onProgress?.(++done);
     }

@@ -222,7 +222,7 @@ class InviteLinkTest extends TestCase
         $stale = User::query()->findOrFail($inviter->id);
         $inviter->forceFill(['is_disabled' => true])->save();
 
-        $this->expectExceptionMessage(ProviderInvitationService::NO_INVITES);
+        $this->expectExceptionMessage(ProviderInvitationService::noInvites());
         try {
             app(InviteLinkService::class)->create($stale);
         } finally {

@@ -7,6 +7,7 @@ import { BROWSING_PAGE_WIDTH } from '@/components/page-width';
 import { Button } from '@/components/ui/button';
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
+import { t, tc } from '@/lib/i18n';
 import type { BorderCrop } from '@/media/CroppedImage';
 import { safeInternalUrl } from '@/security/dom-url';
 import { type ProfileViewAs, ViewAsBanner } from '@/user/view-as-control';
@@ -69,8 +70,7 @@ function FollowerRow({ entry }: FollowerRowProps) {
           {follower.display_name}
         </a>
         <p className="text-xs text-muted-foreground">
-          Follower
-          {follower.restricted ? ' · Private profile' : ''}
+          {follower.restricted ? t('Follower · Private profile') : t('Follower')}
         </p>
       </div>
     </li>
@@ -103,7 +103,7 @@ export function PersonaFollowersView({ persona, initial, viewAs = null }: Person
       });
       setMeta(response.data.meta);
     } catch (error) {
-      toast.error(typeof error === 'string' ? error : 'Could not load more followers.');
+      toast.error(typeof error === 'string' ? error : t('Could not load more followers.'));
     } finally {
       setLoadingMore(false);
     }
@@ -113,27 +113,27 @@ export function PersonaFollowersView({ persona, initial, viewAs = null }: Person
     <main className={`${BROWSING_PAGE_WIDTH} space-y-6 px-4 py-8`}>
       {viewAs && <ViewAsBanner viewAs={viewAs} />}
       <a className="text-sm underline underline-offset-4" href={profileHref}>
-        ← Back to {persona.display_name}
+        {t('← Back to :name', { name: persona.display_name })}
       </a>
       <header className="flex items-center gap-4">
         <Avatar name={persona.display_name} src={persona.avatar_url} crop={persona.avatar_crop} sizeClassName="h-12 w-12" />
         <div className="min-w-0">
-          <h1 className="truncate text-2xl font-semibold">{persona.display_name}&apos;s followers</h1>
+          <h1 className="truncate text-2xl font-semibold">{t(':name\'s followers', { name: persona.display_name })}</h1>
           <p className="text-sm text-muted-foreground">
-            {count} {count === 1 ? 'person follows' : 'people follow'} {persona.display_name}.
+            {tc(':count person follows :name.|:count people follow :name.', count, { name: persona.display_name })}
           </p>
         </div>
       </header>
       {followers.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No followers yet.</p>
+        <p className="text-sm text-muted-foreground">{t('No followers yet.')}</p>
       ) : (
-        <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label={`${persona.display_name}'s followers`}>
+        <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label={t(':name\'s followers', { name: persona.display_name })}>
           {followers.map((entry) => <FollowerRow key={entry.follower.id} entry={entry} />)}
         </ul>
       )}
       {meta.has_more && (
         <Button type="button" variant="outline" className="w-full" disabled={loadingMore} onClick={() => void loadMore()}>
-          {loadingMore ? 'Loading…' : 'Load more'}
+          {loadingMore ? t('Loading…') : t('Load more')}
         </Button>
       )}
       <Toaster position="top-right" richColors closeButton />
@@ -151,7 +151,7 @@ export function PersonaFollowersPage() {
   if (!data) {
     return (
       <main className={`${BROWSING_PAGE_WIDTH} px-4 py-8`}>
-        <p role="alert" className="text-sm text-destructive">These followers could not be loaded. Reload the page to try again.</p>
+        <p role="alert" className="text-sm text-destructive">{t('These followers could not be loaded. Reload the page to try again.')}</p>
       </main>
     );
   }

@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { t } from '@/lib/i18n';
 
 import { storiesApi } from './api';
 import { CyoaGraphDiagram } from './CyoaGraphDiagram';
@@ -53,7 +54,7 @@ export function graphWarnings(nodes: EditorNode[], choices: EditorChoice[]): str
   });
 
   if (nodes.length > 0 && start === null) {
-    warnings.push('No start passage is selected.');
+    warnings.push(t('No start passage is selected.'));
   }
 
   const reachable = new Set<string>();
@@ -74,9 +75,9 @@ export function graphWarnings(nodes: EditorNode[], choices: EditorChoice[]): str
 
   const unreachableTitles = nodes
     .filter((node) => !reachable.has(node.key))
-    .map((node) => node.title || 'Untitled passage');
+    .map((node) => node.title || t('Untitled passage'));
   if (unreachableTitles.length > 0) {
-    warnings.push(`Unreachable passages: ${unreachableTitles.join(', ')}.`);
+    warnings.push(t('Unreachable passages: :unreachable_titles.', { unreachable_titles: unreachableTitles.join(', ') }));
   }
 
   // A node reaches an ending if it has a terminal choice (or no choices) or an
@@ -114,9 +115,9 @@ export function graphWarnings(nodes: EditorNode[], choices: EditorChoice[]): str
 
   const loopTitles = nodes
     .filter((node) => reachable.has(node.key) && !canReachEnding.has(node.key))
-    .map((node) => node.title || 'Untitled passage');
+    .map((node) => node.title || t('Untitled passage'));
   if (loopTitles.length > 0) {
-    warnings.push(`No ending can be reached from: ${loopTitles.join(', ')}.`);
+    warnings.push(t('No ending can be reached from: :loop_titles.', { loop_titles: loopTitles.join(', ') }));
   }
 
   return warnings;
@@ -198,7 +199,7 @@ export function CyoaGraphEditor({ story, onSaved }: CyoaGraphEditorProps) {
 
   const addChoice = (fromKey: string): void => {
     revision.current += 1;
-    setChoices((prev) => [...prev, { fromKey, toKey: null, label: 'Continue' }]);
+    setChoices((prev) => [...prev, { fromKey, toKey: null, label: t('Continue') }]);
   };
 
   const updateChoice = (index: number, patch: Partial<EditorChoice>): void => {
@@ -227,7 +228,7 @@ export function CyoaGraphEditor({ story, onSaved }: CyoaGraphEditorProps) {
       }));
       const choicePayload = choices
         .filter((c) => nodes.some((n) => n.key === c.fromKey))
-        .map((c, i) => ({ from: c.fromKey, to: c.toKey, label: c.label || 'Continue', position: i }));
+        .map((c, i) => ({ from: c.fromKey, to: c.toKey, label: c.label || t('Continue'), position: i }));
       const updated = await storiesApi.saveGraph(story.id, nodePayload, choicePayload);
       // Adopt the server-normalized graph (e.g. a promoted start passage, dropped
       // dangling edges) only if no follow-up graph edits need to be retained.
@@ -241,7 +242,7 @@ export function CyoaGraphEditor({ story, onSaved }: CyoaGraphEditorProps) {
       onSaved(updated);
       setSaved(true);
     } catch (e) {
-      setError(typeof e === 'string' ? e : 'Could not save the graph.');
+      setError(typeof e === 'string' ? e : t('Could not save the graph.'));
     } finally {
       setSaving(false);
     }
@@ -250,21 +251,21 @@ export function CyoaGraphEditor({ story, onSaved }: CyoaGraphEditorProps) {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h3 className="text-lg font-semibold">Passages &amp; choices</h3>
+        <h3 className="text-lg font-semibold">{t('Passages & choices')}</h3>
         <div className="flex items-center gap-2">
-          {!saving && (graphDirty || saved) && <span className="text-sm text-muted-foreground">{graphDirty ? 'Unsaved graph changes' : 'Saved'}</span>}
+          {!saving && (graphDirty || saved) && <span className="text-sm text-muted-foreground">{graphDirty ? t('Unsaved graph changes') : t('Saved')}</span>}
           <Button type="button" variant="outline" size="sm" onClick={addNode}>
-            <Plus className="mr-1 h-4 w-4" /> Add passage
+            <Plus className="mr-1 h-4 w-4" />{' '}{t('Add passage')}
           </Button>
           <Button type="button" size="sm" onClick={() => void save()} disabled={saving}>
-            {saving ? 'Saving…' : 'Save graph'}
+            {saving ? t('Saving…') : t('Save graph')}
           </Button>
         </div>
       </div>
       {error && <p className="text-sm text-destructive">{error}</p>}
       {warnings.length > 0 && (
         <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-100">
-          <p className="font-medium">Graph warnings</p>
+          <p className="font-medium">{t('Graph warnings')}</p>
           <ul className="mt-1 list-disc space-y-1 pl-5">
             {warnings.map((warning) => (
               <li key={warning}>{warning}</li>
@@ -276,7 +277,7 @@ export function CyoaGraphEditor({ story, onSaved }: CyoaGraphEditorProps) {
       <div className="grid gap-4 md:grid-cols-[220px_1fr]">
         {/* Passage list */}
         <div className="space-y-1 rounded-md border border-border p-2">
-          {nodes.length === 0 && <p className="p-2 text-sm text-muted-foreground">No passages yet.</p>}
+          {nodes.length === 0 && <p className="p-2 text-sm text-muted-foreground">{t('No passages yet.')}</p>}
           {nodes.map((n) => (
             <button
               key={n.key}
@@ -286,8 +287,8 @@ export function CyoaGraphEditor({ story, onSaved }: CyoaGraphEditorProps) {
                 n.key === selectedKey ? 'bg-accent text-accent-foreground' : 'hover:bg-muted'
               }`}
             >
-              <span className="truncate">{n.title || 'Untitled passage'}</span>
-              {n.is_start && <span className="ml-2 rounded bg-primary px-1 text-xs text-primary-foreground">start</span>}
+              <span className="truncate">{n.title || t('Untitled passage')}</span>
+              {n.is_start && <span className="ml-2 rounded bg-primary px-1 text-xs text-primary-foreground">{t('start')}</span>}
             </button>
           ))}
         </div>
@@ -295,13 +296,13 @@ export function CyoaGraphEditor({ story, onSaved }: CyoaGraphEditorProps) {
         {/* Selected passage editor */}
         <div className="space-y-3">
           {selected === null ? (
-            <p className="text-sm text-muted-foreground">Select or add a passage to edit it.</p>
+            <p className="text-sm text-muted-foreground">{t('Select or add a passage to edit it.')}</p>
           ) : (
             <>
               <div className="flex items-center gap-2">
                 <Input
                   value={selected.title}
-                  placeholder="Passage title"
+                  placeholder={t('Passage title')}
                   onChange={(e) => updateNode(selected.key, { title: e.target.value })}
                 />
                 <Button
@@ -309,37 +310,37 @@ export function CyoaGraphEditor({ story, onSaved }: CyoaGraphEditorProps) {
                   variant={selected.is_start ? 'default' : 'outline'}
                   size="sm"
                   onClick={() => setStart(selected.key)}
-                  title="Mark as the starting passage"
+                  title={t('Mark as the starting passage')}
                 >
-                  {selected.is_start ? <Check className="mr-1 h-4 w-4" /> : null} Start
+                  {selected.is_start ? <Check className="mr-1 h-4 w-4" /> : null}{' '}{t('Start')}
                 </Button>
-                <Button type="button" variant="destructive" size="sm" aria-label="Delete passage" onClick={() => removeNode(selected.key)}>
+                <Button type="button" variant="destructive" size="sm" aria-label={t('Delete passage')} onClick={() => removeNode(selected.key)}>
                   <Trash2 className="h-4 w-4" />
                 </Button>
               </div>
               <Textarea
                 value={selected.body}
-                placeholder="Passage text (markdown)…"
+                placeholder={t('Passage text (markdown)…')}
                 rows={6}
                 onChange={(e) => updateNode(selected.key, { body: e.target.value })}
               />
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-sm font-medium">Choices from this passage</h4>
+                  <h4 className="text-sm font-medium">{t('Choices from this passage')}</h4>
                   <Button type="button" variant="outline" size="sm" onClick={() => addChoice(selected.key)}>
-                    <Plus className="mr-1 h-4 w-4" /> Add choice
+                    <Plus className="mr-1 h-4 w-4" />{' '}{t('Add choice')}
                   </Button>
                 </div>
                 {selectedChoices.length === 0 && (
-                  <p className="text-sm text-muted-foreground">No choices — this passage is an ending.</p>
+                  <p className="text-sm text-muted-foreground">{t('No choices — this passage is an ending.')}</p>
                 )}
                 {choices.map((c, index) =>
                   c.fromKey === selected.key ? (
                     <div key={index} className="flex items-center gap-2">
                       <Input
                         value={c.label}
-                        placeholder="Choice label"
+                        placeholder={t('Choice label')}
                         onChange={(e) => updateChoice(index, { label: e.target.value })}
                       />
                       <select
@@ -347,12 +348,12 @@ export function CyoaGraphEditor({ story, onSaved }: CyoaGraphEditorProps) {
                         value={c.toKey ?? ''}
                         onChange={(e) => updateChoice(index, { toKey: e.target.value || null })}
                       >
-                        <option value="">(Ending)</option>
+                        <option value="">{t('(Ending)')}</option>
                         {nodes
                           .filter((n) => n.key !== selected.key)
                           .map((n) => (
                             <option key={n.key} value={n.key}>
-                              → {n.title || 'Untitled passage'}
+                              → {n.title || t('Untitled passage')}
                             </option>
                           ))}
                       </select>
@@ -371,7 +372,7 @@ export function CyoaGraphEditor({ story, onSaved }: CyoaGraphEditorProps) {
       <CyoaGraphDiagram
         nodes={nodes.map((n) => ({
           key: n.key,
-          title: n.title || 'Untitled',
+          title: n.title || t('Untitled'),
           is_start: n.is_start,
           position_x: n.position_x,
           position_y: n.position_y,

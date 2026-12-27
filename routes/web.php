@@ -52,6 +52,7 @@ use App\Http\Controllers\JoinController;
 use App\Http\Controllers\LibraryBulkController;
 use App\Http\Controllers\LibraryContentController;
 use App\Http\Controllers\LibraryController;
+use App\Http\Controllers\LocaleController;
 use App\Http\Controllers\MediaAssetController;
 use App\Http\Controllers\MediaController;
 use App\Http\Controllers\MediaShareLinkController;
@@ -135,6 +136,9 @@ Route::prefix('s/{token}')->where(['token' => '[A-Za-z0-9_-]{43}'])->group(funct
 Route::get('/login', [LoginController::class, 'show'])->middleware('guest')->name('login');
 
 require __DIR__.'/sign-in-links.php';
+
+// Open to everyone: the language menu is on signed-out pages and account gates too.
+Route::post('/api/locale', [LocaleController::class, 'update'])->middleware('throttle:30,1,locale')->name('locale.update');
 
 // The identity provider returns here. Not guest-only: the package refuses a
 // response for a flow this session did not start.

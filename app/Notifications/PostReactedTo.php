@@ -75,8 +75,8 @@ class PostReactedTo extends Notification implements RechecksPush, ShouldQueue
     public function toWebPush(object $notifiable, Notification $notification): WebPushMessage
     {
         $data = $this->toArray($notifiable);
-        $actor = (string) ($data['actor_name'] ?? 'Someone');
+        $actor = (string) ($data['actor_name'] ?? __('Someone'));
 
-        return $this->webPushMessage('New reaction', $actor.' reacted to your post.', $data);
+        return $this->webPushMessage(__('New reaction'), __(':actor reacted to your post.', ['actor' => $actor]), $data);
     }
 }

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { fetchWrapper } from '@/fetchWrapper';
 import { buildInterestTree, flattenInterestTree, getDepthPaddingClass, sortByName } from '@/interests/tree';
+import { t, tc } from '@/lib/i18n';
 
 interface InterestOption {
   id: number;
@@ -76,11 +77,11 @@ export function InterestPicker({ value, onChange, disabled = false }: InterestPi
   };
 
   if (loading) {
-    return <p className="text-sm text-muted-foreground">Loading interests…</p>;
+    return <p className="text-sm text-muted-foreground">{t('Loading interests…')}</p>;
   }
 
   if (interests.length === 0) {
-    return <p className="text-sm text-muted-foreground">No interests are available yet.</p>;
+    return <p className="text-sm text-muted-foreground">{t('No interests are available yet.')}</p>;
   }
 
   return (
@@ -88,7 +89,7 @@ export function InterestPicker({ value, onChange, disabled = false }: InterestPi
       <Input
         value={filter}
         onChange={(event) => setFilter(event.target.value)}
-        placeholder="Filter interests…"
+        placeholder={t('Filter interests…')}
         disabled={disabled}
       />
       <div className="max-h-48 overflow-y-auto rounded-md border border-input p-2">
@@ -103,10 +104,10 @@ export function InterestPicker({ value, onChange, disabled = false }: InterestPi
             <span>{interest.name}</span>
           </label>
         ))}
-        {visible.length === 0 && <p className="py-1 text-sm text-muted-foreground">No matches.</p>}
+        {visible.length === 0 && <p className="py-1 text-sm text-muted-foreground">{t('No matches.')}</p>}
       </div>
       {selected.size > 0 && (
-        <p className="text-xs text-muted-foreground">{selected.size} selected</p>
+        <p className="text-xs text-muted-foreground">{tc(':count selected', selected.size)}</p>
       )}
     </div>
   );

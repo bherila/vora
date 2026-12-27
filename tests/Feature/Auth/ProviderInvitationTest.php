@@ -309,7 +309,7 @@ class ProviderInvitationTest extends TestCase
             app(ProviderInvitationService::class)->create($guest, 'friend@example.test');
             $this->fail('A spent balance must be refused.');
         } catch (HttpException $refused) {
-            $this->assertSame([403, ProviderInvitationService::NO_INVITES], [$refused->getStatusCode(), $refused->getMessage()]);
+            $this->assertSame([403, ProviderInvitationService::noInvites()], [$refused->getStatusCode(), $refused->getMessage()]);
         }
         $this->provider->assertNothingRequested();
 

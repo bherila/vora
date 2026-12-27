@@ -321,13 +321,13 @@ class PlaceImportRuns
             || $preview->state !== PlaceImportRun::SUCCEEDED
             || ! $preview->dry_run
             || $preview->source !== 'admin') {
-            return 'That preview cannot be applied from this page. Preview again.';
+            return __('That preview cannot be applied from this page. Preview again.');
         }
         if ($this->importedSince($preview)) {
-            return 'The city list changed after that preview ran. Preview again.';
+            return __('The city list changed after that preview ran. Preview again.');
         }
         if ($preview->files_run_id === null || ! is_dir($this->filesDir($preview->files_run_id))) {
-            return 'The previewed files are no longer available. Preview again.';
+            return __('The previewed files are no longer available. Preview again.');
         }
 
         return $preview;
@@ -370,7 +370,7 @@ class PlaceImportRuns
         }
         $preview = PlaceImportRun::query()->find($run->preview_of);
         if (! $preview instanceof PlaceImportRun || $this->importedSince($preview, $run->id)) {
-            return 'The city list changed after that preview ran. Preview again.';
+            return __('The city list changed after that preview ran. Preview again.');
         }
 
         return null;

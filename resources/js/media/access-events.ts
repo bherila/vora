@@ -1,3 +1,4 @@
+import { formatLocale, t } from '@/lib/i18n';
 import { formatBytes } from '@/media/types';
 
 /** Records of who viewed, played or downloaded what. Admins only. */
@@ -13,26 +14,27 @@ export interface AccessEvent {
 }
 
 export const ACCESS_FILTERS: { kind: AccessKind | ''; label: string }[] = [
-  { kind: '', label: 'All' },
-  { kind: 'view', label: 'Views' },
-  { kind: 'play', label: 'Plays' },
-  { kind: 'download', label: 'Downloads' },
-  { kind: 'archive_download', label: 'In a ZIP' },
+  { kind: '', label: t('All') },
+  { kind: 'view', label: t('Views') },
+  { kind: 'play', label: t('Plays') },
+  { kind: 'download', label: t('Downloads') },
+  { kind: 'archive_download', label: t('In a ZIP') },
 ];
 
 export function describeAccess(event: AccessEvent): string {
   switch (event.kind) {
-    case 'view': return 'Viewed';
-    case 'play': return 'Played';
+    case 'view': return t('Viewed');
+    case 'play': return t('Played');
     case 'download':
     case 'archive_download': {
-      const how = event.kind === 'download' ? 'Downloaded' : 'Downloaded in a ZIP';
-      if (event.completed) return `${how} · ${formatBytes(event.bytes_sent)}`;
-      return `${how}, stopped at ${formatBytes(event.bytes_sent ?? 0)}`;
+      const zip = event.kind === 'archive_download';
+      if (event.completed) return `${zip ? t('Downloaded in a ZIP') : t('Downloaded')} · ${formatBytes(event.bytes_sent)}`;
+      const size = formatBytes(event.bytes_sent ?? 0);
+      return zip ? t('Downloaded in a ZIP, stopped at :size', { size }) : t('Downloaded, stopped at :size', { size });
     }
   }
 }
 
 export function formatAccessTime(at: string): string {
-  return new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  return new Date(at).toLocaleString(formatLocale(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }

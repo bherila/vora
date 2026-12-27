@@ -17,6 +17,7 @@ import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
 import { CharacterInterestsEditor } from '@/interests/character-interests-editor';
 import { type Audience } from '@/lib/audience';
+import { t } from '@/lib/i18n';
 import type { MediaItem } from '@/media/types';
 import { putToSignedUrl } from '@/media/upload';
 import { GENDER_OPTIONS, normalizeProfileOptionValue, USER_TYPE_OPTIONS } from '@/profile-options';
@@ -120,19 +121,19 @@ function LinkedSeparateField({ personaName, value, onChange, disabled }: LinkedS
   const options = [
     {
       linked: true,
-      title: 'Linked',
-      copy: `People visiting ${personaName} can see this persona is yours, and anyone who follows you will also see ${personaName}'s followers-only posts.`,
+      title: t('Linked'),
+      copy: t('People visiting :persona_name can see this persona is yours, and anyone who follows you will also see :persona_name\'s followers-only posts.', { persona_name: personaName }),
     },
     {
       linked: false,
-      title: 'Separate',
-      copy: `Nobody can tell ${personaName} is yours. ${personaName} builds a following from scratch.`,
+      title: t('Separate'),
+      copy: t('Nobody can tell :persona_name is yours. :persona_name builds a following from scratch.', { persona_name: personaName }),
     },
   ];
 
   return (
     <fieldset className="space-y-2">
-      <legend className="text-sm font-medium">Connection to your profile</legend>
+      <legend className="text-sm font-medium">{t('Connection to your profile')}</legend>
       <div className="grid gap-2 sm:grid-cols-2">
         {options.map((option) => (
           <label
@@ -205,22 +206,22 @@ export function PersonaEditorPage({
   };
 
   const confirmNavigation = (event: MouseEvent<HTMLAnchorElement>): void => {
-    if (dirtyRef.current && !window.confirm('Discard your unsaved changes to this persona?')) {
+    if (dirtyRef.current && !window.confirm(t('Discard your unsaved changes to this persona?'))) {
       event.preventDefault();
     }
   };
 
   const validate = (): boolean => {
     if (!form.display_name.trim()) {
-      setError('Character display name is required.');
+      setError(t('Character display name is required.'));
       return false;
     }
     if (form.gender === 'other' && !form.gender_other.trim()) {
-      setError('Please specify the character gender when choosing Other.');
+      setError(t('Please specify the character gender when choosing Other.'));
       return false;
     }
     if (form.user_type === 'other' && !form.user_type_other.trim()) {
-      setError('Please specify the character type when choosing Other.');
+      setError(t('Please specify the character type when choosing Other.'));
       return false;
     }
     return true;
@@ -258,9 +259,9 @@ export function PersonaEditorPage({
       }
       setCurrent(response.data);
       setForm(formFromCharacter(response.data));
-      setMessage('Persona saved.');
+      setMessage(t('Persona saved.'));
     } catch (err) {
-      setError(typeof err === 'string' ? err : 'Failed to save character.');
+      setError(typeof err === 'string' ? err : t('Failed to save character.'));
     } finally {
       setSaving(false);
     }
@@ -269,7 +270,7 @@ export function PersonaEditorPage({
   const handleProfilePicture = async (file: File | null): Promise<void> => {
     if (!file || current === null) return;
     if (!file.type.startsWith('image/')) {
-      setError('Character profile pictures must be images.');
+      setError(t('Character profile pictures must be images.'));
       return;
     }
 
@@ -284,9 +285,9 @@ export function PersonaEditorPage({
       await putToSignedUrl(created.upload_url, file, created.upload_headers, () => {});
       const completed = await fetchWrapper.post(`/api/characters/${current.id}/profile-picture/${created.data.id}/complete`, {}) as CharacterResponse;
       setCurrent(completed.data);
-      setMessage('Profile picture updated.');
+      setMessage(t('Profile picture updated.'));
     } catch (err) {
-      setError(typeof err === 'string' ? err : 'Failed to upload character profile picture.');
+      setError(typeof err === 'string' ? err : t('Failed to upload character profile picture.'));
     } finally {
       setUploading(false);
     }
@@ -299,15 +300,15 @@ export function PersonaEditorPage({
         href="/me"
         onClick={confirmNavigation}
       >
-        ← Back to profile
+        {t('← Back to profile')}
       </a>
       <Card>
         <CardHeader>
           <CardTitle>
-            <h1>{current === null ? 'New persona' : `Edit ${current.display_name}`}</h1>
+            <h1>{current === null ? t('New persona') : t('Edit :name', { name: current.display_name })}</h1>
           </CardTitle>
           <CardDescription>
-            A persona is a character of yours — it does not change your real user account profile.
+            {t('A persona is a character of yours — it does not change your real user account profile.')}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -316,11 +317,11 @@ export function PersonaEditorPage({
 
         <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void save(false); }}>
           <div className="space-y-1">
-            <Label htmlFor="character-display-name">Display name</Label>
+            <Label htmlFor="character-display-name">{t('Display name')}</Label>
             <Input id="character-display-name" value={form.display_name} onChange={(event) => updateForm({ display_name: event.target.value })} required />
           </div>
           <div className="space-y-1">
-            <Label htmlFor="character-description">Description</Label>
+            <Label htmlFor="character-description">{t('Description')}</Label>
             <Textarea id="character-description" value={form.description} onChange={(event) => updateForm({ description: event.target.value })} />
           </div>
           <AudienceField
@@ -329,7 +330,7 @@ export function PersonaEditorPage({
             selectedUserIds={form.audience_user_ids}
             onSelectedUserIdsChange={(ids) => updateForm({ audience_user_ids: ids })}
             disabled={saving}
-            label="Who can see this character?"
+            label={t('Who can see this character?')}
             specificRelationship="mutuals"
           />
           <div className="space-y-1">
@@ -339,30 +340,29 @@ export function PersonaEditorPage({
                 onCheckedChange={(checked) => updateForm({ discoverable: checked === true })}
                 disabled={saving}
               />
-              <span>Show this persona in Explore and People search</span>
+              <span>{t('Show this persona in Explore and People search')}</span>
             </label>
             <p className="text-xs text-muted-foreground">
-              When the audience is Everyone, this lists the persona in Explore and People search.
-              Turning it off removes those listings; a Linked persona may still appear on its owner&apos;s profile.
+              {t('When the audience is Everyone, this lists the persona in Explore and People search. Turning it off removes those listings; a Linked persona may still appear on its owner\'s profile.')}
             </p>
           </div>
           <LinkedSeparateField
-            personaName={form.display_name.trim() || 'this persona'}
+            personaName={form.display_name.trim() || t('this persona')}
             value={form.is_linked}
             onChange={(is_linked) => updateForm({ is_linked })}
             disabled={saving}
           />
-          <ProfileOptionButtonGroup legend="Gender" name="character-gender" options={GENDER_OPTIONS} value={form.gender} onChange={(value) => updateForm({ gender: value })} />
+          <ProfileOptionButtonGroup legend={t('Gender')} name="character-gender" options={GENDER_OPTIONS} value={form.gender} onChange={(value) => updateForm({ gender: value })} />
           {form.gender === 'other' && (
             <div className="space-y-1">
-              <Label htmlFor="character-gender-other">Other gender</Label>
+              <Label htmlFor="character-gender-other">{t('Other gender')}</Label>
               <Input id="character-gender-other" value={form.gender_other} onChange={(event) => updateForm({ gender_other: event.target.value })} required />
             </div>
           )}
-          <ProfileOptionButtonGroup legend="Type" name="character-user-type" options={USER_TYPE_OPTIONS} value={form.user_type} onChange={(value) => updateForm({ user_type: value })} />
+          <ProfileOptionButtonGroup legend={t('Type')} name="character-user-type" options={USER_TYPE_OPTIONS} value={form.user_type} onChange={(value) => updateForm({ user_type: value })} />
           {form.user_type === 'other' && (
             <div className="space-y-1">
-              <Label htmlFor="character-user-type-other">Other type</Label>
+              <Label htmlFor="character-user-type-other">{t('Other type')}</Label>
               <Input id="character-user-type-other" value={form.user_type_other} onChange={(event) => updateForm({ user_type_other: event.target.value })} required />
             </div>
           )}
@@ -374,7 +374,7 @@ export function PersonaEditorPage({
                   <RestrictionNotice restriction={uploadRestriction} />
                 ) : (
                   <div className="space-y-1">
-                    <Label htmlFor={`character-picture-${current.id}`}>Profile picture</Label>
+                    <Label htmlFor={`character-picture-${current.id}`}>{t('Profile picture')}</Label>
                     <Input id={`character-picture-${current.id}`} type="file" accept="image/*" disabled={uploading} onChange={(event) => void handleProfilePicture(event.target.files?.[0] ?? null)} />
                   </div>
                 )}
@@ -387,16 +387,16 @@ export function PersonaEditorPage({
             </div>
           ) : (
             <p className="border-t border-border pt-4 text-sm text-muted-foreground">
-              Save this persona to continue to its edit page, where you can add a profile picture and custom interests.
+              {t('Save this persona to continue to its edit page, where you can add a profile picture and custom interests.')}
             </p>
           )}
 
           <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
             <Button type="button" variant="ghost" asChild>
-              <a href="/me" onClick={confirmNavigation}>Cancel</a>
+              <a href="/me" onClick={confirmNavigation}>{t('Cancel')}</a>
             </Button>
-            {current === null && <Button type="button" variant="outline" disabled={saving} onClick={() => void save(true)}>Save &amp; add another</Button>}
-            <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save character'}</Button>
+            {current === null && <Button type="button" variant="outline" disabled={saving} onClick={() => void save(true)}>{t('Save & add another')}</Button>}
+            <Button type="submit" disabled={saving}>{saving ? t('Saving…') : t('Save character')}</Button>
           </div>
         </form>
         </CardContent>

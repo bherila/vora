@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
 import { type Audience } from '@/lib/audience';
+import { t } from '@/lib/i18n';
 import type { BorderCrop } from '@/media/CroppedImage';
 import { activeRestriction } from '@/restrictions';
 import { uploadProfilePicture } from '@/user/profile-picture';
@@ -23,7 +24,7 @@ export interface ProfileSetupData {
 }
 
 /** The step's opening line, shared by the /upload card and the dialog. */
-export const PROFILE_SETUP_INTRO = 'Your name and picture appear next to what you share.';
+export const PROFILE_SETUP_INTRO = t('Your name and picture appear next to what you share.');
 
 interface ProfileSetupStepProps {
   setup: ProfileSetupData;
@@ -49,7 +50,7 @@ interface ProfileSetupStepProps {
  * picker; posts, comments and follow requests show it in a dialog
  * (useProfileSetupGate).
  */
-export function ProfileSetupStep({ setup, onDone, onSkip = onDone, continueLabel = 'Continue to upload', variant = 'card' }: ProfileSetupStepProps) {
+export function ProfileSetupStep({ setup, onDone, onSkip = onDone, continueLabel = t('Continue to upload'), variant = 'card' }: ProfileSetupStepProps) {
   const uploadRestriction = activeRestriction('media.upload');
   const [displayName, setDisplayName] = useState(setup.display_name);
   const [audience, setAudience] = useState<Audience>(setup.profile_audience);
@@ -73,7 +74,7 @@ export function ProfileSetupStep({ setup, onDone, onSkip = onDone, continueLabel
     const file = files[0] ?? null;
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      setPictureError('Profile pictures must be images, not videos.');
+      setPictureError(t('Profile pictures must be images, not videos.'));
       setPictureMessage('');
       return;
     }
@@ -89,8 +90,8 @@ export function ProfileSetupStep({ setup, onDone, onSkip = onDone, continueLabel
     } catch (err) {
       setPreview(null);
       setPictureError(err instanceof DOMException && err.name === 'AbortError'
-        ? 'Profile picture upload canceled.'
-        : typeof err === 'string' ? err : 'Failed to upload profile picture.');
+        ? t('Profile picture upload canceled.')
+        : typeof err === 'string' ? err : t('Failed to upload profile picture.'));
     } finally {
       setPictureProgress(null);
       pictureAbortRef.current = null;
@@ -100,7 +101,7 @@ export function ProfileSetupStep({ setup, onDone, onSkip = onDone, continueLabel
   const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
     if (!displayName.trim()) {
-      setError('Add the name people will see.');
+      setError(t('Add the name people will see.'));
       return;
     }
 
@@ -115,7 +116,7 @@ export function ProfileSetupStep({ setup, onDone, onSkip = onDone, continueLabel
       await fetchWrapper.post('/api/account/profile-setup', {});
       onDone();
     } catch (err) {
-      setError(typeof err === 'string' ? err : 'Failed to save your profile.');
+      setError(typeof err === 'string' ? err : t('Failed to save your profile.'));
       setSaving(false);
     }
   };
@@ -123,15 +124,15 @@ export function ProfileSetupStep({ setup, onDone, onSkip = onDone, continueLabel
   return (
     <section
       aria-labelledby={variant === 'card' ? 'profile-setup-title' : undefined}
-      aria-label={variant === 'dialog' ? 'Profile' : undefined}
+      aria-label={variant === 'dialog' ? t('Profile') : undefined}
       className={variant === 'card' ? 'max-w-xl space-y-5 rounded-xl border bg-card p-5 text-card-foreground' : 'space-y-5'}
     >
       {variant === 'card' && (
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Before you share</p>
-          <h2 id="profile-setup-title" className="mt-1 text-xl font-semibold">How people will see you</h2>
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('Before you share')}</p>
+          <h2 id="profile-setup-title" className="mt-1 text-xl font-semibold">{t('How people will see you')}</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            {PROFILE_SETUP_INTRO} You choose who sees each upload on the next step.
+            {PROFILE_SETUP_INTRO} {t('You choose who sees each upload on the next step.')}
           </p>
         </div>
       )}
@@ -140,8 +141,8 @@ export function ProfileSetupStep({ setup, onDone, onSkip = onDone, continueLabel
         <div className="flex items-center gap-4">
           <Avatar name={displayName || setup.display_name} src={preview ?? setup.avatar_url} crop={preview ? null : setup.avatar_crop} sizeClassName="h-16 w-16" />
           <div>
-            <p className="font-medium">Profile picture</p>
-            <p className="text-sm text-muted-foreground">Optional. An admin reviews it before others see it.</p>
+            <p className="font-medium">{t('Profile picture')}</p>
+            <p className="text-sm text-muted-foreground">{t('Optional. An admin reviews it before others see it.')}</p>
           </div>
         </div>
         {pictureError && <Alert variant="destructive"><AlertDescription>{pictureError}</AlertDescription></Alert>}
@@ -150,14 +151,14 @@ export function ProfileSetupStep({ setup, onDone, onSkip = onDone, continueLabel
           <FileDropzone
             accept="image/*"
             files={[]}
-            label="Drop a profile picture here"
+            label={t('Drop a profile picture here')}
             onFilesChange={(files) => void onPictureChange(files)}
             disabled={saving}
-            helperText="One image. Drag and drop here, or click to browse."
+            helperText={t('One image. Drag and drop here, or click to browse.')}
           />
         )}
         {pictureUploading && (
-          <UploadProgress label="Uploading profile picture…" progress={pictureProgress} onCancel={() => pictureAbortRef.current?.abort()} />
+          <UploadProgress label={t('Uploading profile picture…')} progress={pictureProgress} onCancel={() => pictureAbortRef.current?.abort()} />
         )}
       </div>
 
@@ -165,7 +166,7 @@ export function ProfileSetupStep({ setup, onDone, onSkip = onDone, continueLabel
 
       <form className="space-y-4" onSubmit={(event) => void submit(event)}>
         <div className="space-y-1">
-          <Label htmlFor="profile-setup-name">Your name</Label>
+          <Label htmlFor="profile-setup-name">{t('Your name')}</Label>
           <Input id="profile-setup-name" value={displayName} onChange={(event) => setDisplayName(event.target.value)} autoComplete="nickname" maxLength={255} required />
         </div>
         <div className="space-y-1">
@@ -174,14 +175,14 @@ export function ProfileSetupStep({ setup, onDone, onSkip = onDone, continueLabel
             onAudienceChange={setAudience}
             selectedUserIds={audienceUserIds}
             onSelectedUserIdsChange={setAudienceUserIds}
-            label="Who can see your profile"
+            label={t('Who can see your profile')}
             disabled={saving}
           />
-          <p className="text-sm text-muted-foreground">Restricted profiles stay listed so people can ask to follow you; only your details are hidden.</p>
+          <p className="text-sm text-muted-foreground">{t('Restricted profiles stay listed so people can ask to follow you; only your details are hidden.')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <Button type="submit" disabled={saving || pictureUploading}>{saving ? 'Saving…' : continueLabel}</Button>
-          <Button type="button" variant="ghost" disabled={saving || pictureUploading} onClick={onSkip}>Skip for now</Button>
+          <Button type="submit" disabled={saving || pictureUploading}>{saving ? t('Saving…') : continueLabel}</Button>
+          <Button type="button" variant="ghost" disabled={saving || pictureUploading} onClick={onSkip}>{t('Skip for now')}</Button>
         </div>
       </form>
     </section>

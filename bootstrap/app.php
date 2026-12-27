@@ -7,11 +7,16 @@ use App\Http\Middleware\EnsureNotBanned;
 use App\Http\Middleware\EnsureNotDeactivated;
 use App\Http\Middleware\EnsureNotDisabled;
 use App\Http\Middleware\RequireProviderAccount;
+use App\Http\Middleware\SetLocale;
+use App\Http\Middleware\UseAccountLocale;
+use App\Support\FrameworkMessages;
 use App\Support\InstanceFeatures;
+use App\Support\Locales;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Routing\Middleware\SubstituteBindings;
+use Symfony\Component\HttpFoundation\Response;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -24,6 +29,10 @@ return Application::configure(basePath: dirname(__DIR__))
         // Validate the actual folder path, including significant spaces and
         // any control characters that trimming would silently remove.
         $middleware->trimStrings(except: ['source_path']);
+
+        // The language choice is shared with the embedded identity provider.
+        $middleware->encryptCookies(except: [Locales::COOKIE]);
+        $middleware->append(SetLocale::class);
 
         $middleware->redirectUsersTo(fn (): string => InstanceFeatures::homePath());
 
@@ -48,7 +57,9 @@ return Application::configure(basePath: dirname(__DIR__))
         // web surface — including the package auth endpoints (password/passkeys)
         // and the public home page a fresh login would otherwise land them on.
         $middleware->web(append: [
-            // First: a session the identity provider no longer vouches for ends
+            // Before the gates below, which already answer the person.
+            UseAccountLocale::class,
+            // First of the gates: a session the identity provider no longer vouches for ends
             // before any account gate or page sees it.
             RequireProviderAccount::class,
             // An admin-disabled account loses its session on any page, not
@@ -64,5 +75,5 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        //
+        $exceptions->respond(fn (Response $response): Response => FrameworkMessages::translate($response));
     })->create();

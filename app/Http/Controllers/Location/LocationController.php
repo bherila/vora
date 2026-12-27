@@ -66,8 +66,8 @@ class LocationController extends Controller
             if ($user->place_id !== null && ! Place::query()->whereKey($user->place_id)->exists()) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'That city was just removed from the list. Choose another.',
-                    'errors' => ['place_id' => ['That city was just removed from the list. Choose another.']],
+                    'message' => __('That city was just removed from the list. Choose another.'),
+                    'errors' => ['place_id' => [__('That city was just removed from the list. Choose another.')]],
                 ], 422);
             }
 
@@ -76,7 +76,7 @@ class LocationController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => $user->place_id === null ? 'Location removed.' : 'Location saved.',
+            'message' => $user->place_id === null ? __('Location removed.') : __('Location saved.'),
             'data' => $this->presenter->settings($user),
         ]);
     }

@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 
 import { Markdown } from '@/components/Markdown';
 import { Button } from '@/components/ui/button';
+import { t } from '@/lib/i18n';
 
 import type { StoryReader } from './types';
 
@@ -21,7 +22,7 @@ export function CyoaPlayer({ story }: CyoaPlayerProps) {
   const [ended, setEnded] = useState(false);
 
   if (startNode === null) {
-    return <p className="text-sm text-muted-foreground">This adventure has no passages yet.</p>;
+    return <p className="text-sm text-muted-foreground">{t('This adventure has no passages yet.')}</p>;
   }
 
   const restart = (): void => {
@@ -52,9 +53,9 @@ export function CyoaPlayer({ story }: CyoaPlayerProps) {
       <div className="space-y-2">
         {atEnding ? (
           <div className="space-y-3">
-            <p className="text-sm font-medium text-muted-foreground">The End.</p>
+            <p className="text-sm font-medium text-muted-foreground">{t('The End.')}</p>
             <Button type="button" variant="outline" onClick={restart}>
-              <RotateCcw className="mr-1 h-4 w-4" /> Start over
+              <RotateCcw className="mr-1 h-4 w-4" />{' '}{t('Start over')}
             </Button>
           </div>
         ) : (
@@ -74,7 +75,7 @@ export function CyoaPlayer({ story }: CyoaPlayerProps) {
 
       {!atEnding && current.id !== startNode.id && (
         <button type="button" className="text-xs text-muted-foreground underline underline-offset-4" onClick={restart}>
-          Restart from the beginning
+          {t('Restart from the beginning')}
         </button>
       )}
     </div>

@@ -4,6 +4,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Skeleton } from '@/components/ui/skeleton';
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
+import { t } from '@/lib/i18n';
 import { PROFILE_SETUP_INTRO, type ProfileSetupData, ProfileSetupStep } from '@/media/ProfileSetupStep';
 
 interface ProfileSetupInitialData {
@@ -109,13 +110,13 @@ function ProfileSetupDialog({ open, continueLabel, onSaved, onSkipped, onCancel 
     <Dialog open={open} onOpenChange={(next) => { if (!next) onCancel(); }}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>How people will see you</DialogTitle>
+          <DialogTitle>{t('How people will see you')}</DialogTitle>
           <DialogDescription>{PROFILE_SETUP_INTRO}</DialogDescription>
         </DialogHeader>
         {setup ? (
           <ProfileSetupStep setup={setup} variant="dialog" continueLabel={continueLabel} onDone={onSaved} onSkip={onSkipped} />
         ) : (
-          <div className="space-y-3" aria-busy="true" aria-label="Loading your profile">
+          <div className="space-y-3" aria-busy="true" aria-label={t('Loading your profile')}>
             <Skeleton className="h-16 w-16 rounded-full" />
             <Skeleton className="h-9 w-full" />
             <Skeleton className="h-9 w-full" />

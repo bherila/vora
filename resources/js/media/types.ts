@@ -1,9 +1,15 @@
 import type { Audience } from '@/lib/audience';
+import { formatNumber, t } from '@/lib/i18n';
 import type { BorderCrop } from '@/media/CroppedImage';
 import { uploadMimeType } from '@/media/fileTypes';
 
 export type { Audience };
 export type MediaTypeValue = 'photo' | 'video';
+
+export function mediaTypeLabel(type: MediaTypeValue): string {
+  return type === 'video' ? t('Video') : t('Photo');
+}
+
 export type MediaPurposeValue = 'gallery' | 'profile_picture' | 'library' | 'event';
 export type ModerationStatusValue = 'pending' | 'approved' | 'rejected' | 'hidden' | 'requested';
 
@@ -293,18 +299,22 @@ export interface VideoQuality {
   high_frame_rate: boolean;
 }
 
+function fixed(value: number, digits: number): string {
+  return formatNumber(value, { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
+}
+
 export function formatBytes(bytes: number | null): string {
   if (bytes === null) {
     return '—';
   }
   if (bytes >= 1024 ** 3) {
-    return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+    return t(':size GB', { size: fixed(bytes / 1024 ** 3, 2) });
   }
   if (bytes >= 1024 ** 2) {
-    return `${(bytes / 1024 ** 2).toFixed(2)} MB`;
+    return t(':size MB', { size: fixed(bytes / 1024 ** 2, 2) });
   }
   if (bytes >= 1024) {
-    return `${(bytes / 1024).toFixed(1)} KB`;
+    return t(':size KB', { size: fixed(bytes / 1024, 1) });
   }
-  return `${bytes} B`;
+  return t(':size B', { size: bytes });
 }

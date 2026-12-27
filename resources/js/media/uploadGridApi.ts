@@ -1,5 +1,6 @@
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
+import { t } from '@/lib/i18n';
 import type { Audience, MediaItem } from '@/media/types';
 import { withRetries } from '@/media/upload';
 import type { MediaUploadDestination } from '@/media/uploadDestination';
@@ -63,7 +64,7 @@ interface BatchPage {
 
 export async function fetchBatchPage(batch: string, page = 1): Promise<BatchPage> {
   const response = await fetchWrapper.get(`/api/uploads/batches/${encodeURIComponent(batch)}?page=${page}`) as BatchPage;
-  if (!Array.isArray(response?.data) || !response.meta) throw new Error('Could not confirm the remaining uploads.');
+  if (!Array.isArray(response?.data) || !response.meta) throw new Error(t('Could not confirm the remaining uploads.'));
   return response;
 }
 
@@ -71,7 +72,7 @@ export async function fetchBatchPage(batch: string, page = 1): Promise<BatchPage
  * Submit can move rows across page boundaries during recovery. */
 export async function fetchBatchMedia(batch: string): Promise<{ items: MediaItem[]; summary?: UnsubmittedBatch }> {
   const items: MediaItem[] = [];
-  const changed = new Error('These uploads changed. Reload to check which files remain.');
+  const changed = new Error(t('These uploads changed. Reload to check which files remain.'));
   const first = await fetchBatchPage(batch);
   for (let page = 1; page <= first.meta.last_page; page++) {
     const current = page === 1 ? first : await fetchBatchPage(batch, page);
@@ -105,7 +106,7 @@ export interface BatchState {
 export async function readBatchState(batch: string, needRows: (summary: UnsubmittedBatch | null) => boolean, signal?: AbortSignal): Promise<BatchState> {
   const read = (page: number): Promise<BatchPage> => withRetries(async () => {
     const response = await getUpload<BatchPage>(`/api/uploads/batches/${encodeURIComponent(batch)}?page=${page}`, signal);
-    if (!Array.isArray(response?.data) || !response.meta) throw new Error('Could not confirm the remaining uploads.');
+    if (!Array.isArray(response?.data) || !response.meta) throw new Error(t('Could not confirm the remaining uploads.'));
     return response;
   }, signal);
   const first = await read(1);
@@ -225,7 +226,7 @@ export async function submitUploads({ uploadBatch, destination, confirmShared, p
     const requestId = requestIds?.get(fingerprint) ?? newUuid();
     requestIds?.set(fingerprint, requestId);
     const response = await fetchWrapper.post('/api/uploads/commit', { ...payload, request_id: requestId }) as CommitResponse;
-    if (response?.data?.results?.length !== chunk.length) throw new Error('Could not confirm every file. Retry Submit.');
+    if (response?.data?.results?.length !== chunk.length) throw new Error(t('Could not confirm every file. Retry Submit.'));
     done += chunk.length;
     onChunk?.(done);
   }

@@ -57,6 +57,6 @@ class AbuseReportFiled extends Notification implements RechecksPush, ShouldQueue
 
     public function toWebPush(object $notifiable, Notification $notification): WebPushMessage
     {
-        return $this->webPushMessage('New abuse report', 'A new report is waiting for review.', $this->toArray($notifiable));
+        return $this->webPushMessage(__('New abuse report'), __('A new report is waiting for review.'), $this->toArray($notifiable));
     }
 }

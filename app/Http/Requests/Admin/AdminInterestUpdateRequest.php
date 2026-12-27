@@ -54,7 +54,7 @@ class AdminInterestUpdateRequest extends FormRequest
             }
 
             if ($this->wouldCreateCycle($interest, $parentId)) {
-                $validator->errors()->add('parent_interest_id', 'The parent interest cannot be a child of this interest.');
+                $validator->errors()->add('parent_interest_id', __('The parent interest cannot be a child of this interest.'));
             }
         });
     }

@@ -6,6 +6,8 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t } from '@/lib/i18n';
+import { tx } from '@/lib/i18n-rich';
 
 import { EventJoiningNotice, getEventJoiningUrl } from './event-joining';
 
@@ -36,9 +38,9 @@ export function VerifyEmailPage() {
 
     try {
       await fetchWrapper.post('/email/verification-notification', {});
-      setStatus('Verification link sent! Please check your inbox.');
+      setStatus(t('Verification link sent! Please check your inbox.'));
     } catch {
-      setStatus('Verification link sent! Please check your inbox.');
+      setStatus(t('Verification link sent! Please check your inbox.'));
     } finally {
       setLoading(false);
     }
@@ -57,15 +59,14 @@ export function VerifyEmailPage() {
     <div className="flex min-h-screen flex-col items-center justify-center p-4">
       <Card className="w-full max-w-md">
         <CardHeader className="space-y-1 text-center">
-          <CardTitle className="text-2xl font-bold">Verify Your Email</CardTitle>
+          <CardTitle className="text-2xl font-bold">{t('Verify Your Email')}</CardTitle>
           <CardDescription>
-            We&apos;ve sent a verification link to your email address. Please click the link to
-            activate your account.
+            {t('We\'ve sent a verification link to your email address. Please click the link to activate your account.')}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <EventJoiningNotice stage="verify" />
-          {verification && <p className="text-center text-sm">Sent to <strong className="break-all">{verification.email}</strong></p>}
+          {verification && <p className="text-center text-sm">{tx('Sent to :value', { value: <strong className="break-all">{verification.email}</strong> })}</p>}
           {status && (
             <Alert>
               <AlertDescription>{status}</AlertDescription>
@@ -73,14 +74,14 @@ export function VerifyEmailPage() {
           )}
 
           <p className="text-center text-sm text-muted-foreground">
-            Check your inbox and spam folder. If the address is wrong, correct it in your sign-in account and sign in again.
+            {t('Check your inbox and spam folder. If the address is wrong, correct it in your sign-in account and sign in again.')}
           </p>
 
-          <Button asChild className="w-full"><a href="/email/verify">I&apos;ve verified my email — continue</a></Button>
+          <Button asChild className="w-full"><a href="/email/verify">{t('I\'ve verified my email — continue')}</a></Button>
 
           <form onSubmit={(e) => void handleResend(e)}>
             <Button type="submit" variant="outline" className="w-full" disabled={loading}>
-              {loading ? 'Sending...' : 'Resend Verification Email'}
+              {loading ? t('Sending...') : t('Resend Verification Email')}
             </Button>
           </form>
 
@@ -90,7 +91,7 @@ export function VerifyEmailPage() {
             className="w-full"
             onClick={() => void handleLogout()}
           >
-            Log out
+            {t('Log out')}
           </Button>
         </CardContent>
       </Card>

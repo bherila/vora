@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Textarea } from '@/components/ui/textarea';
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
+import { t } from '@/lib/i18n';
 
 interface BannedInitialData {
   reason: string | null;
@@ -36,7 +37,7 @@ export function BannedPage() {
     setNotice('');
 
     if (!message.trim()) {
-      setError('Please describe your appeal.');
+      setError(t('Please describe your appeal.'));
       return;
     }
 
@@ -46,12 +47,12 @@ export function BannedPage() {
       if (response.success) {
         setAppealWaiting(true);
         setReviewedAt(null);
-        setNotice('Your appeal has been submitted. An administrator will review it.');
+        setNotice(t('Your appeal has been submitted. An administrator will review it.'));
       } else {
-        setError(response.message || 'Could not submit your appeal.');
+        setError(response.message || t('Could not submit your appeal.'));
       }
     } catch (err) {
-      setError(typeof err === 'string' ? err : 'Could not submit your appeal.');
+      setError(typeof err === 'string' ? err : t('Could not submit your appeal.'));
     } finally {
       setBusy(false);
     }
@@ -65,10 +66,10 @@ export function BannedPage() {
       if (response.success) {
         window.location.href = '/account/deactivated';
       } else {
-        setError(response.message || 'Could not deactivate your account.');
+        setError(response.message || t('Could not deactivate your account.'));
       }
     } catch (err) {
-      setError(typeof err === 'string' ? err : 'Could not deactivate your account.');
+      setError(typeof err === 'string' ? err : t('Could not deactivate your account.'));
     } finally {
       setBusy(false);
     }
@@ -76,7 +77,7 @@ export function BannedPage() {
 
   const deleteAccount = async () => {
     setError('');
-    if (!window.confirm('Permanently delete your account? This cannot be undone by you.')) {
+    if (!window.confirm(t('Permanently delete your account? This cannot be undone by you.'))) {
       return;
     }
 
@@ -86,10 +87,10 @@ export function BannedPage() {
       if (response.success) {
         window.location.href = '/';
       } else {
-        setError(response.message || 'Could not delete your account.');
+        setError(response.message || t('Could not delete your account.'));
       }
     } catch (err) {
-      setError(typeof err === 'string' ? err : 'Could not delete your account.');
+      setError(typeof err === 'string' ? err : t('Could not delete your account.'));
     } finally {
       setBusy(false);
     }
@@ -99,17 +100,16 @@ export function BannedPage() {
     <div className="flex min-h-screen flex-col items-center justify-center p-4">
       <Card className="w-full max-w-md">
         <CardHeader className="space-y-1 text-center">
-          <CardTitle className="text-2xl font-bold">Your account is banned</CardTitle>
+          <CardTitle className="text-2xl font-bold">{t('Your account is banned')}</CardTitle>
           <CardDescription>
-            You can still sign in, but you cannot use the app while banned. You may appeal, deactivate, or delete
-            your account.
+            {t('You can still sign in, but you cannot use the app while banned. You may appeal, deactivate, or delete your account.')}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           {initialData.reason && (
             <Alert>
               <AlertDescription>
-                <span className="font-medium">Reason:</span> {initialData.reason}
+                <span className="font-medium">{t('Reason:')}</span> {initialData.reason}
               </AlertDescription>
             </Alert>
           )}
@@ -130,33 +130,33 @@ export function BannedPage() {
 
           <form onSubmit={(e) => void submitAppeal(e)} className="space-y-2">
             <label htmlFor="appeal" className="text-sm font-medium">
-              Appeal to the administrator
+              {t('Appeal to the administrator')}
             </label>
             <Textarea
               id="appeal"
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               rows={5}
-              placeholder="Explain why your account should be reinstated."
+              placeholder={t('Explain why your account should be reinstated.')}
             />
             <Button type="submit" className="w-full" disabled={busy}>
-              {appealWaiting ? 'Update appeal' : reviewedAt ? 'Send new appeal' : 'Submit appeal'}
+              {appealWaiting ? t('Update appeal') : reviewedAt ? t('Send new appeal') : t('Submit appeal')}
             </Button>
           </form>
 
           <div className="border-t pt-4">
             <p className="mb-3 text-sm text-muted-foreground">
-              You can also remove your account from public view or delete it entirely.
+              {t('You can also remove your account from public view or delete it entirely.')}
             </p>
             <div className="flex flex-col gap-2">
               <Button type="button" variant="outline" asChild>
-                <a href="/api/account/export">Download my data</a>
+                <a href="/api/account/export">{t('Download my data')}</a>
               </Button>
               <Button type="button" variant="outline" onClick={() => void deactivate()} disabled={busy}>
-                Deactivate account
+                {t('Deactivate account')}
               </Button>
               <Button type="button" variant="destructive" onClick={() => void deleteAccount()} disabled={busy}>
-                Delete account
+                {t('Delete account')}
               </Button>
             </div>
           </div>

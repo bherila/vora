@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 
+import { t } from '@/lib/i18n';
 import { withRetries } from '@/media/upload';
 import { postUpload } from '@/media/uploadRequest';
 import type { GridTile } from '@/media/useUploadGrid';
@@ -34,7 +35,7 @@ async function checkDrafts(event: string, ulids: string[], signal: AbortSignal):
   for (let start = 0; start < ulids.length; start += 100) {
     const body = { destination: { kind: 'event', ulid: event }, draft_ulids: ulids.slice(start, start + 100) };
     const result = await withRetries(() => postUpload<DraftCheckResponse>('/api/uploads/duplicates', body, signal, 15_000), signal);
-    if (!Array.isArray(result.already_in_event)) throw new Error('Could not check event uploads.');
+    if (!Array.isArray(result.already_in_event)) throw new Error(t('Could not check event uploads.'));
     for (const id of result.already_in_event) found.already.add(id);
     for (const { ulid, message } of result.outside_window ?? []) found.outside.set(ulid, message);
   }

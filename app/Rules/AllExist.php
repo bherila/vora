@@ -7,6 +7,7 @@ use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Contracts\Validation\ValidatorAwareRule;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Lang;
 use Illuminate\Validation\Validator;
 
 /**
@@ -67,12 +68,20 @@ final class AllExist implements ValidationRule, ValidatorAwareRule
             }
 
             $path = $attribute.'.'.$index.($this->key === null ? '' : '.'.$this->key);
-            $message = 'The selected '.str_replace('_', ' ', $this->key ?? $attribute).' is invalid.';
+            $message = __('validation.exists', ['attribute' => $this->label($this->key ?? $attribute)]);
             if ($this->validator !== null) {
                 $this->validator->errors()->add($path, $message);
             } else {
                 $fail($message);
             }
         }
+    }
+
+    /** The field's name in the reader's language, as Laravel gives it to its own rules. */
+    private function label(string $field): string
+    {
+        $key = "validation.attributes.{$field}";
+
+        return Lang::has($key) ? (string) Lang::get($key) : str_replace('_', ' ', $field);
     }
 }

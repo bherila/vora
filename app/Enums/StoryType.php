@@ -15,8 +15,8 @@ enum StoryType: string
     public function label(): string
     {
         return match ($this) {
-            self::LongForm => 'Long form',
-            self::Cyoa => 'Choose your own adventure',
+            self::LongForm => __('Long form'),
+            self::Cyoa => __('Choose your own adventure'),
         };
     }
 

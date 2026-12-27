@@ -11,6 +11,7 @@ jest.mock('@/chat/Photos', () => ({
 }));
 
 jest.mock('@/chat/api', () => ({
+  ATTACHMENT_BODY: 'Private attachment',
   ChatApiError: class ChatApiError extends Error {
     constructor(message: string, public readonly status: number) { super(message); }
   },

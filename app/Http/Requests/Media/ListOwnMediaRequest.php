@@ -59,7 +59,7 @@ class ListOwnMediaRequest extends ListMediaRequest
                 return;
             }
             if (! $this->user()?->characters()->whereKey((int) $postedAs)->exists()) {
-                $validator->errors()->add('posted_as', 'Choose one of your own personas.');
+                $validator->errors()->add('posted_as', __('Choose one of your own personas.'));
             }
         }];
     }

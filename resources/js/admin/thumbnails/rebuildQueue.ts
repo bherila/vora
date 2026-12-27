@@ -1,3 +1,5 @@
+import { t } from '@/lib/i18n';
+
 /**
  * A bounded work queue for the admin thumbnail rebuild page: runs a worker for
  * each item with at most `concurrency` in flight, reports every item's state,
@@ -33,7 +35,7 @@ export type QueueWorker<T> = (item: T, signal: AbortSignal, step: (label: string
 function errorMessage(error: unknown): string {
   if (error instanceof Error && error.message !== '') return error.message;
   if (typeof error === 'string' && error !== '') return error;
-  return 'The rebuild failed.';
+  return t('The rebuild failed.');
 }
 
 export async function runQueue<T extends { id: number }>(
@@ -55,7 +57,7 @@ export async function runQueue<T extends { id: number }>(
         onUpdate({ id: item.id, status: 'stopped' });
         continue;
       }
-      onUpdate({ id: item.id, status: 'running', step: 'Starting' });
+      onUpdate({ id: item.id, status: 'running', step: t('Starting') });
       try {
         await worker(item, signal, (label) => onUpdate({ id: item.id, status: 'running', step: label }));
         summary.done += 1;

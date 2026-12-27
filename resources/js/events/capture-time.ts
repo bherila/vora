@@ -1,4 +1,5 @@
 import type { EventMediaItem } from '@/events/types';
+import { formatLocale, t } from '@/lib/i18n';
 
 export interface GallerySection {
   startIndex: number;
@@ -47,15 +48,15 @@ export function gallerySections(items: EventMediaItem[], fallbackTimeZone?: stri
   for (const section of sections) {
     const first = section.items[0];
     if (section.key === 'undated' || !first?.gallery_at) {
-      section.label = 'Date unknown';
+      section.label = t('Date unknown');
       continue;
     }
     const timeZone = itemZone(first, fallbackTimeZone);
-    section.label = new Intl.DateTimeFormat(undefined, { timeZone, weekday: 'long', month: 'long', day: 'numeric' }).format(new Date(first.gallery_at));
+    section.label = new Intl.DateTimeFormat(formatLocale(), { timeZone, weekday: 'long', month: 'long', day: 'numeric' }).format(new Date(first.gallery_at));
     const times = section.items.map((item) => item.gallery_at).filter((value): value is string => !!value).map((value) => new Date(value));
     const earliest = new Date(Math.min(...times.map(Number)));
     const latest = new Date(Math.max(...times.map(Number)));
-    const time = new Intl.DateTimeFormat(undefined, { timeZone, hour: 'numeric', minute: '2-digit' });
+    const time = new Intl.DateTimeFormat(formatLocale(), { timeZone, hour: 'numeric', minute: '2-digit' });
     section.span = earliest.getTime() === latest.getTime() ? time.format(earliest) : time.formatRange(earliest, latest);
   }
   return sections;
@@ -65,5 +66,5 @@ export function gallerySections(items: EventMediaItem[], fallbackTimeZone?: stri
 export function takenLabel(item: EventMediaItem, fallbackTimeZone?: string): string | null {
   if (!item.taken_at || Number.isNaN(Date.parse(item.taken_at))) return null;
   const timeZone = itemZone(item, fallbackTimeZone);
-  return `Taken ${new Intl.DateTimeFormat(undefined, { timeZone, dateStyle: 'full', timeStyle: 'short' }).format(new Date(item.taken_at))}`;
+  return t('Taken :format', { format: new Intl.DateTimeFormat(formatLocale(), { timeZone, dateStyle: 'full', timeStyle: 'short' }).format(new Date(item.taken_at)) });
 }

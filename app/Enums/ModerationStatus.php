@@ -19,11 +19,11 @@ enum ModerationStatus: string
     public function label(): string
     {
         return match ($this) {
-            self::Pending => 'Pending review',
-            self::Approved => 'Approved',
-            self::Hidden => 'Hidden by admin',
-            self::Requested => 'Review requested',
-            self::Rejected => 'Rejected',
+            self::Pending => __('Pending review'),
+            self::Approved => __('Approved'),
+            self::Hidden => __('Hidden by admin'),
+            self::Requested => __('Review requested'),
+            self::Rejected => __('Rejected'),
         };
     }
 

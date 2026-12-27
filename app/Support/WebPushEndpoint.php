@@ -13,16 +13,16 @@ class WebPushEndpoint
     {
         $parsed = parse_url($endpoint);
         if (($parsed['scheme'] ?? null) !== 'https') {
-            return 'Push subscription endpoints must use HTTPS.';
+            return __('Push subscription endpoints must use HTTPS.');
         }
 
         if (isset($parsed['user']) || isset($parsed['pass']) || isset($parsed['port'])) {
-            return 'Push subscription endpoint host is not allowed.';
+            return __('Push subscription endpoint host is not allowed.');
         }
 
         $host = strtolower(rtrim((string) ($parsed['host'] ?? ''), '.'));
         if ($host === '' || ! self::isKnownPushService($host)) {
-            return 'Push subscription endpoint host is not allowed.';
+            return __('Push subscription endpoint host is not allowed.');
         }
 
         return null;

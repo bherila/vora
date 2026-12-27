@@ -55,7 +55,7 @@ class ProfileController extends Controller
         $user = $request->user();
 
         if (! $user instanceof User) {
-            return response()->json(['success' => false, 'message' => 'Unauthenticated.'], 401);
+            return response()->json(['success' => false, 'message' => __('Unauthenticated.')], 401);
         }
 
         $result = $this->uploads->createPendingUpload(
@@ -85,17 +85,17 @@ class ProfileController extends Controller
         $user = $request->user();
 
         if (! $user instanceof User) {
-            return response()->json(['success' => false, 'message' => 'Unauthenticated.'], 401);
+            return response()->json(['success' => false, 'message' => __('Unauthenticated.')], 401);
         }
 
         if ($media->user_id !== $user->id || ! $media->isProfilePicture()) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
 
         if (! $this->uploads->completeUpload($media)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Upload could not be verified — the file is missing or exceeds the size limit.',
+                'message' => __('Upload could not be verified — the file is missing or exceeds the size limit.'),
             ], 422);
         }
 
@@ -126,7 +126,7 @@ class ProfileController extends Controller
         $user = $request->user();
 
         if (! $user instanceof User) {
-            return response()->json(['success' => false, 'message' => 'Unauthenticated.'], 401);
+            return response()->json(['success' => false, 'message' => __('Unauthenticated.')], 401);
         }
 
         $mediaId = $user->profile_picture_media_id;
@@ -140,7 +140,7 @@ class ProfileController extends Controller
             }
         }
 
-        return response()->json(['success' => true, 'message' => 'Profile picture removed.']);
+        return response()->json(['success' => true, 'message' => __('Profile picture removed.')]);
     }
 
     /**
@@ -152,14 +152,14 @@ class ProfileController extends Controller
         $user = $request->user();
 
         if (! $user instanceof User) {
-            return response()->json(['success' => false, 'message' => 'Unauthenticated.'], 401);
+            return response()->json(['success' => false, 'message' => __('Unauthenticated.')], 401);
         }
 
         $user->deactivated_at = now();
         $user->saveOrFail();
         $this->chatState->touchUserAndPeers($user);
 
-        return response()->json(['success' => true, 'message' => 'Account deactivated.']);
+        return response()->json(['success' => true, 'message' => __('Account deactivated.')]);
     }
 
     /**
@@ -189,7 +189,7 @@ class ProfileController extends Controller
         $user = $request->user();
 
         if (! $user instanceof User) {
-            return response()->json(['success' => false, 'message' => 'Unauthenticated.'], 401);
+            return response()->json(['success' => false, 'message' => __('Unauthenticated.')], 401);
         }
 
         // Legal hold blocks deletion only, and is surfaced to the user only here
@@ -197,14 +197,14 @@ class ProfileController extends Controller
         if ($user->isOnLegalHold()) {
             return response()->json([
                 'success' => false,
-                'message' => 'Your account cannot be deleted at this time. Please contact support.',
+                'message' => __('Your account cannot be deleted at this time. Please contact support.'),
             ], 403);
         }
 
         // Protect the app from being left with no administrator who can restore
         // or manage accounts (mirrors the admin delete guards).
         if ($user->isPrimaryAdmin()) {
-            return response()->json(['success' => false, 'message' => 'The primary admin account cannot be deleted.'], 403);
+            return response()->json(['success' => false, 'message' => __('The primary admin account cannot be deleted.')], 403);
         }
 
         if ($user->isAdmin()) {
@@ -217,7 +217,7 @@ class ProfileController extends Controller
                 ->count();
 
             if ($otherActiveAdmins === 0) {
-                return response()->json(['success' => false, 'message' => 'You are the last administrator and cannot delete your account.'], 403);
+                return response()->json(['success' => false, 'message' => __('You are the last administrator and cannot delete your account.')], 403);
             }
         }
 
@@ -238,7 +238,7 @@ class ProfileController extends Controller
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
-        return response()->json(['success' => true, 'message' => 'Account deleted.']);
+        return response()->json(['success' => true, 'message' => __('Account deleted.')]);
     }
 
     /**
@@ -294,14 +294,14 @@ class ProfileController extends Controller
         $user = $request->user();
 
         if (! $user instanceof User) {
-            return response()->json(['success' => false, 'message' => 'Unauthenticated.'], 401);
+            return response()->json(['success' => false, 'message' => __('Unauthenticated.')], 401);
         }
 
         if (! $moderation->submitAppeal($user, $request->validated('message'))) {
-            return response()->json(['success' => false, 'message' => 'Your account has no active sanction to appeal.'], 422);
+            return response()->json(['success' => false, 'message' => __('Your account has no active sanction to appeal.')], 422);
         }
 
-        return response()->json(['success' => true, 'message' => 'Your appeal has been submitted.']);
+        return response()->json(['success' => true, 'message' => __('Your appeal has been submitted.')]);
     }
 
     public function update(UpdateProfileRequest $request): JsonResponse
@@ -309,7 +309,7 @@ class ProfileController extends Controller
         $user = $request->user();
 
         if (! $user instanceof User) {
-            return response()->json(['success' => false, 'message' => 'Unauthenticated.'], 401);
+            return response()->json(['success' => false, 'message' => __('Unauthenticated.')], 401);
         }
 
         $data = $request->validated();
@@ -319,7 +319,7 @@ class ProfileController extends Controller
         if ($nameChanged && $user->name_locked) {
             return response()->json([
                 'success' => false,
-                'message' => 'Your real name is locked and cannot be changed.',
+                'message' => __('Your real name is locked and cannot be changed.'),
             ], 403);
         }
 
@@ -331,8 +331,8 @@ class ProfileController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => $user->oauth_subject !== null
-                    ? 'Your email is managed by your sign-in provider.'
-                    : 'Your email cannot be changed while signed in with a break-glass link.',
+                    ? __('Your email is managed by your sign-in provider.')
+                    : __('Your email cannot be changed while signed in with a break-glass link.'),
             ], 403);
         }
 
@@ -395,7 +395,7 @@ class ProfileController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Account updated.',
+            'message' => __('Account updated.'),
             'data' => [
                 'name' => $user->name,
                 'display_name' => $user->display_name,
@@ -429,7 +429,7 @@ class ProfileController extends Controller
         $user = $request->user();
 
         if (! $user instanceof User) {
-            return response()->json(['success' => false, 'message' => 'Unauthenticated.'], 401);
+            return response()->json(['success' => false, 'message' => __('Unauthenticated.')], 401);
         }
 
         $user->load([

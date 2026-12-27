@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
+import { t } from '@/lib/i18n';
 import { PreviewControls } from '@/media/PreviewControls';
 import type { VideoChapter } from '@/media/types';
 import { VideoPlayback } from '@/media/videoPlayback';
@@ -143,7 +144,7 @@ export function HlsVideoPlayer({ src, className, onError, onPlayback, frameRate 
     <div className={preview ? 'relative h-full w-full min-w-0 max-h-full bg-black fullscreen:flex fullscreen:items-center fullscreen:[&_video]:max-h-full' : 'contents'}>
       <video ref={videoRef} controls={controls} playsInline className={className}
         {...(autoPlayMuted ? { autoPlay: true, muted: true } : {})} onEnded={onEnded}>
-        {trackSrc !== null && <track kind="chapters" src={trackSrc} srcLang="en" label="Chapters" default />}
+        {trackSrc !== null && <track kind="chapters" src={trackSrc} srcLang="en" label={t('Chapters')} default />}
       </video>
       {preview && attached?.src === src && <PreviewControls key={preview} playback={attached.playback} track={preview} chapters={chapters} />}
     </div>

@@ -111,7 +111,7 @@ class MediaController extends Controller implements HasMiddleware
             ->where('ulid', $ulid)
             ->first();
         if ($media === null) {
-            abort(404, 'Not found.');
+            abort(404, __('Not found.'));
         }
         $this->authorizeOr404('update', $media);
 
@@ -231,7 +231,7 @@ class MediaController extends Controller implements HasMiddleware
         if ($existing !== null) {
             return response()->json([
                 'success' => false,
-                'message' => 'You have already uploaded this file.',
+                'message' => __('You have already uploaded this file.'),
                 'duplicate' => ['id' => $existing->id, 'ulid' => $existing->ulid, 'title' => $existing->title],
             ], 409);
         }
@@ -297,16 +297,16 @@ class MediaController extends Controller implements HasMiddleware
         $this->authorizeOr404('complete', $media);
 
         if (! $media->supportsMultipartUpload()) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
 
         if (! (bool) config('media.multipart.enabled', true)) {
-            return response()->json(['success' => false, 'message' => 'Multipart uploads are disabled.'], 422);
+            return response()->json(['success' => false, 'message' => __('Multipart uploads are disabled.')], 422);
         }
 
         $session = $this->uploads->initMultipartUpload($media);
         if ($session === null) {
-            return response()->json(['success' => false, 'message' => 'This upload cannot start a multipart session.'], 422);
+            return response()->json(['success' => false, 'message' => __('This upload cannot start a multipart session.')], 422);
         }
 
         return response()->json(['success' => true, 'data' => $session]);
@@ -317,7 +317,7 @@ class MediaController extends Controller implements HasMiddleware
         $this->authorizeOr404('complete', $media);
 
         if (! $media->supportsMultipartUpload()) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
 
         $parts = $this->uploads->signedMultipartPartUrls(
@@ -328,7 +328,7 @@ class MediaController extends Controller implements HasMiddleware
         );
 
         if ($parts === null) {
-            return response()->json(['success' => false, 'message' => 'Multipart upload session was not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Multipart upload session was not found.')], 404);
         }
         // Signing more parts shows an opted-in reminder that the transfer is alive.
         $reminders->touch($media->user_id, $media->upload_batch);
@@ -341,7 +341,7 @@ class MediaController extends Controller implements HasMiddleware
         $this->authorizeOr404('complete', $media);
 
         if (! $media->supportsMultipartUpload()) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
         $this->refuseUnavailableDestination($media);
 
@@ -352,7 +352,7 @@ class MediaController extends Controller implements HasMiddleware
         );
 
         if (! $completed) {
-            return response()->json(['success' => false, 'message' => 'Multipart upload could not be completed. Check the file and your account storage limit.'], 422);
+            return response()->json(['success' => false, 'message' => __('Multipart upload could not be completed. Check the file and your account storage limit.')], 422);
         }
 
         $media->refresh()->load('interests');
@@ -368,11 +368,11 @@ class MediaController extends Controller implements HasMiddleware
         $this->authorizeOr404('complete', $media);
 
         if (! $media->supportsMultipartUpload()) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
 
         if (! $this->uploads->abortMultipartUpload($media, (string) $request->validated('upload_id'))) {
-            return response()->json(['success' => false, 'message' => 'Multipart upload session was not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Multipart upload session was not found.')], 404);
         }
 
         return response()->json(['success' => true]);
@@ -382,9 +382,9 @@ class MediaController extends Controller implements HasMiddleware
     {
         $this->authorizeOr404('complete', $media);
         abort_unless($media->user_id === $request->user()->id
-            && ($media->supportsMultipartUpload() || $media->purpose === MediaPurpose::ProfilePicture), 404, 'Not found.');
+            && ($media->supportsMultipartUpload() || $media->purpose === MediaPurpose::ProfilePicture), 404, __('Not found.'));
         if (! $this->uploads->cancelPendingUpload($request->user(), $media)) {
-            return response()->json(['success' => false, 'message' => 'A completed upload cannot be canceled.'], 409);
+            return response()->json(['success' => false, 'message' => __('A completed upload cannot be canceled.')], 409);
         }
 
         return response()->json(['success' => true]);
@@ -398,7 +398,7 @@ class MediaController extends Controller implements HasMiddleware
         $this->authorizeOr404('complete', $media);
 
         if (! $media->supportsMultipartUpload()) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
         $this->refuseUnavailableDestination($media);
 
@@ -406,8 +406,8 @@ class MediaController extends Controller implements HasMiddleware
             return response()->json([
                 'success' => false,
                 'message' => $media->requiresPhotoPreview()
-                    ? 'The HEIC/HEIF photo or its JPEG preview could not be verified. Please retry this photo.'
-                    : 'Upload could not be verified — the file is missing, exceeds the size limit, or would exceed your account storage limit.',
+                    ? __('The HEIC/HEIF photo or its JPEG preview could not be verified. Please retry this photo.')
+                    : __('Upload could not be verified — the file is missing, exceeds the size limit, or would exceed your account storage limit.'),
             ], 422);
         }
 
@@ -465,7 +465,7 @@ class MediaController extends Controller implements HasMiddleware
         $this->denyRestrictedNonOwnerView($request, $media);
 
         if (! $media->isGalleryMedia()) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
 
         $media->load('interests');
@@ -491,7 +491,7 @@ class MediaController extends Controller implements HasMiddleware
         // first() + a generic abort (not firstOrFail) so a missing ulid yields the
         // same body as a hidden one — firstOrFail leaks the model name.
         if ($media === null) {
-            abort(404, 'Not found.');
+            abort(404, __('Not found.'));
         }
         $this->authorizeOr404('view', $media);
         $this->denyRestrictedNonOwnerView($request, $media);
@@ -600,12 +600,12 @@ class MediaController extends Controller implements HasMiddleware
         $this->authorizeOr404('delete', $media);
 
         if (! in_array($media->purpose, [MediaPurpose::Gallery, MediaPurpose::Event], true)) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
 
         $this->media->softDelete($media);
 
-        return response()->json(['success' => true, 'message' => 'Media deleted.']);
+        return response()->json(['success' => true, 'message' => __('Media deleted.')]);
     }
 
     /**
@@ -618,7 +618,7 @@ class MediaController extends Controller implements HasMiddleware
         $this->authorizeOr404('update', $media);
 
         if (! $media->isGalleryMedia()) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
 
         $user = $request->user();
@@ -644,7 +644,7 @@ class MediaController extends Controller implements HasMiddleware
                 if ($media->character_id !== null) {
                     return response()->json([
                         'success' => false,
-                        'message' => 'Character media inherits character privacy. Detach the character to set privacy directly.',
+                        'message' => __('Character media inherits character privacy. Detach the character to set privacy directly.'),
                     ], 422);
                 }
                 $this->privacy->setPrivacy($media, $request->audience(), $request->discoverable(), $request->audienceUserIds());
@@ -670,7 +670,7 @@ class MediaController extends Controller implements HasMiddleware
     {
         $user = $request->user();
         if (! $user instanceof User) {
-            return response()->json(['success' => false, 'message' => 'Unauthenticated.'], 401);
+            return response()->json(['success' => false, 'message' => __('Unauthenticated.')], 401);
         }
 
         $action = $request->action();
@@ -703,7 +703,7 @@ class MediaController extends Controller implements HasMiddleware
                     $item->save();
                 } elseif ($action === BulkUpdateMediaRequest::ACTION_SET_PRIVACY) {
                     if ($item->character_id !== null) {
-                        throw ValidationException::withMessages(['media_ids' => 'Clear the character before editing privacy.']);
+                        throw ValidationException::withMessages(['media_ids' => __('Clear the character before editing privacy.')]);
                     }
                     $this->privacy->setPrivacy($item, $request->audience(), $request->discoverable(), $request->audienceUserIds());
                     $this->auditor->record($item, $user, $privacyBefore, $item->privacySnapshot(), $request);
@@ -729,7 +729,7 @@ class MediaController extends Controller implements HasMiddleware
     {
         $user = $request->user();
         if (! $user instanceof User) {
-            return response()->json(['success' => false, 'message' => 'Unauthenticated.'], 401);
+            return response()->json(['success' => false, 'message' => __('Unauthenticated.')], 401);
         }
 
         $media = Media::query()
@@ -744,7 +744,7 @@ class MediaController extends Controller implements HasMiddleware
 
         return response()->json([
             'success' => true,
-            'message' => 'Media deleted.',
+            'message' => __('Media deleted.'),
             'deleted_count' => $media->count(),
         ]);
     }
@@ -761,29 +761,29 @@ class MediaController extends Controller implements HasMiddleware
         $this->denyRestrictedNonOwnerView($request, $media, $this->hls->keyId($path) !== null);
 
         if (! in_array($media->purpose, [MediaPurpose::Gallery, MediaPurpose::Event], true)) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
 
         if (! $media->type->isVideo()) {
-            return response()->json(['success' => false, 'message' => 'Not a video.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not a video.')], 404);
         }
 
         if (! $this->hls->isSafeRelativePath($path)) {
-            return response()->json(['success' => false, 'message' => 'Invalid path.'], 422);
+            return response()->json(['success' => false, 'message' => __('Invalid path.')], 422);
         }
         // Only playback files: metadata, scene analyses and frames have their
         // own access rules and must not be reachable by every viewer here.
         if (! $this->hls->isPlayerAssetPath($path)) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
 
         if (! $this->hls->ensureResolved($media)) {
-            return response()->json(['success' => false, 'message' => 'HLS not available for this video.'], 404);
+            return response()->json(['success' => false, 'message' => __('HLS not available for this video.')], 404);
         }
 
         if (($dkId = $this->hls->keyId($path)) !== null) {
             $key = $this->hls->dataKey($media, $dkId, false);
-            abort_if($key === null, 404, 'Not found.');
+            abort_if($key === null, 404, __('Not found.'));
             $this->auditPlayback($request, $media, 'hls_key', $path);
 
             return response($key, 200, ['Content-Type' => 'application/octet-stream', 'Cache-Control' => 'private, no-store']);
@@ -794,7 +794,7 @@ class MediaController extends Controller implements HasMiddleware
             $manifest = $this->hls->manifest($media, $path, fn (string $child): string => $base.'/'.$child);
 
             if ($manifest === null) {
-                return response()->json(['success' => false, 'message' => 'Manifest not found.'], 404);
+                return response()->json(['success' => false, 'message' => __('Manifest not found.')], 404);
             }
 
             $this->auditPlayback($request, $media, 'hls_manifest', $path, [
@@ -812,7 +812,7 @@ class MediaController extends Controller implements HasMiddleware
 
         $segment = $this->hls->segmentRedirect($media, $path);
         if ($segment === null) {
-            return response()->json(['success' => false, 'message' => 'Segment not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Segment not found.')], 404);
         }
 
         $this->auditPlayback($request, $media, 'hls_segment_redirect', $path);
@@ -832,18 +832,18 @@ class MediaController extends Controller implements HasMiddleware
         $this->denyRestrictedNonOwnerView($request, $media, $this->hls->keyId($path) !== null);
 
         if (! in_array($media->purpose, [MediaPurpose::Gallery, MediaPurpose::Event], true) || ! $media->hasLiveClip()) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
         if (! $this->hls->isSafeRelativePath($path)) {
-            return response()->json(['success' => false, 'message' => 'Invalid path.'], 422);
+            return response()->json(['success' => false, 'message' => __('Invalid path.')], 422);
         }
         if (! $this->hls->isPlayerAssetPath($path) || ! $this->hls->ensureLiveResolved($media)) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
 
         if (($dkId = $this->hls->keyId($path)) !== null) {
             $key = $this->hls->dataKey($media, $dkId, true);
-            abort_if($key === null, 404, 'Not found.');
+            abort_if($key === null, 404, __('Not found.'));
             $this->auditPlayback($request, $media, 'hls_key', $path);
 
             return response($key, 200, ['Content-Type' => 'application/octet-stream', 'Cache-Control' => 'private, no-store']);
@@ -853,7 +853,7 @@ class MediaController extends Controller implements HasMiddleware
             $base = route('media.live', ['media' => $media->id]);
             $manifest = $this->hls->liveManifest($media, $path, fn (string $child): string => $base.'/'.$child);
             if ($manifest === null) {
-                return response()->json(['success' => false, 'message' => 'Manifest not found.'], 404);
+                return response()->json(['success' => false, 'message' => __('Manifest not found.')], 404);
             }
             $this->auditPlayback($request, $media, 'live_manifest', $path);
 
@@ -865,7 +865,7 @@ class MediaController extends Controller implements HasMiddleware
 
         $segment = $this->hls->liveSegmentRedirect($media, $path);
         if ($segment === null) {
-            return response()->json(['success' => false, 'message' => 'Segment not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Segment not found.')], 404);
         }
         $this->auditPlayback($request, $media, 'live_segment_redirect', $path);
 
@@ -878,8 +878,8 @@ class MediaController extends Controller implements HasMiddleware
         if ($viewer instanceof User
             && $media->user_id !== $viewer->id
             && $this->restrictions->denies($viewer, RestrictionCapability::MediaView)) {
-            abort_if($hide, 404, 'Not found.');
-            abort(403, 'Your account is restricted from viewing media.');
+            abort_if($hide, 404, __('Not found.'));
+            abort(403, __('Your account is restricted from viewing media.'));
         }
     }
 

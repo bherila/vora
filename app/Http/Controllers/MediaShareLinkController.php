@@ -44,11 +44,11 @@ class MediaShareLinkController extends Controller
         $media = $this->media($ulid);
 
         if (! $this->links->canCreate($viewer, $media)) {
-            return response()->json(['success' => false, 'message' => 'You cannot create a public link to this item.'], 403);
+            return response()->json(['success' => false, 'message' => __('You cannot create a public link to this item.')], 403);
         }
         if ($this->links->activeCount($viewer, $media) >= ShareLinkService::MAX_ACTIVE_PER_ITEM
             || $this->links->activeCount($viewer) >= ShareLinkService::MAX_ACTIVE_PER_CREATOR) {
-            return response()->json(['success' => false, 'message' => 'Revoke an existing link before creating another.'], 422);
+            return response()->json(['success' => false, 'message' => __('Revoke an existing link before creating another.')], 422);
         }
 
         $created = $this->links->create(
@@ -64,7 +64,7 @@ class MediaShareLinkController extends Controller
     {
         $viewer = $this->viewer($request);
         $link = MediaShareLink::query()->where('ulid', $linkUlid)->with(['media', 'creator'])->first();
-        abort_unless($link instanceof MediaShareLink && $this->links->canRevoke($viewer, $link), 404, 'Not found.');
+        abort_unless($link instanceof MediaShareLink && $this->links->canRevoke($viewer, $link), 404, __('Not found.'));
 
         $this->links->revoke($link, $viewer);
 
@@ -83,7 +83,7 @@ class MediaShareLinkController extends Controller
     {
         $media = Media::query()->where('ulid', $ulid)->first();
         $this->authorizeOr404('view', $media);
-        abort_unless($media instanceof Media, 404, 'Not found.');
+        abort_unless($media instanceof Media, 404, __('Not found.'));
 
         return $media;
     }
@@ -107,7 +107,7 @@ class MediaShareLinkController extends Controller
             'last_viewed_at' => $link->last_viewed_at?->toIso8601String(),
             'created_at' => $link->created_at?->toIso8601String(),
             'created_by' => [
-                'display_name' => $creator instanceof User ? ($creator->display_name ?: 'Member') : 'Former member',
+                'display_name' => $creator instanceof User ? ($creator->display_name ?: __('Member')) : __('Former member'),
                 'is_self' => $mine,
             ],
         ];

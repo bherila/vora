@@ -13,7 +13,10 @@ use Illuminate\Validation\Validator;
 
 class EventUpdateRequest extends FormRequest
 {
-    public const WINDOW_NEEDS_DATES = 'Set both a start and an end to accept only photos and videos taken during the Event.';
+    public static function windowNeedsDates(): string
+    {
+        return __('Set both a start and an end to accept only photos and videos taken during the Event.');
+    }
 
     public function authorize(): bool
     {
@@ -52,11 +55,11 @@ class EventUpdateRequest extends FormRequest
             $start = $this->input('starts_at', $event instanceof Event ? $event->starts_at : null);
             $end = $this->input('ends_at', $event instanceof Event ? $event->ends_at : null);
             if ($start !== null && $end !== null && CarbonImmutable::parse($end)->lt(CarbonImmutable::parse($start))) {
-                $validator->errors()->add('ends_at', 'The end must be after the start.');
+                $validator->errors()->add('ends_at', __('The end must be after the start.'));
             }
             $window = $this->input('capture_window_hours', $event instanceof Event ? $event->capture_window_hours : null);
             if ($window !== null && ($start === null || $end === null)) {
-                $validator->errors()->add('capture_window_hours', self::WINDOW_NEEDS_DATES);
+                $validator->errors()->add('capture_window_hours', self::windowNeedsDates());
             }
         }];
     }

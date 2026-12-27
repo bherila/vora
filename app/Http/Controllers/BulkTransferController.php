@@ -51,14 +51,14 @@ class BulkTransferController extends Controller
     {
         $item = $selection->resolve($request->user(), 'library', [$ulid])->first();
         $media = $item instanceof LibraryItem ? $item->media : null;
-        abort_unless($media instanceof Media && $media->isReady(), 404, 'Not found.');
+        abort_unless($media instanceof Media && $media->isReady(), 404, __('Not found.'));
         if ($media->hasLiveClip()) {
             return app(BulkDownloadArchive::class)->response($request->user(), 'library', [$ulid], 'media-'.$media->ulid.'.zip');
         }
         $size = $storage->getFileSize($media->disk, $media->playbackObjectKey());
-        abort_unless($size !== null && $size > 0, 404, 'Not found.');
+        abort_unless($size !== null && $size > 0, 404, __('Not found.'));
         $stream = $storage->readStream($media->disk, $media->playbackObjectKey());
-        abort_unless(is_resource($stream), 404, 'Not found.');
+        abort_unless(is_resource($stream), 404, __('Not found.'));
         $finished = app(MediaAccessLog::class)->downloadStarted($request->user(), $media);
 
         return response()->streamDownload(static function () use ($stream, $finished, $size): void {
@@ -83,15 +83,15 @@ class BulkTransferController extends Controller
         $key = 'bulk-download:'.$token;
         $ticket = Cache::get($key);
         abort_unless(is_array($ticket) && $ticket['user_id'] === $request->user()->id
-            && hash_equals($ticket['session'], hash('sha256', $request->session()->getId())), 404, 'Not found.');
+            && hash_equals($ticket['session'], hash('sha256', $request->session()->getId())), 404, __('Not found.'));
         $lock = Cache::lock('bulk-download:user:'.$request->user()->id, 3600);
-        abort_unless($lock->get(), 429, 'A ZIP download is already running. Wait for it to finish.');
+        abort_unless($lock->get(), 429, __('A ZIP download is already running. Wait for it to finish.'));
         try {
             // Another request may have consumed this ticket while this request
             // was waiting to acquire the per-account lock.
             $ticket = Cache::get($key);
             abort_unless(is_array($ticket) && $ticket['user_id'] === $request->user()->id
-                && hash_equals($ticket['session'], hash('sha256', $request->session()->getId())), 404, 'Not found.');
+                && hash_equals($ticket['session'], hash('sha256', $request->session()->getId())), 404, __('Not found.'));
             $entries = $archive->preflight($request->user(), $ticket['source'], $ticket['ulids']);
             Cache::forget($key);
         } catch (Throwable $error) {

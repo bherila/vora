@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import type { EventMediaItem } from '@/events/types';
 import type { PhotoVersion, PhotoVersionsState } from '@/events/usePhotoVersions';
 import { severalUploaders, versionName, VersionThumb } from '@/events/version-parts';
+import { t, tc } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 /** The most versions one Ungroup takes out, as the organize endpoint allows. */
@@ -12,12 +13,12 @@ export const MAX_UNGROUP = 50;
 export type UngroupTileState = 'taking-out' | 'preferred' | 'admins-only' | 'has-to-stay' | 'stays';
 
 const stateLabel: Record<UngroupTileState, string> = {
-  'taking-out': 'Taking out',
+  'taking-out': t('Taking out'),
   // The tile's name already says Preferred.
-  preferred: 'Stays',
-  'admins-only': 'Admins only',
-  'has-to-stay': 'Has to stay',
-  stays: 'Stays',
+  preferred: t('Stays'),
+  'admins-only': t('Admins only'),
+  'has-to-stay': t('Has to stay'),
+  stays: t('Stays'),
 };
 
 /**
@@ -58,16 +59,16 @@ export function UngroupPanel({ versions, columns, marked, stageUlid, separable, 
   const count = marked.length;
   const locked = entries.some((entry) => ungroupTileState(entry, preferredUlid, marked, total, separable) === 'admins-only');
   const help = count
-    ? `${count} marked. ${count === 1 ? 'It becomes its own photo' : 'They become their own photos'}; nothing is deleted.`
-    : `Tap the versions to take out. The preferred version stays.${locked ? ' 🔒 is another uploader’s version: only Event admins can take it out.' : ''}`;
+    ? tc(':count marked. It becomes its own photo; nothing is deleted.|:count marked. They become their own photos; nothing is deleted.', count)
+    : locked ? t('Tap the versions to take out. The preferred version stays. 🔒 is another uploader’s version: only Event admins can take it out.') : t('Tap the versions to take out. The preferred version stays.');
 
   return <section aria-labelledby="ungroup-title" className="flex min-h-0 flex-1 flex-col gap-3">
     <div className="grid gap-1">
-      <h2 id="ungroup-title" className="text-base font-semibold">Ungroup</h2>
+      <h2 id="ungroup-title" className="text-base font-semibold">{t('Ungroup')}</h2>
       <p className="text-sm text-muted-foreground" aria-live="polite">{help}</p>
     </div>
     <div className="min-h-0 flex-1 overflow-y-auto p-1">
-      <ul aria-label="Versions to take out" className={cn('grid content-start gap-2.5', columns === 3 ? 'grid-cols-3' : 'grid-cols-4')}>
+      <ul aria-label={t('Versions to take out')} className={cn('grid content-start gap-2.5', columns === 3 ? 'grid-cols-3' : 'grid-cols-4')}>
         {entries.map((entry) => {
           const state = ungroupTileState(entry, preferredUlid, marked, total, separable);
           const toggles = state === 'taking-out' || state === 'stays';
@@ -102,16 +103,16 @@ export function UngroupPanel({ versions, columns, marked, stageUlid, separable, 
         })}
       </ul>
       {list?.hasMore && <Button type="button" variant="outline" size="sm" className="mt-3" disabled={busy || versions.loadingMore} onClick={versions.loadMore}>
-        {versions.loadingMore ? 'Loading…' : 'More versions'}
+        {versions.loadingMore ? t('Loading…') : t('More versions')}
       </Button>}
       {versions.moreError && <p role="alert" className="mt-2 text-sm text-destructive">{versions.moreError}</p>}
     </div>
-    {count >= MAX_UNGROUP && <p className="text-xs text-muted-foreground">Up to {MAX_UNGROUP} versions at a time.</p>}
+    {count >= MAX_UNGROUP && <p className="text-xs text-muted-foreground">{t('Up to :max_ungroup versions at a time.', { max_ungroup: MAX_UNGROUP })}</p>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     <div className="flex shrink-0 gap-2">
-      <Button type="button" variant="outline" className="flex-1" disabled={busy} onClick={onCancel}>Cancel</Button>
+      <Button type="button" variant="outline" className="flex-1" disabled={busy} onClick={onCancel}>{t('Cancel')}</Button>
       <Button type="button" className="flex-1" disabled={busy || count === 0} onClick={onCommit}>
-        {busy ? 'Ungrouping…' : count === 0 ? 'Ungroup' : `Ungroup ${count} ${count === 1 ? 'version' : 'versions'}`}
+        {busy ? t('Ungrouping…') : count === 0 ? t('Ungroup') : tc('Ungroup :count version|Ungroup :count versions', count)}
       </Button>
     </div>
   </section>;

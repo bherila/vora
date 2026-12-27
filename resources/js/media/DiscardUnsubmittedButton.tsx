@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t, tc } from '@/lib/i18n';
 
 /** The server deletes at most this many per request; a few rounds cover any realistic backlog. */
 const MAX_ROUNDS = 20;
@@ -36,7 +37,7 @@ interface DiscardUnsubmittedButtonProps {
  * submitted (still visible only to them), after a confirmation. Submitted
  * media is never touched; the server selects only unsubmitted rows.
  */
-export function DiscardUnsubmittedButton({ count, uploadBatch, label = 'Delete all not submitted', onDiscarded }: DiscardUnsubmittedButtonProps) {
+export function DiscardUnsubmittedButton({ count, uploadBatch, label = t('Delete all not submitted'), onDiscarded }: DiscardUnsubmittedButtonProps) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -49,21 +50,19 @@ export function DiscardUnsubmittedButton({ count, uploadBatch, label = 'Delete a
         deleted += response.deleted_count ?? 0;
         if ((response.remaining ?? 0) === 0) break;
         if (round === MAX_ROUNDS - 1 || !response.deleted_count) {
-          throw new Error('Some uploads remain private. Refresh and try again to delete the rest.');
+          throw new Error(t('Some uploads remain private. Refresh and try again to delete the rest.'));
         }
       }
-      toast.success(deleted === 1 ? 'Deleted 1 upload.' : `Deleted ${deleted} uploads.`);
+      toast.success(tc('Deleted 1 upload.|Deleted :count uploads.', deleted));
       setOpen(false);
       onDiscarded(deleted);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not delete the uploads.');
+      toast.error(error instanceof Error ? error.message : t('Could not delete the uploads.'));
       if (deleted > 0) onDiscarded(deleted);
     } finally {
       setBusy(false);
     }
   };
-
-  const files = count === 1 ? '1 upload' : `${count} uploads`;
 
   return (
     <AlertDialog open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }}>
@@ -72,16 +71,15 @@ export function DiscardUnsubmittedButton({ count, uploadBatch, label = 'Delete a
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Delete {files} you haven&rsquo;t submitted?</AlertDialogTitle>
+          <AlertDialogTitle>{tc('Delete :count upload you haven’t submitted?|Delete :count uploads you haven’t submitted?', count)}</AlertDialogTitle>
           <AlertDialogDescription>
-            {!uploadBatch && 'This deletes all unsubmitted uploads across all batches, including uploads hidden by filters. '}
-            Only you can see {count === 1 ? 'it' : 'them'}. Anything you&rsquo;ve already submitted stays as it is.
+            {!uploadBatch ? tc('This deletes all unsubmitted uploads across all batches, including uploads hidden by filters. Only you can see it. Anything you’ve already submitted stays as it is.|This deletes all unsubmitted uploads across all batches, including uploads hidden by filters. Only you can see them. Anything you’ve already submitted stays as it is.', count) : tc('Only you can see it. Anything you’ve already submitted stays as it is.|Only you can see them. Anything you’ve already submitted stays as it is.', count)}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel disabled={busy}>{t('Cancel')}</AlertDialogCancel>
           <Button type="button" variant="destructive" onClick={() => { void discard(); }} disabled={busy}>
-            {busy ? 'Deleting…' : `Delete ${files}`}
+            {busy ? t('Deleting…') : tc('Delete :count upload|Delete :count uploads', count)}
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>

@@ -50,11 +50,11 @@ class HiddenItemController extends Controller
         $viewer = $request->user();
         $media = Media::query()->where('ulid', $request->validated('media'))->first();
         if ($media instanceof Media && $media->user_id === $viewer->id && $viewer->can('view', $media)) {
-            return response()->json(['success' => false, 'message' => 'You can’t hide your own upload.'], 422);
+            return response()->json(['success' => false, 'message' => __('You can’t hide your own upload.')], 422);
         }
         // The same answer for a missing item and one this viewer cannot see.
         $media = $media === null ? null : $this->hidden->visible($viewer)->whereKey($media->id)->first();
-        abort_unless($media instanceof Media, 404, 'Not found.');
+        abort_unless($media instanceof Media, 404, __('Not found.'));
 
         $hide = $this->hidden->hide($viewer, $media, $request->validated('scope') === 'photo');
 
@@ -87,9 +87,9 @@ class HiddenItemController extends Controller
         if ($hides === []) {
             $own = Media::query()->whereIn('ulid', $ulids)->where('user_id', $viewer->id)->exists();
             // The same answer for missing items and ones this viewer cannot see.
-            abort_unless($own, 404, 'Not found.');
+            abort_unless($own, 404, __('Not found.'));
 
-            return response()->json(['success' => false, 'message' => 'You can’t hide your own uploads.'], 422);
+            return response()->json(['success' => false, 'message' => __('You can’t hide your own uploads.')], 422);
         }
 
         return response()->json(['success' => true, 'data' => [

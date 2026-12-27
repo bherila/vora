@@ -27,7 +27,7 @@ class LibraryService
             $user = $this->quota->lock($user);
             $media = Media::query()->where('ulid', $ulid)->lockForUpdate()->first();
             // Administrative review access is not ordinary viewing permission.
-            abort_unless($media instanceof Media && $this->access->canSaveMedia($user, $media), 404, 'Not found.');
+            abort_unless($media instanceof Media && $this->access->canSaveMedia($user, $media), 404, __('Not found.'));
 
             $item = $this->referenceMedia($user, $media);
             $this->addToCollection($user, $item, $collectionUlid);
@@ -52,7 +52,7 @@ class LibraryService
             // download path too, so it follows that item's download policy.
             abort_unless($this->access->canViewItem($user, $source)
                 && ($media === null || ($this->access->canViewMedia($user, $media)
-                    && ($source->user_id === $user->id || app(EventAccess::class)->canDownloadOriginal($user, $media)))), 404, 'Not found.');
+                    && ($source->user_id === $user->id || app(EventAccess::class)->canDownloadOriginal($user, $media)))), 404, __('Not found.'));
 
             if ($source->user_id === $user->id) {
                 $item = $source;
@@ -124,7 +124,7 @@ class LibraryService
             return;
         }
         $collection = $user->libraryCollections()->where('ulid', $ulid)->firstOrFail();
-        abort_unless($item->user_id === $user->id, 404, 'Not found.');
+        abort_unless($item->user_id === $user->id, 404, __('Not found.'));
         $collection->items()->syncWithoutDetaching([$item->id]);
     }
 

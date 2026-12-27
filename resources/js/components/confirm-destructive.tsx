@@ -10,6 +10,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { t } from '@/lib/i18n';
 
 interface ConfirmDestructiveProps {
   open: boolean;
@@ -43,7 +44,7 @@ export function ConfirmDestructive({ open, title, description, confirmLabel, bus
         </AlertDialogHeader>
         {children}
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel disabled={busy}>{t('Cancel')}</AlertDialogCancel>
           <Button type="button" variant="destructive" disabled={busy || confirmDisabled} onClick={onConfirm} data-test={confirmTestId}>
             {confirmLabel}
           </Button>

@@ -19,6 +19,6 @@ abstract class Controller
      */
     protected function authorizeOr404(string $ability, ?Model $model): void
     {
-        abort_unless($model !== null && Gate::allows($ability, $model), 404, 'Not found.');
+        abort_unless($model !== null && Gate::allows($ability, $model), 404, __('Not found.'));
     }
 }

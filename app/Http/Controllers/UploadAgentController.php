@@ -42,7 +42,7 @@ final class UploadAgentController
     {
         $this->connection->disconnect($request->user());
 
-        return $this->page(['connected' => false, 'message' => 'Manual access revoked. Its pending reviews have expired.']);
+        return $this->page(['connected' => false, 'message' => __('Manual access revoked. Its pending reviews have expired.')]);
     }
 
     public function review(Request $request, string $id): Response
@@ -57,7 +57,7 @@ final class UploadAgentController
         $result = $this->processReview($request->user(), $id, $request->validated('confirmation'));
 
         return $result instanceof Response ? $result : redirect()->route('upload-agent.show', [], 303)
-            ->with('upload_agent_result', 'Review complete. Your confirmed changes have been applied.');
+            ->with('upload_agent_result', __('Review complete. Your confirmed changes have been applied.'));
     }
 
     /** @return array<string, mixed>|Response */
@@ -76,8 +76,8 @@ final class UploadAgentController
             $applied = UploadSubmitRequest::query()->where('user_id', $owner->id)->where('request_id', $id)->exists();
 
             return $this->page(['message' => $applied
-                ? 'This list was already applied. No changes were repeated.'
-                : 'This preview is no longer valid. Ask for a new preview.'], 409);
+                ? __('This list was already applied. No changes were repeated.')
+                : __('This preview is no longer valid. Ask for a new preview.')], 409);
         }
     }
 

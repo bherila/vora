@@ -153,7 +153,7 @@ final class RateLimits
             ->by('admin-invites-issue-all:'.self::subject($request))
             ->response(fn (Request $request, array $headers) => response()->json([
                 'success' => false,
-                'message' => 'Invites can be issued to everyone '.self::ADMIN_INVITES_ISSUE_ALL_PER_HOUR.' times an hour. Try again later.',
+                'message' => trans_choice('Invites can be issued to everyone once an hour. Try again later.|Invites can be issued to everyone :count times an hour. Try again later.', self::ADMIN_INVITES_ISSUE_ALL_PER_HOUR),
             ], 429, $headers)));
         RateLimiter::for('admin-user-invites', fn (Request $request): Limit => Limit::perMinute(self::ADMIN_USER_INVITES_PER_MINUTE)
             ->by('admin-user-invites:'.self::subject($request)));
@@ -164,7 +164,7 @@ final class RateLimits
             ->by('account-appeal:'.self::subject($request))
             ->response(fn (Request $request, array $headers) => response()->json([
                 'success' => false,
-                'message' => 'You have changed your appeal several times. Try again later.',
+                'message' => __('You have changed your appeal several times. Try again later.'),
             ], 429, $headers)));
 
         foreach (self::ADMIN_DERIVATIVE_PER_MINUTE as $name => $perMinute) {
@@ -211,7 +211,7 @@ final class RateLimits
                         ]);
                     }
 
-                    return response()->json(['message' => 'Too Many Attempts.'], 429, $headers);
+                    return response()->json(['message' => __('Too Many Attempts.')], 429, $headers);
                 });
         });
     }

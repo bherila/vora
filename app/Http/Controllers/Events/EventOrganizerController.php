@@ -59,7 +59,7 @@ class EventOrganizerController extends Controller
             $events = Event::query()->where('visibility', EventVisibility::Specific)->orderBy('id')->lockForUpdate()->get();
             // Recheck after locking: visibility may have changed since validation.
             abort_unless(count(array_intersect($selected, $events->pluck('ulid')->all())) === count($selected),
-                422, 'An Event changed. Refresh the attendee list and try again.');
+                422, __('An Event changed. Refresh the attendee list and try again.'));
             // Removing access is always allowed. Adding it needs an account that
             // could be approved today and has been.
             $memberOf = DB::table('event_user')->where('user_id', $attendee->id)
@@ -67,7 +67,7 @@ class EventOrganizerController extends Controller
             $current = $events->whereIn('id', $memberOf)->pluck('ulid')->all();
             if (array_diff($selected, $current) !== []) {
                 $blocker = $this->access->membershipBlocker($attendee);
-                abort_if($blocker !== null, 422, $this->access->message($blocker ?? '', 'add them to an Event'));
+                abort_if($blocker !== null, 422, $this->access->message($blocker ?? ''));
             }
             foreach ($events as $event) {
                 if (in_array($event->ulid, $selected, true)) {

@@ -21,7 +21,7 @@ class LibraryBulkSave
 
         return DB::transaction(function () use ($user, $source, $ulids, $mediaIds): int {
             $user = $this->quota->lock($user);
-            abort_unless($user->canUseLibrary(), 403, 'Storage is not enabled for this account.');
+            abort_unless($user->canUseLibrary(), 403, __('Storage is not enabled for this account.'));
             // Match single Save and deletion: account -> ordered media -> items.
             Media::withTrashed()->whereIn('id', $mediaIds)->orderBy('id')->lockForUpdate()->get();
             if ($source === 'library') {

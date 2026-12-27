@@ -35,7 +35,7 @@ final class UploadInterruptedReminder extends Notification
 
         return (new WebPushMessage)
             ->title($app)
-            ->body("Open {$app} to continue your upload.")
+            ->body(__('Open :app to continue your upload.', ['app' => $app]))
             ->icon(app(AppIcon::class)->url('icon-192') ?? '/favicon.ico')
             ->tag(self::TAG)
             ->data(['url' => self::URL, 'type' => self::TYPE])

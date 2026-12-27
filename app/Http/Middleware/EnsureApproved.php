@@ -30,12 +30,12 @@ class EnsureApproved
                 if ($request->expectsJson()) {
                     return response()->json([
                         'success' => false,
-                        'message' => 'Your account has been disabled.',
+                        'message' => __('Your account has been disabled.'),
                     ], 403);
                 }
 
                 return redirect()->route('login')->withErrors([
-                    'email' => 'Your account has been disabled.',
+                    'email' => __('Your account has been disabled.'),
                 ]);
             }
 
@@ -43,7 +43,7 @@ class EnsureApproved
                 if ($request->expectsJson()) {
                     return response()->json([
                         'success' => false,
-                        'message' => 'Please verify your email address before continuing.',
+                        'message' => __('Please verify your email address before continuing.'),
                     ], 403);
                 }
 
@@ -54,7 +54,7 @@ class EnsureApproved
                 if ($request->expectsJson()) {
                     return response()->json([
                         'success' => false,
-                        'message' => 'Your account is pending admin approval.',
+                        'message' => __('Your account is pending admin approval.'),
                     ], 403);
                 }
 

@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t } from '@/lib/i18n';
 
 interface AppIconData {
   app_name: string;
@@ -35,7 +36,7 @@ export function AppIconPage() {
   useEffect(() => {
     fetchWrapper.get('/api/admin/app-icon')
       .then((response: { data: AppIconData }) => { setData(response.data); setShortName(response.data.short_name ?? ''); })
-      .catch((failure: unknown) => setError(failureMessage(failure, 'The current icon could not be loaded.')));
+      .catch((failure: unknown) => setError(failureMessage(failure, t('The current icon could not be loaded.'))));
   }, []);
 
   const upload = async (event: FormEvent): Promise<void> => {
@@ -50,9 +51,9 @@ export function AppIconPage() {
       const response = await fetchWrapper.post('/api/admin/app-icon', body) as { data: AppIconData };
       setData(response.data);
       setFile(null);
-      setNotice('Icon updated. Devices pick it up the next time the site is added to a Home Screen.');
+      setNotice(t('Icon updated. Devices pick it up the next time the site is added to a Home Screen.'));
     } catch (failure) {
-      setError(failureMessage(failure, 'The icon could not be uploaded.'));
+      setError(failureMessage(failure, t('The icon could not be uploaded.')));
     } finally {
       setBusy(false);
     }
@@ -67,9 +68,9 @@ export function AppIconPage() {
       const response = await fetchWrapper.put('/api/admin/app-icon/short-name', { short_name: shortName.trim() || null }) as { data: AppIconData };
       setData(response.data);
       setShortName(response.data.short_name ?? '');
-      setNotice(response.data.short_name ? 'Home Screen name saved.' : `Home Screen name cleared; ${response.data.app_name} is used.`);
+      setNotice(response.data.short_name ? t('Home Screen name saved.') : t('Home Screen name cleared; :app_name is used.', { app_name: response.data.app_name }));
     } catch (failure) {
-      setError(failureMessage(failure, 'The Home Screen name could not be saved.'));
+      setError(failureMessage(failure, t('The Home Screen name could not be saved.')));
     } finally {
       setBusy(false);
     }
@@ -82,43 +83,43 @@ export function AppIconPage() {
     try {
       const response = await fetchWrapper.delete('/api/admin/app-icon') as { data: AppIconData };
       setData(response.data);
-      setNotice('Icon removed.');
+      setNotice(t('Icon removed.'));
     } catch (failure) {
-      setError(failureMessage(failure, 'The icon could not be removed.'));
+      setError(failureMessage(failure, t('The icon could not be removed.')));
     } finally {
       setBusy(false);
     }
   };
 
-  return <AdminPage title="Appearance" description="How this site looks to everyone who uses it." width="reading">
+  return <AdminPage title={t('Appearance')} description={t('How this site looks to everyone who uses it.')} width="reading">
     <SiteColorPicker />
     <section aria-labelledby="app-icon-heading" className="space-y-1">
-      <h2 id="app-icon-heading" className="ui-heading">App icon &amp; name</h2>
-      <p className="text-sm text-muted-foreground">Shown in browser tabs and when someone adds {data?.app_name ?? 'this site'} to their Home Screen. Use a square PNG, JPEG or WebP image, at least 512 pixels wide.</p>
+      <h2 id="app-icon-heading" className="ui-heading">{t('App icon & name')}</h2>
+      <p className="text-sm text-muted-foreground">{t('Shown in browser tabs and when someone adds :app_name to their Home Screen. Use a square PNG, JPEG or WebP image, at least 512 pixels wide.', { app_name: data?.app_name ?? t('this site') })}</p>
     </section>
-    {data && <section aria-label="Current icon" className="flex items-center gap-4">
+    {data && <section aria-label={t('Current icon')} className="flex items-center gap-4">
       {data.apple_touch_icon_url
-        ? <img src={data.apple_touch_icon_url} alt="Current app icon" width={90} height={90} className="size-[90px] rounded-[20px] border" />
-        : <div className="flex size-[90px] items-center justify-center rounded-[20px] border text-xs text-muted-foreground">No icon</div>}
+        ? <img src={data.apple_touch_icon_url} alt={t('Current app icon')} width={90} height={90} className="size-[90px] rounded-[20px] border" />
+        : <div className="flex size-[90px] items-center justify-center rounded-[20px] border text-xs text-muted-foreground">{t('No icon')}</div>}
       <div className="space-y-2 text-sm">
         <p className="font-medium">{data.short_name ?? data.app_name}</p>
-        {data.icon_url && <Button variant="outline" size="sm" disabled={busy} onClick={() => void remove()}>Remove icon</Button>}
+        {data.icon_url && <Button variant="outline" size="sm" disabled={busy} onClick={() => void remove()}>{t('Remove icon')}</Button>}
       </div>
     </section>}
     <form className="grid gap-3" onSubmit={(event) => void upload(event)}>
       <div className="grid gap-1">
-        <Label htmlFor="app-icon-file">{data?.icon_url ? 'Replace icon' : 'Upload icon'}</Label>
+        <Label htmlFor="app-icon-file">{data?.icon_url ? t('Replace icon') : t('Upload icon')}</Label>
         <Input id="app-icon-file" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
       </div>
-      <Button type="submit" className="w-fit" disabled={busy || !file}>{busy ? 'Saving…' : 'Save icon'}</Button>
+      <Button type="submit" className="w-fit" disabled={busy || !file}>{busy ? t('Saving…') : t('Save icon')}</Button>
     </form>
     <form className="grid gap-3" onSubmit={(event) => void saveShortName(event)}>
       <div className="grid gap-1">
-        <Label htmlFor="app-short-name">Home Screen name</Label>
+        <Label htmlFor="app-short-name">{t('Home Screen name')}</Label>
         <Input id="app-short-name" maxLength={30} placeholder={data?.app_name} value={shortName} onChange={(event) => setShortName(event.target.value)} aria-describedby="app-short-name-help" />
-        <p id="app-short-name-help" className="text-xs text-muted-foreground">The label under the icon. About 12 characters fit without being cut off. Leave empty to use {data?.app_name ?? 'the site name'}.</p>
+        <p id="app-short-name-help" className="text-xs text-muted-foreground">{t('The label under the icon. About 12 characters fit without being cut off. Leave empty to use :app_name.', { app_name: data?.app_name ?? t('the site name') })}</p>
       </div>
-      <Button type="submit" variant="outline" className="w-fit" disabled={busy || !data}>Save name</Button>
+      <Button type="submit" variant="outline" className="w-fit" disabled={busy || !data}>{t('Save name')}</Button>
     </form>
     {notice && <p role="status" className="text-sm">{notice}</p>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

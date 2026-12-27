@@ -48,7 +48,7 @@ class AccountStorageQuota
     {
         if (! $this->allows($lockedUser, $additionalBytes)) {
             throw ValidationException::withMessages([
-                'storage' => 'Your account storage limit has been reached or a file size could not be verified. Remove uploads or saved files, or ask an administrator to increase your limit.',
+                'storage' => __('Your account storage limit has been reached or a file size could not be verified. Remove uploads or saved files, or ask an administrator to increase your limit.'),
             ]);
         }
     }

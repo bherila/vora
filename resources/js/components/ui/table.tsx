@@ -1,5 +1,6 @@
 import * as React from "react"
 
+import { t } from '@/lib/i18n';
 import { cn } from "@/lib/utils"
 
 interface TableProps extends React.HTMLAttributes<HTMLTableElement> {
@@ -25,7 +26,7 @@ const Table = React.forwardRef<
     />
   </div>
 ))
-Table.displayName = "Table"
+Table.displayName = t('Table')
 
 const TableHeader = React.forwardRef<
   HTMLTableSectionElement,

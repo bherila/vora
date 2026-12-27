@@ -6,6 +6,7 @@ import type { CommunityPost } from '@/community/types';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StoryGrid } from '@/explore/StoryGrid';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t } from '@/lib/i18n';
 import { MediaGrid } from '@/media/MediaGrid';
 import type { MediaItem } from '@/media/types';
 import type { StoryDiscoveryItem } from '@/stories/types';
@@ -34,7 +35,7 @@ export function useProfileList<T>(endpoint: string | null): { items: T[]; loadin
     setError('');
     fetchWrapper.get(endpoint)
       .then((response) => { if (active) setItems(((response as { data?: T[] }).data) ?? []); })
-      .catch(() => { if (active) setError('Could not load this content.'); })
+      .catch(() => { if (active) setError(t('Could not load this content.')); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [endpoint]);
@@ -46,7 +47,7 @@ export function useProfileList<T>(endpoint: string | null): { items: T[]; loadin
 export function GridSkeleton({ itemClassName = 'aspect-video' }: { itemClassName?: string }) {
   return (
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5" role="status" aria-busy="true">
-      <span className="sr-only">Loading…</span>
+      <span className="sr-only">{t('Loading…')}</span>
       {Array.from({ length: 6 }).map((_, index) => (
         <Skeleton key={index} className={`w-full ${itemClassName}`} />
       ))}
@@ -58,7 +59,7 @@ export function GridSkeleton({ itemClassName = 'aspect-video' }: { itemClassName
 export function ListSkeleton() {
   return (
     <div className="space-y-3" role="status" aria-busy="true">
-      <span className="sr-only">Loading…</span>
+      <span className="sr-only">{t('Loading…')}</span>
       {Array.from({ length: 3 }).map((_, index) => (
         <Skeleton key={index} className="h-24 w-full" />
       ))}

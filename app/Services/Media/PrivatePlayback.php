@@ -14,15 +14,15 @@ final class PrivatePlayback
 
     public function respond(Request $request, Media $media, string $ulid, string $path, bool $live = false, ?string $privateRoute = null): Response
     {
-        abort_unless($this->hls->isSafeRelativePath($path) && $this->hls->isPlayerAssetPath($path), 404, 'Not found.');
+        abort_unless($this->hls->isSafeRelativePath($path) && $this->hls->isPlayerAssetPath($path), 404, __('Not found.'));
         $ready = $live
             ? $media->hasLiveClip() && $this->hls->ensureLiveResolved($media)
             : $media->type->isVideo() && $this->hls->ensureResolved($media);
-        abort_unless($ready, 404, 'Not found.');
+        abort_unless($ready, 404, __('Not found.'));
         $action = $privateRoute ? 'chat_hls' : ($live ? 'library_live' : 'library_hls');
         if (($dkId = $this->hls->keyId($path)) !== null) {
             $key = $this->hls->dataKey($media, $dkId, $live);
-            abort_if($key === null, 404, 'Not found.');
+            abort_if($key === null, 404, __('Not found.'));
             $this->audit($request, $media, $ulid, 'hls_key', $path);
 
             return response($key, 200, ['Content-Type' => 'application/octet-stream', 'Cache-Control' => 'private, no-store']);
@@ -31,7 +31,7 @@ final class PrivatePlayback
         if ($this->hls->isManifestPath($path)) {
             $childUrl = fn (string $child): string => route($privateRoute ?? ($live ? 'library.live' : 'library.hls'), ['ulid' => $ulid, 'path' => $child], false);
             $manifest = $live ? $this->hls->liveManifest($media, $path, $childUrl) : $this->hls->manifest($media, $path, $childUrl);
-            abort_unless($manifest !== null, 404, 'Not found.');
+            abort_unless($manifest !== null, 404, __('Not found.'));
             $this->audit($request, $media, $ulid, $action.'_manifest', $path);
             app(MediaAccessLog::class)->played($request->user(), $media);
 
@@ -52,7 +52,7 @@ final class PrivatePlayback
             }, 200, ['Content-Type' => $segment['type'], 'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff']);
         }
         $segment = $live ? $this->hls->liveSegmentRedirect($media, $path) : $this->hls->segmentRedirect($media, $path);
-        abort_unless($segment !== null, 404, 'Not found.');
+        abort_unless($segment !== null, 404, __('Not found.'));
         // Repeat fetches within the redirect's max-age come from the browser
         // cache and are not audited again.
         $this->audit($request, $media, $ulid, $action.'_segment_redirect', $path);

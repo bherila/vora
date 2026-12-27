@@ -32,12 +32,12 @@ class EnsureNotDisabled
         if ($request->expectsJson()) {
             return response()->json([
                 'success' => false,
-                'message' => 'Your account has been disabled.',
+                'message' => __('Your account has been disabled.'),
             ], 403);
         }
 
         return redirect()->route('login')->withErrors([
-            'email' => 'Your account has been disabled.',
+            'email' => __('Your account has been disabled.'),
         ]);
     }
 }

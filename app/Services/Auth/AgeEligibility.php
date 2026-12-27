@@ -4,9 +4,13 @@ namespace App\Services\Auth;
 
 use App\Models\User;
 use App\Services\SettingsService;
+use App\Support\Locales;
+use Illuminate\Support\Traits\Localizable;
 
 class AgeEligibility
 {
+    use Localizable;
+
     public function __construct(private readonly SettingsService $settings) {}
 
     /** @return array<string, mixed> */
@@ -55,11 +59,19 @@ class AgeEligibility
         return null;
     }
 
-    public function terms(): string
+    /** The age rules in one paragraph, in $locale: a static page is in one language for every reader. */
+    public function terms(string $locale): string
+    {
+        return $this->withLocale($locale, fn (): string => $this->describeRules());
+    }
+
+    private function describeRules(): string
     {
         $minimum = $this->settings->minimumAge();
-        $text = $minimum === null ? 'This site has no configured minimum account age.' : 'You must be at least '.$minimum.' years old to hold an account on this site.';
+        $text = $minimum === null ? __('This site has no configured minimum account age.') : trans_choice('You must be at least :count year old to hold an account on this site.|You must be at least :count years old to hold an account on this site.', $minimum);
 
-        return $text.($this->settings->ageVerificationRequired() ? ' An administrator must confirm your age before you can access shared content.' : ' Manual age verification is not required by this site.');
+        return Locales::sentences($text, $this->settings->ageVerificationRequired()
+            ? __('An administrator must confirm your age before you can access shared content.')
+            : __('Manual age verification is not required by this site.'));
     }
 }

@@ -7,6 +7,7 @@ import { BROWSING_PAGE_WIDTH, READING_PAGE_WIDTH } from '@/components/page-width
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
 import { libraryTerms } from '@/instance';
+import { t } from '@/lib/i18n';
 import { LibraryShareDialog, type ShareTarget } from '@/library/LibraryDialogs';
 import { LibraryItemView } from '@/library/LibraryItemView';
 import { libraryReturnPath } from '@/library/links';
@@ -46,11 +47,11 @@ export function LibraryItemPage() {
   };
 
   const backLink = <a href={backHref} className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground underline-offset-4 hover:underline">
-    <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to {libraryName}
+    <ArrowLeft className="h-4 w-4" aria-hidden="true" />{' '}{t('Back to :library_name', { library_name: libraryName })}
   </a>;
 
   if (!item) {
-    return <div className={`${READING_PAGE_WIDTH} space-y-4 px-4 py-6`}>{backLink}<p className="text-muted-foreground">This item is unavailable.</p></div>;
+    return <div className={`${READING_PAGE_WIDTH} space-y-4 px-4 py-6`}>{backLink}<p className="text-muted-foreground">{t('This item is unavailable.')}</p></div>;
   }
 
   const media = item.available ? item.media : null;

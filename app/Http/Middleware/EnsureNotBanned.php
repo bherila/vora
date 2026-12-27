@@ -20,6 +20,7 @@ class EnsureNotBanned
         'account.appeal',
         'account.deactivated',
         'account.reactivate',
+        'locale.update',
         'logout',
         'privacy',
         'terms',
@@ -50,7 +51,7 @@ class EnsureNotBanned
             if ($request->expectsJson()) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Your account is banned. You can appeal, deactivate, or delete your account.',
+                    'message' => __('Your account is banned. You can appeal, deactivate, or delete your account.'),
                 ], 403);
             }
 

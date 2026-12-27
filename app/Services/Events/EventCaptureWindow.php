@@ -118,7 +118,7 @@ final class EventCaptureWindow
         $day = $taken->format('Y-m-d');
         $withTimes = $day >= $from->setTimezone($zone)->format('Y-m-d') && $day <= $to->setTimezone($zone)->format('Y-m-d');
 
-        return 'Taken '.$taken->format($withTimes ? 'M j, Y, g:i A' : 'M j, Y').', outside this Event ('.$this->describe($event, $withTimes).').';
+        return __('Taken :date, outside this Event (:window).', ['date' => $this->moment($taken, $withTimes), 'window' => $this->describe($event, $withTimes)]);
     }
 
     /** The Event's own span in its time zone, then the margin: "Dec 18–19, 2026, with 3 hours either side". */
@@ -127,10 +127,10 @@ final class EventCaptureWindow
         $zone = $event->timezone;
         $start = ($event->starts_at ?? throw new \LogicException('Missing start.'))->setTimezone($zone);
         $end = ($event->ends_at ?? throw new \LogicException('Missing end.'))->setTimezone($zone);
-        if ($withTimes) {
-            $span = $start->format('M j, Y, g:i A').' – '.$end->format('M j, Y, g:i A');
-        } elseif ($start->isSameDay($end)) {
-            $span = $start->format('M j, Y');
+        if (! $withTimes && $start->isSameDay($end)) {
+            $span = $this->moment($start, false);
+        } elseif ($withTimes || app()->getLocale() !== 'en') {
+            $span = $this->moment($start, $withTimes).' – '.$this->moment($end, $withTimes);
         } elseif ($start->isSameMonth($end)) {
             $span = $start->format('M j').'–'.$end->format('j, Y');
         } elseif ($start->isSameYear($end)) {
@@ -140,6 +140,14 @@ final class EventCaptureWindow
         }
         $hours = (int) $event->capture_window_hours;
 
-        return $hours === 0 ? $span : $span.', with '.$hours.' '.($hours === 1 ? 'hour' : 'hours').' either side';
+        return $hours === 0 ? $span : trans_choice(':span, with :count hour either side|:span, with :count hours either side', $hours, ['span' => $span]);
+    }
+
+    /** "Dec 12, 2026", or "Dec 12, 2026, 6:30 PM", as the page's language writes it. */
+    private function moment(CarbonImmutable $at, bool $withTime): string
+    {
+        return app()->getLocale() === 'en'
+            ? $at->format($withTime ? 'M j, Y, g:i A' : 'M j, Y')
+            : $at->locale(app()->getLocale())->isoFormat($withTime ? 'lll' : 'll');
     }
 }

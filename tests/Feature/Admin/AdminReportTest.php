@@ -152,6 +152,17 @@ class AdminReportTest extends TestCase
         $this->assertFalse($owner->fresh()->isBanned());
     }
 
+    public function test_a_stored_outcome_is_shown_in_the_readers_language_and_the_note_as_written(): void
+    {
+        $report = Report::factory()->targeting(Media::factory()->create())->create();
+        $this->actingAs(User::factory()->admin()->create())->withHeader('Accept-Language', 'es')
+            ->postJson("/api/admin/reports/{$report->id}/act", ['action' => 'dismiss', 'notes' => 'Seen before'])
+            ->assertOk()
+            ->assertJsonPath('data.resolution', 'Descartada, sin medidas — Seen before');
+
+        $this->assertSame('Dismissed — no action taken — Seen before', $report->fresh()->resolution);
+    }
+
     public function test_delete_item_removes_content_and_resolves_sibling_reports(): void
     {
         $admin = User::factory()->admin()->create();

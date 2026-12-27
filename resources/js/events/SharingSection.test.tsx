@@ -14,7 +14,7 @@ jest.mock('@/chat/api', () => {
   class MockChatApiError extends Error {
     constructor(public status: number) { super('chat error'); }
   }
-  return { ChatApiError: MockChatApiError, chatApi: { mediaSends: jest.fn(), unsend: jest.fn(), conversations: jest.fn(), send: jest.fn() } };
+  return { ATTACHMENT_BODY: 'Private attachment', ChatApiError: MockChatApiError, chatApi: { mediaSends: jest.fn(), unsend: jest.fn(), conversations: jest.fn(), send: jest.fn() } };
 });
 
 const item: EventMediaItem = {

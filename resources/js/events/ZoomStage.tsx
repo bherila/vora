@@ -2,6 +2,7 @@ import { type HTMLAttributes, type MouseEvent, type PointerEvent, type ReactNode
 
 import { Button } from '@/components/ui/button';
 import type { EventMediaItem } from '@/events/types';
+import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { insetCrop } from '@/media/CroppedImage';
 
@@ -247,7 +248,7 @@ export function ZoomStage({ zoom, onTap, className, children, ...props }: ZoomSt
       ref={setStage}
       // In the tab order at full size, so keys can scroll it. Still focusable
       // at fit, so focus is not lost when Esc or Z fits the photo.
-      {...(zoomed ? { role: 'group', 'aria-label': 'Photo at full size', tabIndex: 0 } : zoomable ? { tabIndex: -1 } : {})}
+      {...(zoomed ? { role: 'group', 'aria-label': t('Photo at full size'), tabIndex: 0 } : zoomable ? { tabIndex: -1 } : {})}
       className={cn(
         className,
         'touch-pan-y touch-pinch-zoom',
@@ -266,12 +267,12 @@ export function ZoomStage({ zoom, onTap, className, children, ...props }: ZoomSt
       </div>
     </div>
     {zoomable && <div className={cn('absolute top-2 right-2 z-10 flex items-center gap-2', zoomed && 'rounded-md bg-background/90 py-1 pr-1 pl-3 text-sm font-medium shadow-sm backdrop-blur')}>
-      {zoomed && <span>Full size</span>}
+      {zoomed && <span>{t('Full size')}</span>}
       {/* One button in both states, so keyboard focus stays on it. */}
       <Button type="button" size="sm" variant={zoomed ? 'outline' : 'secondary'} className={cn(!zoomed && 'not-focus-visible:sr-only')}
-        aria-label={zoomed ? 'Fit the photo to the screen' : 'View at full size'} aria-keyshortcuts="Z" title={zoomed ? 'Fit (Z or Esc)' : 'Full size (Z)'}
+        aria-label={zoomed ? t('Fit the photo to the screen') : t('View at full size')} aria-keyshortcuts="Z" title={zoomed ? t('Fit (Z or Esc)') : t('Full size (Z)')}
         onClick={zoom.toggle}>
-        {zoomed ? 'Fit' : 'View at full size'}
+        {zoomed ? t('Fit') : t('View at full size')}
       </Button>
     </div>}
   </div>;

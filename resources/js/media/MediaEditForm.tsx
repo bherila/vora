@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t } from '@/lib/i18n';
 import type { EditableMedia, MediaItem } from '@/media/types';
 
 interface MediaEditFormProps {
@@ -22,7 +23,7 @@ interface MediaEditFormProps {
 }
 
 function getErrorMessage(err: unknown): string {
-  return typeof err === 'string' ? err : err instanceof Error ? err.message : 'Request failed.';
+  return typeof err === 'string' ? err : err instanceof Error ? err.message : t('Request failed.');
 }
 
 function sameIds(a: readonly number[], b: readonly number[]): boolean {
@@ -88,7 +89,7 @@ export function MediaEditForm({ mediaId, editable, onSaved, onDirtyChange, onSav
   return (
     <form className="space-y-4" onSubmit={(event) => void save(event)}>
       <div className="space-y-1">
-        <Label htmlFor="edit-media-title">Title</Label>
+        <Label htmlFor="edit-media-title">{t('Title')}</Label>
         <Input
           id="edit-media-title"
           value={title}
@@ -99,14 +100,14 @@ export function MediaEditForm({ mediaId, editable, onSaved, onDirtyChange, onSav
       </div>
       {editable.characters.length > 0 && (
         <label className="grid gap-1 text-sm">
-          <span>Character</span>
+          <span>{t('Character')}</span>
           <select
             value={characterId}
             onChange={(event) => setCharacterId(event.target.value)}
             disabled={saving}
             className="w-full rounded-md border border-input bg-background px-3 py-2"
           >
-            <option value="">No character</option>
+            <option value="">{t('No character')}</option>
             {editable.characters.map((character) => (
               <option key={character.id} value={character.id}>{character.display_name}</option>
             ))}
@@ -114,9 +115,9 @@ export function MediaEditForm({ mediaId, editable, onSaved, onDirtyChange, onSav
         </label>
       )}
       {characterId !== '' ? (
-        <p className="text-sm text-muted-foreground">Privacy follows the selected character.</p>
+        <p className="text-sm text-muted-foreground">{t('Privacy follows the selected character.')}</p>
       ) : editable.character_id !== null ? (
-        <p className="text-sm text-muted-foreground">Detaching the character. Save, then edit again to set this item’s own privacy.</p>
+        <p className="text-sm text-muted-foreground">{t('Detaching the character. Save, then edit again to set this item’s own privacy.')}</p>
       ) : (
         <>
           <AudienceField
@@ -136,14 +137,14 @@ export function MediaEditForm({ mediaId, editable, onSaved, onDirtyChange, onSav
               disabled={saving}
               className="mt-0.5"
             />
-            <span>List in discovery — otherwise only people with the link can find it.</span>
+            <span>{t('List in discovery — otherwise only people with the link can find it.')}</span>
           </label>
         </>
       )}
       <div className="flex flex-wrap items-center justify-end gap-2">
         {secondaryAction}
         <Button type="submit" disabled={saving}>
-          {saving ? 'Saving…' : 'Save changes'}
+          {saving ? t('Saving…') : t('Save changes')}
         </Button>
       </div>
     </form>

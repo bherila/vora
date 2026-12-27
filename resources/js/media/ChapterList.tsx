@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n';
 import { chapterIndexAt } from '@/media/chapters';
 import type { VideoChapter } from '@/media/types';
 import { usePlaybackState, type VideoPlayback } from '@/media/videoPlayback';
@@ -14,7 +15,7 @@ export function ChapterList({ chapters, playback }: ChapterListProps) {
   const current = chapterIndexAt(chapters, time);
 
   return (
-    <nav aria-label="Chapters">
+    <nav aria-label={t('Chapters')}>
       <ol className="space-y-1">
         {chapters.map((chapter, index) => (
           <li key={chapter.start_ms}>

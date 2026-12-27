@@ -49,10 +49,12 @@ class SiteFeatureDependencies
      */
     public static function explain(SiteFeature $feature, array $missing): string
     {
-        $names = implode(' and ', array_map(static fn (SiteFeature $required): string => $required->label(), $missing));
+        $names = ['feature' => $feature->label(), 'required' => Locales::list(array_map(static fn (SiteFeature $required): string => $required->label(), $missing))];
 
-        $reasons = implode(' ', array_filter(array_map(static fn (SiteFeature $required): string => $feature->requirementReason($required), $missing)));
-
-        return trim($feature->label().' needs '.$names.'. '.$reasons).' Turn on '.$names.' as well, or leave '.$feature->label().' off.';
+        return Locales::sentences(
+            __(':feature needs :required.', $names),
+            ...array_map(static fn (SiteFeature $required): string => $feature->requirementReason($required), $missing),
+            ...[__('Turn on :required as well, or leave :feature off.', $names)],
+        );
     }
 }

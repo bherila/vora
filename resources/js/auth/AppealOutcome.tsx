@@ -1,4 +1,6 @@
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { formatLocale, t } from '@/lib/i18n';
+import { tx } from '@/lib/i18n-rich';
 
 interface AppealOutcomeProps {
   reviewedAt: string;
@@ -11,10 +13,7 @@ export function AppealOutcome({ reviewedAt, sanction }: AppealOutcomeProps) {
     <Alert>
       <AlertDescription>
         <p>
-          An administrator reviewed your appeal on{' '}
-          <time dateTime={reviewedAt}>{new Date(reviewedAt).toLocaleDateString(undefined, { dateStyle: 'long' })}</time>.
-          {' '}{sanction === 'ban' ? 'The ban stays in place.' : 'The restrictions below stay in place.'} You can send a new appeal
-          if there is something more they should know.
+          {tx('An administrator reviewed your appeal on :value.', { value: <time dateTime={reviewedAt}>{new Date(reviewedAt).toLocaleDateString(formatLocale(), { dateStyle: 'long' })}</time> })}{' '}{sanction === 'ban' ? t('The ban stays in place.') : t('The restrictions below stay in place.')}{' '}{t('You can send a new appeal if there is something more they should know.')}
         </p>
       </AlertDescription>
     </Alert>

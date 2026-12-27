@@ -22,7 +22,7 @@ final class AuthenticateUploadAgent
         abort_if(strlen($body) > 65536, 413);
         if (! str_starts_with(ltrim($body), '{')) {
             return response()->json(['jsonrpc' => '2.0', 'id' => null, 'error' => [
-                'code' => -32600, 'message' => 'Send one JSON-RPC object per request.',
+                'code' => -32600, 'message' => __('Send one JSON-RPC object per request.'),
             ]], 400);
         }
         try {

@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n';
 import { watchRequest } from '@/media/uploadWatch';
 
 /** One of the owner's own uploads with the same bytes (POST /api/uploads/duplicates, or a reserve's 409). */
@@ -66,9 +67,9 @@ async function requestUpload<T>(url: string, body: unknown, signal: AbortSignal 
   try {
     return await sendUpload<T>(url, body, controller.signal);
   } catch (error) {
-    if (controller.signal.aborted && !signal?.aborted) throw new UploadHttpError(408, 'Upload request timed out.');
+    if (controller.signal.aborted && !signal?.aborted) throw new UploadHttpError(408, t('Upload request timed out.'));
     // A dropped connection keeps a status, so it is classed as transient.
-    if (error instanceof TypeError) throw new UploadHttpError(0, error.message || 'Network error.');
+    if (error instanceof TypeError) throw new UploadHttpError(0, error.message || t('Network error.'));
     throw error;
   } finally {
     watch.done();
@@ -107,7 +108,7 @@ export async function readUploadResponse<T>(response: Response): Promise<T> {
   }
   if (!response.ok) {
     const message = typeof data === 'object' && data !== null && 'message' in data && typeof data.message === 'string'
-      ? data.message : response.statusText || 'Upload request failed.';
+      ? data.message : response.statusText || t('Upload request failed.');
     const duplicate = response.status === 409 && typeof data === 'object' && data !== null && 'duplicate' in data && !!data.duplicate;
     const code = typeof data === 'object' && data !== null && 'code' in data && typeof data.code === 'string' ? data.code : null;
     throw new UploadHttpError(response.status, message, duplicate, duplicate ? readDuplicateMatch((data as { duplicate: unknown }).duplicate) : null, retryAfterMs(response.headers?.get('Retry-After')), code);

@@ -17,6 +17,8 @@ import { useStoryListing } from '@/explore/useStoryListing';
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
 import { moduleEnabled } from '@/instance';
+import { t } from '@/lib/i18n';
+import { tx } from '@/lib/i18n-rich';
 import { GalleryBackToTop } from '@/media/GalleryBackToTop';
 import { useGallerySentinel } from '@/media/galleryLoading';
 import { MediaGrid } from '@/media/MediaGrid';
@@ -37,9 +39,9 @@ interface ExploreInitial {
 }
 
 const TABS: ReadonlyArray<{ value: ExploreTab; label: string; Icon: typeof Images }> = [
-  { value: 'media', label: 'Media', Icon: Images },
-  { value: 'stories', label: 'Stories', Icon: BookOpen },
-  { value: 'personas', label: 'Personas', Icon: VenetianMask },
+  { value: 'media', label: t('Media'), Icon: Images },
+  { value: 'stories', label: t('Stories'), Icon: BookOpen },
+  { value: 'personas', label: t('Personas'), Icon: VenetianMask },
 ];
 
 const TAB_TRIGGER_CLASS = 'h-auto flex-none rounded-none border-0 border-b-2 border-transparent px-3 pb-2 pt-1 text-muted-foreground shadow-none data-[active]:border-foreground data-[active]:bg-transparent data-[active]:text-foreground data-[active]:shadow-none dark:data-[active]:border-foreground dark:data-[active]:bg-transparent';
@@ -80,7 +82,7 @@ export function ExplorePage() {
       setIncludeOwn(next);
       reloadMedia();
     } catch (err) {
-      toast.error(typeof err === 'string' ? err : 'Could not save that preference.');
+      toast.error(typeof err === 'string' ? err : t('Could not save that preference.'));
     } finally {
       setSavingIncludeOwn(false);
     }
@@ -128,8 +130,8 @@ export function ExplorePage() {
     <div className={`${BROWSING_PAGE_WIDTH} space-y-4 px-4 py-6`}>
       <Tabs value={tab} onValueChange={(value) => { if (isExploreTab(value)) setTab(value); }} className="gap-0">
         <div className="flex flex-wrap items-end gap-x-6 gap-y-1 border-b border-border">
-          <h1 ref={heading} tabIndex={-1} className="pb-2 text-2xl font-bold">Explore</h1>
-          <TabsList aria-label="Explore content type" className="h-auto gap-1 rounded-none bg-transparent p-0">
+          <h1 ref={heading} tabIndex={-1} className="pb-2 text-2xl font-bold">{t('Explore')}</h1>
+          <TabsList aria-label={t('Explore content type')} className="h-auto gap-1 rounded-none bg-transparent p-0">
             {TABS.map(({ value, label, Icon }) => (
               <TabsTrigger key={value} value={value} className={TAB_TRIGGER_CLASS}>
                 <Icon className="h-4 w-4" aria-hidden="true" /> {label}
@@ -153,25 +155,23 @@ export function ExplorePage() {
       <SuggestedPeopleStrip />
 
       {activeListing.loading ? (
-        <p className="text-muted-foreground">Loading...</p>
+        <p className="text-muted-foreground">{t('Loading...')}</p>
       ) : activeListing.error && activeListing.items.length === 0 ? (
         <p className="text-destructive">{activeListing.error}</p>
       ) : activeListing.items.length === 0 ? (
         interestIds.length > 0 ? (
           <p className="text-muted-foreground">
-            Nothing matches these interests yet.{' '}
+            {t('Nothing matches these interests yet.')}{' '}
             <button type="button" className="font-medium text-foreground underline underline-offset-4" onClick={() => setInterestIds([])}>
-              Show everything
+              {t('Show everything')}
             </button>
           </p>
         ) : (
           <p className="text-muted-foreground">
-            Nothing shared here yet.
+            {t('Nothing shared here yet.')}
             {moduleEnabled('galleries') && moduleEnabled('following') && (
               <>
-                {' '}
-                <a href="/users" className="font-medium text-foreground underline underline-offset-4">Find people to follow</a>
-                {' '}to see what they share.
+                {' '}{tx('<a>Find people to follow</a> to see what they share.', { a: (text) => <a href="/users" className="font-medium text-foreground underline underline-offset-4">{text}</a> })}
               </>
             )}
           </p>
@@ -198,7 +198,7 @@ export function ExplorePage() {
         <div ref={sentinelRef} className="mt-6 grid justify-items-center gap-2">
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <Button type="button" variant="outline" disabled={activeListing.loadingMore} onClick={activeListing.loadMore}>
-            {activeListing.loadingMore ? 'Loading...' : error ? 'Try again' : 'Load more'}
+            {activeListing.loadingMore ? t('Loading...') : error ? t('Try again') : t('Load more')}
           </Button>
         </div>
       )}

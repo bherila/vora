@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n';
 import { retryAfterMs, UploadHttpError } from '@/media/uploadRequest';
 import { isPaused, watchRequest } from '@/media/uploadWatch';
 
@@ -131,7 +132,7 @@ export async function uploadMultipartFile(file: File, options: UploadMultipartFi
       const blob = file.slice(start, end);
       const result = await withRetries(async () => {
         const [part] = await options.presignParts([{ partNumber, sizeBytes: blob.size }]);
-        if (!part) throw new Error('Upload part could not be signed.');
+        if (!part) throw new Error(t('Upload part could not be signed.'));
         return putBlobToSignedUrl(
           part.url,
           blob,
@@ -142,7 +143,7 @@ export async function uploadMultipartFile(file: File, options: UploadMultipartFi
       }, options.signal);
 
       if (!result.etag) {
-        throw new Error('Upload part completed without an ETag. Check the bucket CORS expose headers.');
+        throw new Error(t('Upload part completed without an ETag. Check the bucket CORS expose headers.'));
       }
 
       completed.set(partNumber, { part_number: partNumber, etag: result.etag });
@@ -190,7 +191,7 @@ function putBlobToSignedUrl(
     let timer: number;
     const stall = (): void => {
       window.clearTimeout(timer);
-      reject(new UploadHttpError(408, 'Upload stalled.'));
+      reject(new UploadHttpError(408, t('Upload stalled.')));
       xhr.abort();
     };
     const activity = watchRequest(options.signal, stall);
@@ -210,7 +211,7 @@ function putBlobToSignedUrl(
       if (xhr.status >= 200 && xhr.status < 300) {
         resolve({ etag: xhr.getResponseHeader('ETag') });
       } else {
-        reject(new UploadHttpError(xhr.status, `Upload failed (HTTP ${xhr.status}).`, false, null, retryAfterMs(xhr.getResponseHeader('Retry-After'))));
+        reject(new UploadHttpError(xhr.status, t('Upload failed (HTTP :status).', { status: xhr.status }), false, null, retryAfterMs(xhr.getResponseHeader('Retry-After'))));
       }
     };
 
@@ -226,7 +227,7 @@ function putBlobToSignedUrl(
     }
 
     options.signal?.addEventListener('abort', abort, { once: true });
-    xhr.onerror = () => reject(new UploadHttpError(0, 'Upload failed: network error.'));
+    xhr.onerror = () => reject(new UploadHttpError(0, t('Upload failed: network error.')));
     xhr.onabort = () => reject(new DOMException('Upload canceled.', 'AbortError'));
     xhr.onloadend = () => {
       window.clearTimeout(timer);
@@ -285,7 +286,7 @@ export async function withRetries<T>(operation: () => Promise<T>, signal?: Abort
       }
     }
   }
-  throw lastError instanceof Error ? lastError : new Error('Upload failed.');
+  throw lastError instanceof Error ? lastError : new Error(t('Upload failed.'));
 }
 
 /** A suspended or restored page can miss the online event: look again on return and now and then. */

@@ -5,6 +5,8 @@ import { FollowSuggestionButton, type SuggestedPerson } from '@/components/app-s
 import { Avatar } from '@/components/avatar';
 import { fetchWrapper } from '@/fetchWrapper';
 import { moduleEnabled } from '@/instance';
+import { t, tc } from '@/lib/i18n';
+import { tx } from '@/lib/i18n-rich';
 import { safeInternalUrl } from '@/security/dom-url';
 
 import { type OnboardingData, onboardingSteps } from './OnboardingChecklist';
@@ -45,7 +47,7 @@ function Section({ title, why, complete, children }: SectionProps) {
         <h2 className="flex items-center gap-2 text-lg font-semibold">
           {complete && <Check className="h-4 w-4" aria-hidden="true" />}
           {title}
-          {complete && <span className="sr-only"> (done)</span>}
+          {complete && <span className="sr-only">{t('(done)')}</span>}
         </h2>
         <p className="text-sm text-muted-foreground">{why}</p>
       </div>
@@ -95,11 +97,11 @@ export function DayOne({ onboarding, onContinue, onPosted }: DayOneProps) {
     <div className="space-y-6">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Welcome, {firstName}</h1>
-          <p className="mt-1 text-muted-foreground">Your feed shows what the people you follow share.</p>
+          <h1 className="text-3xl font-bold tracking-tight">{t('Welcome, :first_name', { first_name: firstName })}</h1>
+          <p className="mt-1 text-muted-foreground">{t('Your feed shows what the people you follow share.')}</p>
         </div>
         <button type="button" className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" onClick={onContinue}>
-          Show the feed
+          {t('Show the feed')}
         </button>
       </div>
 
@@ -108,13 +110,11 @@ export function DayOne({ onboarding, onContinue, onPosted }: DayOneProps) {
           {interestsDone ? (
             <>
               <Check className="h-4 w-4 text-foreground" aria-hidden="true" />
-              Interests chosen.
-              <a className="underline underline-offset-4 hover:text-foreground" href="/me">Edit</a>
+              {tx('Interests chosen.<a>Edit</a>', { a: (text) => <a className="underline underline-offset-4 hover:text-foreground" href="/me">{text}</a> })}
             </>
           ) : (
             <>
-              Pick a few interests so suggestions fit you.
-              <a className="font-medium text-foreground underline underline-offset-4" href="/me">Choose interests</a>
+              {tx('Pick a few interests so suggestions fit you.<a>Choose interests</a>', { a: (text) => <a className="font-medium text-foreground underline underline-offset-4" href="/me">{text}</a> })}
             </>
           )}
         </p>
@@ -124,11 +124,11 @@ export function DayOne({ onboarding, onContinue, onPosted }: DayOneProps) {
         {ordered.map((step) => {
           if (step.key === 'is_following') {
             return (
-              <Section key={step.key} title="Follow a few people" why="Picked from your interests. Following builds your feed." complete={step.complete}>
+              <Section key={step.key} title={t('Follow a few people')} why={t('Picked from your interests. Following builds your feed.')} complete={step.complete}>
                 {people === null ? (
-                  <p className="text-sm text-muted-foreground">Finding people…</p>
+                  <p className="text-sm text-muted-foreground">{t('Finding people…')}</p>
                 ) : (
-                  <ul className="space-y-2" aria-label="Suggested people">
+                  <ul className="space-y-2" aria-label={t('Suggested people')}>
                     {people.map((person) => {
                       const href = safeInternalUrl(person.href);
 
@@ -139,7 +139,7 @@ export function DayOne({ onboarding, onContinue, onPosted }: DayOneProps) {
                             {href ? <a href={href} className="block truncate text-sm font-medium hover:underline">{person.display_name}</a> : <span className="block truncate text-sm font-medium">{person.display_name}</span>}
                             {person.matching_interests_count > 0 && (
                               <span className="block text-xs text-muted-foreground">
-                                {person.matching_interests_count} shared {person.matching_interests_count === 1 ? 'interest' : 'interests'}
+                                {tc(':count shared interest|:count shared interests', person.matching_interests_count)}
                               </span>
                             )}
                           </span>
@@ -151,7 +151,7 @@ export function DayOne({ onboarding, onContinue, onPosted }: DayOneProps) {
                 )}
                 {moduleEnabled('galleries') && (
                   <a href="/users" className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
-                    {people !== null && people.length === 0 ? 'Browse people' : 'More people'}
+                    {people !== null && people.length === 0 ? t('Browse people') : t('More people')}
                   </a>
                 )}
               </Section>
@@ -159,7 +159,7 @@ export function DayOne({ onboarding, onContinue, onPosted }: DayOneProps) {
           }
 
           return (
-            <Section key={step.key} title="Say hello" why="Optional. A first post helps people decide to follow back." complete={step.complete}>
+            <Section key={step.key} title={t('Say hello')} why={t('Optional. A first post helps people decide to follow back.')} complete={step.complete}>
               <PostComposer onCreated={onPosted} />
             </Section>
           );

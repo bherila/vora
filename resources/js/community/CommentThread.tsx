@@ -7,6 +7,7 @@ import { RestrictionNotice } from '@/components/restriction-notice';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { formatLocale, t } from '@/lib/i18n';
 import { COMMENT_THREAD_POLL_MS, useAdaptivePolling } from '@/lib/useAdaptivePolling';
 import { activeRestriction } from '@/restrictions';
 import { useProfileSetupGate } from '@/user/profile-setup-gate';
@@ -22,7 +23,7 @@ interface CommentThreadProps {
 
 function formatDate(value: string | null): string {
   if (!value) return '';
-  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+  return new Intl.DateTimeFormat(formatLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
 }
 
 export function CommentThread({ postId, initialCount, enabled = true }: CommentThreadProps) {
@@ -34,7 +35,7 @@ export function CommentThread({ postId, initialCount, enabled = true }: CommentT
   const [saving, setSaving] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<PostComment | null>(null);
   const [accessible, setAccessible] = useState(true);
-  const { gate, dialog: profileSetupDialog } = useProfileSetupGate('Post comment');
+  const { gate, dialog: profileSetupDialog } = useProfileSetupGate(t('Post comment'));
   const etagRef = useRef<string | null>(null);
   const draftRevisionRef = useRef(0);
 
@@ -66,7 +67,7 @@ export function CommentThread({ postId, initialCount, enabled = true }: CommentT
   useEffect(() => {
     if (!enabled || !accessible) return;
     void load(true).catch((error: unknown) => {
-      toast.error(typeof error === 'string' ? error : 'Could not load comments.');
+      toast.error(typeof error === 'string' ? error : t('Could not load comments.'));
     });
   }, [accessible, enabled, load]);
 
@@ -82,7 +83,7 @@ export function CommentThread({ postId, initialCount, enabled = true }: CommentT
     try {
       await load();
     } catch {
-      toast.error('Your change was saved, but comments could not be refreshed.');
+      toast.error(t('Your change was saved, but comments could not be refreshed.'));
     }
   };
 
@@ -108,7 +109,7 @@ export function CommentThread({ postId, initialCount, enabled = true }: CommentT
       // still reconcile immediately.
       await refreshAfterMutation();
     } catch (err) {
-      toast.error(typeof err === 'string' ? err : 'Could not add comment.');
+      toast.error(typeof err === 'string' ? err : t('Could not add comment.'));
     } finally {
       setSaving(false);
     }
@@ -120,10 +121,10 @@ export function CommentThread({ postId, initialCount, enabled = true }: CommentT
     setPendingDelete(null);
     try {
       await communityApi.deleteComment(postId, comment.id);
-      toast.success('Comment deleted.');
+      toast.success(t('Comment deleted.'));
       await refreshAfterMutation();
     } catch (err) {
-      toast.error(typeof err === 'string' ? err : 'Could not delete comment.');
+      toast.error(typeof err === 'string' ? err : t('Could not delete comment.'));
     }
   };
 
@@ -134,16 +135,16 @@ export function CommentThread({ postId, initialCount, enabled = true }: CommentT
     <div key={comment.id} className={reply ? 'ml-4 rounded-md border border-border p-3' : 'space-y-2 rounded-md border border-border p-3'}>
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 items-start gap-2">
-          <Avatar name={comment.deleted ? 'Deleted comment' : comment.author?.display_name ?? 'Deleted user'} src={comment.author?.avatar_url} crop={comment.author?.avatar_crop} sizeClassName="h-7 w-7" />
+          <Avatar name={comment.deleted ? t('Deleted comment') : comment.author?.display_name ?? t('Deleted user')} src={comment.author?.avatar_url} crop={comment.author?.avatar_crop} sizeClassName="h-7 w-7" />
           <div className="min-w-0">
-            <p className="text-sm font-medium">{comment.deleted ? 'Deleted comment' : comment.author?.display_name ?? 'Deleted user'}</p>
+            <p className="text-sm font-medium">{comment.deleted ? t('Deleted comment') : comment.author?.display_name ?? t('Deleted user')}</p>
             {!comment.deleted && <p className="whitespace-pre-wrap text-sm">{comment.body}</p>}
             <p className="text-xs text-muted-foreground">{formatDate(comment.created_at)}</p>
           </div>
         </div>
-        {comment.can_delete && <Button type="button" size="sm" variant="ghost" onClick={() => setPendingDelete(comment)} title="Delete comment"><Trash2 className="h-4 w-4" /></Button>}
+        {comment.can_delete && <Button type="button" size="sm" variant="ghost" onClick={() => setPendingDelete(comment)} title={t('Delete comment')}><Trash2 className="h-4 w-4" /></Button>}
       </div>
-      {!reply && !comment.deleted && !commentRestriction && <Button type="button" size="sm" variant="ghost" onClick={() => { draftRevisionRef.current += 1; setReplyTo(comment); }}>Reply</Button>}
+      {!reply && !comment.deleted && !commentRestriction && <Button type="button" size="sm" variant="ghost" onClick={() => { draftRevisionRef.current += 1; setReplyTo(comment); }}>{t('Reply')}</Button>}
       {!reply && repliesFor(comment.id).map((child) => row(child, true))}
     </div>
   );
@@ -153,7 +154,7 @@ export function CommentThread({ postId, initialCount, enabled = true }: CommentT
   if (!accessible) {
     return (
       <div className="border-t border-border pt-4">
-        <p className="text-sm text-muted-foreground">Comments are no longer available.</p>
+        <p className="text-sm text-muted-foreground">{t('Comments are no longer available.')}</p>
       </div>
     );
   }
@@ -161,20 +162,20 @@ export function CommentThread({ postId, initialCount, enabled = true }: CommentT
   return (
     <div className="space-y-4 border-t border-border pt-4">
       {/* An empty thread needs no notice: the composer invites the first comment. */}
-      {loading ? <p className="text-sm text-muted-foreground">Loading comments...</p> : comments.length === 0
-        ? initialCount > 0 && <p className="text-sm text-muted-foreground">No visible comments.</p>
+      {loading ? <p className="text-sm text-muted-foreground">{t('Loading comments...')}</p> : comments.length === 0
+        ? initialCount > 0 && <p className="text-sm text-muted-foreground">{t('No visible comments.')}</p>
         : <div className="space-y-3">{roots.map((comment) => row(comment))}</div>}
       {commentRestriction ? (
         <RestrictionNotice restriction={commentRestriction} />
       ) : (
         <form className="space-y-2" onSubmit={submit}>
-          {replyTo && <div className="flex items-center justify-between rounded-md bg-muted px-3 py-2 text-sm"><span>Replying to {replyTo.author?.display_name ?? 'comment'}</span><Button type="button" size="sm" variant="ghost" onClick={() => { draftRevisionRef.current += 1; setReplyTo(null); }}>Cancel</Button></div>}
-          <Textarea value={body} onChange={(event) => { draftRevisionRef.current += 1; setBody(event.target.value); }} placeholder={comments.length === 0 ? 'Be the first to comment…' : 'Add a comment…'} aria-label="Comment" rows={3} />
-          <Button type="submit" disabled={saving || body.trim().length === 0}>{saving ? 'Posting...' : 'Post comment'}</Button>
+          {replyTo && <div className="flex items-center justify-between rounded-md bg-muted px-3 py-2 text-sm"><span>{replyTo.author ? t('Replying to :name', { name: replyTo.author.display_name }) : t('Replying to comment')}</span><Button type="button" size="sm" variant="ghost" onClick={() => { draftRevisionRef.current += 1; setReplyTo(null); }}>{t('Cancel')}</Button></div>}
+          <Textarea value={body} onChange={(event) => { draftRevisionRef.current += 1; setBody(event.target.value); }} placeholder={comments.length === 0 ? t('Be the first to comment…') : t('Add a comment…')} aria-label={t('Comment')} rows={3} />
+          <Button type="submit" disabled={saving || body.trim().length === 0}>{saving ? t('Posting...') : t('Post comment')}</Button>
         </form>
       )}
       <AlertDialog open={pendingDelete !== null} onOpenChange={(open) => { if (!open) setPendingDelete(null); }}>
-        <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Delete this comment?</AlertDialogTitle><AlertDialogDescription>Your contribution will be removed. Replies by other people will remain.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction onClick={() => void confirmDelete()}>Delete</AlertDialogAction></AlertDialogFooter></AlertDialogContent>
+        <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{t('Delete this comment?')}</AlertDialogTitle><AlertDialogDescription>{t('Your contribution will be removed. Replies by other people will remain.')}</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>{t('Cancel')}</AlertDialogCancel><AlertDialogAction onClick={() => void confirmDelete()}>{t('Delete')}</AlertDialogAction></AlertDialogFooter></AlertDialogContent>
       </AlertDialog>
       {profileSetupDialog}
     </div>

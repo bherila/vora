@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { ProtectedImage } from '@/components/protected-image';
+import { t } from '@/lib/i18n';
 import { CroppedImage } from '@/media/CroppedImage';
 import { HlsVideoPlayer } from '@/media/HlsVideoPlayer';
 import { withLivePlayback } from '@/media/LivePhotoView';
@@ -34,14 +35,14 @@ export function MediaPlayer({ item, className, onPlayback, chaptersTrackSrc = nu
   }, [item.id, item.video?.master_url]);
 
   if (item.upload_status !== 'ready') {
-    return <p className="text-sm text-muted-foreground">Upload in progress…</p>;
+    return <p className="text-sm text-muted-foreground">{t('Upload in progress…')}</p>;
   }
 
   if (item.type === 'photo') {
     if (!item.url) {
-      return <p className="text-sm text-muted-foreground">Unavailable.</p>;
+      return <p className="text-sm text-muted-foreground">{t('Unavailable.')}</p>;
     }
-    const alt = item.title || item.original_filename || 'Untitled media';
+    const alt = item.title || item.original_filename || t('Untitled media');
     const settled = onImageSettled ? { onLoad: onImageSettled, onError: onImageSettled } : {};
     const still = item.display_crop
       ? <CroppedImage src={item.url} fallbackSrc={item.url_fallback} alt={alt} crop={item.display_crop} className={className} {...settled} />
@@ -68,19 +69,19 @@ export function MediaPlayer({ item, className, onPlayback, chaptersTrackSrc = nu
   }
 
   if (item.under_review) {
-    return <p className="text-sm text-muted-foreground">This video is awaiting review. Playback preparation can begin after approval.</p>;
+    return <p className="text-sm text-muted-foreground">{t('This video is awaiting review. Playback preparation can begin after approval.')}</p>;
   }
 
   if (item.video?.status === 'processing') {
     return (
       <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border p-8 text-center">
-        <p className="text-sm font-medium">Video is still processing</p>
+        <p className="text-sm font-medium">{t('Video is still processing')}</p>
         <p className="max-w-md text-sm text-muted-foreground">
-          This video is being prepared for playback. It will become playable when processing finishes.
+          {t('This video is being prepared for playback. It will become playable when processing finishes.')}
         </p>
       </div>
     );
   }
 
-  return <p className="text-sm text-muted-foreground">Unavailable.</p>;
+  return <p className="text-sm text-muted-foreground">{t('Unavailable.')}</p>;
 }

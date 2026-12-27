@@ -106,7 +106,7 @@ class MediaUploadPageController extends Controller
 
         if ($collection !== null || $to === 'library' || $to === 'my-library') {
             abort_unless(InstanceFeatures::enabled('library'), 404);
-            abort_unless($user->canUseLibrary(), 403, 'Storage for '.app(SiteFeatures::class)->yourLibrary().' is not enabled for this account.');
+            abort_unless($user->canUseLibrary(), 403, __('Storage for :library is not enabled for this account.', ['library' => app(SiteFeatures::class)->yourLibrary()]));
             if ($collection === null) {
                 return $to === 'my-library' ? ['kind' => 'library'] : ['kind' => 'collection', 'ulid' => null];
             }

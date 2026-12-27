@@ -8,6 +8,7 @@ import { ProtectedImage } from '@/components/protected-image';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { fetchWrapper } from '@/fetchWrapper';
+import { formatLocale, t, tc } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { type BorderCrop, CroppedImage } from '@/media/CroppedImage';
 import { hideError, hideMedia, unhiddenToast, unhideMedia } from '@/media/hide';
@@ -46,12 +47,14 @@ function fetchPage(page: number): Promise<HiddenPage> {
 
 function day(value: string | null, timeZone?: string | null): string | null {
   if (!value) return null;
-  return new Date(value).toLocaleDateString(undefined, { dateStyle: 'medium', ...(timeZone ? { timeZone } : {}) });
+  return new Date(value).toLocaleDateString(formatLocale(), { dateStyle: 'medium', ...(timeZone ? { timeZone } : {}) });
 }
 
 /** "Video by Sam" or the item's title: what the card is called without its picture. */
 function entryName({ media }: HiddenEntry): string {
-  return media.title || `${media.type === 'video' ? 'Video' : 'Photo'}${media.uploader ? ` by ${media.uploader}` : ''}`;
+  return media.title || (media.uploader
+    ? media.type === 'video' ? t('Video by :name', { name: media.uploader }) : t('Photo by :name', { name: media.uploader })
+    : media.type === 'video' ? t('Video') : t('Photo'));
 }
 
 interface HiddenCardProps {
@@ -70,7 +73,7 @@ function HiddenCard({ entry, previews, busy, onUnhide }: HiddenCardProps) {
   const picture = cn('h-full w-full', !previews && 'scale-110 blur-xl');
   return (
     <li className="flex flex-col overflow-hidden rounded-lg border bg-card" data-hidden-item={entry.ulid}>
-      <a href={safeInternalUrl(media.href) ?? '#'} aria-label={`Open ${name}`} className="relative block aspect-square overflow-hidden bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+      <a href={safeInternalUrl(media.href) ?? '#'} aria-label={t('Open :name', { name })} className="relative block aspect-square overflow-hidden bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
         {media.thumbnail_url === null
           ? <span className="grid h-full place-items-center text-muted-foreground"><ImageOff aria-hidden="true" className="size-8" /></span>
           : media.display_crop
@@ -81,11 +84,11 @@ function HiddenCard({ entry, previews, busy, onUnhide }: HiddenCardProps) {
         <div className="min-w-0 space-y-0.5 text-sm">
           <p className="truncate font-medium">{name}</p>
           {details && <p className="truncate text-xs text-muted-foreground">{details}</p>}
-          {hiddenOn && <p className="text-xs text-muted-foreground">Hidden {hiddenOn}</p>}
+          {hiddenOn && <p className="text-xs text-muted-foreground">{t('Hidden :hidden_on', { hidden_on: hiddenOn })}</p>}
         </div>
-        {!entry.whole_photo && media.type === 'photo' && <Badge variant="secondary">One version</Badge>}
-        {entry.whole_photo && entry.versions > 1 && <Badge variant="secondary">All versions</Badge>}
-        <Button type="button" variant="outline" size="sm" className="mt-auto" disabled={busy} aria-label={`Unhide ${name}`} data-unhide={entry.ulid} onClick={onUnhide}><Eye aria-hidden="true" />Unhide</Button>
+        {!entry.whole_photo && media.type === 'photo' && <Badge variant="secondary">{t('One version')}</Badge>}
+        {entry.whole_photo && entry.versions > 1 && <Badge variant="secondary">{t('All versions')}</Badge>}
+        <Button type="button" variant="outline" size="sm" className="mt-auto" disabled={busy} aria-label={t('Unhide :name', { name })} data-unhide={entry.ulid} onClick={onUnhide}><Eye aria-hidden="true" />{t('Unhide')}</Button>
       </div>
     </li>
   );
@@ -158,9 +161,9 @@ export function HiddenItemsPage() {
       focusNext.current = (entries[index + 1] ?? entries[index - 1])?.ulid ?? '';
       setEntries((current) => current?.filter(({ ulid }) => ulid !== entry.ulid) ?? current);
       setTotal((value) => Math.max(0, value - 1));
-      unhiddenToast(`${entry.media.type === 'video' ? 'Video' : entry.whole_photo ? 'Photo' : 'Version'} back in your view.`, still, {
+      unhiddenToast(entry.media.type === 'video' ? t('Video back in your view.') : entry.whole_photo ? t('Photo back in your view.') : t('Version back in your view.'), still, {
         action: {
-          label: 'Undo',
+          label: t('Undo'),
           onClick: () => {
             hideMedia(entry.media.ulid, entry.whole_photo ? 'photo' : 'version').then((hide) => {
               setEntries((current) => {
@@ -184,27 +187,27 @@ export function HiddenItemsPage() {
     <main className={`${BROWSING_PAGE_WIDTH} space-y-6 px-4 py-6`}>
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-2">
-          <h1 ref={heading} tabIndex={-1} className="text-2xl font-semibold outline-none">Hidden items</h1>
+          <h1 ref={heading} tabIndex={-1} className="text-2xl font-semibold outline-none">{t('Hidden items')}</h1>
           <p className="max-w-3xl text-sm text-muted-foreground">
-            Photos and videos you&rsquo;ve hidden from your own view. Everyone else still sees them, and nobody is told. Photos an admin has hidden aren&rsquo;t listed here.
+            {t('Photos and videos you’ve hidden from your own view. Everyone else still sees them, and nobody is told. Photos an admin has hidden aren’t listed here.')}
           </p>
         </div>
         {!!entries?.length && <Button type="button" variant="outline" onClick={() => setPreviews((shown) => !shown)}>
-          {previews ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}{previews ? 'Blur previews' : 'Show previews'}
+          {previews ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}{previews ? t('Blur previews') : t('Show previews')}
         </Button>}
       </header>
-      {!!entries?.length && <p className="text-sm text-muted-foreground" aria-live="polite">{total} hidden</p>}
+      {!!entries?.length && <p className="text-sm text-muted-foreground" aria-live="polite">{tc(':count hidden', total)}</p>}
       {!!entries?.length && <ul ref={list} className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5">
         {entries.map((entry) => <HiddenCard key={entry.ulid} entry={entry} previews={previews} busy={changing} onUnhide={() => void unhide(entry)} />)}
       </ul>}
       {entries?.length === 0 && !hasMore && !loading && <div className="rounded-lg border border-dashed p-10 text-center">
         <EyeOff aria-hidden="true" className="mx-auto mb-3 size-8 text-muted-foreground" />
-        <p className="font-medium">Nothing hidden</p>
-        <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">To stop seeing a photo or video, open it and choose Hide, next to Report. You can bring it back from here.</p>
+        <p className="font-medium">{t('Nothing hidden')}</p>
+        <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">{t('To stop seeing a photo or video, open it and choose Hide, next to Report. You can bring it back from here.')}</p>
       </div>}
-      {loading && <p role="status" className="text-sm text-muted-foreground">Loading hidden items…</p>}
-      {error && <div role="alert" className="flex items-center gap-3 text-sm text-destructive"><p>{error}</p><Button type="button" variant="outline" size="sm" onClick={() => void load(entries ?? [])}>Try again</Button></div>}
-      {hasMore && !loading && !error && <div className="flex justify-center"><Button type="button" variant="outline" disabled={changing} onClick={() => void load(entries ?? [])}>Show more</Button></div>}
+      {loading && <p role="status" className="text-sm text-muted-foreground">{t('Loading hidden items…')}</p>}
+      {error && <div role="alert" className="flex items-center gap-3 text-sm text-destructive"><p>{error}</p><Button type="button" variant="outline" size="sm" onClick={() => void load(entries ?? [])}>{t('Try again')}</Button></div>}
+      {hasMore && !loading && !error && <div className="flex justify-center"><Button type="button" variant="outline" disabled={changing} onClick={() => void load(entries ?? [])}>{t('Show more')}</Button></div>}
       <Toaster position="top-right" richColors closeButton />
     </main>
   );

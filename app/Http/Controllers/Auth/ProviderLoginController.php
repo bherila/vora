@@ -51,15 +51,15 @@ class ProviderLoginController extends RelyingPartyLoginController
         }
 
         return app(ApplicationAccessDenied::class)->respond($request,
-            'An administrator removed your account here. Ask an administrator to allow you to sign in again.',
+            __('An administrator removed your account here. Ask an administrator to allow you to sign in again.'),
             new ProviderBinding($identity->provider, $identity->subject));
     }
 
     protected function disabledAccountResponse(Request $request, Authenticatable $account): Response
     {
         return app(ApplicationAccessDenied::class)->forAccount($request, $account instanceof User && $account->trashed()
-            ? 'This account has been deleted.'
-            : 'Your account here has been disabled.', $account);
+            ? __('This account has been deleted.')
+            : __('Your account here has been disabled.'), $account);
     }
 
     protected function afterSignIn(Request $request, Authenticatable $account, OAuthIdentity $identity): void

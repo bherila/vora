@@ -23,7 +23,7 @@ class EnsureAgeEligible
             return $next($request);
         }
         if ($request->expectsJson()) {
-            return response()->json(['success' => false, 'message' => 'Your account does not yet meet this site’s age requirements.', 'code' => 'age_eligibility_required', 'redirect' => '/age-eligibility'], 403);
+            return response()->json(['success' => false, 'message' => __('Your account does not yet meet this site’s age requirements.'), 'code' => 'age_eligibility_required', 'redirect' => '/age-eligibility'], 403);
         }
 
         return redirect()->route('age.eligibility');
@@ -31,7 +31,7 @@ class EnsureAgeEligible
 
     private function allowed(Request $request): bool
     {
-        if (in_array($request->route()?->getName(), ['age.eligibility', 'age.birth-date', 'events.join', 'user.settings', 'logout', 'privacy', 'terms', 'pages.show', 'verification.notice', 'verification.verify', 'verification.send', 'approval.pending'], true)) {
+        if (in_array($request->route()?->getName(), ['age.eligibility', 'age.birth-date', 'events.join', 'user.settings', 'locale.update', 'logout', 'privacy', 'terms', 'pages.show', 'verification.notice', 'verification.verify', 'verification.send', 'approval.pending'], true)) {
             return true;
         }
 

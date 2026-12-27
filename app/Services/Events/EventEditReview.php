@@ -21,7 +21,7 @@ final class EventEditReview
 
             return response()->json(['data' => [...$summary, 'confirmation' => $nonce]])->header('Cache-Control', 'private, no-store');
         }
-        abort_unless(Cache::pull($key.$token) === $digest, 409, 'The selection changed or the review expired. Preview again.');
+        abort_unless(Cache::pull($key.$token) === $digest, 409, __('The selection changed or the review expired. Preview again.'));
 
         return null;
     }

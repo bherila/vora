@@ -1,4 +1,5 @@
 import { libraryTerms } from '@/instance';
+import { t } from '@/lib/i18n';
 import {
   destinationValue,
   type MediaUploadDestination,
@@ -37,16 +38,16 @@ export function UploadDestinationPicker({ destination, profile, events, collecti
   const chosen = values.includes(value);
 
   return (
-    <label className="grid gap-1 text-sm font-medium">Upload to
+    <label className="grid gap-1 text-sm font-medium">{t('Upload to')}
       <select
         value={chosen ? value : ''}
         onChange={(event) => onChange(parseDestinationValue(event.target.value, destination))}
         disabled={disabled || values.length === 0}
         className="w-full rounded-md border border-input bg-background px-3 py-2 font-normal"
       >
-        {!chosen && <option value="">{destination.kind === 'collection' ? 'Choose a collection' : 'Choose an event'}</option>}
-        {profile && <option value="profile">Your profile</option>}
-        {events && events.length > 0 && <optgroup label="Events">
+        {!chosen && <option value="">{destination.kind === 'collection' ? t('Choose a collection') : t('Choose an event')}</option>}
+        {profile && <option value="profile">{t('Your profile')}</option>}
+        {events && events.length > 0 && <optgroup label={t('Events')}>
           {events.map((event) => <option key={event.ulid} value={destinationValue({ kind: 'event', ulid: event.ulid })}>{event.name}</option>)}
         </optgroup>}
         {collections && <optgroup label={library.name}>

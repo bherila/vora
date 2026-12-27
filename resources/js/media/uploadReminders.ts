@@ -1,4 +1,5 @@
 import { fetchWrapper } from '@/fetchWrapper';
+import { t } from '@/lib/i18n';
 import type { GridTile, UploadNotice } from '@/media/useUploadGrid';
 import { currentBrowserPushSubscription, isWebPushSupported, subscribeBrowserToWebPush } from '@/push';
 
@@ -207,9 +208,9 @@ export async function enableReminderDevice(device: ReminderDevice): Promise<Remi
   if (endpoint === null) {
     await subscribeBrowserToWebPush(device.publicKey);
     endpoint = (await currentBrowserPushSubscription())?.endpoint ?? null;
-    if (endpoint === null) throw new Error('Browser push subscription was incomplete.');
+    if (endpoint === null) throw new Error(t('Browser push subscription was incomplete.'));
   } else if (Notification.permission !== 'granted' && await Notification.requestPermission() !== 'granted') {
-    throw new Error('Browser push permission was not granted.');
+    throw new Error(t('Browser push permission was not granted.'));
   }
   await fetchWrapper.put('/api/uploads/reminders', { endpoint, enabled: true });
   return { ...device, status: 'on', endpoint };

@@ -23,7 +23,7 @@ class UpdateStoryRequest extends FormRequest
         // existing story gets the same generic 404 as a missing story (the {story}
         // route binding already 404s missing rows) rather than a 422 that would
         // reveal the story exists.
-        abort_unless($user->can('update', $this->route('story')), 404, 'Not found.');
+        abort_unless($user->can('update', $this->route('story')), 404, __('Not found.'));
 
         return true;
     }

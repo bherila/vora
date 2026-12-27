@@ -20,6 +20,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t, tc } from '@/lib/i18n';
 
 interface SignupSettings {
   minimum_age: number | null;
@@ -47,10 +48,6 @@ interface InvitesData {
 /** Matches PROVIDER_ISSUES_PER_MINUTE in AdminInviteController. */
 const PROVIDER_ISSUES_PER_MINUTE = 30;
 
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
-
 interface IssueToAllSummary {
   title: string;
   details: string[];
@@ -58,20 +55,20 @@ interface IssueToAllSummary {
 
 /** The confirmation for "Issue to all users": exactly what will happen, before it does. */
 function issueToAllSummary(quantity: number, expiryDays: number | null, recipients: number, atProvider: boolean): IssueToAllSummary {
-  const invites = plural(quantity, 'invite', 'invites');
-  const title = recipients === 1 ? `Give ${invites} to 1 person?` : `Give ${invites} to each of ${recipients} people?`;
-  const who = atProvider
-    ? 'Everyone who can receive invites, has signed in through the identity provider, and is not deactivated, disabled or suspended'
-    : 'Everyone who can receive invites and is not deactivated, disabled or suspended';
-  const details = [`${who} gets ${invites} added to their balance. No invitations are sent.`];
+  const invites = tc(':count invite|:count invites', quantity);
+  const title = tc('Give :invites to :count person?|Give :invites to each of :count people?', recipients, { invites });
+  const details = [`${atProvider
+    ? t('Everyone who can receive invites, has signed in through the identity provider, and is not deactivated, disabled or suspended gets :invites added to their balance.', { invites })
+    : t('Everyone who can receive invites and is not deactivated, disabled or suspended gets :invites added to their balance.', { invites })} ${t('No invitations are sent.')}`];
 
   if (atProvider) {
-    const expiry = expiryDays === null ? 'none of their invites will expire' : `all of their invites will expire in ${plural(expiryDays, 'day', 'days')}`;
     const minutes = Math.max(1, Math.ceil(recipients / PROVIDER_ISSUES_PER_MINUTE));
-    details.push(`The identity provider applies the expiry to each person's whole allowance, so ${expiry}, including invites they already have.`);
-    details.push(`Changes are queued at about ${PROVIDER_ISSUES_PER_MINUTE} a minute, so this takes about ${plural(minutes, 'minute', 'minutes')}.`);
+    details.push(expiryDays === null
+      ? t('The identity provider applies the expiry to each person\'s whole allowance, so none of their invites will expire, including invites they already have.')
+      : tc('The identity provider applies the expiry to each person\'s whole allowance, so all of their invites will expire in :count day, including invites they already have.|The identity provider applies the expiry to each person\'s whole allowance, so all of their invites will expire in :count days, including invites they already have.', expiryDays));
+    details.push(tc('Changes are queued at about :provider_issues_per_minute a minute, so this takes about :count minute.|Changes are queued at about :provider_issues_per_minute a minute, so this takes about :count minutes.', minutes, { provider_issues_per_minute: PROVIDER_ISSUES_PER_MINUTE }));
   } else {
-    details.push(expiryDays === null ? 'These invites never expire.' : `These invites expire in ${plural(expiryDays, 'day', 'days')}.`);
+    details.push(expiryDays === null ? t('These invites never expire.') : tc('These invites expire in :count day.|These invites expire in :count days.', expiryDays));
   }
 
   return { title, details };
@@ -106,7 +103,7 @@ export function AdminInvitesPage() {
         setAgeVerificationRequired(payload.settings.age_verification_required === true);
       }
     } catch (err) {
-      setError(typeof err === 'string' ? err : 'Could not load invites.');
+      setError(typeof err === 'string' ? err : t('Could not load invites.'));
     }
   };
 
@@ -120,7 +117,7 @@ export function AdminInvitesPage() {
     setNotice('');
     const age = Number(minimumAge);
     if (!noMinimumAge && (minimumAge.trim() === '' || !Number.isInteger(age) || age < 1 || age > 120)) {
-      setError('Enter a minimum age from 1 to 120, or choose No minimum age.');
+      setError(t('Enter a minimum age from 1 to 120, or choose No minimum age.'));
       return;
     }
     setBusy(true);
@@ -129,10 +126,10 @@ export function AdminInvitesPage() {
         minimum_age: noMinimumAge ? null : age,
         age_verification_required: ageVerificationRequired,
       });
-      setNotice('Settings saved.');
+      setNotice(t('Settings saved.'));
       await load();
     } catch (err) {
-      setError(typeof err === 'string' ? err : 'Could not save settings.');
+      setError(typeof err === 'string' ? err : t('Could not save settings.'));
     } finally {
       setBusy(false);
     }
@@ -156,10 +153,10 @@ export function AdminInvitesPage() {
         quantity: issueQuantityValue,
         expires_in_days: issueExpiryValue,
       });
-      setNotice(response.message || 'Invites issued.');
+      setNotice(response.message || t('Invites issued.'));
       await load();
     } catch (err) {
-      setError(typeof err === 'string' ? err : 'Could not issue invites.');
+      setError(typeof err === 'string' ? err : t('Could not issue invites.'));
     } finally {
       setConfirmingIssue(false);
       setBusy(false);
@@ -168,14 +165,14 @@ export function AdminInvitesPage() {
 
   const members = useMemo(() => (data?.users ?? []).map((user) => ({
     ...user,
-    label: user.display_name ?? `User #${user.id}`,
+    label: user.display_name ?? t('User #:id', { id: user.id }),
     parent: user.referrer_user_id,
   })), [data]);
 
   return (
     <AdminPage
-      title="Invites & signups"
-      description="People join through the identity provider. Invitations are sent from the Invites page, funded by the balances issued here."
+      title={t('Invites & signups')}
+      description={t('People join through the identity provider. Invitations are sent from the Invites page, funded by the balances issued here.')}
     >
 
       {error && (
@@ -191,47 +188,47 @@ export function AdminInvitesPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-ui-title">Account age</CardTitle>
+          <CardTitle className="text-ui-title">{t('Account age')}</CardTitle>
           <CardDescription>
-            The minimum age to hold an account, and whether an administrator confirms it.
+            {t('The minimum age to hold an account, and whether an administrator confirms it.')}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="space-y-2">
             <label className="flex items-center gap-2 text-sm">
               <Checkbox checked={noMinimumAge} onCheckedChange={(checked) => setNoMinimumAge(checked === true)} disabled={busy} />
-              No minimum age
+              {t('No minimum age')}
             </label>
-            <Label htmlFor="minimum-age">Minimum account age (years)</Label>
-            <Input id="minimum-age" type="number" min={1} max={120} value={noMinimumAge ? '' : minimumAge} placeholder={noMinimumAge ? 'No minimum' : undefined} onChange={(event) => setMinimumAge(event.target.value)} disabled={busy || noMinimumAge} />
+            <Label htmlFor="minimum-age">{t('Minimum account age (years)')}</Label>
+            <Input id="minimum-age" type="number" min={1} max={120} value={noMinimumAge ? '' : minimumAge} placeholder={noMinimumAge ? t('No minimum') : undefined} onChange={(event) => setMinimumAge(event.target.value)} disabled={busy || noMinimumAge} />
             <p className="text-sm text-muted-foreground">
               {noMinimumAge
-                ? 'Nobody is asked for a birth date. Changes also apply to existing accounts.'
-                : 'People enter their birth date once and must be at least this old. Changes also apply to existing accounts. These are site settings, not a determination of legal eligibility.'}
+                ? t('Nobody is asked for a birth date. Changes also apply to existing accounts.')
+                : t('People enter their birth date once and must be at least this old. Changes also apply to existing accounts. These are site settings, not a determination of legal eligibility.')}
             </p>
           </div>
           <label className="flex items-center gap-2 text-sm">
             <Checkbox checked={ageVerificationRequired} onCheckedChange={(checked) => setAgeVerificationRequired(checked === true)} disabled={busy} />
-            Require administrator age verification
+            {t('Require administrator age verification')}
           </label>
-          <p className="text-sm text-muted-foreground">When enabled, approved attendees wait for an administrator to confirm their age in Users before accessing shared content. Administrators keep access to manage the site. Email verification and account approval still apply.</p>
+          <p className="text-sm text-muted-foreground">{t('When enabled, approved attendees wait for an administrator to confirm their age in Users before accessing shared content. Administrators keep access to manage the site. Email verification and account approval still apply.')}</p>
           <Button type="button" onClick={() => void saveSettings()} disabled={busy || data === null}>
-            Save age settings
+            {t('Save age settings')}
           </Button>
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-ui-title">Issue invites to everyone</CardTitle>
+          <CardTitle className="text-ui-title">{t('Issue invites to everyone')}</CardTitle>
           <CardDescription>
-            Top up every user permitted to receive invites. Unused invites expire after the configured number of days.
+            {t('Top up every user permitted to receive invites. Unused invites expire after the configured number of days.')}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label htmlFor="issue-all-quantity">Quantity per user</Label>
+              <Label htmlFor="issue-all-quantity">{t('Quantity per user')}</Label>
               <Input
                 id="issue-all-quantity"
                 type="number"
@@ -242,13 +239,13 @@ export function AdminInvitesPage() {
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="issue-all-expiry">Expires in (days)</Label>
+              <Label htmlFor="issue-all-expiry">{t('Expires in (days)')}</Label>
               <Input
                 id="issue-all-expiry"
                 type="number"
                 min={1}
                 max={3650}
-                placeholder="No expiry"
+                placeholder={t('No expiry')}
                 value={issueExpiryDays}
                 onChange={(e) => setIssueExpiryDays(e.target.value)}
               />
@@ -257,8 +254,8 @@ export function AdminInvitesPage() {
           {data !== null && (
             <p className="text-sm text-muted-foreground">
               {issueRecipients === 0
-                ? 'Nobody can receive invites right now.'
-                : `${plural(issueRecipients, 'person', 'people')} can receive invites.`}
+                ? t('Nobody can receive invites right now.')
+                : tc(':count person can receive invites.|:count people can receive invites.', issueRecipients)}
             </p>
           )}
           <AlertDialog open={confirmingIssue} onOpenChange={(next) => { if (!busy) setConfirmingIssue(next); }}>
@@ -267,7 +264,7 @@ export function AdminInvitesPage() {
               onClick={() => setConfirmingIssue(true)}
               disabled={busy || data === null || issueSummary === null || issueRecipients === 0}
             >
-              Issue to all users
+              {t('Issue to all users')}
             </Button>
             {issueSummary !== null && (
               <AlertDialogContent>
@@ -278,9 +275,9 @@ export function AdminInvitesPage() {
                   ))}
                 </AlertDialogHeader>
                 <AlertDialogFooter>
-                  <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+                  <AlertDialogCancel disabled={busy}>{t('Cancel')}</AlertDialogCancel>
                   <Button type="button" onClick={() => void issueToAll()} disabled={busy}>
-                    {busy ? 'Issuing…' : `Give ${plural(issueQuantityValue, 'invite', 'invites')} to ${plural(issueRecipients, 'person', 'people')}`}
+                    {busy ? t('Issuing…') : tc('Give :invites to :count person|Give :invites to :count people', issueRecipients, { invites: tc(':count invite|:count invites', issueQuantityValue) })}
                   </Button>
                 </AlertDialogFooter>
               </AlertDialogContent>
@@ -291,18 +288,18 @@ export function AdminInvitesPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-ui-title">Invite tree</CardTitle>
-          <CardDescription>Who invited whom, rooted at users who joined without an invite.</CardDescription>
+          <CardTitle className="text-ui-title">{t('Invite tree')}</CardTitle>
+          <CardDescription>{t('Who invited whom, rooted at users who joined without an invite.')}</CardDescription>
         </CardHeader>
         <CardContent>
           {members.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No users yet.</p>
+            <p className="text-sm text-muted-foreground">{t('No users yet.')}</p>
           ) : (
             <InvitationTree members={members} details={(user) => (
               <span className="inline-flex items-center gap-2">
-                {user.trusted_inviter && <Badge>Trusted</Badge>}
-                {user.is_banned && <Badge variant="destructive">Suspended</Badge>}
-                <span className="text-xs text-muted-foreground">{user.balance} invite(s)</span>
+                {user.trusted_inviter && <Badge>{t('Trusted')}</Badge>}
+                {user.is_banned && <Badge variant="destructive">{t('Suspended')}</Badge>}
+                <span className="text-xs text-muted-foreground">{t(':balance invite(s)', { balance: user.balance })}</span>
               </span>
             )} />
           )}

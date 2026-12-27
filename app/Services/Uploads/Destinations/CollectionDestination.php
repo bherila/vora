@@ -41,10 +41,10 @@ final class CollectionDestination implements UploadDestinationStrategy
     public function resolve(User $user, ?string $ulid): UploadDestination
     {
         UploadDestinationUnavailable::unless(SiteFeature::Library);
-        abort_unless($user->canUseLibrary(), 404, 'Not found.');
+        abort_unless($user->canUseLibrary(), 404, __('Not found.'));
 
         return new UploadDestination($this, collection: $ulid === null ? null
-            : ($user->libraryCollections()->where('ulid', $ulid)->first() ?? abort(404, 'Not found.')));
+            : ($user->libraryCollections()->where('ulid', $ulid)->first() ?? abort(404, __('Not found.'))));
     }
 
     public function ulidRule(): DestinationUlid
@@ -72,7 +72,7 @@ final class CollectionDestination implements UploadDestinationStrategy
 
     public function duplicateRefusal(): string
     {
-        return 'This file is already in '.$this->features->yourLibrary().'.';
+        return __('This file is already in :library.', ['library' => $this->features->yourLibrary()]);
     }
 
     public function postsAsIdentity(): bool
@@ -88,11 +88,11 @@ final class CollectionDestination implements UploadDestinationStrategy
     {
         // Called per file; a match arm runs only when chosen, so the name is read only for that refusal.
         return match (true) {
-            ! in_array($media->purpose, [MediaPurpose::Gallery, MediaPurpose::Library], true) => 'Only gallery or Library media can be added to a collection here.',
+            ! in_array($media->purpose, [MediaPurpose::Gallery, MediaPurpose::Library], true) => __('Only gallery or Library media can be added to a collection here.'),
             $media->purpose === MediaPurpose::Library => null,
-            $media->character instanceof Character && ! $media->character->is_linked => 'Media posted as a Separate persona cannot be added to '.$this->features->yourLibrary().'.',
-            $media->character_id !== null && ! $media->character instanceof Character => 'This upload cannot be shared.',
-            $sharedCollection => 'Media already shared cannot be added to a shared collection here.',
+            $media->character instanceof Character && ! $media->character->is_linked => __('Media posted as a Separate persona cannot be added to :library.', ['library' => $this->features->yourLibrary()]),
+            $media->character_id !== null && ! $media->character instanceof Character => __('This upload cannot be shared.'),
+            $sharedCollection => __('Media already shared cannot be added to a shared collection here.'),
             default => null,
         };
     }
@@ -110,7 +110,7 @@ final class CollectionDestination implements UploadDestinationStrategy
         $shared = $collection->members()->exists();
         if ($shared && ! $request->confirmsSharedCollection()) {
             throw ValidationException::withMessages([
-                'destination.confirm_shared' => 'This collection is shared. Its members will see these files. Confirm to continue.',
+                'destination.confirm_shared' => __('This collection is shared. Its members will see these files. Confirm to continue.'),
             ]);
         }
 

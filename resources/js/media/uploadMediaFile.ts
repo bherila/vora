@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n';
 import { DISPLAY_MAX_BYTES } from '@/media/derivativeLimits';
 import { pendingRequest } from '@/media/directUploadRecovery';
 import { normalizeMediaFile } from '@/media/fileTypes';
@@ -139,7 +140,7 @@ async function beginMultipartSession(
   signal: AbortSignal,
 ): Promise<MultipartUploadSession> {
   if (created === null) {
-    throw new Error('Upload session is missing.');
+    throw new Error(t('Upload session is missing.'));
   }
 
   const init = await withRetries(() => postUpload<InitMultipartResponse>(`/api/media/${created.data.id}/multipart/init`, {}, signal), signal);
@@ -301,7 +302,7 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
     const selectedFile = normalizeMediaFile(file);
     const type = mediaTypeForFile(selectedFile);
     if (type === null) {
-      throw new Error('Only image and video files can be uploaded.');
+      throw new Error(t('Only image and video files can be uploaded.'));
     }
     const inspectMetadata = capturesMoment && type === 'photo' && INSPECTED_TYPES.includes(selectedFile.type);
     phase = 'preparing';
@@ -412,7 +413,7 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
       existingSession = null;
       pendingMediaId = null;
       if (ready) {
-        throw new Error('This upload already completed with different or unverified settings. Update the existing item’s settings before trying again.');
+        throw new Error(t('This upload already completed with different or unverified settings. Update the existing item’s settings before trying again.'));
       }
     }
     // Only the still is hashed for a Live Photo. Reuse its request only
@@ -555,7 +556,7 @@ export async function uploadMediaFile({ file, title, destination, signal, reserv
       // A failed cleanup can be retried before another allocation.
       if (disposableUploadId !== null || pendingMediaId === null) sessionKey = null;
     }
-    const message = typeof error === 'string' ? error : error instanceof Error ? error.message : 'Request failed.';
+    const message = typeof error === 'string' ? error : error instanceof Error ? error.message : t('Request failed.');
     const duplicate = pendingMediaId === null && error instanceof UploadHttpError && error.duplicate;
     throw new UploadAttemptError(message, canceled,
       pendingMediaId === null ? null : { mediaId: pendingMediaId, sessionKey, mediaUlid },

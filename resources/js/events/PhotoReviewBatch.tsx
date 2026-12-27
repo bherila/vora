@@ -10,6 +10,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import type { EventMediaItem } from '@/events/types';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t, tc } from '@/lib/i18n';
 
 interface Props {
   photos: Candidate[];
@@ -21,7 +22,7 @@ interface Props {
 interface Candidate {
   id: number;
   name: string;
-  previews: { label: string; src: string }[];
+  previews: { label: string; src: string; original?: boolean }[];
   version: string;
   heif: Pick<EventMediaItem, 'mime_type' | 'url'> & { download_url: string; size_bytes: number | null; original_filename: string } | null;
 }
@@ -37,10 +38,10 @@ export function candidates(items: EventMediaItem[]): Candidate[] {
       download_url: src, url: item.url, size_bytes: review.original_size_bytes,
       original_filename: review.original_filename, mime_type: item.mime_type,
     } : null;
-    const previews = [{ label: 'Original', src }];
-    if (item.thumbnail_url) previews.push({ label: 'Thumbnail', src: item.thumbnail_url });
-    if (review.display_url) previews.push({ label: 'Display', src: review.display_url });
-    return [{ id: item.id, name: item.title || review.original_filename || 'Photo', previews, heif, version: review.review_version }];
+    const previews: Candidate['previews'] = [{ label: t('Original'), src, original: true }];
+    if (item.thumbnail_url) previews.push({ label: t('Thumbnail'), src: item.thumbnail_url });
+    if (review.display_url) previews.push({ label: t('Display'), src: review.display_url });
+    return [{ id: item.id, name: item.title || review.original_filename || t('Photo'), previews, heif, version: review.review_version }];
   });
 }
 
@@ -68,23 +69,22 @@ export function PhotoReviewBatch({ photos, single, onFinished, onCancel }: Props
     const errors = await runReviewBatch(selected, async (photo) => {
       const response: unknown = await fetchWrapper.post(...reviewRequest(photo.id, photo.version, photo.heif ? { action: 'approve', pendingEventReview: true, note: '' } : { action: 'approve', pendingEventPhoto: true }));
       return typeof response === 'object' && response !== null && 'success' in response && response.success === true
-        ? null : 'Approval was not confirmed.';
+        ? null : t('Approval was not confirmed.');
     }, (done) => setProgress({ done, total }));
     const approved = total - errors.length;
     running.current = false;
     setProgress(null);
-    if (approved === total) toast.success(`Approved ${approved} ${total === 1 ? 'photo' : 'photos'}.`);
-    else toast.error(`Approved ${approved} of ${total} ${total === 1 ? 'photo' : 'photos'}. Review the remaining items again.`);
+    if (approved === total) toast.success(tc('Approved :approved photo.|Approved :approved photos.', total, { approved }));
+    else toast.error(tc('Approved :approved of :count photo. Review the remaining items again.|Approved :approved of :count photos. Review the remaining items again.', total, { approved }));
     onFinished();
   };
 
   return <Dialog open onOpenChange={(open) => { if (!open && !running.current) onCancel(); }}>
       <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-3xl" showCloseButton={!progress}>
         <DialogHeader>
-          <DialogTitle>{single ? 'Approve photo' : 'Approve photos'}</DialogTitle>
+          <DialogTitle>{single ? t('Approve photo') : t('Approve photos')}</DialogTitle>
           <DialogDescription>
-            Compare the original with the copies attendees see. HEIC originals are checked automatically.
-            {!single && ' Tap a photo to leave it pending. Review videos and Live Photos individually.'}
+            {t('Compare the original with the copies attendees see. HEIC originals are checked automatically.')}{!single ? ` ${t('Tap a photo to leave it pending. Review videos and Live Photos individually.')}` : ''}
           </DialogDescription>
         </DialogHeader>
         <div className="flex min-h-0 flex-col gap-2 overflow-y-auto p-1">
@@ -98,7 +98,7 @@ export function PhotoReviewBatch({ photos, single, onFinished, onCancel }: Props
                 setConfirmed(false);
                 setExcluded((ids) => checked ? [...ids, photo.id] : ids.filter((id) => id !== photo.id));
               }}>
-              {photo.previews.map(({ label, src }) => {
+              {photo.previews.map(({ label, src, original }) => {
                 const key = `${photo.id}-${label}`;
                 const alt = `${label} ${photo.name}`;
                 const loaded = (): void => setImages((current) => ({ ...current, [key]: current[key] ?? 'loaded' }));
@@ -106,28 +106,28 @@ export function PhotoReviewBatch({ photos, single, onFinished, onCancel }: Props
                 const className = 'aspect-square max-h-60 w-full object-contain';
                 return <span key={key} className="min-w-0 flex-1 text-xs">
                   {label}
-                  {photo.heif && label === 'Original'
+                  {photo.heif && original
                     ? <StoredHeifImage item={photo.heif} alt={alt} className={className} onVerified={loaded} onFailed={failed} />
                     : <ProtectedImage src={src} alt={alt} className={className} onLoad={loaded} onError={failed} />}
                 </span>;
               })}
               {checked && <span className="absolute right-2 top-2 rounded-full bg-primary p-1 text-primary-foreground"><Check aria-hidden="true" className="size-4" /></span>}
               {!checked && <span className="absolute inset-x-0 bottom-0 bg-black/75 p-1 text-xs text-white">
-                {state === 'failed' ? 'Preview unavailable' : state === 'excluded' ? 'Leave pending' : 'Loading…'}
+                {state === 'failed' ? t('Preview unavailable') : state === 'excluded' ? t('Leave pending') : t('Loading…')}
               </span>}
             </button>;
           })}
         </div>
         {!single && !progress && <label className="flex items-center gap-2 text-sm">
           <Checkbox checked={confirmed} disabled={loading > 0 || !selected.length} onCheckedChange={setConfirmed} />
-          I checked the originals and copies for the selected photos.
+          {t('I checked the originals and copies for the selected photos.')}
         </label>}
         <DialogFooter className="items-center">
-          {progress ? <p role="status">Processing {progress.done} of {progress.total} photos…</p> : <>
-            <Button variant="outline" onClick={onCancel}>Cancel</Button>
-            {loading > 0 && <span role="status" className="mr-auto text-sm text-muted-foreground">Loading {loading} of {photos.length} previews…</span>}
+          {progress ? <p role="status">{tc('Processing :done of :count photos…', progress.total, { done: progress.done })}</p> : <>
+            <Button variant="outline" onClick={onCancel}>{t('Cancel')}</Button>
+            {loading > 0 && <span role="status" className="mr-auto text-sm text-muted-foreground">{tc('Loading :loading of :count previews…', photos.length, { loading })}</span>}
             <Button disabled={loading > 0 || !selected.length || !confirmed} onClick={() => void approve()}>
-              Approve {selected.length} {selected.length === 1 ? 'photo' : 'photos'}
+              {tc('Approve :count photo|Approve :count photos', selected.length)}
             </Button>
           </>}
         </DialogFooter>

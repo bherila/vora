@@ -73,7 +73,7 @@ class PublicShareController extends Controller
         }
 
         $preview = $this->includesPreview($link, $media) ? [
-            'title' => trim((string) $media->title) ?: ($isVideo ? 'Shared video' : 'Shared photo'),
+            'title' => trim((string) $media->title) ?: ($isVideo ? __('Shared video') : __('Shared photo')),
             'image' => $media->playbackThumbnailKey() !== null ? route('share.preview', ['token' => $token]) : null,
         ] : null;
 
@@ -132,15 +132,15 @@ class PublicShareController extends Controller
         } else {
             // Browsers cannot show a HEIC/HEIF original; its JPEG preview is
             // what every page shows. A video's original is never served here.
-            abort_if($media->type->isVideo(), 404, 'Not found.');
+            abort_if($media->type->isVideo(), 404, __('Not found.'));
             $disk = (string) config('media.thumbnail_disk');
             $key = $media->playbackThumbnailKey();
             $contentType = 'image/jpeg';
         }
 
-        abort_unless(is_string($key) && $key !== '', 404, 'Not found.');
+        abort_unless(is_string($key) && $key !== '', 404, __('Not found.'));
         $stream = $this->storage->readStream($disk, $key);
-        abort_unless(is_resource($stream), 404, 'Not found.');
+        abort_unless(is_resource($stream), 404, __('Not found.'));
 
         $headers = self::PRIVATE_HEADERS + [
             'Content-Type' => $contentType,
@@ -166,13 +166,13 @@ class PublicShareController extends Controller
         $link = $this->usableLink($token);
         $media = $link->media;
         $live = $this->includesLive($link, $media);
-        abort_unless($live || $media->type->isVideo(), 404, 'Not found.');
-        abort_unless($this->hls->isSafeRelativePath($path) && $this->hls->isPlayerAssetPath($path), 404, 'Not found.');
-        abort_unless($live ? $this->hls->ensureLiveResolved($media) : $this->hls->ensureResolved($media), 404, 'Not found.');
+        abort_unless($live || $media->type->isVideo(), 404, __('Not found.'));
+        abort_unless($this->hls->isSafeRelativePath($path) && $this->hls->isPlayerAssetPath($path), 404, __('Not found.'));
+        abort_unless($live ? $this->hls->ensureLiveResolved($media) : $this->hls->ensureResolved($media), 404, __('Not found.'));
 
         if (($dkId = $this->hls->keyId($path)) !== null) {
             $key = $this->hls->dataKey($media, $dkId, $live);
-            abort_if($key === null, 404, 'Not found.');
+            abort_if($key === null, 404, __('Not found.'));
             $this->audit($request, $media, $token, 'hls_key', $path);
 
             return response($key, 200, self::PRIVATE_HEADERS + ['Content-Type' => 'application/octet-stream', 'Cache-Control' => 'private, no-store']);
@@ -182,14 +182,14 @@ class PublicShareController extends Controller
             $base = route('share.hls', ['token' => $token]);
             $childUrl = fn (string $child): string => $base.'/'.$child;
             $manifest = $live ? $this->hls->liveManifest($media, $path, $childUrl) : $this->hls->manifest($media, $path, $childUrl);
-            abort_if($manifest === null, 404, 'Not found.');
+            abort_if($manifest === null, 404, __('Not found.'));
             $this->audit($request, $media, $token, 'hls_manifest', $path);
 
             return response($manifest['body'], 200, self::PRIVATE_HEADERS + ['Content-Type' => $manifest['contentType']]);
         }
 
         $url = $live ? ($this->hls->liveSegmentRedirect($media, $path)['url'] ?? null) : $this->hls->segmentUrl($media, $path);
-        abort_if($url === null, 404, 'Not found.');
+        abort_if($url === null, 404, __('Not found.'));
         $this->audit($request, $media, $token, 'hls_segment_redirect', $path);
 
         return redirect()->away($url, 302)->withHeaders(self::PRIVATE_HEADERS);
@@ -203,7 +203,7 @@ class PublicShareController extends Controller
     private function usableLink(string $token): MediaShareLink
     {
         $link = $this->links->findByToken($token);
-        abort_unless($link instanceof MediaShareLink && $this->links->isUsable($link) && $link->media instanceof Media, 404, 'Not found.');
+        abort_unless($link instanceof MediaShareLink && $this->links->isUsable($link) && $link->media instanceof Media, 404, __('Not found.'));
 
         return $link;
     }

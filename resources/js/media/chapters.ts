@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n';
 import type { VideoChapter } from '@/media/types';
 import { parseTimeInput } from '@/media/videoTime';
 
@@ -83,7 +84,7 @@ export function parseChapterList(text: string): ParsedChapterList {
     const seconds = match?.[1] === undefined ? null : parseTimeInput(match[1].replace(/s$/, ''));
     const title = match?.[2]?.trim() ?? '';
     if (seconds === null || title === '') {
-      errors.push(`Line ${index + 1}: expected a time and a title, like "12:31 Birthday".`);
+      errors.push(t('Line :index: expected a time and a title, like "12:31 Birthday".', { index: index + 1 }));
       return;
     }
     const startMs = Math.round(seconds * 1000);
@@ -97,7 +98,7 @@ export function parseChapterList(text: string): ParsedChapterList {
     .map(([start_ms, title]) => ({ start_ms, title }));
   const addedStart = chapters.length > 0 && chapters[0]?.start_ms !== 0;
   if (addedStart) {
-    chapters.unshift({ start_ms: 0, title: 'Beginning' });
+    chapters.unshift({ start_ms: 0, title: t('Beginning') });
   }
   return { chapters, errors, addedStart };
 }
@@ -112,25 +113,25 @@ export function chapterListProblems(chapters: readonly VideoChapter[], durationM
     return problems;
   }
   if (chapters.length > MAX_CHAPTERS) {
-    problems.push(`A video can have at most ${MAX_CHAPTERS} chapters.`);
+    problems.push(t('A video can have at most :max_chapters chapters.', { max_chapters: MAX_CHAPTERS }));
   }
   if (!chapters.some((chapter) => chapter.start_ms === 0)) {
-    problems.push('The first chapter must start at 0:00.');
+    problems.push(t('The first chapter must start at 0:00.'));
   }
   const starts = new Set<number>();
   chapters.forEach((chapter, index) => {
-    const label = `Chapter ${index + 1}`;
+    const label = t('Chapter :index', { index: index + 1 });
     if (chapter.title.trim() === '') {
-      problems.push(`${label} needs a title.`);
+      problems.push(t(':label needs a title.', { label }));
     } else if (chapter.title.length > MAX_CHAPTER_TITLE_LENGTH) {
-      problems.push(`${label}'s title is longer than ${MAX_CHAPTER_TITLE_LENGTH} characters.`);
+      problems.push(t(':label\'s title is longer than :max_chapter_title_length characters.', { label, max_chapter_title_length: MAX_CHAPTER_TITLE_LENGTH }));
     }
     if (starts.has(chapter.start_ms)) {
-      problems.push(`${label} starts at the same time as another chapter.`);
+      problems.push(t(':label starts at the same time as another chapter.', { label }));
     }
     starts.add(chapter.start_ms);
     if (durationMs !== null && chapter.start_ms >= durationMs) {
-      problems.push(`${label} starts after the end of the video.`);
+      problems.push(t(':label starts after the end of the video.', { label }));
     }
   });
   return problems;

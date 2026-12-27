@@ -58,7 +58,7 @@ class ViewAsContext
         $rawMode = $request->query('view_as');
         if ($rawMode === null) {
             $viewer = $request->user();
-            abort_unless($viewer instanceof User, 404, 'Not found.');
+            abort_unless($viewer instanceof User, 404, __('Not found.'));
 
             return $viewer;
         }
@@ -76,7 +76,7 @@ class ViewAsContext
                 && ($character === null || $character->user_id === $owner->id)
                 && $activeCharacterId === $character?->id,
             404,
-            'Not found.',
+            __('Not found.'),
         );
 
         return $this->simulate($mode, $owner, $character);
@@ -91,7 +91,7 @@ class ViewAsContext
         abort_if(
             $character instanceof Character && $character->user_id !== $owner->id,
             404,
-            'Not found.',
+            __('Not found.'),
         );
 
         $this->mode = $mode;

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t } from '@/lib/i18n';
 
 import { storiesApi } from './api';
 import type { StoryAuthorRef } from './types';
@@ -46,7 +47,7 @@ export function CoAuthorPanel({ storyId, authors, canManage, currentUserId, onCh
       onChange(updated);
       setSelected('');
     } catch (e) {
-      setError(typeof e === 'string' ? e : 'Could not send invite.');
+      setError(typeof e === 'string' ? e : t('Could not send invite.'));
     } finally {
       setBusy(false);
     }
@@ -59,7 +60,7 @@ export function CoAuthorPanel({ storyId, authors, canManage, currentUserId, onCh
       const updated = await storiesApi.removeAuthor(storyId, userId);
       onChange(updated);
     } catch (e) {
-      setError(typeof e === 'string' ? e : 'Could not update authors.');
+      setError(typeof e === 'string' ? e : t('Could not update authors.'));
     } finally {
       setBusy(false);
     }
@@ -69,7 +70,7 @@ export function CoAuthorPanel({ storyId, authors, canManage, currentUserId, onCh
 
   return (
     <div className="space-y-3 rounded-md border border-border p-3">
-      <h4 className="text-sm font-medium">Authors</h4>
+      <h4 className="text-sm font-medium">{t('Authors')}</h4>
       <ul className="space-y-1 text-sm">
         {authors.map((a) => {
           const canRemove = (canManage && !a.is_owner) || (a.user_id === currentUserId && !a.is_owner);
@@ -78,12 +79,12 @@ export function CoAuthorPanel({ storyId, authors, canManage, currentUserId, onCh
               <span>
                 {a.display_name}
                 <span className="ml-2 text-xs text-muted-foreground">
-                  {a.is_owner ? 'owner' : a.status === 'pending' ? 'invited' : 'co-author'}
+                  {a.is_owner ? t('owner') : a.status === 'pending' ? t('invited') : t('co-author')}
                 </span>
               </span>
               {canRemove && (
                 <Button type="button" variant="ghost" size="sm" onClick={() => void remove(a.user_id)} disabled={busy}>
-                  {a.user_id === currentUserId ? 'Leave' : 'Remove'}
+                  {a.user_id === currentUserId ? t('Leave') : t('Remove')}
                 </Button>
               )}
             </li>
@@ -98,7 +99,7 @@ export function CoAuthorPanel({ storyId, authors, canManage, currentUserId, onCh
             value={selected}
             onChange={(e) => setSelected(e.target.value)}
           >
-            <option value="">Invite a co-author…</option>
+            <option value="">{t('Invite a co-author…')}</option>
             {invitableUsers.map((u) => (
               <option key={u.id} value={u.id}>
                 {u.display_name}
@@ -106,7 +107,7 @@ export function CoAuthorPanel({ storyId, authors, canManage, currentUserId, onCh
             ))}
           </select>
           <Button type="button" size="sm" onClick={() => void invite()} disabled={busy || !selected}>
-            Invite
+            {t('Invite')}
           </Button>
         </div>
       )}

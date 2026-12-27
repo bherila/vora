@@ -53,15 +53,15 @@ final class EventPhotoEdits
         }
 
         abort_if(Post::withTrashed()->whereIntegerInRaw('event_media_id', $photos->modelKeys())->exists(), 422,
-            'A selected photo has a discussion. Moving it would share comments with another Event. Leave that photo out.');
+            __('A selected photo has a discussion. Moving it would share comments with another Event. Leave that photo out.'));
         $owners = $photos->groupBy('user_id');
         $users = User::query()->whereKey($owners->keys()->all())->get()->keyBy('id');
         foreach ($owners as $id => $items) {
             $hashes = $items->pluck('file_hash')->filter()->all();
             $user = $users->get($id);
-            abort_unless($user instanceof User, 409, 'An uploader changed. Preview again.');
+            abort_unless($user instanceof User, 409, __('An uploader changed. Preview again.'));
             abort_if(app(MediaDuplicateService::class)->exactDuplicateHashes($user, $hashes, MediaPurpose::Event, $destination) !== [],
-                422, 'A selected upload already exists in the destination Event.');
+                422, __('A selected upload already exists in the destination Event.'));
         }
     }
 

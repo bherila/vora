@@ -34,14 +34,14 @@ class FavoriteController extends Controller
         $item = $this->favorites->resolve($request->validated('type'), (int) $request->validated('id'));
 
         if ($item === null) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
         if (! BlockGraph::canViewModelIdentity($user, $item)) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
 
         if (! $this->favorites->canViewerSee($user, $item)) {
-            return response()->json(['success' => false, 'message' => 'You cannot favorite this.'], 403);
+            return response()->json(['success' => false, 'message' => __('You cannot favorite this.')], 403);
         }
 
         $favorite = Favorite::query()->firstOrCreate([
@@ -77,7 +77,7 @@ class FavoriteController extends Controller
         $item = $this->favorites->resolve($request->validated('type'), (int) $request->validated('id'));
 
         if ($item === null) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
 
         Favorite::query()
@@ -99,11 +99,11 @@ class FavoriteController extends Controller
         $viewer = $this->viewAs->viewerFor($request, $user);
 
         if ($viewer instanceof User && ! BlockGraph::canViewIdentity($viewer, $user->id)) {
-            return response()->json(['success' => false, 'message' => 'Not found.'], 404);
+            return response()->json(['success' => false, 'message' => __('Not found.')], 404);
         }
 
         if (! $viewer instanceof User || ! $this->profileGate->canView($viewer, $user)) {
-            return response()->json(['success' => false, 'message' => 'Profile unavailable.'], 403);
+            return response()->json(['success' => false, 'message' => __('Profile unavailable.')], 403);
         }
 
         return response()->json([

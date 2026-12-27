@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { fetchWrapper } from '@/fetchWrapper';
+import { formatNumber, t, tc } from '@/lib/i18n';
 import { formatBytes } from '@/media/types';
 
 type Sort = 'views' | 'downloads' | 'bytes';
@@ -45,7 +46,7 @@ interface ItemsResponse {
   data: ItemRow[];
 }
 
-const SORT_LABELS: Record<Sort, string> = { views: 'Views', downloads: 'Downloads', bytes: 'Bandwidth' };
+const SORT_LABELS: Record<Sort, string> = { views: t('Views'), downloads: t('Downloads'), bytes: t('Bandwidth') };
 
 function isoDay(date: Date): string {
   return date.toISOString().slice(0, 10);
@@ -89,7 +90,7 @@ export function MediaStatsPage() {
     if (accountId !== null) params.set('user_id', String(accountId));
     (fetchWrapper.get(`/api/admin/media-stats/events?${params}`) as Promise<EventsResponse>)
       .then((result) => { if (active) setResponse(result); })
-      .catch((caught: unknown) => { if (active) setError(failure(caught, 'Failed to load views and downloads.')); })
+      .catch((caught: unknown) => { if (active) setError(failure(caught, t('Failed to load views and downloads.'))); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [applied, sort, accountId]);
@@ -110,59 +111,58 @@ export function MediaStatsPage() {
   const totals = response?.totals;
 
   return <AdminPage
-    title="Views & downloads"
+    title={t('Views & downloads')}
     description={(
       <>
-        How often media was viewed, played and downloaded, by Event. A view or play counts once per person and day, downloads every time, and the uploader’s own use never counts.
-        Bandwidth is what original downloads sent; display copies and video stream from storage and are not included. Open an Event item to see recent activity and how long names are kept.
+        {t('How often media was viewed, played and downloaded, by Event. A view or play counts once per person and day, downloads every time, and the uploader’s own use never counts. Bandwidth is what original downloads sent; display copies and video stream from storage and are not included. Open an Event item to see recent activity and how long names are kept.')}
       </>
     )}
   >
-    {accountId !== null && <AccountFilterNotice label="Uploads by" id={accountId} account={response?.filtered_user ?? null} onClear={() => { writeUrlFilter('user_id', '', ''); setOpen(null); setAccountId(null); }} />}
+    {accountId !== null && <AccountFilterNotice label={t('Uploads by')} id={accountId} account={response?.filtered_user ?? null} onClear={() => { writeUrlFilter('user_id', '', ''); setOpen(null); setAccountId(null); }} />}
     <form onSubmit={apply} className="flex flex-wrap items-end gap-3">
-      <div className="grid gap-1"><Label htmlFor="stats-from">From</Label><Input id="stats-from" type="date" required value={from} max={to} onChange={(event) => setFrom(event.target.value)} /></div>
-      <div className="grid gap-1"><Label htmlFor="stats-to">To</Label><Input id="stats-to" type="date" required value={to} min={from} onChange={(event) => setTo(event.target.value)} /></div>
-      <Button type="submit">Show</Button>
-      <div role="group" aria-label="Quick ranges" className="flex gap-1">
+      <div className="grid gap-1"><Label htmlFor="stats-from">{t('From')}</Label><Input id="stats-from" type="date" required value={from} max={to} onChange={(event) => setFrom(event.target.value)} /></div>
+      <div className="grid gap-1"><Label htmlFor="stats-to">{t('To')}</Label><Input id="stats-to" type="date" required value={to} min={from} onChange={(event) => setTo(event.target.value)} /></div>
+      <Button type="submit">{t('Show')}</Button>
+      <div role="group" aria-label={t('Quick ranges')} className="flex gap-1">
         {[7, 30, 90, 365].map((days) => {
           const active = applied.from === lastDays(days).from && applied.to === lastDays(days).to;
-          return <Button key={days} type="button" variant={active ? 'secondary' : 'ghost'} size="sm" aria-pressed={active} onClick={() => preset(days)}>{days === 365 ? 'Year' : `${days} days`}</Button>;
+          return <Button key={days} type="button" variant={active ? 'secondary' : 'ghost'} size="sm" aria-pressed={active} onClick={() => preset(days)}>{days === 365 ? t('Year') : t(':days days', { days })}</Button>;
         })}
       </div>
-      <div className="ml-auto grid gap-1"><Label htmlFor="stats-sort">Sort by</Label>
+      <div className="ml-auto grid gap-1"><Label htmlFor="stats-sort">{t('Sort by')}</Label>
         <select id="stats-sort" className="h-9 rounded-md border bg-background px-2 text-sm" value={sort} onChange={(event) => { setSort(event.target.value as Sort); setOpen(null); }}>
           {(Object.keys(SORT_LABELS) as Sort[]).map((key) => <option key={key} value={key}>{SORT_LABELS[key]}</option>)}
         </select>
       </div>
     </form>
-    {response && response.range.from !== applied.from && <p role="status" className="text-sm text-muted-foreground">Ranges are limited to a year: showing {response.range.from} to {response.range.to}.</p>}
-    {totals && <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5" aria-label="Totals for the range">
-      {([['Views', totals.views.toLocaleString()], ['Plays', totals.plays.toLocaleString()], ['Downloads', totals.downloads.toLocaleString()], ['Bandwidth', formatBytes(totals.bytes_sent)], ['Items', totals.items.toLocaleString()]] as const)
+    {response && response.range.from !== applied.from && <p role="status" className="text-sm text-muted-foreground">{t('Ranges are limited to a year: showing :from to :to.', { from: response.range.from, to: response.range.to })}</p>}
+    {totals && <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5" aria-label={t('Totals for the range')}>
+      {([[t('Views'), formatNumber(totals.views)], [t('Plays'), formatNumber(totals.plays)], [t('Downloads'), formatNumber(totals.downloads)], [t('Bandwidth'), formatBytes(totals.bytes_sent)], [t('Items'), formatNumber(totals.items)]] as const)
         .map(([label, value]) => <div key={label} className="rounded border p-3"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="text-xl font-semibold">{value}</dd></div>)}
     </dl>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-    {loading ? <p role="status" className="text-sm text-muted-foreground">Loading views and downloads…</p> : response && <div className="overflow-x-auto">
-      <Table scrollRegionLabel="Views and downloads by event">
-        <TableHeader><TableRow><TableHead>Event</TableHead><TableHead className="text-right">Views</TableHead><TableHead className="text-right">Plays</TableHead><TableHead className="text-right">Downloads</TableHead><TableHead className="text-right">Bandwidth</TableHead><TableHead className="text-right">Items</TableHead></TableRow></TableHeader>
+    {loading ? <p role="status" className="text-sm text-muted-foreground">{t('Loading views and downloads…')}</p> : response && <div className="overflow-x-auto">
+      <Table scrollRegionLabel={t('Views and downloads by event')}>
+        <TableHeader><TableRow><TableHead>{t('Event')}</TableHead><TableHead className="text-right">{t('Views')}</TableHead><TableHead className="text-right">{t('Plays')}</TableHead><TableHead className="text-right">{t('Downloads')}</TableHead><TableHead className="text-right">{t('Bandwidth')}</TableHead><TableHead className="text-right">{t('Items')}</TableHead></TableRow></TableHeader>
         <TableBody>
           {response.data.map((row) => {
             const key = row.event?.ulid ?? 'none';
-            const name = row.event?.name ?? 'Not in an Event';
+            const name = row.event?.name ?? t('Not in an Event');
             return [
               <TableRow key={key}>
                 <TableCell>
                   <button type="button" className="text-left font-medium underline-offset-4 hover:underline" aria-expanded={open === key} onClick={() => setOpen(open === key ? null : key)}>{name}</button>
                 </TableCell>
-                <TableCell className="text-right tabular-nums">{row.views.toLocaleString()}</TableCell>
-                <TableCell className="text-right tabular-nums">{row.plays.toLocaleString()}</TableCell>
-                <TableCell className="text-right tabular-nums">{row.downloads.toLocaleString()}</TableCell>
+                <TableCell className="text-right tabular-nums">{formatNumber(row.views)}</TableCell>
+                <TableCell className="text-right tabular-nums">{formatNumber(row.plays)}</TableCell>
+                <TableCell className="text-right tabular-nums">{formatNumber(row.downloads)}</TableCell>
                 <TableCell className="text-right tabular-nums">{formatBytes(row.bytes_sent)}</TableCell>
-                <TableCell className="text-right tabular-nums">{row.items.toLocaleString()}</TableCell>
+                <TableCell className="text-right tabular-nums">{formatNumber(row.items)}</TableCell>
               </TableRow>,
               open === key && <TableRow key={`${key}-items`}><TableCell colSpan={6} className="bg-muted/30"><EventItems eventKey={key} range={applied} sort={sort} accountId={accountId} /></TableCell></TableRow>,
             ];
           })}
-          {response.data.length === 0 && <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground">Nothing was viewed or downloaded in this range.</TableCell></TableRow>}
+          {response.data.length === 0 && <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground">{t('Nothing was viewed or downloaded in this range.')}</TableCell></TableRow>}
         </TableBody>
       </Table>
     </div>}
@@ -187,23 +187,23 @@ function EventItems({ eventKey, range, sort, accountId }: EventItemsProps) {
     if (accountId !== null) params.set('user_id', String(accountId));
     (fetchWrapper.get(`/api/admin/media-stats/events/${encodeURIComponent(eventKey)}/items?${params}`) as Promise<ItemsResponse>)
       .then((result) => { if (active) setResponse(result); })
-      .catch((caught: unknown) => { if (active) setError(failure(caught, 'Failed to load this Event’s items.')); });
+      .catch((caught: unknown) => { if (active) setError(failure(caught, t('Failed to load this Event’s items.'))); });
     return () => { active = false; };
   }, [eventKey, range, sort, accountId]);
 
   if (error) return <p role="alert" className="text-sm text-destructive">{error}</p>;
-  if (!response) return <p role="status" className="text-sm text-muted-foreground">Loading items…</p>;
+  if (!response) return <p role="status" className="text-sm text-muted-foreground">{t('Loading items…')}</p>;
   return <div className="grid gap-2">
-    <p className="text-xs text-muted-foreground">Top {response.data.length} by {SORT_LABELS[sort].toLowerCase()}. Open one to see who viewed and downloaded it.</p>
-    <Table aria-label={`Top items${response.event ? ` in ${response.event.name}` : ''}`}>
-      <TableHeader><TableRow><TableHead>Item</TableHead><TableHead>Uploader</TableHead><TableHead className="text-right">Views</TableHead><TableHead className="text-right">Plays</TableHead><TableHead className="text-right">Downloads</TableHead><TableHead className="text-right">Bandwidth</TableHead></TableRow></TableHeader>
+    <p className="text-xs text-muted-foreground">{sort === 'views' ? tc('Top :count by views.', response.data.length) : sort === 'downloads' ? tc('Top :count by downloads.', response.data.length) : tc('Top :count by bandwidth.', response.data.length)}{' '}{t('Open one to see who viewed and downloaded it.')}</p>
+    <Table aria-label={response.event ? t('Top items in :name', { name: response.event.name }) : t('Top items')}>
+      <TableHeader><TableRow><TableHead>{t('Item')}</TableHead><TableHead>{t('Uploader')}</TableHead><TableHead className="text-right">{t('Views')}</TableHead><TableHead className="text-right">{t('Plays')}</TableHead><TableHead className="text-right">{t('Downloads')}</TableHead><TableHead className="text-right">{t('Bandwidth')}</TableHead></TableRow></TableHeader>
       <TableBody>
         {response.data.map((item) => <TableRow key={item.ulid}>
-          <TableCell><a className="underline underline-offset-4" href={mediaItemHref(response.event?.ulid ?? null, item.ulid)}>{item.title || 'Untitled'}</a>{item.type === 'video' && <span className="ml-1 text-xs text-muted-foreground">video</span>}</TableCell>
+          <TableCell><a className="underline underline-offset-4" href={mediaItemHref(response.event?.ulid ?? null, item.ulid)}>{item.title || t('Untitled')}</a>{item.type === 'video' && <span className="ml-1 text-xs text-muted-foreground">{t('video')}</span>}</TableCell>
           <TableCell className="text-sm">{item.uploader ? <a className="underline underline-offset-4" href={accountHref(item.uploader.id)}>{item.uploader.name}</a> : '—'}</TableCell>
-          <TableCell className="text-right tabular-nums">{item.views.toLocaleString()}</TableCell>
-          <TableCell className="text-right tabular-nums">{item.plays.toLocaleString()}</TableCell>
-          <TableCell className="text-right tabular-nums">{item.downloads.toLocaleString()}</TableCell>
+          <TableCell className="text-right tabular-nums">{formatNumber(item.views)}</TableCell>
+          <TableCell className="text-right tabular-nums">{formatNumber(item.plays)}</TableCell>
+          <TableCell className="text-right tabular-nums">{formatNumber(item.downloads)}</TableCell>
           <TableCell className="text-right tabular-nums">{formatBytes(item.bytes_sent)}</TableCell>
         </TableRow>)}
       </TableBody>

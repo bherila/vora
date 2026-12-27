@@ -6,6 +6,8 @@ import { MediaReviewControls } from '@/admin/MediaReviewControls';
 import { ProtectedImage } from '@/components/protected-image';
 import { eventError, type EventMediaItem } from '@/events/types';
 import { fetchWrapper } from '@/fetchWrapper';
+import { t } from '@/lib/i18n';
+import { tx } from '@/lib/i18n-rich';
 
 export type { ReviewAction } from '@/admin/mediaReview';
 
@@ -40,16 +42,16 @@ export function ReviewPanel({ item, onModerated }: ReviewPanelProps) {
     }
   };
 
-  return <section aria-label="Review this upload" className="grid gap-3 rounded-md border border-amber-500/50 bg-amber-500/5 p-3">
-    <p className="text-sm"><span className="font-medium">Awaiting review.</span> Only organizers and the uploader can see it until it is approved.</p>
+  return <section aria-label={t('Review this upload')} className="grid gap-3 rounded-md border border-amber-500/50 bg-amber-500/5 p-3">
+    <p className="text-sm">{tx('<span>Awaiting review.</span> Only organizers and the uploader can see it until it is approved.', { span: (text) => <span className="font-medium">{text}</span> })}</p>
     {item.review.requires_original_check && <>
       <HeifOriginalReview automatic item={{ download_url: item.review.original_url, url: item.url, size_bytes: item.review.original_size_bytes, original_filename: item.review.original_filename, mime_type: item.mime_type }} onVerified={() => setOriginalChecked(true)} />
     </>}
     {!item.review.requires_original_check && item.review.display_url && <figure className="grid gap-1">
-      <ProtectedImage src={item.review.display_url} alt={`Display copy of ${item.review.original_filename}`} className="max-h-40 w-full rounded-md bg-muted object-contain" />
-      <figcaption className="text-xs text-muted-foreground">Display copy attendees see in the viewer: check it too.</figcaption>
+      <ProtectedImage src={item.review.display_url} alt={t('Display copy of :original_filename', { original_filename: item.review.original_filename })} className="max-h-40 w-full rounded-md bg-muted object-contain" />
+      <figcaption className="text-xs text-muted-foreground">{t('Display copy attendees see in the viewer: check it too.')}</figcaption>
     </figure>}
-    {preparing && <p className="text-xs text-muted-foreground">Preparing this video for review. Approval opens in a moment.</p>}
+    {preparing && <p className="text-xs text-muted-foreground">{t('Preparing this video for review. Approval opens in a moment.')}</p>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     <MediaReviewControls busy={busy !== null} canApprove={originalChecked && !preparing} note={note} onNoteChange={setNote} onReview={moderate} />
   </section>;

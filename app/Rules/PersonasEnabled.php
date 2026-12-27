@@ -17,7 +17,7 @@ final class PersonasEnabled implements ValidationRule
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
         if ($value !== null && ! InstanceFeatures::enabled('personas')) {
-            $fail('Personas are turned off on this site.');
+            $fail(__('Personas are turned off on this site.'));
         }
     }
 }

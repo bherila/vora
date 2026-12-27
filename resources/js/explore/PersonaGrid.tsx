@@ -4,7 +4,9 @@ import type { ReactNode } from 'react';
 import { Avatar } from '@/components/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { t } from '@/lib/i18n';
 import type { BorderCrop } from '@/media/CroppedImage';
+import { GENDER_OPTIONS, profileOptionLabel, USER_TYPE_OPTIONS } from '@/profile-options';
 
 /** A discoverable persona card (Explore's Personas tab, the People directory).
  *  Deliberately carries nothing about the human behind the persona. */
@@ -36,18 +38,18 @@ export function PersonaGrid({ items, renderActions }: PersonaGridProps) {
               <div className="min-w-0">
                 <CardTitle className="truncate text-base">{persona.display_name}</CardTitle>
                 <div className="mt-1 flex flex-wrap gap-1">
-                  {persona.user_type && <Badge variant="outline">{persona.user_type}</Badge>}
-                  {persona.gender && <Badge variant="outline">{persona.gender}</Badge>}
+                  {persona.user_type && <Badge variant="outline">{profileOptionLabel(USER_TYPE_OPTIONS, persona.user_type)}</Badge>}
+                  {persona.gender && <Badge variant="outline">{profileOptionLabel(GENDER_OPTIONS, persona.gender)}</Badge>}
                 </div>
               </div>
             </div>
             <span className="inline-flex items-center gap-1 rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-              <VenetianMask className="h-3 w-3" aria-hidden="true" /> Persona
+              <VenetianMask className="h-3 w-3" aria-hidden="true" />{' '}{t('Persona')}
             </span>
           </CardHeader>
           <CardContent className="grid gap-2 text-sm">
             {persona.description && <p className="line-clamp-2 text-xs text-muted-foreground">{persona.description}</p>}
-            <a className="text-sm underline underline-offset-4" href={`/c/${encodeURIComponent(persona.ulid)}`}>Visit</a>
+            <a className="text-sm underline underline-offset-4" href={`/c/${encodeURIComponent(persona.ulid)}`}>{t('Visit')}</a>
             {renderActions?.(persona)}
           </CardContent>
         </Card>

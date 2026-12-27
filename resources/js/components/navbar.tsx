@@ -17,6 +17,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { fetchWrapper } from '@/fetchWrapper';
 import { type IdentityOption, switchActiveIdentity, useIdentityStore } from '@/identity';
+import { formatNumber, t } from '@/lib/i18n';
+import { tx } from '@/lib/i18n-rich';
 import type { BorderCrop } from '@/media/CroppedImage';
 import { clearLocalUploadCopies } from '@/media/localUploadQueue';
 import { safeInternalUrl } from '@/security/dom-url';
@@ -33,9 +35,9 @@ type NavbarProps = {
 type ThemeMode = 'system' | 'dark' | 'light';
 
 const THEME_OPTIONS: { mode: ThemeMode; label: string; Icon: typeof Laptop }[] = [
-  { mode: 'system', label: 'System', Icon: Laptop },
-  { mode: 'dark', label: 'Dark', Icon: Moon },
-  { mode: 'light', label: 'Light', Icon: Sun },
+  { mode: 'system', label: t('System'), Icon: Laptop },
+  { mode: 'dark', label: t('Dark'), Icon: Moon },
+  { mode: 'light', label: t('Light'), Icon: Sun },
 ];
 
 export interface NavbarBrand {
@@ -96,7 +98,7 @@ function navLabel(item: NavLink): string {
 function AdminLinkLabel({ link }: { link: AdminNavLink }) {
   if (!link.badge) return link.label;
 
-  return <>{link.label} ({link.badge.toLocaleString()})<span className="sr-only"> waiting for review</span></>;
+  return <>{link.label} ({formatNumber(link.badge)})<span className="sr-only">{t('waiting for review')}</span></>;
 }
 
 interface InternalNavLinkProps {
@@ -161,7 +163,7 @@ function combinedAccountItems(accountMenu: AccountMenu | null): AccountMenuItem[
   }
 
   return [
-    { type: 'link', label: 'Profile', href: accountMenu.profileHref },
+    { type: 'link', label: t('Profile'), href: accountMenu.profileHref },
     ...accountMenu.items,
   ];
 }
@@ -244,7 +246,7 @@ export default function Navbar({
       await switchActiveIdentity(identity.id);
       setUserMenuOpen(false);
     } catch {
-      setIdentityError('Could not switch identity. Please try again.');
+      setIdentityError(t('Could not switch identity. Please try again.'));
     } finally {
       setIdentitySaving(false);
     }
@@ -262,7 +264,7 @@ export default function Navbar({
             className='md:hidden -ml-1 rounded-md p-1 hover:bg-gray-50 dark:hover:bg-[#1f1f1e]'
             onClick={() => setMobileOpen((v) => !v)}
             aria-expanded={mobileOpen}
-            aria-label='Toggle navigation menu'
+            aria-label={t('Toggle navigation menu')}
           >
             {mobileOpen ? <X className='h-5 w-5' /> : <Menu className='h-5 w-5' />}
           </button>
@@ -326,7 +328,7 @@ export default function Navbar({
                 type='button'
                 className='flex min-h-6 min-w-6 items-center gap-2 rounded-md text-sm hover:underline underline-offset-4 disabled:opacity-60'
                 aria-haspopup='menu'
-                aria-label={`Account and identity menu (currently ${triggerName})`}
+                aria-label={t('Account and identity menu (currently :trigger_name)', { trigger_name: triggerName })}
                 disabled={identitySaving}
               >
                 <Avatar name={triggerName} src={triggerAvatarUrl} crop={triggerAvatarCrop} sizeClassName='h-7 w-7' />
@@ -337,14 +339,14 @@ export default function Navbar({
             <DropdownMenuContent
               align='end'
               className='w-64 p-0'
-              aria-label='Account and identity'
+              aria-label={t('Account and identity')}
               onKeyDown={trapMenuTab}
             >
               {identities.length > 0 && activeIdentity && (
                 <>
                   <DropdownMenuRadioGroup value={identityValue(selectedIdentityId)}>
                     <DropdownMenuLabel className='px-4 pb-1 pt-3 text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400'>
-                      Acting as
+                      {t('Acting as')}
                     </DropdownMenuLabel>
                     {identities.map((identity) => (
                       <DropdownMenuRadioItem
@@ -361,7 +363,7 @@ export default function Navbar({
                     ))}
                   </DropdownMenuRadioGroup>
                   <p className='border-t border-gray-200 px-4 py-3 text-xs text-gray-600 dark:border-[#3E3E3A] dark:text-[#A1A09A]'>
-                    Switching changes who you create as — never what you can see.
+                    {t('Switching changes who you create as — never what you can see.')}
                   </p>
                   {identityError && (
                     <p className='px-4 pb-3 text-xs text-red-700 dark:text-red-300'>{identityError}</p>
@@ -401,7 +403,7 @@ export default function Navbar({
                 ? 'bg-gray-900 text-white dark:bg-[#262625] dark:text-gray-50'
                 : 'text-gray-500 dark:text-gray-400'
             }`}
-            title='System'
+            title={t('System')}
             aria-pressed={theme === 'system'}
           >
             <Laptop className='w-4 h-4' />
@@ -414,7 +416,7 @@ export default function Navbar({
                 ? 'bg-gray-900 text-white dark:bg-[#262625] dark:text-gray-50'
                 : 'text-gray-500 dark:text-gray-400'
             }`}
-            title='Dark'
+            title={t('Dark')}
             aria-pressed={theme === 'dark'}
           >
             <Moon className='w-4 h-4' />
@@ -427,7 +429,7 @@ export default function Navbar({
                 ? 'bg-gray-900 text-white dark:bg-[#262625] dark:text-gray-50'
                 : 'text-gray-500 dark:text-gray-400'
             }`}
-            title='Light'
+            title={t('Light')}
             aria-pressed={theme === 'light'}
           >
             <Sun className='w-4 h-4' />
@@ -493,7 +495,7 @@ export default function Navbar({
               </li>
             )}
             <li className='mt-1 border-t border-gray-200 px-4 pb-1 pt-3 dark:border-[#3E3E3A]'>
-              <p id='mobile-theme-label' className='pb-2 text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400'>Appearance</p>
+              <p id='mobile-theme-label' className='pb-2 text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400'>{t('Appearance')}</p>
               <div role='group' aria-labelledby='mobile-theme-label' className='grid grid-cols-3 overflow-hidden rounded-md border border-gray-200 text-sm dark:border-[#3E3E3A]'>
                 {THEME_OPTIONS.map(({ mode, label, Icon }) => (
                   <button
@@ -519,8 +521,7 @@ export default function Navbar({
     </nav>
     {activeIdentity !== null && activeIdentity.id !== null && (
       <h2 className='bg-blue-50 px-4 py-2 text-center text-sm font-normal text-blue-950 dark:bg-blue-950/40 dark:text-blue-100'>
-        <strong>Creating as {activeIdentity.displayName}.</strong>{' '}
-        New posts, uploads, and stories will be from {activeIdentity.displayName}. What you can see doesn't change.
+        {tx('<strong>Creating as :name.</strong> New posts, uploads, and stories will be from :name. What you can see doesn\'t change.', { strong: (text) => <strong>{text}</strong>, name: activeIdentity.displayName })}
       </h2>
     )}
     </>

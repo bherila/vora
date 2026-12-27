@@ -177,7 +177,7 @@ class AdminMediaController extends Controller
             if (! $media->isReady()) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'This upload has not completed yet and cannot be reviewed.',
+                    'message' => __('This upload has not completed yet and cannot be reviewed.'),
                 ], 422);
             }
 
@@ -186,7 +186,7 @@ class AdminMediaController extends Controller
             if ($request->boolean('pending_event_photo') && ! $media->canBatchApproveEventPhoto()) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'This photo is no longer eligible for bulk approval.',
+                    'message' => __('This photo is no longer eligible for bulk approval.'),
                 ], 409);
             }
 
@@ -194,7 +194,7 @@ class AdminMediaController extends Controller
             if ($grid && ! $media->isPendingEventUpload()) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'This upload is no longer awaiting Event review.',
+                    'message' => __('This upload is no longer awaiting Event review.'),
                 ], 409);
             }
 
@@ -207,7 +207,7 @@ class AdminMediaController extends Controller
                 abort_unless($media->isGalleryHidden() === ($action !== 'hide'), 409);
                 abort_if($action === 'keep_hidden' && $media->moderation_status !== ModerationStatus::Requested, 409);
             }
-            abort_if($action === 'approve' && $media->isGalleryHidden(), 409, 'Use Restore to clear this restriction.');
+            abort_if($action === 'approve' && $media->isGalleryHidden(), 409, __('Use Restore to clear this restriction.'));
             if ($action !== 'reject') {
                 // Never publish bytes the reviewer could not have seen: a video,
                 // and a Live Photo's clip, are approved only from a review copy.
@@ -217,7 +217,9 @@ class AdminMediaController extends Controller
                     return response()->json([
                         'success' => false,
                         'code' => 'review_copy_pending',
-                        'message' => ($clipPending ? 'This Live Photo’s motion' : 'This video').' is still being prepared for review. Try again in a minute.',
+                        'message' => $clipPending
+                            ? __('This Live Photo’s motion is still being prepared for review. Try again in a minute.')
+                            : __('This video is still being prepared for review. Try again in a minute.'),
                     ], 409);
                 }
             }
@@ -233,7 +235,7 @@ class AdminMediaController extends Controller
                 if (! $ok) {
                     return response()->json([
                         'success' => false,
-                        'message' => 'Media could not be copied into reviewed storage.',
+                        'message' => __('Media could not be copied into reviewed storage.'),
                     ], 422);
                 }
             } else {
@@ -252,7 +254,7 @@ class AdminMediaController extends Controller
             return response()->json([
                 'success' => false,
                 'code' => 'review_version_changed',
-                'message' => 'This media changed after you opened it. Review it again before deciding.',
+                'message' => __('This media changed after you opened it. Review it again before deciding.'),
                 'data' => $this->adminRow($moderated['changed']),
             ], 409);
         }
@@ -280,7 +282,7 @@ class AdminMediaController extends Controller
     public function photoBorder(UpdatePhotoBorderRequest $request, Media $media): JsonResponse
     {
         if ($media->type !== MediaType::Photo) {
-            return response()->json(['success' => false, 'message' => 'Only photos have a border.'], 422);
+            return response()->json(['success' => false, 'message' => __('Only photos have a border.')], 422);
         }
 
         $showWhole = $request->boolean('show_whole');

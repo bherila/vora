@@ -60,7 +60,7 @@ final class EventPins
         // Locked, so an upload being deleted or moved cannot be pinned meanwhile.
         $media = $this->versions->publishedMedia($actor)->where('media.event_id', $event->id)->whereIn('media.ulid', $ulids)
             ->orderBy('media.id')->lockForUpdate()->get(['media.id', 'media.ulid']);
-        abort_if($media->count() !== count($ulids), 422, 'Only published photos and videos in this event can be pinned.');
+        abort_if($media->count() !== count($ulids), 422, __('Only published photos and videos in this event can be pinned.'));
 
         $pins = $this->pins($event)->get();
         $added = array_values(array_diff($this->inOrder($media, $ulids), $pins->pluck('media_id')->all()));
@@ -71,7 +71,7 @@ final class EventPins
         // see still shows to attendees, so it keeps its place.
         $showing = $this->versions->published()->where('media.event_id', $event->id)
             ->whereKey($pins->pluck('media_id'))->pluck('media.id');
-        abort_if($showing->count() + count($added) > self::MAX_PINS, 422, 'An event can have '.self::MAX_PINS.' pins. Unpin one first.');
+        abort_if($showing->count() + count($added) > self::MAX_PINS, 422, __('An event can have :max pins. Unpin one first.', ['max' => self::MAX_PINS]));
         $excess = $pins->count() + count($added) - self::MAX_PINS;
         if ($excess > 0) {
             EventMediaPin::query()->whereKey($pins->whereNotIn('media_id', $showing)->take(-$excess)->modelKeys())->delete();
@@ -97,7 +97,7 @@ final class EventPins
             ->whereKey($pins->pluck('media_id'))->get(['media.id', 'media.ulid']);
         $order = $this->inOrder($visible, $ulids);
         abort_if(count($order) !== count($ulids) || $visible->count() !== count($ulids), 409,
-            'The pins changed. Check for updates and try again.');
+            __('The pins changed. Check for updates and try again.'));
 
         // Share out the places the listed pins held; pins this organizer
         // cannot see keep theirs.

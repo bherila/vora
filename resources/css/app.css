@@ -193,6 +193,12 @@
     @apply text-primary hover:underline;
   }
 
+  /* Chinese breaks between any two characters, so a narrow table column would
+     stand its heading or label on end; keep each phrase on one line. */
+  :lang(zh) :is(th, td) {
+    word-break: keep-all;
+  }
+
   /* Ensure Tailwind `border-b` and other border utilities use our theme variable for tables */
   table,
   thead,

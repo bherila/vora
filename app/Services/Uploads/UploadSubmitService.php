@@ -53,7 +53,7 @@ class UploadSubmitService
             $prior = UploadSubmitRequest::query()->where('user_id', $user->id)->where('request_id', $request->requestId())->lockForUpdate()->first();
             if ($prior instanceof UploadSubmitRequest) {
                 if (! hash_equals($prior->fingerprint, $request->fingerprint())) {
-                    throw ValidationException::withMessages(['request_id' => 'This request id was used for a different Submit. Send a new one.']);
+                    throw ValidationException::withMessages(['request_id' => __('This request id was used for a different Submit. Send a new one.')]);
                 }
 
                 return $prior->response;
@@ -123,7 +123,7 @@ class UploadSubmitService
             $media = $rows->get($ulid);
             $key = 'media_ulids.'.$index;
             if (! $media instanceof Media) {
-                $errors[$key] = 'This upload is not available.';
+                $errors[$key] = __('This upload is not available.');
 
                 continue;
             }
@@ -143,7 +143,7 @@ class UploadSubmitService
                 $refusal = $refusals[$media->id] ?? null;
                 $hash = $media->file_hash;
                 if ($refusal === null && $hash !== null && isset($hashes[$hash])) {
-                    $refusal = 'The same file is in this Submit twice.';
+                    $refusal = __('The same file is in this Submit twice.');
                 }
                 if ($refusal !== null) {
                     $errors[$key] = $refusal;
@@ -154,7 +154,7 @@ class UploadSubmitService
                     $hashes[$hash] = true;
                 }
                 if (isset($edits[$ulid])) {
-                    $errors[$key] = 'A file not submitted yet takes the privacy chosen for this Submit.';
+                    $errors[$key] = __('A file not submitted yet takes the privacy chosen for this Submit.');
 
                     continue;
                 }
@@ -178,7 +178,7 @@ class UploadSubmitService
         if ($conflicts !== []) {
             throw new HttpResponseException(response()->json([
                 'success' => false,
-                'message' => 'The privacy of some files changed since you looked. Review them and try again.',
+                'message' => __('The privacy of some files changed since you looked. Review them and try again.'),
                 'conflicts' => $conflicts,
             ], 409));
         }

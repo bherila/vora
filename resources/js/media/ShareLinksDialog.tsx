@@ -11,6 +11,8 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { fetchWrapper } from '@/fetchWrapper';
+import { formatLocale, t, tc } from '@/lib/i18n';
+import { tx } from '@/lib/i18n-rich';
 
 export interface ShareLink {
   ulid: string;
@@ -42,21 +44,21 @@ interface ShareLinksDialogProps {
 }
 
 function errorText(error: unknown): string {
-  return typeof error === 'string' ? error : error instanceof Error ? error.message : 'Request failed.';
+  return typeof error === 'string' ? error : error instanceof Error ? error.message : t('Request failed.');
 }
 
 function dayLabel(days: number): string {
-  return days === 1 ? '1 day' : `${days} days`;
+  return tc(':count day|:count days', days);
 }
 
 function formatDate(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  return new Date(iso).toLocaleString(formatLocale(), { dateStyle: 'medium', timeStyle: 'short' });
 }
 
 function linkStatus(link: ShareLink): string {
-  if (link.revoked_at !== null) return `Revoked ${formatDate(link.revoked_at)}`;
-  if (!link.active) return `Expired ${formatDate(link.expires_at)}`;
-  return `Expires ${formatDate(link.expires_at)}`;
+  if (link.revoked_at !== null) return t('Revoked :revoked_at', { revoked_at: formatDate(link.revoked_at) });
+  if (!link.active) return t('Expired :expires_at', { expires_at: formatDate(link.expires_at) });
+  return t('Expires :expires_at', { expires_at: formatDate(link.expires_at) });
 }
 
 /**
@@ -98,9 +100,9 @@ export function ShareLinksDialog({ mediaUlid, open, onOpenChange }: ShareLinksDi
   const copy = async (url: string): Promise<void> => {
     try {
       await navigator.clipboard.writeText(url);
-      toast.success('Link copied. Anyone with it can view this item until it expires.');
+      toast.success(t('Link copied. Anyone with it can view this item until it expires.'));
     } catch {
-      setError('Could not copy the link. Select and copy it from the field.');
+      setError(t('Could not copy the link. Select and copy it from the field.'));
     }
   };
 
@@ -130,7 +132,7 @@ export function ShareLinksDialog({ mediaUlid, open, onOpenChange }: ShareLinksDi
     try {
       const response = await fetchWrapper.delete(`/api/share-links/${encodeURIComponent(link.ulid)}`) as { data: ShareLink };
       setLinks((current) => current.map((row) => (row.ulid === link.ulid ? response.data : row)));
-      toast.success('Link revoked.');
+      toast.success(t('Link revoked.'));
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -142,16 +144,16 @@ export function ShareLinksDialog({ mediaUlid, open, onOpenChange }: ShareLinksDi
     <Dialog open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next); }}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Public link</DialogTitle>
+          <DialogTitle>{t('Public link')}</DialogTitle>
           <DialogDescription>
-            Anyone with the link can view this one item without signing in, until it expires or is revoked. They cannot comment, download the original video, or see anything else.
+            {t('Anyone with the link can view this one item without signing in, until it expires or is revoked. They cannot comment, download the original video, or see anything else.')}
           </DialogDescription>
         </DialogHeader>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        {loading && <p className="text-sm text-muted-foreground">Loading…</p>}
+        {loading && <p className="text-sm text-muted-foreground">{t('Loading…')}</p>}
         {meta?.can_create && (
           <div className="space-y-2" data-test="share-link-create">
-            <p id="share-link-expiry" className="text-sm font-medium">Expires after</p>
+            <p id="share-link-expiry" className="text-sm font-medium">{t('Expires after')}</p>
             <div className="flex flex-wrap gap-2" role="group" aria-labelledby="share-link-expiry">
               {meta.expiry_days.map((option) => (
                 <Button
@@ -171,40 +173,37 @@ export function ShareLinksDialog({ mediaUlid, open, onOpenChange }: ShareLinksDi
               <label className="flex items-start gap-2 text-sm">
                 <input type="checkbox" className="mt-1" checked={includePreview} disabled={busy || loading} onChange={(event) => setIncludePreview(event.target.checked)} />
                 <span>
-                  Show a link preview
-                  <span className="block text-muted-foreground">
-                    Messaging apps may keep the title and thumbnail after the link expires or you revoke it.
-                  </span>
+                  {tx('Show a link preview<span>Messaging apps may keep the title and thumbnail after the link expires or you revoke it.</span>', { span: (text) => <span className="block text-muted-foreground">{text}</span> })}
                 </span>
               </label>
             )}
             {meta.can_include_live && (
               <label className="flex items-start gap-2 text-sm">
                 <input type="checkbox" className="mt-1" checked={includeLive} disabled={busy || loading} onChange={(event) => setIncludeLive(event.target.checked)} />
-                Include Live Photo playback. Anyone with this link can play the clip, including its audio.
+                {t('Include Live Photo playback. Anyone with this link can play the clip, including its audio.')}
               </label>
             )}
             <Button type="button" disabled={busy || loading} onClick={() => void create()}>
-              {busy ? 'Working…' : 'Create and copy link'}
+              {busy ? t('Working…') : t('Create and copy link')}
             </Button>
           </div>
         )}
         {meta && !meta.can_create && (
-          <p className="text-sm text-muted-foreground">You cannot create a public link to this item now.</p>
+          <p className="text-sm text-muted-foreground">{t('You cannot create a public link to this item now.')}</p>
         )}
         {links.length > 0 && (
-          <ul className="max-h-72 space-y-3 overflow-y-auto" aria-label="Links">
+          <ul className="max-h-72 space-y-3 overflow-y-auto" aria-label={t('Links')}>
             {links.map((link) => (
               <li key={link.ulid} className="space-y-1 rounded-md border p-2 text-sm" data-test="share-link-row">
-                {link.url && <Input value={link.url} readOnly aria-label="Public link" onFocus={(event) => event.currentTarget.select()} />}
+                {link.url && <Input value={link.url} readOnly aria-label={t('Public link')} onFocus={(event) => event.currentTarget.select()} />}
                 <p className="text-muted-foreground">
-                  {link.include_preview && 'Link preview · '}{link.include_live && 'Live Photo · '}{linkStatus(link)} · {link.view_count === 1 ? '1 view' : `${link.view_count} views`}
-                  {!link.created_by.is_self && ` · Created by ${link.created_by.display_name}`}
+                  {link.include_preview && `${t('Link preview')} · `}{link.include_live && `${t('Live Photo')} · `}{linkStatus(link)} · {tc('1 view|:count views', link.view_count)}
+                  {!link.created_by.is_self && ` · ${t('Created by :name', { name: link.created_by.display_name })}`}
                 </p>
                 {link.active && (
                   <div className="flex gap-2">
-                    {link.url && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void copy(link.url ?? '')}>Copy</Button>}
-                    <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void revoke(link)}>Revoke</Button>
+                    {link.url && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void copy(link.url ?? '')}>{t('Copy')}</Button>}
+                    <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void revoke(link)}>{t('Revoke')}</Button>
                   </div>
                 )}
               </li>

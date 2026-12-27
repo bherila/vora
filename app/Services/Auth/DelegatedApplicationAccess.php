@@ -17,8 +17,6 @@ use RuntimeException;
 /** Manages only the application administrator flag, never identity or domain data. */
 final readonly class DelegatedApplicationAccess implements ApplicationAccessAdapter
 {
-    private const REMOVAL_NOTICE = 'Only the application administrator role is removed. The account, sign-in access, approval, moderation, content and feature permissions remain unchanged.';
-
     public function __construct(
         private DelegatedRequestContext $context,
         private DelegatedAccessSettings $settings,
@@ -184,7 +182,7 @@ final readonly class DelegatedApplicationAccess implements ApplicationAccessAdap
 
         return ['subject' => $subject, 'provisioned' => true,
             'revision' => hash('sha256', json_encode([$this->fingerprint($actor), $this->fingerprint($target), $eligible], JSON_THROW_ON_ERROR)),
-            'access' => ['application_admin' => $target->isAdmin(), 'workspaces' => [], 'removal_notice' => self::REMOVAL_NOTICE],
+            'access' => ['application_admin' => $target->isAdmin(), 'workspaces' => [], 'removal_notice' => __('Only the application administrator role is removed. The account, sign-in access, approval, moderation, content and feature permissions remain unchanged.')],
             'allowed_edits' => ['application_admin' => $editable, 'workspaces' => false, 'provision' => false,
                 'remove' => ! $target->isAdmin() || $editable],
             'provisioned_at' => $target->created_at?->toIso8601String(), 'last_seen_at' => $target->last_login_at?->toIso8601String()];

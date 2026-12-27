@@ -1,4 +1,5 @@
 import { readInitialData } from '@/initialData';
+import { formatLocale, t } from '@/lib/i18n';
 
 export type RestrictionCapability = 'media.upload' | 'media.view' | 'comment.create';
 
@@ -23,9 +24,9 @@ export function activeRestriction(capability: RestrictionCapability): ActiveRest
 
 export function restrictionDescription(restriction: ActiveRestriction): string {
   const details: string[] = [];
-  if (restriction.reason) details.push(`Reason: ${restriction.reason}`);
+  if (restriction.reason) details.push(t('Reason: :reason', { reason: restriction.reason }));
   if (restriction.expires_at) {
-    details.push(`Expires ${new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(restriction.expires_at))}`);
+    details.push(t('Expires :format', { format: new Intl.DateTimeFormat(formatLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(restriction.expires_at)) }));
   }
 
   return details.join(' · ');

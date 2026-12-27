@@ -161,7 +161,7 @@ class AdminUserController extends Controller
             return response()->json([
                 'success' => false,
                 'reason' => $blocker,
-                'message' => $this->access->message($blocker, 'approve them'),
+                'message' => $this->access->message($blocker),
             ], 422);
         }
 
@@ -192,7 +192,7 @@ class AdminUserController extends Controller
             $actor = $directory->firstWhere('id', $actor->id);
             $user = $directory->firstWhere('id', $user->id);
             if ($actor === null || $user === null || $user->trashed() || ! $this->administrators->eligible($actor)) {
-                return $this->forbidden('Administrator authority is no longer available. Reload and try again.');
+                return $this->forbidden(__('Administrator authority is no longer available. Reload and try again.'));
             }
             $previous = $user->isAdmin();
             $response = $this->applyUpdate($request, $user, $actor, $this->administrators->canChange($actor, $user, $directory));
@@ -210,14 +210,14 @@ class AdminUserController extends Controller
 
         if (array_key_exists('is_disabled', $data)) {
             if ($user->id === $actor->id || $user->isPrimaryAdmin()) {
-                return $this->forbidden('You cannot disable this account.');
+                return $this->forbidden(__('You cannot disable this account.'));
             }
             $user->is_disabled = (bool) $data['is_disabled'];
         }
 
         if (array_key_exists('is_admin', $data)) {
             if ($user->isPrimaryAdmin() || ((bool) $data['is_admin'] !== $user->isAdmin() && ! $roleEditable)) {
-                return $this->forbidden('You cannot change this administrator role.');
+                return $this->forbidden(__('You cannot change this administrator role.'));
             }
             $user->is_admin = (bool) $data['is_admin'];
         }
@@ -307,7 +307,7 @@ class AdminUserController extends Controller
         $actor = $request->user();
 
         if ($user->id === $actor->id || $user->isPrimaryAdmin()) {
-            return $this->forbidden('You cannot ban this account.');
+            return $this->forbidden(__('You cannot ban this account.'));
         }
 
         $data = $request->validated();
@@ -362,8 +362,8 @@ class AdminUserController extends Controller
         });
         $message = match ($result) {
             AppealReview::Upheld => null,
-            AppealReview::Changed => 'This person has changed their appeal since you opened it. Read the new one, then decide.',
-            AppealReview::NotWaiting => 'This appeal is no longer waiting for an answer.',
+            AppealReview::Changed => __('This person has changed their appeal since you opened it. Read the new one, then decide.'),
+            AppealReview::NotWaiting => __('This appeal is no longer waiting for an answer.'),
         };
 
         return response()->json([
@@ -425,7 +425,7 @@ class AdminUserController extends Controller
         if ($grant === null) {
             return response()->json([
                 'success' => false,
-                'message' => 'This user cannot receive invites.',
+                'message' => __('This user cannot receive invites.'),
             ], 422);
         }
         $this->activity->record($request, AdminActivityLog::INVITES_ISSUED, $user, [
@@ -441,22 +441,22 @@ class AdminUserController extends Controller
     private function issueAtProvider(User $admin, User $user, int $quantity, ?CarbonInterface $expiresAt): JsonResponse
     {
         if (! $user->can_receive_invites) {
-            return response()->json(['success' => false, 'message' => 'This user cannot receive invites.'], 422);
+            return response()->json(['success' => false, 'message' => __('This user cannot receive invites.')], 422);
         }
         if (ProviderInviteRules::subject($user) === null) {
-            return response()->json(['success' => false, 'message' => 'This user has not signed in through the identity provider yet.'], 422);
+            return response()->json(['success' => false, 'message' => __('This user has not signed in through the identity provider yet.')], 422);
         }
 
         try {
             $allowance = $this->inviteRules->give($admin, $user, $quantity, $expiresAt);
         } catch (InvalidArgumentException) {
-            return response()->json(['success' => false, 'message' => 'Sign out and sign in again before issuing invites.'], 409);
+            return response()->json(['success' => false, 'message' => __('Sign out and sign in again before issuing invites.')], 409);
         } catch (ApplicationInvitationRateLimited) {
-            return response()->json(['success' => false, 'message' => 'Too many changes at the identity provider. Try again in a minute.'], 429);
+            return response()->json(['success' => false, 'message' => __('Too many changes at the identity provider. Try again in a minute.')], 429);
         } catch (ApplicationInvitationException $failed) {
             Log::warning('Invitations could not be added to a person\'s allowance at the provider.', ['user_id' => $user->id, 'error' => $failed->error->value]);
 
-            return response()->json(['success' => false, 'message' => 'The identity provider could not do that right now. Try again later.'], 503);
+            return response()->json(['success' => false, 'message' => __('The identity provider could not do that right now. Try again later.')], 503);
         }
 
         return response()->json(['success' => true, 'data' => $this->present($user, $this->settings->defaultStorageLimitBytes(), $allowance->expired ? 0 : $allowance->remaining)]);
@@ -472,19 +472,19 @@ class AdminUserController extends Controller
     public function destroy(Request $request, User $user): JsonResponse
     {
         if ($user->id === $request->user()->id || $user->isPrimaryAdmin()) {
-            return $this->forbidden('You cannot delete this account.');
+            return $this->forbidden(__('You cannot delete this account.'));
         }
 
         // A legal hold preserves the account and its data; it must block the admin
         // purge too, not just the user's self-service delete. Lift the hold first.
         if ($user->isOnLegalHold()) {
-            return $this->forbidden('This account is under a legal hold and cannot be deleted. Lift the hold first.');
+            return $this->forbidden(__('This account is under a legal hold and cannot be deleted. Lift the hold first.'));
         }
 
         $purgedId = $user->id;
         $this->accounts->purge($user, $request->user(), fn () => $this->activity->recordPurge($request, $purgedId, refusedSignIn: true));
 
-        return response()->json(['success' => true, 'message' => 'User permanently deleted.']);
+        return response()->json(['success' => true, 'message' => __('User permanently deleted.')]);
     }
 
     /**

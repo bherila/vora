@@ -11,9 +11,9 @@ enum RestrictionCapability: string
     public function label(): string
     {
         return match ($this) {
-            self::MediaUpload => 'Media uploads',
-            self::MediaView => 'Media viewing',
-            self::CommentCreate => 'Commenting',
+            self::MediaUpload => __('Media uploads'),
+            self::MediaView => __('Media viewing'),
+            self::CommentCreate => __('Commenting'),
         };
     }
 }

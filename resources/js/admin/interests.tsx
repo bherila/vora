@@ -16,6 +16,8 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { fetchWrapper } from '@/fetchWrapper';
 import { buildInterestTree, collectDescendantIds, flattenInterestTree, getDepthPaddingClass } from '@/interests/tree';
+import { formatLocale, t } from '@/lib/i18n';
+import { tx } from '@/lib/i18n-rich';
 
 interface AdminInterest {
   id: number;
@@ -47,12 +49,12 @@ type InterestFormState = {
 };
 
 function getErrorMessage(err: unknown): string {
-  return typeof err === 'string' ? err : 'Request failed.';
+  return typeof err === 'string' ? err : t('Request failed.');
 }
 
 function formatDate(value: string): string {
   try {
-    return new Date(value).toLocaleDateString();
+    return new Date(value).toLocaleDateString(formatLocale());
   } catch {
     return value;
   }
@@ -266,7 +268,7 @@ export function AdminInterestsPage() {
   };
 
   return (
-    <AdminPage title="Interests">
+    <AdminPage title={t('Interests')}>
 
       {error && (
         <div className="mb-4 rounded border border-destructive bg-destructive/10 p-3 text-sm text-destructive">
@@ -275,21 +277,21 @@ export function AdminInterestsPage() {
       )}
 
       <section className="mb-8 rounded border border-border p-4">
-        <h2 className="mb-4 text-lg font-semibold text-ui-title">Pending Interest Requests</h2>
+        <h2 className="mb-4 text-lg font-semibold text-ui-title">{t('Pending Interest Requests')}</h2>
         {requestLoading ? (
-          <p className="text-muted-foreground">Loading pending requests...</p>
+          <p className="text-muted-foreground">{t('Loading pending requests...')}</p>
         ) : pendingRequests.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No pending requests.</p>
+          <p className="text-sm text-muted-foreground">{t('No pending requests.')}</p>
         ) : (
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Item</TableHead>
-                <TableHead>Parent</TableHead>
-                <TableHead>Requested By</TableHead>
-                <TableHead>Description</TableHead>
-                <TableHead>Requested</TableHead>
-                <TableHead>Actions</TableHead>
+                <TableHead>{t('Item')}</TableHead>
+                <TableHead>{t('Parent')}</TableHead>
+                <TableHead>{t('Requested By')}</TableHead>
+                <TableHead>{t('Description')}</TableHead>
+                <TableHead>{t('Requested')}</TableHead>
+                <TableHead>{t('Actions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -309,7 +311,7 @@ export function AdminInterestsPage() {
                           onChange={(event) => setRequestEditForm((current) => ({ ...current, parent_interest_id: event.target.value }))}
                           className="w-full rounded-md border border-input bg-background px-3 py-2"
                         >
-                          <option value="">No parent</option>
+                          <option value="">{t('No parent')}</option>
                           {parentOptions.map((option) => (
                             <option key={option.id} value={option.id}>
                               {option.label}
@@ -317,7 +319,7 @@ export function AdminInterestsPage() {
                           ))}
                         </select>
                       </TableCell>
-                      <TableCell>{request.requested_by_name ?? request.requested_by ?? 'Unknown'}</TableCell>
+                      <TableCell>{request.requested_by_name ?? request.requested_by ?? t('Unknown')}</TableCell>
                       <TableCell>
                         <Textarea
                           value={requestEditForm.description}
@@ -332,14 +334,14 @@ export function AdminInterestsPage() {
                           disabled={requestActionId === request.id}
                           onClick={() => void saveRequestEdit(request.id)}
                         >
-                          Save
+                          {t('Save')}
                         </Button>
                         <Button
                           size="sm"
                           variant="outline"
                           onClick={() => setRequestEditingId(null)}
                         >
-                          Cancel
+                          {t('Cancel')}
                         </Button>
                       </TableCell>
                     </>
@@ -347,19 +349,19 @@ export function AdminInterestsPage() {
                     <>
                       <TableCell className="font-medium">{request.name}</TableCell>
                       <TableCell>{request.parent_name ?? '—'}</TableCell>
-                      <TableCell>{request.requested_by_name ?? request.requested_by ?? 'Unknown'}</TableCell>
+                      <TableCell>{request.requested_by_name ?? request.requested_by ?? t('Unknown')}</TableCell>
                       <TableCell>{request.description ?? '—'}</TableCell>
                       <TableCell>{request.requested_at}</TableCell>
                       <TableCell className="space-x-2">
                         <Button size="sm" variant="outline" onClick={() => beginRequestEdit(request)} disabled={requestActionId === request.id}>
-                          Edit
+                          {t('Edit')}
                         </Button>
                         <Button
                           size="sm"
                           onClick={() => void approveRequest(request.id)}
                           disabled={requestActionId === request.id}
                         >
-                          {requestActionId === request.id ? 'Approving…' : 'Approve'}
+                          {requestActionId === request.id ? t('Approving…') : t('Approve')}
                         </Button>
                         <Button
                           variant="destructive"
@@ -367,7 +369,7 @@ export function AdminInterestsPage() {
                           onClick={() => void rejectRequest(request.id)}
                           disabled={requestActionId === request.id}
                         >
-                          {requestActionId === request.id ? 'Rejecting…' : 'Reject'}
+                          {requestActionId === request.id ? t('Rejecting…') : t('Reject')}
                         </Button>
                         <Button
                           variant="outline"
@@ -375,7 +377,7 @@ export function AdminInterestsPage() {
                           onClick={() => setDeleteRequestTarget(request)}
                           disabled={requestActionId === request.id}
                         >
-                          Delete
+                          {t('Delete')}
                         </Button>
                       </TableCell>
                     </>
@@ -388,27 +390,27 @@ export function AdminInterestsPage() {
       </section>
 
       <form onSubmit={(event) => void saveCreate(event)} className="mb-8 grid gap-4 rounded border border-border p-4">
-        <h2 className="text-lg font-semibold text-ui-title">Add Interest</h2>
+        <h2 className="text-lg font-semibold text-ui-title">{t('Add Interest')}</h2>
         <Input
           value={createForm.name}
           onChange={(event) => setCreateForm((current) => ({ ...current, name: event.target.value }))}
-          placeholder="Interest name"
+          placeholder={t('Interest name')}
           required
         />
         <Textarea
           value={createForm.description}
           onChange={(event) => setCreateForm((current) => ({ ...current, description: event.target.value }))}
-          placeholder="Description (optional)"
+          placeholder={t('Description (optional)')}
           rows={3}
         />
         <label className="grid gap-1">
-          <span className="text-sm">Parent interest</span>
+          <span className="text-sm">{t('Parent interest')}</span>
           <select
             value={createForm.parent_interest_id}
             onChange={(event) => setCreateForm((current) => ({ ...current, parent_interest_id: event.target.value }))}
             className="w-full rounded-md border border-input bg-background px-3 py-2"
           >
-            <option value="">No parent</option>
+            <option value="">{t('No parent')}</option>
             {parentOptions.map((option) => (
               <option key={option.id} value={option.id}>
                 {option.label}
@@ -418,21 +420,21 @@ export function AdminInterestsPage() {
         </label>
         <div>
           <Button type="submit" disabled={savingId === 0}>
-            {savingId === 0 ? 'Saving…' : 'Create'}
+            {savingId === 0 ? t('Saving…') : t('Create')}
           </Button>
         </div>
       </form>
 
       {loading ? (
-        <p className="text-muted-foreground">Loading interests...</p>
+        <p className="text-muted-foreground">{t('Loading interests...')}</p>
       ) : flatTreeInterests.length === 0 ? (
-        <p className="rounded border border-border p-4 text-sm text-muted-foreground">No interests have been created yet.</p>
+        <p className="rounded border border-border p-4 text-sm text-muted-foreground">{t('No interests have been created yet.')}</p>
       ) : (
-        <section className="rounded border border-border p-4" aria-label="Interest hierarchy">
+        <section className="rounded border border-border p-4" aria-label={t('Interest hierarchy')}>
           <div className="mb-3 grid grid-cols-[minmax(0,1fr)_8rem_12rem] gap-3 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            <span>Name</span>
-            <span>Updated</span>
-            <span>Actions</span>
+            <span>{t('Name')}</span>
+            <span>{t('Updated')}</span>
+            <span>{t('Actions')}</span>
           </div>
           <div className="space-y-2">
             {flatTreeInterests.map((interest) => (
@@ -442,15 +444,15 @@ export function AdminInterestsPage() {
                     <Input
                       value={editForm.name}
                       onChange={(event) => setEditForm((current) => ({ ...current, name: event.target.value }))}
-                      aria-label="Interest name"
+                      aria-label={t('Interest name')}
                     />
                     <select
                       value={editForm.parent_interest_id}
                       onChange={(event) => setEditForm((current) => ({ ...current, parent_interest_id: event.target.value }))}
                       className="w-full rounded-md border border-input bg-background px-3 py-2"
-                      aria-label="Parent interest"
+                      aria-label={t('Parent interest')}
                     >
-                      <option value="">No parent</option>
+                      <option value="">{t('No parent')}</option>
                       {editParentOptions.map((option) => (
                         <option key={option.id} value={option.id}>
                           {option.label}
@@ -461,14 +463,14 @@ export function AdminInterestsPage() {
                       value={editForm.description}
                       onChange={(event) => setEditForm((current) => ({ ...current, description: event.target.value }))}
                       rows={2}
-                      aria-label="Interest description"
+                      aria-label={t('Interest description')}
                     />
                     <div className="flex gap-2">
                       <Button size="sm" disabled={savingId === interest.id} onClick={() => void saveEdit(interest.id)}>
-                        Save
+                        {t('Save')}
                       </Button>
                       <Button size="sm" variant="outline" onClick={() => setEditingId(null)}>
-                        Cancel
+                        {t('Cancel')}
                       </Button>
                     </div>
                   </div>
@@ -486,10 +488,10 @@ export function AdminInterestsPage() {
                     <span className="text-sm text-muted-foreground">{formatDate(interest.updated_at)}</span>
                     <div className="flex gap-2">
                       <Button size="sm" variant="outline" onClick={() => beginEdit(interest)}>
-                        Edit
+                        {t('Edit')}
                       </Button>
                       <Button size="sm" variant="destructive" onClick={() => setDeleteTarget(interest)} disabled={savingId === interest.id}>
-                        Delete
+                        {t('Delete')}
                       </Button>
                     </div>
                   </div>
@@ -502,9 +504,9 @@ export function AdminInterestsPage() {
 
       <ConfirmDestructive
         open={deleteTarget !== null}
-        title="Delete interest?"
-        description={<>Delete <strong>{deleteTarget?.name}</strong>? This cannot be undone.</>}
-        confirmLabel="Delete"
+        title={t('Delete interest?')}
+        description={<>{tx('Delete :value? This cannot be undone.', { value: <strong>{deleteTarget?.name}</strong> })}</>}
+        confirmLabel={t('Delete')}
         busy={deleteTarget !== null && savingId === deleteTarget.id}
         onConfirm={() => { if (deleteTarget) void deleteInterest(deleteTarget.id); }}
         onCancel={() => setDeleteTarget(null)}
@@ -512,9 +514,9 @@ export function AdminInterestsPage() {
 
       <ConfirmDestructive
         open={deleteRequestTarget !== null}
-        title="Delete interest request?"
-        description={<>Delete request <strong>{deleteRequestTarget?.name}</strong>? This cannot be undone.</>}
-        confirmLabel="Delete"
+        title={t('Delete interest request?')}
+        description={<>{tx('Delete request :value? This cannot be undone.', { value: <strong>{deleteRequestTarget?.name}</strong> })}</>}
+        confirmLabel={t('Delete')}
         busy={deleteRequestTarget !== null && requestActionId === deleteRequestTarget.id}
         onConfirm={() => { if (deleteRequestTarget) void deleteRequest(deleteRequestTarget.id); }}
         onCancel={() => setDeleteRequestTarget(null)}
