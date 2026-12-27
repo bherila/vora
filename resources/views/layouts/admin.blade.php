@@ -20,6 +20,9 @@
 
 @section('main-class', 'flex flex-col')
 
+{{-- Past the sidebar too. --}}
+@section('skip-to', '#ui-content')
+
 @section('content')
   <x-ui::shell class="flex-1" :label="__('Admin')" :menu-label="__('Admin menu')" :count-label="__('waiting for review')" :sections="$adminSections">
     <div class="px-4 py-6 sm:px-6 lg:px-8">

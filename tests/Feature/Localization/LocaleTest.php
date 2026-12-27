@@ -4,6 +4,7 @@ namespace Tests\Feature\Localization;
 
 use App\Models\User;
 use App\Support\Locales;
+use Dom\HTMLDocument;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cookie;
@@ -127,5 +128,19 @@ class LocaleTest extends TestCase
         $this->getJson('/api/notifications', $spanish)->assertUnauthorized()
             ->assertJsonPath('message', __('Unauthenticated.', locale: 'es'));
         $this->assertNotSame('Unauthenticated.', __('Unauthenticated.', locale: 'es'));
+    }
+
+    #[TestWith(['/user/settings'])]
+    #[TestWith(['/admin'])]
+    public function test_the_first_link_leads_past_the_navigation_in_the_page_language(string $path): void
+    {
+        $page = $this->actingAs(User::factory()->admin()->create(['locale' => 'fr']))->get($path)->assertOk();
+        $document = HTMLDocument::createFromString((string) $page->getContent(), LIBXML_NOERROR);
+        $link = $document->body?->firstElementChild;
+
+        $this->assertNotNull($link);
+        $this->assertSame(__('ui::ui.skip', [], 'fr'), trim($link->textContent));
+        $target = $document->querySelector((string) $link->getAttribute('href'));
+        $this->assertSame('-1', $target?->getAttribute('tabindex'));
     }
 }

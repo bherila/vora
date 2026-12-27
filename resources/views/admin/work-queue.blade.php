@@ -46,12 +46,12 @@
           <p class="text-sm">{{ __('Nothing is waiting for review.') }}</p>
         </div>
       @else
-        <ul class="ui-rows">
+        <x-ui::rows>
           @foreach ($waiting as $key => $count)
             @php([, $label, $description, $icon, $href] = $queues[$key])
             <x-ui::row-link :href="$href" :label="$label" :description="$description" :icon="$icon" :tone="$key === 'reports' ? 'alert' : 'accent'" :count="$count" :count-label="__('waiting for review')" />
           @endforeach
-        </ul>
+        </x-ui::rows>
       @endif
       <div class="space-y-2 text-sm">
         @if ($clear !== [])
