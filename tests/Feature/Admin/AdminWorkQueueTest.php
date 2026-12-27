@@ -73,7 +73,7 @@ class AdminWorkQueueTest extends TestCase
         $page = $this->actingAs(User::factory()->admin()->create())->get('/admin')->assertOk();
         $links = array_column($this->sidebar($page), 'href');
 
-        $this->assertSame(array_slice($links, 1), array_column($this->links($page, 'Admin pages'), 'href'));
+        $this->assertSame(array_slice($links, 1), array_column($this->links($page, 'nav[aria-label="Admin pages"]'), 'href'));
     }
 
     public function test_the_sidebar_shows_what_waits_beside_its_page(): void
@@ -246,19 +246,17 @@ class AdminWorkQueueTest extends TestCase
     /** @return array<string, array{label: string, href: string, current: bool, count: string}> */
     private function sidebar(TestResponse $page): array
     {
-        $html = (string) $page->getContent();
-        $start = strpos($html, '<aside class="ui-sidebar">');
-        $this->assertNotFalse($start, 'The page has no sidebar.');
-
-        return $this->links($page, 'Admin', $start);
+        return $this->links($page, '.ui-sidebar nav[aria-label="Admin"]');
     }
 
     /** @return array<string, array{label: string, href: string, current: bool, count: string}> */
-    private function links(TestResponse $page, string $nav, int $from = 0): array
+    private function links(TestResponse $page, string $selector): array
     {
-        $document = HTMLDocument::createFromString('<!DOCTYPE html>'.substr((string) $page->getContent(), $from), LIBXML_NOERROR);
+        $document = HTMLDocument::createFromString((string) $page->getContent(), LIBXML_NOERROR);
+        $nav = $document->querySelector($selector);
+        $this->assertNotNull($nav, 'Missing navigation: '.$selector);
         $links = [];
-        foreach ($document->querySelectorAll('nav[aria-label="'.$nav.'"] a') as $link) {
+        foreach ($nav->querySelectorAll('a') as $link) {
             $label = trim((string) $link->querySelector('.ui-nav-label')?->textContent);
             $links[$label] = [
                 'label' => $label,
