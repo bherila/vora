@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Events;
 
+use App\Services\Events\EventAccess;
 use App\Support\InstanceFeatures;
 use App\Support\VideoQuality;
 use Carbon\CarbonImmutable;
@@ -15,7 +16,7 @@ class EventMediaRequest extends FormRequest
     {
         abort_if(! InstanceFeatures::enabled('favorites')
             && ($this->filled('favorites_of') || $this->boolean('featured')), 404);
-        abort_if($this->boolean('review') && ! $this->user()?->isAdmin(), 403);
+        abort_if($this->boolean('review') && ! app(EventAccess::class)->managesAny($this->user()), 403);
 
         return $this->user() !== null;
     }

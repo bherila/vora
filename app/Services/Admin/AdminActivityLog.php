@@ -9,7 +9,7 @@ use Illuminate\Http\Request;
 use RuntimeException;
 
 /**
- * Records what an administrator changed, in the same audit table as sign-in
+ * Records what an administrator (or, for a guest list, an Event's host) changed, in the same audit table as sign-in
  * events (Admin → Sign-in & admin activity). Rows are written whether or not
  * auth event logging is turned on, because these are changes to people's
  * accounts and to the site, not sign-in telemetry.
@@ -49,6 +49,8 @@ final class AdminActivityLog
     public const REFUSED_SIGN_IN_LIFTED = 'admin_refused_sign_in_lifted';
 
     public const EVENT_ACCESS_CHANGED = 'admin_event_access_changed';
+
+    public const EVENT_HOST_CHANGED = 'admin_event_host_changed';
 
     public const REPORT_ACTED = 'admin_report_acted';
 

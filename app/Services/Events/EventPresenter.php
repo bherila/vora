@@ -25,13 +25,16 @@ class EventPresenter
             'visibility' => $event->visibility->value, 'timezone' => $event->timezone,
             'starts_at' => $event->starts_at?->toIso8601String(), 'ends_at' => $event->ends_at?->toIso8601String(),
             'discussions_enabled' => $event->discussions_enabled ?? true,
-            'can_manage' => $viewer->isAdmin(),
+            // Runs the guest list, reviews and pins; only administrators edit the Event itself.
+            'can_manage' => app(EventAccess::class)->canManage($viewer, $event),
+            'can_edit' => $viewer->isAdmin(),
             'original_downloads' => app(EventAccess::class)->eventDefault($event)->value,
             // What this viewer's uploads must have been taken within; null when nothing is checked.
             'capture_window' => app(EventCaptureWindow::class)->forViewer($event, $viewer),
         ];
         if ($viewer->isAdmin()) {
             $data['member_ids'] = $event->members->modelKeys();
+            $data['host_ids'] = array_values($event->members->filter(fn (User $member): bool => (bool) $member->getRelationValue('pivot')?->getAttribute('is_host'))->modelKeys());
             $data['member_count'] = $event->members->count();
             // The Event form's setting: null when the capture-time rule is off.
             $data['capture_window_hours'] = $event->capture_window_hours;
@@ -88,16 +91,16 @@ class EventPresenter
     }
 
     /**
-     * Admins review pending Event uploads in place. They see the same signed
+     * Organizers review pending Event uploads in place. They see the same signed
      * preview the admin review page uses, and HEIC/HEIF photos expose the stored
      * original so the reviewer can decode it before approving.
      *
      * @param  array<string, mixed>  $data
-     * @return array{pending: true, batch_original_url: ?string, review_version: string, preparing: bool, requires_original_check: bool, original_url: ?string, original_size_bytes: ?int, original_filename: string, display_url: ?string}|null
+     * @return array{pending: true, batch_original_url: ?string, review_url: string, rejects_copies: bool, review_version: string, preparing: bool, requires_original_check: bool, original_url: ?string, original_size_bytes: ?int, original_filename: string, display_url: ?string}|null
      */
     private function review(Media $media, User $viewer, bool $owned, bool $resolveHls, array &$data): ?array
     {
-        if (! $viewer->isAdmin() || ! $media->isPendingEventUpload()) {
+        if (! $media->isPendingEventUpload() || ! app(EventAccess::class)->canManage($viewer, $media->event)) {
             return null;
         }
         // Cached HLS state: the visitor payload above already resolved it when asked.
@@ -113,6 +116,9 @@ class EventPresenter
 
         return [
             'pending' => true,
+            // An administrator's rejection is site-wide; a host's stays in the Event (MediaReview).
+            'review_url' => $viewer->isAdmin() ? '/api/admin/media/'.$media->id.'/moderate' : route('events.media.review', ['ulid' => $media->ulid], false),
+            'rejects_copies' => $viewer->isAdmin(),
             'batch_original_url' => $media->canBatchApproveEventPhoto()
                 && ($media->playbackThumbnailKey() === null || $data['thumbnail_url'] !== null)
                 && ($media->playbackDisplayKey() === null || $extras['display_url'] !== null)

@@ -11,18 +11,16 @@ use App\Http\Requests\Admin\MediaProcessingStateRequest;
 use App\Http\Requests\Admin\ModerateMediaRequest;
 use App\Http\Requests\Admin\UpdatePhotoBorderRequest;
 use App\Models\Media;
-use App\Models\User;
 use App\Services\Events\EventMediaQueries;
 use App\Services\Media\AdminMediaResponseService;
 use App\Services\Media\GlobalMediaDuplicateService;
-use App\Services\Media\MediaModerationService;
+use App\Services\Media\MediaReview;
 use App\Services\Media\PdqImageService;
 use App\Services\SettingsService;
 use App\Support\InstanceFeatures;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Pagination\LengthAwarePaginator;
-use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class AdminMediaController extends Controller
@@ -30,7 +28,6 @@ class AdminMediaController extends Controller
     public function __construct(
         private readonly AdminMediaResponseService $responder,
         private readonly GlobalMediaDuplicateService $duplicates,
-        private readonly MediaModerationService $moderation,
         private readonly EventMediaQueries $events,
     ) {}
 
@@ -155,95 +152,9 @@ class AdminMediaController extends Controller
     /**
      * Approve or reject a media item.
      */
-    public function moderate(ModerateMediaRequest $request, Media $media): JsonResponse
+    public function moderate(ModerateMediaRequest $request, Media $media, MediaReview $review): JsonResponse
     {
-        // Moderate a fresh, locked row: the scheduled pre-review preparation
-        // copies objects under the same lock, and a route-bound model loaded
-        // before it finished would miss (and so never delete) those copies.
-        $moderated = DB::transaction(function () use ($request, $media): JsonResponse|Media|array {
-            // Owner before media, the order uploads lock in: approving can
-            // group the item into its owner's feed update, which locks the
-            // owner, and a finishing upload holds the owner first.
-            if ($media->user_id !== null) {
-                User::withTrashed()->whereKey($media->user_id)->lockForUpdate()->first();
-            }
-            $media = Media::withTrashed()->whereKey($media->id)->lockForUpdate()->first();
-            if (! $media instanceof Media) {
-                abort(404);
-            }
-
-            // Guard the same bypass as the listing: never let a not-yet-uploaded
-            // row be approved/rejected.
-            if (! $media->isReady()) {
-                return response()->json([
-                    'success' => false,
-                    'message' => __('This upload has not completed yet and cannot be reviewed.'),
-                ], 422);
-            }
-
-            // The batch reviews stills from the Event queue. A byte version alone
-            // cannot tell us another moderator rejected an unchanged original.
-            if ($request->boolean('pending_event_photo') && ! $media->canBatchApproveEventPhoto()) {
-                return response()->json([
-                    'success' => false,
-                    'message' => __('This photo is no longer eligible for bulk approval.'),
-                ], 409);
-            }
-
-            $grid = $request->boolean('pending_event_review');
-            if ($grid && ! $media->isPendingEventUpload()) {
-                return response()->json([
-                    'success' => false,
-                    'message' => __('This upload is no longer awaiting Event review.'),
-                ], 409);
-            }
-
-            $admin = $request->user();
-            $notes = $request->validated()['notes'] ?? null;
-
-            $action = $request->validated('action');
-            if (in_array($action, ['hide', 'restore', 'keep_hidden'], true)) {
-                abort_unless(in_array($media->purpose, [MediaPurpose::Gallery, MediaPurpose::Event], true) && ! $media->trashed() && ! $media->isRejected(), 422);
-                abort_unless($media->isGalleryHidden() === ($action !== 'hide'), 409);
-                abort_if($action === 'keep_hidden' && $media->moderation_status !== ModerationStatus::Requested, 409);
-            }
-            abort_if($action === 'approve' && $media->isGalleryHidden(), 409, __('Use Restore to clear this restriction.'));
-            if ($action !== 'reject') {
-                // Never publish bytes the reviewer could not have seen: a video,
-                // and a Live Photo's clip, are approved only from a review copy.
-                $videoPending = $media->type->isVideo() && $media->reviewed_object_key === null;
-                $clipPending = $media->hasLiveClip() && $media->live_reviewed_object_key === null;
-                if ($media->isPendingReview() && ($videoPending || $clipPending)) {
-                    return response()->json([
-                        'success' => false,
-                        'code' => 'review_copy_pending',
-                        'message' => $clipPending
-                            ? __('This Live Photo’s motion is still being prepared for review. Try again in a minute.')
-                            : __('This video is still being prepared for review. Try again in a minute.'),
-                    ], 409);
-                }
-            }
-            $reviewed = $request->validated()['review_version'] ?? null;
-            if (($grid || $action !== 'reject') && $reviewed !== null && ! hash_equals($media->reviewVersion(), $reviewed)) {
-                // Grid rejections must also match the reviewer's selection.
-                return ['changed' => $media];
-            }
-            if ($action !== 'reject') {
-                $ok = in_array($action, ['hide', 'keep_hidden'], true)
-                    ? $this->moderation->hide($media, $admin, $notes)
-                    : $this->moderation->approve($media, $admin, $notes, $action === 'restore');
-                if (! $ok) {
-                    return response()->json([
-                        'success' => false,
-                        'message' => __('Media could not be copied into reviewed storage.'),
-                    ], 422);
-                }
-            } else {
-                $this->moderation->reject($media, $admin, $notes);
-            }
-
-            return $media;
-        }, $request->validated()['action'] === 'reject' ? 3 : 1);
+        $moderated = $review->decide($request->user(), $media, $request->validated());
         if ($moderated instanceof JsonResponse) {
             return $moderated;
         }
@@ -252,9 +163,7 @@ class AdminMediaController extends Controller
             // scheduled pre-review copy of a video): refuse, and send the row
             // as it is now, with its new review version and stream state.
             return response()->json([
-                'success' => false,
-                'code' => 'review_version_changed',
-                'message' => __('This media changed after you opened it. Review it again before deciding.'),
+                ...MediaReview::changedMessage(),
                 'data' => $this->adminRow($moderated['changed']),
             ], 409);
         }

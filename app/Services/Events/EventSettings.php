@@ -16,6 +16,7 @@ class EventSettings
         private readonly SettingsService $settings,
         private readonly EventAttendeeDirectory $directory,
         private readonly EventMediaQueries $queries,
+        private readonly EventAccess $access,
     ) {}
 
     /** @return list<int> */
@@ -57,12 +58,15 @@ class EventSettings
             $curators = $curators->filter(fn (User $user): bool => isset($named[$user->id]))->values();
         }
 
+        $reviews = $this->access->managesAny($viewer);
+
         return [
             'featured_curators' => $curators->map(fn (User $user): array => ['id' => $user->id, 'display_name' => $user->display_name])->all(),
             'is_admin' => $viewer->isAdmin(), 'viewer_id' => $viewer->id,
             'uploads_require_review' => ! InstanceFeatures::enabled('events') || ! $viewer->event_uploads_auto_approved,
-            // Organizers see how many finished uploads wait for review.
-            'pending_review_count' => $viewer->isAdmin() ? $this->queries->awaitingReview($viewer)->count() : null,
+            // Organizers see how many finished uploads wait for review: hosts, those in their own Events.
+            'can_review' => $reviews,
+            'pending_review_count' => $reviews ? $this->queries->awaitingReview($viewer)->count() : null,
         ];
     }
 }

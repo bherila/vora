@@ -27,6 +27,7 @@ use App\Services\Auth\ProviderIdentityDeletion;
 use App\Services\Auth\ProviderInviteRules;
 use App\Services\Auth\SignIn;
 use App\Services\Auth\VoraAuthUserPolicy;
+use App\Services\Events\EventAccess;
 use App\Services\Moderation\RestrictionGate;
 use App\Services\Post\AnnouncementPostService;
 use App\Services\Privacy\ViewAsContext;
@@ -138,6 +139,11 @@ class AppServiceProvider extends ServiceProvider
         // that do not otherwise pass the `approved` middleware, so a pending or
         // disabled admin must not slip through here.
         Gate::define('admin-only', fn ($user): bool => $user instanceof User && $user->isAdmin() && $user->isApproved() && $user->canLogin());
+
+        // Runs one Event: an administrator or one of its hosts. The {event}
+        // binding has already answered 404 for an Event the account cannot see.
+        Gate::define('manage-event', fn ($user, ?\App\Models\Event $event): bool => $user instanceof User
+            && $user->canLogin() && app(EventAccess::class)->canManage($user, $event));
 
         Gate::policy(Character::class, CharacterPolicy::class);
         Gate::policy(Media::class, MediaPolicy::class);
