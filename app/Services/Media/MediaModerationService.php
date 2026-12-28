@@ -12,7 +12,10 @@ use Illuminate\Support\Str;
 
 class MediaModerationService
 {
-    public function __construct(private readonly FileStorageService $storage) {}
+    public function __construct(
+        private readonly FileStorageService $storage,
+        private readonly VideoWorkerWaker $waker,
+    ) {}
 
     /** Null moderator is reserved for server-authorized automatic approval. */
     public function approve(Media $media, ?User $admin, ?string $notes = null, bool $restore = false): bool
@@ -207,6 +210,7 @@ class MediaModerationService
         $media->live_reviewed_object_key = $key;
         $media->live_hls_content_id = null;
         $media->live_hls_checked_at = null;
+        $this->waker->transcoderWhenDone();
 
         return true;
     }
@@ -265,6 +269,9 @@ class MediaModerationService
         $media->reviewed_display_key = $made['reviewed_display_key'];
         $media->hls_content_id = null;
         $media->hls_checked_at = null;
+        if ($media->type->isVideo()) {
+            $this->waker->transcoderWhenDone();
+        }
 
         return true;
     }

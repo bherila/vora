@@ -295,6 +295,22 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Transcoder wake
+    |--------------------------------------------------------------------------
+    |
+    | Optional POST /wake endpoint of the video transcoder. When set, vora
+    | calls it as soon as a video or Live clip has the review copy the
+    | transcoder encodes, instead of leaving it for the next scheduled scan.
+    | The token must match the transcoder's WAKE_HTTP_TOKEN. Use a loopback or
+    | https address: the token is not sent to any other.
+    |
+    */
+
+    'transcoder_wake_url' => env('MEDIA_TRANSCODER_WAKE_URL'),
+    'transcoder_wake_token' => env('MEDIA_TRANSCODER_WAKE_TOKEN'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Video moments
     |--------------------------------------------------------------------------
     |

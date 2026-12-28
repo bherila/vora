@@ -9,16 +9,21 @@ use App\Models\Media;
 use App\Models\User;
 use App\Services\FileStorageService;
 use App\Services\Media\MediaModerationService;
+use App\Services\Media\VideoWorkerWaker;
 use Illuminate\Console\Scheduling\Event as ScheduledEvent;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Foundation\Testing\WithConsoleEvents;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class PreReviewVideoProcessingTest extends TestCase
 {
-    use RefreshDatabase;
+    use RefreshDatabase, WithConsoleEvents;
 
     private User $admin;
 
@@ -235,5 +240,103 @@ class PreReviewVideoProcessingTest extends TestCase
             ->sole(fn (ScheduledEvent $event): bool => str_contains((string) $event->command, 'media:prepare-videos-for-review'));
         $this->assertSame('* * * * *', $event->expression);
         $this->assertTrue($event->filtersPass($this->app));
+    }
+
+    private function configureTranscoderWake(int $status = 202): void
+    {
+        config(['media.transcoder_wake_url' => 'https://transcoder.example.test/wake', 'media.transcoder_wake_token' => 'wake-token']);
+        Http::fake(['transcoder.example.test/*' => Http::response(status: $status)]);
+    }
+
+    public function test_new_review_copies_wake_the_transcoder_once_per_run(): void
+    {
+        $this->configureTranscoderWake();
+        $owner = User::factory()->approved()->create();
+        $first = $this->upload($owner);
+        $second = $this->upload($owner);
+
+        $this->prepare();
+
+        $this->assertNotNull($first->fresh()->reviewed_object_key);
+        $this->assertNotNull($second->fresh()->reviewed_object_key);
+        Http::assertSentCount(1);
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'POST'
+            && $request->url() === 'https://transcoder.example.test/wake'
+            && $request->hasHeader('Authorization', 'Bearer wake-token'));
+
+        // Nothing new to encode: no wake.
+        $this->prepare();
+        Http::assertSentCount(1);
+    }
+
+    public function test_a_copy_made_after_the_response_wakes_the_transcoder(): void
+    {
+        config(['queue.default' => 'sync']);
+        $this->configureTranscoderWake();
+        $owner = User::factory()->approved()->create();
+        $video = $this->upload($owner, state: 'uploading');
+
+        $this->actingAs($owner)->postJson("/api/media/{$video->id}/complete")->assertOk();
+
+        $this->assertNotNull($video->fresh()->reviewed_object_key);
+        Http::assertSentCount(1);
+    }
+
+    public function test_only_copies_the_transcoder_encodes_wake_it(): void
+    {
+        $this->configureTranscoderWake();
+        $owner = User::factory()->approved()->create();
+        $photo = $this->upload($owner, video: false);
+
+        $this->actingAs($this->admin)->postJson("/api/admin/media/{$photo->id}/moderate", ['action' => 'approve'])->assertOk();
+
+        $this->assertNotNull($photo->fresh()->reviewed_object_key);
+        Http::assertNothingSent();
+
+        $live = $this->upload($owner, video: false);
+        $live->forceFill(['live_disk' => 's3', 'live_object_key' => 'uploads/live.mov', 'live_mime_type' => 'video/quicktime'])->save();
+        Storage::disk('s3')->put('uploads/live.mov', 'clip');
+        $this->assertTrue($live->fresh()->hasLiveClip());
+        $this->prepare();
+
+        $this->assertNotNull($live->fresh()->live_reviewed_object_key);
+        Http::assertSentCount(1);
+    }
+
+    #[TestWith(['https://worker.example.test/wake', true])]
+    #[TestWith(['http://127.0.0.1:8787/wake', true])]
+    #[TestWith(['http://localhost:8787/wake', true])]
+    #[TestWith(['http://[::1]:8787/wake', true])]
+    #[TestWith(['http://worker.example.test/wake', false])]
+    #[TestWith(['http://127.0.0.1.example.test/wake', false])]
+    #[TestWith(['http://10.0.0.5:8787/wake', false])]
+    public function test_the_wake_token_is_never_sent_unencrypted_to_another_machine(string $url, bool $sent): void
+    {
+        Http::fake();
+        config(['media.moments.framegrabber_wake_url' => $url, 'media.moments.framegrabber_wake_token' => 'wake-token']);
+
+        app(VideoWorkerWaker::class)->frameWorker();
+        Http::assertSentCount($sent ? 1 : 0);
+
+        // Without a token there is nothing to protect.
+        config(['media.moments.framegrabber_wake_token' => null]);
+        app(VideoWorkerWaker::class)->frameWorker();
+        Http::assertSentCount($sent ? 2 : 1);
+    }
+
+    public function test_a_failed_or_unset_wake_does_not_affect_the_copy(): void
+    {
+        $owner = User::factory()->approved()->create();
+        $unset = $this->upload($owner);
+        Http::fake();
+        $this->prepare();
+        $this->assertNotNull($unset->fresh()->reviewed_object_key);
+        Http::assertNothingSent();
+
+        $this->configureTranscoderWake(status: 500);
+        $refused = $this->upload($owner);
+        $this->prepare();
+        $this->assertNotNull($refused->fresh()->reviewed_object_key);
+        Http::assertSentCount(1);
     }
 }
