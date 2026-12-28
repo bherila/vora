@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "64b0ef2e212ad1f8e1d192ac69c9f01d",
+    "content-hash": "9a8ffbc92bf77fd7790e42cbcbf450f3",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -287,21 +287,21 @@
         },
         {
             "name": "bherila/auth-manager",
-            "version": "0.1.57",
+            "version": "0.1.58",
             "source": {
                 "type": "git",
                 "url": "https://github.com/bherila/auth-manager.git",
-                "reference": "9afe04f3e496f9364a57c219f80986df12c07de2"
+                "reference": "15d33dbeb1c9c2ee2e5a9403997a6edb6ce9b28d"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://github.com/bherila/auth-manager/releases/download/v0.1.57/auth-manager-source-v0.1.57.zip",
-                "reference": "9afe04f3e496f9364a57c219f80986df12c07de2",
-                "shasum": "28d5bc1e6953b0ced580fc1f141ab6f314c67f8a"
+                "url": "https://github.com/bherila/auth-manager/releases/download/v0.1.58/auth-manager-source-v0.1.58.zip",
+                "reference": "15d33dbeb1c9c2ee2e5a9403997a6edb6ce9b28d",
+                "shasum": "f10461364b2f1b5839731ae4015020688d4402d4"
             },
             "require": {
-                "bherila/auth-laravel": "^0.35.1",
-                "bherila/ui": "^0.2.1",
+                "bherila/auth-laravel": "^0.35.4",
+                "bherila/ui": "^0.3.0",
                 "firebase/php-jwt": "^7.3",
                 "laravel/framework": "^13.46.0",
                 "laravel/passport": "^13.13",
@@ -330,16 +330,16 @@
         },
         {
             "name": "bherila/ui",
-            "version": "v0.2.1",
+            "version": "v0.3.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/bherila/ui.git",
-                "reference": "72c4c1dbe55687287e1bf12dadb695e4c1346a73"
+                "reference": "792bb89f1fb96897529fda8d6f8fba5d2e1d27e2"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/bherila/ui/zipball/72c4c1dbe55687287e1bf12dadb695e4c1346a73",
-                "reference": "72c4c1dbe55687287e1bf12dadb695e4c1346a73",
+                "url": "https://api.github.com/repos/bherila/ui/zipball/792bb89f1fb96897529fda8d6f8fba5d2e1d27e2",
+                "reference": "792bb89f1fb96897529fda8d6f8fba5d2e1d27e2",
                 "shasum": ""
             },
             "require": {
@@ -374,8 +374,8 @@
                 "issues": "https://github.com/bherila/ui/issues",
                 "source": "https://github.com/bherila/ui"
             },
-            "time": "2026-12-24T20:00:26+00:00",
-            "published-time": "2026-12-24T20:00:37+00:00"
+            "time": "2026-12-28T07:21:23+00:00",
+            "published-time": "2026-12-28T07:58:54+00:00"
         },
         {
             "name": "brick/math",
