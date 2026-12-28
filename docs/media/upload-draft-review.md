@@ -81,6 +81,10 @@ review of that plan. Where the two documents disagree, this one wins.
   `702-717`).
 - **Idempotency:** a row already submitted in the same `upload_batch` counts as
   success. Concurrent commits must be safe.
+- **Locking reads must find a row.** Under MariaDB, `lockForUpdate()` on a row
+  that does not exist locks the gap where it would go, and two people holding the
+  same gap deadlock when either inserts. Reserve and Submit look up an earlier
+  attempt with a plain read after taking the account and destination locks.
 - **Throttle:** a tight named limiter of its own, because Submit notifies
   followers.
 - **Audit:** use `auditor->record` with the before and after snapshots.

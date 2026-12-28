@@ -99,8 +99,13 @@ class UploadController extends Controller
             $id = $request->validated('upload_request_id');
             $hash = hash('sha256', json_encode($request->validated(), JSON_THROW_ON_ERROR));
             if ($id !== null) {
-                $prior = Media::withTrashed()->where('user_id', $locked->id)->where('upload_request_id', $id)->lockForUpdate()->first();
-                if ($prior !== null) {
+                // Look before locking: under MariaDB a locking read that finds
+                // nothing locks the gap where the row would go, and two people
+                // reserving at once would deadlock on each other's gap. The
+                // account lock already keeps this id from being added meanwhile.
+                $priorId = Media::withTrashed()->where('user_id', $locked->id)->where('upload_request_id', $id)->value('id');
+                if ($priorId !== null) {
+                    $prior = Media::withTrashed()->whereKey($priorId)->lockForUpdate()->firstOrFail();
                     abort_unless($prior->upload_request_hash === $hash && ($prior->submitted_at === null || $prior->purpose === MediaPurpose::Chat), 409);
 
                     return ['replayed' => true] + $this->uploads->signPending(
@@ -146,7 +151,7 @@ class UploadController extends Controller
             }
 
             return $result;
-        });
+        }, attempts: 3); // MariaDB can still pick a victim among the first rows of an empty table.
 
         $media = $result['media'];
         // A reserve is progress for an opted-in reminder of this batch.
