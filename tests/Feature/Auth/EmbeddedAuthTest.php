@@ -17,6 +17,8 @@ use BWH\Auth\OAuth\Invitations\ApplicationInvitations;
 use BWH\AuthManager\Embedded\EmbeddedContext;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User as ProviderUser;
+use BWH\AuthManager\Services\Invitations\AccessInvitationService;
+use BWH\AuthManager\Services\Invitations\RequestingClient;
 use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -203,6 +205,49 @@ class EmbeddedAuthTest extends EmbeddedAuthTestCase
         });
         Http::assertSentCount(2);
         $this->assertDatabaseHas('provider_invitations', ['provider_invitation_id' => 12, 'inviter_user_id' => $admin->id]);
+    }
+
+    /**
+     * The person who sent an invitation has its link, and an administrator may have made it an
+     * administrator's. The link alone must not let the sender, or an account they make, accept it.
+     */
+    public function test_an_invitation_link_is_no_use_to_the_person_who_sent_it(): void
+    {
+        config(['auth-manager-embedded.overlay.application-invitations.applications' => ['vora']]);
+        [$inviter, $client] = $this->grantedClient('member@example.test');
+        [$path, $id] = app(EmbeddedContext::class)->run(function () use ($inviter, $client): array {
+            $client->forceFill(['grant_types' => [...$client->grant_types, 'client_credentials']])->save();
+            $application = RegisteredApplication::query()->create(['key' => 'vora', 'name' => 'Vora', 'enabled' => true, 'launch_url' => self::ORIGIN.'/login']);
+            $application->clients()->sync([$client->getKey()]);
+            $issued = app(AccessInvitationService::class)->create(Request::create('/', 'POST'), $inviter, $application,
+                'guest@example.test', [], new RequestingClient((string) $client->getKey()));
+
+            return ['/auth'.Str::after((string) parse_url($issued->link, PHP_URL_PATH), '/auth'), $issued->invitation->getKey()];
+        });
+        $acceptedBy = fn () => DB::connection('auth-manager')->table('access_invitations')->where('id', $id)->value('accepted_user_id');
+        $account = ['name' => 'Guest', 'password' => self::PASSWORD, 'password_confirmation' => self::PASSWORD];
+        $as = function (string $email): static {
+            $session = $this->freshRequest()->post('/auth/login', ['email' => $email, 'password' => self::PASSWORD])->assertRedirect()->getCookie('auth_manager_session');
+            $this->assertNotNull($session);
+
+            return $this->freshRequest()->withCookie('auth_manager_session', (string) $session->getValue());
+        };
+
+        // Signed in as themselves, and signed out without the code emailed to the invited address.
+        $as('member@example.test')->post($path.'/accept', $account)->assertRedirect(self::ORIGIN.$path);
+        $this->freshRequest()->post($path.'/accept', $account)->assertRedirect();
+        $this->freshRequest()->post($path.'/accept', [...$account, 'code' => '000000'])->assertRedirect(self::ORIGIN.$path);
+        $this->assertNull($acceptedBy());
+        $this->assertDatabaseMissing('users', ['email' => 'guest@example.test'], 'auth-manager');
+
+        // The same holds once the invited address has an account, which alone can accept.
+        $guest = app(EmbeddedContext::class)->run(fn (): ProviderUser => ProviderUser::factory()->create([
+            'email' => 'guest@example.test', 'password' => self::PASSWORD, 'user_role' => 'user',
+        ]));
+        $as('member@example.test')->post($path.'/accept')->assertRedirect(self::ORIGIN.$path);
+        $this->assertNull($acceptedBy());
+        $as('guest@example.test')->post($path.'/accept')->assertRedirect(self::ORIGIN.'/auth/invitations/accepted');
+        $this->assertSame((int) $guest->getKey(), (int) $acceptedBy());
     }
 
     public function test_provider_mail_uses_the_shared_transport_without_entering_the_host_delivery_log(): void

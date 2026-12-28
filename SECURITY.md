@@ -253,8 +253,12 @@ Cross-uploader metadata and photo-disk checks require explicit admin photo conse
 - **The identity provider says who accepted an invitation.** An invitation can make its recipient an
   administrator ([docs/provider-invites.md](docs/provider-invites.md#inviting-an-administrator)). vora
   gives the right only to the account bound to the subject the provider names as `accepted_by` for that
-  invitation, and trusts that answer. An email address never decides it, and an answer without a
+  invitation, and trusts that answer. An email address here never decides it, and an answer without a
   subject gives nobody the right.
+- **An invitation link is not enough to accept it.** The person who sent an invitation has its link,
+  including one an administrator later makes an administrator's. The provider accepts it only from the
+  account with the invited address, or creates that account with a code emailed to the address. So an
+  administrator who turns the choice on is trusting that address, whoever sent the invitation.
 
 - **The identity provider is trusted for identity, and its subject is permanent.** Accounts are
   bound by provider name and the provider's opaque subject, never by email
