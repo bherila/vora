@@ -19,8 +19,13 @@ conventions — there is no shared database or API between them.
    with the scheduled `media:prepare-videos-for-review` run every minute as the
    fallback. The video is reviewed from that copy, which is taken once, and
    approval publishes it without copying again.
-3. The transcoder polls that bucket on a schedule, transcodes new videos, and
-   writes output to the **HLS-output** bucket.
+   As soon as a copy of a video or a Live clip exists, the app wakes the
+   transcoder with `POST MEDIA_TRANSCODER_WAKE_URL` (`VideoWorkerWaker`), once
+   per request, job or command and after its response. The wake is only a hint:
+   without a URL, or when the call fails (a logged warning), the video waits for
+   the transcoder's next scheduled scan.
+3. The transcoder scans that bucket on a schedule and when woken, transcodes new
+   videos, and writes output to the **HLS-output** bucket.
 4. For each source it writes a mapping object:
 
    ```

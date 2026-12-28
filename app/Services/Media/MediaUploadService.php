@@ -19,6 +19,7 @@ use App\Services\Uploads\UploadReminders;
 use App\Support\CaptureTime;
 use App\Support\HeifPhoto;
 use App\Support\LivePhoto;
+use Illuminate\Support\Defer\DeferredCallbackCollection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -631,11 +632,16 @@ class MediaUploadService
         $id = $media->id;
         DB::afterCommit(function () use ($id): void {
             try {
+                if (config('queue.default') !== 'sync') {
+                    PrepareVideoForReview::dispatch($id);
+
+                    return;
+                }
                 // With the sync driver a plain dispatch would copy the video
-                // inside the request; run it after the response instead.
-                config('queue.default') === 'sync'
-                    ? PrepareVideoForReview::dispatchAfterResponse($id)
-                    : PrepareVideoForReview::dispatch($id);
+                // inside the request; run it after the response instead. Laravel
+                // has run its deferred callbacks by then, so run the job's own.
+                PrepareVideoForReview::dispatchAfterResponse($id);
+                app()->terminating(static fn () => app(DeferredCallbackCollection::class)->invoke());
             } catch (\Throwable $exception) {
                 report($exception);
             }

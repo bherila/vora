@@ -4,7 +4,6 @@ namespace App\Services\Media;
 
 use App\Models\Media;
 use App\Services\FileStorageService;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -22,7 +21,10 @@ class FrameRequestService
 
     public const STATUS_PENDING = 'pending';
 
-    public function __construct(private readonly FileStorageService $storage) {}
+    public function __construct(
+        private readonly FileStorageService $storage,
+        private readonly VideoWorkerWaker $waker,
+    ) {}
 
     private function hlsDisk(): string
     {
@@ -106,20 +108,6 @@ class FrameRequestService
 
     public function wake(): void
     {
-        $url = config('media.moments.framegrabber_wake_url');
-        if (! is_string($url) || $url === '') {
-            return;
-        }
-        try {
-            $request = Http::timeout(2)->connectTimeout(2);
-            $token = config('media.moments.framegrabber_wake_token');
-            if (is_string($token) && $token !== '') {
-                $request = $request->withToken($token);
-            }
-            $request->post($url);
-        } catch (\Throwable $e) {
-            // The worker also polls; a missed wake only delays the frame.
-            Log::warning('Frame worker wake failed.', ['error' => $e->getMessage()]);
-        }
+        $this->waker->frameWorker();
     }
 }

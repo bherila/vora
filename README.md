@@ -59,6 +59,33 @@ taxonomy, and user interest ratings.
 - **Package managers**: Composer and pnpm
 - **Database**: configured by `.env`; tests always use SQLite in-memory
 
+## System requirements
+
+vora runs on shared hosting. It needs no root access, Redis or always-running
+process.
+
+| | Requirement |
+| --- | --- |
+| **PHP** | 8.5 or newer, on the web and on the command line, with the extensions Laravel needs, `pdo_mysql` for MariaDB or MySQL, and `gd` for photo previews |
+| **Database** | MariaDB 10.6 or newer (tested in CI). SQLite is for development |
+| **Cron** | One entry, [every minute](#shared-cpanel-scheduler-and-queue). It also runs the queue |
+| **Storage** | S3-compatible buckets, such as [Cloudflare R2](docs/media/storage-and-buckets.md) |
+| **Sign-in** | [auth-manager](docs/auth-modes.md), built into vora or as a separate site |
+| **Build** | Composer, Node 24 and pnpm, on a developer's machine or in CI. The web host needs Node only for the MCP code tools |
+| **Video** | A [transcoder](docs/s3-hls-integration.md#transcoder-deployment), here or on another machine |
+
+The transcoder is a separate program with its own
+[system requirements](https://github.com/bherila/s3-hls-transcoder#system-requirements).
+How soon a video plays depends on what its host allows:
+
+- **An always-running process**: vora wakes it once an upload has been copied for
+  review (`MEDIA_TRANSCODER_WAKE_URL`), usually within a minute or so. Encoding
+  then starts unless other videos are ahead of it.
+- **Cron only**: leave `MEDIA_TRANSCODER_WAKE_URL` empty. A video waits for the
+  next cron run.
+- **No long processes, or no ffmpeg**: the transcoder can hand the encoding to
+  Cloudflare, AWS Lambda or Azure and only publish the results.
+
 ## Getting Started
 
 ```bash
