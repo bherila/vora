@@ -98,7 +98,7 @@ under `/home/<user>/logs/`.
 A cron schedule means a new video waits up to one interval before its encode
 starts, and further videos wait behind a long one. To start encoding right after
 an upload, run the transcoder as a long-lived service instead (`WAKE_HTTP_ADDR`
-and `WAKE_HTTP_TOKEN`, with `WAKE_FALLBACK_SECONDS` as the safety net) and point
+and `WAKE_HTTP_TOKEN`, with `POLL_FALLBACK_SECONDS` as the safety net) and point
 the app at it with `MEDIA_TRANSCODER_WAKE_URL` and `MEDIA_TRANSCODER_WAKE_TOKEN`.
 Reach the endpoint over loopback or https only, because the token travels as a
 bearer header. A cron run that overlaps the service exits on the
