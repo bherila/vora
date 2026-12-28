@@ -7,6 +7,7 @@ import Navbar from '@/components/navbar';
 import { RestrictionBanners } from '@/components/restriction-banners';
 import { hydrateIdentityStore, type IdentityOption } from '@/identity';
 import { readInitialData } from '@/initialData';
+import type { FinderData } from '@/navigation/pages';
 import type { ActiveRestriction } from '@/restrictions';
 
 interface NavbarInitialData {
@@ -21,6 +22,7 @@ interface NavbarInitialData {
     guestMenuItems?: GuestMenuItem[];
     identities?: IdentityOption[];
     activeIdentityId?: number | null;
+    finder?: FinderData | null;
   };
 }
 
@@ -36,6 +38,7 @@ if (mount) {
       adminMenu={navbar?.adminMenu ?? null}
       accountMenu={navbar?.accountMenu ?? null}
       guestMenuItems={navbar?.guestMenuItems ?? []}
+      finder={navbar?.finder ?? null}
     />,
   );
 }
