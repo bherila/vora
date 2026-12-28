@@ -1,4 +1,4 @@
-import { CalendarPlus, ChevronDown, FolderHeart, ImagePlus, LayoutGrid, Link2, List, Pencil, Pin, RefreshCw, SlidersHorizontal, Star, Tags, Users } from 'lucide-react';
+import { CalendarPlus, ChevronDown, FolderHeart, ImagePlus, LayoutGrid, Link2, List, MonitorPlay, Pencil, Pin, RefreshCw, SlidersHorizontal, Star, Tags, Users } from 'lucide-react';
 import { type MouseEvent, type PointerEvent, type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
@@ -18,7 +18,7 @@ import { CuratorEditor, EventMediaDialog } from '@/events/EventDialogs';
 import { EventPhotoEditor, mergeable } from '@/events/EventPhotoEditor';
 import { EventTagEditor, TagFilters } from '@/events/EventTags';
 import { pendingUpload, useGridReview } from '@/events/GridReview';
-import { eventFormHref, eventGuestsHref } from '@/events/links';
+import { eventFormHref, eventGuestsHref, slideshowHref } from '@/events/links';
 import { EVENT_REFRESH_LIMIT, eventMediaStatus, eventRefreshDelay, isShared, mediaNeedsRefresh } from '@/events/media-status';
 import { PinnedMedia, type PinToggle } from '@/events/PinnedMedia';
 import type { ReviewAction } from '@/events/ReviewPanel';
@@ -841,6 +841,7 @@ export function EventsPage() {
             <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-1.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             </>}
           </div>
+          {selectedEvent && <Button asChild variant="ghost" size="icon"><a href={slideshowHref(selectedEvent.ulid)} aria-label={t('Show slideshow')} title={t('Show slideshow')}><MonitorPlay aria-hidden="true" /></a></Button>}
           {selectedEvent && <Button variant="ghost" size="icon" aria-label={t('Copy joining link')} title={t('Copy joining link')} onClick={() => void copyJoiningLink()}><Link2 aria-hidden="true" /></Button>}
           {selectedEvent?.can_manage && <Button asChild variant="ghost" size="icon"><a href={eventGuestsHref(selectedEvent.ulid)} aria-label={t('Guest list')} title={t('Guest list')}><Users aria-hidden="true" /></a></Button>}
           {selectedEvent?.can_edit && <Button asChild variant="ghost" size="icon"><a href={eventFormHref(selectedEvent.ulid, returnPath)} aria-label={t('Edit event')} title={t('Edit event')}><Pencil aria-hidden="true" /></a></Button>}

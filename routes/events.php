@@ -8,6 +8,7 @@ use App\Http\Controllers\Events\EventJoinController;
 use App\Http\Controllers\Events\EventMediaController;
 use App\Http\Controllers\Events\EventOrganizerController;
 use App\Http\Controllers\Events\EventPinController;
+use App\Http\Controllers\Events\EventSlideshowController;
 use App\Http\Controllers\Events\EventTagController;
 use App\Http\Controllers\Events\OrganizeEventPhotosController;
 use App\Http\Controllers\MediaUploadPageController;
@@ -66,6 +67,9 @@ Route::middleware(['auth', 'approved', 'module:events'])->group(function (): voi
         Route::delete('/api/events/{event:ulid}/guests/{user}', [EventGuestController::class, 'destroy'])->whereNumber('user')->middleware('throttle:120,1,event-guest-remove');
         Route::post('/api/events/{event:ulid}/pins', [EventPinController::class, 'update'])->middleware('throttle:60,1,event-pins')->name('events.pins.update');
     });
+    // Each open slideshow polls every ten seconds; this allows several per account.
+    Route::get('/events/{event:ulid}/slideshow', [EventSlideshowController::class, 'page'])->name('events.slideshow');
+    Route::get('/api/events/{event:ulid}/slideshow', [EventSlideshowController::class, 'photos'])->middleware('throttle:60,1,event-slideshow')->name('events.slideshow.photos');
     Route::post('/api/events/{event:ulid}/upload-duplicates', UploadDuplicateController::class)->middleware('throttle:60,1,events-upload-duplicates')->name('events.upload-duplicates');
     // Superseded by POST /api/uploads; kept for one release for cached clients and the service worker.
     Route::post('/api/events/{event:ulid}/uploads', [EventMediaController::class, 'upload'])->middleware('throttle:event-upload-reserve');

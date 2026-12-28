@@ -238,6 +238,33 @@ gallery with a pin on the tile.
 - The section shows on one Event's gallery. It steps aside while a filter or
   search is on, in the review queue and under **All events**.
 
+### Live slideshow
+
+**Show slideshow**, beside an Event's name, opens `/events/{ulid}/slideshow`: a
+page without the site's header, for a TV or projector. It shows the Event's
+approved photos one at a time and picks up new ones as they are approved.
+
+- Anyone who can see the Event can open it. It lists only what the signed-in
+  account could open itself, and only approved photos: never that account's own
+  pending uploads or, for an administrator, the review queue. Videos are left
+  out, a Live Photo shows as a still, and a photo with versions shows once.
+- A newly approved photo is the next one shown. Otherwise every photo is shown
+  once, in a random order, before any repeats. It holds the 500 most recently
+  approved photos.
+- The page checks for changes every ten seconds. A photo that is hidden,
+  deleted or rejected leaves the screen with the next check. To keep one off
+  this screen only, use **Hide** in the gallery with the same account.
+- If the account signs out or loses access, the screen clears and says so. If
+  the connection drops, it keeps showing what it has and reconnects.
+- The controls (time per photo, uploader names, full screen) hide after four
+  seconds without input. Space pauses, ← and → step, F switches full screen.
+  The time and the names setting are remembered per browser.
+- Showing a photo here is not counted as a view.
+
+To run it, open the page on a computer connected to the screen, choose **Full
+screen**, and turn off sleep on the computer if the page says it cannot keep the
+screen on.
+
 ### Who attendees can find
 
 One installation can host several Events with different guest lists. A

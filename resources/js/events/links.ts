@@ -40,6 +40,11 @@ export function eventFormReturnPath(from: string | null, referrer: string, origi
   return RETURN_PATHS.some((path) => path.test(url.pathname)) ? `${url.pathname}${url.search}` : '/events';
 }
 
+/** The full-screen slideshow of an event's approved photos. */
+export function slideshowHref(ulid: string): string {
+  return `/events/${encodeURIComponent(ulid)}/slideshow`;
+}
+
 /** Load another page; a seam so tests can see where the form went. */
 export function openPage(href: string): void {
   window.location.assign(href);
