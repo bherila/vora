@@ -35,7 +35,7 @@ class AdminMenu
             [__('Moderation'), __('Posts review'), 'message-square-text', 'admin.posts', $on('feed'), ['posts']],
             [__('Moderation'), __('Duplicate clusters'), 'copy', 'admin.media-duplicates', true],
             [__('Moderation'), __('Deleted content'), 'trash', 'admin.deleted-content', true],
-            [__('Media tools'), __('Thumbnails'), 'images', 'admin.media-thumbnails', true],
+            [__('Media tools'), __('Media processing'), 'images', 'admin.media-processing', true, ['processing']],
             [__('Site settings'), __('Features'), 'toggle-right', 'admin.features', true],
             [__('Site settings'), __('Appearance'), 'palette', 'admin.app-icon', true],
             [__('Site settings'), __('Static pages'), 'file-text', 'admin.pages', true],

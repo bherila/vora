@@ -33,6 +33,8 @@ foreach (['bherila-auth:prune-audit-log' => '03:27', 'bherila-auth:anonymize-aud
 // Read back worker-derived hashes (PDQ, HLS content id and perceptual matches)
 // for finished uploads, so near-duplicates are flagged even if nobody opens them.
 Schedule::command('media:resolve-derived')->everyFiveMinutes()->withoutOverlapping();
+// What Admin → Media processing shows of the video workers while nobody has it open.
+Schedule::command('media:read-video-worker-records')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('media:group-photo-versions --limit=20')->everyMinute()->withoutOverlapping();
 Schedule::command('media:deduplicate-originals --limit=20')->everyFiveMinutes()
     ->when(fn (): bool => (bool) config('media.deduplicate_originals'))->withoutOverlapping();

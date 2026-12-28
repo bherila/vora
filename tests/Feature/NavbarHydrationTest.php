@@ -150,7 +150,7 @@ class NavbarHydrationTest extends TestCase
             'Posts review',
             'Duplicate clusters',
             'Deleted content',
-            'Thumbnails',
+            'Media processing',
             'Features',
             'Appearance',
             'Static pages',

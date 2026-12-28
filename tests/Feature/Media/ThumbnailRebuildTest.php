@@ -99,7 +99,7 @@ class ThumbnailRebuildTest extends TestCase
         $this->actingAs($otherAdmin)->get("/api/admin/media/derivative-rebuilds/{$rebuild->ulid}/source")->assertNotFound();
         $this->postJson("/api/admin/media/derivative-rebuilds/{$rebuild->ulid}/complete")->assertNotFound();
 
-        $this->actingAs($this->admin)->get('/admin/media/thumbnails')->assertOk()->assertSee('admin-media-thumbnails', false);
+        $this->actingAs($this->admin)->get('/admin/media/thumbnails')->assertRedirect('/admin/media/processing?tab=photos');
         $this->assertNull($media->fresh()->thumbnail_key);
     }
 

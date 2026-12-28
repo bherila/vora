@@ -13,6 +13,8 @@ use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
+use League\Flysystem\FileAttributes;
+use League\Flysystem\FilesystemException;
 
 /**
  * Stateless wrapper around S3-compatible (R2) filesystem disks providing
@@ -411,6 +413,34 @@ class FileStorageService
         } catch (\Throwable) {
             return null;
         }
+    }
+
+    /**
+     * Up to $limit objects under a prefix, in the disk's own order. A page of
+     * results costs one request, and pages past the limit are never asked for.
+     *
+     * @return list<array{key: string, size: int, last_modified: ?int}>
+     *
+     * @throws FilesystemException when the disk cannot be listed
+     */
+    public function listObjects(string $disk, string $prefix, int $limit): array
+    {
+        $storage = $this->storage($disk);
+        if (! $storage instanceof FilesystemAdapter) {
+            throw new \RuntimeException("Disk [{$disk}] cannot be listed.");
+        }
+
+        $objects = [];
+        foreach ($storage->getDriver()->listContents(rtrim($prefix, '/'), true) as $item) {
+            if (count($objects) >= $limit) {
+                break;
+            }
+            if ($item instanceof FileAttributes) {
+                $objects[] = ['key' => $item->path(), 'size' => (int) $item->fileSize(), 'last_modified' => $item->lastModified()];
+            }
+        }
+
+        return $objects;
     }
 
     public function getFileSize(string $disk, string $key): ?int

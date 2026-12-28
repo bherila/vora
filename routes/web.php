@@ -10,6 +10,7 @@ use App\Http\Controllers\Admin\AdminMailDeliveryController;
 use App\Http\Controllers\Admin\AdminMediaController;
 use App\Http\Controllers\Admin\AdminMediaDerivativeController;
 use App\Http\Controllers\Admin\AdminMediaDuplicateController;
+use App\Http\Controllers\Admin\AdminMediaProcessingController;
 use App\Http\Controllers\Admin\AdminMediaSettingsController;
 use App\Http\Controllers\Admin\AdminMediaStatsController;
 use App\Http\Controllers\Admin\AdminPostCommentController;
@@ -610,7 +611,9 @@ Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('admin')->name
     Route::get('/interests', [AdminInterestController::class, 'index'])->name('interests');
     Route::get('/media', [AdminMediaController::class, 'index'])->name('media');
     Route::get('/media-duplicates', [AdminMediaDuplicateController::class, 'index'])->name('media-duplicates');
-    Route::get('/media/thumbnails', [AdminMediaDerivativeController::class, 'index'])->name('media-thumbnails');
+    Route::get('/media/processing', [AdminMediaProcessingController::class, 'index'])->name('media-processing');
+    // The Thumbnails page, now the Photos tab.
+    Route::redirect('/media/thumbnails', '/admin/media/processing?tab=photos')->name('media-thumbnails');
     Route::get('/reports', [AdminReportController::class, 'index'])->name('reports');
     Route::get('/stories', [AdminStoryController::class, 'index'])->name('stories');
     Route::get('/deleted-content', [AdminDeletedContentController::class, 'index'])->name('deleted-content');
@@ -686,6 +689,10 @@ Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('api/admin')->
     Route::post('/media/{media}/duplicate-review', [AdminMediaDuplicateController::class, 'queueReview']);
     Route::post('/media/{media}/moderate', [AdminMediaController::class, 'moderate'])->withTrashed();
     Route::put('/media/{media}/photo-border', [AdminMediaController::class, 'photoBorder'])->withTrashed();
+    // Media processing (docs/media/media-processing.md).
+    Route::get('/media/processing', [AdminMediaProcessingController::class, 'status'])->middleware('throttle:admin-media-processing');
+    Route::get('/media/processing/photos', [AdminMediaProcessingController::class, 'photos'])->middleware('throttle:admin-media-processing');
+    Route::post('/media/{media}/transcode-retry', [AdminMediaProcessingController::class, 'retry'])->middleware('throttle:admin-transcode-retry');
     // Thumbnail rebuild tool (docs/media/thumbnail-rebuild.md); each step has its own limiter.
     Route::get('/media/thumbnails/scan', [AdminMediaDerivativeController::class, 'scan'])->middleware('throttle:admin-derivative-scan');
     Route::post('/media/{media}/derivative-rebuilds', [AdminMediaDerivativeController::class, 'start'])->middleware('throttle:admin-derivative-start');
