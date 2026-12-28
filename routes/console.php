@@ -80,6 +80,13 @@ Schedule::command('bherila-auth:consume-identity-tombstones')
     ->everyFiveMinutes()
     ->runInBackground();
 
+// Follow people whose accounts the identity provider merged. Someone with an account
+// under both identities keeps both until an IdentityMergeHandler says how to combine them.
+Schedule::command('bherila-auth:consume-identity-merges')
+    ->everyFiveMinutes()
+    ->withoutOverlapping()
+    ->runInBackground();
+
 // Under the provider's invite rules, link accounts to their inviters from its
 // admissions (docs/provider-invites.md).
 Schedule::command('vora:sync-invite-lineage')

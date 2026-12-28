@@ -151,6 +151,16 @@ class PurgedSignInRefusalTest extends TestCase
         $this->assertSame(1, RefusedSignIn::query()->count());
     }
 
+    public function test_a_purged_identity_merged_into_another_is_still_refused(): void
+    {
+        $this->purge(User::factory()->admin()->create(), $this->boundAccount());
+
+        $this->identity = ['sub' => '43', 'email' => 'avery.new@example.test', 'former_subjects' => ['41', '42']] + $this->identity;
+        $this->signIn(json: true)->assertForbidden();
+        $this->assertGuest();
+        $this->assertDatabaseMissing('users', ['oauth_subject' => '43']);
+    }
+
     public function test_the_same_subject_at_another_provider_is_not_refused(): void
     {
         RefusedSignIn::query()->create(['oauth_provider' => 'another-provider', 'oauth_subject' => '42']);
