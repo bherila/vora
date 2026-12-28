@@ -126,7 +126,9 @@ compares a six-version group in the version picker and ungroups two versions at
 once. A hiding journey hides one version and then a whole photo for one attendee,
 undoes from the toast, and restores both from Hidden items. Another hides several
 photos at once from Select mode, with one Undo. An organizer journey creates and edits an Event on its own pages,
-including the unsaved-changes prompt and the return to the Event.
+including the unsaved-changes prompt and the return to the Event. A slideshow
+journey steps through an Event's photos and checks that a deleted one leaves the
+screen.
 Physical-device and attendee pilot checks are tracked in
 [Event attendee UX validation](docs/event-ux-validation.md); emulation does not
 complete them.

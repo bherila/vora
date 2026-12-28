@@ -586,3 +586,49 @@ test('organizers pin media to the top of an Event, and attendees only see it', a
   expect(refused).toBe(403);
   await context.close();
 });
+
+test('an Event slideshow fills the screen and drops a photo its uploader deletes', async ({ browser, page, request }, testInfo) => {
+  const suffix = `Slideshow ${testInfo.project.name}`;
+  const accounts = await (await request.get('/__browser/fixtures', { headers: { 'x-browser-name-suffix': suffix } })).json() as TestAccounts;
+  const { event, media } = await (await request.get('/__browser/event-fixtures', {
+    headers: { 'x-browser-owner': String(accounts.alice.id), 'x-browser-saver': String(accounts.bob.id), 'x-browser-name-suffix': suffix },
+  })).json() as EventFixtures;
+  await login(page, accounts.bob, `Bob ${suffix}`, '/events');
+  await page.goto(`/events?event_ulid=${event.ulid}`);
+  await page.getByRole('link', { name: 'Show slideshow', exact: true }).click();
+  await expect(page).toHaveURL(atPath(`/events/${event.ulid}/slideshow`));
+
+  // Twelve uploads are six photos: the versions of one show once.
+  await expect(page.getByText('6 photos', { exact: true })).toBeVisible();
+  const photo = page.getByRole('img', { name: `Photo by Alice ${suffix}`, exact: true });
+  await expect(photo).toHaveCount(1);
+  await expect.poll(() => photo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+  const box = (await photo.boundingBox())!;
+  expect([box.width, box.height]).toEqual([page.viewportSize()!.width, page.viewportSize()!.height]);
+  await expectFitsViewport(page);
+
+  // Held by its viewer, it stays put; the arrows still step.
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  const first = await photo.getAttribute('src');
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => photo.last().getAttribute('src')).not.toBe(first);
+  await expect(photo).toHaveCount(1);
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(() => photo.last().getAttribute('src')).toBe(first);
+
+  // The uploader deletes the photo on the screen. It leaves with the next poll.
+  const shown = media.find((item) => first!.includes(item.ulid))!;
+  const context = await browser.newContext(testInfo.project.use);
+  const owner = await context.newPage();
+  await login(owner, accounts.alice, `Alice ${suffix}`, '/events');
+  const deleted = await owner.evaluate(async (id) => {
+    const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '';
+    return (await fetch(`/api/media/${id}`, { method: 'DELETE', headers: { Accept: 'application/json', 'X-CSRF-TOKEN': token } })).status;
+  }, shown.id);
+  expect(deleted).toBe(200);
+  await context.close();
+  await expect(page.locator(`img[src="${first}"]`)).toHaveCount(0, { timeout: 20_000 });
+
+  await page.getByRole('link', { name: 'Close slideshow', exact: true }).click();
+  await expect(page).toHaveURL(atPath('/events'));
+});
