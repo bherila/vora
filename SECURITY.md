@@ -48,7 +48,9 @@ enforces are listed under "Security invariants" in [AGENTS.md](AGENTS.md).
 - **An Event's hosts are trusted with that Event alone.** Only an administrator names them.
   Their approval publishes an upload to the Event's guests without an administrator's check, so
   name people you would trust with that decision. The server checks the role against the locked
-  Event on every change. A host cannot approve a file an administrator rejected, and their
+  Event on every change. A host is refused when they approve a file an administrator rejected,
+  but the browser reports the hash that is compared: this catches the same file sent again, not a
+  host who alters the file or its hash. An administrator can reject what a host approved. A host's
   rejection does not reach uploads elsewhere. The guest list never shows an email address. Adding
   a guest takes an exact address and answers the same for every one it cannot add. A host can
   still learn that an address belongs to an approved account by adding it: that is limited to

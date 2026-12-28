@@ -318,7 +318,9 @@ uploads sharing the same verified original.
 [Hosts](#event-hosts) review their own Event the same way, and their queue
 lists only that Event. A host's rejection covers the one upload, not other
 uploads of the same original elsewhere. Afterwards only an administrator can
-approve it. A host cannot approve a file that an administrator has rejected.
+approve it. A host who approves a file that an administrator already rejected is
+refused. That catches the same file sent again, not one altered on purpose, so
+name hosts you trust; an administrator can still reject what a host approved.
 
 Use **Select** in Gallery or the checkboxes in Details, then **Approve selected**
 or **Reject selected**. The counts include only eligible pending uploads.
