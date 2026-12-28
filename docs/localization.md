@@ -30,8 +30,6 @@ underscore (`zh_Hans`). Always read either through `Locales::match()`.
   pages are only in English, and are marked as English on every page.
 - Stored system text, such as audit log details and the outcome of a report. It is
   stored in English; the common ones are translated when shown.
-- Parts that come from packages: the passkey section in Settings and the invite
-  tree follow the page's language once `bwh-auth` has the translations.
 - API operation names and JSON keys, and command-line output.
 
 ## Writing text

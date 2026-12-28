@@ -146,12 +146,13 @@
     <script @cspNonce>(_=>{let a})()</script>
   </head>
   <body class="min-h-screen flex flex-col">
+    <x-ui::skip-link :href="$__env->yieldContent('skip-to', '#main')" />
     <header class="site-header ui-bar{{ empty($__identities) ? ' h-14' : '' }}">
       <div id="navbar"></div>
     </header>
     <div id="restriction-banners"></div>
 
-    <main class="flex-1 @yield('main-class', 'px-4 py-6 sm:px-6 lg:px-8')">
+    <main id="main" tabindex="-1" class="flex-1 focus:outline-none @yield('main-class', 'px-4 py-6 sm:px-6 lg:px-8')">
       @yield('content')
     </main>
 
