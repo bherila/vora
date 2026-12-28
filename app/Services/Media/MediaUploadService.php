@@ -297,39 +297,80 @@ class MediaUploadService
      *
      * The real object size is checked here (not just the client-declared size at
      * presign time) so a caller can't claim a small size and PUT a larger file.
+     *
+     * Storage is read before the locks are taken: each check is a network
+     * request, and the locks would make this account's other uploads (and, for
+     * a direct Event upload, everyone else's in that Event) wait for them. An
+     * outstanding presign could overwrite the object just after completion
+     * too, so checking a moment earlier gives nothing away.
      */
     public function completeUpload(Media $media, ?Media $versionOf = null): bool
     {
         // Thumbnails are compared before the locks are taken, not under them.
         $recolouredId = $versionOf === null ? app(EventPhotoVersions::class)->recolouredCandidateId($media) : null;
+        $landed = $media->isReady() || $media->trashed() ? null : $this->inspectLanded($media);
 
-        return DB::transaction(function () use ($media, $recolouredId, $versionOf): bool {
+        return DB::transaction(function () use ($media, $recolouredId, $versionOf, $landed): bool {
             $this->lockUpload($media, lockEvent: true);
 
-            return $this->completeUploadLocked($media, $recolouredId, $versionOf);
+            return $this->completeUploadLocked($media, $recolouredId, $versionOf, $landed);
         });
     }
 
-    private function completeUploadLocked(Media $media, ?int $recolouredId, ?Media $versionOf): bool
+    /** Everything completion needs to know from storage. Changes nothing. */
+    private function inspectLanded(Media $media): LandedUpload
+    {
+        if (! $this->storage->fileExists($media->disk, $media->object_key)) {
+            return new LandedUpload($media, exists: false);
+        }
+        $size = $this->storage->getFileSize($media->disk, $media->object_key);
+        $liveSize = $media->hasLiveClip() ? $this->storage->getFileSize((string) $media->live_disk, (string) $media->live_object_key) : null;
+        if ($size !== null && $size > $media->type->maxBytes()) {
+            // Refused whatever else landed.
+            return new LandedUpload($media, exists: true, size: $size, liveSize: $liveSize);
+        }
+        $liveClip = $liveSize !== null && $liveSize <= LivePhoto::MAX_CLIP_BYTES ? $this->readLiveClipInfo($media) : null;
+
+        return new LandedUpload(
+            $media,
+            exists: true,
+            size: $size,
+            liveSize: $liveSize,
+            displayDimensions: $media->type === MediaType::Photo ? $this->landedDisplayDimensions($media) : null,
+            heifStill: $media->requiresPhotoPreview() && $this->startsAsHeifStill($media),
+            thumbnailSize: $media->thumbnail_key === null ? null : $this->storage->getFileSize((string) config('media.thumbnail_disk'), $media->thumbnail_key),
+            liveClip: $liveClip,
+            stillContentId: $liveClip === null ? null : $this->readStillContentId($media),
+        );
+    }
+
+    private function completeUploadLocked(Media $media, ?int $recolouredId, ?Media $versionOf, ?LandedUpload $landed): bool
     {
         // Already completed — don't re-run (and don't reset an existing review).
         if ($media->isReady()) {
             return true;
         }
 
-        if ($media->trashed() || ! $this->storage->fileExists($media->disk, $media->object_key)) {
+        if ($media->trashed()) {
             return false;
         }
 
-        $size = $this->storage->getFileSize($media->disk, $media->object_key);
-        $liveSize = $media->hasLiveClip() ? $this->storage->getFileSize((string) $media->live_disk, (string) $media->live_object_key) : null;
+        // The keys were moved while this waited for the lock: look again. Rare
+        // enough (an operator's rekey) to do under it.
+        if ($landed === null || ! $landed->matches($media)) {
+            $landed = $this->inspectLanded($media);
+        }
+        if (! $landed->exists) {
+            return false;
+        }
+        $size = $landed->size;
 
         // Reject an object that exceeds the type's limit: delete it and the row.
         // Drop the thumbnail too — once the row is gone, prune can no longer
         // discover the orphaned thumbnail key.
         $owner = $media->user_id === null ? null : User::withTrashed()->find($media->user_id);
         $withinQuota = ! $owner instanceof User || $this->quota->allows(
-            $owner, $size === null ? null : $size + (int) $liveSize, (int) $media->multipart_expected_size_bytes,
+            $owner, $size === null ? null : $size + (int) $landed->liveSize, (int) $media->multipart_expected_size_bytes,
         );
         if (! $withinQuota || ($size !== null && $size > $media->type->maxBytes())) {
             $this->abortActiveMultipartUpload($media);
@@ -341,12 +382,12 @@ class MediaUploadService
 
         // A HEIC original is not viewable in every browser. Its bounded JPEG
         // display copy must land before this upload can enter review.
-        if ($media->requiresPhotoPreview() && ! $this->hasValidHeifPreview($media)) {
+        if ($media->requiresPhotoPreview() && (! $landed->heifStill || $landed->displayDimensions === null)) {
             return false;
         }
         // Any other photo's display copy is best-effort, like its thumbnail:
         // keep it only when the landed bytes are a JPEG within the limits.
-        $this->settleDisplayCopy($media);
+        $this->settleDisplayCopy($media, $landed);
 
         // The thumbnail is an optional best-effort derivative on its own
         // presigned PUT, so its size is unconstrained at upload time. Keep it
@@ -354,16 +395,14 @@ class MediaUploadService
         // size limit; a missing or oversized thumbnail is deleted and forgotten
         // (drop the key rather than fail the whole upload).
         if ($media->thumbnail_key !== null) {
-            $thumbnailDisk = (string) config('media.thumbnail_disk');
-            $thumbnailSize = $this->storage->getFileSize($thumbnailDisk, $media->thumbnail_key);
             $maxThumbnailBytes = (int) config('media.thumbnail.max_bytes');
 
-            if ($thumbnailSize === null || ($maxThumbnailBytes > 0 && $thumbnailSize > $maxThumbnailBytes)) {
+            if ($landed->thumbnailSize === null || ($maxThumbnailBytes > 0 && $landed->thumbnailSize > $maxThumbnailBytes)) {
                 $media->thumbnail_key = null;
             }
         }
 
-        $this->settleLiveClip($media, $liveSize);
+        $this->settleLiveClip($media, $landed);
 
         $this->abortActiveMultipartUpload($media);
 
@@ -445,15 +484,15 @@ class MediaUploadService
      * still's. Anything else is deleted and the item completes as a plain
      * photo; the still itself was valid. The caller saves.
      */
-    private function settleLiveClip(Media $media, ?int $liveSize): void
+    private function settleLiveClip(Media $media, LandedUpload $landed): void
     {
         if (! $media->hasLiveClip()) {
             return;
         }
-        $info = $liveSize !== null && $liveSize <= LivePhoto::MAX_CLIP_BYTES ? $this->readLiveClipInfo($media) : null;
+        $info = $landed->liveClip;
         $clipId = $info['content_id'] ?? null;
         $claimed = $media->live_content_id;
-        $stillId = $info !== null ? $this->readStillContentId($media) : null;
+        $stillId = $landed->stillContentId;
         $ids = array_values(array_unique(array_filter([$claimed, $clipId, $stillId])));
         // Every identifier present must agree, and a claimed one must be
         // carried by at least one half: a name-matched pair often has it on
@@ -477,7 +516,7 @@ class MediaUploadService
         } catch (\Throwable $exception) {
             report($exception);
         }
-        $media->live_size_bytes = $liveSize;
+        $media->live_size_bytes = $landed->liveSize;
         $media->live_expected_size_bytes = null;
         $media->live_duration_ms = (int) round($info['duration_seconds'] * 1000);
         $media->live_content_id = $ids[0] ?? null;
@@ -830,17 +869,8 @@ class MediaUploadService
         $this->storage->abortMultipartUpload($media->disk, $media->object_key, $media->multipart_upload_id);
     }
 
-    private function hasValidHeifPreview(Media $media): bool
+    private function startsAsHeifStill(Media $media): bool
     {
-        if ($media->display_key === null) {
-            return false;
-        }
-        $disk = MediaDerivativeKind::Display->disk();
-        $limit = MediaDerivativeKind::Display->maxBytes();
-        $size = $this->storage->getFileSize($disk, $media->display_key);
-        if ($size === null || $size < 1 || $limit < 1 || $size > $limit) {
-            return false;
-        }
         $source = $this->storage->readStream($media->disk, $media->object_key);
         if (! is_resource($source)) {
             return false;
@@ -850,31 +880,22 @@ class MediaUploadService
         } finally {
             fclose($source);
         }
-        if ($header === false || ! HeifPhoto::hasStillImageBrand($header)) {
-            return false;
-        }
-        $dimensions = $this->landedDisplayDimensions($media);
-        if ($dimensions === null) {
-            return false;
-        }
-        $media->display_width = $dimensions[0];
-        $media->display_height = $dimensions[1];
 
-        return true;
+        return $header !== false && HeifPhoto::hasStillImageBrand($header);
     }
 
     /**
-     * Keep an ordinary photo's display copy only when it landed as a JPEG of
-     * at most DISPLAY_MAX_EDGE pixels and the size limit, recording its
-     * dimensions; otherwise delete it and forget the key, and viewers show
-     * the original. The caller saves.
+     * Keep a photo's display copy only when it landed as a JPEG of at most
+     * DISPLAY_MAX_EDGE pixels and the size limit, recording its dimensions;
+     * otherwise delete it and forget the key, and viewers show the original.
+     * A HEIC/HEIF photo without one was already refused. The caller saves.
      */
-    private function settleDisplayCopy(Media $media): void
+    private function settleDisplayCopy(Media $media, LandedUpload $landed): void
     {
-        if ($media->display_key === null || $media->requiresPhotoPreview()) {
+        if ($media->display_key === null) {
             return;
         }
-        $dimensions = $media->type === MediaType::Photo ? $this->landedDisplayDimensions($media) : null;
+        $dimensions = $landed->displayDimensions;
         if ($dimensions === null) {
             $media->display_key = null;
             $media->display_width = null;

@@ -12,7 +12,7 @@ jest.mock('@/components/favorite-button', () => ({ FavoriteButton: () => <button
 jest.mock('@/library/SaveToggle', () => ({ SaveToggle: () => <button>Save to Library</button>, useSaveToggle: () => ({ shown: false, busy: false, toggle: jest.fn(), dialogs: null }) }));
 
 const attendees = [{ id: 3, display_name: 'Alex' }, { id: 7, display_name: 'Sam' }];
-const event: EventProfile = { ulid: 'event-one', name: 'Welcome', description: 'Gathering', timezone: 'UTC', starts_at: '2026-12-01T14:00:00+00:00', ends_at: null, visibility: 'specific', can_manage: true, original_downloads: 'everyone', member_ids: [3] };
+const event: EventProfile = { ulid: 'event-one', name: 'Welcome', description: 'Gathering', timezone: 'UTC', starts_at: '2026-12-01T14:00:00+00:00', ends_at: null, visibility: 'specific', can_manage: true, can_edit: true, original_downloads: 'everyone', member_ids: [3] };
 const item: EventMediaItem = { id: 12, ulid: 'media-one', character_id: null, type: 'photo', purpose: 'gallery', title: 'Gathering photo', mime_type: 'image/png', size_bytes: 5, audience: 'specific', discoverable: false, upload_status: 'ready', url: '/asset', thumbnail_url: null, video: null, interests: [], character: null, created_at: null, event: { ulid: event.ulid, name: event.name }, uploader: attendees[0]!, owned: true, download_url: '/api/events/media/media-one/download', favorited: false };
 
 describe('Event administration and media actions', () => {
@@ -89,7 +89,7 @@ describe('Event administration and media actions', () => {
   it('updates featured curators without hardcoded identities', async () => {
     jest.mocked(fetchWrapper.put).mockResolvedValue({ success: true });
     const saved = jest.fn();
-    render(<CuratorEditor settings={{ featured_curators: [attendees[0]!], viewer_id: 3, is_admin: true }} attendees={attendees} onSaved={saved} onClose={jest.fn()} />);
+    render(<CuratorEditor settings={{ featured_curators: [attendees[0]!], viewer_id: 3, is_admin: true, can_review: true }} attendees={attendees} onSaved={saved} onClose={jest.fn()} />);
     fireEvent.click(screen.getByRole('checkbox', { name: 'Alex' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Sam' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save curators' }));

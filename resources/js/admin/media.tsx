@@ -7,7 +7,7 @@ import { AccountFilterNotice, type FilteredAccount } from '@/admin/AccountFilter
 import { AdminPage } from '@/admin/AdminPage';
 import { ExploreSettingsCard } from '@/admin/ExploreSettingsCard';
 import { HeifOriginalReview } from '@/admin/HeifOriginalReview';
-import { type ModerationAction, reviewRequest, runReviewBatch } from '@/admin/mediaReview';
+import { adminReviewUrl, type ModerationAction, reviewRequest, runReviewBatch } from '@/admin/mediaReview';
 import { MediaReviewControls, RejectMediaButton } from '@/admin/MediaReviewControls';
 import { MediaTagSettings } from '@/admin/MediaTagSettings';
 import { similarityLabel, statusLabel } from '@/admin/status-labels';
@@ -543,7 +543,7 @@ export function AdminMediaPage() {
   // null on success, or the error message after putting the row back.
   const send = async (item: AdminMediaItem, action: ModerationAction, undo: () => boolean, note: string): Promise<string | null> => {
     try {
-      const result = await fetchWrapper.postResponse(...reviewRequest(item.id, item.review_version, { action, note }));
+      const result = await fetchWrapper.postResponse(...reviewRequest(adminReviewUrl(item.id), item.review_version, { action, note }));
       if (!result.ok) {
         const refusal = (result.data ?? {}) as ModerateRefusal;
         // The row comes back, so the action can be retried.

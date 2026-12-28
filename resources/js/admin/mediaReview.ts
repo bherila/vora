@@ -7,13 +7,18 @@ export const REVIEW_NOTE_LIMIT = 2000;
 export type ModerationAction = ReviewAction | 'hide' | 'restore' | 'keep_hidden';
 type Decision = { action: ModerationAction; note: string; pendingEventReview?: boolean } | { action: 'approve'; pendingEventPhoto: true };
 
+export function adminReviewUrl(id: number): string {
+  return `/api/admin/media/${id}/moderate`;
+}
+
 /** The admin queue reads conflict responses for in-place recovery. Events
- * reload the queue. Both submit the exact version the reviewer inspected. */
-export function reviewRequest(id: number, version: string, decision: Decision) {
+ * reload the queue, and take the address from the item: hosts have their own.
+ * All submit the exact version the reviewer inspected. */
+export function reviewRequest(url: string, version: string, decision: Decision) {
   const body = 'pendingEventPhoto' in decision
     ? { action: decision.action, review_version: version, pending_event_photo: true }
     : { action: decision.action, review_version: version, notes: decision.note.trim() || null, ...(decision.pendingEventReview && { pending_event_review: true }) };
-  return [`/api/admin/media/${id}/moderate`, body] as const;
+  return [url, body] as const;
 }
 
 /** Each item keeps its own server lock. A lost response is never retried. */

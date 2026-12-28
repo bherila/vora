@@ -32,6 +32,7 @@ describe('Guest link page', () => {
     jest.mocked(fetchWrapper.post).mockResolvedValue({ success: true, data: { ...made, link: { ...made.link, uses: 0 } } });
     open(none);
     expect(screen.queryByText('Joined by link')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Guest list' })).toHaveAttribute('href', `/events/${none.event.ulid}/guests`);
     fireEvent.change(screen.getByLabelText('How many guests can join'), { target: { value: '80' } });
     fireEvent.change(screen.getByLabelText('Works until the end of'), { target: { value: '2027-06-25' } });
     fireEvent.click(screen.getByRole('button', { name: 'Make guest link' }));

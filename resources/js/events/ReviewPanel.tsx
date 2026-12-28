@@ -17,8 +17,8 @@ interface ReviewPanelProps {
 }
 
 /**
- * Approve or reject a pending Event upload from the viewer. Uses the admin
- * moderation endpoint, and keeps its rule that a HEIC/HEIF photo's stored
+ * Approve or reject a pending Event upload from the viewer. Keeps the admin
+ * moderation rule that a HEIC/HEIF photo's stored
  * original is decoded and checked before approval.
  */
 export function ReviewPanel({ item, onModerated }: ReviewPanelProps) {
@@ -33,7 +33,7 @@ export function ReviewPanel({ item, onModerated }: ReviewPanelProps) {
     setBusy(action);
     setError('');
     try {
-      await fetchWrapper.post(...reviewRequest(item.id, item.review.review_version, { action, note: reason }));
+      await fetchWrapper.post(...reviewRequest(item.review.review_url, item.review.review_version, { action, note: reason }));
       onModerated(action);
     } catch (failure) {
       setError(eventError(failure));
@@ -53,6 +53,6 @@ export function ReviewPanel({ item, onModerated }: ReviewPanelProps) {
     </figure>}
     {preparing && <p className="text-xs text-muted-foreground">{t('Preparing this video for review. Approval opens in a moment.')}</p>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-    <MediaReviewControls busy={busy !== null} canApprove={originalChecked && !preparing} note={note} onNoteChange={setNote} onReview={moderate} />
+    <MediaReviewControls busy={busy !== null} canApprove={originalChecked && !preparing} rejectsCopies={item.review.rejects_copies} note={note} onNoteChange={setNote} onReview={moderate} />
   </section>;
 }

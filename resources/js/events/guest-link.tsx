@@ -11,6 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { eventGuestsHref } from '@/events/links';
 import { eventError } from '@/events/types';
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
@@ -245,7 +246,10 @@ export function GuestLinkPage() {
     <AdminPage
       title={t('Guest link')}
       description={t('One link for everyone invited to :event. Guests who open it sign up and are added to the guest list automatically.', { event: event.name })}
-      actions={<a className="text-sm underline underline-offset-4" href={`/events?event_ulid=${encodeURIComponent(event.ulid)}`}>← {t('Back to the event')}</a>}
+      actions={<div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        <a className="underline underline-offset-4" href={eventGuestsHref(event.ulid)}>{t('Guest list')}</a>
+        <a className="underline underline-offset-4" href={`/events?event_ulid=${encodeURIComponent(event.ulid)}`}>← {t('Back to the event')}</a>
+      </div>}
     >
       {notice && <p role="alert" className="text-sm text-destructive">{notice}</p>}
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,3fr)]">

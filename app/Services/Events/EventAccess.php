@@ -25,7 +25,7 @@ class EventAccess
      */
     public function visibleTo(Builder $query, ?User $viewer): Builder
     {
-        if (! $this->enabled() || ! $viewer instanceof User || $viewer->trashed() || ! $viewer->isActive() || ! $viewer->isApproved()) {
+        if (! $this->enabled() || ! $this->isCurrent($viewer)) {
             return $query->whereRaw('1 = 0');
         }
         if ($viewer->isAdmin()) {
@@ -38,8 +38,7 @@ class EventAccess
 
     public function canView(?User $viewer, ?Event $event): bool
     {
-        if (! $event instanceof Event || ! $this->enabled() || ! $viewer instanceof User
-            || $viewer->trashed() || ! $viewer->isActive() || ! $viewer->isApproved()) {
+        if (! $event instanceof Event || ! $this->enabled() || ! $this->isCurrent($viewer)) {
             return false;
         }
         if ($viewer->isAdmin() || $event->visibility === EventVisibility::Everyone) {
@@ -50,17 +49,62 @@ class EventAccess
             : $event->members()->where('users.id', $viewer->id)->exists();
     }
 
-    /** Whether $viewer may manage this Event's guests and its guest link. */
-    public function canManage(User $viewer, ?Event $event): bool
+    /**
+     * Whether $viewer runs $event: a site administrator, or a host an
+     * administrator chose. Hosts look after the guest list, review uploads and
+     * pin media in their own Event, and nothing else: editing the Event itself
+     * and every other admin surface stay with administrators.
+     */
+    public function canManage(?User $viewer, ?Event $event): bool
     {
-        return $viewer->isAdmin() && $this->canView($viewer, $event);
+        if (! $event instanceof Event || ! $this->enabled() || ! $this->isCurrent($viewer)) {
+            return false;
+        }
+        if ($viewer->isAdmin()) {
+            return true;
+        }
+        if ($event->relationLoaded('hosts')) {
+            return $event->hosts->contains('id', $viewer->id);
+        }
+
+        return $event->relationLoaded('members')
+            ? $event->members->contains(fn (User $member): bool => $member->id === $viewer->id && (bool) $member->getRelationValue('pivot')?->getAttribute('is_host'))
+            : $event->hosts()->where('users.id', $viewer->id)->exists();
+    }
+
+    /**
+     * The Events $viewer runs, by the same rule as canManage().
+     *
+     * @param  Builder<Event>  $query
+     * @return Builder<Event>
+     */
+    public function managedBy(Builder $query, ?User $viewer): Builder
+    {
+        if (! $this->enabled() || ! $this->isCurrent($viewer)) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        return $viewer->isAdmin() ? $query
+            : $query->whereHas('hosts', fn (Builder $hosts) => $hosts->where('users.id', $viewer->id));
+    }
+
+    /** Whether $viewer runs any Event, and so has a review queue. */
+    public function managesAny(?User $viewer): bool
+    {
+        return $viewer?->isAdmin() || $this->managedBy(Event::query(), $viewer)->exists();
+    }
+
+    /** @phpstan-assert-if-true User $viewer */
+    private function isCurrent(?User $viewer): bool
+    {
+        return $viewer instanceof User && ! $viewer->trashed() && $viewer->isActive() && $viewer->isApproved();
     }
 
     /**
      * Whether $viewer may download $media's original file (single download,
      * ZIP, or a saved Library copy). Callers check that the viewer can see the
      * item first; this only answers the download question. The uploader and
-     * admins (the organizers) always may; anyone else follows the uploader's
+     * the organizers (admins and the Event's hosts) always may; anyone else follows the uploader's
      * per-item choice, then the Event's default. Every route that serves an
      * original requires a signed-in session, so a guest never gets here.
      */
@@ -70,11 +114,13 @@ class EventAccess
             return true;
         }
 
-        return match ($media->original_download ?? OriginalDownloadOverride::Inherit) {
+        $allowed = match ($media->original_download ?? OriginalDownloadOverride::Inherit) {
             OriginalDownloadOverride::Allow => true,
             OriginalDownloadOverride::Block => false,
             OriginalDownloadOverride::Inherit => $this->eventDefault($media->event) === EventOriginalDownloads::Everyone,
         };
+
+        return $allowed || $this->canManage($viewer, $media->event);
     }
 
     public function eventDefault(?Event $event): EventOriginalDownloads

@@ -3,12 +3,14 @@
 use App\Http\Controllers\BulkTransferController;
 use App\Http\Controllers\Events\EventAdminController;
 use App\Http\Controllers\Events\EventController;
+use App\Http\Controllers\Events\EventGuestController;
 use App\Http\Controllers\Events\EventGuestJoinController;
 use App\Http\Controllers\Events\EventGuestLinkController;
 use App\Http\Controllers\Events\EventJoinController;
 use App\Http\Controllers\Events\EventMediaController;
 use App\Http\Controllers\Events\EventOrganizerController;
 use App\Http\Controllers\Events\EventPinController;
+use App\Http\Controllers\Events\EventSlideshowController;
 use App\Http\Controllers\Events\EventTagController;
 use App\Http\Controllers\Events\OrganizeEventPhotosController;
 use App\Http\Controllers\MediaUploadPageController;
@@ -64,6 +66,19 @@ Route::middleware(['auth', 'approved', 'module:events'])->group(function (): voi
     Route::get('/api/events/media/{ulid}', [EventMediaController::class, 'show']);
     Route::post('/api/events/media/{ulid}/view', [EventMediaController::class, 'viewed'])->whereUlid('ulid')->middleware('throttle:600,1,event-media-view')->name('events.media.viewed');
     Route::get('/api/events/{event:ulid}/pins', [EventPinController::class, 'index'])->name('events.pins');
+    // Each open slideshow polls every ten seconds; this allows several per account.
+    Route::get('/events/{event:ulid}/slideshow', [EventSlideshowController::class, 'page'])->name('events.slideshow');
+    Route::get('/api/events/{event:ulid}/slideshow', [EventSlideshowController::class, 'photos'])->middleware('throttle:60,1,event-slideshow')->name('events.slideshow.photos');
+    Route::post('/api/events/media/{ulid}/review', [EventMediaController::class, 'review'])->whereUlid('ulid')->middleware('throttle:240,1,event-media-review')->name('events.media.review');
+    // An Event's hosts and administrators. As with the edit page, the binding
+    // answers 404 for an Event the viewer cannot see before this check says 403.
+    Route::middleware('can:manage-event,event')->group(function (): void {
+        Route::get('/events/{event:ulid}/guests', [EventGuestController::class, 'page'])->name('events.guests');
+        Route::get('/api/events/{event:ulid}/guests', [EventGuestController::class, 'index']);
+        Route::post('/api/events/{event:ulid}/guests', [EventGuestController::class, 'store'])->middleware('throttle:event-guest-adds');
+        Route::delete('/api/events/{event:ulid}/guests/{user}', [EventGuestController::class, 'destroy'])->whereNumber('user')->middleware('throttle:120,1,event-guest-remove');
+        Route::post('/api/events/{event:ulid}/pins', [EventPinController::class, 'update'])->middleware('throttle:60,1,event-pins')->name('events.pins.update');
+    });
     // EventAccess::canManage decides who may use these.
     Route::get('/events/{event:ulid}/guest-link', [EventGuestLinkController::class, 'page'])->name('events.guest-link');
     Route::get('/events/{event:ulid}/guest-link/card', [EventGuestLinkController::class, 'card'])->name('events.guest-link.card');
@@ -85,7 +100,8 @@ Route::middleware(['auth', 'approved', 'module:events'])->group(function (): voi
         Route::put('/api/admin/events/attendees/{user}/access', [EventOrganizerController::class, 'access']);
         Route::post('/api/admin/events', [EventAdminController::class, 'store']);
         Route::patch('/api/admin/events/{event:ulid}', [EventAdminController::class, 'update']);
-        Route::post('/api/admin/events/{event:ulid}/pins', [EventPinController::class, 'update'])->middleware('throttle:60,1,event-pins')->name('events.pins.update');
+        // Superseded by POST /api/events/{event}/pins; kept for one release for cached clients.
+        Route::post('/api/admin/events/{event:ulid}/pins', [EventPinController::class, 'update'])->middleware('throttle:60,1,event-pins');
         Route::put('/api/admin/events/settings', [EventAdminController::class, 'settings'])->middleware('module:favorites');
     });
 });

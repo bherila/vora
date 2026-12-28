@@ -3,13 +3,14 @@
 namespace App\Http\Requests\Events;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 
 final class EventPinsRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()?->isAdmin() === true;
+        return Gate::allows('manage-event', $this->route('event'));
     }
 
     /** @return array<string, mixed> */

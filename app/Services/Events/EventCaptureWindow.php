@@ -16,8 +16,8 @@ use Illuminate\Http\Exceptions\HttpResponseException;
  *
  * Capture times are reported by the browser and so untrusted: a file without
  * one is always accepted, which means anyone can bypass the rule by stripping
- * EXIF. It catches honest mistakes, not adversaries. Admins (who manage
- * Events) are exempt, as is the operator's `events:import-photos` command.
+ * EXIF. It catches honest mistakes, not adversaries. Organizers (admins and
+ * the Event's hosts) are exempt, as is the operator's `events:import-photos` command.
  * Only adding media to an Event is checked: what is already there stays,
  * whatever later changes to the Event's dates or margin.
  */
@@ -30,6 +30,8 @@ final class EventCaptureWindow
 
     /** The machine-readable reason a refused upload's response carries. */
     public const CODE = 'outside_capture_window';
+
+    public function __construct(private readonly EventAccess $access) {}
 
     /**
      * The accepted span, margin included, or null when the rule is off.
@@ -46,10 +48,10 @@ final class EventCaptureWindow
         return [$event->starts_at->utc()->subHours($hours), $event->ends_at->utc()->addHours($hours)];
     }
 
-    /** Whether the rule checks this uploader's files: on, and not an admin. */
+    /** Whether the rule checks this uploader's files: on, and not one of its organizers. */
     public function appliesTo(Event $event, User $uploader): bool
     {
-        return ! $uploader->isAdmin() && $this->window($event) !== null;
+        return $this->window($event) !== null && ! $this->access->canManage($uploader, $event);
     }
 
     /** Whether a file taken at $capturedAt is refused. A file with no capture time never is. */
@@ -90,7 +92,7 @@ final class EventCaptureWindow
 
     /**
      * What the viewer's uploads must fall within, or null when nothing is
-     * checked for them (the rule is off, or they are an admin).
+     * checked for them (the rule is off, or they run the Event).
      *
      * @return array{from: string, to: string, hours: int, description: string}|null
      */

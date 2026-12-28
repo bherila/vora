@@ -119,8 +119,22 @@ final class RateLimits
 
     public const UPLOAD_REMINDER_OPT_IN_PER_MINUTE = 10;
 
+    /**
+     * Adding a guest to an Event by email address (POST
+     * /api/events/{event}/guests), per account. A success tells a host that
+     * the address has an account here, so the hourly limit keeps it from being
+     * used to try a long list; it still fits adding a wedding's guests by hand.
+     */
+    public const EVENT_GUEST_ADDS_PER_MINUTE = 20;
+
+    public const EVENT_GUEST_ADDS_PER_HOUR = 200;
+
     public static function register(): void
     {
+        RateLimiter::for('event-guest-adds', fn (Request $request): array => [
+            Limit::perMinute(self::EVENT_GUEST_ADDS_PER_MINUTE)->by('event-guest-adds:minute:'.self::subject($request)),
+            Limit::perHour(self::EVENT_GUEST_ADDS_PER_HOUR)->by('event-guest-adds:hour:'.self::subject($request)),
+        ]);
         RateLimiter::for('upload-agent-ip', fn (Request $request): Limit => Limit::perMinute(120)->by('upload-agent-ip:'.$request->ip()));
         foreach (['upload-agent' => 60, 'upload-agent-connect' => 5, 'upload-agent-revoke' => 10, 'upload-agent-review' => 30, 'agent-photo-apply' => 90] as $name => $limit) {
             RateLimiter::for($name, fn (Request $request): Limit => Limit::perMinute($limit)->by($name.':'.self::subject($request)));

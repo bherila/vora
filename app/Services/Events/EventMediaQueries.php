@@ -5,15 +5,20 @@ namespace App\Services\Events;
 use App\Enums\MediaPurpose;
 use App\Enums\ModerationStatus;
 use App\Enums\RestrictionCapability;
+use App\Models\Event;
 use App\Models\Media;
 use App\Models\User;
 use App\Services\Moderation\RestrictionGate;
+use App\Support\BlockGraph;
 use Illuminate\Database\Eloquent\Builder;
 
 /** The Event media a viewer can open, and the Event review queue. */
 class EventMediaQueries
 {
-    public function __construct(private readonly RestrictionGate $restrictions) {}
+    public function __construct(
+        private readonly RestrictionGate $restrictions,
+        private readonly EventAccess $access,
+    ) {}
 
     /** @return Builder<Media> */
     public function visibleTo(User $viewer): Builder
@@ -38,13 +43,56 @@ class EventMediaQueries
     }
 
     /**
-     * The review queue lists only finished uploads awaiting review.
+     * One Event item this viewer can open: what visibleTo() lists, and for a
+     * host an upload waiting in their own review queue. Lists never add the
+     * queue to the gallery, so only a direct link needs this.
+     */
+    public function find(User $viewer, string $ulid): ?Media
+    {
+        return $this->visibleTo($viewer)->where('ulid', $ulid)->first()
+            ?? ($viewer->isAdmin() ? null : $this->awaitingReview($viewer)->where('ulid', $ulid)->first());
+    }
+
+    /**
+     * The review queue lists only finished uploads awaiting review: every
+     * Event's for an admin, and for a host those of the Events they run.
      *
      * @return Builder<Media>
      */
     public function awaitingReview(User $viewer): Builder
     {
-        return $this->visibleTo($viewer)->where('upload_status', 'ready')->whereNotNull('media.submitted_at')->pendingReview();
+        $query = $viewer->isAdmin() ? $this->visibleTo($viewer) : $this->hosted($viewer);
+
+        return $query->where('upload_status', 'ready')->whereNotNull('media.submitted_at')->pendingReview();
+    }
+
+    /**
+     * Whether this viewer may review this upload now: play its review copy,
+     * approve it or reject it.
+     */
+    public function canReview(User $viewer, Media $media): bool
+    {
+        return $media->isPendingEventUpload() && $this->awaitingReview($viewer)->whereKey($media->id)->exists();
+    }
+
+    /**
+     * Media in the Events this account hosts, whatever its review state. As
+     * with published media, an uploader whose account is unavailable or who is
+     * blocked either way is left out; administrators still see theirs.
+     *
+     * @return Builder<Media>
+     */
+    private function hosted(User $host): Builder
+    {
+        $query = Media::query()->where('media.purpose', MediaPurpose::Event->value)
+            ->whereIn('media.event_id', $this->access->managedBy(Event::query(), $host)->select('events.id'))
+            ->whereHas('user', fn (Builder $owner) => $owner->active()->whereNotNull('approved_at'));
+        BlockGraph::visibleTo($query, $host, 'media.user_id');
+        if ($this->restrictions->denies($host, RestrictionCapability::MediaView)) {
+            $query->where('media.user_id', $host->id);
+        }
+
+        return $query->with(['event.members:id', 'user', 'interests']);
     }
 
     /**

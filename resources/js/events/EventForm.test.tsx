@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { EventForm } from '@/events/EventForm';
 import type { EventProfile } from '@/events/types';
@@ -7,7 +7,10 @@ import { fetchWrapper } from '@/fetchWrapper';
 jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.fn(), patch: jest.fn(), put: jest.fn(), delete: jest.fn() } }));
 
 const attendees = [{ id: 3, display_name: 'Alex' }, { id: 7, display_name: 'Sam' }];
-const event: EventProfile = { ulid: 'event-one', name: 'Welcome', description: 'Gathering', timezone: 'UTC', starts_at: '2026-12-01T14:00:00+00:00', ends_at: null, visibility: 'specific', can_manage: true, original_downloads: 'everyone', member_ids: [3] };
+const event: EventProfile = { ulid: 'event-one', name: 'Welcome', description: 'Gathering', timezone: 'UTC', starts_at: '2026-12-01T14:00:00+00:00', ends_at: null, visibility: 'specific', can_manage: true, can_edit: true, original_downloads: 'everyone', member_ids: [3] };
+
+const member = (name: string) => within(screen.getByRole('group', { name: 'Selected attendees' })).getByRole('checkbox', { name });
+const host = (name: string) => within(screen.getByRole('group', { name: 'Hosts (optional)' })).getByRole('checkbox', { name });
 
 describe('Event form', () => {
   beforeEach(() => { jest.resetAllMocks(); });
@@ -21,9 +24,9 @@ describe('Event form', () => {
     fireEvent.change(screen.getByLabelText('Timezone'), { target: { value: 'Europe/London' } });
     fireEvent.change(screen.getByLabelText('Starts at (optional)'), { target: { value: '2026-12-01T14:00:00' } });
     fireEvent.change(screen.getByLabelText('Who can access this event?'), { target: { value: 'specific' } });
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Sam' }));
+    fireEvent.click(member('Sam'));
     fireEvent.click(screen.getByRole('button', { name: 'Save event' }));
-    await waitFor(() => expect(fetchWrapper.post).toHaveBeenCalledWith('/api/admin/events', { name: 'Shower', description: null, timezone: 'Europe/London', starts_at: new Date('2026-12-01T14:00:00').toISOString(), ends_at: null, visibility: 'specific', original_downloads: 'everyone', discussions_enabled: true, member_ids: [7], capture_window_hours: null }));
+    await waitFor(() => expect(fetchWrapper.post).toHaveBeenCalledWith('/api/admin/events', { name: 'Shower', description: null, timezone: 'Europe/London', starts_at: new Date('2026-12-01T14:00:00').toISOString(), ends_at: null, visibility: 'specific', original_downloads: 'everyone', discussions_enabled: true, member_ids: [7], host_ids: [], capture_window_hours: null }));
     await waitFor(() => expect(saved).toHaveBeenCalledWith(created));
     // The page moves on; the form does not invite a second submission.
     expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled();
@@ -33,7 +36,7 @@ describe('Event form', () => {
     jest.mocked(fetchWrapper.patch).mockRejectedValue('Please correct the event.');
     const saved = jest.fn();
     render(<EventForm event={event} attendees={attendees} onSaved={saved} />);
-    expect(screen.getByRole('checkbox', { name: 'Alex' })).toBeChecked();
+    expect(member('Alex')).toBeChecked();
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Updated welcome' } });
     fireEvent.change(screen.getByLabelText('Who can access this event?'), { target: { value: 'everyone' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save event' }));
@@ -57,10 +60,21 @@ describe('Event form', () => {
     jest.mocked(fetchWrapper.patch).mockResolvedValue({ success: true, data: event });
     render(<EventForm event={{ ...event, member_ids: [3, 99] }} attendees={attendees} onSaved={jest.fn()} />);
     expect(screen.getByText('Unavailable attendees will be removed when you save.')).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'Alex' })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'Sam' })).not.toBeChecked();
+    expect(member('Alex')).toBeChecked();
+    expect(member('Sam')).not.toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Save event' }));
     await waitFor(() => expect(fetchWrapper.patch).toHaveBeenCalledWith('/api/admin/events/event-one', expect.objectContaining({ member_ids: [3], known_member_ids: [3, 99] })));
+  });
+
+  it('names hosts for either kind of access, and keeps the ones the event has', async () => {
+    jest.mocked(fetchWrapper.patch).mockResolvedValue({ success: true, data: event });
+    const dirty = jest.fn();
+    render(<EventForm event={{ ...event, visibility: 'everyone', member_ids: [], host_ids: [3] }} attendees={attendees} onSaved={jest.fn()} onDirtyChange={dirty} />);
+    expect(host('Alex')).toBeChecked();
+    fireEvent.click(host('Sam'));
+    expect(dirty).toHaveBeenLastCalledWith(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Save event' }));
+    await waitFor(() => expect(fetchWrapper.patch).toHaveBeenCalledWith('/api/admin/events/event-one', expect.objectContaining({ member_ids: [], host_ids: [3, 7] })));
   });
 
   it('offers the capture-time rule only once the event has a start and an end', async () => {
@@ -114,9 +128,9 @@ describe('Event form', () => {
     const busy = jest.fn();
     render(<EventForm event={event} attendees={attendees} onSaved={jest.fn()} onDirtyChange={dirty} onBusyChange={busy} />);
     expect(dirty).toHaveBeenLastCalledWith(false);
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Sam' }));
+    fireEvent.click(member('Sam'));
     expect(dirty).toHaveBeenLastCalledWith(true);
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Sam' }));
+    fireEvent.click(member('Sam'));
     expect(dirty).toHaveBeenLastCalledWith(false);
     fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Changed' } });
     expect(dirty).toHaveBeenLastCalledWith(true);

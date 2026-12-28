@@ -52,6 +52,7 @@ use Illuminate\Http\Response;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Routing\Controllers\Middleware;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
@@ -757,7 +758,7 @@ class MediaController extends Controller implements HasMiddleware
      */
     public function streamHls(Request $request, Media $media, string $path = 'master.m3u8'): Response|RedirectResponse|JsonResponse
     {
-        $this->authorizeOr404('view', $media);
+        $this->authorizePlayback($media);
         $this->denyRestrictedNonOwnerView($request, $media, $this->hls->keyId($path) !== null);
 
         if (! in_array($media->purpose, [MediaPurpose::Gallery, MediaPurpose::Event], true)) {
@@ -828,7 +829,7 @@ class MediaController extends Controller implements HasMiddleware
      */
     public function streamLive(Request $request, Media $media, string $path = 'master.m3u8'): Response|RedirectResponse|JsonResponse
     {
-        $this->authorizeOr404('view', $media);
+        $this->authorizePlayback($media);
         $this->denyRestrictedNonOwnerView($request, $media, $this->hls->keyId($path) !== null);
 
         if (! in_array($media->purpose, [MediaPurpose::Gallery, MediaPurpose::Event], true) || ! $media->hasLiveClip()) {
@@ -870,6 +871,14 @@ class MediaController extends Controller implements HasMiddleware
         $this->auditPlayback($request, $media, 'live_segment_redirect', $path);
 
         return redirect()->away($segment['url'], 302, ['Cache-Control' => $segment['cache_control']]);
+    }
+
+    /** Viewers of published media, and an Event's host checking an upload before approving it. */
+    private function authorizePlayback(Media $media): void
+    {
+        if (! Gate::allows('view', $media)) {
+            $this->authorizeOr404('review', $media);
+        }
     }
 
     private function denyRestrictedNonOwnerView(Request $request, Media $media, bool $hide = false): void

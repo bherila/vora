@@ -42,9 +42,8 @@ class EventController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = $this->access->visibleTo(Event::query(), $request->user());
-        if ($request->user()->isAdmin()) {
-            $query->with('members:id');
-        }
+        // An admin's rows carry the guest list; anyone else's only say whether they host the Event.
+        $query->with($request->user()->isAdmin() ? 'members:id' : 'hosts:id');
 
         return response()->json([
             'success' => true,

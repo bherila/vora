@@ -152,6 +152,15 @@ class MediaModerationService
         }, 3);
     }
 
+    /**
+     * Reject this upload alone. Other uploads of the same bytes, in other
+     * Events or galleries, are not the caller's to decide on.
+     */
+    public function rejectUpload(Media $media, User $reviewer, ?string $notes = null): void
+    {
+        $this->rejectOne($media, $reviewer, $notes);
+    }
+
     private function rejectOne(Media $media, User $admin, ?string $notes): void
     {
         // Clearing the reviewed slots releases their bytes at commit.

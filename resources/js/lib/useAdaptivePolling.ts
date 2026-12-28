@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 export const ACTIVE_THREAD_POLL_MS = 12_000;
 export const COMMENT_THREAD_POLL_MS = 20_000;
 export const INBOX_POLL_MS = 45_000;
+export const EVENT_SLIDESHOW_POLL_MS = 10_000;
 const MAX_BACKOFF_MULTIPLIER = 8;
 
 interface PollGroupEntry {

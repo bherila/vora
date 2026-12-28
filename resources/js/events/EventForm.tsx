@@ -95,13 +95,15 @@ export function EventForm({ event, attendees, onSaved, onDirtyChange, onBusyChan
   const availableIds = new Set(attendees.map((attendee) => attendee.id));
   const unavailableMembers = event?.member_ids?.some((id) => !availableIds.has(id)) ?? false;
   const [members, setMembers] = useState(() => (event?.member_ids ?? []).filter((id) => availableIds.has(id)));
+  const unavailableHosts = event?.host_ids?.some((id) => !availableIds.has(id)) ?? false;
+  const [hosts, setHosts] = useState(() => (event?.host_ids ?? []).filter((id) => availableIds.has(id)));
   const [limitCapture, setLimitCapture] = useState(event?.capture_window_hours != null);
   const [captureHours, setCaptureHours] = useState(String(event?.capture_window_hours ?? DEFAULT_CAPTURE_HOURS));
   // The rule compares capture times with both dates, so it needs them.
   const hasDates = startsAt !== '' && endsAt !== '';
   // Anything but a whole number goes as typed, for the server to explain.
   const captureWindow = limitCapture && hasDates ? (/^\d+$/.test(captureHours.trim()) ? Number(captureHours) : captureHours) : null;
-  const fields = (): string => JSON.stringify({ name, description, timezone, startsAt, endsAt, visibility, originalDownloads, discussions, members: [...members].sort((a, b) => a - b), captureWindow });
+  const fields = (): string => JSON.stringify({ name, description, timezone, startsAt, endsAt, visibility, originalDownloads, discussions, members: [...members].sort((a, b) => a - b), hosts: [...hosts].sort((a, b) => a - b), captureWindow });
   const [initial] = useState(fields);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -115,7 +117,7 @@ export function EventForm({ event, attendees, onSaved, onDirtyChange, onBusyChan
     setBusy(true);
     setError('');
     try {
-      const body = { name: name.trim(), description: description.trim() || null, timezone: timezone.trim(), starts_at: startsAt ? new Date(startsAt).toISOString() : null, ends_at: endsAt ? new Date(endsAt).toISOString() : null, visibility, original_downloads: originalDownloads, discussions_enabled: discussions, member_ids: visibility === 'specific' ? members : [], ...(event && { known_member_ids: event.member_ids ?? [] }), capture_window_hours: captureWindow };
+      const body = { name: name.trim(), description: description.trim() || null, timezone: timezone.trim(), starts_at: startsAt ? new Date(startsAt).toISOString() : null, ends_at: endsAt ? new Date(endsAt).toISOString() : null, visibility, original_downloads: originalDownloads, discussions_enabled: discussions, member_ids: visibility === 'specific' ? members : [], ...(event && { known_member_ids: event.member_ids ?? [] }), host_ids: hosts, capture_window_hours: captureWindow };
       const response = (event
         ? await fetchWrapper.patch(`/api/admin/events/${encodeURIComponent(event.ulid)}`, body)
         : await fetchWrapper.post('/api/admin/events', body)) as { data: EventProfile };
@@ -138,8 +140,12 @@ export function EventForm({ event, attendees, onSaved, onDirtyChange, onBusyChan
     {moduleEnabled('discussions') && <Label><input type="checkbox" checked={discussions} disabled={busy} onChange={(e) => setDiscussions(e.target.checked)} />{' '}{t('Allow comments on photos and videos')}</Label>}
     <div className="grid gap-1"><Label htmlFor="event-original-downloads">{t('Who can download original files?')}</Label><select id="event-original-downloads" className="w-full min-w-0 rounded border bg-background p-2" value={originalDownloads} disabled={busy} onChange={(event) => setOriginalDownloads(event.target.value as OriginalDownloads)}><option value="everyone">{t('Everyone who can see an item')}</option><option value="owners_and_organizers">{t('Only the uploader and organizers')}</option></select><p className="text-xs text-muted-foreground">{t('Uploaders can allow or block downloads of their own items either way. Viewing and streaming are not affected, and nobody can download without signing in.')}</p></div>
     <CaptureWindowField enabled={limitCapture && hasDates} hours={captureHours} available={hasDates} disabled={busy} onEnabledChange={setLimitCapture} onHoursChange={setCaptureHours} />
-    {unavailableMembers && <p className="text-sm text-muted-foreground">{t('Unavailable attendees will be removed when you save.')}</p>}
+    {(unavailableMembers || unavailableHosts) && <p className="text-sm text-muted-foreground">{t('Unavailable attendees will be removed when you save.')}</p>}
     {visibility === 'specific' && <AttendeePicker attendees={attendees} selected={members} onChange={setMembers} disabled={busy} label={t('Selected attendees')} />}
+    <div className="grid gap-1">
+      <AttendeePicker attendees={attendees} selected={hosts} onChange={setHosts} disabled={busy} label={t('Hosts (optional)')} />
+      <p className="text-xs text-muted-foreground">{t('Hosts look after this event only: they manage its guest list, approve or reject its uploads and pin its media. They are always on the guest list. Choose people you trust: what they approve appears in the event right away.')}</p>
+    </div>
     <div className="flex flex-wrap items-center gap-3"><Button type="submit" disabled={busy}>{busy ? t('Saving…') : t('Save event')}</Button>{cancel}</div>
   </form>;
 }

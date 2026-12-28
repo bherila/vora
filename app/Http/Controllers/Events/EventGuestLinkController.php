@@ -112,7 +112,7 @@ class EventGuestLinkController extends Controller
                 'last_day' => ($link === null ? $this->links->defaultLastDay($event) : $link->expires_at->setTimezone($event->timezone))->toDateString(),
             ],
             'max_guests' => GuestLinks::MAX_GUESTS,
-            ...$this->links->guests($event),
+            ...$this->links->guests($request->user(), $event),
         ];
     }
 

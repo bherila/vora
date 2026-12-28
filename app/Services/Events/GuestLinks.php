@@ -11,6 +11,7 @@ use App\Services\Admin\AttendeeAccess;
 use App\Services\Auth\Concerns\ActsAtProvider;
 use App\Services\Auth\ProviderInviteRules;
 use App\Services\Auth\SignIn;
+use App\Support\BlockGraph;
 use BWH\Auth\OAuth\Admissions\ApplicationAdmissionsClient;
 use BWH\Auth\OAuth\Admissions\ApplicationAdmissionsUnavailable;
 use BWH\Auth\OAuth\Admissions\ApplicationCodeRedemption;
@@ -291,13 +292,15 @@ class GuestLinks
     }
 
     /**
-     * Everyone who used one of the Event's links, newest first.
+     * Everyone who used one of the Event's links, newest first. Like the guest list, it leaves
+     * out anyone a host blocked or was blocked by.
      *
      * @return array{total: int, guests: list<array{id: int, display_name: string, joined_at: ?string, state: string}>}
      */
-    public function guests(Event $event, int $limit = 100): array
+    public function guests(User $viewer, Event $event, int $limit = 100): array
     {
-        $joins = EventGuestJoin::query()->where('event_id', $event->id)->whereNotNull('joined_at')->whereHas('user');
+        $joins = EventGuestJoin::query()->where('event_id', $event->id)->whereNotNull('joined_at')
+            ->whereIn('user_id', BlockGraph::visibleTo(User::query(), $viewer, 'users.id')->select('users.id'));
         $total = (clone $joins)->count();
         $page = $joins->with('user')->orderByDesc('joined_at')->orderByDesc('id')->limit($limit)->get();
         $open = $event->visibility === EventVisibility::Everyone;

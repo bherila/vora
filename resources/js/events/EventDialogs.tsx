@@ -68,7 +68,7 @@ interface EventMediaDialogProps {
   item: EventMediaItem;
   /** Site admins also see who viewed and downloaded the item. */
   isAdmin?: boolean;
-  /** Pins the item to the top of its Event; given only to admins, for an item that can be pinned. */
+  /** Pins the item to the top of its Event; given only to those who look after the Event, for an item that can be pinned. */
   pin?: PinToggle | undefined;
   onClose: () => void;
   onDeleted: () => void;
@@ -351,7 +351,7 @@ export function EventMediaDialog({ item, isAdmin = false, pin, onClose, onDelete
   </div>;
 
   const body = <>
-    {isAdmin && pin && <PinButton {...pin} />}
+    {pin && <PinButton {...pin} />}
     {item.review && onModerated && <ReviewPanel key={item.review.review_version} item={{ ...item, review: item.review }} onModerated={onModerated} />}
     {item.owned && <GalleryRestriction key={'restriction-' + item.ulid} item={item} share={false} />}
     {mediaNeedsRefresh(item) && <p className="text-xs text-muted-foreground">{refreshPaused ? t('Automatic updates have paused.') : t('Status updates automatically for a short time.')} {onRefresh && <button type="button" className="underline underline-offset-2" onClick={onRefresh}>{t('Check for updates')}</button>}</p>}

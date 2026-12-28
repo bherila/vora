@@ -11,6 +11,7 @@ use App\Http\Requests\Events\EventMediaRequest;
 use App\Http\Requests\Events\EventOriginalDownloadRequest;
 use App\Http\Requests\Events\EventPhotoVariantsRequest;
 use App\Http\Requests\Events\EventUploadRequest;
+use App\Http\Requests\Events\ReviewEventMediaRequest;
 use App\Models\Event;
 use App\Models\Media;
 use App\Services\Events\EventAccess;
@@ -25,6 +26,7 @@ use App\Services\Media\CountedStream;
 use App\Services\Media\HiddenItems;
 use App\Services\Media\MediaAccessLog;
 use App\Services\Media\MediaDuplicateService;
+use App\Services\Media\MediaReview;
 use App\Services\Media\MediaUploadService;
 use App\Support\HideGraph;
 use App\Support\PaginationMeta;
@@ -69,7 +71,7 @@ class EventMediaController extends Controller
     public function show(Request $request, string $ulid): JsonResponse
     {
         $viewer = $request->user();
-        $media = $this->queries->visibleTo($viewer)->where('ulid', $ulid)->first();
+        $media = $this->queries->find($viewer, $ulid);
         abort_unless($media instanceof Media, 404, __('Not found.'));
         $hide = $this->hidden->covering($viewer, $media);
         [$item] = $this->items->present($viewer, collect([$media]), resolveHls: true, exceptHide: $hide?->set_ulid);
@@ -90,11 +92,28 @@ class EventMediaController extends Controller
      */
     public function viewed(Request $request, string $ulid): JsonResponse
     {
-        $media = $this->queries->visibleTo($request->user())->where('ulid', $ulid)->first();
+        $media = $this->queries->find($request->user(), $ulid);
         abort_unless($media instanceof Media, 404, __('Not found.'));
         $this->accessLog->viewed($request->user(), $media);
 
         return response()->json(['success' => true, 'data' => $this->accessLog->totals($media)]);
+    }
+
+    /**
+     * A host approves or rejects an upload waiting in their own Event. The
+     * answer carries nothing about the row; the page reads its queue again.
+     */
+    public function review(ReviewEventMediaRequest $request, string $ulid, MediaReview $review): JsonResponse
+    {
+        $media = $this->queries->awaitingReview($request->user())->where('ulid', $ulid)->first();
+        abort_unless($media instanceof Media, 404, __('Not found.'));
+        $decided = $review->decide($request->user(), $media, $request->validated(), asHost: true);
+
+        return match (true) {
+            $decided instanceof JsonResponse => $decided,
+            is_array($decided) => response()->json(MediaReview::changedMessage(), 409),
+            default => response()->json(['success' => true]),
+        };
     }
 
     /**
@@ -168,7 +187,7 @@ class EventMediaController extends Controller
 
     public function download(Request $request, string $ulid, FileStorageService $storage): StreamedResponse
     {
-        $media = $this->queries->visibleTo($request->user())->where('ulid', $ulid)->first();
+        $media = $this->queries->find($request->user(), $ulid);
         abort_unless($media instanceof Media && $media->isReady(), 404, __('Not found.'));
         abort_unless($this->access->canDownloadOriginal($request->user(), $media), 403, __('The uploader has not allowed downloads of this item.'));
         if ($media->hasLiveClip()) {

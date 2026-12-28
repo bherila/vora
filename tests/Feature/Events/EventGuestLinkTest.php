@@ -3,6 +3,7 @@
 namespace Tests\Feature\Events;
 
 use App\Http\Middleware\RequireProviderAccount;
+use App\Models\Block;
 use App\Models\Event;
 use App\Models\EventGuestJoin;
 use App\Models\EventGuestLink;
@@ -250,7 +251,7 @@ class EventGuestLinkTest extends TestCase
         $this->visitor()->signIn()->assertRedirect(route('age.eligibility', [], false));
         $guest = User::query()->where('oauth_subject', '42')->sole();
         $this->assertFalse($this->isGuest($guest));
-        $this->assertSame('needs_birth_date', app(GuestLinks::class)->guests($this->event)['guests'][0]['state']);
+        $this->assertSame('needs_birth_date', app(GuestLinks::class)->guests($this->admin, $this->event)['guests'][0]['state']);
 
         $this->post(route('age.birth-date'), ['birth_date' => '1990-01-01'])->assertRedirect(route('age.eligibility'));
         $this->get(route('age.eligibility'))->assertRedirect(route('events.join', ['ulid' => $this->event->ulid], false));
@@ -464,5 +465,79 @@ class EventGuestLinkTest extends TestCase
 
         $this->visitor()->get('/join/event/'.$link->code)->assertNotFound()->assertDontSee('Ana & Luis');
         $this->signedIn($this->admin)->getJson($this->api())->assertNotFound();
+    }
+
+    public function test_a_host_manages_the_link_of_their_own_event_only(): void
+    {
+        $host = $this->person('8');
+        $guest = $this->person('9');
+        $this->event->members()->attach([$host->id => ['is_host' => true], $guest->id => ['is_host' => false]]);
+        $this->signedIn($host)->get('/events/'.$this->event->ulid.'/guest-link')->assertOk();
+        $this->postJson($this->api(), ['max_uses' => 500, 'last_day' => '2027-06-20'])->assertCreated();
+        $this->getJson($this->api())->assertOk()->assertJsonPath('data.link.max_uses', 500);
+        $this->get('/events/'.$this->event->ulid.'/guest-link/card')->assertOk();
+        $other = Event::create(['name' => 'Other', 'visibility' => 'everyone', 'timezone' => 'UTC']);
+        $this->getJson('/api/events/'.$other->ulid.'/guest-link')->assertForbidden();
+        $this->postJson('/api/events/'.$other->ulid.'/guest-link', ['max_uses' => 5, 'last_day' => '2027-06-20'])->assertForbidden();
+        $this->visitor()->signedIn($guest)->getJson($this->api())->assertForbidden();
+        $this->visitor()->signedIn($host)->deleteJson($this->api(), ['link' => EventGuestLink::query()->sole()->id])->assertOk();
+    }
+
+    public function test_someone_new_signs_up_with_a_hosts_link_and_is_approved(): void
+    {
+        app(SettingsService::class)->set('minimum_age', '');
+        $host = $this->person('8');
+        $this->event->members()->attach([$host->id => ['is_host' => true]]);
+        $this->signedIn($host)->postJson($this->api(), ['max_uses' => 5, 'last_day' => '2027-06-20'])->assertCreated();
+        $link = EventGuestLink::query()->sole();
+        $this->visitor();
+        $this->usedAtProvider($link, '42');
+        $this->signIn();
+        $maya = User::query()->where('email', 'maya@example.test')->sole();
+        $this->assertTrue($maya->isApproved());
+        $this->assertTrue($this->isGuest($maya));
+    }
+
+    public function test_a_guest_a_host_removes_cannot_come_back_with_the_link(): void
+    {
+        $host = $this->person('8');
+        $guest = $this->person('9');
+        $this->event->members()->attach([$host->id => ['is_host' => true], $guest->id => ['is_host' => false]]);
+        $link = $this->make();
+        $this->visitor()->signedIn($host)->deleteJson('/api/events/'.$this->event->ulid.'/guests/'.$guest->id)->assertSuccessful();
+        $this->visitor()->signedIn($guest)->post('/join/event/'.$link->code);
+        $this->assertFalse($this->isGuest($guest));
+    }
+
+    public function test_the_event_form_keeps_late_guests_hosts_and_removals_together(): void
+    {
+        [$host, $late, $gone] = [$this->person('8'), $this->person('9'), $this->person('10')];
+        $this->event->members()->attach([$host->id => ['is_host' => true], $gone->id => ['is_host' => false]]);
+        $link = $this->make();
+        $this->visitor()->signedIn($late)->post('/join/event/'.$link->code);
+        $this->assertTrue($this->isGuest($late));
+        $this->visitor()->signedIn($this->admin)->patchJson('/api/admin/events/'.$this->event->ulid, ['member_ids' => [], 'host_ids' => [$host->id],
+            'known_member_ids' => [$host->id, $gone->id]])->assertOk();
+        $this->assertEqualsCanonicalizing([$host->id, $late->id], $this->event->members()->pluck('users.id')->all());
+        $this->assertSame([$host->id], $this->event->hosts()->pluck('users.id')->all());
+        $this->visitor()->signedIn($gone)->post('/join/event/'.$link->code);
+        $this->assertFalse($this->isGuest($gone));
+        $this->visitor()->signedIn($host)->post('/join/event/'.$link->code);
+        $this->assertSame([$host->id], $this->event->hosts()->pluck('users.id')->all());
+    }
+
+    public function test_a_host_does_not_see_who_blocked_them_among_those_who_joined(): void
+    {
+        [$host, $blocking, $other] = [$this->person('8'), $this->person('9'), $this->person('10')];
+        $this->event->members()->attach([$host->id => ['is_host' => true]]);
+        $link = $this->make();
+        foreach ([$blocking, $other] as $guest) {
+            $this->visitor()->signedIn($guest)->post('/join/event/'.$link->code);
+        }
+        Block::create(['blocker_id' => $blocking->id, 'blocked_user_id' => $host->id]);
+
+        $this->visitor()->signedIn($host)->getJson($this->api())->assertOk()
+            ->assertJsonPath('data.total', 1)->assertJsonPath('data.guests.*.id', [$other->id]);
+        $this->visitor()->signedIn($this->admin)->getJson($this->api())->assertOk()->assertJsonPath('data.total', 2);
     }
 }

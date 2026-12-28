@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\EventOriginalDownloads;
 use App\Enums\EventVisibility;
+use App\Services\Events\EventAccess;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -29,7 +30,18 @@ class Event extends Model
     /** @return BelongsToMany<User, $this> */
     public function members(): BelongsToMany
     {
-        return $this->belongsToMany(User::class, 'event_user');
+        return $this->belongsToMany(User::class, 'event_user')->withPivot('is_host');
+    }
+
+    /**
+     * The guests who run this Event ({@see EventAccess::canManage()}). An
+     * Event open to all attendees keeps no guest list, only its hosts.
+     *
+     * @return BelongsToMany<User, $this>
+     */
+    public function hosts(): BelongsToMany
+    {
+        return $this->members()->wherePivot('is_host', true);
     }
 
     /** @return HasMany<Media, $this> */
