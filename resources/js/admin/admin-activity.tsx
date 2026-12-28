@@ -23,6 +23,8 @@ export const ADMIN_EVENT_LABELS: Record<string, string> = {
   admin_refused_sign_in_lifted: t('Refused sign-in allowed again'),
   admin_event_access_changed: t('Event access changed'),
   admin_event_host_changed: t('Event host changed'),
+  admin_guest_link_made: t('Event guest link made'),
+  admin_guest_link_turned_off: t('Event guest link turned off'),
   admin_report_acted: t('Report acted on'),
   admin_content_restored: t('Deleted content restored'),
   admin_content_deleted: t('Content permanently deleted'),
@@ -179,6 +181,16 @@ export function adminDetailLines(event: string, details: Details | null): Detail
       const removed = ulids(details.removed);
       if (added.length > 0) push(t('Made host of'), added.join(', '));
       if (removed.length > 0) push(t('No longer host of'), removed.join(', '));
+      break;
+    }
+    case 'admin_guest_link_made':
+    case 'admin_guest_link_turned_off': {
+      const [ulid] = ulids([details.event]);
+      push(t('Event'), ulid ?? null);
+      if (event === 'admin_guest_link_made') {
+        push(t('Places'), typeof details.max_uses === 'number' ? String(details.max_uses) : null);
+        push(t('Last day'), typeof details.last_day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(details.last_day) ? details.last_day : null);
+      }
       break;
     }
     case 'admin_report_acted':

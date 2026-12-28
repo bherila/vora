@@ -5,7 +5,9 @@ use App\Models\InviteLink;
 use App\Models\MailDelivery;
 use App\Models\ProviderInvitation;
 use App\Services\Auth\InviteLineage;
+use App\Services\Events\GuestLinks;
 use App\Services\Location\PlaceImportRuns;
+use App\Support\InstanceFeatures;
 use App\Support\LogRetention;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -84,6 +86,14 @@ Schedule::command('vora:sync-invite-lineage')
     ->everyFiveMinutes()
     ->withoutOverlapping()
     ->when(fn (): bool => InviteLineage::enabled());
+
+// Add people who used an Event's guest link while the provider could not be read,
+// or before their account could join. Every minute: guests are waiting for it.
+Schedule::command('events:sync-guest-links')
+    ->everyMinute()
+    ->withoutOverlapping(5)
+    ->when(fn (): bool => InstanceFeatures::enabled('events')
+        && app(GuestLinks::class)->hasWork());
 
 // Record which provider invitations were accepted or revoked, so the Invites
 // page does not show an accepted invitation as expired. Nothing to ask about

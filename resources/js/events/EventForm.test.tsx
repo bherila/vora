@@ -63,7 +63,7 @@ describe('Event form', () => {
     expect(member('Alex')).toBeChecked();
     expect(member('Sam')).not.toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Save event' }));
-    await waitFor(() => expect(fetchWrapper.patch).toHaveBeenCalledWith('/api/admin/events/event-one', expect.objectContaining({ member_ids: [3] })));
+    await waitFor(() => expect(fetchWrapper.patch).toHaveBeenCalledWith('/api/admin/events/event-one', expect.objectContaining({ member_ids: [3], known_member_ids: [3, 99] })));
   });
 
   it('names hosts for either kind of access, and keeps the ones the event has', async () => {

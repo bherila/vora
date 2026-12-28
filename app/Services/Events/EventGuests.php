@@ -70,6 +70,7 @@ final class EventGuests
             abort_if(! $request->user()->isAdmin() && $locked->hosts()->whereKey($userId)->exists(), 422,
                 __('Only a site administrator can remove a host.'));
             $locked->members()->detach($userId);
+            app(GuestLinks::class)->keepOut($locked, [$userId]);
             $this->log->record($request, AdminActivityLog::EVENT_ACCESS_CHANGED, $guest, ['added' => [], 'removed' => [$locked->ulid]]);
         });
     }
