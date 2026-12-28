@@ -72,23 +72,24 @@
       // Messages appears once there is a conversation or someone to start one
       // with; until then it is a page that can only say "nothing here".
       $__showMessages = $__chatAvailable && ($__chatUnreadCount > 0 || app(\App\Services\Chat\ChatInbox::class)->hasAnyone($__currentUser));
+      // `icon` is for the Cmd+K dialog, from bwh-ui's set.
       $__navItems = array_values(array_filter([
         // Guests see the marketing home; logged-in users land on the feed, so
         // "Home" would just be a redirect — drop it from the authed nav.
         $__isAuthenticated ? null : ['label' => __('Home'), 'href' => route('home', [], false)],
-        $__isAuthenticated && $__enabled('events') ? ['label' => __('Events'), 'href' => '/events'] : null,
-        $__isAuthenticated && $__enabled('events') ? ['label' => __('Attendees'), 'href' => '/attendees'] : null,
-        $__isAuthenticated && $__enabled('feed') ? ['label' => __('Feed'), 'href' => route('feed', [], false)] : null,
-        $__showMessages ? ['label' => __('Messages'), 'href' => route('chat.index', [], false), 'badge' => $__chatUnreadCount] : null,
+        $__isAuthenticated && $__enabled('events') ? ['label' => __('Events'), 'href' => '/events', 'icon' => 'calendar-days'] : null,
+        $__isAuthenticated && $__enabled('events') ? ['label' => __('Attendees'), 'href' => '/attendees', 'icon' => 'users-round'] : null,
+        $__isAuthenticated && $__enabled('feed') ? ['label' => __('Feed'), 'href' => route('feed', [], false), 'icon' => 'message-square-text'] : null,
+        $__showMessages ? ['label' => __('Messages'), 'href' => route('chat.index', [], false), 'icon' => 'mail', 'badge' => $__chatUnreadCount] : null,
         // The profile (/me) hosts the user's media, stories, characters, posts,
         // and favorites.
-        $__isAuthenticated && $__enabled('galleries') ? ['label' => __('Profile'), 'href' => route('me', [], false)] : null,
-        $__isAuthenticated && $__enabled('explore') ? ['label' => __('Explore'), 'href' => route('explore', [], false)] : null,
+        $__isAuthenticated && $__enabled('galleries') ? ['label' => __('Profile'), 'href' => route('me', [], false), 'icon' => 'circle-user'] : null,
+        $__isAuthenticated && $__enabled('explore') ? ['label' => __('Explore'), 'href' => route('explore', [], false), 'icon' => 'layout-grid'] : null,
         // Media, characters, and stories are all created and managed on the
         // profile now, so the standalone "Create" nav entry is gone.
-        $__isAuthenticated && $__enabled('galleries') ? ['label' => __('People'), 'href' => route('users.directory', [], false)] : null,
+        $__isAuthenticated && $__enabled('galleries') ? ['label' => __('People'), 'href' => route('users.directory', [], false), 'icon' => 'users'] : null,
         // Only incoming requests live there: leave it out while none wait.
-        $__isAuthenticated && $__enabled('following') && $__requestCount > 0 ? ['label' => __('Requests'), 'href' => route('users.follow-requests', [], false), 'badge' => $__requestCount] : null,
+        $__isAuthenticated && $__enabled('following') && $__requestCount > 0 ? ['label' => __('Requests'), 'href' => route('users.follow-requests', [], false), 'icon' => 'user-check', 'badge' => $__requestCount] : null,
       ]));
       // One total of the items waiting for an admin, on the Admin link. An
       // admin page has already counted them; when counting fails the link
@@ -111,16 +112,16 @@
         // The combined account/identity menu always exposes this profile destination.
         'profileHref' => $__profileHref,
         'items' => array_values(array_filter([
-          empty($__identities) || ! $__enabled('galleries') ? null : ['type' => 'link', 'label' => __('Profile'), 'href' => route('me', [], false)],
-          $__enabled('feed') ? ['type' => 'link', 'label' => __('Your activity'), 'href' => route('activity.index', [], false)] : null,
+          empty($__identities) || ! $__enabled('galleries') ? null : ['type' => 'link', 'label' => __('Profile'), 'href' => route('me', [], false), 'icon' => 'circle-user'],
+          $__enabled('feed') ? ['type' => 'link', 'label' => __('Your activity'), 'href' => route('activity.index', [], false), 'icon' => 'rotate-ccw-clock'] : null,
           // Every instance: the owner's uploads, unsubmitted ones included.
-          ['type' => 'link', 'label' => __('Your media'), 'href' => route('your-media', [], false)],
+          ['type' => 'link', 'label' => __('Your media'), 'href' => route('your-media', [], false), 'icon' => 'images'],
           // Named by the site's Library name preference, like the Library pages.
-          $__enabled('library') ? ['type' => 'link', 'label' => app(\App\Support\SiteFeatures::class)->libraryName(), 'href' => route('library', [], false)] : null,
-          ['type' => 'link', 'label' => __('Hidden items'), 'href' => route('hidden-items', [], false)],
-          ['type' => 'link', 'label' => __('Settings'), 'href' => route('user.settings', [], false)],
+          $__enabled('library') ? ['type' => 'link', 'label' => app(\App\Support\SiteFeatures::class)->libraryName(), 'href' => route('library', [], false), 'icon' => 'book-open'] : null,
+          ['type' => 'link', 'label' => __('Hidden items'), 'href' => route('hidden-items', [], false), 'icon' => 'eye-off'],
+          ['type' => 'link', 'label' => __('Settings'), 'href' => route('user.settings', [], false), 'icon' => 'toggle-right'],
           // Invitations are emailed by the identity provider.
-          app(\App\Services\Auth\ProviderInvitationService::class)->hasInvitesPage($__currentUser) ? ['type' => 'link', 'label' => __('Invites'), 'href' => route('invitations', [], false)] : null,
+          app(\App\Services\Auth\ProviderInvitationService::class)->hasInvitesPage($__currentUser) ? ['type' => 'link', 'label' => __('Invites'), 'href' => route('invitations', [], false), 'icon' => 'ticket'] : null,
           ['type' => 'action', 'label' => __('Log out'), 'action' => 'logout'],
         ])),
       ] : null;
@@ -138,6 +139,8 @@
         'guestMenuItems' => $__guestMenuItems,
         'identities' => $__identities,
         'activeIdentityId' => $__activeIdentityId,
+        // The Cmd+K dialog lists these after the menus above.
+        'finder' => app(\App\Services\Navigation\PageFinder::class)->payload(request(), $__currentUser, $__queueCounts),
       ]] + ($initialData ?? []);
     @endphp
     <script id="initial-data" type="application/json" @cspNonce>{!! json_encode($__payload, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT | JSON_THROW_ON_ERROR) !!}</script>

@@ -182,6 +182,55 @@ class NavbarHydrationTest extends TestCase
         $this->assertNull($payload['navbar']['adminMenu']);
     }
 
+    public function test_the_page_finder_gives_a_member_shortcuts_and_no_admin_pages(): void
+    {
+        User::factory()->admin()->create();
+        $user = User::factory()->approved()->create();
+        $finder = $this->initialData($this->actingAs($user)->get('/me')->assertOk()->getContent())['navbar']['finder'];
+
+        $this->assertSame([
+            'Upload media' => '/upload',
+            'Edit profile' => '/me/edit',
+            'Privacy check' => '/me/privacy',
+            'New persona' => '/personas/new',
+        ], array_column($finder['pages'], 'href', 'label'));
+        $this->assertSame([], $finder['admin']);
+        foreach ($finder['pages'] as $page) {
+            $this->get($page['href'])->assertOk();
+        }
+    }
+
+    public function test_the_page_finder_leaves_out_pages_of_features_that_are_off(): void
+    {
+        config(['instance.modules.galleries' => false, 'instance.modules.personas' => false, 'instance.modules.events' => false, 'instance.modules.library' => false]);
+        User::factory()->admin()->create();
+        $user = User::factory()->approved()->create();
+
+        $this->assertSame([], $this->initialData($this->actingAs($user)->get('/user/settings')->assertOk()->getContent())['navbar']['finder']['pages']);
+        $this->get('/upload')->assertNotFound();
+    }
+
+    public function test_the_page_finder_gives_an_administrator_every_admin_page(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $finder = $this->initialData($this->actingAs($admin)->get('/me')->assertOk()->getContent())['navbar']['finder'];
+        $labels = static fn (array $sections): array => array_column(array_merge(...array_column($sections, 'items')), 'label');
+
+        $this->assertSame($labels(app(AdminMenu::class)->sections(request(), null)), $labels($finder['admin']));
+        $this->assertContains('Users', $labels($finder['admin']));
+    }
+
+    public function test_there_is_no_page_finder_for_a_guest_or_an_account_held_at_a_gate(): void
+    {
+        $this->assertNull($this->initialData($this->get('/')->assertOk()->getContent())['navbar']['finder']);
+
+        User::factory()->admin()->create();
+        $pendingAdmin = User::factory()->admin()->pendingApproval()->create();
+        $banned = User::factory()->approved()->banned()->create();
+        $this->assertNull($this->initialData($this->actingAs($pendingAdmin)->get('/pending-approval')->assertOk()->getContent())['navbar']['finder']);
+        $this->assertNull($this->initialData($this->actingAs($banned)->get('/account/banned')->assertOk()->getContent())['navbar']['finder']);
+    }
+
     /**
      * @return array<string, mixed>
      */

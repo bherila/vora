@@ -21,6 +21,8 @@ import { formatNumber, t } from '@/lib/i18n';
 import { tx } from '@/lib/i18n-rich';
 import type { BorderCrop } from '@/media/CroppedImage';
 import { clearLocalUploadCopies } from '@/media/localUploadQueue';
+import { PageFinder } from '@/navigation/PageFinder';
+import { type FinderData, finderGroups } from '@/navigation/pages';
 import { safeInternalUrl } from '@/security/dom-url';
 
 type NavbarProps = {
@@ -30,6 +32,8 @@ type NavbarProps = {
   adminMenu: AdminNavLink | null;
   accountMenu: AccountMenu | null;
   guestMenuItems: GuestMenuItem[];
+  /** Null where Cmd+K opens nothing: signed out, or held at an account gate. */
+  finder?: FinderData | null;
 };
 
 type ThemeMode = 'system' | 'dark' | 'light';
@@ -48,6 +52,8 @@ export interface NavbarBrand {
 export interface NavLink {
   label: string;
   href: string;
+  /** Shown in the Cmd+K dialog; a name from bwh-ui's set. */
+  icon?: string;
   badge?: number;
 }
 
@@ -163,7 +169,7 @@ function combinedAccountItems(accountMenu: AccountMenu | null): AccountMenuItem[
   }
 
   return [
-    { type: 'link', label: t('Profile'), href: accountMenu.profileHref },
+    { type: 'link', label: t('Profile'), href: accountMenu.profileHref, icon: 'circle-user' },
     ...accountMenu.items,
   ];
 }
@@ -193,6 +199,7 @@ export default function Navbar({
   adminMenu,
   accountMenu,
   guestMenuItems,
+  finder = null,
 }: NavbarProps) {
   const { identities, activeIdentityId: selectedIdentityId } = useIdentityStore();
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -296,6 +303,7 @@ export default function Navbar({
 
       {/* Right: Auth links + Theme toggle */}
       <div className='flex shrink-0 items-center gap-3'>
+        {finder && <PageFinder groups={finderGroups(finder, navItems, accountItems.filter((item) => item.type === 'link'))} />}
         {authenticated && <NotificationBell />}
         {!authenticated ? (
           <div className='flex items-center gap-2 text-sm'>

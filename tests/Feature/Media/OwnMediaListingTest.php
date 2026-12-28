@@ -188,7 +188,7 @@ class OwnMediaListingTest extends TestCase
 
         $this->assertSame([$this->persona->id], array_column($data['yourMedia']['characters'], 'id'));
         $this->assertContains(
-            ['type' => 'link', 'label' => 'Your media', 'href' => '/me/media'],
+            ['type' => 'link', 'label' => 'Your media', 'href' => '/me/media', 'icon' => 'images'],
             $data['navbar']['accountMenu']['items'],
         );
     }
