@@ -15,6 +15,7 @@ use BWH\Auth\OAuth\Invitations\ApplicationInvitations;
 use BWH\Auth\OAuth\Invitations\InvitationStatus;
 use BWH\Auth\OAuth\Invitations\InviteAuthority;
 use BWH\Auth\OAuth\Invitations\IssuedInvitation;
+use Closure;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -46,6 +47,8 @@ class ProviderInvitationService
         private readonly InviteService $invites,
         private readonly ProviderInviteRules $rules,
         private readonly InviteLinkService $links,
+        private readonly ApplicationAdministrators $administrators,
+        private readonly InvitedAdministrators $invitedAdministrators,
     ) {}
 
     /** The route throttle counts submissions. A confirmed batch also spends one action per recipient. */
@@ -149,12 +152,16 @@ class ProviderInvitationService
      * person's allowance. Otherwise anyone but an administrator spends one invite here, and
      * only once the provider has created the invitation.
      *
+     * With `$admin`, which only an eligible administrator may ask for, whoever accepts becomes an
+     * administrator here when they join ({@see InvitedAdministrators}). Nothing is asked of the
+     * provider, which only admits them. An earlier invitation's choice is never carried over.
+     *
      * @return array{0: ProviderInvitation, 1: IssuedInvitation}
      *
-     * @throws HttpException (403) when the actor has no invites available
+     * @throws HttpException (403) when the actor has no invites available, or may not ask for `$admin`
      * @throws ApplicationInvitationException
      */
-    public function create(User $actor, string $email): array
+    public function create(User $actor, string $email, bool $admin = false): array
     {
         $subject = $this->subject($actor);
         // Asked fresh: whether this installation spends a balance must not rest on a minute-old answer.
@@ -167,8 +174,9 @@ class ProviderInvitationService
         }
         $atProvider = $authority !== false;
 
-        return DB::transaction(function () use ($actor, $subject, $email, $atProvider): array {
+        return DB::transaction(function () use ($actor, $subject, $email, $admin, $atProvider): array {
             $actor = $this->lockInviter($actor->id);
+            abort_if($admin && ! $this->administrators->eligible($actor), 403, self::administratorsOnly());
             abort_if($this->subject($actor) !== $subject, 403, self::noInvites());
             $grant = null;
             if (! $atProvider && ! $actor->isAdmin()) {
@@ -186,7 +194,7 @@ class ProviderInvitationService
             $grant?->decrement('remaining');
 
             // The provider replaced this installation's pending invitation to the address.
-            ProviderInvitation::query()->pendingTo(SignIn::provider(), $email)->update(['status' => ProviderInvitation::SUPERSEDED]);
+            ProviderInvitation::query()->pendingTo(SignIn::provider(), $email)->update(ProviderInvitation::reaching(ProviderInvitation::SUPERSEDED));
             $invitation = ProviderInvitation::create([
                 'oauth_provider' => SignIn::provider(),
                 'provider_invitation_id' => $issued->id,
@@ -197,13 +205,62 @@ class ProviderInvitationService
                 'expires_at' => $issued->expiresAt,
                 'email_sent' => $issued->emailSent,
             ]);
+            if ($admin) {
+                $this->invitedAdministrators->choose($actor, $invitation, true);
+            }
 
             return [$invitation, $issued];
         });
     }
 
     /**
-     * Send a pending or expired invitation again, with a new link and expiry.
+     * Turn on or off whether whoever accepts a pending invitation becomes an administrator here.
+     * Sends nothing and leaves the link alone. The provider is asked first, so an invitation
+     * someone has just accepted is refused. One accepted right after that answer keeps the choice
+     * made here, and it is acted on when they join.
+     *
+     * @throws HttpException (403) when the actor is not an eligible administrator, (409) when the invitation is over
+     * @throws ApplicationInvitationException
+     */
+    public function chooseAdministrator(User $actor, ProviderInvitation $invitation, bool $admin): void
+    {
+        $subject = $this->subject($actor);
+        try {
+            $status = $this->call(fn (): InvitationStatus => $this->provider->status($subject, $invitation->provider_invitation_id));
+        } catch (ApplicationInvitationNotFound $refused) {
+            if ($refused->error === ApplicationInvitationError::InvitationNotFound) {
+                $this->recordCheck($invitation, ProviderInvitation::CLOSED);
+            }
+            throw $refused;
+        }
+        $this->recordAnswer($invitation, $status);
+        abort_if($status->status === 'accepted', 409, self::alreadyAccepted());
+        abort_unless($status->status === 'pending', 409, __('This invitation is no longer pending.'));
+
+        DB::transaction(function () use ($actor, $invitation, $admin): void {
+            $actor = $this->administrators->lockDirectory($actor->id, null)->firstWhere('id', $actor->id);
+            abort_unless($actor !== null && $this->administrators->eligible($actor), 403, self::administratorsOnly());
+            $current = ProviderInvitation::query()->lockForUpdate()->findOrFail($invitation->id);
+            abort_if($current->status === ProviderInvitation::ACCEPTED, 409, self::alreadyAccepted());
+            abort_unless($current->status === ProviderInvitation::PENDING && $current->oauth_provider === SignIn::provider()
+                && $current->expires_at->isFuture(), 409, __('This invitation is no longer pending.'));
+            $this->invitedAdministrators->choose($actor, $current, $admin);
+        });
+    }
+
+    public static function administratorsOnly(): string
+    {
+        return __('Only an administrator can invite someone as an administrator.');
+    }
+
+    private static function alreadyAccepted(): string
+    {
+        return __('This invitation was already accepted. Change their administrator role in Admin → Users once they have joined.');
+    }
+
+    /**
+     * Send a pending or expired invitation again, with a new link and expiry. An administrator
+     * choice made on it stays.
      *
      * @throws ApplicationInvitationException
      */
@@ -222,9 +279,7 @@ class ProviderInvitationService
                 return $issued;
             });
         } catch (ApplicationInvitationConflict|ApplicationInvitationNotFound $refused) {
-            $invitation->update(['status' => $refused->error === ApplicationInvitationError::InvitationAccepted
-                ? ProviderInvitation::ACCEPTED
-                : ProviderInvitation::CLOSED]);
+            $this->recordRefusal($subject, $invitation, $refused->error);
             throw $refused;
         }
     }
@@ -244,13 +299,41 @@ class ProviderInvitationService
                 throw ApplicationInvitationException::for(ApplicationInvitationError::InvalidResponse);
             }
         } catch (ApplicationInvitationConflict|ApplicationInvitationNotFound $refused) {
-            $invitation->update(['status' => $refused->error === ApplicationInvitationError::InvitationAccepted
-                ? ProviderInvitation::ACCEPTED
-                : ProviderInvitation::CLOSED]);
+            $this->recordRefusal($subject, $invitation, $refused->error);
             throw $refused;
         }
 
-        $invitation->update(['status' => ProviderInvitation::REVOKED]);
+        $this->write($invitation, ProviderInvitation::REVOKED);
+    }
+
+    /**
+     * The provider would not resend or revoke an invitation. It says "no longer pending" both for
+     * one that was accepted and for one that ended, so with an administrator choice still to act
+     * on, ask which. If it cannot say, the invitation stays as it is for the scheduled check.
+     */
+    private function recordRefusal(string $subject, ProviderInvitation $invitation, ApplicationInvitationError $error): void
+    {
+        $invitation->refresh();
+        $known = [ApplicationInvitationError::InvitationAccepted, ApplicationInvitationError::InvitationNotFound];
+        if (! in_array($error, $known, true) && ProviderInvitation::query()->awaitingAdministrator()->whereKey($invitation->id)->exists()) {
+            try {
+                $this->recordAnswer($invitation, $this->call(fn (): InvitationStatus => $this->provider->status($subject, $invitation->provider_invitation_id)));
+            } catch (ApplicationInvitationException $failure) {
+                Log::warning('The provider did not report an invitation\'s status.', ['invitation_id' => $invitation->id, 'error' => $failure->error->value]);
+            }
+            $invitation->refresh();
+
+            return;
+        }
+
+        $this->write($invitation, $error === ApplicationInvitationError::InvitationAccepted ? ProviderInvitation::ACCEPTED : ProviderInvitation::CLOSED);
+    }
+
+    /** Written by query: this copy may predate a choice another administrator just made. */
+    private function write(ProviderInvitation $invitation, string $status): void
+    {
+        ProviderInvitation::query()->whereKey($invitation->id)->update(ProviderInvitation::reaching($status));
+        $invitation->refresh();
     }
 
     /**
@@ -260,6 +343,9 @@ class ProviderInvitationService
      * only reports acceptance when it is asked. Invitations whose link lapsed more than
      * {@see STATUS_CHECK_DAYS} days ago are left alone.
      *
+     * An accepted invitation is asked about too while an administrator choice on it has not been
+     * acted on, because the person who accepted has not joined yet.
+     *
      * @return array{checked: int, changed: int}
      *
      * @throws ApplicationInvitationException when the provider cannot answer; the run stops there
@@ -268,24 +354,15 @@ class ProviderInvitationService
     {
         $pending = ProviderInvitation::query()
             ->where('oauth_provider', SignIn::provider())
-            ->where('status', ProviderInvitation::PENDING)
+            ->where(fn ($open) => $open->where('status', ProviderInvitation::PENDING)->orWhere(fn ($waiting) => $waiting->awaitingAdministrator()))
             ->where('expires_at', '>', now()->subDays(self::STATUS_CHECK_DAYS))
             ->with('inviter')
             ->orderByRaw('status_checked_at IS NOT NULL')->orderBy('status_checked_at')->orderBy('id')
             ->limit($limit)->get();
-        $fallback = null;
-        $fallbackChecked = false;
+        $asker = $this->statusAsker();
         $checked = $changed = 0;
         foreach ($pending as $invitation) {
-            $actor = $this->statusActor($invitation->inviter);
-            if ($actor === null && ! $fallbackChecked) {
-                $fallback = User::query()->where(fn ($admins) => $admins->where('is_admin', true)->orWhere('id', 1))
-                    ->where('oauth_provider', SignIn::provider())
-                    ->where('is_disabled', false)->where('oauth_subject', '!=', '')
-                    ->orderBy('id')->value('oauth_subject');
-                $fallbackChecked = true;
-            }
-            $actor ??= $fallback;
+            $actor = $asker($invitation);
             if ($actor === null) {
                 Log::warning('No bound account can ask the provider about an invitation.', ['invitation_id' => $invitation->id]);
                 $this->recordCheck($invitation);
@@ -294,7 +371,7 @@ class ProviderInvitationService
             }
             try {
                 $status = $this->call(fn (): InvitationStatus => $this->provider->status($actor, $invitation->provider_invitation_id));
-                $changed += $this->recordStatus($invitation, $status) ? 1 : 0;
+                $changed += $this->recordAnswer($invitation, $status) ? 1 : 0;
             } catch (ApplicationInvitationException $failure) {
                 if ($failure->error === ApplicationInvitationError::InvitationNotFound) {
                     // The provider no longer has it to report on.
@@ -318,7 +395,76 @@ class ProviderInvitationService
         return ['checked' => $checked, 'changed' => $changed];
     }
 
-    /** Record the provider's answer. Returns whether the invitation stopped being pending. */
+    /**
+     * Someone is signing in with this address: act now on any administrator choice waiting on an
+     * invitation to it, so they have the right on their first visit. The address only picks what
+     * to ask the provider about. Its answer names who accepted, and only that account can be
+     * given anything. If it cannot answer, the scheduled check does this later.
+     *
+     * @return bool whether anyone became an administrator
+     */
+    public function settleAdministratorChoices(string $email): bool
+    {
+        $waiting = ProviderInvitation::query()->awaitingAdministrator()
+            ->where('oauth_provider', SignIn::provider())
+            ->whereRaw('lower(email) = ?', [mb_strtolower($email)])
+            ->with('inviter')->latest('id')->limit(5)->get();
+        $asker = $this->statusAsker();
+        $granted = false;
+        foreach ($waiting as $invitation) {
+            $actor = $asker($invitation);
+            if ($actor === null) {
+                continue;
+            }
+            try {
+                $status = $this->call(fn (): InvitationStatus => $this->provider->status($actor, $invitation->provider_invitation_id));
+                $this->recordAnswer($invitation, $status);
+                $granted = $granted || ProviderInvitation::query()->whereKey($invitation->id)->value('admin_outcome') === ProviderInvitation::ADMIN_GRANTED;
+            } catch (ApplicationInvitationException $failure) {
+                Log::warning('An administrator choice on an invitation could not be checked at sign-in.', ['invitation_id' => $invitation->id, 'error' => $failure->error->value]);
+            }
+        }
+
+        return $granted;
+    }
+
+    /**
+     * Whom to ask the provider as: the inviter, or a bound administrator when they can no longer act.
+     *
+     * @return Closure(ProviderInvitation): ?string
+     */
+    private function statusAsker(): Closure
+    {
+        $fallback = null;
+        $fallbackChecked = false;
+
+        return function (ProviderInvitation $invitation) use (&$fallback, &$fallbackChecked): ?string {
+            $actor = $this->statusActor($invitation->inviter);
+            if ($actor === null && ! $fallbackChecked) {
+                $fallback = User::query()->where(fn ($admins) => $admins->where('is_admin', true)->orWhere('id', 1))
+                    ->where('oauth_provider', SignIn::provider())
+                    ->where('is_disabled', false)->where('oauth_subject', '!=', '')
+                    ->orderBy('id')->value('oauth_subject');
+                $fallbackChecked = true;
+            }
+
+            return $actor ?? $fallback;
+        };
+    }
+
+    /** Record the provider's answer, and act on an administrator choice if it says who accepted. */
+    private function recordAnswer(ProviderInvitation $invitation, InvitationStatus $status): bool
+    {
+        $changed = $this->recordStatus($invitation, $status);
+        // Null from a provider that does not say who accepted: nobody is given anything.
+        if ($status->status === 'accepted' && $status->acceptedBy !== null) {
+            $this->invitedAdministrators->settle($invitation, $status->acceptedBy);
+        }
+
+        return $changed;
+    }
+
+    /** Record the provider's answer. Returns whether the invitation's status changed. */
     private function recordStatus(ProviderInvitation $invitation, InvitationStatus $status): bool
     {
         if ($status->id !== $invitation->provider_invitation_id) {
@@ -334,22 +480,23 @@ class ProviderInvitationService
         return $this->recordCheck($invitation, $local, Carbon::instance($status->expiresAt));
     }
 
-    /** Record only the pending revision we asked about. A resend keeps the
+    /** Record only the revision we asked about. A resend keeps the
      * status pending but replaces the expiry. Never hold a lock during HTTP.
      */
-    private function recordCheck(ProviderInvitation $invitation, string $status = ProviderInvitation::PENDING, ?Carbon $expiresAt = null): bool
+    private function recordCheck(ProviderInvitation $invitation, ?string $status = null, ?Carbon $expiresAt = null): bool
     {
+        $status ??= $invitation->status;
         $updated = ProviderInvitation::query()
             ->whereKey($invitation->id)
-            ->where('status', ProviderInvitation::PENDING)
+            ->where('status', $invitation->status)
             ->where('expires_at', $invitation->getRawOriginal('expires_at'))
             ->update([
-                'status' => $status,
+                ...ProviderInvitation::reaching($status),
                 'status_checked_at' => now(),
                 ...($expiresAt === null ? [] : ['expires_at' => $expiresAt]),
             ]);
 
-        return $updated === 1 && $status !== ProviderInvitation::PENDING;
+        return $updated === 1 && $status !== $invitation->status;
     }
 
     /** The subject to ask as, if this account can still act at the provider. */

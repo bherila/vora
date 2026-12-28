@@ -10,6 +10,7 @@ use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Sleep;
 use Tests\TestCase;
@@ -88,5 +89,15 @@ class ProviderIdentityDeletionTest extends TestCase
         $this->assertSame('*/5 * * * *', $event->expression);
 
         $this->assertTrue($event->filtersPass($this->app));
+    }
+
+    public function test_merged_identities_are_followed_every_five_minutes(): void
+    {
+        $event = collect(app(Schedule::class)->events())
+            ->sole(fn (Event $event): bool => str_contains((string) $event->command, 'bherila-auth:consume-identity-merges'));
+        $this->assertSame('*/5 * * * *', $event->expression);
+        $this->assertTrue($event->withoutOverlapping);
+        // The installed package has the command the schedule names.
+        $this->assertArrayHasKey('bherila-auth:consume-identity-merges', Artisan::all());
     }
 }

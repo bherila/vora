@@ -110,7 +110,7 @@ final class Invitations
     private function fingerprint(ProviderInvitation $row): string
     {
         return $row->id.'-'.substr(hash('sha256', serialize([$row->provider_invitation_id, $row->email,
-            $row->inviter_user_id, $row->expires_at->timestamp, $row->email_sent, $row->getRawOriginal('updated_at')])), 0, 48);
+            $row->inviter_user_id, $row->admin_requested_by_user_id, $row->expires_at->timestamp, $row->email_sent, $row->getRawOriginal('updated_at')])), 0, 48);
     }
 
     public function target(User $actor, string $action, string $target): string|ProviderInvitation

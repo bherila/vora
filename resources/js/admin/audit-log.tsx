@@ -48,6 +48,8 @@ const REASONS = new Map([
   ['invalid_credentials', t('Invalid credentials')],
   ['account_disabled', t('Account disabled')],
   ['rate_limited', t('Rate limited')],
+  ['administrator_not_eligible', t('Whoever chose it could no longer make administrators')],
+  ['account_restricted', t('The account was disabled, suspended, deactivated, deleted or not approved')],
 ]);
 
 function initialFilters(): Filters {

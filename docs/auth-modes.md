@@ -66,6 +66,12 @@ Deleting your own account, and a deletion at the provider, soft-delete the
 account instead: its row keeps the subject, so sign-in meets the
 deleted-account answer until an administrator restores or purges it. Purging
 an account that was already deleted that way also refuses its identity.
+
+Merging accounts at the provider does not get around a refusal. A sign-in is refused when
+the identity, or one merged into it, is refused and no account here is bound to it. An
+account bound to a merged identity is not moved onto a refused one, at sign-in or by
+`bherila-auth:consume-identity-merges`, which reports that merge as waiting until an
+administrator allows the identity again.
 Break-glass links cannot get around it: they sign in to an existing account,
 and a purged account no longer exists.
 
@@ -332,14 +338,17 @@ so existing Vora sessions are checked within the provider-status freshness windo
 Retire these identities through the dedicated CLI lifecycle
 before exporting a live directory.
 
-**Release updates.** The provider uses the signed and attested `0.1.58`
-[source release](https://github.com/bherila/auth-manager/releases/tag/v0.1.58),
-from commit `15d33dbeb1c9c2ee2e5a9403997a6edb6ce9b28d`. Its
-[embedded guide](https://github.com/bherila/auth-manager/blob/v0.1.58/docs/embedded-mode.md)
+**Release updates.** The provider uses the signed and attested `0.1.59`
+[source release](https://github.com/bherila/auth-manager/releases/tag/v0.1.59),
+from commit `230662e61a6645382d746754fe18864113fbea32`. Its
+[embedded guide](https://github.com/bherila/auth-manager/blob/v0.1.59/docs/embedded-mode.md)
 covers the isolated provider integration. The archive requires auth-laravel `^0.35.4`
-and bherila/ui `^0.3.0`. The host uses auth-laravel 0.35.4 and both UI packages
-at 0.3.1. Version 0.1.58 adds no migrations over 0.1.57. It localizes the passkey
-list and rejects list-shaped invitation payloads when creating a code.
+and bherila/ui `^0.3.0`. The host uses auth-laravel 0.35.6 and both UI packages
+at 0.3.1. Version 0.1.59 adds two migrations over 0.1.58: groups on invitations, and
+an automatic-linking setting on sign-in rules that stays off. It also tells vora who
+accepted an invitation, and asks an administrator for a recent sign-in before giving
+access. It has no merged-identity feed, so `bherila-auth:consume-identity-merges`
+finds nothing to do in embedded mode.
 
 The upgrade from `0.1.53` adds nullable email confirmation and locale
 fields on provider users and minimum sign-in settings on registered applications.
@@ -427,17 +436,17 @@ For an upgrade from `0.1.3`, also review the
 Embedded confirmation/report names use `auth-manager.two-factor.*`; vora registers
 no credential routes of its own. Rebuild route caches when activating this version.
 
-The adopted `auth-manager-source-v0.1.58.zip` has SHA-256
-`1c94fd4814856c074734ac3d51b52ac7a2b632b7ae47b6a6051805482373e98f`.
+The adopted `auth-manager-source-v0.1.59.zip` has SHA-256
+`4f8aa964c5810b7c60c8d0df2ea44237947bc1f70e22e7e70c687a62df1f5681`.
 Its `SHA256SUMS-source` and provenance were verified against the exact source
-commit, `refs/tags/v0.1.58` and the provider's release workflow. The Composer
+commit, `refs/tags/v0.1.59` and the provider's release workflow. The Composer
 package definition repeats the archive's actual dependency/autoload/provider
 metadata and pins its release URL, version, source reference and SHA-1 checksum.
 For future updates, repeat the checksum and provenance checks in the provider's
-[packaging guide](https://github.com/bherila/auth-manager/blob/v0.1.58/docs/embedded-mode.md#packaging),
+[packaging guide](https://github.com/bherila/auth-manager/blob/v0.1.59/docs/embedded-mode.md#packaging),
 then run the host and embedded CI checks against the resulting lock file.
 
-The shared `auth-laravel` client uses the tagged `0.35.4` release. Mailed
+The shared `auth-laravel` client uses the tagged `0.35.6` release. Mailed
 confirmation/report links require the independent secret captured from the email;
 the public challenge token cannot finish sign-in or claim a mailbox-owner report.
 vora uses none of the package's email-code or password routes. vora's settings link to the provider and expose no

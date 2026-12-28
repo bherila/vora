@@ -82,6 +82,13 @@ Schedule::command('bherila-auth:consume-identity-tombstones')
     ->everyFiveMinutes()
     ->runInBackground();
 
+// Follow people whose accounts the identity provider merged. Someone with an account
+// under both identities keeps both until an IdentityMergeHandler says how to combine them.
+Schedule::command('bherila-auth:consume-identity-merges')
+    ->everyFiveMinutes()
+    ->withoutOverlapping()
+    ->runInBackground();
+
 // Under the provider's invite rules, link accounts to their inviters from its
 // admissions (docs/provider-invites.md).
 Schedule::command('vora:sync-invite-lineage')
@@ -98,12 +105,14 @@ Schedule::command('events:sync-guest-links')
         && app(GuestLinks::class)->hasWork());
 
 // Record which provider invitations were accepted or revoked, so the Invites
-// page does not show an accepted invitation as expired. Nothing to ask about
-// unless invitations were sent through the provider.
+// page does not show an accepted invitation as expired, and act on any that make
+// their recipient an administrator. Nothing to ask about unless invitations were
+// sent through the provider.
 Schedule::command('vora:refresh-invitation-statuses')
     ->everyTenMinutes()
     ->withoutOverlapping()
     ->when(fn (): bool => ProviderInvitation::query()->where('status', ProviderInvitation::PENDING)->exists()
+        || ProviderInvitation::query()->awaitingAdministrator()->exists()
         || InviteLink::query()->activeInviteLinks()->exists());
 
 // Keep replay storage bounded even after delegated access is switched off.

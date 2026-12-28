@@ -31,7 +31,46 @@ co-author invitation.
 Both [authentication modes](auth-modes.md) use `ProviderInvitationService`. The provider
 handles delivery, address verification and admission to the site's sign-in client. Embedding
 the provider keeps that flow in place. Configure the invitation client and signing key in
-either mode. Admission alone does not confer administrator privileges.
+either mode. Admission alone does not confer administrator privileges: the provider only lets the
+person in. An administrator can add the right to the invitation here, as described next.
+
+### Inviting an administrator
+
+An administrator can tick **Make this person an administrator** when sending an email invitation.
+On a pending invitation, including one sent before this existed or by someone else,
+**Make administrator** and **Don’t make administrator** change it without sending another email or
+changing the link. The list marks these invitations **Will be an administrator**. The person has the
+right from their first visit.
+
+vora keeps the choice on its own invitation record and asks nothing of the provider's roles, so
+delegated access is not needed. It does need a provider that reports who accepted an invitation
+(`accepted_by`). With an older one the person joins without the right, and
+gets it from the scheduled check once the provider is updated, for as long as that check still asks
+about the invitation (see [below](#how-invitations-show-their-status)), or at their next sign-in.
+
+- **Who may choose.** Only an administrator who could change the role under **Admin → Users**. A
+  request with the choice from anyone else is refused, not sent without it. Whoever last turned it on
+  must still be such an administrator when the person joins. Otherwise the person joins without the right.
+- **Who gets it.** The account whose provider subject the provider says accepted that exact
+  invitation. The email address only decides which invitations to ask about at sign-in. Someone who
+  signs in with the invited address without having accepted the invitation gets nothing.
+- **Once.** The choice is acted on one time. Removing the role later is final, and nothing gives it
+  back. A disabled, suspended, deactivated, deleted or unapproved account does not get it, then or
+  after the restriction is lifted.
+- **When it ends.** A revoked, replaced or closed invitation drops the choice. Inviting the
+  same address again starts without it, whoever sends the new invitation. Sending an invitation again keeps it.
+- **After acceptance** the choice can no longer change, on or off. Use **Admin → Users** once the person
+  has joined.
+- **Where it can't be made.** Invite links and agent connections cannot ask for it.
+
+Turning the choice on or off is recorded as `invitation_admin_changed`. Giving the right is recorded as
+`application_admin_changed`, like a change made by hand, naming the administrator who chose it.
+Joining without it is recorded as `invitation_admin_declined`. If the account of the administrator who
+chose it has been purged, the choice went with it: the person joins without the right and nothing is recorded.
+
+If the provider cannot be reached at sign-in, the person still gets in. The scheduled check asks again
+every ten minutes and gives them the right once the provider answers. More than 30 days after the
+invitation expired it no longer asks, and their next sign-in does.
 
 ### Invite links
 
@@ -91,7 +130,7 @@ The provider release includes its own report runner. PHP workers need `proc_open
 Node 24 on PATH. If needed, set `AUTH_MANAGER_INVITATION_NODE` to the absolute Node
 executable and rebuild cached configuration. Creating a report connection checks the
 worker runtime. Verify `search` with `() => operations`, then revoke the connection.
-See the [provider report guide](https://github.com/bherila/auth-manager/blob/v0.1.58/docs/invitation-agent.md).
+See the [provider report guide](https://github.com/bherila/auth-manager/blob/v0.1.59/docs/invitation-agent.md).
 
 ## Synchronizing the tree independently
 
@@ -168,7 +207,8 @@ asks the provider how up to 100 of them stand, least recently checked first. It 
 inviter, or as a bound administrator when the inviter can no longer act. An accepted or
 revoked invitation is recorded as such, so the Invites page does not show an accepted
 invitation as expired once its link's date passes. An invitation the provider no longer has
-is closed. The same run asks about the active invite links of up to 100 people; opening Invites
+is closed. An accepted invitation whose administrator choice has not been acted on yet is still asked
+about. The same run asks about the active invite links of up to 100 people; opening Invites
 also refreshes your own. Invitations that lapsed more than 30 days ago are not asked about again. If the
 provider cannot answer (unreachable, rate limited or misconfigured), the command fails and the next run
 continues where it stopped.

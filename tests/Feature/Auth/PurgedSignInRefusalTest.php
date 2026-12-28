@@ -5,7 +5,10 @@ namespace Tests\Feature\Auth;
 use App\Models\RefusedSignIn;
 use App\Models\User;
 use App\Services\Auth\ProviderIdentityDeletion;
+use BWH\Auth\OAuth\Lifecycle\IdentityMerge;
 use BWH\Auth\OAuth\Lifecycle\IdentityTombstone;
+use BWH\Auth\OAuth\Lifecycle\MergedIdentities;
+use BWH\Auth\OAuth\Login\AccountNotProvisioned;
 use DateTimeImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -149,6 +152,38 @@ class PurgedSignInRefusalTest extends TestCase
         $this->signIn()->assertRedirect();
         $this->assertAuthenticatedAs(User::query()->where('oauth_subject', '43')->sole());
         $this->assertSame(1, RefusedSignIn::query()->count());
+    }
+
+    public function test_a_purged_identity_merged_into_another_is_still_refused(): void
+    {
+        $this->purge(User::factory()->admin()->create(), $this->boundAccount());
+
+        $this->identity = ['sub' => '43', 'email' => 'avery.new@example.test', 'former_subjects' => ['41', '42']] + $this->identity;
+        $this->signIn(json: true)->assertForbidden()
+            ->assertJsonPath('message', 'An administrator removed your account here. Ask an administrator to allow you to sign in again.');
+        $this->assertGuest();
+        $this->assertDatabaseMissing('users', ['oauth_subject' => '43']);
+    }
+
+    public function test_a_merge_does_not_move_another_account_onto_a_purged_identity(): void
+    {
+        $this->purge(User::factory()->admin()->create(), $this->boundAccount('43', 'avery.new@example.test'));
+        $other = $this->boundAccount();
+        $this->identity = ['sub' => '43', 'email' => 'avery.new@example.test', 'former_subjects' => ['42']] + $this->identity;
+
+        $this->signIn(json: true)->assertForbidden();
+        $this->assertGuest();
+        try {
+            app(MergedIdentities::class)->apply(new IdentityMerge('merge-1', 'example', '42', '43', new DateTimeImmutable));
+            $this->fail('The scheduled job moved the account.');
+        } catch (AccountNotProvisioned) {
+        }
+        $this->assertSame('42', $other->fresh()->oauth_subject);
+
+        RefusedSignIn::query()->sole()->delete();
+        $this->signIn();
+        $this->assertAuthenticatedAs($other);
+        $this->assertSame('43', $other->fresh()->oauth_subject);
     }
 
     public function test_the_same_subject_at_another_provider_is_not_refused(): void

@@ -7,14 +7,17 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
 import { formatLocale, t } from '@/lib/i18n';
 
 export type InvitationStatus = 'pending' | 'expired' | 'revoked' | 'superseded' | 'accepted' | 'closed';
+
+/** Whether whoever accepts becomes an administrator: chosen, then given or not once they join. */
+export type AdminRight = 'requested' | 'granted' | 'declined';
 
 export interface InvitationRow {
   id: number;
@@ -24,6 +27,8 @@ export interface InvitationRow {
   expires_at: string;
   created_at: string | null;
   invited_by: string | null;
+  /** Only shown to administrators. */
+  admin_right: AdminRight | null;
 }
 
 export type LinkStatus = 'active' | 'used' | 'revoked' | 'expired';
@@ -40,6 +45,8 @@ export interface InviteLinkRow {
 
 export interface InvitationsData {
   is_admin: boolean;
+  /** Whether to offer making the invited person an administrator. */
+  can_grant_admin: boolean;
   /** Null: no limit. */
   balance: number | null;
   can_invite: boolean;
@@ -80,6 +87,17 @@ function statusBadge(status: InvitationStatus) {
   }
 }
 
+function adminRightBadge(right: AdminRight) {
+  switch (right) {
+    case 'requested':
+      return <Badge>{t('Will be an administrator')}</Badge>;
+    case 'granted':
+      return <Badge variant="secondary">{t('Administrator')}</Badge>;
+    default:
+      return <Badge variant="outline">{t('Not made an administrator')}</Badge>;
+  }
+}
+
 function linkStatusBadge(status: LinkStatus) {
   switch (status) {
     case 'active':
@@ -104,6 +122,7 @@ interface ProviderInvitationsPageProps {
 export function ProviderInvitationsPage({ initial }: ProviderInvitationsPageProps) {
   const [data, setData] = useState<InvitationsData | null>(initial);
   const [email, setEmail] = useState('');
+  const [grantsAdmin, setGrantsAdmin] = useState(false);
   const [issued, setIssued] = useState<IssuedLink | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -126,6 +145,10 @@ export function ProviderInvitationsPage({ initial }: ProviderInvitationsPageProp
         return;
       }
       const invitation = response.data?.invitation;
+      if (invitation) {
+        // Shown even if the refresh below fails.
+        setData((current) => current && { ...current, invitations: current.invitations.map((row) => (row.id === invitation.id ? invitation : row)) });
+      }
       if (typeof response.data?.link === 'string' && invitation) {
         setIssued({ email: invitation.email, link: response.data.link, emailSent: invitation.email_sent });
       }
@@ -141,8 +164,9 @@ export function ProviderInvitationsPage({ initial }: ProviderInvitationsPageProp
 
   const invite = async (event: FormEvent) => {
     event.preventDefault();
-    if (await run(() => fetchWrapper.post('/api/invitations', { email }), t('Could not send the invitation.'))) {
+    if (await run(() => fetchWrapper.post('/api/invitations', { email, ...(grantsAdmin ? { grants_admin: true } : {}) }), t('Could not send the invitation.'))) {
       setEmail('');
+      setGrantsAdmin(false);
     }
   };
 
@@ -157,9 +181,14 @@ export function ProviderInvitationsPage({ initial }: ProviderInvitationsPageProp
 
   const balance = data?.balance ?? null;
   const canInvite = data?.can_invite === true;
+  const canGrantAdmin = data?.can_grant_admin === true;
   const links = data?.links ?? [];
 
   const createLink = () => run(() => fetchWrapper.post('/api/invite-links', {}), t('Could not make a link.'));
+  const chooseAdministrator = (invitation: InvitationRow) => run(
+    () => fetchWrapper.patch(`/api/invitations/${invitation.id}/administrator`, { grants_admin: invitation.admin_right !== 'requested' }),
+    t('Could not change the invitation.'),
+  );
   const cancelLink = (id: number) => run(() => fetchWrapper.post(`/api/invite-links/${id}/cancel`, {}), t('Could not cancel the link.'));
 
   return (
@@ -195,6 +224,24 @@ export function ProviderInvitationsPage({ initial }: ProviderInvitationsPageProp
                 disabled={busy || !canInvite}
               />
             </div>
+            {(canGrantAdmin || grantsAdmin) && (
+              <div className="flex items-start gap-2">
+                <Checkbox
+                  id="invite-grants-admin"
+                  className="mt-0.5"
+                  aria-describedby="invite-grants-admin-help"
+                  checked={grantsAdmin}
+                  onCheckedChange={(checked) => setGrantsAdmin(checked === true)}
+                  disabled={busy || !canInvite}
+                />
+                <div className="space-y-1">
+                  <Label htmlFor="invite-grants-admin">{t('Make this person an administrator')}</Label>
+                  <p id="invite-grants-admin-help" className="text-sm text-muted-foreground">
+                    {t('When they join, they can manage people, content and settings for this whole site.')}
+                  </p>
+                </div>
+              </div>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-muted-foreground">
                 {balance !== null ? t('Invites available: :balance', { balance }) : data?.is_admin ? t('Administrators can invite anyone.') : t('You can invite anyone.')}
@@ -277,51 +324,52 @@ export function ProviderInvitationsPage({ initial }: ProviderInvitationsPageProp
           )}
 
           {data && data.invitations.length > 0 && (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t('Email')}</TableHead>
-                  {data.is_admin && <TableHead>{t('Invited by')}</TableHead>}
-                  <TableHead>{t('Status')}</TableHead>
-                  <TableHead>{t('Expires')}</TableHead>
-                  <TableHead className="text-right">{t('Actions')}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {data.invitations.map((invitation) => (
-                  <TableRow key={invitation.id}>
-                    <TableCell className="max-w-[16rem] truncate">{invitation.email}</TableCell>
-                    {data.is_admin && <TableCell>{invitation.invited_by ?? '—'}</TableCell>}
-                    <TableCell>{statusBadge(invitation.status)}</TableCell>
-                    <TableCell>{formatDate(invitation.expires_at)}</TableCell>
-                    <TableCell className="text-right">
-                      {(invitation.status === 'pending' || invitation.status === 'expired') && (
-                        <div className="flex justify-end gap-2">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={busy}
-                            onClick={() => void run(() => fetchWrapper.post(`/api/invitations/${invitation.id}/resend`, {}), t('Could not resend the invitation.'))}
-                          >
-                            {t('Resend')}
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            disabled={busy}
-                            onClick={() => void run(() => fetchWrapper.post(`/api/invitations/${invitation.id}/revoke`, {}), t('Could not revoke the invitation.'))}
-                          >
-                            {t('Revoke')}
-                          </Button>
-                        </div>
+            <ul className="divide-y" aria-label={t('Invites')}>
+              {data.invitations.map((invitation) => (
+                <li key={invitation.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
+                  <div className="min-w-0 space-y-1 text-sm">
+                    <p className="font-medium wrap-anywhere">{invitation.email}</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {statusBadge(invitation.status)}
+                      {invitation.admin_right && adminRightBadge(invitation.admin_right)}
+                    </div>
+                    <p className="text-muted-foreground">
+                      {[
+                        invitation.status === 'pending' && t('Expires :expires_at', { expires_at: formatDate(invitation.expires_at) }),
+                        data.is_admin && invitation.invited_by && `${t('Invited by')} ${invitation.invited_by}`,
+                      ].filter(Boolean).join(' · ')}
+                    </p>
+                  </div>
+                  {(invitation.status === 'pending' || invitation.status === 'expired') && (
+                    <div className="flex flex-wrap gap-2">
+                      {canGrantAdmin && invitation.status === 'pending' && (
+                        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void chooseAdministrator(invitation)}>
+                          {invitation.admin_right === 'requested' ? t('Don’t make administrator') : t('Make administrator')}
+                        </Button>
                       )}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => void run(() => fetchWrapper.post(`/api/invitations/${invitation.id}/resend`, {}), t('Could not resend the invitation.'))}
+                      >
+                        {t('Resend')}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={busy}
+                        onClick={() => void run(() => fetchWrapper.post(`/api/invitations/${invitation.id}/revoke`, {}), t('Could not revoke the invitation.'))}
+                      >
+                        {t('Revoke')}
+                      </Button>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
           )}
         </CardContent>
       </Card>

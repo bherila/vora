@@ -24,8 +24,8 @@ use Symfony\Component\HttpFoundation\Response;
  * The package's RequireActiveProviderSession re-asks the provider on every
  * unsafe request. Uploads here send many POSTs per file, which would exhaust
  * the provider's per-client status throttle, so ordinary requests share one
- * observation per person for its freshness window and only admin writes ask
- * again.
+ * observation per person for its freshness window and only admin and invitation
+ * writes ask again.
  */
 class RequireProviderAccount
 {
@@ -59,7 +59,7 @@ class RequireProviderAccount
         if (app(ProviderIdentityEnforcement::class)->enabled()) {
             try {
                 $this->sessions->assertActive($request, $user->oauth_provider, $user->oauth_subject,
-                    fresh: ! $request->isMethodSafe() && $request->is('api/admin/*', 'admin/*', 'uploads/agent/invitations/*'));
+                    fresh: ! $request->isMethodSafe() && $request->is('api/admin/*', 'admin/*', 'api/invitations', 'api/invitations/*', 'uploads/agent/invitations/*'));
             } catch (ProviderSessionExpired) {
                 return $this->end($request);
             } catch (ProviderStatusUnavailable) {

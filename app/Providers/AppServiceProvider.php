@@ -12,6 +12,7 @@ use App\Models\ChatMessage;
 use App\Models\Media;
 use App\Models\Post;
 use App\Models\PostComment;
+use App\Models\RefusedSignIn;
 use App\Models\StaticPage;
 use App\Models\Story;
 use App\Models\StoryAuthor;
@@ -39,7 +40,9 @@ use BWH\Auth\Console\AnonymizeAuthAuditLogCommand;
 use BWH\Auth\Console\PruneAuthAuditLogCommand;
 use BWH\Auth\Contracts\AuthUserPolicy;
 use BWH\Auth\OAuth\DelegatedAccess\ApplicationAccessAdapter;
+use BWH\Auth\OAuth\Lifecycle\IdentityRebound;
 use BWH\Auth\OAuth\Lifecycle\IdentityTombstoneHandler;
+use BWH\Auth\OAuth\Login\AccountNotProvisioned;
 use BWH\AuthManager\Console\Commands\PruneAuditLog;
 use BWH\AuthManager\Embedded\EmbeddedContext;
 use Illuminate\Auth\Events\Login;
@@ -126,6 +129,13 @@ class AppServiceProvider extends ServiceProvider
         // Keep last_login_at fresh on each login.
         Event::listen(Login::class, UpdateLastLoginDate::class);
         Event::listen(Logout::class, ForgetUploadRemindersOnLogout::class);
+        // A merge at the provider must not move a remaining account onto an identity whose account an
+        // administrator purged. Thrown inside the move's transaction, at sign-in and in the scheduled job.
+        Event::listen(IdentityRebound::class, function (IdentityRebound $moved): void {
+            if (RefusedSignIn::refuses($moved->provider, $moved->subject)) {
+                throw new AccountNotProvisioned($moved->provider);
+            }
+        });
         Event::listen(ContentPrivacySynced::class, function (ContentPrivacySynced $event): void {
             resolve(AnnouncementPostService::class)->synchronize($event->content);
         });

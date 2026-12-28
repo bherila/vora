@@ -38,10 +38,10 @@ class RefusedSignIn extends Model
         return $this->belongsTo(User::class, 'refused_by_user_id');
     }
 
-    /** Whether sign-in is refused for this provider identity. */
-    public static function refuses(string $provider, string $subject): bool
+    /** Whether sign-in is refused for any of these subjects at the provider. */
+    public static function refuses(string $provider, string ...$subjects): bool
     {
-        return self::query()->where('oauth_provider', $provider)->where('oauth_subject', $subject)->exists();
+        return self::query()->where('oauth_provider', $provider)->whereIn('oauth_subject', $subjects)->exists();
     }
 
     /**

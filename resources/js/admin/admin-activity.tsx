@@ -33,6 +33,8 @@ export const ADMIN_EVENT_LABELS: Record<string, string> = {
   admin_app_icon_changed: t('App icon or name changed'),
   admin_storage_default_changed: t('Default storage limit changed'),
   application_admin_changed: t('Administrator role changed'),
+  invitation_admin_changed: t('Administrator choice on an invitation changed'),
+  invitation_admin_declined: t('Invited person not made an administrator'),
   media_transcode_retried: t('Video sent to be encoded again'),
   media_derivative_rebuilt: t('Thumbnail or display copy rebuilt'),
 };

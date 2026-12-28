@@ -43,7 +43,8 @@ class ProviderAccounts extends RelyingPartyAccounts
      */
     public function newAccountAttributes(OAuthIdentity $identity): array
     {
-        if (RefusedSignIn::refuses($identity->provider, $identity->subject)) {
+        // Accounts the provider merged into this one count too: a merge is no way back in.
+        if (RefusedSignIn::refuses($identity->provider, $identity->subject, ...$identity->formerSubjects)) {
             throw new AccountNotProvisioned($identity->provider);
         }
 

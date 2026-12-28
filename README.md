@@ -301,6 +301,12 @@ administrators can still restore or purge it. An account under a legal hold,
 and the primary administrator, are left for an administrator; the command
 exits non-zero and retries them on every run until then.
 
+**Merged identities.** When the provider merges two accounts of one person, the account
+here moves to the identity that remains, at the person's next sign-in or within minutes
+(`bherila-auth:consume-identity-merges`). Someone who has an account here under both keeps
+both, and the command exits non-zero until an administrator settles it. An identity whose
+account was purged stays refused after a merge.
+
 ### Shared cPanel scheduler and queue
 
 The production cPanel account must run Laravel's scheduler once per minute. Add
