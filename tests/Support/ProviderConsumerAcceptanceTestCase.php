@@ -233,8 +233,10 @@ abstract class ProviderConsumerAcceptanceTestCase extends EmbeddedAuthTestCase
             $this->providerRequest('POST', '/auth/reset-password', [
                 'token' => $token, 'email' => $this->provider->email,
                 'password' => 'new acceptance password', 'password_confirmation' => 'new acceptance password',
-            ])->assertRedirect(self::ORIGIN.'/auth/login');
-            $this->assertGuest('auth-manager');
+            ])->assertRedirect(self::ORIGIN.'/auth/passkey-offer');
+            // Signed in at the provider on this browser only; the vora session gets nothing from it.
+            $this->assertAuthenticated('auth-manager');
+            $this->providerRequest('GET', '/auth/passkey-offer', [], false)->assertOk();
         } else {
             $this->providerAdministrator();
             $path = '/auth/api/admin/users/'.$this->provider->getKey();

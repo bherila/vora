@@ -11,6 +11,7 @@ const PROVIDERS = [
     '0.1.57' => ['9afe04f3e496f9364a57c219f80986df12c07de2', '28d5bc1e6953b0ced580fc1f141ab6f314c67f8a'],
     '0.1.58' => ['15d33dbeb1c9c2ee2e5a9403997a6edb6ce9b28d', 'f10461364b2f1b5839731ae4015020688d4402d4'],
     '0.1.59' => ['230662e61a6645382d746754fe18864113fbea32', 'e7d85b4a1e24d5a17889e3a9c0b15c4aea97b86b'],
+    '0.1.60' => ['bb771c07cb61e2f45f1169c0bb3c105307caaf18', '11c2f2895d48347cfcc46588ddfacfdecc020de0'],
 ];
 
 function providerRevision(string $file): string
