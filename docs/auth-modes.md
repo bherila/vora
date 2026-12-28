@@ -451,6 +451,34 @@ cross-site scripting flaw in either side exposes the other, and vora cannot
 rely on the origin boundary that external mode gives. Treat both as one trust
 domain.
 
+### Embedded release and recovery checks
+
+Use the current release workflow on protected main, including for a manual rollback.
+Restrict deployment environments to that branch and retire older workflow pins
+and emergency launchers that skip these checks. On Linux, revert the application
+change on main and release that reviewed commit. On cPanel, a reviewed
+`source_ref` can select an earlier application under the current workflow.
+
+For embedded mode the controller takes [the approved provider revisions](../scripts/deploy/verify-embedded-provider.php)
+from main independently of the selected release. The installed Composer metadata
+and lock must agree on an approved provider. Versions 0.1.56 and 0.1.57 enforce
+individual address rules, application sign-in minimums and refresh minimums.
+Keep this requirement even when settings are empty, since an administrator
+can tighten a rule during activation. No policy data is read or changed.
+
+Before a provider upgrade, verify the signed tag, source archive checksum and
+provenance, review enforcement and schema compatibility, and add its commit
+and Composer checksum to the checker. Retain a tested compatible release for
+recovery. A successful metadata check does not establish schema compatibility.
+
+Under the Linux deployment lock, preflight checks both the incoming tree and
+the selected tree that can return to service before migrations. After database
+risk the existing maintenance policy keeps traffic and jobs paused. cPanel
+checks the incoming tree before publishing in place and has no automatic switch
+back. If proof is missing, stop and verify the files under maintenance. Recover
+with a compatible build through the guarded workflow, leaving provider data,
+settings and keys in place.
+
 **Rollback.** Before first enabling embedded, retain the previous private auth
 configuration and back up the host/provider databases, keys and `APP_KEY`. To undo
 a staged switch, restore the previous auth configuration, clear/rebuild the config

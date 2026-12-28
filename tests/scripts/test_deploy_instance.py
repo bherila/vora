@@ -1,5 +1,6 @@
 """Exercise release source and filesystem safety without SSH or a database."""
 import hashlib
+import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import os
 from pathlib import Path
@@ -371,7 +372,17 @@ class LinuxHostWorkflowTest(unittest.TestCase):
         script = textwrap.dedent(step.split('        run: |\n', 1)[1])
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
-            shutil.copytree(LINUX_HOOKS, work / 'source/scripts/deploy/linux')
+            source = work / 'source'
+            shutil.copytree(LINUX_HOOKS.parent, source / 'scripts/deploy')
+            # The controller must use main even if the selected release has a different checker.
+            def git(*args):
+                subprocess.run(['git', '-C', str(source), *args], check=True, capture_output=True)
+            git('init', '-q')
+            git('add', 'scripts/deploy/verify-embedded-provider.php')
+            git('-c', 'user.name=Example', '-c', 'user.email=test@example.test',
+                'commit', '--no-gpg-sign', '-qm', 'controller')
+            git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+            (source / 'scripts/deploy/verify-embedded-provider.php').write_text('<?php exit(0);')
             subprocess.run(['tar', '-czf', str(work / 'release.tgz'), '-C', str(SCRIPT.parent.parent), 'artisan'], check=True)
             (work / 'runner').mkdir()
             result = subprocess.run(['bash', '-c', script], cwd=work, text=True, capture_output=True, check=False,
@@ -406,6 +417,55 @@ class LinuxHostWorkflowTest(unittest.TestCase):
         result, hook = self.compose('.config/example/cron-enabled', sign_in='embedded', profile='vora')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(hook.startswith('VORA_DEPLOY_PROFILE=vora\nVORA_DEPLOY_SIGN_IN=embedded\n#!/usr/bin/env bash\n'))
+
+    def test_rollback_checks_both_releases_before_quiescing_and_keeps_policy_data(self):
+        result, hook = self.compose('.config/example/cron-enabled', sign_in='embedded', profile='vora')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        package = next(p for p in json.loads((SCRIPT.parent.parent / 'composer.lock').read_text())['packages']
+                       if p['name'] == 'bherila/auth-manager')
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            live = home / 'site'
+            candidate = home / '.deployments/site/releases/123-1'
+            for release in (live, candidate):
+                (release / 'vendor/composer').mkdir(parents=True)
+            (live / '.env').write_text('AUTH_SIGN_IN=embedded\n')
+            (candidate / 'artisan').touch()
+            (candidate / 'scripts').mkdir()
+            (candidate / 'scripts/preflight-instance.php').write_text('<?php exit(0);')
+
+            def metadata(release, data):
+                for path in ('composer.lock', 'vendor/composer/installed.json'):
+                    (release / path).write_text(json.dumps({'packages': [data]}))
+
+            def preflight():
+                return subprocess.run(['bash', '-s', '--', str(candidate.relative_to(home)),
+                                       shutil.which('php'), 'site'], input=hook, text=True, capture_output=True,
+                                      env={**os.environ, 'HOME': str(home)})
+
+            settings = live / 'policies.json'
+            for minimum, refresh in [(None, None), ('mfa', None), ('mfa', 'mfa')]:
+                policy = json.dumps({'minimum_sign_in': minimum, 'minimum_sign_in_on_refresh': refresh})
+                settings.write_text(policy)
+                metadata(candidate, package)
+                metadata(live, package)
+                ready = preflight()
+                self.assertEqual(ready.returncode, 0, ready.stderr)
+                for root, role in [(candidate, 'incoming'), (live, 'recovery')]:
+                    with self.subTest(minimum=minimum, refresh=refresh, role=role):
+                        metadata(root, {**package, 'version': '0.1.53'})
+                        refused = preflight()
+                        self.assertNotEqual(refused.returncode, 0)
+                        self.assertIn(role, refused.stderr)
+                        metadata(root, package)
+                        installed = root / 'vendor/composer/installed.json'
+                        wrong = {**package, 'source': {'reference': '0' * 40}}
+                        installed.write_text(json.dumps({'packages': [wrong]}))
+                        self.assertNotEqual(preflight().returncode, 0)
+                        installed.unlink()
+                        self.assertNotEqual(preflight().returncode, 0)
+                        metadata(root, package)
+                        self.assertEqual(settings.read_text(), policy)
 
     def test_an_unsupported_sign_in_mode_stops_before_the_action(self):
         # The value is also written into env-assert, so nothing else may get through.
@@ -869,6 +929,26 @@ class CandidatePublicationTest(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn('AUTH_SIGN_IN must be provider or embedded', result.stderr)
                 self.assertNotIn('synthetic-private-value', result.stdout + result.stderr)
+
+    def test_cpanel_checks_embedded_release_before_in_place_publish(self):
+        step = job_step(workflow_job('deploy'), 'Preflight and publish tested release')
+        self.assertLess(step.index('refs/remotes/origin/main:scripts/deploy/verify-embedded-provider.php'),
+                        step.index('scripts/publish-instance-remote.sh'))
+        checker = (LINUX_HOOKS.parent / 'verify-embedded-provider.php').read_text()
+        def check():
+            return subprocess.run([self.php, '--', str(self.candidate), str(self.live), 'cpanel'],
+                                  input=checker, text=True, capture_output=True,
+                                  env={k: v for k, v in os.environ.items() if not k.startswith('AUTH_')})
+        # Standalone sign-in has no embedded dependency on the serving host.
+        self.assertEqual(check().returncode, 0)
+        self.environment.write_text('APP_PROFILE=event\nAUTH_SIGN_IN=embedded\n')
+        self.assertNotEqual(check().returncode, 0)
+        shutil.copyfile(SCRIPT.parent.parent / 'composer.lock', self.candidate / 'composer.lock')
+        compatible = check()
+        self.assertEqual(compatible.returncode, 0, compatible.stderr)
+        (self.candidate / 'composer.lock').write_text('{"packages":[]}')
+        self.assertNotEqual(check().returncode, 0)
+        self.assertEqual((self.live / 'release-marker.txt').read_text(), 'old release')
 
     def test_supported_modes_publish_without_overwriting_environment_or_storage(self):
         for mode in ('provider', 'embedded'):
