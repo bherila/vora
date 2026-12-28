@@ -46,20 +46,28 @@ class UploadSubmitService
     public function submit(User $user, SubmitUploadsRequest $request): array
     {
         $destination = $request->destination();
+        // A retry of a finished Submit needs no locks: its record never changes.
+        $recorded = $this->recorded($user, $request);
+        if ($recorded !== null) {
+            return $recorded;
+        }
 
         return DB::transaction(function () use ($user, $request, $destination): array {
             $user = $this->quota->lock($user);
+            $target = $destination->strategy->lockForSubmit($user, $destination, $request);
 
-            $prior = UploadSubmitRequest::query()->where('user_id', $user->id)->where('request_id', $request->requestId())->lockForUpdate()->first();
-            if ($prior instanceof UploadSubmitRequest) {
-                if (! hash_equals($prior->fingerprint, $request->fingerprint())) {
-                    throw ValidationException::withMessages(['request_id' => __('This request id was used for a different Submit. Send a new one.')]);
-                }
-
-                return $prior->response;
+            // The same request may have finished while this one waited for the
+            // account. Not a locking read: under MariaDB, one that finds
+            // nothing locks the gap where the record would go, and two guests
+            // holding the same gap deadlock, one waiting for the Event and the
+            // other to insert its record. Not before the locks either, because
+            // the first plain read fixes what this transaction can see.
+            $recorded = $this->recorded($user, $request);
+            if ($recorded !== null) {
+                return $recorded;
             }
 
-            [$target, $plan] = $this->prepare($user, $request);
+            $plan = $this->planLocked($user, $request, $target);
             $results = $this->apply($user, $request, $target, $plan);
             $this->batches->settle($user, $request->batch(), $destination);
 
@@ -80,6 +88,24 @@ class UploadSubmitService
     }
 
     /**
+     * What this request id already did, for a retried call.
+     *
+     * @return array{upload_batch: string, request_id: string, destination: array{kind: string, ulid: ?string}, results: list<array{ulid: string, status: string}>}|null
+     */
+    private function recorded(User $user, SubmitUploadsRequest $request): ?array
+    {
+        $prior = UploadSubmitRequest::query()->where('user_id', $user->id)->where('request_id', $request->requestId())->first();
+        if (! $prior instanceof UploadSubmitRequest) {
+            return null;
+        }
+        if (! hash_equals($prior->fingerprint, $request->fingerprint())) {
+            throw ValidationException::withMessages(['request_id' => __('This request id was used for a different Submit. Send a new one.')]);
+        }
+
+        return $prior->response;
+    }
+
+    /**
      * Read-only part of Submit, also used for owner confirmation. The caller
      * already holds the account lock. No batch or idempotency row is created.
      *
@@ -89,15 +115,20 @@ class UploadSubmitService
     {
         $destination = $request->destination();
         $target = $destination->strategy->lockForSubmit($user, $destination, $request);
+
+        return [$target, $this->planLocked($user, $request, $target)];
+    }
+
+    /** @return list<array{media: Media, action: string}> */
+    private function planLocked(User $user, SubmitUploadsRequest $request, LockedDestination $target): array
+    {
         $ulids = $request->mediaUlids();
         /** @var Collection<string, Media> $rows */
         $rows = Media::withTrashed()->where('user_id', $user->id)->whereIn('ulid', $ulids)
             ->with('character')->orderBy('id')->lockForUpdate()->get()
             ->keyBy('ulid');
 
-        $plan = $this->plan($user, $request, $target, $rows, $ulids);
-
-        return [$target, $plan];
+        return $this->plan($user, $request, $target, $rows, $ulids);
     }
 
     /**

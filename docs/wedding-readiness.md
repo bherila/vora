@@ -115,38 +115,52 @@ storage and transcoding on one computer, still with SQLite.
 
 ## Evidence and remaining work
 
-On 24 December 2026 at `fb9eedd`, the local rehearsal ran 20 guests, two
-transfers each, on a shared 4-core machine that also ran the synthetic guests.
-Its load average was about 2 to 3 before each run. Every run stored all 441
-files (131 MB) exactly once with exact quotas, and all visibility checks held.
-There were no 5xx responses and no failed jobs.
+On 28 December 2026 the local rehearsal ran 20 guests, two transfers each, on a
+shared 4-core machine that also ran the synthetic guests, with 16 PHP workers
+and 40 ms added to every storage request. "Before" is `f4acb96`; "after" reads
+storage before completion takes its locks. Both runs stored every file exactly
+once with exact quotas, all visibility checks held, and there were no 5xx
+responses or failed jobs.
 
-| | No storage delay, 8 PHP workers | 40 ms per storage request, 16 PHP workers |
+| SQLite, 200-photo burst | Before | After |
 | --- | --- | --- |
-| 200-photo burst, first reserve to last Submit | 24.5 s | 53.7 s |
-| Reserve, median / p95 / slowest | 1.9 / 3.8 / 4.9 s | 3.4 / 16.0 / 38.1 s |
-| Complete, median / p95 / slowest | 1.7 / 3.2 / 4.5 s | 2.3 / 7.7 / 12.7 s |
-| Submit, median / p95 | 0.2 / 0.5 s | 0.3 / 3.8 s |
-| 429s, all retried | 1 | 0 |
-| Oldest waiting job | 59 s | 90 s |
-| Background work done after the last Submit | 29 s | 81 s |
+| First reserve to last Submit | 49.0 s | 10.7 s |
+| Reserve, median / p95 / slowest | 3.2 / 11.5 / 16.2 s | 0.4 / 3.9 / 6.4 s |
+| Complete, median / p95 / slowest | 2.3 / 9.9 / 21.9 s | 0.4 / 1.8 / 3.4 s |
+| Submit, median / p95 | 0.1 / 2.2 s | 0.1 / 0.6 s |
 
-- With two guests, reserve and complete take about 0.1 s, so the rest is
-  waiting for a processor or for the database.
-- **Do not host a large Event on SQLite.** It allows one writer at a time, and
-  complete checks the stored files while its transaction is open. Slower
-  storage therefore holds up every guest. The slowest reserve used 38 of the
-  60 seconds the upload page waits.
-- MariaDB locks rows instead, so complete should hold up only that guest. A
-  reserve still locks the Event's row, so guests reserving in the same Event
-  take turns. That cost is unmeasured.
+The same day a temporary benchmark measured lock contention on the MariaDB 10.6
+service of CI's `sql` job. It ran the real reserve, complete and Submit requests
+for 20 guests in one Event from 20 or 40 PHP processes, with 40 ms per storage
+check. Two runs of each are shown or gave similar results.
+
+| MariaDB 10.6 | Before | After |
+| --- | --- | --- |
+| 20 guests press Submit together, five times: failed with a deadlock | 77 and 79 of 100 | 0 and 0 of 100 |
+| 200 photos through the upload page: slowest 5% of completes took at least | 0.37 s | 0.23 s |
+| 200 photos through the older direct Event endpoint | 42 s | 6 s |
+
+- **The upload page never locked the Event to finish a file.** It uploads
+  private drafts, so completing one held up only that guest's other transfers.
+  The older `POST /api/events/{event}/uploads` route did lock the Event during
+  the storage checks, and no longer does.
+- **Submit was the MariaDB problem.** Looking up an earlier attempt locked the
+  gap where its record would go, and guests holding the same gap deadlocked. The
+  upload page does not retry a Submit by itself, so those guests saw an error
+  and had to press it again. MariaDB undoes a refused
+  Submit completely. Reserving for
+  different destinations at once deadlocked the same way, but the page retries
+  that.
+- A reserve and a Submit still lock the Event's row briefly, so guests in one
+  Event take turns for those. Neither reads storage while it holds the row.
+- **Do not host a large Event on SQLite.** It still allows one writer at a time.
 - Up to a minute of queue age is expected: the scheduler starts the worker once
   a minute.
 
-The local run does not show MariaDB contention, a real web server, storage
-throughput or video transcoding, and its sign-in uses a stand-in provider.
-Still unproven: those four on staging, physical phones, venue Wi-Fi and
-playback on another guest's phone.
+Neither shows a real web server, storage throughput or video transcoding, the
+MariaDB service kept its files in memory, and sign-in used a stand-in provider.
+Still unproven: those on staging, physical phones, venue Wi-Fi and playback on
+another guest's phone.
 
 An earlier rehearsal, on 19 December 2026 at `2e6d908`, interleaved 20 guests'
 requests one at a time with simulated signing. Each guest had a 6 MB quota and
