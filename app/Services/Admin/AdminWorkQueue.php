@@ -10,6 +10,8 @@ use App\Models\Report;
 use App\Models\Story;
 use App\Models\User;
 use App\Services\Events\EventMediaQueries;
+use App\Services\Media\PhotoCopies;
+use App\Services\Media\VideoQueue;
 use App\Support\InstanceFeatures;
 use Throwable;
 
@@ -20,7 +22,7 @@ use Throwable;
  */
 class AdminWorkQueue
 {
-    public function __construct(private readonly EventMediaQueries $events, private readonly AttendeeAccess $access) {}
+    public function __construct(private readonly EventMediaQueries $events, private readonly AttendeeAccess $access, private readonly VideoQueue $videos, private readonly PhotoCopies $photos) {}
 
     /**
      * Each count is exactly what its row's link lists (see the links in
@@ -48,6 +50,8 @@ class AdminWorkQueue
             'media' => $media->count(),
             'media_requested' => Media::query()->inReviewQueue()->moderationStatus(ModerationStatus::Requested)->count(),
         ];
+        // Uploads that won't become viewable by themselves.
+        $counts['processing'] = $this->videos->needsYou() + $this->photos->unviewable();
         if ($eventsOn) {
             $counts['events'] = $this->events->awaitingReview($viewer)->count();
         }

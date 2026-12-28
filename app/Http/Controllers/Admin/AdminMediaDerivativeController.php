@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\MediaDerivativeKind;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\ScanMediaDerivativesRequest;
 use App\Http\Requests\Admin\SignDerivativeUploadRequest;
@@ -12,9 +13,9 @@ use App\Models\User;
 use App\Services\FileStorageService;
 use App\Services\Media\MediaDerivativeRebuildService;
 use App\Services\Media\MediaDerivativeScanner;
+use App\Services\Media\PhotoCopies;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -27,16 +28,16 @@ class AdminMediaDerivativeController extends Controller
     public function __construct(
         private readonly MediaDerivativeScanner $scanner,
         private readonly MediaDerivativeRebuildService $rebuilds,
+        private readonly PhotoCopies $photos,
     ) {}
-
-    public function index(): View
-    {
-        return view('admin.media-thumbnails');
-    }
 
     public function scan(ScanMediaDerivativesRequest $request): JsonResponse
     {
         $result = $this->scanner->scan($request->kind(), $request->cursor(), $request->limit(), $request->mediaType());
+        // The page looks through thumbnails first, then display copies.
+        if ($request->kind() === MediaDerivativeKind::Display && $result['next_cursor'] === null) {
+            $this->photos->recordCheck();
+        }
 
         return response()->json([
             'success' => true,

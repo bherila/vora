@@ -15,7 +15,7 @@ Two derivatives are made in the uploader's browser
 Both were best-effort at upload, so some media has none, and some has a key
 whose object is gone, empty or too large. Photos uploaded before display copies
 existed have none, and HEIC photos uploaded then have a display copy (their old
-preview) but no thumbnail. The admin tool and command below find those and
+preview) but no thumbnail. The admin page and command below find those and
 rebuild them in an administrator's browser with the same code.
 
 ## Finding them: `media:thumbnails:check`
@@ -59,30 +59,31 @@ they work, and [`media:rekey-opaque`](storage-and-buckets.md#re-keying-legacy-im
 moves them. Undersized thumbnails are not detected: that would mean downloading
 every thumbnail.
 
-## Rebuilding them: `/admin/media/thumbnails`
+## Rebuilding them: the Photos tab of Media processing
 
-Admin-only, like every other admin page (the `admin-only` ability). The page
-scans 100 media a request (`GET /api/admin/media/thumbnails/scan`, a cursor and at
-most 200 rows a call) and lists those with a reason, with their type, review
-state and the account behind them, personas included. **Thumbnails** and
-**Display copies** choose which derivative the page scans and rebuilds; changing
-it scans again from the start.
+Admin-only, like every other admin page (the `admin-only` ability):
+`/admin/media/processing?tab=photos` ([Media processing](media-processing.md)).
+It lists the photos that lack a copy by the database alone, 50 at a time
+(`GET /api/admin/media/processing/photos`). A copy that is recorded but not in
+storage can only be found by looking there:
 
-- **Scan next batch** replaces the list with the next 100 rows' findings.
-- **Scan to the end** scans on from the cursor, batch after batch, until the end
-  or until 200 items need attention, keeping listed items not yet tried. It
-  then stops so the list stays bounded; rebuild those and scan on.
-- **Rebuild**, **Rebuild selected** and **Rebuild all listed** queue items, two
-  at a time, with a status and error per item and a progress bar.
-- **Fix all** rebuilds the listed items, then scans on and rebuilds what each
-  batch finds, two at a time, until the end. It lists only the last 200 rows
-  and keeps totals: scanned, rebuilt, failed, video posters that need the
-  transcoder, other items skipped, and rows storage could not check.
-- **Stop** ends any of these at once: no request is made after it, items in
-  flight read as stopped, and a batch cut short is scanned again next time.
+- **Check all photos** scans thumbnails and then display copies, 100 photos a
+  request (`GET /api/admin/media/thumbnails/scan`, a cursor and at most 200 rows
+  a call), and adds what it finds to the list. It stops once it has found 200, so
+  that the list stays bounded: convert those and check again. A check starts from
+  the beginning each time.
+- **Convert all** makes every missing copy of every listed photo, two photos at a
+  time, and goes on with the next page until the end. Converted photos leave the
+  list; one that failed stays, with the reason. It keeps at most 200 rows on the
+  page, and its progress counts every photo.
+- **Stop** ends either at once: no request is made after it, and what was not
+  converted stays on the list.
 
-Scan requests start at least 2.5 seconds apart, however the page scans, so a
-long run stays under the scan limiter (30 a minute). Every request (scan,
+Videos with a missing poster are not listed there, because a browser can't
+rebuild those (below); `media:thumbnails:check` counts them.
+
+Scan requests start at least 2.5 seconds apart, so a long run stays under the
+scan limiter (30 a minute). Every request (scan,
 start, source, upload signing, storage PUT, complete) is retried up to three
 times on 429, 502, 503 or 504, or when no answer arrived, waiting as long as
 `Retry-After` says (seconds or a date) or backing off exponentially with jitter,
@@ -158,7 +159,7 @@ completion is refused with `409` and its upload deleted.
 
 ### Videos
 
-Video posters are listed but not rebuilt (`needs_transcoder`). Videos have no
+Video posters are found by the scan but not rebuilt (`needs_transcoder`). Videos have no
 display copy. Building a poster
 in the browser means decoding and seeking the video, and that is not reliable
 here: originals are often HEVC or ProRes `.mov` files a browser cannot decode,

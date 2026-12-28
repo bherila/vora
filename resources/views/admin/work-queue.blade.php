@@ -28,6 +28,7 @@
           'appeals' => [__('Appeals'), __('Appeals to answer'), __('A suspended or restricted person asked for another look'), 'mail', route('admin.users', ['status' => 'appeals'], false)],
           'media' => [__('Media'), __('Media ready for review'), isset($queueCounts['events']) ? __('New photos and videos, apart from Event uploads') : __('New photos and videos'), 'image', route('admin.media', ['status' => 'pending'] + (isset($queueCounts['events']) ? ['events' => 'hide'] : []), false)],
           'media_requested' => [__('Hidden media'), __('Review requests for hidden media'), __('An owner asked for another look at something an admin hid'), 'eye-off', route('admin.media', ['status' => 'requested'], false)],
+          'processing' => [__('Media processing'), __('Uploads that are stuck'), __('Videos and photos that won’t become viewable by themselves'), 'images', route('admin.media-processing', [], false)],
           'events' => [__('Event uploads'), __('Event uploads awaiting review'), __('New photos and videos added to Events'), 'calendar-check', route('events.index', ['review' => 1], false)],
           'stories' => [__('Stories'), __('Stories awaiting review'), __('New or changed stories'), 'book-open', route('admin.stories', ['status' => 'pending'], false)],
           'posts' => [__('Posts'), __('Posts awaiting review'), __('New feed posts'), 'message-square-text', route('admin.posts', ['status' => 'pending'], false)],
@@ -36,7 +37,7 @@
         ];
         $waiting = array_filter($queueCounts);
         // Usually empty, so they are only worth a mention when something waits.
-        $clear = array_diff_key($queueCounts, $waiting, ['users' => 0, 'appeals' => 0, 'media_requested' => 0, 'interests' => 0]);
+        $clear = array_diff_key($queueCounts, $waiting, ['users' => 0, 'appeals' => 0, 'media_requested' => 0, 'processing' => 0, 'interests' => 0]);
         $hidden = array_diff_key(['events' => __('Event uploads'), 'stories' => __('Stories'), 'posts' => __('Feed posts'), 'interests' => __('Interest requests')], $queueCounts);
       @endphp
       @if ($waiting === [])
@@ -49,7 +50,7 @@
         <x-ui::rows>
           @foreach ($waiting as $key => $count)
             @php([, $label, $description, $icon, $href] = $queues[$key])
-            <x-ui::row-link :href="$href" :label="$label" :description="$description" :icon="$icon" :tone="$key === 'reports' ? 'alert' : 'accent'" :count="$count" :count-label="__('waiting for review')" />
+            <x-ui::row-link :href="$href" :label="$label" :description="$description" :icon="$icon" :tone="$key === 'reports' ? 'alert' : 'accent'" :count="$count" :count-label="$key === 'processing' ? __('stuck') : __('waiting for review')" />
           @endforeach
         </x-ui::rows>
       @endif

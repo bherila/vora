@@ -36,15 +36,17 @@ see [media/storage-and-buckets.md](media/storage-and-buckets.md)):
 | Role (env var) | Purpose | App access | Transcoder access |
 | --- | --- | --- | --- |
 | video source (`AWS_BUCKET`) | raw uploaded videos (transcoder source) | read/write | read-only |
-| HLS output (`HLS_BUCKET`) | HLS renditions (transcoder output) | read; delete only for PDQ image mappings | read/write |
+| HLS output (`HLS_BUCKET`) | HLS renditions (transcoder output) | read and list; delete only PDQ image mappings and `errors/` | read/write |
 
 - The HLS-output bucket has a **CORS** policy allowing `GET`/`HEAD` from any
   origin, required for hls.js to fetch segments via cross-origin XHR. (The
   presigned, expiring segment URL is the access capability; CORS only lets a
   browser that already holds one read the bytes.)
 - Two **least-privilege** scoped R2 API tokens back this:
-  - **vora app** — RW on the video-source bucket, read/delete on the HLS-output
-    bucket for reference-aware permanent cleanup.
+  - **vora app** — RW on the video-source bucket, read/list/delete on the
+    HLS-output bucket: it deletes a photo's PDQ mapping on permanent cleanup, and
+    a video's failure record when an administrator tries it again
+    ([Media processing](media/media-processing.md)).
   - **vora transcoder** — read on the video-source bucket, RW on the HLS-output bucket.
 
 ### Transcoder output layout (in the HLS-output bucket)
@@ -54,7 +56,13 @@ by-id/<contentId>/master.m3u8          ← multivariant playlist
 by-id/<contentId>/<rung>/index.m3u8    ← media playlist per rung (e.g. 720p/)
 by-id/<contentId>/<rung>/init_*.mp4     + seg_*.m4s   ← CMAF fMP4 segments
 mappings/<source-key>.json             ← { contentId, hlsRoot, … } lookup by source path
+status/<worker>.json                   ← whether a worker runs, and on what
+errors/<source-key>.json               ← a source that failed, and how often
+cloud-jobs/<id>/…                      ← a video being encoded in the cloud
 ```
+
+The app reads the last three for **Admin → Media processing**. They are never
+served to players.
 
 `contentId` is `sha256:<hash-of-source-bytes>`, so identical uploads share one
 output and are deduplicated automatically.

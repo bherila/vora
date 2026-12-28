@@ -120,6 +120,12 @@ bucket.
 > (`CLEANUP_DELETED_SOURCES=true` in its environment). If it is off, transcoded
 > output is retained indefinitely after sources are deleted.
 
+## What is waiting, and what failed
+
+**Admin → Media processing** shows every video that is not encoded yet, from the
+row and from the transcoder's `status/`, `errors/` and `cloud-jobs/` objects, and
+can have a failed one tried again. See [media-processing.md](media-processing.md).
+
 ## Duplicate and near-duplicate videos
 
 Resolving a video's content ID raises two per-owner review flags
