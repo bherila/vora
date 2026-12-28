@@ -43,14 +43,32 @@ class VideoWorkerWaker
         if (! is_string($url) || $url === '') {
             return;
         }
+        $hasToken = is_string($token) && $token !== '';
+        if ($hasToken && ! self::keepsTokenPrivate($url)) {
+            Log::warning('Video worker wake skipped: its token is only sent to an https or loopback address.', ['worker' => $worker]);
+
+            return;
+        }
         try {
             $request = Http::timeout(2)->connectTimeout(2);
-            if (is_string($token) && $token !== '') {
+            if ($hasToken) {
                 $request = $request->withToken($token);
             }
             $request->post($url)->throw();
         } catch (\Throwable $e) {
             Log::warning('Video worker wake failed.', ['worker' => $worker, 'error' => $e->getMessage()]);
         }
+    }
+
+    private static function keepsTokenPrivate(string $url): bool
+    {
+        $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+
+        return match (strtolower((string) parse_url($url, PHP_URL_SCHEME))) {
+            'https' => true,
+            'http' => in_array($host, ['localhost', '[::1]'], true)
+                || (str_starts_with($host, '127.') && filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false),
+            default => false,
+        };
     }
 }

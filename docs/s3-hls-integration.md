@@ -100,8 +100,9 @@ starts, and further videos wait behind a long one. To start encoding soon
 after an upload, run the transcoder as a long-lived service instead (`WAKE_HTTP_ADDR`
 and `WAKE_HTTP_TOKEN`, with `POLL_FALLBACK_SECONDS` as the safety net) and point
 the app at it with `MEDIA_TRANSCODER_WAKE_URL` and `MEDIA_TRANSCODER_WAKE_TOKEN`.
-Reach the endpoint over loopback or https only, because the token travels as a
-bearer header. A cron run that overlaps the service exits on the
+Reach the endpoint over loopback or https: vora doesn't send the token to any
+other address and logs a warning instead. The frame worker's wake follows the
+same rule. A cron run that overlaps the service exits on the
 destination-bucket lock.
 
 Source deletions are reaped by the transcoder's reference-counted cleanup pass

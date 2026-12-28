@@ -302,7 +302,7 @@ return [
     | calls it as soon as a video or Live clip has the review copy the
     | transcoder encodes, instead of leaving it for the next scheduled scan.
     | The token must match the transcoder's WAKE_HTTP_TOKEN. Use a loopback or
-    | https address: the token is sent as a bearer header.
+    | https address: the token is not sent to any other.
     |
     */
 
