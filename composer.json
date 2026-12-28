@@ -12,8 +12,8 @@
         "php": "^8.5",
         "aws/aws-php-sns-message-validator": "^1.10",
         "bherila/auth-laravel": "^0.35.4",
-        "bherila/auth-manager": "0.1.57",
-        "bherila/ui": "^0.2.1",
+        "bherila/auth-manager": "0.1.58",
+        "bherila/ui": "^0.3.1",
         "erusev/parsedown": "^1.8.0",
         "laravel-notification-channels/webpush": "^13.0.1",
         "laravel/framework": "^13.46.0",
@@ -115,12 +115,12 @@
             "type": "package",
             "package": {
                 "name": "bherila/auth-manager",
-                "version": "0.1.57",
+                "version": "0.1.58",
                 "type": "project",
                 "require": {
                     "php": "^8.5",
-                    "bherila/auth-laravel": "^0.35.1",
-                    "bherila/ui": "^0.2.1",
+                    "bherila/auth-laravel": "^0.35.4",
+                    "bherila/ui": "^0.3.0",
                     "firebase/php-jwt": "^7.3",
                     "laravel/framework": "^13.46.0",
                     "laravel/passport": "^13.13",
@@ -146,14 +146,14 @@
                 },
                 "dist": {
                     "type": "zip",
-                    "url": "https://github.com/bherila/auth-manager/releases/download/v0.1.57/auth-manager-source-v0.1.57.zip",
-                    "reference": "9afe04f3e496f9364a57c219f80986df12c07de2",
-                    "shasum": "28d5bc1e6953b0ced580fc1f141ab6f314c67f8a"
+                    "url": "https://github.com/bherila/auth-manager/releases/download/v0.1.58/auth-manager-source-v0.1.58.zip",
+                    "reference": "15d33dbeb1c9c2ee2e5a9403997a6edb6ce9b28d",
+                    "shasum": "f10461364b2f1b5839731ae4015020688d4402d4"
                 },
                 "source": {
                     "type": "git",
                     "url": "https://github.com/bherila/auth-manager.git",
-                    "reference": "9afe04f3e496f9364a57c219f80986df12c07de2"
+                    "reference": "15d33dbeb1c9c2ee2e5a9403997a6edb6ce9b28d"
                 }
             }
         }
