@@ -60,7 +60,7 @@ describe('Event form', () => {
     expect(screen.getByRole('checkbox', { name: 'Alex' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Sam' })).not.toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Save event' }));
-    await waitFor(() => expect(fetchWrapper.patch).toHaveBeenCalledWith('/api/admin/events/event-one', expect.objectContaining({ member_ids: [3] })));
+    await waitFor(() => expect(fetchWrapper.patch).toHaveBeenCalledWith('/api/admin/events/event-one', expect.objectContaining({ member_ids: [3], known_member_ids: [3, 99] })));
   });
 
   it('offers the capture-time rule only once the event has a start and an end', async () => {

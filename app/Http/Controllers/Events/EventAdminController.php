@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Events;
 
+use App\Enums\EventVisibility;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Events\EventSettingsRequest;
 use App\Http\Requests\Events\EventUpdateRequest;
@@ -10,6 +11,7 @@ use App\Models\User;
 use App\Services\Admin\AttendeeAccess;
 use App\Services\Events\EventPresenter;
 use App\Services\Events\EventSettings;
+use App\Services\Events\GuestLinks;
 use App\Support\BlockGraph;
 use App\Support\Locales;
 use Carbon\CarbonImmutable;
@@ -101,11 +103,16 @@ class EventAdminController extends Controller
             // The same rule as Manage attendees: current members may stay or be
             // removed, and only people who qualify can be added.
             $current = $event->exists ? $event->members()->pluck('users.id')->all() : [];
+            // Guests can join with the guest link while the form is open. The form says whom it
+            // knew about, and anyone else stays.
+            if (isset($data['known_member_ids'])) {
+                $ids = array_values(array_unique([...$ids, ...array_diff($current, array_map('intval', $data['known_member_ids']))]));
+            }
             foreach ($users->whereIn('id', array_diff($ids, $current)) as $added) {
                 $blocker = $this->access->membershipBlocker($added);
                 abort_if($blocker !== null, 422, Locales::sentences(__(':name can’t be added to an Event yet.', ['name' => $added->display_name]), $this->access->message($blocker ?? '')));
             }
-            $fields = Arr::except($data, ['member_ids']);
+            $fields = Arr::except($data, ['member_ids', 'known_member_ids']);
             foreach (['starts_at', 'ends_at'] as $field) {
                 if (isset($fields[$field])) {
                     $fields[$field] = CarbonImmutable::parse($fields[$field])->utc();
@@ -126,6 +133,10 @@ class EventAdminController extends Controller
             $event->save();
             if (array_key_exists('member_ids', $data)) {
                 $event->members()->sync($ids);
+                // An Event open to everyone has no guest list to be taken off.
+                if ($event->visibility === EventVisibility::Specific) {
+                    app(GuestLinks::class)->keepOut($event, array_diff($current, $ids));
+                }
             }
 
             return $event->refresh()->load('members:id');

@@ -13,6 +13,11 @@ export function eventFormHref(ulid: string | null, from = '/events'): string {
   return from === '/events' ? href : `${href}?from=${encodeURIComponent(from)}`;
 }
 
+/** The page where an organizer makes the Event's one link for all guests. */
+export function eventGuestLinkHref(ulid: string): string {
+  return `/events/${encodeURIComponent(ulid)}/guest-link`;
+}
+
 /**
  * Where the event form goes back to: the Events view or organizer page the
  * admin came from, taken from `?from=` or a same-origin referrer. Anything

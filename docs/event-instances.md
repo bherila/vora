@@ -338,7 +338,8 @@ name and email the same way, with `%` and `_` matched literally.
 
 Account signup invitations and Event membership are separate. A joining link or
 an email invitation does not grant selected-attendee access. Organizers manage
-those grants inside the app after account admission.
+those grants inside the app after account admission. An Event's
+[guest link](#guest-links) does both.
 
 ## Only photos taken during the Event
 
@@ -517,7 +518,7 @@ An Event joining URL is not a personal signup invitation. Restricted and missing
 Events reveal no Event name, location, or membership before admission and return
 the same not-found response to unauthorized users.
 
-There are no signup links or public sign-ups here: an attendee needs an account at
+There are no public sign-ups here. Except through a [guest link](#guest-links), an attendee needs an account at
 the identity provider with access to this application (see the README). Organizers
 grant that by inviting the attendee's email address from **Invites**, which the
 provider emails, or at the provider directly. A joining link still remembers its
@@ -536,6 +537,39 @@ in the browser where you sign in; it will restore the Event destination without
 transferring a login or granting access. Keep the joining link until admission
 is complete. See [Event UX validation](event-ux-validation.md) for phone/pilot
 checks.
+
+### Guest links
+
+One link, also as a QR code to print, signs guests up and puts them on an Event's
+guest list. An organizer makes it on `/events/{ULID}/guest-link` (the QR code button
+on the Event), choosing how many guests can join (up to 500) and the last day it
+works, by default a week after the Event ends. Each Event has at most one. Replacing
+it or turning it off ends the old link and its printed copies at once; guests who
+already joined stay.
+
+`/join/event/{code}` is the page it opens. Anyone with a working link sees the
+Event's name and date there, and nothing else about it. Opening it joins nothing, so
+link previews use up no place. Someone new goes on to the identity provider to sign
+up; someone signed in joins with one press. The page is not cached or indexed and
+sends no referrer.
+
+The link is an invite code at the identity provider (`App\Services\Events\GuestLinks`),
+which admits new people with it and enforces its limit and last day. vora keeps the
+code encrypted in `event_guest_links`, and deletes it from there once the link is
+over. Who used it is learned at each person's sign-in, whichever browser they signed
+up in, and from the provider's record of uses every minute (`events:sync-guest-links`)
+in case a sign-in could not read it.
+
+A guest is added once their account can join an Event, such as after giving a birth
+date. `event_guest_joins` records that, so each person is added only once: someone an
+organizer removes from the guest list cannot come back with that link or a later one,
+though an organizer can add them again. Saving the Event form keeps guests who joined
+while it was open.
+
+It needs the provider set up as for [invitations](provider-invites.md), an active
+access list for this application, and this application in the provider's
+`AUTH_MANAGER_APPLICATION_ADMINISTRATION`. It does not need the invite rules, and
+spends nobody's invites.
 
 ## Deployment target
 

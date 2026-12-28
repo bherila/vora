@@ -50,6 +50,10 @@ final class AdminActivityLog
 
     public const EVENT_ACCESS_CHANGED = 'admin_event_access_changed';
 
+    public const GUEST_LINK_MADE = 'admin_guest_link_made';
+
+    public const GUEST_LINK_TURNED_OFF = 'admin_guest_link_turned_off';
+
     public const REPORT_ACTED = 'admin_report_acted';
 
     public const CONTENT_RESTORED = 'admin_content_restored';

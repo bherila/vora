@@ -45,6 +45,11 @@ enforces are listed under "Security invariants" in [AGENTS.md](AGENTS.md).
   them, in the Attendees directory, search, attendee pages and Library recipient choices. A
   guest of one wedding cannot find guests invited only to another. An Event open to all
   attendees is shared by everyone. Blocking hides a person even when they share an Event.
+- **An Event's guest link is a bearer secret.** Whoever has it sees the Event's name and date,
+  and can sign up and join until it is full, expires or is turned off, so a photo of the printed
+  QR code is enough. The identity provider enforces those limits. Organizers see everyone who
+  used it, and someone they remove cannot rejoin with a link from the same account
+  ([docs/event-instances.md](docs/event-instances.md#guest-links)).
 
 ## Signed URLs and storage
 

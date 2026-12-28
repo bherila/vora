@@ -118,7 +118,9 @@ control.
   direct asset URLs. A hidden Event answers exactly as a missing one, and Event
   URLs on a site without Events answer the same 404. Guests discover only
   people who share an Event with them, so a restricted Event's guests stay
-  hidden from everyone outside it.
+  hidden from everyone outside it. The one exception is the Event's own
+  [guest link](../event-instances.md#guest-links): while it works, whoever has it
+  sees the Event's name and date, and can join.
 - **Stale reads are bounded.** A change applies on the next request or job,
   and within `SiteFeatures::CACHE_SECONDS` (60 s) at worst. A page loaded
   before the change keeps its links, but the server re-checks every request,

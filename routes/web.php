@@ -143,7 +143,8 @@ Route::post('/api/locale', [LocaleController::class, 'update'])->middleware('thr
 // The identity provider returns here. Not guest-only: the package refuses a
 // response for a flow this session did not start.
 Route::get('/oauth/callback', [ProviderLoginController::class, 'callback'])
-    ->middleware('throttle:30,1,oauth-callback')->name('oauth.callback');
+    // Per address, which a room of guests signing in together shares.
+    ->middleware('throttle:120,1,oauth-callback')->name('oauth.callback');
 
 // Outside `auth`: a page left open past its session must still end the
 // provider's session, or the next sign-in returns without a prompt.

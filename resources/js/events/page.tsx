@@ -1,4 +1,4 @@
-import { CalendarPlus, ChevronDown, FolderHeart, ImagePlus, LayoutGrid, Link2, List, Pencil, Pin, RefreshCw, SlidersHorizontal, Star, Tags, Users } from 'lucide-react';
+import { CalendarPlus, ChevronDown, FolderHeart, ImagePlus, LayoutGrid, Link2, List, Pencil, Pin, QrCode, RefreshCw, SlidersHorizontal, Star, Tags, Users } from 'lucide-react';
 import { type MouseEvent, type PointerEvent, type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { toast, Toaster } from 'sonner';
@@ -18,7 +18,7 @@ import { CuratorEditor, EventMediaDialog } from '@/events/EventDialogs';
 import { EventPhotoEditor, mergeable } from '@/events/EventPhotoEditor';
 import { EventTagEditor, TagFilters } from '@/events/EventTags';
 import { pendingUpload, useGridReview } from '@/events/GridReview';
-import { eventFormHref } from '@/events/links';
+import { eventFormHref, eventGuestLinkHref } from '@/events/links';
 import { EVENT_REFRESH_LIMIT, eventMediaStatus, eventRefreshDelay, isShared, mediaNeedsRefresh } from '@/events/media-status';
 import { PinnedMedia, type PinToggle } from '@/events/PinnedMedia';
 import type { ReviewAction } from '@/events/ReviewPanel';
@@ -840,6 +840,7 @@ export function EventsPage() {
             </>}
           </div>
           {selectedEvent && <Button variant="ghost" size="icon" aria-label={t('Copy joining link')} title={t('Copy joining link')} onClick={() => void copyJoiningLink()}><Link2 aria-hidden="true" /></Button>}
+          {selectedEvent?.can_manage && <Button asChild variant="ghost" size="icon"><a href={eventGuestLinkHref(selectedEvent.ulid)} aria-label={t('Guest link and QR code')} title={t('Guest link and QR code')}><QrCode aria-hidden="true" /></a></Button>}
           {selectedEvent?.can_manage && <Button asChild variant="ghost" size="icon"><a href={eventFormHref(selectedEvent.ulid, returnPath)} aria-label={t('Edit event')} title={t('Edit event')}><Pencil aria-hidden="true" /></a></Button>}
           <Button ref={filterButton} variant="ghost" size="icon" className="relative" aria-label={t('Filter media')} title={t('Filter media')} aria-expanded={filtersVisible} aria-controls="event-media-filters" onClick={() => setFiltersOpen((value) => !(value ?? searchActive))}><SlidersHorizontal aria-hidden="true" />{filtersActive && <span aria-hidden="true" className="absolute right-1.5 top-1.5 size-2 rounded-full bg-primary" />}</Button>
           <Button variant="ghost" size="icon" aria-label={t('Check for updates')} title={t('Check for updates')} onClick={refresh}><RefreshCw aria-hidden="true" /></Button>

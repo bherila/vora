@@ -41,6 +41,9 @@ class EventUpdateRequest extends FormRequest
             // EventAdminController checks eligibility for additions under lock.
             // Current members may stay even if they no longer qualify.
             'member_ids.*' => ['integer', 'distinct', Rule::exists('users', 'id')->whereNull('deleted_at')],
+            // The guest list the form was loaded with. Without it, member_ids replaces the list.
+            'known_member_ids' => ['sometimes', 'array', 'max:1000'],
+            'known_member_ids.*' => ['integer', 'distinct'],
         ];
     }
 

@@ -115,7 +115,7 @@ export function EventForm({ event, attendees, onSaved, onDirtyChange, onBusyChan
     setBusy(true);
     setError('');
     try {
-      const body = { name: name.trim(), description: description.trim() || null, timezone: timezone.trim(), starts_at: startsAt ? new Date(startsAt).toISOString() : null, ends_at: endsAt ? new Date(endsAt).toISOString() : null, visibility, original_downloads: originalDownloads, discussions_enabled: discussions, member_ids: visibility === 'specific' ? members : [], capture_window_hours: captureWindow };
+      const body = { name: name.trim(), description: description.trim() || null, timezone: timezone.trim(), starts_at: startsAt ? new Date(startsAt).toISOString() : null, ends_at: endsAt ? new Date(endsAt).toISOString() : null, visibility, original_downloads: originalDownloads, discussions_enabled: discussions, member_ids: visibility === 'specific' ? members : [], ...(event && { known_member_ids: event.member_ids ?? [] }), capture_window_hours: captureWindow };
       const response = (event
         ? await fetchWrapper.patch(`/api/admin/events/${encodeURIComponent(event.ulid)}`, body)
         : await fetchWrapper.post('/api/admin/events', body)) as { data: EventProfile };

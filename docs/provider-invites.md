@@ -53,6 +53,9 @@ Only the person who made a link sees its address; administrators see that it exi
 it. An agent connection never sees links. The provider and auth-laravel releases need personal
 invite links; with an older provider, **Make a link** reports that invitations are unavailable.
 
+To invite everyone to one Event with a single link, use the Event's
+[guest link](event-instances.md#guest-links) instead.
+
 ### Agent access
 
 Choose **Invitation access only** on `/uploads/agent`. Revoke any current manual

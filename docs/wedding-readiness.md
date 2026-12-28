@@ -30,16 +30,21 @@ guests' uploads exist only in the upload buckets.
   savings from deduplication. The 100 MiB phone recovery ceiling limits local
   copies and cumulative writes. It does not cap the selection or server usage.
 - Sign-in limits count by network address, so everyone on the venue's Wi-Fi
-  shares them: 30 sign-in callbacks a minute here, and at the provider 20
+  shares them: 120 sign-in callbacks a minute here, and at the provider 20
   password sign-ins, 10 emailed-code requests and 5 new sign-ups a minute, with
   20 sign-ups an hour by default (`AUTH_MANAGER_SIGN_UP_PER_IP_PER_HOUR`). Ask
   guests to sign up and sign in before the day; mobile data is the fallback.
+- A [guest link](event-instances.md#guest-links) follows the provider's limits for
+  invite links instead of sign-ups. For a room of guests to use one at once, the
+  provider needs a release that counts live links by their number of places. Print the QR
+  code only once the number of guests and the last day are right: replacing the
+  link ends the printed copies.
 
 ## Run a guest rehearsal
 
 | Check | What to verify | If it fails |
 | --- | --- | --- |
-| Join | A signed-out member follows the actual QR flow through sign-in to the intended wedding. A second approved account outside the guest list cannot see the restricted Event. | Check email verification, approval and selected membership in **Manage attendees**. A joining link alone grants no restricted membership. Pause distribution if an outsider gets access. |
+| Join | A signed-out member follows the actual QR flow through sign-in to the intended wedding. A second approved account outside the guest list cannot see the restricted Event. | Check email verification, approval and selected membership in **Manage attendees**. A joining link alone grants no restricted membership; a guest link does, for as many guests as it allows. Pause distribution if an outsider gets access. |
 | Burst | Start ten photos per guest together, then add a short video. Record first transfer, last upload, Submit, review and playable video times separately. Count retries, 429s, failures, missing files and duplicate contributions. | Respect Retry-After. If the venue is saturated, invite smaller groups to upload later and keep originals. If the queue grows after arrivals stop, have the operator check workers before inviting more guests. |
 | Return | Interrupt Wi-Fi, switch networks, lock and reopen. Verify the original account sees confirmed progress. Test loss of a Submit response around the [100-file boundary](../resources/js/media/uploadGridApi.ts) with a 101-file batch. | Return to the same account and batch, check the remaining files and retry only those requested. Reconfirm destination and audience before Submit. Never clear local copies as a first response. |
 | Audience | Compare uploader, attendee and outsider views before Submit, while awaiting review and after approval. Confirm a private chat attachment creates no Event contribution. Check original-download permissions separately. | Hold approval if the audience or preview differs. For an unintended publication, remove it from view using moderation and check again as a regular attendee. Revoking membership alone can leave private Saves accessible. |

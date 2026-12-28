@@ -50,6 +50,12 @@ class EventAccess
             : $event->members()->where('users.id', $viewer->id)->exists();
     }
 
+    /** Whether $viewer may manage this Event's guests and its guest link. */
+    public function canManage(User $viewer, ?Event $event): bool
+    {
+        return $viewer->isAdmin() && $this->canView($viewer, $event);
+    }
+
     /**
      * Whether $viewer may download $media's original file (single download,
      * ZIP, or a saved Library copy). Callers check that the viewer can see the
