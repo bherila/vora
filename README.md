@@ -78,8 +78,9 @@ The transcoder is a separate program with its own
 [system requirements](https://github.com/bherila/s3-hls-transcoder#system-requirements).
 How soon a video plays depends on what its host allows:
 
-- **An always-running process**: vora wakes it after each upload
-  (`MEDIA_TRANSCODER_WAKE_URL`), and encoding starts within seconds.
+- **An always-running process**: vora wakes it once an upload has been copied for
+  review (`MEDIA_TRANSCODER_WAKE_URL`), usually within a minute or so. Encoding
+  then starts unless other videos are ahead of it.
 - **Cron only**: leave `MEDIA_TRANSCODER_WAKE_URL` empty. A video waits for the
   next cron run.
 - **No long processes, or no ffmpeg**: the transcoder can hand the encoding to

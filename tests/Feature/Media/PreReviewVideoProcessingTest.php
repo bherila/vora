@@ -267,6 +267,19 @@ class PreReviewVideoProcessingTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    public function test_a_copy_made_after_the_response_wakes_the_transcoder(): void
+    {
+        config(['queue.default' => 'sync']);
+        $this->configureTranscoderWake();
+        $owner = User::factory()->approved()->create();
+        $video = $this->upload($owner, state: 'uploading');
+
+        $this->actingAs($owner)->postJson("/api/media/{$video->id}/complete")->assertOk();
+
+        $this->assertNotNull($video->fresh()->reviewed_object_key);
+        Http::assertSentCount(1);
+    }
+
     public function test_only_copies_the_transcoder_encodes_wake_it(): void
     {
         $this->configureTranscoderWake();
