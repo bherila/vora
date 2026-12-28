@@ -65,10 +65,12 @@ about the invitation (see [below](#how-invitations-show-their-status)), or at th
 
 Turning the choice on or off is recorded as `invitation_admin_changed`. Giving the right is recorded as
 `application_admin_changed`, like a change made by hand, naming the administrator who chose it.
-Joining without it is recorded as `invitation_admin_declined`.
+Joining without it is recorded as `invitation_admin_declined`. If the account of the administrator who
+chose it has been purged, the choice went with it: the person joins without the right and nothing is recorded.
 
-If the provider cannot be reached at sign-in, the person still gets in and the scheduled check gives
-them the right within about ten minutes.
+If the provider cannot be reached at sign-in, the person still gets in. The scheduled check asks again
+every ten minutes and gives them the right once the provider answers. More than 30 days after the
+invitation expired it no longer asks, and their next sign-in does.
 
 ### Invite links
 
