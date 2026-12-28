@@ -355,9 +355,9 @@ built.
 `php artisan media:thumbnails:check` (read-only) counts media whose thumbnail
 is missing, gone, empty, oversized or has no reviewed copy;
 `--kind=display` checks display copies instead (only photos that should have
-one: HEIC, or larger than 2048 px or 1 MiB, and not a GIF). The admin page
-**Thumbnails** (`/admin/media/thumbnails`) rebuilds either kind in the
-administrator's browser, with a new key each time. See
+one: HEIC, or larger than 2048 px or 1 MiB, and not a GIF). The **Photos** tab of
+**Media processing** (`/admin/media/processing?tab=photos`) rebuilds either kind
+in the administrator's browser, with a new key each time. See
 [Rebuilding thumbnails](thumbnail-rebuild.md).
 
 ## Selected saves and downloads

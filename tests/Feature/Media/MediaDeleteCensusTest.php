@@ -15,6 +15,8 @@ final class MediaDeleteCensusTest extends TestCase
             // The disk adapter implements the primitive. AppIcon only clears
             // the local generated branding directory. ErasableBackupBucket's one
             // delete is from the backup bucket, with a key typed in for one run.
+            // VideoWorkerRecords' one delete is the transcoder's note that a
+            // video failed, always below errors/ and never a media object.
             if (in_array($path, ['Services/FileStorageService.php', 'Services/Media/MediaObjectService.php'], true)) {
                 continue;
             }
@@ -24,6 +26,9 @@ final class MediaDeleteCensusTest extends TestCase
             }
             if ($path === 'Services/Media/Backup/ErasableBackupBucket.php') {
                 $source = str_replace('$this->client->deleteObject([\'Bucket\' => $this->bucket, \'Key\' => $key])', '', $source);
+            }
+            if ($path === 'Services/Media/VideoWorkerRecords.php') {
+                $source = str_replace('$this->storage->deleteFile($this->disk(), $this->failureKey($sourceKey))', '', $source);
             }
             if (preg_match('/(?:->|(?<!File)::)\s*(?:deleteFile|deleteObjects?|deleteDirectory)\s*\(|Storage::[^;]+?->delete\s*\(|Storage::delete\s*\(|\$(?:disk|storage|filesystem)->delete\s*\(/s', $source)) {
                 $violations[] = $path;

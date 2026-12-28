@@ -309,6 +309,11 @@ return [
     'transcoder_wake_url' => env('MEDIA_TRANSCODER_WAKE_URL'),
     'transcoder_wake_token' => env('MEDIA_TRANSCODER_WAKE_TOKEN'),
 
+    // Admin → Media processing says a transcoder started by cron has stopped
+    // after this many minutes without a sign of life: more than its schedule's
+    // interval. A long-running one states its own.
+    'transcoder_silent_after_minutes' => (int) env('MEDIA_TRANSCODER_SILENT_AFTER_MINUTES', 60),
+
     /*
     |--------------------------------------------------------------------------
     | Video moments

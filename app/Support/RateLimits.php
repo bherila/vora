@@ -44,6 +44,16 @@ final class RateLimits
     ];
 
     /**
+     * Admin → Media processing, per administrator: its polls (one every eight
+     * seconds for each open tab) and photo pages, and "Try again", which
+     * deletes an object and wakes the transcoder.
+     */
+    public const ADMIN_MEDIA_PROCESSING_PER_MINUTE = [
+        'admin-media-processing' => 120,
+        'admin-transcode-retry' => 30,
+    ];
+
+    /**
      * Private reserves (POST /api/uploads) and selection checks (POST
      * /api/uploads/duplicates) per account and destination kind, each kind in
      * its own bucket so a large event upload does not hold up a Library one.
@@ -182,6 +192,12 @@ final class RateLimits
             ], 429, $headers)));
 
         foreach (self::ADMIN_DERIVATIVE_PER_MINUTE as $name => $perMinute) {
+            RateLimiter::for($name, fn (Request $request): Limit => Limit::perMinute($perMinute)->by($name.':'.($request->user() !== null
+                ? 'user:'.$request->user()->getAuthIdentifier()
+                : 'ip:'.$request->ip())));
+        }
+
+        foreach (self::ADMIN_MEDIA_PROCESSING_PER_MINUTE as $name => $perMinute) {
             RateLimiter::for($name, fn (Request $request): Limit => Limit::perMinute($perMinute)->by($name.':'.($request->user() !== null
                 ? 'user:'.$request->user()->getAuthIdentifier()
                 : 'ip:'.$request->ip())));
