@@ -259,6 +259,24 @@ class EventGuestLinkTest extends TestCase
         $this->assertTrue($this->isGuest($guest));
     }
 
+    public function test_someone_who_used_the_link_is_still_added_after_it_is_turned_off_and_the_event_restricted(): void
+    {
+        app(SettingsService::class)->set('minimum_age', 18);
+        $this->event->update(['visibility' => 'everyone']);
+        $link = $this->make();
+        $this->usedAtProvider($link, '42');
+        $this->visitor()->signIn()->assertRedirect(route('age.eligibility', [], false));
+        $guest = User::query()->where('oauth_subject', '42')->sole();
+
+        $this->visitor()->signedIn($this->admin)->deleteJson($this->api(), ['link' => $link->id])->assertOk();
+        $this->patchJson('/api/admin/events/'.$this->event->ulid, ['visibility' => 'specific', 'member_ids' => [], 'known_member_ids' => []])->assertOk();
+        $this->getJson($this->api())->assertJsonPath('data.link', null)->assertJsonPath('data.guests.0.state', 'needs_birth_date');
+
+        $guest->forceFill(['birth_date' => '1990-01-01'])->save();
+        app(GuestLinks::class)->settle($guest->fresh());
+        $this->assertTrue($this->isGuest($guest));
+    }
+
     public function test_a_guest_the_sign_in_could_not_read_is_added_by_the_scheduled_read(): void
     {
         app(SettingsService::class)->set('minimum_age', '');

@@ -638,7 +638,13 @@ date. `event_guest_joins` records that, so each person is added only once: someo
 organizer removes from the guest list cannot come back with that link or a later one,
 though an administrator or a host can add them again. Saving the Event form keeps
 guests who joined while it was open. Restricting an Event that was open to everyone
-asks the organizer to reload instead, so nobody they did not see gets in.
+asks the organizer to reload instead, so nobody who joined unseen stays on the list.
+
+Using the link is the invitation. Someone who used it but is not on the guest list
+yet, such as before giving a birth date, is still added when their account is ready,
+even if the link was turned off or the Event restricted in between. The guest link
+page lists them as waiting once vora knows them; an organizer can remove them after
+they are added.
 
 It needs the provider set up as for [invitations](provider-invites.md), an active
 access list for this application, and this application in the provider's

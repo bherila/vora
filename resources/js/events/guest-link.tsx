@@ -94,6 +94,7 @@ function LinkForm({ data, submitLabel, onMade, onFailed }: LinkFormProps) {
     } catch (failure) {
       setError(eventError(failure));
       await onFailed(eventError(failure));
+    } finally {
       setBusy(false);
     }
   };

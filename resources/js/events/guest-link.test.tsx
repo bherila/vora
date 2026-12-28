@@ -120,6 +120,14 @@ describe('Guest link page', () => {
     expect(fetchWrapper.get).toHaveBeenCalledWith(api);
   });
 
+  it('can be used again when the link it made is already over', async () => {
+    jest.mocked(fetchWrapper.post).mockResolvedValue({ success: true, data: none });
+    open(none);
+    fireEvent.click(screen.getByRole('button', { name: 'Make guest link' }));
+    await waitFor(() => expect(fetchWrapper.post).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Make guest link' })).toBeEnabled());
+  });
+
   it('says so when the page has no data', () => {
     open(null);
     expect(screen.getByRole('alert')).toHaveTextContent('This page could not be loaded.');
