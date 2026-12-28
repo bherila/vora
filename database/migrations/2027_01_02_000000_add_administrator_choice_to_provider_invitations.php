@@ -16,8 +16,14 @@ return new class extends Migration
             // Once decided, 'granted' or 'declined', and never decided again.
             $table->string('admin_outcome', 16)->nullable();
         });
+        Schema::table('provider_invitations', function (Blueprint $table): void {
+            // DATETIME, not TIMESTAMP: MariaDB without explicit_defaults_for_timestamp made this
+            // column ON UPDATE CURRENT_TIMESTAMP, so changing the choice would expire the invitation.
+            $table->dateTime('expires_at')->change();
+        });
     }
 
+    /** The expiry stays a DATETIME: the old type changed it on every update. */
     public function down(): void
     {
         Schema::table('provider_invitations', function (Blueprint $table): void {

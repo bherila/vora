@@ -546,8 +546,10 @@ class InvitedAdministratorTest extends TestCase
             'inviter_user_id' => $inviter->id, 'email' => self::ADDRESS, 'status' => ProviderInvitation::PENDING,
             'expires_at' => $issued->expiresAt, 'email_sent' => true]);
 
+        $expires = $invitation->refresh()->expires_at->timestamp;
         $this->choose($this->admin, $invitation, true)->assertOk()
             ->assertJsonPath('data.invitation.admin_right', 'requested')->assertJsonPath('data.invitation.status', 'pending');
+        $this->assertSame($expires, $invitation->refresh()->expires_at->timestamp);
 
         // No email and no new link: the provider was only asked how it stands.
         $this->assertSame(['create', 'status'], array_column($this->provider->calls(), 'operation'));
