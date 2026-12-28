@@ -84,7 +84,7 @@ PHOTOS_ACCESS_KEY_ID=…     PHOTOS_SECRET_ACCESS_KEY=…
 ## Transcoder deployment
 
 The transcoder is [s3-hls-transcoder](https://github.com/bherila/s3-hls-transcoder) —
-a small Node project that scans the source bucket on a cron schedule, transcodes
+a small Go project that scans the source bucket on a cron schedule, transcodes
 with ffmpeg, and writes HLS to the destination bucket. It is content-addressed,
 deduplicating, and uses a destination-bucket lock so overlapping runs are safe.
 
@@ -94,6 +94,15 @@ It runs on a shared Ubuntu host under a dedicated, login-locked service user
 off the other transcoder on that host and wrapped in `nice -n 19 ionice -c3` so
 video encoding stays out of the way of co-located workloads. Logs rotate weekly
 under `/home/<user>/logs/`.
+
+A cron schedule means a new video waits up to one interval before its encode
+starts, and further videos wait behind a long one. To start encoding right after
+an upload, run the transcoder as a long-lived service instead (`WAKE_HTTP_ADDR`
+and `WAKE_HTTP_TOKEN`, with `WAKE_FALLBACK_SECONDS` as the safety net) and point
+the app at it with `MEDIA_TRANSCODER_WAKE_URL` and `MEDIA_TRANSCODER_WAKE_TOKEN`.
+Reach the endpoint over loopback or https only, because the token travels as a
+bearer header. A cron run that overlaps the service exits on the
+destination-bucket lock.
 
 Source deletions are reaped by the transcoder's reference-counted cleanup pass
 (`CLEANUP_DELETED_SOURCES=true`), which removes a transcoded output only once no
