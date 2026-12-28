@@ -66,6 +66,12 @@ Deleting your own account, and a deletion at the provider, soft-delete the
 account instead: its row keeps the subject, so sign-in meets the
 deleted-account answer until an administrator restores or purges it. Purging
 an account that was already deleted that way also refuses its identity.
+
+Merging accounts at the provider does not get around a refusal. A sign-in is refused when
+the identity, or one merged into it, is refused and no account here is bound to it. An
+account bound to a merged identity is not moved onto a refused one, at sign-in or by
+`bherila-auth:consume-identity-merges`, which reports that merge as waiting until an
+administrator allows the identity again.
 Break-glass links cannot get around it: they sign in to an existing account,
 and a purged account no longer exists.
 

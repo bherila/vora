@@ -49,7 +49,7 @@ class ProviderLoginController extends RelyingPartyLoginController
      */
     protected function unknownIdentityResponse(Request $request, OAuthIdentity $identity): Response
     {
-        if (! RefusedSignIn::refuses($identity->provider, $identity->subject)) {
+        if (! RefusedSignIn::refuses($identity->provider, $identity->subject, ...$identity->formerSubjects)) {
             return parent::unknownIdentityResponse($request, $identity);
         }
 
