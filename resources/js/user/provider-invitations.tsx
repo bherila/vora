@@ -145,6 +145,10 @@ export function ProviderInvitationsPage({ initial }: ProviderInvitationsPageProp
         return;
       }
       const invitation = response.data?.invitation;
+      if (invitation) {
+        // Shown even if the refresh below fails.
+        setData((current) => current && { ...current, invitations: current.invitations.map((row) => (row.id === invitation.id ? invitation : row)) });
+      }
       if (typeof response.data?.link === 'string' && invitation) {
         setIssued({ email: invitation.email, link: response.data.link, emailSent: invitation.email_sent });
       }

@@ -70,6 +70,16 @@ describe('ProviderInvitationsPage', () => {
     expect(fetchWrapper.patch).toHaveBeenLastCalledWith('/api/invitations/3/administrator', { grants_admin: false });
   });
 
+  it('shows the saved choice when the list cannot be refreshed', async () => {
+    jest.mocked(fetchWrapper.patch).mockResolvedValue({ success: true, data: { invitation: { ...sent, admin_right: 'requested' } } });
+    jest.mocked(fetchWrapper.get).mockRejectedValueOnce('Unavailable');
+    render(<ProviderInvitationsPage initial={{ ...admin, invitations: [sent] }} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Make administrator' }));
+    expect(await screen.findByText('Will be an administrator')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Don’t make administrator' })).toBeEnabled();
+  });
+
   it('shows what came of the choice, and offers it only while an invitation is pending', () => {
     const rows: InvitationRow[] = [
       { ...sent, id: 1, status: 'accepted', admin_right: 'granted' },
