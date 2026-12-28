@@ -167,6 +167,21 @@ describe('Photos', () => {
     expect(onChanged).toHaveBeenCalledTimes(1);
   });
 
+  test('a failure early in a long run is still listed at the end', async () => {
+    const pages = 6;
+    const fetchPage = jest.fn(async (cursor: number | null) => {
+      const start = cursor ?? 0;
+      return { items: Array.from({ length: 50 }, (_, index) => photo(start + index + 1)), next: start + 50 < pages * 50 ? start + 50 : null };
+    });
+    const rebuild = jest.fn(async (id: number) => { if (id === 1) throw new Error('Could not read the original.'); });
+    show({ photos: photos({ missing: pages * 50 }), fetchPage, rebuild });
+    fireEvent.click(await screen.findByRole('button', { name: 'Convert all 300 in this browser' }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('299 photos converted. Couldn’t convert 1 photo.'));
+    expect(screen.getByText('Photo 1')).toBeInTheDocument();
+    expect(screen.queryByText('Every photo has its copies')).not.toBeInTheDocument();
+  });
+
   test('Stop ends the run and leaves the rest on the list', async () => {
     const rebuild = jest.fn((_id: number, _kind: string, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
       signal.addEventListener('abort', () => reject(new DOMException('Stopped', 'AbortError')));

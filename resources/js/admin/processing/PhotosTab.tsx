@@ -17,7 +17,7 @@ import type { PhotosStatus } from './types';
 
 /** Photos converted at once: each holds a decoded original in memory. */
 export const CONVERT_CONCURRENCY = 2;
-/** A long run lists only the latest rows; its progress counts every photo. */
+/** The most rows a long run keeps; its progress counts every photo. */
 export const ROWS_KEPT = 200;
 /** A storage check stops at this many photos: converting them comes first. */
 export const FOUND_CAP = 200;
@@ -156,7 +156,8 @@ export function PhotosTab({ photos, now, onChanged, rebuild = rebuildOne, fetchP
         const fresh = page.items.filter((item) => !seen.has(item.id));
         fresh.forEach((item) => seen.add(item.id));
         batch = fresh;
-        list = mergePhotos(list, fresh).slice(-ROWS_KEPT);
+        // Converted photos make room; a failure stays, with its reason.
+        list = mergePhotos(list.filter((row) => outcomes.get(row.id)?.status !== 'done'), fresh).slice(-ROWS_KEPT);
         setRows(list);
         setCursor(next);
       }
