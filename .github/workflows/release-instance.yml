@@ -371,6 +371,11 @@ jobs:
           DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
           RELEASE_ID: ${{ github.run_id }}-${{ github.run_attempt }}
         run: |
+          # Use the controller on main even when source_ref names an older release.
+          git -C source show refs/remotes/origin/main:scripts/deploy/verify-embedded-provider.php > "$RUNNER_TEMP/check-provider.php"
+          ssh -o StrictHostKeyChecking=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
+            "$SSH_USERNAME@$SSH_HOST" \
+            "'$DEPLOY_PHP_BINARY' -- '$DEPLOY_PATH.release-$RELEASE_ID' '$DEPLOY_PATH' cpanel" < "$RUNNER_TEMP/check-provider.php"
           ssh -o StrictHostKeyChecking=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
             "$SSH_USERNAME@$SSH_HOST" \
             "bash '$DEPLOY_PATH.release-$RELEASE_ID/scripts/publish-instance-remote.sh' '$DEPLOY_PATH' '$DEPLOY_PATH.release-$RELEASE_ID' '$DEPLOY_PHP_BINARY' '$DEPLOY_PROFILE'"
@@ -597,6 +602,14 @@ jobs:
               cat "source/scripts/deploy/linux/$hook.sh"
             } > "$RUNNER_TEMP/vora-linux-$hook.sh"
           done
+          # The atomic action runs this under the deploy lock, before quiescence.
+          if [[ "$VORA_DEPLOY_SIGN_IN" == embedded ]]; then
+            {
+              echo '"$php_bin" -- "$candidate" "$stable" linux <<\VORA_PROVIDER_PHP'
+              git -C source show refs/remotes/origin/main:scripts/deploy/verify-embedded-provider.php
+              echo VORA_PROVIDER_PHP
+            } >> "$RUNNER_TEMP/vora-linux-preflight.sh"
+          fi
 
       - name: Deploy with the shared deployment action
         id: deploy
