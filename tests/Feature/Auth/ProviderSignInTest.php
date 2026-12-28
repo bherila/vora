@@ -414,6 +414,10 @@ class ProviderSignInTest extends TestCase
         // ...while an administrator's change is checked afresh.
         $this->putJson('/api/admin/app-icon/short-name', ['short_name' => 'Example'])->assertOk();
         $this->assertSame($afterSignIn + 1, $statusChecks());
+        // So are changes to invitations, which can make someone an administrator.
+        $this->postJson('/api/invitations', [])->assertUnprocessable();
+        $this->patchJson('/api/invitations/0/administrator', [])->assertNotFound();
+        $this->assertSame($afterSignIn + 3, $statusChecks());
 
         $active = false;
         // Within the freshness window ordinary requests share the last answer...
