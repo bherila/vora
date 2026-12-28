@@ -10,7 +10,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
 import { formatLocale, t } from '@/lib/i18n';
@@ -321,61 +320,52 @@ export function ProviderInvitationsPage({ initial }: ProviderInvitationsPageProp
           )}
 
           {data && data.invitations.length > 0 && (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t('Email')}</TableHead>
-                  {data.is_admin && <TableHead>{t('Invited by')}</TableHead>}
-                  <TableHead>{t('Status')}</TableHead>
-                  <TableHead>{t('Expires')}</TableHead>
-                  <TableHead className="text-right">{t('Actions')}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {data.invitations.map((invitation) => (
-                  <TableRow key={invitation.id}>
-                    <TableCell className="max-w-[16rem] truncate">{invitation.email}</TableCell>
-                    {data.is_admin && <TableCell>{invitation.invited_by ?? '—'}</TableCell>}
-                    <TableCell>
-                      <div className="flex flex-wrap gap-1">
-                        {statusBadge(invitation.status)}
-                        {invitation.admin_right && adminRightBadge(invitation.admin_right)}
-                      </div>
-                    </TableCell>
-                    <TableCell>{formatDate(invitation.expires_at)}</TableCell>
-                    <TableCell className="text-right">
-                      {(invitation.status === 'pending' || invitation.status === 'expired') && (
-                        <div className="flex flex-wrap justify-end gap-2">
-                          {canGrantAdmin && invitation.status === 'pending' && (
-                            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void chooseAdministrator(invitation)}>
-                              {invitation.admin_right === 'requested' ? t('Don’t make administrator') : t('Make administrator')}
-                            </Button>
-                          )}
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={busy}
-                            onClick={() => void run(() => fetchWrapper.post(`/api/invitations/${invitation.id}/resend`, {}), t('Could not resend the invitation.'))}
-                          >
-                            {t('Resend')}
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            disabled={busy}
-                            onClick={() => void run(() => fetchWrapper.post(`/api/invitations/${invitation.id}/revoke`, {}), t('Could not revoke the invitation.'))}
-                          >
-                            {t('Revoke')}
-                          </Button>
-                        </div>
+            <ul className="divide-y" aria-label={t('Invites')}>
+              {data.invitations.map((invitation) => (
+                <li key={invitation.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
+                  <div className="min-w-0 space-y-1 text-sm">
+                    <p className="font-medium wrap-anywhere">{invitation.email}</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {statusBadge(invitation.status)}
+                      {invitation.admin_right && adminRightBadge(invitation.admin_right)}
+                    </div>
+                    <p className="text-muted-foreground">
+                      {[
+                        invitation.status === 'pending' && t('Expires :expires_at', { expires_at: formatDate(invitation.expires_at) }),
+                        data.is_admin && invitation.invited_by && `${t('Invited by')} ${invitation.invited_by}`,
+                      ].filter(Boolean).join(' · ')}
+                    </p>
+                  </div>
+                  {(invitation.status === 'pending' || invitation.status === 'expired') && (
+                    <div className="flex flex-wrap gap-2">
+                      {canGrantAdmin && invitation.status === 'pending' && (
+                        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void chooseAdministrator(invitation)}>
+                          {invitation.admin_right === 'requested' ? t('Don’t make administrator') : t('Make administrator')}
+                        </Button>
                       )}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => void run(() => fetchWrapper.post(`/api/invitations/${invitation.id}/resend`, {}), t('Could not resend the invitation.'))}
+                      >
+                        {t('Resend')}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={busy}
+                        onClick={() => void run(() => fetchWrapper.post(`/api/invitations/${invitation.id}/revoke`, {}), t('Could not revoke the invitation.'))}
+                      >
+                        {t('Revoke')}
+                      </Button>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
           )}
         </CardContent>
       </Card>

@@ -30,8 +30,9 @@ describe('ProviderInvitationsPage', () => {
     expect(await screen.findByLabelText('Invitation link')).toHaveValue('https://id.example.test/invitations/secret');
     expect(fetchWrapper.post).toHaveBeenCalledWith('/api/invitations', { email: 'guest@example.test' });
     expect(screen.getByText(/Invitation emailed to guest@example.test/)).toBeInTheDocument();
-    expect(await screen.findByRole('cell', { name: 'guest@example.test' })).toBeInTheDocument();
-    expect(screen.getByRole('cell', { name: 'Avery' })).toBeInTheDocument();
+    const row = await screen.findByRole('listitem');
+    expect(row).toHaveTextContent('guest@example.test');
+    expect(row).toHaveTextContent(/Expires .+ · Invited by Avery/);
     expect(screen.getByLabelText('Email address')).toHaveValue('');
   });
 
