@@ -31,6 +31,7 @@ describe('Event guest list', () => {
     expect(rows[0]).toHaveTextContent('AnaHost');
     expect(rows[1]).not.toHaveTextContent('Host');
     expect(screen.getAllByRole('button', { name: /^Remove/ })).toEqual([screen.getByRole('button', { name: 'Remove Sam' })]);
+    expect(screen.getByRole('link', { name: 'Guest link and QR code' })).toHaveAttribute('href', '/events/event-one/guest-link');
     expect(screen.getByRole('link', { name: 'Review uploads' })).toHaveAttribute('href', '/events?event_ulid=event-one&review=1');
     expect(screen.getByRole('link', { name: /Back to the event/ })).toHaveAttribute('href', '/events?event_ulid=event-one');
   });

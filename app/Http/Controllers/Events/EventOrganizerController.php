@@ -10,6 +10,7 @@ use App\Models\Event;
 use App\Models\User;
 use App\Services\Admin\AdminActivityLog;
 use App\Services\Admin\AttendeeAccess;
+use App\Services\Events\GuestLinks;
 use App\Support\PaginationMeta;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -74,6 +75,9 @@ class EventOrganizerController extends Controller
                     $event->members()->syncWithoutDetaching([$attendee->id]);
                 } else {
                     $event->members()->detach($attendee->id);
+                    if (in_array($event->ulid, $current, true)) {
+                        app(GuestLinks::class)->keepOut($event, [$attendee->id]);
+                    }
                 }
             }
             $added = array_values(array_diff($selected, $current));

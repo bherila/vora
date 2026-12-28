@@ -5,7 +5,10 @@ namespace App\Services\Events;
 use App\Support\InstanceFeatures;
 use Illuminate\Http\Request;
 
-/** A joining link remembers a destination; it never grants Event membership. */
+/**
+ * A joining link remembers a destination; it never grants Event membership. An Event's guest link
+ * does ({@see GuestLinks}), and uses this for where to go next.
+ */
 class EventJoining
 {
     private const SESSION_KEY = 'events.join_ulid';

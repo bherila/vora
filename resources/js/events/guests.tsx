@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { eventGuestLinkHref } from '@/events/links';
 import { type EventAttendee, eventError, type EventProfile } from '@/events/types';
 import { fetchWrapper } from '@/fetchWrapper';
 import { readInitialData } from '@/initialData';
@@ -188,6 +189,7 @@ export function EventGuestsPage() {
     title={event ? t('Guests of :name', { name: event.name }) : t('Guest list')}
     width="reading"
     actions={<div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+      {event && <a className="underline underline-offset-4" href={eventGuestLinkHref(event.ulid)}>{t('Guest link and QR code')}</a>}
       {event && <a className="underline underline-offset-4" href={`${eventHref}&review=1`}>{t('Review uploads')}</a>}
       <a className="underline underline-offset-4" href={eventHref}>← {event ? t('Back to the event') : t('Back to Events')}</a>
     </div>}

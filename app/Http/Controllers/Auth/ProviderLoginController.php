@@ -8,6 +8,8 @@ use App\Models\RefusedSignIn;
 use App\Models\User;
 use App\Services\Auth\InviteLineage;
 use App\Services\Auth\ProviderAccounts;
+use App\Services\Events\EventJoining;
+use App\Services\Events\GuestLinks;
 use BWH\Auth\Contracts\AuthUserPolicy;
 use BWH\Auth\Http\Controllers\RelyingPartyLoginController;
 use BWH\Auth\OAuth\Login\ApplicationAccessDenied;
@@ -79,6 +81,14 @@ class ProviderLoginController extends RelyingPartyLoginController
         // provider outage never stops the sign-in: the scheduled read catches up.
         if (InviteLineage::enabled()) {
             app(InviteLineage::class)->linkFromAdmission($account);
+        }
+
+        // Someone who signed up with an Event's guest link opens that Event next.
+        $event = app(GuestLinks::class)->claim($account);
+        if ($event !== null) {
+            app(EventJoining::class)->remember($request, $event->ulid);
+            // A page they were sent to log in from earlier would win over the Event.
+            $request->session()->forget('url.intended');
         }
     }
 
