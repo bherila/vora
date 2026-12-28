@@ -310,6 +310,7 @@ Route::middleware(['auth', 'approved'])->group(function () {
         Route::post('/api/invitations', [ProviderInvitationController::class, 'store']);
         Route::post('/api/invitations/{providerInvitation}/resend', [ProviderInvitationController::class, 'resend']);
         Route::post('/api/invitations/{providerInvitation}/revoke', [ProviderInvitationController::class, 'revoke']);
+        Route::patch('/api/invitations/{providerInvitation}/administrator', [ProviderInvitationController::class, 'administrator']);
         Route::post('/api/invite-links', [ProviderInvitationController::class, 'storeLink']);
         Route::post('/api/invite-links/{inviteLink}/cancel', [ProviderInvitationController::class, 'cancelLink']);
     });

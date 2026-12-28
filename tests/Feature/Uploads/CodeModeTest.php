@@ -156,6 +156,29 @@ final class CodeModeTest extends TestCase
         $provider->assertRequestCount(1, 'revoke');
     }
 
+    public function test_an_agent_cannot_ask_for_an_invitation_that_makes_an_administrator(): void
+    {
+        $provider = $this->invitationConnection($this->other);
+        $this->assertTrue($this->other->isAdmin());
+        $this->requestCode('() => vora.call("preview_invites", {action: "send", recipients: ["guest@example.test"], grants_admin: true})')
+            ->assertJsonPath('result.isError', true);
+
+        // Nor can it be added when confirming an ordinary batch.
+        [$url, $body] = $this->invitationPreview('send', ['guest@example.test']);
+        $this->post($url, [...$body, 'grants_admin' => '1'])->assertUnprocessable();
+        $provider->assertNotCreated();
+        $this->post($url, $body)->assertOk()->assertViewHas('completed', 1);
+        $provider->assertCreated('guest@example.test');
+        $row = ProviderInvitation::sole();
+        $this->assertNull($row->admin_requested_by_user_id);
+
+        // A choice made in the browser after the agent's proposal needs a new review.
+        [$url, $body] = $this->invitationPreview('resend', [(string) $row->id]);
+        ProviderInvitation::query()->whereKey($row->id)->toBase()->update(['admin_requested_by_user_id' => $this->other->id]);
+        $this->post($url, $body)->assertConflict();
+        $provider->assertRequestCount(0, 'resend');
+    }
+
     public function test_a_batch_shares_the_individual_invitation_limit_and_reserves_every_action_before_sending(): void
     {
         $provider = $this->invitationConnection($this->other);

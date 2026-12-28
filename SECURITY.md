@@ -250,6 +250,11 @@ Cross-uploader metadata and photo-disk checks require explicit admin photo conse
   Existing admissions are separate from pending links. Use the account
   lifecycle actions, which serialize with issuance and resend. Bulk SQL
   updates bypass the model hooks. See [provider invitations](docs/provider-invites.md).
+- **The identity provider says who accepted an invitation.** An invitation can make its recipient an
+  administrator ([docs/provider-invites.md](docs/provider-invites.md#inviting-an-administrator)). vora
+  gives the right only to the account bound to the subject the provider names as `accepted_by` for that
+  invitation, and trusts that answer. An email address never decides it, and an answer without a
+  subject gives nobody the right.
 
 - **The identity provider is trusted for identity, and its subject is permanent.** Accounts are
   bound by provider name and the provider's opaque subject, never by email

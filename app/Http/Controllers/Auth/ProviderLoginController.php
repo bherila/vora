@@ -8,6 +8,7 @@ use App\Models\RefusedSignIn;
 use App\Models\User;
 use App\Services\Auth\InviteLineage;
 use App\Services\Auth\ProviderAccounts;
+use App\Services\Auth\ProviderInvitationService;
 use App\Services\Events\EventJoining;
 use App\Services\Events\GuestLinks;
 use BWH\Auth\Contracts\AuthUserPolicy;
@@ -74,8 +75,13 @@ class ProviderLoginController extends RelyingPartyLoginController
         $request->session()->put(RequireProviderAccount::SESSION_KEY, [$account->oauth_provider, $account->oauth_subject]);
 
         // Shown to whoever invited the address. The provider admits by link, not
-        // address, so this is a courtesy and grants nothing.
-        ProviderInvitation::query()->pendingTo($identity->provider, $identity->email)->update(['status' => ProviderInvitation::ACCEPTED]);
+        // address, so this is a courtesy and grants nothing. One that would make its
+        // recipient an administrator waits for the provider to say who accepted it.
+        ProviderInvitation::query()->pendingTo($identity->provider, $identity->email)
+            ->whereNull('admin_requested_by_user_id')->update(['status' => ProviderInvitation::ACCEPTED]);
+        if (app(ProviderInvitationService::class)->settleAdministratorChoices($identity->email)) {
+            $account->refresh();
+        }
 
         // Whoever the provider says invited them becomes their parent in the invite tree. A
         // provider outage never stops the sign-in: the scheduled read catches up.

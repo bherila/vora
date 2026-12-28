@@ -96,12 +96,14 @@ Schedule::command('events:sync-guest-links')
         && app(GuestLinks::class)->hasWork());
 
 // Record which provider invitations were accepted or revoked, so the Invites
-// page does not show an accepted invitation as expired. Nothing to ask about
-// unless invitations were sent through the provider.
+// page does not show an accepted invitation as expired, and act on any that make
+// their recipient an administrator. Nothing to ask about unless invitations were
+// sent through the provider.
 Schedule::command('vora:refresh-invitation-statuses')
     ->everyTenMinutes()
     ->withoutOverlapping()
     ->when(fn (): bool => ProviderInvitation::query()->where('status', ProviderInvitation::PENDING)->exists()
+        || ProviderInvitation::query()->awaitingAdministrator()->exists()
         || InviteLink::query()->activeInviteLinks()->exists());
 
 // Keep replay storage bounded even after delegated access is switched off.

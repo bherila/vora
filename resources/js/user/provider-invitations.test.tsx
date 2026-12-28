@@ -4,14 +4,17 @@ import { fetchWrapper } from '@/fetchWrapper';
 
 import { type InvitationRow, type InvitationsData, type InviteLinkRow, ProviderInvitationsPage } from './provider-invitations';
 
-jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.fn() } }));
+jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.fn(), patch: jest.fn() } }));
 
-const sent: InvitationRow = { id: 3, email: 'guest@example.test', status: 'pending', email_sent: true, expires_at: '2026-11-03T12:00:00Z', created_at: '2026-10-27T12:00:00Z', invited_by: 'Avery' };
-const admin: InvitationsData = { is_admin: true, balance: null, can_invite: true, links_available: false, links: [], invitations: [] };
-const member: InvitationsData = { ...admin, is_admin: false, balance: 2, links_available: true };
+const sent: InvitationRow = { id: 3, email: 'guest@example.test', status: 'pending', email_sent: true, expires_at: '2026-11-03T12:00:00Z', created_at: '2026-10-27T12:00:00Z', invited_by: 'Avery', admin_right: null };
+const admin: InvitationsData = { is_admin: true, can_grant_admin: true, balance: null, can_invite: true, links_available: false, links: [], invitations: [] };
+const member: InvitationsData = { ...admin, is_admin: false, can_grant_admin: false, balance: 2, links_available: true };
 const link: InviteLinkRow = { id: 9, status: 'active', url: 'https://app.example.test/join/ABCD-EFGH', expires_at: '2026-11-03T12:00:00Z', created_at: '2026-10-27T12:00:00Z', invited_by: null };
 
 describe('ProviderInvitationsPage', () => {
+  // Base UI forwards checkbox clicks as PointerEvent, which jsdom lacks.
+  beforeAll(() => Object.defineProperty(window, 'PointerEvent', { configurable: true, value: MouseEvent }));
+
   beforeEach(() => {
     jest.mocked(fetchWrapper.get).mockResolvedValue({ success: true, data: { ...admin, invitations: [sent] } });
   });
@@ -30,6 +33,60 @@ describe('ProviderInvitationsPage', () => {
     expect(await screen.findByRole('cell', { name: 'guest@example.test' })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: 'Avery' })).toBeInTheDocument();
     expect(screen.getByLabelText('Email address')).toHaveValue('');
+  });
+
+  it('offers the administrator choice unticked, sends it once, and marks the invitation', async () => {
+    const chosen: InvitationRow = { ...sent, admin_right: 'requested' };
+    jest.mocked(fetchWrapper.post).mockResolvedValue({ success: true, data: { invitation: chosen, link: 'https://id.example.test/invitations/secret' } });
+    jest.mocked(fetchWrapper.get).mockResolvedValue({ success: true, data: { ...admin, invitations: [chosen] } });
+    render(<ProviderInvitationsPage initial={admin} />);
+    const choice = screen.getByRole('checkbox', { name: 'Make this person an administrator' });
+    expect(choice).not.toBeChecked();
+    expect(choice).toHaveAccessibleDescription('When they join, they can manage people, content and settings for this whole site.');
+
+    fireEvent.click(choice);
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'guest@example.test' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send invitation' }));
+
+    expect(await screen.findByText('Will be an administrator')).toBeInTheDocument();
+    expect(fetchWrapper.post).toHaveBeenCalledWith('/api/invitations', { email: 'guest@example.test', grants_admin: true });
+    // The next invitation starts without it.
+    expect(choice).not.toBeChecked();
+  });
+
+  it('changes the choice on a pending invitation', async () => {
+    const chosen: InvitationRow = { ...sent, admin_right: 'requested' };
+    jest.mocked(fetchWrapper.patch).mockResolvedValue({ success: true, data: { invitation: chosen } });
+    jest.mocked(fetchWrapper.get).mockResolvedValueOnce({ success: true, data: { ...admin, invitations: [chosen] } });
+    render(<ProviderInvitationsPage initial={{ ...admin, invitations: [sent] }} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Make administrator' }));
+    expect(await screen.findByText('Will be an administrator')).toBeInTheDocument();
+    expect(fetchWrapper.patch).toHaveBeenCalledWith('/api/invitations/3/administrator', { grants_admin: true });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Don’t make administrator' }));
+    await waitFor(() => expect(screen.queryByText('Will be an administrator')).not.toBeInTheDocument());
+    expect(fetchWrapper.patch).toHaveBeenLastCalledWith('/api/invitations/3/administrator', { grants_admin: false });
+  });
+
+  it('shows what came of the choice, and offers it only while an invitation is pending', () => {
+    const rows: InvitationRow[] = [
+      { ...sent, id: 1, status: 'accepted', admin_right: 'granted' },
+      { ...sent, id: 2, status: 'accepted', admin_right: 'declined' },
+      { ...sent, id: 3, status: 'expired', admin_right: 'requested' },
+    ];
+    render(<ProviderInvitationsPage initial={{ ...admin, invitations: rows }} />);
+
+    expect(screen.getByText('Administrator')).toBeInTheDocument();
+    expect(screen.getByText('Not made an administrator')).toBeInTheDocument();
+    expect(screen.getByText('Will be an administrator')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /ake administrator/ })).not.toBeInTheDocument();
+  });
+
+  it('never offers the choice to someone who is not an administrator', () => {
+    render(<ProviderInvitationsPage initial={{ ...member, invitations: [sent] }} />);
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Make administrator' })).not.toBeInTheDocument();
   });
 
   it('disables sending for someone without invites', async () => {

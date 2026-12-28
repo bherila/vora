@@ -7,6 +7,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -16,6 +17,9 @@ import { formatLocale, t } from '@/lib/i18n';
 
 export type InvitationStatus = 'pending' | 'expired' | 'revoked' | 'superseded' | 'accepted' | 'closed';
 
+/** Whether whoever accepts becomes an administrator: chosen, then given or not once they join. */
+export type AdminRight = 'requested' | 'granted' | 'declined';
+
 export interface InvitationRow {
   id: number;
   email: string;
@@ -24,6 +28,8 @@ export interface InvitationRow {
   expires_at: string;
   created_at: string | null;
   invited_by: string | null;
+  /** Only shown to administrators. */
+  admin_right: AdminRight | null;
 }
 
 export type LinkStatus = 'active' | 'used' | 'revoked' | 'expired';
@@ -40,6 +46,8 @@ export interface InviteLinkRow {
 
 export interface InvitationsData {
   is_admin: boolean;
+  /** Whether to offer making the invited person an administrator. */
+  can_grant_admin: boolean;
   /** Null: no limit. */
   balance: number | null;
   can_invite: boolean;
@@ -80,6 +88,17 @@ function statusBadge(status: InvitationStatus) {
   }
 }
 
+function adminRightBadge(right: AdminRight) {
+  switch (right) {
+    case 'requested':
+      return <Badge>{t('Will be an administrator')}</Badge>;
+    case 'granted':
+      return <Badge variant="secondary">{t('Administrator')}</Badge>;
+    default:
+      return <Badge variant="outline">{t('Not made an administrator')}</Badge>;
+  }
+}
+
 function linkStatusBadge(status: LinkStatus) {
   switch (status) {
     case 'active':
@@ -104,6 +123,7 @@ interface ProviderInvitationsPageProps {
 export function ProviderInvitationsPage({ initial }: ProviderInvitationsPageProps) {
   const [data, setData] = useState<InvitationsData | null>(initial);
   const [email, setEmail] = useState('');
+  const [grantsAdmin, setGrantsAdmin] = useState(false);
   const [issued, setIssued] = useState<IssuedLink | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -141,8 +161,9 @@ export function ProviderInvitationsPage({ initial }: ProviderInvitationsPageProp
 
   const invite = async (event: FormEvent) => {
     event.preventDefault();
-    if (await run(() => fetchWrapper.post('/api/invitations', { email }), t('Could not send the invitation.'))) {
+    if (await run(() => fetchWrapper.post('/api/invitations', { email, ...(grantsAdmin ? { grants_admin: true } : {}) }), t('Could not send the invitation.'))) {
       setEmail('');
+      setGrantsAdmin(false);
     }
   };
 
@@ -157,9 +178,14 @@ export function ProviderInvitationsPage({ initial }: ProviderInvitationsPageProp
 
   const balance = data?.balance ?? null;
   const canInvite = data?.can_invite === true;
+  const canGrantAdmin = data?.can_grant_admin === true;
   const links = data?.links ?? [];
 
   const createLink = () => run(() => fetchWrapper.post('/api/invite-links', {}), t('Could not make a link.'));
+  const chooseAdministrator = (invitation: InvitationRow) => run(
+    () => fetchWrapper.patch(`/api/invitations/${invitation.id}/administrator`, { grants_admin: invitation.admin_right !== 'requested' }),
+    t('Could not change the invitation.'),
+  );
   const cancelLink = (id: number) => run(() => fetchWrapper.post(`/api/invite-links/${id}/cancel`, {}), t('Could not cancel the link.'));
 
   return (
@@ -195,6 +221,24 @@ export function ProviderInvitationsPage({ initial }: ProviderInvitationsPageProp
                 disabled={busy || !canInvite}
               />
             </div>
+            {(canGrantAdmin || grantsAdmin) && (
+              <div className="flex items-start gap-2">
+                <Checkbox
+                  id="invite-grants-admin"
+                  className="mt-0.5"
+                  aria-describedby="invite-grants-admin-help"
+                  checked={grantsAdmin}
+                  onCheckedChange={(checked) => setGrantsAdmin(checked === true)}
+                  disabled={busy || !canInvite}
+                />
+                <div className="space-y-1">
+                  <Label htmlFor="invite-grants-admin">{t('Make this person an administrator')}</Label>
+                  <p id="invite-grants-admin-help" className="text-sm text-muted-foreground">
+                    {t('When they join, they can manage people, content and settings for this whole site.')}
+                  </p>
+                </div>
+              </div>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-muted-foreground">
                 {balance !== null ? t('Invites available: :balance', { balance }) : data?.is_admin ? t('Administrators can invite anyone.') : t('You can invite anyone.')}
@@ -292,11 +336,21 @@ export function ProviderInvitationsPage({ initial }: ProviderInvitationsPageProp
                   <TableRow key={invitation.id}>
                     <TableCell className="max-w-[16rem] truncate">{invitation.email}</TableCell>
                     {data.is_admin && <TableCell>{invitation.invited_by ?? '—'}</TableCell>}
-                    <TableCell>{statusBadge(invitation.status)}</TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap gap-1">
+                        {statusBadge(invitation.status)}
+                        {invitation.admin_right && adminRightBadge(invitation.admin_right)}
+                      </div>
+                    </TableCell>
                     <TableCell>{formatDate(invitation.expires_at)}</TableCell>
                     <TableCell className="text-right">
                       {(invitation.status === 'pending' || invitation.status === 'expired') && (
-                        <div className="flex justify-end gap-2">
+                        <div className="flex flex-wrap justify-end gap-2">
+                          {canGrantAdmin && invitation.status === 'pending' && (
+                            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void chooseAdministrator(invitation)}>
+                              {invitation.admin_right === 'requested' ? t('Don’t make administrator') : t('Make administrator')}
+                            </Button>
+                          )}
                           <Button
                             type="button"
                             size="sm"

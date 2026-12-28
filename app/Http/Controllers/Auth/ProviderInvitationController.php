@@ -3,10 +3,13 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Auth\StoreInviteLinkRequest;
 use App\Http\Requests\Auth\StoreProviderInvitationRequest;
+use App\Http\Requests\Auth\UpdateInvitationAdministratorRequest;
 use App\Models\InviteLink;
 use App\Models\ProviderInvitation;
 use App\Models\User;
+use App\Services\Auth\ApplicationAdministrators;
 use App\Services\Auth\InviteLinkService;
 use App\Services\Auth\ProviderInvitationService;
 use App\Services\Auth\SignIn;
@@ -40,6 +43,7 @@ class ProviderInvitationController extends Controller
     public function __construct(
         private readonly ProviderInvitationService $invitations,
         private readonly InviteLinkService $links,
+        private readonly ApplicationAdministrators $administrators,
     ) {}
 
     public function page(Request $request): Response
@@ -65,7 +69,7 @@ class ProviderInvitationController extends Controller
 
         $this->invitations->reserveBrowserActions($request->user());
         try {
-            [$invitation, $issued] = $this->invitations->create($user, $request->validated('email'));
+            [$invitation, $issued] = $this->invitations->create($user, $request->validated('email'), $request->boolean('grants_admin'));
         } catch (ApplicationInvitationException $refused) {
             return $this->refused($refused);
         }
@@ -105,8 +109,27 @@ class ProviderInvitationController extends Controller
         return response()->json(['success' => true, 'data' => ['invitation' => $this->present($providerInvitation->refresh(), $request->user()->isAdmin())]]);
     }
 
+    /** An administrator changes whether whoever accepts a pending invitation becomes one here. */
+    public function administrator(UpdateInvitationAdministratorRequest $request, ProviderInvitation $providerInvitation): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        if (($refusal = $this->unmanageable($user, $providerInvitation)) !== null) {
+            return $refusal;
+        }
+
+        $this->invitations->reserveBrowserActions($user);
+        try {
+            $this->invitations->chooseAdministrator($user, $providerInvitation, $request->boolean('grants_admin'));
+        } catch (ApplicationInvitationException $refused) {
+            return $this->refused($refused);
+        }
+
+        return response()->json(['success' => true, 'data' => ['invitation' => $this->present($providerInvitation->refresh(), true)]]);
+    }
+
     /** Make a link that invites one person. */
-    public function storeLink(Request $request): JsonResponse
+    public function storeLink(StoreInviteLinkRequest $request): JsonResponse
     {
         /** @var User $user */
         $user = $request->user();
@@ -252,6 +275,8 @@ class ProviderInvitationController extends Controller
 
         return [
             'is_admin' => $isAdmin,
+            // Whether to offer making the invited person an administrator.
+            'can_grant_admin' => $this->administrators->eligible($user),
             // Null: no limit (administrators here, or the provider's rules say so).
             'balance' => $this->invitations->remaining($user),
             'can_invite' => $this->invitations->canInvite($user),
@@ -263,9 +288,9 @@ class ProviderInvitationController extends Controller
     }
 
     /** @return array<string, mixed> */
-    private function present(ProviderInvitation $invitation, bool $withInviter): array
+    private function present(ProviderInvitation $invitation, bool $forAdministrator): array
     {
-        $inviter = $withInviter ? $invitation->inviter : null;
+        $inviter = $forAdministrator ? $invitation->inviter : null;
         $status = $invitation->status === ProviderInvitation::PENDING && $invitation->expires_at->isPast()
             ? 'expired'
             : $invitation->status;
@@ -279,6 +304,10 @@ class ProviderInvitationController extends Controller
             'created_at' => $invitation->created_at?->toIso8601String(),
             // Administrators see every invitation, so they also see who sent it.
             'invited_by' => $inviter === null ? null : ($inviter->display_name ?: $inviter->name),
+            // Whether whoever accepts becomes an administrator here, and what came of it.
+            'admin_right' => $forAdministrator
+                ? $invitation->admin_outcome ?? ($invitation->admin_requested_by_user_id === null ? null : 'requested')
+                : null,
         ];
     }
 }
