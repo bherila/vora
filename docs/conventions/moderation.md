@@ -186,7 +186,7 @@ administrator, the account acted on when there is one, and a few details.
   suspensions and their lifting, appeals reviewed with
   the sanction kept, legal holds, restrictions, invites given to
   one person or to everyone (a count, not the names), permanent account deletions, restored accounts, refused sign-ins
-  allowed again, Event access, report actions, deleted content restored or
+  allowed again, Event access and hosts (also when a host changes their guest list), report actions, deleted content restored or
   permanently deleted, page edits, default pages added, the app icon and short
   name, and the default storage limit. Administrator role changes and site features already
   had their own records and keep them.

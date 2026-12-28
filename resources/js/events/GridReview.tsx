@@ -16,7 +16,7 @@ export function pendingUpload(item: EventMediaItem): item is EventMediaItem & { 
 }
 
 type Batch = { action: 'approve'; photos: ReturnType<typeof candidates>; single: boolean }
-  | { action: 'reject'; targets: { id: number; version: string }[]; single: boolean };
+  | { action: 'reject'; targets: { url: string; version: string }[]; rejectsCopies: boolean; single: boolean };
 
 /** Keep the exact selection and review versions even if a poll replaces the tiles. */
 export function useGridReview(enabled: boolean, onFinished: () => void) {
@@ -29,8 +29,8 @@ export function useGridReview(enabled: boolean, onFinished: () => void) {
     if (batch?.action !== 'reject' || running.current) return;
     running.current = true;
     setRejecting(true);
-    const errors = await runReviewBatch(batch.targets, async ({ id, version }) => {
-      const response: unknown = await fetchWrapper.post(...reviewRequest(id, version, { action: 'reject', note, pendingEventReview: true }));
+    const errors = await runReviewBatch(batch.targets, async ({ url, version }) => {
+      const response: unknown = await fetchWrapper.post(...reviewRequest(url, version, { action: 'reject', note, pendingEventReview: true }));
       return typeof response === 'object' && response !== null && 'success' in response && response.success === true ? null : t('Rejection was not confirmed.');
     });
     const total = batch.targets.length;
@@ -51,7 +51,10 @@ export function useGridReview(enabled: boolean, onFinished: () => void) {
     if (placement === 'page') return photos.length > 0 && <Button onClick={approve}>
       <Images aria-hidden="true" />{t('Review photos in bulk')}
     </Button>;
-    const ask = (): void => setBatch({ action: 'reject', single, targets: pending.map(({ id, review }) => ({ id, version: review.review_version })) });
+    const ask = (): void => setBatch({
+      action: 'reject', single, rejectsCopies: pending.some(({ review }) => review.rejects_copies),
+      targets: pending.map(({ review }) => ({ url: review.review_url, version: review.review_version })),
+    });
     if (!single) return <>
       {photos.length > 0 && <Button size="sm" onClick={approve}>{tc('Approve selected (:count)', photos.length)}</Button>}
       <Button size="sm" variant="destructive" onClick={ask}>{tc('Reject selected (:count)', pending.length)}</Button>
@@ -70,6 +73,6 @@ export function useGridReview(enabled: boolean, onFinished: () => void) {
 
   const dialog = batch?.action === 'approve'
     ? <PhotoReviewBatch photos={batch.photos} single={batch.single} onCancel={close} onFinished={finish} />
-    : batch && <RejectMediaDialog count={batch.single ? undefined : batch.targets.length} busy={rejecting} onCancel={close} onReject={(reason) => void reject(reason)} />;
+    : batch && <RejectMediaDialog rejectsCopies={batch.rejectsCopies} count={batch.single ? undefined : batch.targets.length} busy={rejecting} onCancel={close} onReject={(reason) => void reject(reason)} />;
   return { actions, dialog };
 }

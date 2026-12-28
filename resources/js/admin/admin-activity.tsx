@@ -22,6 +22,7 @@ export const ADMIN_EVENT_LABELS: Record<string, string> = {
   admin_account_restored: t('Deleted account restored'),
   admin_refused_sign_in_lifted: t('Refused sign-in allowed again'),
   admin_event_access_changed: t('Event access changed'),
+  admin_event_host_changed: t('Event host changed'),
   admin_report_acted: t('Report acted on'),
   admin_content_restored: t('Deleted content restored'),
   admin_content_deleted: t('Content permanently deleted'),
@@ -171,6 +172,13 @@ export function adminDetailLines(event: string, details: Details | null): Detail
       const removed = ulids(details.removed);
       if (added.length > 0) push(t('Added to'), added.join(', '));
       if (removed.length > 0) push(t('Removed from'), removed.join(', '));
+      break;
+    }
+    case 'admin_event_host_changed': {
+      const added = ulids(details.added);
+      const removed = ulids(details.removed);
+      if (added.length > 0) push(t('Made host of'), added.join(', '));
+      if (removed.length > 0) push(t('No longer host of'), removed.join(', '));
       break;
     }
     case 'admin_report_acted':

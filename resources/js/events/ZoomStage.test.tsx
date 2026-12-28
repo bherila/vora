@@ -186,7 +186,7 @@ describe('Full size in the Event viewer', () => {
 
   it.each([
     ['a video', { type: 'video' as const, url: null }],
-    ['a photo under organizer review', { review: { pending: true as const, review_version: 'v1', requires_original_check: false, original_url: null, original_size_bytes: null, original_filename: 'photo.png' } }],
+    ['a photo under organizer review', { review: { pending: true as const, review_url: '/review', rejects_copies: true, review_version: 'v1', requires_original_check: false, original_url: null, original_size_bytes: null, original_filename: 'photo.png' } }],
     ['a photo that is not ready', { upload_status: 'processing' as EventMediaItem['upload_status'] }],
   ])('has no full size for %s', (_name, change) => {
     restore = layout({ width: 1600, height: 1200 });

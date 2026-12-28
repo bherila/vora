@@ -24,6 +24,7 @@ interface Candidate {
   name: string;
   previews: { label: string; src: string; original?: boolean }[];
   version: string;
+  reviewUrl: string;
   heif: Pick<EventMediaItem, 'mime_type' | 'url'> & { download_url: string; size_bytes: number | null; original_filename: string } | null;
 }
 
@@ -41,7 +42,7 @@ export function candidates(items: EventMediaItem[]): Candidate[] {
     const previews: Candidate['previews'] = [{ label: t('Original'), src, original: true }];
     if (item.thumbnail_url) previews.push({ label: t('Thumbnail'), src: item.thumbnail_url });
     if (review.display_url) previews.push({ label: t('Display'), src: review.display_url });
-    return [{ id: item.id, name: item.title || review.original_filename || t('Photo'), previews, heif, version: review.review_version }];
+    return [{ id: item.id, name: item.title || review.original_filename || t('Photo'), previews, heif, version: review.review_version, reviewUrl: review.review_url }];
   });
 }
 
@@ -67,7 +68,7 @@ export function PhotoReviewBatch({ photos, single, onFinished, onCancel }: Props
     const total = selected.length;
     setProgress({ done: 0, total });
     const errors = await runReviewBatch(selected, async (photo) => {
-      const response: unknown = await fetchWrapper.post(...reviewRequest(photo.id, photo.version, photo.heif ? { action: 'approve', pendingEventReview: true, note: '' } : { action: 'approve', pendingEventPhoto: true }));
+      const response: unknown = await fetchWrapper.post(...reviewRequest(photo.reviewUrl, photo.version, photo.heif ? { action: 'approve', pendingEventReview: true, note: '' } : { action: 'approve', pendingEventPhoto: true }));
       return typeof response === 'object' && response !== null && 'success' in response && response.success === true
         ? null : t('Approval was not confirmed.');
     }, (done) => setProgress({ done, total }));

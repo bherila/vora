@@ -86,13 +86,14 @@ class AttendeeAccess
 
     /**
      * Literal, case-insensitive substring search over name, display name and
-     * email. '%' and '_' match themselves, and accents are kept: "cafe" does
+     * email, or only the given columns. '%' and '_' match themselves, and accents are kept: "cafe" does
      * not find "café".
      *
      * @param  Builder<User>  $query
+     * @param  list<'name'|'display_name'|'email'>  $columns
      * @return Builder<User>
      */
-    public function search(Builder $query, string $search): Builder
+    public function search(Builder $query, string $search, array $columns = ['name', 'display_name', 'email']): Builder
     {
         $search = trim($search);
         if ($search === '') {
@@ -107,9 +108,10 @@ class AttendeeAccess
         // case-folded text with a binary collation instead.
         $collation = in_array($driver, ['mysql', 'mariadb'], true) ? ' COLLATE utf8mb4_bin' : '';
 
-        return $query->where(fn (Builder $users) => $users
-            ->whereRaw("{$lower}(users.name){$collation} LIKE ? ESCAPE '!'", [$pattern])
-            ->orWhereRaw("{$lower}(users.display_name){$collation} LIKE ? ESCAPE '!'", [$pattern])
-            ->orWhereRaw("{$lower}(users.email){$collation} LIKE ? ESCAPE '!'", [$pattern]));
+        return $query->where(function (Builder $users) use ($columns, $lower, $collation, $pattern): void {
+            foreach ($columns as $column) {
+                $users->orWhereRaw("{$lower}(users.{$column}){$collation} LIKE ? ESCAPE '!'", [$pattern]);
+            }
+        });
     }
 }

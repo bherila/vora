@@ -12,7 +12,7 @@ jest.mock('@/admin/HeifOriginalReview', () => ({
 function pending(review: Partial<NonNullable<EventMediaItem['review']>> = {}): EventMediaItem & { review: NonNullable<EventMediaItem['review']> } {
   return {
     id: 41, ulid: 'pending', type: 'photo', mime_type: 'image/jpeg', url: '/preview', title: 'Toast',
-    review: { pending: true, review_version: 'v1', requires_original_check: false, original_url: null, original_size_bytes: 8, original_filename: 'toast.jpg', ...review },
+    review: { pending: true, review_url: '/api/admin/media/41/moderate', rejects_copies: true, review_version: 'v1', requires_original_check: false, original_url: null, original_size_bytes: 8, original_filename: 'toast.jpg', ...review },
   } as EventMediaItem & { review: NonNullable<EventMediaItem['review']> };
 }
 
@@ -34,6 +34,17 @@ describe('ReviewPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm rejection' }));
     await waitFor(() => expect(onModerated).toHaveBeenLastCalledWith('reject'));
     expect(fetchWrapper.post).toHaveBeenLastCalledWith('/api/admin/media/41/moderate', { action: 'reject', notes: 'Blurry', review_version: 'v1' });
+  });
+
+  it('sends an Event host’s decision to the event, and says that only this upload is rejected', async () => {
+    jest.mocked(fetchWrapper.post).mockResolvedValue({ success: true });
+    const onModerated = jest.fn();
+    render(<ReviewPanel item={pending({ review_url: '/api/events/media/pending/review', rejects_copies: false })} onModerated={onModerated} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+    expect(screen.getByRole('alertdialog')).not.toHaveTextContent('same verified original');
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm rejection' }));
+    await waitFor(() => expect(onModerated).toHaveBeenCalledWith('reject'));
+    expect(fetchWrapper.post).toHaveBeenCalledWith('/api/events/media/pending/review', { action: 'reject', notes: null, review_version: 'v1' });
   });
 
   it('cancels rejection without submitting or discarding the review note', () => {

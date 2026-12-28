@@ -11,7 +11,10 @@ anyone else. See [Hidden items](hidden-items.md).
 ## Moderation (silent admin review)
 
 Every upload starts at `moderation_status = pending`. An admin reviews it for
-legality and TOS/AUP compliance and approves or rejects it.
+legality and TOS/AUP compliance and approves or rejects it. An
+[Event's hosts](../event-instances.md#event-hosts) review that Event's uploads
+too, through `POST /api/events/media/{ulid}/review`. Both go through
+`App\Services\Media\MediaReview`, with the same version and review-copy checks.
 
 An administrator can exempt an account from review on the Users page. With
 `users.uploads_auto_approved`, the account's profile pictures, profile uploads

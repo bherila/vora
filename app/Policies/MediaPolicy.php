@@ -7,6 +7,7 @@ use App\Models\Character;
 use App\Models\Media;
 use App\Models\User;
 use App\Services\Events\EventAccess;
+use App\Services\Events\EventMediaQueries;
 
 class MediaPolicy
 {
@@ -71,6 +72,16 @@ class MediaPolicy
         }
 
         return $media->isApprovedContent() && $media->isViewableBy($user);
+    }
+
+    /**
+     * Playing the review copy of an upload that waits in an Event this person
+     * hosts (admins pass through before()). It grants nothing else: saving,
+     * sharing and favorites all ask for view(), which a pending upload fails.
+     */
+    public function review(User $user, Media $media): bool
+    {
+        return app(EventMediaQueries::class)->canReview($user, $media);
     }
 
     /**

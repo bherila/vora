@@ -116,7 +116,9 @@ control.
   counts and originals do not appear in lists, title search, attendee or
   favorites filters, profiles, People, Explore, notifications, joining links or
   direct asset URLs. A hidden Event answers exactly as a missing one, and Event
-  URLs on a site without Events answer the same 404. Guests discover only
+  URLs on a site without Events answer the same 404. An Event's
+  [hosts](../event-instances.md#event-hosts) are members who also see its
+  guest list and pending uploads, and no other Event's. Guests discover only
   people who share an Event with them, so a restricted Event's guests stay
   hidden from everyone outside it.
 - **Stale reads are bounded.** A change applies on the next request or job,

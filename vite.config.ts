@@ -96,6 +96,7 @@ const appConfig = defineConfig({
                 'resources/js/events/organizer.tsx',
                 'resources/js/events/slideshow.tsx',
                 'resources/js/events/form-page.tsx',
+                'resources/js/events/guests.tsx',
                 'resources/js/stories/page.tsx',
                 'resources/js/stories/reader.tsx',
             ],

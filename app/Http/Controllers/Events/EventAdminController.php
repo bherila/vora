@@ -7,6 +7,7 @@ use App\Http\Requests\Events\EventSettingsRequest;
 use App\Http\Requests\Events\EventUpdateRequest;
 use App\Models\Event;
 use App\Models\User;
+use App\Services\Admin\AdminActivityLog;
 use App\Services\Admin\AttendeeAccess;
 use App\Services\Events\EventPresenter;
 use App\Services\Events\EventSettings;
@@ -25,6 +26,7 @@ class EventAdminController extends Controller
     public function __construct(
         private readonly EventPresenter $presenter,
         private readonly AttendeeAccess $access,
+        private readonly AdminActivityLog $log,
     ) {}
 
     /** The Create event page (/events/new); it saves through store(). */
@@ -86,6 +88,32 @@ class EventAdminController extends Controller
         return response()->json(['success' => true, 'data' => $settings->payload($request->user())]);
     }
 
+    /**
+     * Hosts are always on the guest list, also of an Event open to everyone,
+     * which lists nobody else. A request that does not name hosts keeps them.
+     *
+     * @param  array<string, mixed>  $data
+     * @param  list<int>  $ids  the guests and hosts named, whose accounts are locked
+     */
+    private function saveGuests(EventUpdateRequest $request, Event $event, array $data, array $ids): void
+    {
+        $before = $event->hosts()->pluck('users.id')->all();
+        $hosts = array_key_exists('host_ids', $data) ? array_map('intval', $data['host_ids']) : $before;
+        if (array_key_exists('member_ids', $data)) {
+            $event->members()->sync(array_unique([...$ids, ...$hosts]));
+        } else {
+            $event->members()->syncWithoutDetaching($hosts);
+        }
+        $added = array_diff($hosts, $before);
+        $removed = array_diff($before, $hosts);
+        $event->members()->newPivotStatement()->where('event_id', $event->id)->whereIn('user_id', $added)->update(['is_host' => true]);
+        $event->members()->newPivotStatement()->where('event_id', $event->id)->whereIn('user_id', $removed)->update(['is_host' => false]);
+        foreach (User::withTrashed()->whereKey([...$added, ...$removed])->orderBy('id')->get() as $person) {
+            $this->log->record($request, AdminActivityLog::EVENT_HOST_CHANGED, $person,
+                in_array($person->id, $added, true) ? ['added' => [$event->ulid]] : ['removed' => [$event->ulid]]);
+        }
+    }
+
     private function save(EventUpdateRequest $request, ?Event $event): Event
     {
         $data = $request->validated();
@@ -93,7 +121,7 @@ class EventAdminController extends Controller
         return DB::transaction(function () use ($request, $event, $data): Event {
             // Uploads lock the account before the event. Lock all FK parents in
             // id order before the event so membership edits use the same order.
-            $ids = array_map('intval', $data['member_ids'] ?? []);
+            $ids = array_values(array_unique(array_map('intval', [...($data['member_ids'] ?? []), ...($data['host_ids'] ?? [])])));
             $lockIds = array_unique([...$ids, $request->user()->id]);
             $users = User::query()->whereIn('id', $lockIds)->orderBy('id')->lockForUpdate()->get();
             abort_unless($users->whereIn('id', $ids)->count() === count($ids), 422, __('An attendee no longer exists. Refresh and try again.'));
@@ -105,7 +133,7 @@ class EventAdminController extends Controller
                 $blocker = $this->access->membershipBlocker($added);
                 abort_if($blocker !== null, 422, Locales::sentences(__(':name can’t be added to an Event yet.', ['name' => $added->display_name]), $this->access->message($blocker ?? '')));
             }
-            $fields = Arr::except($data, ['member_ids']);
+            $fields = Arr::except($data, ['member_ids', 'host_ids']);
             foreach (['starts_at', 'ends_at'] as $field) {
                 if (isset($fields[$field])) {
                     $fields[$field] = CarbonImmutable::parse($fields[$field])->utc();
@@ -124,9 +152,7 @@ class EventAdminController extends Controller
                 $event->created_by = $request->user()->id;
             }
             $event->save();
-            if (array_key_exists('member_ids', $data)) {
-                $event->members()->sync($ids);
-            }
+            $this->saveGuests($request, $event, $data, $ids);
 
             return $event->refresh()->load('members:id');
         });

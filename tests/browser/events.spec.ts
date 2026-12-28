@@ -487,7 +487,7 @@ test('organizers create and edit an Event on its own page, and return to the Eve
   const name = `Rehearsal dinner ${suffix}`;
   await page.getByLabel('Name', { exact: true }).fill(name);
   await page.getByLabel('Who can access this event?').selectOption('specific');
-  await page.getByRole('checkbox', { name: `Alice ${suffix}`, exact: true }).check();
+  await page.getByRole('group', { name: 'Selected attendees', exact: true }).getByRole('checkbox', { name: `Alice ${suffix}`, exact: true }).check();
 
   // Leaving with unsaved changes asks first; declining stays on the form.
   page.once('dialog', (dialog) => {
@@ -510,7 +510,7 @@ test('organizers create and edit an Event on its own page, and return to the Eve
   await expect(page).toHaveURL(atPath(`/events/${ulid}/edit`));
   await expect(page.getByRole('heading', { level: 1, name: 'Edit event' })).toBeVisible();
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue(name);
-  await expect(page.getByRole('checkbox', { name: `Alice ${suffix}`, exact: true })).toBeChecked();
+  await expect(page.getByRole('group', { name: 'Selected attendees', exact: true }).getByRole('checkbox', { name: `Alice ${suffix}`, exact: true })).toBeChecked();
   await page.getByLabel('Name', { exact: true }).fill(`${name} (moved)`);
   await page.getByRole('button', { name: 'Save event', exact: true }).click();
   await expect(page).toHaveURL((url) => url.pathname === '/events' && url.searchParams.get('event_ulid') === ulid);
@@ -550,7 +550,7 @@ test('organizers pin media to the top of an Event, and attendees only see it', a
   await page.getByRole('link', { name: `Open ${first.title}`, exact: true }).click();
   const viewer = page.getByRole('dialog');
   if (testInfo.project.name !== 'desktop') await viewer.getByRole('button', { name: 'Photo details', exact: true }).click();
-  const saved = page.waitForResponse((answer) => answer.url().endsWith(`/api/admin/events/${event.ulid}/pins`));
+  const saved = page.waitForResponse((answer) => answer.url().endsWith(`/api/events/${event.ulid}/pins`));
   await viewer.getByRole('button', { name: 'Pin to top', exact: true }).click();
   await expect(viewer.getByRole('button', { name: 'Pinned', exact: true })).toHaveAttribute('aria-pressed', 'true');
   expect((await saved).ok()).toBeTruthy();
@@ -582,7 +582,7 @@ test('organizers pin media to the top of an Event, and attendees only see it', a
       headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': token },
     });
     return answer.status;
-  }, { url: `/api/admin/events/${event.ulid}/pins`, files: [first.ulid] });
+  }, { url: `/api/events/${event.ulid}/pins`, files: [first.ulid] });
   expect(refused).toBe(403);
   await context.close();
 });
