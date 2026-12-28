@@ -9,6 +9,7 @@ const PROVIDERS = [
     // Reviewed tag commit and Composer dist checksum from the attested source ZIP.
     '0.1.56' => ['03b15f0e6362c2ec90449b256e847a513ac295b0', 'ec1f1daea016101c906ad5600e096b30f185646c'],
     '0.1.57' => ['9afe04f3e496f9364a57c219f80986df12c07de2', '28d5bc1e6953b0ced580fc1f141ab6f314c67f8a'],
+    '0.1.58' => ['15d33dbeb1c9c2ee2e5a9403997a6edb6ce9b28d', 'f10461364b2f1b5839731ae4015020688d4402d4'],
 ];
 
 function providerRevision(string $file): string
