@@ -103,7 +103,7 @@ export function usePins(eventUlid: string, enabled: boolean, revision: number): 
       try {
         const pins = known.current.get(change.event) ?? NONE;
         const files = (change.action === 'reorder' ? apply(pins, change) : change.items).map((item) => item.ulid);
-        const { data } = await (fetchWrapper.post(`/api/admin/events/${encodeURIComponent(change.event)}/pins`, { action: change.action, files }) as Promise<PinsResponse>);
+        const { data } = await (fetchWrapper.post(`/api/events/${encodeURIComponent(change.event)}/pins`, { action: change.action, files }) as Promise<PinsResponse>);
         confirm(change.event, data);
         if (change.action !== 'reorder') setChanged((now) => new Map([...now, ...files.map((ulid): [string, boolean] => [ulid, change.action === 'pin'])]));
         saved = true;

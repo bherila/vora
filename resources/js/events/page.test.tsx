@@ -16,11 +16,11 @@ jest.mock('@/media/MediaPlayer', () => ({ MediaPlayer: ({ item, onImageSettled }
 jest.mock('@/media/heifPhoto', () => ({ ...jest.requireActual<typeof import('@/media/heifPhoto')>('@/media/heifPhoto'), prepareHeifPreview: async () => new Blob(['jpeg']) }));
 jest.mock('@/events/sharedFiles', () => ({ registerShareTarget: jest.fn() }));
 
-const event = { ulid: 'event-one', name: 'Welcome', description: 'Welcome gathering', visibility: 'everyone', timezone: 'UTC', starts_at: null, ends_at: null, can_manage: true, member_ids: [] };
+const event = { ulid: 'event-one', name: 'Welcome', description: 'Welcome gathering', visibility: 'everyone', timezone: 'UTC', starts_at: null, ends_at: null, can_manage: true, can_edit: true, member_ids: [] };
 // A second Event keeps the picker; a viewer with only one sees it named instead.
 const dinner = { ...event, ulid: 'event-two', name: 'Dinner', description: null };
 const attendees = [{ id: 3, display_name: 'Alex' }, { id: 7, display_name: 'Sam' }];
-const settings = { is_admin: true, viewer_id: 3, featured_curators: [attendees[1]] };
+const settings = { is_admin: true, can_review: true, viewer_id: 3, featured_curators: [attendees[1]] };
 const media = { id: 11, ulid: 'media-one', character_id: null, type: 'video', purpose: 'gallery', title: 'Welcome video', mime_type: 'video/mp4', size_bytes: 5, audience: 'specific', discoverable: false, upload_status: 'ready', url: null, thumbnail_url: null, video: null, interests: [], character: null, created_at: null, event: { ulid: event.ulid, name: event.name }, uploader: attendees[1], owned: false, download_url: null, favorited: false };
 const meta = { current_page: 1, last_page: 2, per_page: 24, total: 25, has_more: true };
 
@@ -274,7 +274,7 @@ describe('EventsPage', () => {
 
   it('approves from a tile and rejects only the selected pending uploads in Details', async () => {
     const photo = (id: number) => ({ ...media, id, ulid: `photo-${id}`, purpose: 'event', type: 'photo', title: `Photo ${id}`, under_review: true,
-      review: { pending: true, batch_original_url: `/original/${id}`, review_version: `v${id}`, requires_original_check: false } });
+      review: { pending: true, review_url: `/api/admin/media/${id}/moderate`, rejects_copies: true, batch_original_url: `/original/${id}`, review_version: `v${id}`, requires_original_check: false } });
     mockRequests([photo(1), photo(2), media]);
     jest.mocked(fetchWrapper.post).mockResolvedValue({ success: true });
     render(<EventsPage />);
@@ -302,7 +302,7 @@ describe('EventsPage', () => {
 
   it('checks selected HEIC originals automatically and leaves failed checks pending', async () => {
     const photo = (id: number) => ({ ...media, id, ulid: `heic-${id}`, purpose: 'event', type: 'photo', title: `HEIC ${id}`, mime_type: 'image/heic', under_review: true,
-      review: { pending: true, display_url: `/display/${id}`, original_url: `https://storage.test/${id}`, original_filename: 'image.heic', original_size_bytes: 3, review_version: `v${id}`, requires_original_check: true } });
+      review: { pending: true, review_url: `/api/admin/media/${id}/moderate`, rejects_copies: true, display_url: `/display/${id}`, original_url: `https://storage.test/${id}`, original_filename: 'image.heic', original_size_bytes: 3, review_version: `v${id}`, requires_original_check: true } });
     mockRequests([photo(1), photo(2), photo(3)]);
     window.history.replaceState({}, '', '/events?review=1');
     const original = global.fetch;
@@ -343,8 +343,8 @@ describe('EventsPage', () => {
 
   it('gives organizers a review queue that advances after each decision', async () => {
     const queue = [
-      { ...media, id: 21, ulid: 'p1', title: 'First pending', under_review: true, review: { pending: true, review_version: 'v1', requires_original_check: false, original_url: null, original_size_bytes: 5, original_filename: 'a.jpg' } },
-      { ...media, id: 22, ulid: 'p2', title: 'Second pending', under_review: true, review: { pending: true, review_version: 'v1', requires_original_check: false, original_url: null, original_size_bytes: 5, original_filename: 'b.jpg' } },
+      { ...media, id: 21, ulid: 'p1', title: 'First pending', under_review: true, review: { pending: true, review_url: '/api/admin/media/21/moderate', rejects_copies: true, review_version: 'v1', requires_original_check: false, original_url: null, original_size_bytes: 5, original_filename: 'a.jpg' } },
+      { ...media, id: 22, ulid: 'p2', title: 'Second pending', under_review: true, review: { pending: true, review_url: '/api/admin/media/22/moderate', rejects_copies: true, review_version: 'v1', requires_original_check: false, original_url: null, original_size_bytes: 5, original_filename: 'b.jpg' } },
     ];
     const implementation = jest.mocked(fetchWrapper.get).getMockImplementation()!;
     jest.mocked(fetchWrapper.get).mockImplementation(async (url) => {
@@ -378,7 +378,7 @@ describe('EventsPage', () => {
     window.history.replaceState({}, '', '/events?review=1');
     const item = {
       ...media, purpose: 'event', type: 'photo', title: 'Frozen', thumbnail_url: null, under_review: true,
-      review: { pending: true, batch_original_url: '/original', review_version: 'v1', requires_original_check: false },
+      review: { pending: true, review_url: '/api/admin/media/1/moderate', rejects_copies: true, batch_original_url: '/original', review_version: 'v1', requires_original_check: false },
     };
     const get = jest.mocked(fetchWrapper.get).getMockImplementation()!;
     let reads = 0;
@@ -415,7 +415,7 @@ describe('EventsPage', () => {
     const photo = (id: number) => ({
       ...media, id, ulid: `photo-${id}`, title: `Still ${id}`, purpose: 'event', type: 'photo', mime_type: 'image/jpeg',
       thumbnail_url: `/thumb/${id}`, under_review: true,
-      review: { pending: true, batch_original_url: `/original/${id}`, display_url: `/display/${id}`, review_version: `v${id}`, requires_original_check: false },
+      review: { pending: true, review_url: `/api/admin/media/${id}/moderate`, rejects_copies: true, batch_original_url: `/original/${id}`, display_url: `/display/${id}`, review_version: `v${id}`, requires_original_check: false },
     });
     const queue = [photo(1), photo(2), photo(3), photo(4), { ...photo(5), type: 'video' },
       { ...photo(6), review: { ...photo(6).review, requires_original_check: true } },
@@ -593,7 +593,7 @@ describe('EventsPage', () => {
     const original = jest.mocked(fetchWrapper.get).getMockImplementation()!;
     const photo = {
       ...media, type: 'photo', purpose: 'event', title: 'First dance', under_review: true,
-      review: { pending: true, batch_original_url: '/original', review_version: 'v1', requires_original_check: false },
+      review: { pending: true, review_url: '/api/admin/media/1/moderate', rejects_copies: true, batch_original_url: '/original', review_version: 'v1', requires_original_check: false },
     };
     jest.mocked(fetchWrapper.get).mockImplementation(async (url) => {
       if (url === '/api/events/media?page=1&event_ulid=event-one&review=1&title=Missing') return { data: [], meta };
@@ -967,7 +967,7 @@ describe('EventsPage', () => {
 
   it('hides management controls from attendees and lists only available event choices', async () => {
     const implementation = jest.mocked(fetchWrapper.get).getMockImplementation()!;
-    jest.mocked(fetchWrapper.get).mockImplementation(async (url) => url === '/api/events/settings' ? { data: { ...settings, is_admin: false } } : url === '/api/events' ? { data: [{ ...event, can_manage: false }, { ...dinner, can_manage: false }] } : implementation(url));
+    jest.mocked(fetchWrapper.get).mockImplementation(async (url) => url === '/api/events/settings' ? { data: { ...settings, is_admin: false, can_review: false } } : url === '/api/events' ? { data: [{ ...event, can_manage: false, can_edit: false }, { ...dinner, can_manage: false, can_edit: false }] } : implementation(url));
     render(<EventsPage />);
     await screen.findByRole('link', { name: 'Open Welcome video' });
     expect(screen.queryByRole('button', { name: 'Manage events' })).toBeNull();
@@ -975,12 +975,44 @@ describe('EventsPage', () => {
     expect(screen.queryByRole('button', { name: 'Manage featured curators' })).toBeNull();
     expect(within(screen.getByLabelText('Event')).getAllByRole('option').map((option) => option.textContent)).toEqual(['All events', 'Welcome', 'Dinner']);
   });
+
+  it('gives a host the guest list, review and pins of their own event, and nothing site-wide', async () => {
+    const implementation = jest.mocked(fetchWrapper.get).getMockImplementation()!;
+    const photo = (id: number, extra: object) => ({ ...media, id, ulid: `photo-${id}`, purpose: 'event', type: 'photo', title: `Photo ${id}`, owned: false, ...extra });
+    const pending = photo(1, { under_review: true, review: { pending: true, review_url: '/api/events/media/photo-1/review', rejects_copies: false, review_version: 'v1', requires_original_check: false, original_filename: 'a.jpg' } });
+    jest.mocked(fetchWrapper.get).mockImplementation(async (url) => url === '/api/events/settings' ? { data: { ...settings, is_admin: false, can_review: true, pending_review_count: 1 } }
+      : url === '/api/events' ? { data: [{ ...event, can_edit: false }, { ...dinner, can_manage: false, can_edit: false }] }
+        : url.startsWith('/api/events/media?') ? { data: [pending, photo(2, {}), photo(3, { event: { ulid: dinner.ulid, name: dinner.name } })], meta: { ...meta, last_page: 1, has_more: false, total: 3 } } : implementation(url));
+    jest.mocked(fetchWrapper.post).mockResolvedValue({ success: true });
+    window.history.replaceState({}, '', '/events?event_ulid=event-one');
+    render(<EventsPage />);
+    expect(await screen.findByRole('link', { name: 'Guest list' })).toHaveAttribute('href', '/events/event-one/guests');
+    expect(screen.getByRole('link', { name: 'Awaiting review (1)' })).toBeInTheDocument();
+    for (const name of ['Manage events', 'Tag media']) expect(screen.queryByRole('button', { name })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Edit event' })).toBeNull();
+
+    // Another person's published photo can be pinned here, but not merged, moved or tagged.
+    fireEvent.click(await screen.findByRole('button', { name: 'Select' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Photo 2' }));
+    expect(screen.getByRole('button', { name: 'Pin to top' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /^Move/ })).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Photo 2' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Photo 3' }));
+    expect(screen.queryByRole('button', { name: 'Pin to top' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reject Photo 1' }));
+    expect(screen.getByRole('alertdialog')).not.toHaveTextContent('same verified original');
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm rejection' }));
+    await waitFor(() => expect(fetchWrapper.post).toHaveBeenCalledWith('/api/events/media/photo-1/review', { action: 'reject', notes: null, review_version: 'v1', pending_event_review: true }));
+  });
+
   it('names the only accessible Event instead of offering a choice, without narrowing the listing', async () => {
     localStorage.setItem('vora:events:view', 'details');
     const elsewhere = { ...media, id: 12, ulid: 'media-two', title: 'Earlier upload', owned: true, uploader: attendees[0], event: { ulid: 'event-left', name: 'Rehearsal' } };
     const implementation = jest.mocked(fetchWrapper.get).getMockImplementation()!;
-    jest.mocked(fetchWrapper.get).mockImplementation(async (url) => url === '/api/events/settings' ? { data: { ...settings, is_admin: false } }
-      : url === '/api/events' ? { data: [{ ...event, can_manage: false }] }
+    jest.mocked(fetchWrapper.get).mockImplementation(async (url) => url === '/api/events/settings' ? { data: { ...settings, is_admin: false, can_review: false } }
+      : url === '/api/events' ? { data: [{ ...event, can_manage: false, can_edit: false }] }
         : url.startsWith('/api/events/media?') ? { data: [media, elsewhere], meta: { ...meta, last_page: 1, has_more: false, total: 2 } } : implementation(url));
     render(<EventsPage />);
     expect(await screen.findByText('Welcome video')).toBeInTheDocument();

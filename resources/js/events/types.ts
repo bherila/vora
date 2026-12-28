@@ -23,12 +23,17 @@ export interface EventProfile {
   timezone: string;
   starts_at: string | null;
   ends_at: string | null;
+  /** Whether this viewer looks after it: administrators and the Event's hosts. */
   can_manage: boolean;
+  /** Whether this viewer may change the Event itself; administrators only. */
+  can_edit: boolean;
   /** Who may download originals unless an uploader overrides it per item. */
   original_downloads: OriginalDownloads;
   discussions_enabled?: boolean;
   member_ids?: number[];
   member_count?: number;
+  /** Admins only: the members who are hosts. */
+  host_ids?: number[];
   /** Admins only: the capture-time rule's margin in hours, or null when it is off. */
   capture_window_hours?: number | null;
   /** What this viewer's uploads must have been taken within; null when nothing is checked. */
@@ -40,7 +45,9 @@ export interface EventSettings {
   is_admin: boolean;
   viewer_id: number;
   uploads_require_review?: boolean;
-  /** Finished Event uploads awaiting review; admins only. */
+  /** Administrators, and hosts of at least one Event. */
+  can_review: boolean;
+  /** Finished uploads awaiting review in the Events this viewer reviews; null for everyone else. */
   pending_review_count?: number | null;
 }
 
@@ -68,8 +75,8 @@ export interface EventMediaItem extends MediaItem {
   /** Whether an organizer pinned it to the top of its own Event. */
   pinned?: boolean;
   photo_versions?: { visible_count: number; preferred_ulid: string; is_preferred: boolean } | null;
-  /** Present for admins on finished uploads awaiting review. */
-  review?: { pending: true; batch_original_url?: string | null; review_version: string; preparing?: boolean; requires_original_check: boolean; original_url: string | null; original_size_bytes: number | null; original_filename: string; display_url?: string | null } | null;
+  /** Present for admins and the Event's hosts on finished uploads awaiting review. */
+  review?: { pending: true; /** Where this viewer's decision goes. */ review_url: string; /** Whether rejecting also rejects other uploads of the same original. */ rejects_copies: boolean; batch_original_url?: string | null; review_version: string; preparing?: boolean; requires_original_check: boolean; original_url: string | null; original_size_bytes: number | null; original_filename: string; display_url?: string | null } | null;
   photo_details?: { width: number | null; height: number | null; metadata_known: boolean; has_gps: boolean; has_capture_time: boolean; has_camera: boolean } | null;
   /** On the item's own details: set when this viewer hid it, with a version still in view, if any. */
   viewer_hidden?: (ViewerHidden & { next_ulid?: string | null }) | null;

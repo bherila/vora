@@ -15,7 +15,7 @@ jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.
 jest.mock('@/events/links', () => ({ ...jest.requireActual<typeof import('@/events/links')>('@/events/links'), openPage: jest.fn() }));
 
 const attendees = [{ id: 3, display_name: 'Alex' }, { id: 7, display_name: 'Sam' }];
-const event: EventProfile = { ulid: '01JEVENTFORMPAGE000000000A', name: 'Welcome', description: 'Gathering', timezone: 'UTC', starts_at: null, ends_at: null, visibility: 'everyone', can_manage: true, original_downloads: 'everyone', member_ids: [] };
+const event: EventProfile = { ulid: '01JEVENTFORMPAGE000000000A', name: 'Welcome', description: 'Gathering', timezone: 'UTC', starts_at: null, ends_at: null, visibility: 'everyone', can_manage: true, can_edit: true, original_downloads: 'everyone', member_ids: [] };
 
 function setInitialData(eventForm: { event: EventProfile | null; attendees: typeof attendees } | null, path = '/events/new'): void {
   window.history.replaceState({}, '', path);

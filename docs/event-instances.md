@@ -182,22 +182,58 @@ also select featured curators; their favorites appear together in the featured
 view. Any attendee can browse the favorites of an attendee they can find, within
 their own Event access. Restricted Event titles and media are omitted from unauthorized views.
 
+### Event hosts
+
+A host looks after one Event, such as the couple or their planner, without
+being a site administrator. An administrator names hosts under **Hosts
+(optional)** on the Event's create or edit page. A host can:
+
+- open the Event's **Guest list** (`/events/{ulid}/guests`), add a guest by email
+  and remove one;
+- approve and reject the Event's uploads in **Awaiting review** or in place;
+- pin, unpin and arrange its media;
+- download its originals, and upload without the
+  [capture-time rule](#only-photos-taken-during-the-event), as an organizer.
+
+A host cannot edit the Event, name or remove hosts, tag media, move or merge
+other people's photos, remove comments, act on reports, or see who viewed an
+item. In every other Event a host is an ordinary guest, and nothing in the
+admin pages opens for them.
+
+- Hosts are always on the Event's guest list, so guests can find them. An
+  Event open to everyone keeps no guest list, only its hosts.
+- The guest list shows names and pictures, never an email address. It leaves out
+  anyone the host blocked or was blocked by.
+- Adding needs the exact email of an approved account that can join an Event.
+  Every other address, taken or not, gets the same answer. Adding is limited per
+  host to 20 a minute and 200 an hour, and sends no message.
+- Removing a guest takes effect at once. Their uploads stay in the Event, and
+  what they saved stays with them, as when an administrator removes them.
+- Naming and removing hosts, and every guest a host adds or removes, are
+  listed in Admin → Sign-in & admin activity.
+- An administrator ends the role on the Event's edit page, or by removing the
+  person's access in **Manage attendees**.
+
+`App\Services\Events\EventAccess::canManage()` decides who looks after an Event.
+Event payloads say it as `can_manage`; `can_edit` is for administrators only.
+
 ### Pinned photos and videos
 
-Administrators can pin up to six photos or videos to the top of an Event, for
+Administrators and the Event's hosts can pin up to six photos or videos to the top of an Event, for
 example the full ceremony video. They show in a **Pinned** section above the
-days, in the order the administrator chose, and keep their usual place in the
+days, in the order chosen, and keep their usual place in the
 gallery with a pin on the tile.
 
 - Pin or unpin from the viewer (**Pin to top** / **Pinned**) or from a
   selection in the gallery. **Arrange**, beside the Pinned heading, changes the
   order and unpins.
-- Only administrators see these controls, and the API refuses anyone else.
+- Only administrators and the Event's hosts see these controls, and the API
+  refuses anyone else.
 - Pinning never widens access. Each attendee sees only the pinned items they
   could already open, and nothing says that others exist.
 - An item someone hid from their own view leaves their Pinned section too, and
   stays pinned for everyone else ([Hidden items](media/hidden-items.md)). An
-  administrator who hid a pinned item can still unpin it: open it from Hidden
+  administrator or host who hid a pinned item can still unpin it: open it from Hidden
   items and choose **Show once**.
 - The section shows on one Event's gallery. It steps aside while a filter or
   search is on, in the review queue and under **All events**.
@@ -210,8 +246,8 @@ one wedding cannot find guests who are only on the other wedding’s list.
 
 - An Event visible to everyone is shared by every approved, active attendee. With
   one, everyone can find everyone, as before.
-- Add a host to the guest list of each restricted Event where people should
-  find them. Site administrators can view every Event, but guests only find
+- An Event's [hosts](#event-hosts) are on its guest list, so its guests find
+  them. Site administrators can view every Event, but guests only find
   them when they share an Event. **Manage attendees** and the Event form
   still list every account.
 - Blocking hides people from each other, even when they share an Event.
@@ -279,6 +315,11 @@ uploads the administrator can already see in other Event grids. The cross opens
 a rejection confirmation with an optional reason. Rejection can affect other
 uploads sharing the same verified original.
 
+[Hosts](#event-hosts) review their own Event the same way, and their queue
+lists only that Event. A host's rejection covers the one upload, not other
+uploads of the same original elsewhere. Afterwards only an administrator can
+approve it. A host cannot approve a file that an administrator has rejected.
+
 Use **Select** in Gallery or the checkboxes in Details, then **Approve selected**
 or **Reject selected**. The counts include only eligible pending uploads.
 **Review photos in bulk** starts with the current review page. Tap photos to
@@ -338,7 +379,8 @@ name and email the same way, with `%` and `_` matched literally.
 
 Account signup invitations and Event membership are separate. A joining link or
 an email invitation does not grant selected-attendee access. Organizers manage
-those grants inside the app after account admission.
+those grants inside the app after account admission. An Event's
+[hosts](#event-hosts) manage its guest list without seeing this page.
 
 ## Only photos taken during the Event
 
@@ -364,7 +406,7 @@ clocks that drift and for people arriving early or leaving late. The setting is
 - Files with no capture time are always accepted. The time is reported by the
   browser, so stripping EXIF bypasses the rule: it catches honest mistakes, not
   someone determined to add other photos.
-- Administrators (who manage Events) are exempt, as is the operator's
+- Administrators and the Event's hosts are exempt, as is the operator's
   `events:import-photos` command: a photographer's camera clock is often off.
 - Only adding media to an Event is checked. Chat attachments, profile and
   Library uploads, and anything outside Events are unaffected.

@@ -18,7 +18,7 @@ import { CuratorEditor, EventMediaDialog } from '@/events/EventDialogs';
 import { EventPhotoEditor, mergeable } from '@/events/EventPhotoEditor';
 import { EventTagEditor, TagFilters } from '@/events/EventTags';
 import { pendingUpload, useGridReview } from '@/events/GridReview';
-import { eventFormHref } from '@/events/links';
+import { eventFormHref, eventGuestsHref } from '@/events/links';
 import { EVENT_REFRESH_LIMIT, eventMediaStatus, eventRefreshDelay, isShared, mediaNeedsRefresh } from '@/events/media-status';
 import { PinnedMedia, type PinToggle } from '@/events/PinnedMedia';
 import type { ReviewAction } from '@/events/ReviewPanel';
@@ -297,8 +297,10 @@ export function EventsPage() {
   const soleEvent = events.length === 1 ? events[0] : undefined;
   const selectedEvent = eventUlid ? events.find((event) => event.ulid === eventUlid) : soleEvent;
   const selectedAttendee = attendees.find((attendee) => String(attendee.id) === attendeeId);
+  /** Whether this viewer looks after the Event, as its host or an administrator. */
+  const manages = (ulid: string | undefined): boolean => events.some((event) => event.ulid === ulid && event.can_manage);
   const canSelectItem = (item: { id: number; upload_status: string }): boolean => item.upload_status === 'ready'
-    && (!reviewMode || (!!settings?.is_admin && !!byId.get(item.id)?.review?.pending));
+    && (!reviewMode || !!byId.get(item.id)?.review?.pending);
   const selectableItems = items.filter(canSelectItem);
   const selectedItems = selectableItems.filter((item) => selectedIds.includes(item.id));
   const isEventIndex = section === 'events' && !attendeeIndex && !attendeeId;
@@ -723,10 +725,10 @@ export function EventsPage() {
   const hasSelection = !loading && selectedItems.length > 0;
   const sourceEvent = selectedItems[0]?.event?.ulid;
   const destinations = events.filter((event) => event.ulid !== sourceEvent);
-  // One Event, editable by this viewer. Merging then explains any video or other format it cannot hold.
-  const canEditSelection = hasSelection && !!sourceEvent && !reviewMode && !itemUlid
-    && selectedItems.every((item) => item.event?.ulid === sourceEvent && (item.owned || settings?.is_admin)
-      && !item.under_review && !item.gallery_hidden);
+  const publishedInOneEvent = hasSelection && !!sourceEvent && !reviewMode && !itemUlid
+    && selectedItems.every((item) => item.event?.ulid === sourceEvent && !item.under_review && !item.gallery_hidden);
+  // Editable by this viewer. Merging then explains any video or other format it cannot hold.
+  const canEditSelection = publishedInOneEvent && selectedItems.every((item) => item.owned || settings?.is_admin);
   const canOrganize = canEditSelection && selectedItems.every(mergeable);
   const finishEdit = (): void => {
     setSelecting(false);
@@ -734,7 +736,7 @@ export function EventsPage() {
     previousListing.current = '';
     refresh();
   };
-  const pinEvent = canEditSelection && settings?.is_admin ? sourceEvent : undefined;
+  const pinEvent = publishedInOneEvent && manages(sourceEvent) ? sourceEvent : undefined;
   const unpinning = !!pinEvent && selectedItems.every(pins.isPinned);
   const pinFull = !!pinEvent && !unpinning && pins.exceeds(pinEvent, selectedItems.filter((item) => !pins.isPinned(item)).length);
   const pinSelection = (): void => {
@@ -749,18 +751,18 @@ export function EventsPage() {
   };
   const viewedPin = ((): PinToggle | undefined => {
     const event = activeItem?.event;
-    if (!settings?.is_admin || !activeItem || !event) return undefined;
+    if (!activeItem || !event || !manages(event.ulid)) return undefined;
     const pinned = pins.isPinned(activeItem);
     // What attendees cannot see yet cannot be pinned; a pin it already has can go.
     if (!pinned && !isPublished(activeItem)) return undefined;
     return { pinned, full: pins.exceeds(event.ulid, 1), eventName: event.name, toggle: () => void pins.setPinned(event.ulid, [activeItem], !pinned) };
   })();
-  const gridReview = useGridReview(!!settings?.is_admin && !itemUlid, () => {
+  const gridReview = useGridReview(!!settings?.can_review && !itemUlid, () => {
     setSelectedIds([]);
     setSelecting(false);
     refresh();
   });
-  const reviewingSelection = reviewMode || (!!settings?.is_admin && selectedItems.some(pendingUpload));
+  const reviewingSelection = reviewMode || (!!settings?.can_review && selectedItems.some(pendingUpload));
   const canTag = showMedia && settings?.is_admin && !reviewMode && !itemUlid;
   const tagButton = canTag && !loading && selectableItems.length > 0 && <Button size="sm" variant="outline" title={hasSelection ? t('Tag selected') : t('Tag media')} onClick={() => setTagging(true)}>
     {hasSelection ? <span>{tx('Tag<span> selected</span>', { span: (text) => <span className="max-sm:sr-only">{text}</span> })}</span> : <><Tags aria-hidden="true" /><span className="sr-only sm:not-sr-only">{t('Tag media')}</span></>}
@@ -816,7 +818,7 @@ export function EventsPage() {
         {favoritesEnabled && curatorNames && <a href={featuredUrl} aria-current={featured ? 'page' : undefined} className={`${tabClassName} max-w-52 truncate`} title={featuredLabel} aria-label={featuredLabel}>
           <span className="sm:hidden">{t('Favorites')}</span><span className="hidden sm:inline">{featuredLabel}</span>
         </a>}
-        {settings?.is_admin && (pendingReviewCount > 0 || reviewMode) && <a href={reviewUrl} aria-current={reviewMode ? 'page' : undefined} className={tabClassName} aria-label={t('Awaiting review (:pending_review_count)', { pending_review_count: pendingReviewCount })}>
+        {settings?.can_review && (pendingReviewCount > 0 || reviewMode) && <a href={reviewUrl} aria-current={reviewMode ? 'page' : undefined} className={tabClassName} aria-label={t('Awaiting review (:pending_review_count)', { pending_review_count: pendingReviewCount })}>
           <span className="sm:hidden">{t('Review')}</span><span className="hidden sm:inline">{t('Awaiting review')}</span> ({pendingReviewCount})
         </a>}
         {moduleEnabled('library') && <a href="/library" className={tabClassName} aria-label={libraryName} title={libraryName}>
@@ -827,7 +829,7 @@ export function EventsPage() {
     {initialLoading ? <p role="status">{t('Loading events…')}</p> : error ? <div role="alert" className="space-y-2 text-sm text-destructive"><p>{error}</p><Button variant="outline" onClick={refresh}>{t('Try again')}</Button></div> : <>
       {isEventIndex && <section aria-label={t('Available events')} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {events.length === 0 && <p className="text-sm text-muted-foreground">{t('No events are available yet. An organizer will add them here.')}</p>}
-        {events.map((event) => <Card key={event.ulid} className="py-0"><CardContent className="grid gap-2 p-4"><h2 className="font-semibold"><a href={pageUrl(params, { ...clearSearch, event_ulid: event.ulid, section: null, page: null, item: null }, '/events')} className="block underline underline-offset-4">{event.name}</a></h2>{eventDate(event) && <p className="text-xs text-muted-foreground">{eventDate(event)}</p>}<p className="text-xs text-muted-foreground">{event.visibility === 'everyone' ? t('All attendees') : t('Selected attendees')}</p>{event.description && <p className="text-sm">{event.description}</p>}{event.can_manage && <Button asChild size="sm" variant="outline"><a href={eventFormHref(event.ulid, returnPath)}>{t('Edit :name', { name: event.name })}</a></Button>}</CardContent></Card>)}
+        {events.map((event) => <Card key={event.ulid} className="py-0"><CardContent className="grid gap-2 p-4"><h2 className="font-semibold"><a href={pageUrl(params, { ...clearSearch, event_ulid: event.ulid, section: null, page: null, item: null }, '/events')} className="block underline underline-offset-4">{event.name}</a></h2>{eventDate(event) && <p className="text-xs text-muted-foreground">{eventDate(event)}</p>}<p className="text-xs text-muted-foreground">{event.visibility === 'everyone' ? t('All attendees') : t('Selected attendees')}</p>{event.description && <p className="text-sm">{event.description}</p>}{event.can_manage && <div className="flex flex-wrap gap-2"><Button asChild size="sm" variant="outline"><a href={eventGuestsHref(event.ulid)}>{t('Guests of :name', { name: event.name })}</a></Button>{event.can_edit && <Button asChild size="sm" variant="outline"><a href={eventFormHref(event.ulid, returnPath)}>{t('Edit :name', { name: event.name })}</a></Button>}</div>}</CardContent></Card>)}
       </section>}
       {listRefreshPaused && <p role="status" className="text-sm text-muted-foreground">{t('Automatic updates have paused. Choose Check for updates to look again.')}</p>}
       {!isEventIndex && <div className="flex flex-wrap items-center gap-1 sm:gap-2">
@@ -840,7 +842,8 @@ export function EventsPage() {
             </>}
           </div>
           {selectedEvent && <Button variant="ghost" size="icon" aria-label={t('Copy joining link')} title={t('Copy joining link')} onClick={() => void copyJoiningLink()}><Link2 aria-hidden="true" /></Button>}
-          {selectedEvent?.can_manage && <Button asChild variant="ghost" size="icon"><a href={eventFormHref(selectedEvent.ulid, returnPath)} aria-label={t('Edit event')} title={t('Edit event')}><Pencil aria-hidden="true" /></a></Button>}
+          {selectedEvent?.can_manage && <Button asChild variant="ghost" size="icon"><a href={eventGuestsHref(selectedEvent.ulid)} aria-label={t('Guest list')} title={t('Guest list')}><Users aria-hidden="true" /></a></Button>}
+          {selectedEvent?.can_edit && <Button asChild variant="ghost" size="icon"><a href={eventFormHref(selectedEvent.ulid, returnPath)} aria-label={t('Edit event')} title={t('Edit event')}><Pencil aria-hidden="true" /></a></Button>}
           <Button ref={filterButton} variant="ghost" size="icon" className="relative" aria-label={t('Filter media')} title={t('Filter media')} aria-expanded={filtersVisible} aria-controls="event-media-filters" onClick={() => setFiltersOpen((value) => !(value ?? searchActive))}><SlidersHorizontal aria-hidden="true" />{filtersActive && <span aria-hidden="true" className="absolute right-1.5 top-1.5 size-2 rounded-full bg-primary" />}</Button>
           <Button variant="ghost" size="icon" aria-label={t('Check for updates')} title={t('Check for updates')} onClick={refresh}><RefreshCw aria-hidden="true" /></Button>
         </div>
@@ -895,7 +898,7 @@ export function EventsPage() {
         }} />}
         {selectedAttendee?.chat_id && selectedAttendee.id !== viewerId && <RequestChat key={selectedAttendee.chat_id} id={selectedAttendee.chat_id} name={selectedAttendee.display_name} />}
         {!showEventHeading && <h2 className={reviewMode || filtersActive ? 'truncate text-base font-semibold' : 'sr-only'}>{mediaHeading}</h2>}
-        {selectedEvent && !reviewMode && !filtersActive && page === 1 && !loading && !mediaError && <PinnedMedia key={selectedEvent.ulid} pins={pins} canArrange={!!settings?.is_admin} getHref={(item) => pageUrl(params, { item: item.ulid })} />}
+        {selectedEvent && !reviewMode && !filtersActive && page === 1 && !loading && !mediaError && <PinnedMedia key={selectedEvent.ulid} pins={pins} canArrange={selectedEvent.can_manage} getHref={(item) => pageUrl(params, { item: item.ulid })} />}
         {!loading && selectableItems.length > 0 && (view === 'details' || selecting) && <Label className="flex w-fit items-center gap-2 text-sm text-muted-foreground"><Checkbox checked={selectedItems.length === selectableItems.length} indeterminate={selectedItems.length > 0 && selectedItems.length < selectableItems.length} onCheckedChange={(checked) => setSelectedIds(checked ? selectableItems.map((item) => item.id) : [])} />{t('Select all loaded items')}</Label>}
         {reviewMode && !loading && !mediaError && !hasSelection && gridReview.actions(items, 'page')}
         {gridReview.dialog}

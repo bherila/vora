@@ -3,7 +3,9 @@
 **Before handing out the QR code**, name an administrator to handle guest
 access, a reviewer to watch the queue and an operator to check service health.
 Rehearse with disposable accounts and synthetic media on an isolated Event
-instance. Record the build, counts and times. Keep identities, links, photos
+instance. The couple or a planner can be the Event's
+[host](event-instances.md#event-hosts), and look after guests and the queue
+themselves. Record the build, counts and times. Keep identities, links, photos
 and logs out of public reports.
 
 **Turn on the [media backup](media/backup.md) and test a restore first.** Without it,

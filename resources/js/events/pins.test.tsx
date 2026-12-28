@@ -11,14 +11,14 @@ jest.mock('sonner', () => ({ Toaster: () => null, toast: { success: jest.fn(), e
 jest.mock('@/media/MediaPlayer', () => ({ MediaPlayer: () => <div data-testid="player" /> }));
 jest.mock('@/events/sharedFiles', () => ({ registerShareTarget: jest.fn() }));
 
-const event = { ulid: 'event-one', name: 'Wedding', description: null, visibility: 'everyone', timezone: 'UTC', starts_at: null, ends_at: null, can_manage: true, member_ids: [] };
+const event = { ulid: 'event-one', name: 'Wedding', description: null, visibility: 'everyone', timezone: 'UTC', starts_at: null, ends_at: null, can_manage: true, can_edit: true, member_ids: [] };
 const sam = { id: 7, display_name: 'Sam' };
 const base = { character_id: null, type: 'photo', purpose: 'event', mime_type: 'image/jpeg', size_bytes: 5, audience: 'specific', discoverable: false, upload_status: 'ready', url: null, thumbnail_url: null, video: null, interests: [], character: null, created_at: null, event: { ulid: event.ulid, name: event.name }, uploader: sam, owned: false, download_url: null, favorited: false, pinned: false };
 const ceremony = { ...base, id: 1, ulid: 'ceremony', title: 'Full ceremony', type: 'video', mime_type: 'video/mp4', video_duration_ms: 2_538_000 };
 const dance = { ...base, id: 2, ulid: 'dance', title: 'First dance' };
 const cake = { ...base, id: 3, ulid: 'cake', title: 'Cake' };
 const rows = [ceremony, dance, cake];
-const url = '/api/admin/events/event-one/pins';
+const url = '/api/events/event-one/pins';
 
 const reception = { ...event, ulid: 'event-two', name: 'Reception' };
 const speech = { ...base, id: 9, ulid: 'speech', title: 'Best speech', event: { ulid: reception.ulid, name: reception.name } };
@@ -28,12 +28,12 @@ let events: Array<typeof event>;
 /** Replaces how the pins of the first Event load, to hold a listing back. */
 let listPins: (() => Promise<{ data: typeof rows }>) | undefined;
 
-function visit(isAdmin: boolean, search = '') {
+function visit(manages: boolean, search = '', isAdmin = manages) {
   window.history.replaceState({}, '', `/events${search}`);
   jest.mocked(fetchWrapper.get).mockImplementation(async (path) => {
-    if (path === '/api/events') return { data: events };
+    if (path === '/api/events') return { data: events.map((entry) => ({ ...entry, can_manage: manages, can_edit: isAdmin })) };
     if (path === '/api/events/attendees') return { data: [sam] };
-    if (path === '/api/events/settings') return { data: { is_admin: isAdmin, viewer_id: 3, featured_curators: [] } };
+    if (path === '/api/events/settings') return { data: { is_admin: isAdmin, can_review: manages, viewer_id: 3, featured_curators: [] } };
     if (path === '/api/events/event-one/pins') return listPins ? listPins() : { data: pinned };
     if (path === '/api/events/event-two/pins') return { data: [speech] };
     if (path.startsWith('/api/events/media?')) return { data: rows.map((row) => ({ ...row, pinned: pinned.some((pin) => pin.id === row.id) })), meta: { current_page: 1, last_page: 1, per_page: 24, total: 3, has_more: false }, tags: [] };
@@ -96,6 +96,16 @@ describe('pinned Event media', () => {
     expect(screen.queryByRole('button', { name: 'Pinned' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Pin to top' })).not.toBeInTheDocument();
     expect(screen.queryByText('Arrange')).not.toBeInTheDocument();
+  });
+
+  it('lets a host who is not an admin pin from the viewer, without the names of who viewed the item', async () => {
+    const save = heldSave();
+    visit(true, '?item=cake', false);
+    fireEvent.click(await screen.findByRole('button', { name: 'Pin to top' }));
+    expect(sent()).toEqual([{ action: 'pin', files: ['cake'] }]);
+    await save.resolve([...pinned, cake]);
+    expect(jest.mocked(fetchWrapper.get).mock.calls.some(([path]) => path.startsWith('/api/admin/'))).toBe(false);
+    expect(screen.queryByText('Who viewed this')).not.toBeInTheDocument();
   });
 
   it('gives attendees no pin action for a selection', async () => {
