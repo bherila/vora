@@ -37,6 +37,7 @@ Interval constants live beside the hook. Current cadences:
 | Active chat thread | `ACTIVE_THREAD_POLL_MS` | 12s |
 | Comment thread | `COMMENT_THREAD_POLL_MS` | 20s |
 | Chat inbox | `INBOX_POLL_MS` | 45s |
+| Event slideshow | `EVENT_SLIDESHOW_POLL_MS` | 10s |
 
 ## Poll narrowly
 
@@ -85,6 +86,11 @@ Rules:
 Store the revision as a monotonic counter on the row that owns the resource
 (`users.chat_sync_version`, `posts.comment_revision`). Do not derive it from
 `MAX(updated_at)` — that costs the query you are trying to avoid.
+
+The Event slideshow is the exception: approvals, hiding, blocks and photo
+versions all change its list and share no counter, so its ETag is a hash of the
+list itself. That costs the query on every poll, which is acceptable for the one
+or two screens at an Event but not for a page many people keep open.
 
 A counter on the owning row tracks changes to the *resource*, not changes to the
 **viewer's relationship** to it. Blocking an author, or that author's account

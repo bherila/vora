@@ -45,6 +45,11 @@ guests' uploads exist only in the upload buckets.
 | Audience | Compare uploader, attendee and outsider views before Submit, while awaiting review and after approval. Confirm a private chat attachment creates no Event contribution. Check original-download permissions separately. | Hold approval if the audience or preview differs. For an unintended publication, remove it from view using moderation and check again as a regular attendee. Revoking membership alone can leave private Saves accessible. |
 | Review | Check **Events → Awaiting review**. Verify exemptions for trusted uploaders in advance. Compare originals and previews, approve only checked photos, and review videos and Live Photos individually. | Leave incomplete previews pending. Refresh after conflicting decisions. If video processing stalls, check scheduler heartbeat, queue age and failures, reviewed-copy storage and transcoder progress separately. |
 
+If you plan to show the [live slideshow](event-instances.md#live-slideshow), run
+it on the actual screen during the rehearsal: approve a photo from a guest and
+time how long it takes to appear, then leave it running for an hour to check
+that the computer does not go to sleep.
+
 The [scheduler](../routes/console.php) runs a video preparation fallback
 every minute and starts a bounded database queue worker prioritizing chat
 notifications. Healthy scheduler checks alone do not establish playback or
