@@ -46,7 +46,7 @@ class EventGuestLinkController extends Controller
     public function store(EventGuestLinkRequest $request, Event $event): JsonResponse
     {
         try {
-            $this->links->make($request->user(), $event, (int) $request->validated('max_uses'), $request->until());
+            $this->links->make($request->user(), $event, (int) $request->validated('max_uses'), $request->until(), $request->replaces());
         } catch (ApplicationInvitationException $refused) {
             return $this->refused($refused);
         }
@@ -61,7 +61,7 @@ class EventGuestLinkController extends Controller
     {
         $this->authorizeManager($request, $event);
         try {
-            $ended = $this->links->turnOff($request->user(), $event);
+            $ended = $this->links->turnOff($request->user(), $event, $request->integer('link') ?: null);
         } catch (ApplicationInvitationException $refused) {
             return $this->refused($refused);
         }
@@ -120,6 +120,8 @@ class EventGuestLinkController extends Controller
     private function link(EventGuestLink $link): array
     {
         return [
+            // What a request to replace it or turn it off names.
+            'id' => $link->id,
             'url' => route('events.guest-link.open', ['code' => $link->code]),
             'max_uses' => $link->max_uses,
             'uses' => $link->uses,

@@ -22,6 +22,7 @@ use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Closure;
 use DateTimeInterface;
+use Illuminate\Cache\Lock;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -57,6 +58,9 @@ class GuestLinks
     /** Where the provider's record of code uses was last read up to. Losing it only means reading it again. */
     public const CURSOR_KEY = 'event-guest-links:redemption-cursor';
 
+    /** Someone whose use was read here before their own sign-in is still taken to the Event this long after it. */
+    private const JUST_USED_MINUTES = 10;
+
     /** Someone may first sign in here a while after using a link. */
     private const CLAIM_DAYS = 30;
 
@@ -88,18 +92,23 @@ class GuestLinks
     /**
      * Make the Event's link, ending the one it has: a printed copy of the old one stops working.
      *
+     * @param  int|null  $replaces  the link the organizer saw, null for none: never end another
+     *
      * @throws ApplicationInvitationException
      */
-    public function make(User $actor, Event $event, int $guests, CarbonInterface $until): EventGuestLink
+    public function make(User $actor, Event $event, int $guests, CarbonInterface $until, ?int $replaces): EventGuestLink
     {
         $subject = $this->subject($actor);
 
-        return $this->alone($event, function () use ($subject, $actor, $event, $guests, $until): EventGuestLink {
+        return $this->alone($event, function (Lock $lock) use ($subject, $actor, $event, $guests, $until, $replaces): EventGuestLink {
+            $this->mustBeCurrent($event, $replaces);
             // The old link ends first, so a failure here never leaves two that work.
             $this->end($subject, $event);
             $made = $this->call(fn () => $this->codes->createCode($subject, $guests, label: mb_substr('Guest link: '.$event->name, 0, 120),
                 expiresAt: $until->toDateTimeImmutable(), payload: ['event' => $event->ulid]));
             try {
+                // A slow provider can outlast the lock, and someone else may have made a link since.
+                abort_unless($lock->isOwnedByCurrentProcess(), 409, $this->changedMeanwhile());
                 $link = (new EventGuestLink)->forceFill([
                     'event_id' => $event->id, 'oauth_provider' => SignIn::provider(), 'provider_code_id' => $made->code->id,
                     'code_hash' => EventGuestLink::hash($made->plaintext), 'code' => $made->plaintext,
@@ -120,15 +129,20 @@ class GuestLinks
     /**
      * End the Event's link. Guests who already joined stay.
      *
+     * @param  int|null  $link  the link the organizer saw: never end another
      * @return bool whether there was one
      *
      * @throws ApplicationInvitationException
      */
-    public function turnOff(User $actor, Event $event): bool
+    public function turnOff(User $actor, Event $event, ?int $link): bool
     {
         $subject = $this->subject($actor);
 
-        return $this->alone($event, fn (): bool => $this->end($subject, $event));
+        return $this->alone($event, function () use ($subject, $event, $link): bool {
+            $this->mustBeCurrent($event, $link);
+
+            return $this->end($subject, $event);
+        });
     }
 
     /** Bring the current link's count up to date for the organizer's page, at most every ten seconds. */
@@ -213,11 +227,16 @@ class GuestLinks
             $links = $this->links($used);
             foreach ($used as $redemption) {
                 $link = $links->get($redemption->codeId);
-                if ($link !== null && $this->record($user, $link, $redemption->redeemedAt)) {
+                if ($link !== null && ($this->record($user, $link, $redemption->redeemedAt)
+                    || $redemption->redeemedAt > now()->subMinutes(self::JUST_USED_MINUTES))) {
                     $joined = $link->event;
                 }
             }
         } catch (ApplicationAdmissionsUnavailable|InvalidArgumentException $unavailable) {
+            if ($unavailable instanceof ApplicationAdmissionsUnavailable) {
+                // The scheduled read may have passed this use before the account existed: read it all again.
+                Cache::forget(self::CURSOR_KEY);
+            }
             Log::warning('The Event guest links a person used could not be read.', [
                 'user_id' => $user->id, 'reason' => $unavailable instanceof ApplicationAdmissionsUnavailable ? $unavailable->reason : 'subject',
             ]);
@@ -242,12 +261,17 @@ class GuestLinks
             if ($guest === null || $this->access->membershipBlocker($guest) !== null) {
                 return;
             }
-            foreach ($this->waiting()->where('user_id', $guest->id)->orderBy('event_id')->get() as $join) {
-                $event = Event::query()->whereKey($join->event_id)->lockForUpdate()->first();
-                $event?->members()->syncWithoutDetaching([$guest->id]);
+            foreach ($this->waiting()->where('user_id', $guest->id)->orderBy('event_id')->pluck('event_id') as $eventId) {
+                $event = Event::query()->whereKey($eventId)->lockForUpdate()->first();
+                // Read again under the Event's lock: an organizer may have just removed this person.
+                $join = $this->waiting()->where('user_id', $guest->id)->where('event_id', $eventId)->lockForUpdate()->first();
+                if ($event === null || $join === null) {
+                    continue;
+                }
+                $event->members()->syncWithoutDetaching([$guest->id]);
                 $join->forceFill(['settled_at' => now()])->save();
             }
-        });
+        }, attempts: 3); // Saving the Event form locks the Event first, then this person's row.
     }
 
     /**
@@ -311,6 +335,11 @@ class GuestLinks
 
         try {
             return $this->readUses($maxPages);
+        } catch (ApplicationAdmissionsUnavailable $unavailable) {
+            // Keeps the schedule trying, also once the last link is over ({@see hasWork()}).
+            Cache::forget(self::CURSOR_KEY);
+
+            throw $unavailable;
         } finally {
             foreach ($this->waiting()->distinct()->pluck('user_id') as $id) {
                 $guest = User::query()->find($id);
@@ -321,6 +350,14 @@ class GuestLinks
         }
     }
 
+    /** Whether the scheduled read may find someone to add: a link works, a use is unread or a guest is waiting. */
+    public function hasWork(): bool
+    {
+        return EventGuestLink::query()->where('active', true)->exists()
+            || $this->waiting()->whereHas('user')->exists()
+            || (Cache::missing(self::CURSOR_KEY) && EventGuestLink::query()->where('expires_at', '>', now()->subDays(self::CLAIM_DAYS))->exists());
+    }
+
     /** @throws ApplicationAdmissionsUnavailable */
     private function readUses(int $maxPages): int
     {
@@ -329,6 +366,7 @@ class GuestLinks
         for ($pages = 0; $pages < $maxPages; $pages++) {
             $page = $this->admissions->redemptions($after, ApplicationAdmissionsClient::MAX_LIMIT);
             if ($page->redemptions === []) {
+                Cache::forever(self::CURSOR_KEY, $after);
                 break;
             }
             $links = $this->links(collect($page->redemptions));
@@ -409,15 +447,34 @@ class GuestLinks
      *
      * @template T
      *
-     * @param  Closure(): T  $change
+     * @param  Closure(Lock): T  $change
      * @return T
      */
     private function alone(Event $event, Closure $change): mixed
     {
+        // Longer than the few provider requests a change makes.
+        $lock = Cache::lock('event-guest-link:'.$event->id, max(60, 6 * (int) config('bherila-auth.application_invitations.timeout_seconds')));
+        abort_unless($lock instanceof Lock, 500);
         try {
-            return Cache::lock('event-guest-link:'.$event->id, 60)->block(5, $change);
+            $lock->block(5);
         } catch (LockTimeoutException) {
-            abort(409, __('Someone else is changing this link. Reload the page and try again.'));
+            abort(409, $this->changedMeanwhile());
         }
+        try {
+            return $change($lock);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /** What the organizer confirmed was about the link on their page, not one made since. */
+    private function mustBeCurrent(Event $event, ?int $seen): void
+    {
+        abort_unless($this->current($event)?->id === $seen, 409, $this->changedMeanwhile());
+    }
+
+    private function changedMeanwhile(): string
+    {
+        return __('Someone else is changing this link. Reload the page and try again.');
     }
 }

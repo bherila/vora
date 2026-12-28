@@ -54,7 +54,7 @@
     ":count marked. It becomes its own photo; nothing is deleted.|:count marked. They become their own photos; nothing is deleted.": "已標記 :count 個，將成為獨立的照片；不會刪除任何內容。",
     ":count min": ":count 分鐘",
     ":count new message.|:count new messages.": ":count 條新訊息。",
-    ":count of :max guest has joined|:count of :max guests have joined": "已有 :count 位來賓加入（共 :max 個名額）",
+    ":count of :max place taken|:count of :max places taken": "已使用 :count 個名額（共 :max 個）",
     ":count other file will need to be chosen again.|:count other files will need to be chosen again.": "另有 :count 個檔案需要重新選擇。",
     ":count passage|:count passages": ":count 個段落",
     ":count person follows :name.|:count people follow :name.": ":count 人追蹤 :name。",

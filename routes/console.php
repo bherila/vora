@@ -1,12 +1,11 @@
 <?php
 
 use App\Console\Commands\QueueHealthCommand;
-use App\Models\EventGuestJoin;
-use App\Models\EventGuestLink;
 use App\Models\InviteLink;
 use App\Models\MailDelivery;
 use App\Models\ProviderInvitation;
 use App\Services\Auth\InviteLineage;
+use App\Services\Events\GuestLinks;
 use App\Services\Location\PlaceImportRuns;
 use App\Support\InstanceFeatures;
 use App\Support\LogRetention;
@@ -94,7 +93,7 @@ Schedule::command('events:sync-guest-links')
     ->everyMinute()
     ->withoutOverlapping(5)
     ->when(fn (): bool => InstanceFeatures::enabled('events')
-        && (EventGuestLink::query()->where('active', true)->exists() || EventGuestJoin::query()->whereNull('settled_at')->exists()));
+        && app(GuestLinks::class)->hasWork());
 
 // Record which provider invitations were accepted or revoked, so the Invites
 // page does not show an accepted invitation as expired. Nothing to ask about

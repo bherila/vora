@@ -87,6 +87,8 @@ class ProviderLoginController extends RelyingPartyLoginController
         $event = app(GuestLinks::class)->claim($account);
         if ($event !== null) {
             app(EventJoining::class)->remember($request, $event->ulid);
+            // A page they were sent to log in from earlier would win over the Event.
+            $request->session()->forget('url.intended');
         }
     }
 

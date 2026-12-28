@@ -23,6 +23,8 @@ final class EventGuestLinkRequest extends FormRequest
 
         return [
             'max_uses' => ['required', 'integer', 'between:1,'.GuestLinks::MAX_GUESTS],
+            // The link on the organizer's page, which this ends; none if absent or null.
+            'replaces' => ['sometimes', 'nullable', 'integer', 'min:1'],
             // The last day it works, in the Event's timezone.
             'last_day' => ['required', 'date_format:Y-m-d', 'after_or_equal:'.$today->toDateString(), 'before_or_equal:'.$today->addYears(3)->toDateString()],
         ];
@@ -34,6 +36,13 @@ final class EventGuestLinkRequest extends FormRequest
         abort_unless($event instanceof Event, 404);
 
         return $event;
+    }
+
+    public function replaces(): ?int
+    {
+        $link = $this->validated('replaces');
+
+        return $link === null ? null : (int) $link;
     }
 
     public function until(): CarbonImmutable

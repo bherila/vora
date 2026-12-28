@@ -564,7 +564,8 @@ A guest is added once their account can join an Event, such as after giving a bi
 date. `event_guest_joins` records that, so each person is added only once: someone an
 organizer removes from the guest list cannot come back with that link or a later one,
 though an organizer can add them again. Saving the Event form keeps guests who joined
-while it was open.
+while it was open. Restricting an Event that was open to everyone asks the organizer
+to reload instead, so nobody they did not see gets in.
 
 It needs the provider set up as for [invitations](provider-invites.md), an active
 access list for this application, and this application in the provider's

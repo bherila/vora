@@ -145,6 +145,7 @@
     "Go home": "前往首页",
     "Group ungrouped photo versions": "将未分组的照片版本分组",
     "Guest links aren’t set up yet. Ask an administrator to turn on invitations at the sign-in provider.": "来宾链接尚未设置。请让管理员在登录提供方开启邀请功能。",
+    "Guests joined while this page was open. Reload it to choose who can see the event.": "此页面打开期间有来宾加入。请重新加载页面，然后选择谁可以查看该活动。",
     "HLS not available for this video.": "此视频不支持 HLS。",
     "Hidden because the feature is off: :names.": "因功能已关闭而隐藏：:names。",
     "Hidden media": "已隐藏的媒体",

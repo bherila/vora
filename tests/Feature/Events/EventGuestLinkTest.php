@@ -100,7 +100,8 @@ class EventGuestLinkTest extends TestCase
 
     private function make(int $guests = 150, string $lastDay = '2027-06-20'): EventGuestLink
     {
-        $this->signedIn($this->admin)->postJson($this->api(), ['max_uses' => $guests, 'last_day' => $lastDay])->assertCreated();
+        $this->signedIn($this->admin)->postJson($this->api(), ['max_uses' => $guests, 'last_day' => $lastDay,
+            'replaces' => app(GuestLinks::class)->current($this->event)?->id])->assertCreated();
 
         return EventGuestLink::query()->latest('id')->firstOrFail();
     }
@@ -209,7 +210,7 @@ class EventGuestLinkTest extends TestCase
         $this->assertTrue($this->isGuest($guest));
 
         // Scanning the code again just opens the Event, also after the link is turned off.
-        $this->signedIn($this->admin)->deleteJson($this->api())->assertOk();
+        $this->signedIn($this->admin)->deleteJson($this->api(), ['link' => $link->id])->assertOk();
         $this->signedIn($guest)->get('/join/event/'.$link->code)->assertRedirect(route('events.index', ['event_ulid' => $this->event->ulid]));
         $this->assertCount(1, $this->provider->calls('redeem'));
     }
@@ -313,6 +314,100 @@ class EventGuestLinkTest extends TestCase
             ->assertJsonPath('data.member_ids', [$meanwhile->id]);
     }
 
+    public function test_making_an_open_event_private_does_not_let_in_someone_who_joined_unseen(): void
+    {
+        $this->event->update(['visibility' => 'everyone']);
+        $unseen = $this->person('8');
+        $this->event->members()->attach($unseen);
+        $form = ['visibility' => 'specific', 'member_ids' => [$this->admin->id], 'known_member_ids' => []];
+        $this->signedIn($this->admin)->patchJson('/api/admin/events/'.$this->event->ulid, $form)->assertStatus(409);
+        $this->assertSame('everyone', $this->event->fresh()->visibility->value);
+
+        $this->patchJson('/api/admin/events/'.$this->event->ulid, ['known_member_ids' => [$unseen->id]] + $form)->assertOk();
+        $this->assertFalse($this->isGuest($unseen));
+    }
+
+    public function test_a_list_longer_than_the_form_accepts_can_still_be_shortened(): void
+    {
+        $this->signedIn($this->admin)->patchJson('/api/admin/events/'.$this->event->ulid, ['member_ids' => [], 'known_member_ids' => range(1, 1001)])->assertOk();
+    }
+
+    public function test_a_guest_removed_while_being_added_stays_off_the_list(): void
+    {
+        $guest = $this->person('8');
+        EventGuestJoin::query()->insert(['event_id' => $this->event->id, 'user_id' => $guest->id, 'joined_at' => now()]);
+        // The removal lands after this person was found waiting, and before they are added.
+        $removed = false;
+        Event::retrieved(function (Event $event) use ($guest, &$removed): void {
+            if (! $removed) {
+                $removed = true;
+                app(GuestLinks::class)->keepOut($event, [$guest->id]);
+            }
+        });
+        app(GuestLinks::class)->settle($guest);
+        $this->assertTrue($removed);
+        $this->assertFalse($this->isGuest($guest));
+    }
+
+    public function test_an_organizer_never_ends_a_link_they_did_not_see(): void
+    {
+        $seen = $this->make();
+        $current = $this->make();
+        $this->deleteJson($this->api(), ['link' => $seen->id])->assertStatus(409);
+        $this->deleteJson($this->api())->assertStatus(409);
+        foreach ([$seen->id, null] as $stale) {
+            $this->postJson($this->api(), ['max_uses' => 5, 'last_day' => '2027-06-20', 'replaces' => $stale])->assertStatus(409);
+        }
+        $this->assertTrue($current->fresh()->works());
+        $this->assertCount(2, $this->provider->codes('7'));
+    }
+
+    public function test_someone_the_scheduled_read_added_first_still_opens_the_event(): void
+    {
+        app(SettingsService::class)->set('minimum_age', '');
+        $guest = $this->person('42');
+        $this->usedAtProvider($this->make(), '42');
+        $this->artisan('events:sync-guest-links')->assertSuccessful();
+        $this->assertTrue($this->isGuest($guest));
+
+        // Not a page they were sent to log in from earlier.
+        $this->visitor()->withSession(['url.intended' => url('/library')])->signIn()
+            ->assertRedirect(route('events.join', ['ulid' => $this->event->ulid], false));
+        // An ordinary login later goes where it always does.
+        $this->travel(11)->minutes();
+        $this->assertStringNotContainsString('/events/join/', (string) $this->visitor()->signIn()->headers->get('Location'));
+    }
+
+    public function test_the_schedule_keeps_reading_until_every_use_is_read(): void
+    {
+        app(SettingsService::class)->set('minimum_age', '');
+        $links = app(GuestLinks::class);
+        $this->assertFalse($links->hasWork());
+        $link = $this->make();
+        $this->usedAtProvider($link, '42');
+        // Read before the person has an account here, and then their first sign-in cannot read it.
+        $this->artisan('events:sync-guest-links')->assertSuccessful();
+        $this->usesStatus = 503;
+        $this->visitor()->signIn();
+        $guest = User::query()->where('oauth_subject', '42')->sole();
+
+        // The link is over before the provider answers again.
+        $this->travelTo('2027-06-21 04:00:00');
+        $this->artisan('events:sync-guest-links')->assertFailed();
+        $this->assertFalse($link->fresh()->active);
+        $this->assertTrue($links->hasWork());
+
+        $this->usesStatus = 200;
+        $this->artisan('events:sync-guest-links')->assertSuccessful();
+        $this->assertTrue($this->isGuest($guest));
+        $this->assertFalse($links->hasWork());
+
+        // Nothing to do for someone whose account is deleted.
+        EventGuestJoin::query()->update(['settled_at' => null]);
+        $guest->delete();
+        $this->assertFalse($links->hasWork());
+    }
+
     public function test_replacing_or_turning_off_a_link_ends_it_at_the_provider(): void
     {
         $first = $this->make();
@@ -322,7 +417,7 @@ class EventGuestLinkTest extends TestCase
         $this->assertNull($first->fresh()->code);
         $this->visitor()->get('/join/event/'.$firstCode)->assertNotFound()->assertSee('This guest link is over')->assertDontSee('Ana & Luis');
 
-        $this->signedIn($this->admin)->deleteJson($this->api())->assertOk()->assertJsonPath('data.link', null);
+        $this->signedIn($this->admin)->deleteJson($this->api(), ['link' => $second->id])->assertOk()->assertJsonPath('data.link', null);
         $this->assertSame(['revoked', 'revoked'], array_column($this->provider->codes('7'), 'status'));
         $this->visitor()->get('/join/event/'.$second->code)->assertNotFound();
         $this->get('/join/event/NOSUCH-LINK')->assertNotFound()->assertSee('This guest link is over');
@@ -348,7 +443,7 @@ class EventGuestLinkTest extends TestCase
     {
         $link = $this->make();
         $this->provider->refuseNext(ApplicationInvitationError::Unavailable);
-        $this->signedIn($this->admin)->deleteJson($this->api())->assertStatus(503);
+        $this->signedIn($this->admin)->deleteJson($this->api(), ['link' => $link->id])->assertStatus(503);
         $this->assertTrue($link->fresh()->works());
 
         $guest = $this->person('8');
@@ -356,7 +451,7 @@ class EventGuestLinkTest extends TestCase
         $this->signedIn($guest)->post('/join/event/'.$link->code)->assertStatus(503)->assertSee('Joining didn’t work just now');
         $this->assertSame(0, EventGuestJoin::query()->count());
 
-        $this->signedIn($this->admin)->deleteJson($this->api())->assertOk();
+        $this->signedIn($this->admin)->deleteJson($this->api(), ['link' => $link->id])->assertOk();
         $this->provider->refuseNext(ApplicationInvitationError::AdministrationNotEnabled);
         $this->postJson($this->api(), ['max_uses' => 5, 'last_day' => '2027-06-20'])->assertStatus(503)->assertJsonPath('success', false);
         $this->assertNull(app(GuestLinks::class)->current($this->event));

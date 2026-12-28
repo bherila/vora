@@ -54,7 +54,7 @@
     ":count marked. It becomes its own photo; nothing is deleted.|:count marked. They become their own photos; nothing is deleted.": ":count sélectionnée. Elle devient une photo à part ; rien n’est supprimé.|:count sélectionnées. Elles deviennent des photos à part ; rien n’est supprimé.",
     ":count min": ":count min",
     ":count new message.|:count new messages.": ":count nouveau message.|:count nouveaux messages.",
-    ":count of :max guest has joined|:count of :max guests have joined": ":count invité sur :max a rejoint l’événement|:count invités sur :max ont rejoint l’événement",
+    ":count of :max place taken|:count of :max places taken": ":count place prise sur :max|:count places prises sur :max",
     ":count other file will need to be chosen again.|:count other files will need to be chosen again.": ":count autre fichier devra être choisi à nouveau.|:count autres fichiers devront être choisis à nouveau.",
     ":count passage|:count passages": ":count passage|:count passages",
     ":count person follows :name.|:count people follow :name.": ":count personne suit :name.|:count personnes suivent :name.",

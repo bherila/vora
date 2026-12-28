@@ -7,7 +7,7 @@ import { fetchWrapper } from '@/fetchWrapper';
 jest.mock('@/initialData', () => ({
   readInitialData: () => JSON.parse(document.getElementById('initial-data')?.textContent || '{}'),
 }));
-jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { post: jest.fn(), delete: jest.fn() } }));
+jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.fn(), delete: jest.fn() } }));
 jest.mock('sonner', () => ({ toast: { error: jest.fn(), success: jest.fn() }, Toaster: () => null }));
 
 const URL = 'https://photos.example.test/join/event/7KQM-2VXD-9HTR';
@@ -15,7 +15,7 @@ const none: GuestLinkData = {
   event: { ulid: '01JGUESTLINKPAGE0000000000', name: 'Ana & Luis', timezone: 'America/New_York' },
   link: null, defaults: { max_uses: 150, last_day: '2027-06-19' }, max_guests: 500, total: 0, guests: [],
 };
-const made: GuestLinkData = { ...none, link: { url: URL, max_uses: 150, uses: 84, expires_at: '2027-06-20T03:59:59+00:00' } };
+const made: GuestLinkData = { ...none, link: { id: 7, url: URL, max_uses: 150, uses: 84, expires_at: '2027-06-20T03:59:59+00:00' } };
 const api = `/api/events/${none.event.ulid}/guest-link`;
 
 function open(guestLink: GuestLinkData | null): void {
@@ -37,7 +37,7 @@ describe('Guest link page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Make guest link' }));
 
     expect(await screen.findByLabelText('Link')).toHaveValue(URL);
-    expect(fetchWrapper.post).toHaveBeenCalledWith(api, { max_uses: 80, last_day: '2027-06-25' });
+    expect(fetchWrapper.post).toHaveBeenCalledWith(api, { max_uses: 80, last_day: '2027-06-25', replaces: null });
     expect(screen.getByRole('img', { name: 'QR code for the guest link' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Print QR code' })).toHaveAttribute('href', `/events/${none.event.ulid}/guest-link/card`);
     // The Event's day, not the reader's or UTC's.
@@ -60,7 +60,7 @@ describe('Guest link page', () => {
         { id: 3, display_name: 'Jon', joined_at: '2027-06-01T10:00:00Z', state: 'removed' },
       ],
     });
-    expect(screen.getByText('84 of 150 guests have joined')).toBeInTheDocument();
+    expect(screen.getByText('84 of 150 places taken')).toBeInTheDocument();
     expect(screen.getByText('66 places left')).toBeInTheDocument();
     const [maya, sam, jon] = screen.getAllByRole('listitem') as [HTMLElement, HTMLElement, HTMLElement];
     expect(within(maya).getByText('2 minutes ago')).toBeInTheDocument();
@@ -82,12 +82,13 @@ describe('Guest link page', () => {
 
   it('asks before replacing the link and shows the new one', async () => {
     const next = 'https://photos.example.test/join/event/NEW1-NEW2-NEW3';
-    jest.mocked(fetchWrapper.post).mockResolvedValue({ success: true, data: { ...made, link: { ...made.link, url: next, uses: 0 } } });
+    jest.mocked(fetchWrapper.post).mockResolvedValue({ success: true, data: { ...made, link: { ...made.link, id: 8, url: next, uses: 0 } } });
     open(made);
     fireEvent.click(screen.getByRole('button', { name: 'Replace link' }));
     expect(fetchWrapper.post).not.toHaveBeenCalled();
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Replace link' }));
     await waitFor(() => expect(screen.getByLabelText('Link')).toHaveValue(next));
+    expect(fetchWrapper.post).toHaveBeenCalledWith(api, { max_uses: 150, last_day: '2027-06-19', replaces: 7 });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
@@ -103,7 +104,19 @@ describe('Guest link page', () => {
     expect(screen.getByLabelText('Link')).toHaveValue(URL);
     turnOff();
     expect(await screen.findByRole('button', { name: 'Make guest link' })).toBeInTheDocument();
-    expect(fetchWrapper.delete).toHaveBeenLastCalledWith(api);
+    expect(fetchWrapper.delete).toHaveBeenLastCalledWith(api, { link: 7 });
+  });
+
+  it('stops showing a link that a failed replacement ended, and still says what went wrong', async () => {
+    jest.mocked(fetchWrapper.post).mockRejectedValue('The sign-in provider is unavailable.');
+    jest.mocked(fetchWrapper.get).mockResolvedValue({ success: true, data: none });
+    open(made);
+    fireEvent.click(screen.getByRole('button', { name: 'Replace link' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Replace link' }));
+    expect(await screen.findByRole('button', { name: 'Make guest link' })).toBeEnabled();
+    expect(screen.queryByLabelText('Link')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('The sign-in provider is unavailable.');
+    expect(fetchWrapper.get).toHaveBeenCalledWith(api);
   });
 
   it('says so when the page has no data', () => {

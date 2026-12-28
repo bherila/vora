@@ -29,7 +29,7 @@ interface JoinedGuest {
 export interface GuestLinkData {
   event: { ulid: string; name: string; timezone: string };
   /** Null when the Event has no link that works. */
-  link: { url: string; max_uses: number; uses: number; expires_at: string } | null;
+  link: { id: number; url: string; max_uses: number; uses: number; expires_at: string } | null;
   /** What the form starts from; `last_day` is a date in the Event's timezone. */
   defaults: { max_uses: number; last_day: string };
   max_guests: number;
@@ -73,9 +73,10 @@ interface LinkFormProps {
   data: GuestLinkData;
   submitLabel: string;
   onMade: (data: GuestLinkData) => void;
+  onFailed: (message: string) => Promise<void>;
 }
 
-function LinkForm({ data, submitLabel, onMade }: LinkFormProps) {
+function LinkForm({ data, submitLabel, onMade, onFailed }: LinkFormProps) {
   const [guests, setGuests] = useState(String(data.defaults.max_uses));
   const [day, setDay] = useState(data.defaults.last_day);
   const [busy, setBusy] = useState(false);
@@ -87,10 +88,11 @@ function LinkForm({ data, submitLabel, onMade }: LinkFormProps) {
     setBusy(true);
     setError('');
     try {
-      const response = await fetchWrapper.post(`/api/events/${encodeURIComponent(data.event.ulid)}/guest-link`, { max_uses: Number(guests), last_day: day }) as { data: GuestLinkData };
+      const response = await fetchWrapper.post(`/api/events/${encodeURIComponent(data.event.ulid)}/guest-link`, { max_uses: Number(guests), last_day: day, replaces: data.link?.id ?? null }) as { data: GuestLinkData };
       onMade(response.data);
     } catch (failure) {
       setError(eventError(failure));
+      await onFailed(eventError(failure));
       setBusy(false);
     }
   };
@@ -115,9 +117,10 @@ interface ActiveLinkProps {
   data: GuestLinkData;
   link: NonNullable<GuestLinkData['link']>;
   onChange: (data: GuestLinkData) => void;
+  onFailed: (message: string) => Promise<void>;
 }
 
-function ActiveLink({ data, link, onChange }: ActiveLinkProps) {
+function ActiveLink({ data, link, onChange, onFailed }: ActiveLinkProps) {
   const [replacing, setReplacing] = useState(false);
   const [turningOff, setTurningOff] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -137,11 +140,12 @@ function ActiveLink({ data, link, onChange }: ActiveLinkProps) {
     setBusy(true);
     setError('');
     try {
-      const response = await fetchWrapper.delete(`/api/events/${encodeURIComponent(data.event.ulid)}/guest-link`) as { data: GuestLinkData };
+      const response = await fetchWrapper.delete(`/api/events/${encodeURIComponent(data.event.ulid)}/guest-link`, { link: link.id }) as { data: GuestLinkData };
       onChange(response.data);
     } catch (failure) {
       setError(eventError(failure));
       setTurningOff(false);
+      await onFailed(eventError(failure));
       setBusy(false);
     }
   };
@@ -166,7 +170,7 @@ function ActiveLink({ data, link, onChange }: ActiveLinkProps) {
     </div>
     <div className="grid gap-2">
       <div className="flex flex-wrap justify-between gap-x-4 text-sm">
-        <strong className="font-semibold">{tc(':count of :max guest has joined|:count of :max guests have joined', link.uses, { max: formatNumber(link.max_uses) })}</strong>
+        <strong className="font-semibold">{tc(':count of :max place taken|:count of :max places taken', link.uses, { max: formatNumber(link.max_uses) })}</strong>
         <span className="text-muted-foreground">{left > 0 ? tc(':count place left|:count places left', left) : t('Every place is taken')}</span>
       </div>
       <progress className="h-2.5 w-full overflow-hidden rounded-full [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-primary" max={link.max_uses} value={Math.min(link.uses, link.max_uses)} aria-label={t('Places taken')} />
@@ -185,7 +189,7 @@ function ActiveLink({ data, link, onChange }: ActiveLinkProps) {
           <DialogTitle>{t('Replace the guest link?')}</DialogTitle>
           <DialogDescription>{t('You get a new link and QR code, and the ones you have shared or printed stop working. The new link starts counting guests from zero.')}</DialogDescription>
         </DialogHeader>
-        <LinkForm data={data} submitLabel={t('Replace link')} onMade={onChange} />
+        <LinkForm data={data} submitLabel={t('Replace link')} onMade={onChange} onFailed={onFailed} />
       </DialogContent>
     </Dialog>
     <ConfirmDestructive open={turningOff} busy={busy} title={t('Turn off the guest link?')} confirmLabel={t('Turn off')}
@@ -217,8 +221,25 @@ function JoinedGuests({ data }: JoinedGuestsProps) {
 /** /events/{ulid}/guest-link: one link that signs guests up and adds them to the Event. */
 export function GuestLinkPage() {
   const [data, setData] = useState<GuestLinkData | null>(() => readInitialData<{ guestLink?: GuestLinkData }>().guestLink ?? null);
+  const [notice, setNotice] = useState('');
   if (!data) return <p role="alert" className="text-sm text-destructive">{t('This page could not be loaded. Reload it to try again.')}</p>;
   const { event, link } = data;
+
+  const change = (next: GuestLinkData): void => {
+    setNotice('');
+    setData(next);
+  };
+  // A change that failed may still have ended the old link, or someone else changed it first.
+  const recheck = async (message: string): Promise<void> => {
+    try {
+      const response = await fetchWrapper.get(`/api/events/${encodeURIComponent(event.ulid)}/guest-link`) as { data: GuestLinkData };
+      if (response.data.link?.id === link?.id) return;
+      setNotice(message);
+      setData(response.data);
+    } catch {
+      // The form already says what went wrong.
+    }
+  };
 
   return <div className="mx-auto w-full max-w-5xl">
     <AdminPage
@@ -226,13 +247,14 @@ export function GuestLinkPage() {
       description={t('One link for everyone invited to :event. Guests who open it sign up and are added to the guest list automatically.', { event: event.name })}
       actions={<a className="text-sm underline underline-offset-4" href={`/events?event_ulid=${encodeURIComponent(event.ulid)}`}>← {t('Back to the event')}</a>}
     >
+      {notice && <p role="alert" className="text-sm text-destructive">{notice}</p>}
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,3fr)]">
-        {link ? <ActiveLink key={link.url} data={data} link={link} onChange={setData} /> : <Card>
+        {link ? <ActiveLink key={link.id} data={data} link={link} onChange={change} onFailed={recheck} /> : <Card>
           <CardHeader>
             <CardTitle>{t('Make a guest link')}</CardTitle>
             <CardDescription>{t('Share it in a message, or print its QR code for the tables. Anyone with the link can see the event’s name and date, and join.')}</CardDescription>
           </CardHeader>
-          <CardContent><LinkForm data={data} submitLabel={t('Make guest link')} onMade={setData} /></CardContent>
+          <CardContent><LinkForm data={data} submitLabel={t('Make guest link')} onMade={change} onFailed={recheck} /></CardContent>
         </Card>}
         {(link || data.total > 0) && <JoinedGuests data={data} />}
       </div>

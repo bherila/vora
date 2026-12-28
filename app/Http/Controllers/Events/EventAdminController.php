@@ -106,7 +106,11 @@ class EventAdminController extends Controller
             // Guests can join with the guest link while the form is open. The form says whom it
             // knew about, and anyone else stays.
             if (isset($data['known_member_ids'])) {
-                $ids = array_values(array_unique([...$ids, ...array_diff($current, array_map('intval', $data['known_member_ids']))]));
+                $joined = array_diff($current, array_map('intval', $data['known_member_ids']));
+                // Choosing who may see an Event that was open to everyone must not let in someone they did not see.
+                abort_if($joined !== [] && $event->visibility === EventVisibility::Everyone && ($data['visibility'] ?? null) === EventVisibility::Specific->value,
+                    409, __('Guests joined while this page was open. Reload it to choose who can see the event.'));
+                $ids = array_values(array_unique([...$ids, ...$joined]));
             }
             foreach ($users->whereIn('id', array_diff($ids, $current)) as $added) {
                 $blocker = $this->access->membershipBlocker($added);
