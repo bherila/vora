@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
 import { prefetchAllowed, preloadImage } from '@/media/prefetch';
+import { usePhotoSwipe } from '@/media/usePhotoSwipe';
 import { isShortcutBlocked } from '@/media/VideoToolbar';
 import { safeInternalUrl } from '@/security/dom-url';
 
@@ -64,6 +65,14 @@ export function ownsArrowKeys(target: EventTarget | null): boolean {
 
 function follow(href: string): void {
   window.location.assign(href);
+}
+
+/** Follow the same server-selected, filtered neighbours as the page arrows. */
+export function useNeighbourSwipe(neighbours: Neighbours | null | undefined, onNavigate = follow) {
+  return usePhotoSwipe(neighbours ? (direction) => {
+    const href = safeInternalUrl((direction === 1 ? neighbours.next : neighbours.previous)?.href);
+    if (href) onNavigate(href);
+  } : undefined);
 }
 
 /**

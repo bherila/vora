@@ -1,5 +1,5 @@
 import { ArrowLeft, ChevronLeft, ChevronRight, Download, Eye, PanelBottom, PanelRight } from 'lucide-react';
-import { type ComponentProps, type KeyboardEvent, type ReactNode, type Ref, type TouchEvent, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { type ComponentProps, type KeyboardEvent, type ReactNode, type Ref, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
 
 import { FavoriteButton, useFavoriteToggle } from '@/components/favorite-button';
@@ -32,6 +32,7 @@ import { MediaViewerHeader, useHeaderReveal } from '@/media/MediaViewerHeader';
 import { preloadImage } from '@/media/prefetch';
 import { TagBadges } from '@/media/tags';
 import { formatBytes } from '@/media/types';
+import { usePhotoSwipe } from '@/media/usePhotoSwipe';
 import { originalDownloadLabel, VideoQualityBadges } from '@/media/VideoQuality';
 import { safeInternalUrl } from '@/security/dom-url';
 
@@ -246,7 +247,6 @@ function ViewerItem({ controls, switching, item, isAdmin = false, pin, onClose, 
   });
   const ungrouping = versions.ungrouping;
   const downloadUrl = safeInternalUrl(item.download_url);
-  const touchStart = useRef<{ x: number; y: number } | null>(null);
   const { revealed, toggleFromStage } = useHeaderReveal();
   // Ungroup holds the stage: no full size until it ends.
   const zoom = usePhotoZoom(item, ungrouping);
@@ -285,20 +285,7 @@ function ViewerItem({ controls, switching, item, isAdmin = false, pin, onClose, 
       zoom.toggle();
     }
   };
-  const startSwipe = (event: TouchEvent<HTMLDivElement>): void => {
-    const touch = event.touches[0];
-    // At full size a swipe pans the photo instead of changing it.
-    touchStart.current = item.type === 'photo' && !zoom.zoomed && event.touches.length === 1 && touch && !interactive(event.target) ? { x: touch.clientX, y: touch.clientY } : null;
-  };
-  const endSwipe = (event: TouchEvent<HTMLDivElement>): void => {
-    const start = touchStart.current;
-    touchStart.current = null;
-    const end = event.changedTouches[0];
-    if (!start || !end || interactive(event.target)) return;
-    const dx = end.clientX - start.x;
-    const dy = end.clientY - start.y;
-    if (Math.abs(dx) >= 60 && Math.abs(dx) > Math.abs(dy) * 1.5) navigate(dx < 0 ? 1 : -1);
-  };
+  const swipe = usePhotoSwipe(item.type === 'photo' && !zoom.zoomed && !switching ? navigate : undefined);
   const remove = async (): Promise<void> => {
     setBusy(true);
     setDeleteError('');
@@ -391,9 +378,7 @@ function ViewerItem({ controls, switching, item, isAdmin = false, pin, onClose, 
     <ZoomStage
       zoom={zoom}
       className={STAGE_CLASS}
-      onTouchStart={startSwipe}
-      onTouchEnd={endSwipe}
-      onTouchCancel={() => { touchStart.current = null; }}
+      {...swipe}
       onTap={toggleFromStage}
       data-testid="event-media-surface"
     >

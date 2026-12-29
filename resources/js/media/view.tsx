@@ -38,7 +38,7 @@ import { MEDIA_STAGE_CLASS, MediaViewerHeader, useHeaderReveal } from '@/media/M
 import { MomentCapture } from '@/media/MomentCapture';
 import { listMoments } from '@/media/moments';
 import { MomentsStrip } from '@/media/MomentsStrip';
-import { NeighbourNav, type Neighbours } from '@/media/NeighbourNav';
+import { NeighbourNav, type Neighbours, useNeighbourSwipe } from '@/media/NeighbourNav';
 import { ShareLinksDialog } from '@/media/ShareLinksDialog';
 import { mediaTypeLabel } from '@/media/types';
 import { formatBytes, type MediaItem, type VideoChapter, type VideoMoment } from '@/media/types';
@@ -72,6 +72,7 @@ function getInitialNeighbours(): Neighbours | null {
 export function MediaViewPage() {
   const [item, setItem] = useState<MediaItem | null>(getInitialMedia);
   const [neighbours] = useState<Neighbours | null>(getInitialNeighbours);
+  const swipe = useNeighbourSwipe(item?.type === 'photo' ? neighbours : null);
   const [backHrefFromServer] = useState<string | null>(getInitialBackHref);
   // Set once the photo has loaded or failed, so warming its neighbours no longer competes with it.
   const [imageSettled, setImageSettled] = useState(false);
@@ -348,7 +349,7 @@ export function MediaViewPage() {
           phones) lists them; the stage keeps its viewport-sized height. */}
       <div className={cn('phone-landscape:order-first phone-landscape:-mx-4', showChapterRail && 'grid gap-3 lg:grid-cols-[minmax(0,1fr)_18rem]')}>
         <div className="min-w-0">
-          <div className={MEDIA_STAGE_CLASS} onClick={toggleFromStage} data-test="media-stage">
+          <div {...swipe} className={cn(MEDIA_STAGE_CLASS, swipe && 'touch-pan-y touch-pinch-zoom')} onClick={toggleFromStage} data-test="media-stage">
             <MediaPlayer
               item={item}
               className="mx-auto h-full w-full object-contain"
