@@ -109,6 +109,6 @@ export function usePhotoVersions(ulid: string, enabled: boolean): PhotoVersionsS
 
   const reload = useCallback((): void => setRevision((value) => value + 1), []);
 
-  const list = enabled && loaded ? { entries: loaded.entries, total: loaded.total, preferredUlid: loaded.preferredUlid, hasMore: loaded.hasMore } : null;
+  const list = enabled ? loaded : null;
   return { list, error: enabled ? error : '', moreError, loadingMore, loadMore, reload };
 }

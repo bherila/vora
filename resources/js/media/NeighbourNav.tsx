@@ -105,7 +105,7 @@ export function NeighbourNav({ neighbours, settled, label, onNavigate = follow, 
     if (!settled || images.length === 0 || !prefetchAllowed()) return undefined;
     const controller = new AbortController();
     for (const image of images) {
-      preloadImage(image, { signal: controller.signal }).catch(() => undefined);
+      preloadImage(image, { signal: controller.signal, decode: true }).catch(() => undefined);
     }
     return () => controller.abort();
   }, [settled, previousImage, nextImage]);

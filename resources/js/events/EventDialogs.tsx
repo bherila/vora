@@ -11,11 +11,12 @@ import { takenLabel } from '@/events/capture-time';
 import { AttendeePicker } from '@/events/EventForm';
 import { eventMediaStatus, mediaNeedsRefresh } from '@/events/media-status';
 import { MediaActivity } from '@/events/MediaActivity';
-import { PhotoDetails, useEventPhotoVersions } from '@/events/PhotoVersionsChooser';
+import { NARROW_STRIP_SLOTS, PhotoDetails, stripSlots, useEventPhotoVersions, WIDE_STRIP_SLOTS } from '@/events/PhotoVersionsChooser';
 import { PinButton, type PinToggle } from '@/events/PinnedMedia';
 import { type ReviewAction, ReviewPanel } from '@/events/ReviewPanel';
 import { SharingSection } from '@/events/SharingSection';
 import { type EventAttendee, eventError, type EventMediaItem, type EventSettings, type MediaStats } from '@/events/types';
+import type { PhotoVersionList } from '@/events/usePhotoVersions';
 import { VersionThumb } from '@/events/version-parts';
 import { usePhotoZoom, ZoomStage } from '@/events/ZoomStage';
 import { fetchWrapper } from '@/fetchWrapper';
@@ -84,7 +85,8 @@ interface EventMediaDialogProps {
   navigationBusy?: boolean;
   /** The URL has changed but the new item's details have not arrived yet. */
   switching?: boolean;
-  position?: string;
+  onWarmPhoto?: (ulid: string) => void;
+  position?: string | undefined;
   onRefresh?: () => void;
   refreshPaused?: boolean;
   /** Organizers reviewing a pending upload; called after approval or rejection. */
@@ -178,6 +180,8 @@ function useViewCount(item: EventMediaItem, shown: boolean): MediaStats | null {
 /** The photo or video, as large as the space left allows. */
 const STAGE_CLASS = 'flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-md bg-muted phone-landscape:h-[100svh] phone-landscape:flex-none phone-landscape:rounded-none phone-landscape:bg-black';
 
+type PaintedFrame = Pick<EventMediaDialogProps, 'item' | 'pin' | 'position'>;
+
 interface ViewerControls {
   keyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
   openChange: NonNullable<ComponentProps<typeof Dialog>['onOpenChange']>;
@@ -185,9 +189,21 @@ interface ViewerControls {
 
 /** Keep the portal, backdrop and focus trap for the entire visit. Only the
  * contents are keyed, so drafts, zoom and actions belong to one upload. */
-export function EventMediaDialog({ switching = false, ...props }: EventMediaDialogProps) {
+export function EventMediaDialog({ switching: loadingDetail = false, ...props }: EventMediaDialogProps) {
   // Hold only an ordinary still. Stop playback and remove sensitive content immediately.
   const holdStill = props.item.type === 'photo' && !props.item.viewer_hidden && !props.item.review && !props.item.live;
+  // Leave the painted frame exactly where it is until the real incoming
+  // <img> loads, including any fallback. A warmed URL alone cannot guarantee
+  // a cache hit (some protected responses deliberately use no-store).
+  const [painted, setPainted] = useState<PaintedFrame | null>(null);
+  const [strip, setStrip] = useState<PhotoVersionList | null>(null);
+  const canHold = holdStill && props.item.upload_status === 'ready' && !!props.item.url;
+  const outgoing = canHold && painted && (loadingDetail || painted.item.ulid !== props.item.ulid) ? painted : null;
+  const switching = loadingDetail || !!outgoing;
+  useLayoutEffect(() => {
+    if (!canHold) setPainted(null);
+    if (!holdStill || !props.item.photo_versions) setStrip(null);
+  }, [canHold, holdStill, props.item.photo_versions]);
   const controls = useRef<ViewerControls>(null);
   const popup = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -210,8 +226,11 @@ export function EventMediaDialog({ switching = false, ...props }: EventMediaDial
       className="top-0 left-0 block h-[100dvh] max-h-none w-full max-w-none translate-x-0 translate-y-0 overflow-hidden rounded-none border-0 p-0 shadow-none sm:max-w-none data-[open]:zoom-in-100 data-[closed]:zoom-out-100"
       onKeyDown={(event) => { if (!switching) controls.current?.keyDown(event); }}
     >
-      {(!switching || holdStill) &&
-        <ViewerItem key={props.item.ulid} {...props} switching={switching} controls={controls} />}
+      {outgoing && <ViewerItem key={outgoing.item.ulid} {...props} {...outgoing} switching controls={null} />}
+      {(!loadingDetail || (holdStill && !outgoing)) &&
+        <ViewerItem key={props.item.ulid} {...props} switching={switching} controls={controls}
+          preparing={!!outgoing} previousStrip={holdStill ? strip : null} onStrip={setStrip}
+          onPainted={canHold ? setPainted : undefined} />}
       {switching && <div className="absolute inset-x-0 bottom-6 z-30 mx-auto flex w-fit items-center gap-3 rounded-lg border bg-background px-3 py-2 text-sm shadow-sm transition-opacity delay-150 focus-within:delay-0 starting:opacity-0">
         <span role="status">{t('Loading media details…')}</span>
         <Button type="button" variant="outline" size="sm" onClick={props.onClose}>{t('Close')}</Button>
@@ -222,10 +241,14 @@ export function EventMediaDialog({ switching = false, ...props }: EventMediaDial
 
 interface ViewerItemProps extends EventMediaDialogProps {
   controls: Ref<ViewerControls>;
+  preparing?: boolean;
+  previousStrip?: PhotoVersionList | null | undefined;
+  onStrip?: (list: PhotoVersionList) => void;
+  onPainted?: ((frame: PaintedFrame) => void) | undefined;
   switching: boolean;
 }
 
-function ViewerItem({ controls, switching, item, isAdmin = false, pin, onClose, onDeleted, onSeparate, canSeparate, onNavigate, onChooseVersion, hasPrevious = false, hasNext = false, navigationBusy = false, position, onRefresh, refreshPaused = false, onModerated, onSettled, onHidden, onUnhidden, revealed: hiddenRevealed = false, onReveal }: ViewerItemProps) {
+function ViewerItem({ controls, switching, preparing = false, previousStrip = null, onStrip, onPainted, onWarmPhoto, item, isAdmin = false, pin, onClose, onDeleted, onSeparate, canSeparate, onNavigate, onChooseVersion, hasPrevious = false, hasNext = false, navigationBusy = false, position, onRefresh, refreshPaused = false, onModerated, onSettled, onHidden, onUnhidden, revealed: hiddenRevealed = false, onReveal }: ViewerItemProps) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [deleteError, setDeleteError] = useState('');
@@ -237,7 +260,7 @@ function ViewerItem({ controls, switching, item, isAdmin = false, pin, onClose, 
   const covered = viewerHidden !== null && !hiddenRevealed && !item.review;
   const chooseVersion = !covered && item.type === 'photo' && (item.photo_versions?.visible_count ?? 0) > 1 ? onChooseVersion : undefined;
   const versions = useEventPhotoVersions({
-    item, enabled: !!chooseVersion, wide, disabled: busy || navigationBusy || confirmDelete, onChoose: (ulid) => chooseVersion?.(ulid),
+    item, previousStrip, onWarmPhoto: switching || item.viewer_hidden || item.review ? undefined : onWarmPhoto, enabled: !!chooseVersion, wide, disabled: busy || navigationBusy || confirmDelete, onChoose: (ulid) => chooseVersion?.(ulid),
     canSeparate, onSeparated: onSeparate && ((ulids) => {
       onSeparate();
       // The photo on screen left the group: its card is elsewhere now.
@@ -256,7 +279,22 @@ function ViewerItem({ controls, switching, item, isAdmin = false, pin, onClose, 
   // A photo settles when its image loads or fails; anything else here.
   const imageSettles = item.type === 'photo' && item.upload_status === 'ready' && !!item.url;
   const [settledImage, setSettledImage] = useState<string | null>(null);
+  // A pin can change after the image loads. Keep the latest controls for
+  // the visible still, even after the gallery position has moved on.
+  useLayoutEffect(() => {
+    if (onPainted && settledImage && settledImage === item.url) onPainted({ item, pin, position });
+  }, [onPainted, settledImage, item, pin, position]);
   const { ulid, type, thumbnail_url: poster } = item;
+  const list = versions.list;
+  useEffect(() => {
+    if (!list || switching || covered || item.viewer_hidden || item.review) return;
+    onStrip?.(list);
+    if (!onWarmPhoto || !item.url || settledImage !== item.url) return;
+    const { shown } = stripSlots(list.entries, list.total, item, wide ? WIDE_STRIP_SLOTS : NARROW_STRIP_SLOTS);
+    for (const { variant } of shown) {
+      if (variant.ulid !== ulid) onWarmPhoto(variant.ulid);
+    }
+  }, [list, switching, covered, item, onStrip, onWarmPhoto, settledImage, wide, ulid]);
   useEffect(() => {
     if (!onSettled || covered || imageSettles) return;
     if (type !== 'video' || !poster) { onSettled(ulid); return; }
@@ -364,8 +402,8 @@ function ViewerItem({ controls, switching, item, isAdmin = false, pin, onClose, 
         <ArrowLeft aria-hidden="true" />
       </Button>
     )}
-    title={<DialogTitle className="truncate text-lg leading-tight">{item.title || t('Event media')}</DialogTitle>}
-    subtitle={(
+    title={!preparing && <DialogTitle className="truncate text-lg leading-tight">{item.title || t('Event media')}</DialogTitle>}
+    subtitle={!preparing && (
       <DialogDescription className="truncate text-xs">
         {item.uploader.display_name}{item.event ? ` · ${item.event.name}` : ''}{status ? ` · ${status}` : ''}
       </DialogDescription>
@@ -389,7 +427,7 @@ function ViewerItem({ controls, switching, item, isAdmin = false, pin, onClose, 
         setSettledImage(item.url);
         onSettled?.(item.ulid);
       } : undefined} />
-      {imageSettles && !ungrouping && poster && settledImage !== item.url && (
+      {imageSettles && !preparing && !ungrouping && poster && settledImage !== item.url && (
         <div aria-hidden="true" className="pointer-events-none absolute inset-0">
           <VersionThumb variant={item} fit="contain" className="size-full" />
         </div>
@@ -435,7 +473,7 @@ function ViewerItem({ controls, switching, item, isAdmin = false, pin, onClose, 
   }));
 
   return <div inert={switching} data-immersive-media={imageSettles && !covered && !confirmDelete ? true : undefined}
-    className="h-full phone-landscape:overflow-y-auto">
+    className={cn('h-full phone-landscape:overflow-y-auto', preparing && 'invisible absolute inset-0')}>
       {covered ? (
         <div className="flex h-full flex-col gap-3 overflow-y-auto px-3 py-3 lg:px-6 lg:py-4">
           {header}

@@ -6,9 +6,11 @@ import type { PhotoVersionsState } from '@/events/usePhotoVersions';
 import { severalUploaders, versionName, VersionThumb } from '@/events/version-parts';
 import { t, tc } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
+import { usePhotoIntent } from '@/media/usePhotoIntent';
 
 interface VersionPickerProps {
   versions: PhotoVersionsState;
+  onWarmPhoto?: ((ulid: string) => void) | undefined;
   /** The version on screen, ringed. */
   currentUlid: string;
   /** A bottom sheet on narrow screens, a centred dialog on wide ones. */
@@ -23,7 +25,8 @@ interface VersionPickerProps {
  * Every visible version, large enough to compare. Choosing one shows it and
  * closes the picker; ← and → move between versions.
  */
-export function VersionPicker({ versions, currentUlid, sheet, onChoose, onClose, onUngroup }: VersionPickerProps) {
+export function VersionPicker({ onWarmPhoto, versions, currentUlid, sheet, onChoose, onClose, onUngroup }: VersionPickerProps) {
+  const intent = usePhotoIntent(onWarmPhoto);
   const grid = useRef<HTMLUListElement>(null);
   const { list } = versions;
   const entries = list?.entries ?? [];
@@ -70,6 +73,7 @@ export function VersionPicker({ versions, currentUlid, sheet, onChoose, onClose,
             <button
               type="button"
               data-version
+              {...(!current && intent(entry.variant.ulid))}
               aria-current={current ? 'true' : undefined}
               className="grid w-full min-w-0 cursor-pointer gap-1.5 rounded-md text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
               onClick={() => { if (!current) onChoose(entry.variant.ulid); onClose(); }}

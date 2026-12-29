@@ -145,6 +145,7 @@ const PREFETCHED_DETAILS = 6;
 const PREFETCHED_PAGES = 2;
 
 interface PrefetchCaches {
+  images: Map<string, AbortController>;
   detail: TtlCache<Promise<DetailResponse>>;
   listing: TtlCache<Promise<ListingResponse>>;
 }
@@ -152,6 +153,7 @@ interface PrefetchCaches {
 /** The page's prefetch caches, made on first use. */
 function prefetchCachesOf(ref: RefObject<PrefetchCaches | null>): PrefetchCaches {
   return ref.current ??= {
+    images: new Map(),
     detail: new TtlCache(PREFETCHED_DETAILS, PREFETCH_TTL_MS),
     listing: new TtlCache(PREFETCHED_PAGES, PREFETCH_TTL_MS),
   };
@@ -174,9 +176,35 @@ function revealTile({ tile, item }: { tile: string; item: string }): void {
   links.find((link) => !link.closest('[data-pinned-media]'))?.scrollIntoView({ block: 'center' });
 }
 
-/** The image the viewer shows for an item; videos stream HLS, which is never prefetched. */
-function viewerImage(item: EventMediaItem): string | null {
-  return item.type === 'photo' && item.upload_status === 'ready' ? item.url : null;
+// One request for both the viewer and the preload, so signed URLs match.
+// A selected photo keeps its in-flight download across the detail change.
+function warmDetail(caches: PrefetchCaches, ulid: string): void {
+  if (caches.detail.has(ulid)) return;
+  const request = prefetchInto(caches.detail, ulid, () => fetchDetail(ulid));
+  void request.then(async ({ data }) => {
+    if (caches.detail.get(ulid) !== request || data.type !== 'photo' || data.upload_status !== 'ready'
+      || !data.url || data.viewer_hidden || data.review || caches.images.has(ulid)) return;
+    const oldest = caches.images.keys().next().value;
+    if (caches.images.size >= PREFETCHED_DETAILS && oldest !== undefined) {
+      caches.images.get(oldest)?.abort();
+      caches.images.delete(oldest);
+    }
+    const controller = new AbortController();
+    caches.images.set(ulid, controller);
+    try {
+      await preloadImage(data.url, { signal: controller.signal, decode: true });
+    } finally {
+      if (caches.images.get(ulid) === controller) caches.images.delete(ulid);
+    }
+  }).catch(() => undefined);
+}
+
+function clearPrefetch(caches: PrefetchCaches | null): void {
+  if (!caches) return;
+  caches.detail.clear();
+  caches.listing.clear();
+  for (const controller of caches.images.values()) controller.abort();
+  caches.images.clear();
 }
 
 const GALLERY_VIEW_KEY = 'vora:events:view';
@@ -306,10 +334,15 @@ export function EventsPage() {
   const isEventIndex = section === 'events' && !attendeeIndex && !attendeeId;
   const showMedia = !isEventIndex && !attendeeIndex;
   // Anything that reloads or changes media drops what was prefetched before it.
-  const dropPrefetched = (): void => {
-    prefetchCaches.current?.detail.clear();
-    prefetchCaches.current?.listing.clear();
-  };
+  const dropPrefetched = (): void => clearPrefetch(prefetchCaches.current);
+  useEffect(() => {
+    const caches = prefetchCachesOf(prefetchCaches);
+    return () => clearPrefetch(caches);
+  }, []);
+  const viewerId = settings?.viewer_id;
+  const warmPhoto = useCallback((ulid: string): void => {
+    if (viewerId && prefetchAllowed()) warmDetail(prefetchCachesOf(prefetchCaches), ulid);
+  }, [viewerId]);
   const refresh = (): void => { dropPrefetched(); setRevision((value) => value + 1); };
   const reloadDetail = (): void => { setActiveItem(null); dropPrefetched(); setDetailRevision((value) => value + 1); };
   useEffect(() => { setSelectedIds([]); setEditPhotos(null); }, [location]);
@@ -378,8 +411,7 @@ export function EventsPage() {
       if (itemRef.current && !next.get('item') && !next.get('media')) {
         pendingEdge.current = null;
         setFirstPage(null);
-        prefetchCaches.current?.detail.clear();
-        prefetchCaches.current?.listing.clear();
+        clearPrefetch(prefetchCaches.current);
         setListRevision((value) => value + 1);
         pendingScrollRestore.current = galleryScroll.current;
         window.requestAnimationFrame(() => { window.scrollTo(0, galleryScroll.current); revealTile(lastShown.current); });
@@ -407,7 +439,6 @@ export function EventsPage() {
     return () => { active = false; };
   }, [revision]);
 
-  const viewerId = settings?.viewer_id;
   const filters = listingFilters({ source, tag, eventUlid, section, viewerId, attendeeId, favoritesOf, featured, videoFilter, recent, defaultRecent: defaultSort === 'recent', reviewMode, title, from, to });
   useEffect(() => {
     nextRequest.current?.abort();
@@ -651,31 +682,23 @@ export function EventsPage() {
     const controller = new AbortController();
     const { signal } = controller;
     const caches = prefetchCachesOf(prefetchCaches);
-    const warmDetail = (ulid: string): void => {
-      if (ulid === shownUlid) return;
-      void prefetchInto(caches.detail, ulid, () => fetchDetail(ulid))
-        .then(({ data }) => {
-          const image = viewerImage(data);
-          // Navigation moved on: leave the rest to the item now shown.
-          if (image && !signal.aborted) return preloadImage(image, { signal });
-          return undefined;
-        })
-        .catch(() => undefined);
+    const warmNeighbour = (ulid: string): void => {
+      if (ulid !== shownUlid && !signal.aborted) warmDetail(caches, ulid);
     };
     const warmPage = (target: number, edge: 'first' | 'last'): void => {
       const query = listingQuery(target, filters);
       void prefetchInto(caches.listing, query, () => fetchListing(query))
         .then(({ data }) => {
           const neighbour = edge === 'first' ? data[0] : data.at(-1);
-          if (neighbour && !signal.aborted) warmDetail(neighbour.ulid);
+          if (neighbour) warmNeighbour(neighbour.ulid);
         })
         .catch(() => undefined);
     };
     const previous = items[prefetchFrom - 1];
     const next = items[prefetchFrom + 1];
-    if (previous) warmDetail(previous.ulid);
+    if (previous) warmNeighbour(previous.ulid);
     else if (page > 1) warmPage(page - 1, 'last');
-    if (next) warmDetail(next.ulid);
+    if (next) warmNeighbour(next.ulid);
     else if (hasMore) warmPage(lastLoaded + 1, 'first');
     return () => controller.abort();
   }, [prefetchFrom, shownUlid, items, page, lastLoaded, hasMore, viewerId, filters]);
@@ -773,7 +796,7 @@ export function EventsPage() {
     eventUlid ? selectedEvent?.name ?? eventUlid : t('All Events'),
     attendeeId ? selectedAttendee?.display_name ?? t('Uploader #:attendee_id', { attendee_id: attendeeId }) : section === 'mine' ? t('My uploads') : t('All uploaders'),
   ].join(' · ');
-  const renderThumbnails = (list: EventMediaItem[], startIndex = 0): ReactNode => <MediaThumbnailGrid items={list} gallerySize={items.length} priorityCount={Math.max(0, THUMBNAIL_GRID_FIRST_ROW - startIndex)} selecting={selecting} selectedIds={selectedIds} onSelectionChange={setSelectedIds} canSelect={canSelectItem} getHref={(item) => pageUrl(params, { item: item.ulid })} keepMountedUlid={returnTile || undefined} renderOverlay={(media) => {
+  const renderThumbnails = (list: EventMediaItem[], startIndex = 0): ReactNode => <MediaThumbnailGrid items={list} onWarmPhoto={itemUlid || selecting || reviewMode ? undefined : warmPhoto} gallerySize={items.length} priorityCount={Math.max(0, THUMBNAIL_GRID_FIRST_ROW - startIndex)} selecting={selecting} selectedIds={selectedIds} onSelectionChange={setSelectedIds} canSelect={canSelectItem} getHref={(item) => pageUrl(params, { item: item.ulid })} keepMountedUlid={returnTile || undefined} renderOverlay={(media) => {
     const item = byId.get(media.id);
     if (!item) return null;
     const shared = isShared(item);
@@ -926,7 +949,7 @@ export function EventsPage() {
     {showMedia && !reviewMode && !loading && items.length > 0 && !selecting && !hasSelection && !itemUlid && !curatorsOpen && <GalleryBackToTop heading={heading} />}
     {detailLoading && !activeItem && <p role="status">{t('Loading media details…')}</p>}
     {detailError && <div role="alert" className="flex items-center gap-3 text-sm text-destructive"><p>{detailError}</p><Button variant="outline" onClick={reloadDetail}>{t('Try again')}</Button><Button variant="outline" onClick={closeItem}>{t('Dismiss')}</Button></div>}
-    {itemUlid && activeItem && <EventMediaDialog switching={activeItem.ulid !== itemUlid} item={activeItem} isAdmin={!!settings?.is_admin} pin={viewedPin} onClose={closeItem} onDeleted={refresh} onSeparate={finishEdit} canSeparate={(version) => version.owned || !!settings?.is_admin} onNavigate={browse} onChooseVersion={(ulid) => replaceLocation(pageUrl(params, { item: ulid }))} hasPrevious={activeIndex >= 0 && (activeIndex > 0 || page > 1)} hasNext={activeIndex >= 0 && (activeIndex < items.length - 1 || !!meta?.has_more)} navigationBusy={loading || detailLoading || appending} position={activeIndex >= 0 ? meta ? tc('Item :page of :count', meta.total, { page: (page - 1) * meta.per_page + activeIndex + 1 }) : t('Item :page', { page: (page - 1) * items.length + activeIndex + 1 }) : t('Shared media')} refreshPaused={detailRefreshPaused} onRefresh={reloadDetail} onModerated={moderated} onSettled={setSettledUlid} onHidden={hiddenByViewer} onUnhidden={() => { refresh(); reloadDetail(); }} revealed={!!activeItem.viewer_hidden && activeItem.viewer_hidden.ulid === revealedHide} onReveal={() => setRevealedHide(activeItem.viewer_hidden?.ulid ?? '')} />}
+    {itemUlid && activeItem && <EventMediaDialog onWarmPhoto={warmPhoto} switching={activeItem.ulid !== itemUlid} item={activeItem} isAdmin={!!settings?.is_admin} pin={viewedPin} onClose={closeItem} onDeleted={refresh} onSeparate={finishEdit} canSeparate={(version) => version.owned || !!settings?.is_admin} onNavigate={browse} onChooseVersion={(ulid) => replaceLocation(pageUrl(params, { item: ulid }))} hasPrevious={activeIndex >= 0 && (activeIndex > 0 || page > 1)} hasNext={activeIndex >= 0 && (activeIndex < items.length - 1 || !!meta?.has_more)} navigationBusy={loading || detailLoading || appending} position={activeIndex >= 0 ? meta ? tc('Item :page of :count', meta.total, { page: (page - 1) * meta.per_page + activeIndex + 1 }) : t('Item :page', { page: (page - 1) * items.length + activeIndex + 1 }) : t('Shared media')} refreshPaused={detailRefreshPaused} onRefresh={reloadDetail} onModerated={moderated} onSettled={setSettledUlid} onHidden={hiddenByViewer} onUnhidden={() => { refresh(); reloadDetail(); }} revealed={!!activeItem.viewer_hidden && activeItem.viewer_hidden.ulid === revealedHide} onReveal={() => setRevealedHide(activeItem.viewer_hidden?.ulid ?? '')} />}
     {curatorsOpen && settings && <CuratorEditor settings={settings} attendees={attendees} onClose={() => setCuratorsOpen(false)} onSaved={refresh} />}
   </div>;
 }

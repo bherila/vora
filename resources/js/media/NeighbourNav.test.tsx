@@ -149,6 +149,10 @@ describe('photo swipes', () => {
     start(); end(152);
     expect(navigate.mock.calls).toEqual([['/m/OLDER'], ['/m/NEWER']]);
 
+    for (const clientX of [10, window.innerWidth - 10]) {
+      fireEvent.touchStart(photo, { touches: [{ ...finger, clientX }] });
+      end(120);
+    }
     start(); end(91);
     start(); end(20, 220);
     start(); fireEvent.touchCancel(photo); end(0);

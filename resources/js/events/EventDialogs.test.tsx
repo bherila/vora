@@ -247,6 +247,24 @@ describe('Event administration and media actions', () => {
   });
 
 
+  it('switches the pin and position only when the next image is visible', () => {
+    const pin = { pinned: false, full: false, eventName: 'Welcome', toggle: jest.fn() };
+    const props = { item, pin, position: 'First', onNavigate: jest.fn(), onClose: jest.fn(), onDeleted: jest.fn() };
+    const { rerender } = render(<EventMediaDialog {...props} />);
+    fireEvent.click(screen.getByText('Finish loading image'));
+    const shown = { ...props, pin: { ...pin, pinned: true } };
+    rerender(<EventMediaDialog {...shown} />);
+    rerender(<EventMediaDialog {...shown} switching position="Second" />);
+    expect(screen.getByText('First')).toBeInTheDocument();
+    rerender(<EventMediaDialog {...props} item={{ ...item, ulid: 'next', url: '/next' }} position="Second" />);
+    expect(screen.getByText('Pinned').closest('.invisible')).toBeNull();
+    expect(screen.getByText('First').closest('.invisible')).toBeNull();
+    fireEvent.click(screen.getAllByText('Finish loading image')[1]!);
+    expect(screen.queryByText('Pinned')).toBeNull();
+    expect(screen.getByText('Pin to top').closest('.invisible')).toBeNull();
+    expect(screen.getByText('Second').closest('.invisible')).toBeNull();
+  });
+
   it('keeps a late Library collection lookup from opening a removal prompt over the next photo', async () => {
     const props = { item: { ...item, library_item_ulid: 'saved' }, onClose: jest.fn(), onDeleted: jest.fn() };
     let finish = (): void => {};
