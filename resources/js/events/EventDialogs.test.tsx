@@ -352,10 +352,13 @@ describe('Event administration and media actions', () => {
 
     it('waits for a photo\u2019s image', () => {
       const settled = jest.fn();
-      render(<EventMediaDialog item={item} onClose={jest.fn()} onDeleted={jest.fn()} onSettled={settled} />);
+      render(<EventMediaDialog item={{ ...item, thumbnail_url: '/small.jpg' }} onClose={jest.fn()} onDeleted={jest.fn()} onSettled={settled} />);
+      const preview = screen.getByTestId('event-media-surface').querySelector('img');
+      expect(preview).toHaveAttribute('src', '/small.jpg');
       expect(settled).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole('button', { name: 'Finish loading image' }));
       expect(settled).toHaveBeenCalledWith('media-one');
+      expect(preview).not.toBeInTheDocument();
     });
 
     it('waits for a video\u2019s poster, and settles even when it fails, but never after closing', async () => {

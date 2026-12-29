@@ -1,5 +1,5 @@
 import { ArrowLeft, ChevronLeft, ChevronRight, Download, Eye, PanelBottom, PanelRight } from 'lucide-react';
-import { type KeyboardEvent, type ReactNode, type TouchEvent, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { type ComponentProps, type KeyboardEvent, type ReactNode, type Ref, type TouchEvent, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
 
 import { FavoriteButton, useFavoriteToggle } from '@/components/favorite-button';
@@ -16,6 +16,7 @@ import { PinButton, type PinToggle } from '@/events/PinnedMedia';
 import { type ReviewAction, ReviewPanel } from '@/events/ReviewPanel';
 import { SharingSection } from '@/events/SharingSection';
 import { type EventAttendee, eventError, type EventMediaItem, type EventSettings, type MediaStats } from '@/events/types';
+import { VersionThumb } from '@/events/version-parts';
 import { usePhotoZoom, ZoomStage } from '@/events/ZoomStage';
 import { fetchWrapper } from '@/fetchWrapper';
 import { libraryTerms, moduleEnabled } from '@/instance';
@@ -80,6 +81,8 @@ interface EventMediaDialogProps {
   hasPrevious?: boolean;
   hasNext?: boolean;
   navigationBusy?: boolean;
+  /** The URL has changed but the new item's details have not arrived yet. */
+  switching?: boolean;
   position?: string;
   onRefresh?: () => void;
   refreshPaused?: boolean;
@@ -174,7 +177,54 @@ function useViewCount(item: EventMediaItem, shown: boolean): MediaStats | null {
 /** The photo or video, as large as the space left allows. */
 const STAGE_CLASS = 'flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-md bg-muted phone-landscape:h-[100svh] phone-landscape:flex-none phone-landscape:rounded-none phone-landscape:bg-black';
 
-export function EventMediaDialog({ item, isAdmin = false, pin, onClose, onDeleted, onSeparate, canSeparate, onNavigate, onChooseVersion, hasPrevious = false, hasNext = false, navigationBusy = false, position, onRefresh, refreshPaused = false, onModerated, onSettled, onHidden, onUnhidden, revealed: hiddenRevealed = false, onReveal }: EventMediaDialogProps) {
+interface ViewerControls {
+  keyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
+  openChange: NonNullable<ComponentProps<typeof Dialog>['onOpenChange']>;
+}
+
+/** Keep the portal, backdrop and focus trap for the entire visit. Only the
+ * contents are keyed, so drafts, zoom and actions belong to one upload. */
+export function EventMediaDialog({ switching = false, ...props }: EventMediaDialogProps) {
+  // Hold only an ordinary still. Stop playback and remove sensitive content immediately.
+  const holdStill = props.item.type === 'photo' && !props.item.viewer_hidden && !props.item.review && !props.item.live;
+  const controls = useRef<ViewerControls>(null);
+  const popup = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // The focused thumbnail or arrow is about to become inert or disappear.
+    if (switching) popup.current?.focus({ preventScroll: true });
+  }, [switching]);
+
+  return <Dialog open onOpenChange={(open, details) => {
+    if (open) return;
+    // A press on a toast, such as Undo after Hide, is not a press outside.
+    if (details.reason === 'outside-press' && (details.event.target as Element | null)?.closest('[data-sonner-toaster]')) { details.cancel(); return; }
+    if (switching) props.onClose();
+    else controls.current?.openChange(open, details);
+  }}>
+    <DialogContent
+      ref={popup}
+      showCloseButton={false}
+      aria-busy={switching}
+      aria-label={switching ? t('Loading media details…') : undefined}
+      className="top-0 left-0 block h-[100dvh] max-h-none w-full max-w-none translate-x-0 translate-y-0 overflow-hidden rounded-none border-0 p-0 shadow-none sm:max-w-none data-[open]:zoom-in-100 data-[closed]:zoom-out-100"
+      onKeyDown={(event) => { if (!switching) controls.current?.keyDown(event); }}
+    >
+      {(!switching || holdStill) &&
+        <ViewerItem key={props.item.ulid} {...props} switching={switching} controls={controls} />}
+      {switching && <div className="absolute inset-x-0 bottom-6 z-30 mx-auto flex w-fit items-center gap-3 rounded-lg border bg-background px-3 py-2 text-sm shadow-sm transition-opacity delay-150 focus-within:delay-0 starting:opacity-0">
+        <span role="status">{t('Loading media details…')}</span>
+        <Button type="button" variant="outline" size="sm" onClick={props.onClose}>{t('Close')}</Button>
+      </div>}
+    </DialogContent>
+  </Dialog>;
+}
+
+interface ViewerItemProps extends EventMediaDialogProps {
+  controls: Ref<ViewerControls>;
+  switching: boolean;
+}
+
+function ViewerItem({ controls, switching, item, isAdmin = false, pin, onClose, onDeleted, onSeparate, canSeparate, onNavigate, onChooseVersion, hasPrevious = false, hasNext = false, navigationBusy = false, position, onRefresh, refreshPaused = false, onModerated, onSettled, onHidden, onUnhidden, revealed: hiddenRevealed = false, onReveal }: ViewerItemProps) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [deleteError, setDeleteError] = useState('');
@@ -200,11 +250,12 @@ export function EventMediaDialog({ item, isAdmin = false, pin, onClose, onDelete
   const { revealed, toggleFromStage } = useHeaderReveal();
   // Ungroup holds the stage: no full size until it ends.
   const zoom = usePhotoZoom(item, ungrouping);
-  const stats = useViewCount(item, !covered);
+  const stats = useViewCount(item, !covered && !switching);
   const interactive = (target: EventTarget): boolean => target instanceof Element
     && !!target.closest('video,input,textarea,select,[contenteditable="true"],[role="slider"],[data-video-controls],[aria-label="Photo versions"]');
   // A photo settles when its image loads or fails; anything else here.
   const imageSettles = item.type === 'photo' && item.upload_status === 'ready' && !!item.url;
+  const [settledImage, setSettledImage] = useState<string | null>(null);
   const { ulid, type, thumbnail_url: poster } = item;
   useEffect(() => {
     if (!onSettled || covered || imageSettles) return;
@@ -346,7 +397,15 @@ export function EventMediaDialog({ item, isAdmin = false, pin, onClose, onDelete
       onTap={toggleFromStage}
       data-testid="event-media-surface"
     >
-      <MediaPlayer item={versions.stageItem} className="mx-auto h-full w-full object-contain" onImageSettled={imageSettles && onSettled ? () => onSettled(item.ulid) : undefined} />
+      <MediaPlayer item={versions.stageItem} className="mx-auto h-full w-full object-contain" onImageSettled={imageSettles && !ungrouping ? () => {
+        setSettledImage(item.url);
+        onSettled?.(item.ulid);
+      } : undefined} />
+      {imageSettles && !ungrouping && poster && settledImage !== item.url && (
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+          <VersionThumb variant={item} fit="contain" className="size-full" />
+        </div>
+      )}
     </ZoomStage>
   </div>;
 
@@ -376,24 +435,19 @@ export function EventMediaDialog({ item, isAdmin = false, pin, onClose, onDelete
     </div>}
   </>;
 
-  return <Dialog open onOpenChange={(open, details) => {
-    if (open) return;
-    // Esc leaves Ungroup, then full size, before it closes the viewer.
-    if (ungrouping) { details.cancel(); versions.cancelUngroup(); return; }
-    if (zoom.zoomed && details.reason === 'escape-key') { details.cancel(); zoom.fit(); return; }
-    // A press on a toast, such as Undo after Hide, is not a press outside.
-    if (details.reason === 'outside-press' && (details.event.target as Element | null)?.closest('[data-sonner-toaster]')) { details.cancel(); return; }
-    if (!busy) onClose();
-  }}>
-    {/* The whole screen. Wide: the photo and a sidebar that can be hidden.
-        Narrow: the photo, one row of actions and a details region that
-        scrolls on its own, so the page itself does not. */}
-    <DialogContent
-      showCloseButton={false}
-      data-immersive-media={imageSettles && !covered && !confirmDelete ? true : undefined}
-      className="top-0 left-0 block h-[100dvh] max-h-none w-full max-w-none translate-x-0 translate-y-0 overflow-hidden rounded-none border-0 p-0 shadow-none sm:max-w-none data-[open]:zoom-in-100 data-[closed]:zoom-out-100 phone-landscape:overflow-y-auto"
-      onKeyDown={keyDown}
-    >
+  useImperativeHandle(controls, () => ({
+    keyDown,
+    openChange(open, details) {
+      if (open) return;
+      // Esc leaves Ungroup, then full size, before it closes the viewer.
+      if (ungrouping) { details.cancel(); versions.cancelUngroup(); return; }
+      if (zoom.zoomed && details.reason === 'escape-key') { details.cancel(); zoom.fit(); return; }
+      if (!busy) onClose();
+    },
+  }));
+
+  return <div inert={switching} data-immersive-media={imageSettles && !covered && !confirmDelete ? true : undefined}
+    className="h-full phone-landscape:overflow-y-auto">
       {covered ? (
         <div className="flex h-full flex-col gap-3 overflow-y-auto px-3 py-3 lg:px-6 lg:py-4">
           {header}
@@ -449,6 +503,5 @@ export function EventMediaDialog({ item, isAdmin = false, pin, onClose, onDelete
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </DialogContent>
-  </Dialog>;
+  </div>;
 }
