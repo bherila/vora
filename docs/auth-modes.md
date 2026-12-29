@@ -338,10 +338,10 @@ so existing Vora sessions are checked within the provider-status freshness windo
 Retire these identities through the dedicated CLI lifecycle
 before exporting a live directory.
 
-**Release updates.** The provider uses the signed and attested `0.1.60`
-[source release](https://github.com/bherila/auth-manager/releases/tag/v0.1.60),
-from commit `bb771c07cb61e2f45f1169c0bb3c105307caaf18`. Its
-[embedded guide](https://github.com/bherila/auth-manager/blob/v0.1.60/docs/embedded-mode.md)
+**Release updates.** The provider uses the signed and attested `0.1.61`
+[source release](https://github.com/bherila/auth-manager/releases/tag/v0.1.61),
+from commit `f44bce3b21d3bafabc70d2f1ffd8f080ae791be1`. Its
+[embedded guide](https://github.com/bherila/auth-manager/blob/v0.1.61/docs/embedded-mode.md)
 covers the isolated provider integration. The archive requires auth-laravel `^0.35.5`
 and bherila/ui `^0.3.0`. The host uses auth-laravel 0.35.6 and both UI packages
 at 0.3.1. Version 0.1.59 adds two migrations over 0.1.58: groups on invitations, and
@@ -350,6 +350,12 @@ accepted an invitation, and asks an administrator for a recent sign-in before gi
 access. Version 0.1.60 adds one migration: a provider administrator can merge two accounts
 of one person, and `bherila-auth:consume-identity-merges` then moves their vora account.
 It also offers a passkey after a password reset and emails people about new passkeys.
+
+Version 0.1.61 adds [Manage sign-in access](https://github.com/bherila/auth-manager/blob/v0.1.61/docs/application-access-ui.md#manage-sign-in-access).
+Provider administrators can delegate sign-in grants for one registered application
+from **Applications → Security → Show advanced permissions**. It adds no migration
+and grants nothing by default. For a single Event in a shared application, keep
+using Event membership controls. A separate provider follows its own release schedule.
 
 The upgrade from `0.1.53` adds nullable email confirmation and locale
 fields on provider users and minimum sign-in settings on registered applications.
@@ -437,14 +443,14 @@ For an upgrade from `0.1.3`, also review the
 Embedded confirmation/report names use `auth-manager.two-factor.*`; vora registers
 no credential routes of its own. Rebuild route caches when activating this version.
 
-The adopted `auth-manager-source-v0.1.60.zip` has SHA-256
-`82d0116c196794fb2fab49d9c826c7efd9a54b0c9daafc1025148f2cf0944cc2`.
+The adopted `auth-manager-source-v0.1.61.zip` has SHA-256
+`95ca3de350a75830717e4247799527269984e3af1e818a6d9ec3667135ac79c2`.
 Its `SHA256SUMS-source` and provenance were verified against the exact source
-commit, `refs/tags/v0.1.60` and the provider's release workflow. The Composer
+commit, `refs/tags/v0.1.61` and the provider's release workflow. The Composer
 package definition repeats the archive's actual dependency/autoload/provider
 metadata and pins its release URL, version, source reference and SHA-1 checksum.
 For future updates, repeat the checksum and provenance checks in the provider's
-[packaging guide](https://github.com/bherila/auth-manager/blob/v0.1.60/docs/embedded-mode.md#packaging),
+[packaging guide](https://github.com/bherila/auth-manager/blob/v0.1.61/docs/embedded-mode.md#packaging),
 then run the host and embedded CI checks against the resulting lock file.
 
 The shared `auth-laravel` client uses the tagged `0.35.6` release. Mailed
