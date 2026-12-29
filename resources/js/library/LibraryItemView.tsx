@@ -10,18 +10,21 @@ import { Textarea } from '@/components/ui/textarea';
 import { fetchWrapper } from '@/fetchWrapper';
 import { libraryTerms } from '@/instance';
 import { t } from '@/lib/i18n';
+import { cn } from '@/lib/utils';
 import { itemShareTarget, type ShareTarget } from '@/library/LibraryDialogs';
 import { SaveToLibraryButton } from '@/library/SaveToLibraryButton';
 import { type LibraryCollection, libraryError, type LibraryItem } from '@/library/types';
 import { CroppedImage } from '@/media/CroppedImage';
 import { tileImageProps } from '@/media/MediaGrid';
 import { MediaPlayer } from '@/media/MediaPlayer';
+import { type Neighbours, useNeighbourSwipe } from '@/media/NeighbourNav';
 import { mediaTypeLabel } from '@/media/types';
 import { formatBytes } from '@/media/types';
 
 interface LibraryItemViewProps {
   item: LibraryItem;
   collections: LibraryCollection[];
+  neighbours?: Neighbours | null | undefined;
   enabled: boolean;
   onItemChanged: (item: LibraryItem) => void;
   onShare: (target: ShareTarget) => void;
@@ -36,7 +39,7 @@ export function libraryItemTitle(item: LibraryItem): string {
 }
 
 /** One Library item: its media or note, edits, collections, sharing, Save and removal. */
-export function LibraryItemView({ item, collections, enabled, onItemChanged, onShare, onRemoved, onImageSettled }: LibraryItemViewProps) {
+export function LibraryItemView({ item, neighbours, collections, enabled, onItemChanged, onShare, onRemoved, onImageSettled }: LibraryItemViewProps) {
   const library = libraryTerms();
   const removeLabel = library.removeItem;
   const [editing, setEditing] = useState(false);
@@ -46,6 +49,7 @@ export function LibraryItemView({ item, collections, enabled, onItemChanged, onS
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [removeOpen, setRemoveOpen] = useState(false);
+  const swipe = useNeighbourSwipe(item.media?.type === 'photo' && !busy && !editing ? neighbours : null);
   const ownCollections = collections.filter((entry) => entry.owned);
   const dirty = editing && (title !== (item.title ?? '') || (item.body !== null && body !== item.body));
   // Set once the item is removed, so leaving the page is not mistaken for discarding edits.
@@ -132,7 +136,7 @@ export function LibraryItemView({ item, collections, enabled, onItemChanged, onS
     <div className={item.media && item.available ? 'grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]' : 'grid gap-6'}>
       <div className="min-w-0 space-y-2">
         {!item.available ? <p className="rounded-md border p-6 text-sm text-muted-foreground">{t('This media is currently unavailable.')}</p> : item.media ? <>
-          <div className="flex max-h-[75svh] min-h-48 items-center justify-center overflow-hidden rounded-md bg-muted">
+          <div {...swipe} className={cn('flex max-h-[75svh] min-h-48 items-center justify-center overflow-hidden rounded-md bg-muted', swipe && 'touch-pan-y touch-pinch-zoom')}>
             <MediaPlayer key={item.ulid} item={item.media} className="max-h-[75svh] w-full object-contain" onImageSettled={onImageSettled} />
           </div>
           <p className="text-xs text-muted-foreground">{mediaTypeLabel(item.media.type)} · {formatBytes(item.media.size_bytes)}</p>

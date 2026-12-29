@@ -135,8 +135,7 @@ test('attendees discover uploads, browse photos and Save privately without an or
   await viewer.getByRole('button', { name: 'Previous item', exact: true }).click();
   await expect(viewer.getByRole('heading')).toHaveText(firstTitle ?? '');
   if (!testInfo.project.use.isMobile) {
-    // Each item remounts its dialog. The heading can render before Base UI's
-    // autofocus runs; wait for keyboard readiness rather than sending to body.
+    // Focus stays in the viewer when the previous item's controls are removed.
     await expect(viewer.getByRole('button', { name: 'Next item', exact: true })).toBeEnabled();
     await expect.poll(() => viewer.evaluate((dialog) => dialog.contains(document.activeElement))).toBe(true);
     await page.keyboard.press('ArrowRight');
@@ -192,8 +191,12 @@ test('attendees discover uploads, browse photos and Save privately without an or
   // An attendee may not take another uploader's version out.
   await expect(viewer.getByRole('button', { name: 'Ungroup…', exact: true })).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('event-versions.png') });
+  const originalViewer = await viewer.evaluateHandle((dialog) => dialog);
   await versions.last().click();
   await expect(viewer.getByRole('heading')).toHaveText(fixture.media[2].title);
+  // A locator alone would also match a new dialog after a flash of the grid.
+  expect(await viewer.evaluate((dialog, original) => dialog === original, originalViewer)).toBe(true);
+  await originalViewer.dispose();
   await expect(versions.last()).toHaveAttribute('aria-current', 'true');
   await expect(viewer.getByRole('link', { name: 'Download', exact: true })).toHaveAttribute('href', `/api/events/media/${fixture.media[2].ulid}/download`);
   await expectFitsViewport(page);
@@ -207,7 +210,7 @@ test('attendees discover uploads, browse photos and Save privately without an or
     }));
     await page.goto(`/events?event_ulid=${fixture.event.ulid}&item=${fixture.media[1].ulid}`);
     const surface = viewer.getByTestId('event-media-surface');
-    const photo = surface.locator('img');
+    const photo = surface.getByRole('img');
     await expect.poll(() => photo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(2400);
     await expect(surface).toHaveCSS('cursor', 'zoom-in');
     const fitted = await photo.evaluate((image: HTMLImageElement) => {

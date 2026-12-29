@@ -311,7 +311,7 @@ export function EventsPage() {
     prefetchCaches.current?.listing.clear();
   };
   const refresh = (): void => { dropPrefetched(); setRevision((value) => value + 1); };
-  const reloadDetail = (): void => { dropPrefetched(); setDetailRevision((value) => value + 1); };
+  const reloadDetail = (): void => { setActiveItem(null); dropPrefetched(); setDetailRevision((value) => value + 1); };
   useEffect(() => { setSelectedIds([]); setEditPhotos(null); }, [location]);
   const changeView = (next: GalleryView): void => {
     setView(next);
@@ -486,10 +486,11 @@ export function EventsPage() {
     let active = true;
     let timer: number | undefined;
     let attempts = 0;
-    setActiveItem(null);
     setDetailError('');
     setDetailRefreshPaused(false);
-    if (!itemUlid) { setDetailLoading(false); return; }
+    // Keep the viewer mounted while moving between items. A close, refusal
+    // or explicit refresh still discards the previous detail.
+    if (!itemUlid) { setActiveItem(null); setDetailLoading(false); return; }
     setDetailLoading(true);
     // Use a detail prefetched while viewing a neighbour once; polling fetches afresh.
     let warmed = prefetchCachesOf(prefetchCaches).detail.take(itemUlid);
@@ -595,6 +596,7 @@ export function EventsPage() {
   const hiddenByViewer = (result: HideResult, scope: HideScope): void => {
     const hidden = activeItem;
     if (!hidden) return;
+    setActiveItem(null);
     const tile = activeIndex >= 0 ? items[activeIndex] : undefined;
     const holder = tile && Array.from(pages).find(([, listed]) => listed.data.some((item) => item.id === tile.id))?.[0];
     const next = result.next_ulid ?? (tile && (items[activeIndex + 1] ?? items[activeIndex - 1])?.ulid);
@@ -641,7 +643,7 @@ export function EventsPage() {
   };
   // Once the shown item has loaded, warm its neighbours: their details through
   // the viewer's own API and their images, and at a page edge the adjacent page.
-  const prefetchFrom = activeItem && activeItem.ulid === settledUlid ? activeIndex : -1;
+  const prefetchFrom = activeItem && activeItem.ulid === itemUlid && activeItem.ulid === settledUlid ? activeIndex : -1;
   const shownUlid = activeItem?.ulid ?? '';
   const hasMore = !!meta?.has_more;
   useEffect(() => {
@@ -922,9 +924,9 @@ export function EventsPage() {
       </section>}
     </>}
     {showMedia && !reviewMode && !loading && items.length > 0 && !selecting && !hasSelection && !itemUlid && !curatorsOpen && <GalleryBackToTop heading={heading} />}
-    {detailLoading && <p role="status">{t('Loading media details…')}</p>}
+    {detailLoading && !activeItem && <p role="status">{t('Loading media details…')}</p>}
     {detailError && <div role="alert" className="flex items-center gap-3 text-sm text-destructive"><p>{detailError}</p><Button variant="outline" onClick={reloadDetail}>{t('Try again')}</Button><Button variant="outline" onClick={closeItem}>{t('Dismiss')}</Button></div>}
-    {activeItem && <EventMediaDialog key={activeItem.ulid} item={activeItem} isAdmin={!!settings?.is_admin} pin={viewedPin} onClose={closeItem} onDeleted={refresh} onSeparate={finishEdit} canSeparate={(version) => version.owned || !!settings?.is_admin} onNavigate={browse} onChooseVersion={(ulid) => replaceLocation(pageUrl(params, { item: ulid }))} hasPrevious={activeIndex >= 0 && (activeIndex > 0 || page > 1)} hasNext={activeIndex >= 0 && (activeIndex < items.length - 1 || !!meta?.has_more)} navigationBusy={loading || detailLoading || appending} position={activeIndex >= 0 ? meta ? tc('Item :page of :count', meta.total, { page: (page - 1) * meta.per_page + activeIndex + 1 }) : t('Item :page', { page: (page - 1) * items.length + activeIndex + 1 }) : t('Shared media')} refreshPaused={detailRefreshPaused} onRefresh={reloadDetail} onModerated={moderated} onSettled={setSettledUlid} onHidden={hiddenByViewer} onUnhidden={() => { refresh(); reloadDetail(); }} revealed={!!activeItem.viewer_hidden && activeItem.viewer_hidden.ulid === revealedHide} onReveal={() => setRevealedHide(activeItem.viewer_hidden?.ulid ?? '')} />}
+    {itemUlid && activeItem && <EventMediaDialog switching={activeItem.ulid !== itemUlid} item={activeItem} isAdmin={!!settings?.is_admin} pin={viewedPin} onClose={closeItem} onDeleted={refresh} onSeparate={finishEdit} canSeparate={(version) => version.owned || !!settings?.is_admin} onNavigate={browse} onChooseVersion={(ulid) => replaceLocation(pageUrl(params, { item: ulid }))} hasPrevious={activeIndex >= 0 && (activeIndex > 0 || page > 1)} hasNext={activeIndex >= 0 && (activeIndex < items.length - 1 || !!meta?.has_more)} navigationBusy={loading || detailLoading || appending} position={activeIndex >= 0 ? meta ? tc('Item :page of :count', meta.total, { page: (page - 1) * meta.per_page + activeIndex + 1 }) : t('Item :page', { page: (page - 1) * items.length + activeIndex + 1 }) : t('Shared media')} refreshPaused={detailRefreshPaused} onRefresh={reloadDetail} onModerated={moderated} onSettled={setSettledUlid} onHidden={hiddenByViewer} onUnhidden={() => { refresh(); reloadDetail(); }} revealed={!!activeItem.viewer_hidden && activeItem.viewer_hidden.ulid === revealedHide} onReveal={() => setRevealedHide(activeItem.viewer_hidden?.ulid ?? '')} />}
     {curatorsOpen && settings && <CuratorEditor settings={settings} attendees={attendees} onClose={() => setCuratorsOpen(false)} onSaved={refresh} />}
   </div>;
 }

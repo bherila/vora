@@ -74,6 +74,15 @@ Delete…, Sharing… (phone), Send privately…. Plain actions have no ellipsis
 
 ## The photo
 
+- **Switching photos.** Choosing a version, using the arrows or swiping
+  keeps the same full-screen dialog open. While the next details load, an
+  ordinary still stays visible with its controls inactive. You can close
+  the viewer during the wait. The new photo can show its thumbnail until
+  its display copy loads. Zoom, drafts and actions belong to each item.
+
+- Swipe left over a fitted photo for the next gallery item, or right for
+  the previous one. This follows the arrows in the current sort and filter.
+  Use the thumbnail strip to change versions. At full size, drag to pan.
 - **Scale down to fit.** The photo always fits the space left by the bars, the
   sidebar and, on phones, the details region, keeping its shape. It is never
   enlarged past the display copy's own size. The page itself never scrolls:

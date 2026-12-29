@@ -705,13 +705,15 @@ describe('EventsPage', () => {
   it('switches photo versions without changing their concrete Save, favorite and download targets', async () => {
     const group = { visible_count: 2, preferred_ulid: 'media-one', is_preferred: true };
     const preferred = { ...media, title: 'Preferred photo', type: 'photo', mime_type: 'image/jpeg', photo_versions: group };
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
     const original = { ...preferred, id: 12, ulid: 'heic-original', title: 'Original HEIC', mime_type: 'image/heic', photo_versions: { ...group, is_preferred: false }, can_save_to_library: true, download_url: '/api/events/media/heic-original/download' };
     const next = { ...media, id: 13, ulid: 'next-photo', title: 'Next photo' };
     const implementation = jest.mocked(fetchWrapper.get).getMockImplementation()!;
     jest.mocked(fetchWrapper.get).mockImplementation(async (url) => {
       if (url.startsWith('/api/events/media?')) return { data: [preferred, next], meta: { ...meta, total: 2, last_page: 1, has_more: false } };
       if (url === '/api/events/media/media-one') return { data: preferred };
-      if (url === '/api/events/media/heic-original') return { data: original };
+      if (url === '/api/events/media/heic-original') { await pending; return { data: original }; }
       if (url === '/api/events/media/next-photo') return { data: next };
       if (url === '/api/events/media/media-one/variants?page=1' || url === '/api/events/media/heic-original/variants?page=1') return { data: [preferred, original], meta: { ...meta, total: 2, last_page: 1, has_more: false }, preferred_ulid: preferred.ulid };
       return implementation(url);
@@ -719,8 +721,15 @@ describe('EventsPage', () => {
     render(<EventsPage />);
     expect(await screen.findByText('2 versions · Preferred')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('link', { name: 'Open Preferred photo' }));
+    const viewer = await screen.findByRole('dialog', { name: 'Preferred photo' });
     fireEvent.click(await screen.findByRole('button', { name: 'Show version 2 · HEIC · Sam' }));
+    expect(viewer).toBeInTheDocument();
+    expect(viewer).toHaveAttribute('aria-busy', 'true');
+    expect(within(viewer).getByTestId('player').closest('[inert]')).not.toBeNull();
+    await act(async () => { finish(); });
     const dialog = await screen.findByRole('dialog', { name: 'Original HEIC' });
+    expect(dialog).toBe(viewer);
+    expect(dialog).not.toHaveAttribute('aria-busy', 'true');
     expect(window.location.search).toContain('item=heic-original');
     expect(await within(dialog).findByRole('button', { name: 'Show version 2 · HEIC · Sam' })).toHaveAttribute('aria-current', 'true');
     expect(within(dialog).getByRole('button', { name: 'Favorite' })).toHaveAttribute('data-media-id', '12');
@@ -729,7 +738,31 @@ describe('EventsPage', () => {
     expect(within(dialog).getByText('Item 1 of 2')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Previous item' })).toBeDisabled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Next item' }));
-    expect(await screen.findByRole('dialog', { name: 'Next photo' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Next photo' })).toBe(viewer);
+  });
+
+  it('allows closing during a photo switch and ignores a late response', async () => {
+    const first = { ...media, type: 'photo', title: 'First photo', url: '/first' };
+    const second = { ...first, id: 12, ulid: 'second', title: 'Second photo', url: '/second' };
+    window.history.replaceState({}, '', '/events?item=media-one');
+    mockRequests([first, second]);
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const implementation = jest.mocked(fetchWrapper.get).getMockImplementation()!;
+    jest.mocked(fetchWrapper.get).mockImplementation(async (url) => {
+      if (url === '/api/events/media/media-one') return { data: first };
+      if (url === '/api/events/media/second') { await pending; return { data: second }; }
+      return implementation(url);
+    });
+    render(<EventsPage />);
+    const viewer = await screen.findByRole('dialog', { name: 'First photo' });
+    fireEvent.click(await within(viewer).findByRole('button', { name: 'Next item' }));
+    expect(viewer).toHaveFocus();
+    fireEvent.keyDown(viewer, { key: 'Escape' });
+    await waitFor(() => expect(viewer).not.toBeInTheDocument());
+    await act(async () => { finish(); });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(window.location.search).toBe('');
   });
 
   describe('hiding from your own view', () => {

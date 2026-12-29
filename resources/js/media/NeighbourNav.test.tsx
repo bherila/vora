@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 
-import { NeighbourNav, type Neighbours, ownsArrowKeys } from '@/media/NeighbourNav';
+import { NeighbourNav, type Neighbours, ownsArrowKeys, useNeighbourSwipe } from '@/media/NeighbourNav';
 import { preloadImage } from '@/media/prefetch';
 
 jest.mock('@/media/prefetch', () => ({
@@ -128,6 +128,37 @@ describe('NeighbourNav', () => {
 
     unmount();
     expect(signal?.aborted).toBe(true);
+  });
+});
+
+describe('photo swipes', () => {
+  function Stage({ neighbours, navigate }: { neighbours: Neighbours; navigate: (href: string) => void }) {
+    const swipe = useNeighbourSwipe(neighbours, navigate);
+    return <div data-testid="photo" {...swipe}><button>Play</button></div>;
+  }
+
+  it('follows the gallery links in both directions, leaving taps, scrolling, controls and cancelled gestures alone', () => {
+    const navigate = jest.fn();
+    const { rerender } = render(<Stage neighbours={both} navigate={navigate} />);
+    const photo = screen.getByTestId('photo');
+    Object.defineProperty(photo, 'clientWidth', { value: 390 });
+    const finger = { clientX: 100, clientY: 100, identifier: 1 };
+    const start = (target = photo) => fireEvent.touchStart(target, { touches: [finger] });
+    const end = (x: number, y = 100, target = photo) => fireEvent.touchEnd(target, { changedTouches: [{ ...finger, clientX: x, clientY: y }] });
+    start(); end(48);
+    start(); end(152);
+    expect(navigate.mock.calls).toEqual([['/m/OLDER'], ['/m/NEWER']]);
+
+    start(); end(91);
+    start(); end(20, 220);
+    start(); fireEvent.touchCancel(photo); end(0);
+    start(); fireEvent.touchStart(photo, { touches: [finger, { ...finger, identifier: 2 }] }); end(0);
+    const play = screen.getByRole('button');
+    start(play); end(0, 100, play);
+    rerender(<Stage neighbours={{ previous: null, next: { ...both.next!, href: 'https://outside.example/m' } }} navigate={navigate} />);
+    start(); end(0);
+    start(); end(200);
+    expect(navigate).toHaveBeenCalledTimes(2);
   });
 });
 

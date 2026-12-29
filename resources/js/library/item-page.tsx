@@ -64,6 +64,7 @@ export function LibraryItemPage() {
     <NeighbourNav neighbours={initial?.neighbours} settled={!imageSettles || imageSettled} label={libraryName} />
     <LibraryItemView
       item={item}
+      neighbours={initial?.neighbours}
       collections={collections}
       enabled={initial?.enabled ?? false}
       onItemChanged={setItem}
