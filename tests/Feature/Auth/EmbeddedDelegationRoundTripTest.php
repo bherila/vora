@@ -8,8 +8,10 @@ use BWH\Auth\OAuth\DelegatedAccess\DelegatedAccessSettings;
 use BWH\Auth\OAuth\DelegatedAccess\DelegatedContract;
 use BWH\Auth\OAuth\DelegatedAccess\NonceStore;
 use BWH\AuthManager\Embedded\EmbeddedContext;
+use BWH\AuthManager\Models\ApplicationAccessEntry;
 use BWH\AuthManager\Models\RegisteredApplication;
 use BWH\AuthManager\Models\User as ProviderUser;
+use BWH\AuthManager\Services\AccessLists\ApplicationAccessLists;
 use BWH\AuthManager\Services\AccessLists\DelegatedRolesUpgrade;
 use BWH\AuthManager\Services\DelegatedAccess\ActorAssertion;
 use BWH\AuthManager\Services\OAuthClientGrantService;
@@ -32,6 +34,34 @@ class EmbeddedDelegationRoundTripTest extends EmbeddedAuthTestCase
 
     /** @var list<array{body:string, assertion:string, status:int}> */
     private array $exchanges = [];
+
+    public function test_a_sign_in_manager_can_grant_provider_access_without_a_host_role_or_adapter(): void
+    {
+        [$actor, $client] = $this->grantedClient();
+        $guest = app(EmbeddedContext::class)->run(function () use ($actor, $client): ProviderUser {
+            $application = RegisteredApplication::create(['key' => 'example-app', 'name' => 'Example application', 'launch_url' => self::ORIGIN, 'enabled' => true]);
+            $application->clients()->attach($client->getKey());
+            $lists = app(ApplicationAccessLists::class);
+            foreach ([ApplicationAccessEntry::VERB_ACCESS, ApplicationAccessEntry::VERB_MANAGE_SIGN_IN] as $verb) {
+                $lists->put($application, 'person', 'allow', 'administrator', subject: (int) $actor->id, verb: $verb);
+            }
+
+            return ProviderUser::factory()->create(['user_role' => 'user', 'email' => 'guest@example.test']);
+        });
+
+        $this->providerBrowser('GET', '/auth/login')->assertOk();
+        $this->providerBrowser('POST', '/auth/login', ['email' => $actor->email, 'password' => self::PASSWORD])->assertRedirect();
+        $path = '/auth/applications/example-app/access/sign-in';
+        $this->providerBrowser('GET', '/auth/applications/manage')->assertOk()->assertSee($path);
+        $this->providerBrowser('GET', $path)->assertOk()->assertDontSee($guest->email);
+        $preview = $this->providerBrowser('POST', $path.'/preview', ['email' => $guest->email])->assertOk()->assertSee($guest->email);
+        $this->providerBrowser('POST', $path.'/apply', ['confirmation' => $preview->viewData('token')])->assertRedirect(self::ORIGIN.$path);
+        $this->providerBrowser('GET', $path)->assertOk()->assertSee($guest->email);
+
+        $this->assertTrue(app(EmbeddedContext::class)->run(fn () => app(OAuthClientGrantService::class)->allows((string) $guest->id, (string) $client->getKey())));
+        $this->assertGuest('web');
+        $this->assertDatabaseCount('users', 0);
+    }
 
     public function test_mounted_provider_can_manage_only_what_the_verified_host_administrator_may_change(): void
     {
