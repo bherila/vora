@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { eventError, type EventMediaItem } from '@/events/types';
 import { MAX_UNGROUP, UngroupPanel, ungroupTileState } from '@/events/UngroupPanel';
-import { type PhotoVersion, type PhotoVersionsState, usePhotoVersions } from '@/events/usePhotoVersions';
+import { type PhotoVersion, type PhotoVersionList, type PhotoVersionsState, usePhotoVersions } from '@/events/usePhotoVersions';
 import { photoFormat, versionName, VersionThumb } from '@/events/version-parts';
 import { VersionPicker } from '@/events/VersionPicker';
 import { fetchWrapper } from '@/fetchWrapper';
@@ -126,6 +126,8 @@ interface UngroupMode {
 }
 
 interface EventPhotoVersionsOptions {
+  previousStrip?: PhotoVersionList | null;
+  onWarmPhoto?: ((ulid: string) => void) | undefined;
   item: EventMediaItem;
   /** The photo is in a group the viewer can see, and may switch versions. */
   enabled: boolean;
@@ -139,6 +141,7 @@ interface EventPhotoVersionsOptions {
 }
 
 export interface EventPhotoVersions {
+  list: PhotoVersionList | null;
   /** For the top bar (wide) or the left of the phone's Photo actions row; includes the version picker. */
   strip: ReactNode;
   /** "6 versions · Version 2" with Ungroup…, under the file line. */
@@ -159,7 +162,7 @@ const ORGANIZE = '/api/events/media/organize';
  * Versions in the Event viewer: the strip, the version picker behind +N, the
  * version line and Ungroup. One request feeds them all.
  */
-export function useEventPhotoVersions({ item, enabled, wide, disabled, onChoose, canSeparate, onSeparated }: EventPhotoVersionsOptions): EventPhotoVersions {
+export function useEventPhotoVersions({ item, previousStrip, onWarmPhoto, enabled, wide, disabled, onChoose, canSeparate, onSeparated }: EventPhotoVersionsOptions): EventPhotoVersions {
   const versions = usePhotoVersions(item.ulid, enabled);
   const [picking, setPicking] = useState(false);
   const [mode, setMode] = useState<UngroupMode | null>(null);
@@ -217,9 +220,14 @@ export function useEventPhotoVersions({ item, enabled, wide, disabled, onChoose,
   };
 
   const current = list?.entries.find(({ variant }) => variant.ulid === item.ulid) ?? null;
-  const strip = enabled && !ungrouping && <VersionStrip item={item} versions={versions} slots={wide ? WIDE_STRIP_SLOTS : NARROW_STRIP_SLOTS} disabled={disabled} onChoose={onChoose} onMore={() => setPicking(true)} />;
+  // Keep the same group's thumbnails in place while rechecking the new
+  // version. Picker, Ungroup and other actions only use the fresh response.
+  const sameGroup = previousStrip && previousStrip.preferredUlid === item.photo_versions?.preferred_ulid
+    && previousStrip.total === item.photo_versions.visible_count && previousStrip.entries.some(({ variant }) => variant.ulid === item.ulid);
+  const stripVersions = !list && !versions.error && sameGroup ? { ...versions, list: previousStrip } : versions;
+  const strip = enabled && !ungrouping && <VersionStrip item={item} versions={stripVersions} slots={wide ? WIDE_STRIP_SLOTS : NARROW_STRIP_SLOTS} disabled={disabled} onChoose={onChoose} onMore={() => setPicking(true)} />;
   const picker = active && picking && !ungrouping && <VersionPicker
-    versions={versions} currentUlid={item.ulid} sheet={!wide}
+    versions={versions} onWarmPhoto={onWarmPhoto} currentUlid={item.ulid} sheet={!wide}
     onChoose={onChoose} onClose={() => setPicking(false)} onUngroup={canUngroup ? startUngroup : undefined}
   />;
   const versionLine = active && <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
@@ -232,6 +240,7 @@ export function useEventPhotoVersions({ item, enabled, wide, disabled, onChoose,
   />;
 
   return {
+    list,
     strip: <>{strip}{picker}</>,
     versionLine,
     panel,

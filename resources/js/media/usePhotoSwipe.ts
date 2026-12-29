@@ -2,6 +2,8 @@ import { type TouchEvent, useRef } from 'react';
 
 type Direction = -1 | 1;
 
+// Leave edge swipes to the browser or OS (Back and Forward).
+const EDGE_PX = 24;
 const controls = 'a,button,input,textarea,select,video,audio,[contenteditable="true"],[role="slider"],[data-video-controls]';
 
 /** Attach only to the photo stage. Vertical drags and pinch zoom stay with the browser. */
@@ -14,7 +16,8 @@ export function usePhotoSwipe(navigate: ((direction: Direction) => void) | undef
     onTouchStart(event: TouchEvent<HTMLDivElement>) {
       const touch = event.touches[0];
       const control = event.target instanceof Element && event.target.closest(controls);
-      start.current = !control && !zoomed() && event.touches.length === 1 && touch
+      const edge = touch && (touch.clientX < EDGE_PX || touch.clientX > window.innerWidth - EDGE_PX);
+      start.current = !edge && !control && !zoomed() && event.touches.length === 1 && touch
         ? { id: touch.identifier, x: touch.clientX, y: touch.clientY } : null;
     },
     onTouchCancel() {

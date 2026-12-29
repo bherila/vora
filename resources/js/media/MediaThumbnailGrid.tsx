@@ -5,11 +5,13 @@ import { t } from '@/lib/i18n';
 import { MediaThumbnail } from '@/media/MediaGrid';
 import type { MediaItem } from '@/media/types';
 import { useNearbyPreview } from '@/media/useNearbyPreview';
+import { usePhotoIntent } from '@/media/usePhotoIntent';
 import { WINDOW_THRESHOLD, WindowedTileList } from '@/media/WindowedTileList';
 import { safeInternalUrl } from '@/security/dom-url';
 
 interface MediaThumbnailGridProps {
   items: MediaItem[];
+  onWarmPhoto?: ((ulid: string) => void) | undefined;
   /** The gallery may consist of many small days, each below the row threshold. */
   gallerySize?: number;
   getHref: (item: MediaItem) => string | null;
@@ -38,6 +40,7 @@ export const THUMBNAIL_GRID_FIRST_ROW = 6;
  */
 export function MediaThumbnailGrid({
   items,
+  onWarmPhoto,
   getHref,
   gallerySize = items.length,
   selecting = false,
@@ -48,6 +51,7 @@ export function MediaThumbnailGrid({
   priorityCount = THUMBNAIL_GRID_FIRST_ROW,
   keepMountedUlid,
 }: MediaThumbnailGridProps) {
+  const intent = usePhotoIntent(onWarmPhoto);
   const selected = new Set(selectedIds);
   const smallDay = items.length <= WINDOW_THRESHOLD && gallerySize > WINDOW_THRESHOLD;
   const toggle = (item: MediaItem, checked: boolean): void => {
@@ -86,7 +90,7 @@ export function MediaThumbnailGrid({
                 </span>
               </label>
             ) : href && !selecting ? (
-              <a href={href} className="block h-full w-full focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-ring" aria-label={t('Open :label', { label })}>{tile}</a>
+              <a href={href} {...(item.type === 'photo' && intent(item.ulid))} className="block h-full w-full focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-ring" aria-label={t('Open :label', { label })}>{tile}</a>
             ) : (
               <div className={`h-full w-full ${selecting ? 'opacity-40' : ''}`}>{tile}</div>
             )}

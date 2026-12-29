@@ -42,11 +42,13 @@ function mockRequests(rows: unknown[] = [media], tagged = false) {
 /** Records the images the page preloads; jsdom never loads them. */
 class FakeImage {
   static sources: string[] = [];
+  static created: FakeImage[] = [];
+  decode = jest.fn().mockResolvedValue(undefined);
   onload: (() => void) | null = null;
   onerror: (() => void) | null = null;
   decoding = '';
   removeAttribute = jest.fn();
-  set src(value: string) { FakeImage.sources.push(value); }
+  set src(value: string) { FakeImage.created.push(this); FakeImage.sources.push(value); }
 }
 
 describe('EventsPage', () => {
@@ -1209,11 +1211,85 @@ describe('EventsPage', () => {
     };
     beforeEach(() => {
       FakeImage.sources = [];
+      FakeImage.created = [];
       Object.defineProperty(window, 'Image', { configurable: true, writable: true, value: FakeImage });
     });
     afterEach(() => {
       Object.defineProperty(window, 'Image', { configurable: true, writable: true, value: RealImage });
       Reflect.deleteProperty(navigator, 'connection');
+    });
+
+    const finishIncoming = async (): Promise<void> => {
+      const [outgoing, incoming] = await waitFor(() => {
+        const players = screen.getAllByTestId('player');
+        expect(players).toHaveLength(2);
+        return players;
+      });
+      expect(outgoing!.closest('.invisible')).toBeNull();
+      expect(incoming!.closest('.invisible')).not.toBeNull();
+      fireEvent.click(within(incoming!).getByText('Finish loading image'));
+      expect(screen.getByTestId('player')).toBe(incoming);
+      expect(incoming!.closest('.invisible')).toBeNull();
+    };
+
+    it('warms a hovered gallery thumbnail without downloading the grid on a passing pointer or touch', async () => {
+      serve({ 1: [first, second] });
+      render(<EventsPage />);
+      const tile = await screen.findByRole('link', { name: 'Open First photo' });
+      const other = screen.getByRole('link', { name: 'Open Second photo' });
+      jest.useFakeTimers();
+      const enter = (link: HTMLElement, pointerType: string) => {
+        const event = new MouseEvent('pointerover', { bubbles: true });
+        Object.defineProperty(event, 'pointerType', { value: pointerType });
+        fireEvent(link, event);
+      };
+      try {
+        enter(other, 'mouse');
+        fireEvent.pointerOut(other);
+        enter(tile, 'touch');
+        await act(async () => { await jest.advanceTimersByTimeAsync(200); });
+        expect(FakeImage.sources).toEqual([]);
+        enter(tile, 'mouse');
+        await act(async () => { await jest.advanceTimersByTimeAsync(200); });
+        expect(FakeImage.sources).toEqual(['/first-full']);
+        expect(detailCalls('media-two')).toBe(0);
+        fireEvent.click(tile);
+        await act(async () => {});
+        expect(detailCalls('media-one')).toBe(1);
+      } finally { jest.useRealTimers(); }
+    });
+
+    it('warms both neighbours and the visible alternates after loading, then reuses their detail and keeps the strip in place', async () => {
+      const group = { visible_count: 6, preferred_ulid: first.ulid, is_preferred: true };
+      const current = { ...first, photo_versions: group, url: '/current' };
+      const alternate = (id: number) => ({ ...first, id, ulid: 'alternate-' + id, title: 'Alt ' + id,
+        url: '/full-' + id, thumbnail_url: '/small-' + id, photo_versions: { ...group, is_preferred: false } });
+      const variants = [current, ...[20, 21, 22, 23, 24].map(alternate)];
+      const previous = { ...first, id: 100, ulid: 'previous', url: '/previous', title: 'Previous' };
+      const shown = [previous, current, second];
+      const get = jest.mocked(fetchWrapper.get).getMockImplementation()!;
+      jest.mocked(fetchWrapper.get).mockImplementation(async (url) => {
+        if (url.startsWith('/api/events/media?')) return { data: shown, meta: { ...meta, total: 3, has_more: false } };
+        if (url === '/api/events/media/media-one/variants?page=1') return { data: variants, meta: { ...meta, total: 6 }, preferred_ulid: first.ulid };
+        if (url === '/api/events/media/alternate-20/variants?page=1') return new Promise(() => {});
+        const item = [...variants, ...shown].find((photo) => url === '/api/events/media/' + photo.ulid);
+        return item ? { data: item } : get(url);
+      });
+      render(<EventsPage />);
+      fireEvent.click(await screen.findByRole('link', { name: 'Open First photo' }));
+      const strip = await screen.findByRole('region', { name: 'Photo versions' });
+      const choice = await within(strip).findByRole('button', { name: /Show version 2/ });
+      expect(FakeImage.sources).toEqual([]);
+      fireEvent.click(screen.getByText('Finish loading image'));
+      await waitFor(() => expect([...FakeImage.sources].sort()).toEqual(['/full-20', '/full-21', '/previous', '/second-tile']));
+      const warming = FakeImage.created[FakeImage.sources.indexOf('/full-20')]!;
+      fireEvent.click(choice);
+      await finishIncoming();
+      expect(warming.removeAttribute).not.toHaveBeenCalled();
+      warming.onload?.();
+      expect(warming.decode).toHaveBeenCalled();
+      expect(detailCalls('alternate-20')).toBe(1);
+      expect(screen.getByRole('button', { name: /Show version 2/ })).toHaveAttribute('aria-current', 'true');
     });
 
     it('waits for the shown photo, then uses the prefetched next detail instead of fetching it again', async () => {
@@ -1230,6 +1306,7 @@ describe('EventsPage', () => {
       expect(detailCalls('media-one')).toBe(1);
 
       fireEvent.click(within(dialog).getByRole('button', { name: 'Next item' }));
+      await finishIncoming();
       expect(await screen.findByRole('heading', { name: 'Second photo' })).toBeInTheDocument();
       expect(detailCalls('media-two')).toBe(1);
     });
@@ -1243,6 +1320,7 @@ describe('EventsPage', () => {
       expect(listingCalls(2)).toBe(1);
 
       fireEvent.click(screen.getByRole('button', { name: 'Next item' }));
+      await finishIncoming();
       expect(await screen.findByRole('heading', { name: 'Second photo' })).toBeInTheDocument();
       expect(window.location.search).toContain('page=2');
       expect(listingCalls(2)).toBe(1);
@@ -1260,6 +1338,7 @@ describe('EventsPage', () => {
       expect(FakeImage.sources).toEqual([]);
 
       fireEvent.click(screen.getByRole('button', { name: 'Next item' }));
+      await finishIncoming();
       expect(await screen.findByRole('heading', { name: 'Second photo' })).toBeInTheDocument();
       expect(detailCalls('media-two')).toBe(1);
     });

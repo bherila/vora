@@ -77,12 +77,21 @@ Delete…, Sharing… (phone), Send privately…. Plain actions have no ellipsis
 - **Switching photos.** Choosing a version, using the arrows or swiping
   keeps the same full-screen dialog open. While the next details load, an
   ordinary still stays visible with its controls inactive. You can close
-  the viewer during the wait. The new photo can show its thumbnail until
-  its display copy loads. Zoom, drafts and actions belong to each item.
-
+  the viewer during the wait. Between ordinary stills, the current photo
+  stays in place until the incoming image loads or fails, including a retry
+  through the protected route. The first photo can show its thumbnail while
+  loading. Zoom, drafts and actions belong to each item.
+- **Preloading.** Once a photo loads, prepare the previous and next items
+  and the other versions in the visible strip. Use the authorized detail
+  response and decode its display image. In the gallery grid and expanded
+  version picker, a brief hover or keyboard pause prepares just that photo.
+  Save-Data and 2G skip preloading. Never request download links or video
+  playlists in advance. Fetching an Event playlist records a play.
 - Swipe left over a fitted photo for the next gallery item, or right for
   the previous one. This follows the arrows in the current sort and filter.
   Use the thumbnail strip to change versions. At full size, drag to pan.
+  Swipes starting within 24 CSS pixels of either screen edge are left to
+  the browser or operating system.
 - **Scale down to fit.** The photo always fits the space left by the bars, the
   sidebar and, on phones, the details region, keeping its shape. It is never
   enlarged past the display copy's own size. The page itself never scrolls:
