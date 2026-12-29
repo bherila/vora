@@ -450,8 +450,8 @@ function ViewerItem({ controls, switching, preparing = false, previousStrip = nu
       {stats && <p className="text-xs text-muted-foreground">{tc(':count view|:count views', stats.views)} · {tc(':count download|:count downloads', stats.downloads)}</p>}
     </section>}
     <SharingSection item={item} wide={wide} disabled={busy || navigationBusy} onChanged={onRefresh} />
-    {isAdmin && <MediaActivity key={item.ulid} ulid={item.ulid} />}
-    {item.discussion_count != null && <MediaDiscussion key={item.ulid} media={item} eventCount={item.discussion_count} />}
+    {isAdmin && <MediaActivity ulid={item.ulid} />}
+    {item.discussion_count != null && <MediaDiscussion media={item} eventCount={item.discussion_count} />}
     {(item.owned || !item.review) && <div role="group" aria-label={t('More actions')} className="-ml-2 mt-auto flex flex-wrap gap-1 border-t pt-2">
       {!item.owned && !item.review && (viewerHidden
         ? <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => void unhide()}><Eye aria-hidden="true" />{t('Unhide')}</Button>

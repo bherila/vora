@@ -17,6 +17,44 @@ const item: EventMediaItem = { id: 12, ulid: 'media-one', character_id: null, ty
 describe('Event administration and media actions', () => {
   beforeEach(() => { jest.resetAllMocks(); localStorage.clear(); });
 
+  it('keeps a single working admin Activity panel while the image and discussion load, then resets it for the next photo', async () => {
+    const originalFetch = global.fetch;
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, headers: new Headers(), json: () => ({ data: [] }) });
+    try {
+      let finish!: () => void;
+      const pending = new Promise<void>((resolve) => { finish = resolve; });
+      jest.mocked(fetchWrapper.get).mockImplementation(async () => {
+        await pending;
+        return { data: [], meta: { has_more: false } };
+      });
+      const props = { item: { ...item, discussion_count: 0 }, isAdmin: true, onClose: jest.fn(), onDeleted: jest.fn() };
+      const { rerender } = render(<EventMediaDialog {...props} />);
+      const activity = () => screen.getByRole('button', { name: 'Activity Admins only' });
+      const toggle = activity();
+      fireEvent.click(toggle);
+      expect(screen.getByText('Loading…')).toBeInTheDocument();
+      fireEvent.click(screen.getByText('Finish loading image'));
+      expect(activity()).toBe(toggle);
+      expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      fireEvent.click(toggle);
+      await act(async () => { finish(); });
+      expect(await screen.findByText('Nobody yet.')).toBeInTheDocument();
+      expect(screen.queryByText('Loading…')).toBeNull();
+
+      rerender(<EventMediaDialog {...props} item={{ ...props.item, ulid: 'media-two', url: '/second' }} />);
+      fireEvent.click(screen.getAllByText('Finish loading image')[1]!);
+      expect(activity()).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByText('Nobody yet.')).toBeNull();
+      fireEvent.click(activity());
+      await screen.findByText('Nobody yet.');
+      expect(fetchWrapper.get).toHaveBeenLastCalledWith('/api/admin/media/media-two/access?page=1');
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
   it('loads a shared discussion and posts using the selected version', async () => {
     const originalFetch = global.fetch;
     global.fetch = jest.fn().mockResolvedValue({ ok: true, headers: new Headers(), json: () => ({ data: [] }) });
