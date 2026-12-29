@@ -374,6 +374,9 @@ function ViewerItem({ controls, switching, item, isAdmin = false, pin, onClose, 
     actions={wide && !ungrouping && !covered ? <>{!sidebar && <>{favorite(false)}{save(false)}{download(false)}</>}{detailsToggle}</> : undefined}
   />;
 
+  // Entering Ungroup can leave the very same image on screen. Its load
+  // still counts, but previewing another version must not settle this one.
+  const showingCurrent = versions.stageItem.ulid === item.ulid && versions.stageItem.url === item.url;
   const stage = <div className="flex min-h-0 flex-1 flex-col gap-2 phone-landscape:order-first phone-landscape:-mx-3 phone-landscape:flex-none">
     <ZoomStage
       zoom={zoom}
@@ -382,7 +385,7 @@ function ViewerItem({ controls, switching, item, isAdmin = false, pin, onClose, 
       onTap={toggleFromStage}
       data-testid="event-media-surface"
     >
-      <MediaPlayer item={versions.stageItem} className="mx-auto h-full w-full object-contain" onImageSettled={imageSettles && !ungrouping ? () => {
+      <MediaPlayer item={versions.stageItem} className="mx-auto h-full w-full object-contain" onImageSettled={imageSettles && showingCurrent ? () => {
         setSettledImage(item.url);
         onSettled?.(item.ulid);
       } : undefined} />
@@ -474,8 +477,9 @@ function ViewerItem({ controls, switching, item, isAdmin = false, pin, onClose, 
         </div>
       )}
       {/* Dialogs live here, not in the sidebar or details, which may be hidden. */}
-      {saveShown && saveState.dialogs}
-      <Dialog open={confirmDelete} onOpenChange={(open) => { if (!open && !busy) setConfirmDelete(false); }}>
+      {/* Portals escape the inert container. A delayed Save lookup can finish mid-switch. */}
+      {!switching && saveShown && saveState.dialogs}
+      <Dialog open={!switching && confirmDelete} onOpenChange={(open) => { if (!open && !busy) setConfirmDelete(false); }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t('Delete this upload?')}</DialogTitle>

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { CuratorEditor, EventMediaDialog } from '@/events/EventDialogs';
 import type { EventMediaItem, EventProfile } from '@/events/types';
@@ -9,7 +9,6 @@ jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.
 jest.mock('@/media/MediaPlayer', () => ({ MediaPlayer: ({ item, onImageSettled }: { item: { type: string }; onImageSettled?: () => void }) => item.type === 'video' ? <video controls aria-label="Playback controls" /> : <div>Media player{onImageSettled && <button type="button" onClick={onImageSettled}>Finish loading image</button>}</div> }));
 jest.mock('@/media/prefetch', () => ({ preloadImage: jest.fn() }));
 jest.mock('@/components/favorite-button', () => ({ FavoriteButton: () => <button>Favorite</button>, useFavoriteToggle: () => ({ favorited: false, busy: false, toggle: jest.fn() }) }));
-jest.mock('@/library/SaveToggle', () => ({ SaveToggle: () => <button>Save to Library</button>, useSaveToggle: () => ({ shown: false, busy: false, toggle: jest.fn(), dialogs: null }) }));
 
 const attendees = [{ id: 3, display_name: 'Alex' }, { id: 7, display_name: 'Sam' }];
 const event: EventProfile = { ulid: 'event-one', name: 'Welcome', description: 'Gathering', timezone: 'UTC', starts_at: '2026-12-01T14:00:00+00:00', ends_at: null, visibility: 'specific', can_manage: true, can_edit: true, original_downloads: 'everyone', member_ids: [3] };
@@ -156,13 +155,13 @@ describe('Event administration and media actions', () => {
     const sidebar = screen.getByRole('complementary', { name: 'Photo details' });
     expect(sidebar).toHaveTextContent('Item 2 of 3');
     expect(sidebar).toContainElement(screen.getByRole('button', { name: 'Next item' }));
-    expect(sidebar).toContainElement(screen.getByRole('button', { name: 'Save to Library' }));
+    expect(sidebar).toContainElement(screen.getByRole('button', { name: 'Save' }));
     const toggle = screen.getByRole('button', { name: 'Photo details' });
     expect(toggle).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(toggle);
     expect(screen.queryByRole('complementary', { name: 'Photo details' })).toBeNull();
     expect(screen.getByRole('banner')).toContainElement(screen.getByRole('button', { name: 'Next item' }));
-    expect(screen.getByRole('banner')).toContainElement(screen.getByRole('button', { name: 'Save to Library' }));
+    expect(screen.getByRole('banner')).toContainElement(screen.getByRole('button', { name: 'Save' }));
     expect(localStorage.getItem('vora.eventViewer.sidebar')).toBe('hidden');
     unmount();
     // The next photo opens the way this browser left it; I brings the sidebar back.
@@ -182,11 +181,11 @@ describe('Event administration and media actions', () => {
       const toggle = screen.getByRole('button', { name: 'Photo details' });
       expect(toggle).toHaveAttribute('aria-expanded', 'false');
       expect(screen.getByRole('group', { name: 'Photo actions' })).toContainElement(screen.getByRole('button', { name: 'Favorite' }));
-      expect(screen.queryByRole('button', { name: 'Save to Library' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Delete…' })).toBeNull();
       fireEvent.click(toggle);
       const details = screen.getByRole('region', { name: 'Photo details' });
-      expect(details).toContainElement(screen.getByRole('button', { name: 'Save to Library' }));
+      expect(details).toContainElement(screen.getByRole('button', { name: 'Save' }));
       expect(details).toContainElement(screen.getByRole('link', { name: 'Download' }));
       expect(details).toContainElement(screen.getByRole('button', { name: 'Delete…' }));
       expect(localStorage.getItem('vora.eventViewer.details')).toBe('shown');
@@ -248,6 +247,21 @@ describe('Event administration and media actions', () => {
   });
 
 
+  it('keeps a late Library collection lookup from opening a removal prompt over the next photo', async () => {
+    const props = { item: { ...item, library_item_ulid: 'saved' }, onClose: jest.fn(), onDeleted: jest.fn() };
+    let finish = (): void => {};
+    jest.mocked(fetchWrapper.get).mockReturnValueOnce(new Promise((resolve) => {
+      finish = () => resolve({ data: { collection_ulids: ['private'] } });
+    }));
+    const { rerender } = render(<EventMediaDialog {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Saved' }));
+    expect(fetchWrapper.get).toHaveBeenCalledWith('/api/library/items/saved');
+    rerender(<EventMediaDialog {...props} switching />);
+    await act(async () => { finish(); });
+    expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  });
+
   describe('versions and Ungroup', () => {
     const grouped: EventMediaItem = { ...item, photo_versions: { visible_count: 3, preferred_ulid: item.ulid, is_preferred: true } };
     const versions = { data: [item, { ...item, ulid: 'copy', owned: false, uploader: attendees[1]! }, { ...item, ulid: 'mine' }], preferred_ulid: item.ulid,
@@ -258,6 +272,20 @@ describe('Event administration and media actions', () => {
       Object.defineProperty(window, 'matchMedia', { configurable: true, value: jest.fn(() => ({ matches: false, addEventListener: jest.fn(), removeEventListener: jest.fn() })) });
       return () => Object.defineProperty(window, 'matchMedia', { configurable: true, value: matchMedia });
     };
+
+    it('remembers the current photo loading during Ungroup when the owner cancels', async () => {
+      jest.mocked(fetchWrapper.get).mockResolvedValue(versions);
+      const settled = jest.fn();
+      render(<EventMediaDialog item={{ ...grouped, thumbnail_url: '/small.jpg' }} onClose={jest.fn()} onDeleted={jest.fn()}
+        onChooseVersion={jest.fn()} onSeparate={jest.fn()} canSeparate={() => true} onSettled={settled} />);
+      const stage = screen.getByTestId('event-media-surface');
+      expect(stage.querySelector('img')).toBeInTheDocument();
+      fireEvent.click(await screen.findByRole('button', { name: 'Ungroup…' }));
+      fireEvent.click(within(stage).getByRole('button', { name: 'Finish loading image' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(stage.querySelector('img')).toBeNull();
+      expect(settled).toHaveBeenCalledWith(item.ulid);
+    });
 
     it('ungroups in the sidebar with everything else inert, then refreshes and keeps the photo open', async () => {
       jest.mocked(fetchWrapper.get).mockResolvedValue(versions);
