@@ -86,7 +86,7 @@ interface EventMediaDialogProps {
   /** The URL has changed but the new item's details have not arrived yet. */
   switching?: boolean;
   onWarmPhoto?: (ulid: string) => void;
-  position?: string;
+  position?: string | undefined;
   onRefresh?: () => void;
   refreshPaused?: boolean;
   /** Organizers reviewing a pending upload; called after approval or rejection. */
@@ -180,6 +180,8 @@ function useViewCount(item: EventMediaItem, shown: boolean): MediaStats | null {
 /** The photo or video, as large as the space left allows. */
 const STAGE_CLASS = 'flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-md bg-muted phone-landscape:h-[100svh] phone-landscape:flex-none phone-landscape:rounded-none phone-landscape:bg-black';
 
+type PaintedFrame = Pick<EventMediaDialogProps, 'item' | 'pin' | 'position'>;
+
 interface ViewerControls {
   keyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
   openChange: NonNullable<ComponentProps<typeof Dialog>['onOpenChange']>;
@@ -193,10 +195,10 @@ export function EventMediaDialog({ switching: loadingDetail = false, ...props }:
   // Leave the painted frame exactly where it is until the real incoming
   // <img> loads, including any fallback. A warmed URL alone cannot guarantee
   // a cache hit (some protected responses deliberately use no-store).
-  const [painted, setPainted] = useState<EventMediaItem | null>(null);
+  const [painted, setPainted] = useState<PaintedFrame | null>(null);
   const [strip, setStrip] = useState<PhotoVersionList | null>(null);
   const canHold = holdStill && props.item.upload_status === 'ready' && !!props.item.url;
-  const outgoing = canHold && painted && painted.ulid !== props.item.ulid ? painted : null;
+  const outgoing = canHold && painted && (loadingDetail || painted.item.ulid !== props.item.ulid) ? painted : null;
   const switching = loadingDetail || !!outgoing;
   useLayoutEffect(() => {
     if (!canHold) setPainted(null);
@@ -224,8 +226,8 @@ export function EventMediaDialog({ switching: loadingDetail = false, ...props }:
       className="top-0 left-0 block h-[100dvh] max-h-none w-full max-w-none translate-x-0 translate-y-0 overflow-hidden rounded-none border-0 p-0 shadow-none sm:max-w-none data-[open]:zoom-in-100 data-[closed]:zoom-out-100"
       onKeyDown={(event) => { if (!switching) controls.current?.keyDown(event); }}
     >
-      {outgoing && <ViewerItem key={outgoing.ulid} {...props} item={outgoing} switching controls={null} />}
-      {(!loadingDetail || holdStill) &&
+      {outgoing && <ViewerItem key={outgoing.item.ulid} {...props} {...outgoing} switching controls={null} />}
+      {(!loadingDetail || (holdStill && !outgoing)) &&
         <ViewerItem key={props.item.ulid} {...props} switching={switching} controls={controls}
           preparing={!!outgoing} previousStrip={holdStill ? strip : null} onStrip={setStrip}
           onPainted={canHold ? setPainted : undefined} />}
@@ -242,7 +244,7 @@ interface ViewerItemProps extends EventMediaDialogProps {
   preparing?: boolean;
   previousStrip?: PhotoVersionList | null | undefined;
   onStrip?: (list: PhotoVersionList) => void;
-  onPainted?: ((item: EventMediaItem) => void) | undefined;
+  onPainted?: ((frame: PaintedFrame) => void) | undefined;
   switching: boolean;
 }
 
@@ -277,6 +279,11 @@ function ViewerItem({ controls, switching, preparing = false, previousStrip = nu
   // A photo settles when its image loads or fails; anything else here.
   const imageSettles = item.type === 'photo' && item.upload_status === 'ready' && !!item.url;
   const [settledImage, setSettledImage] = useState<string | null>(null);
+  // A pin can change after the image loads. Keep the latest controls for
+  // the visible still, even after the gallery position has moved on.
+  useLayoutEffect(() => {
+    if (onPainted && settledImage && settledImage === item.url) onPainted({ item, pin, position });
+  }, [onPainted, settledImage, item, pin, position]);
   const { ulid, type, thumbnail_url: poster } = item;
   const list = versions.list;
   useEffect(() => {
@@ -418,7 +425,6 @@ function ViewerItem({ controls, switching, preparing = false, previousStrip = nu
     >
       <MediaPlayer item={versions.stageItem} className="mx-auto h-full w-full object-contain" onImageSettled={imageSettles && showingCurrent ? () => {
         setSettledImage(item.url);
-        onPainted?.(item);
         onSettled?.(item.ulid);
       } : undefined} />
       {imageSettles && !preparing && !ungrouping && poster && settledImage !== item.url && (
