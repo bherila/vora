@@ -659,6 +659,11 @@ Route::middleware(['auth', 'approved', 'can:admin-only'])->prefix('api/admin')->
 
     Route::get('/invites', [AdminInviteController::class, 'apiIndex']);
     Route::put('/invites/settings', [AdminInviteController::class, 'updateSettings']);
+    Route::prefix('group-invite-links')->middleware('throttle:20,1,group-invite-links')->group(function (): void {
+        Route::get('/', [ProviderInvitationController::class, 'groups']);
+        Route::post('/', [ProviderInvitationController::class, 'storeGroup']);
+        Route::post('/{codeId}/revoke', [ProviderInvitationController::class, 'revokeGroup'])->whereNumber('codeId');
+    });
     // Gives invites to every eligible account at once (one provider change each under its rules).
     Route::post('/invites/issue', [AdminInviteController::class, 'issueToAll'])->middleware('throttle:admin-invites-issue-all');
 

@@ -175,6 +175,8 @@ return [
         'display_name' => 'nom affiché',
         'email' => 'adresse e-mail',
         'ends_at' => 'fin',
+        'label' => 'nom du groupe',
+        'max_uses' => 'nombre de personnes',
         'expires_in_days' => 'jours de validité',
         'file' => 'fichier',
         'filename' => 'nom du fichier',

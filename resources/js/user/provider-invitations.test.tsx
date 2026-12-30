@@ -7,7 +7,7 @@ import { type InvitationRow, type InvitationsData, type InviteLinkRow, ProviderI
 jest.mock('@/fetchWrapper', () => ({ fetchWrapper: { get: jest.fn(), post: jest.fn(), patch: jest.fn() } }));
 
 const sent: InvitationRow = { id: 3, email: 'guest@example.test', status: 'pending', email_sent: true, expires_at: '2026-11-03T12:00:00Z', created_at: '2026-10-27T12:00:00Z', invited_by: 'Avery', admin_right: null };
-const admin: InvitationsData = { is_admin: true, can_grant_admin: true, balance: null, can_invite: true, links_available: false, links: [], invitations: [] };
+const admin: InvitationsData = { is_admin: true, can_grant_admin: true, balance: null, can_invite: true, links_available: false, group_links_available: true, links: [], invitations: [] };
 const member: InvitationsData = { ...admin, is_admin: false, can_grant_admin: false, balance: 2, links_available: true };
 const link: InviteLinkRow = { id: 9, status: 'active', url: 'https://app.example.test/join/ABCD-EFGH', expires_at: '2026-11-03T12:00:00Z', created_at: '2026-10-27T12:00:00Z', invited_by: null };
 
@@ -17,6 +17,37 @@ describe('ProviderInvitationsPage', () => {
 
   beforeEach(() => {
     jest.mocked(fetchWrapper.get).mockResolvedValue({ success: true, data: { ...admin, invitations: [sent] } });
+  });
+
+  it('keeps group links out of the member view', () => {
+    render(<ProviderInvitationsPage initial={member} />);
+    expect(screen.queryByText('Group links')).not.toBeInTheDocument();
+  });
+
+  it('reserves within the balance, shows the address once and cancels a group link', async () => {
+    const api = '/api/admin/group-invite-links';
+    const info = { ...admin, links_available: true, balance: 4 };
+    const made = { id: 17, label: 'Friends', uses: 0, max_uses: 3, expires_at: link.expires_at, status: 'active' };
+    jest.mocked(fetchWrapper.get).mockResolvedValueOnce({ success: true, data: { links: [] } })
+      .mockResolvedValue({ success: true, data: info });
+    jest.mocked(fetchWrapper.post).mockResolvedValueOnce({ success: true, data: { link: made, url: link.url } })
+      .mockResolvedValueOnce({ success: true, data: { link: { ...made, status: 'revoked' } } });
+    render(<ProviderInvitationsPage initial={info} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Group links' }));
+    const count = await screen.findByLabelText('Number of people');
+    expect(count).toHaveAttribute('max', '4');
+    fireEvent.change(count, { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText('Group name (optional)'), { target: { value: 'Friends' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create group link' }));
+    expect(await screen.findByLabelText('Group link')).toHaveValue(link.url);
+    expect(fetchWrapper.post).toHaveBeenCalledWith(api, { label: 'Friends', max_uses: 3, expires_in_days: 30 });
+    expect(screen.getByText('0 of 3 joined')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel link' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel link' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm cancellation' }));
+    expect(await screen.findByText('Cancelled')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Group link')).not.toBeInTheDocument();
+    expect(fetchWrapper.post).toHaveBeenCalledWith(api + '/17/revoke', {});
   });
 
   it('sends an invitation, shows its link once, and lists it', async () => {
