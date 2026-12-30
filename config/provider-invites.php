@@ -11,6 +11,8 @@
 return [
     // Unset keeps the original behavior of following the policy switch.
     'lineage' => env('VORA_PROVIDER_INVITE_LINEAGE'),
+    // The bundled provider does not yet support reserving group invitations.
+    'group_links' => env('VORA_PROVIDER_GROUP_LINKS'),
     'rules' => (bool) env('VORA_PROVIDER_INVITE_RULES', false),
 
     // How long one person's answer from the provider (may they invite, how many left) is reused.

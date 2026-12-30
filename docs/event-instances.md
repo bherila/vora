@@ -617,7 +617,7 @@ One link, also as a QR code to print, signs guests up and puts them on an Event'
 guest list. An administrator or one of the [Event's hosts](#event-hosts) makes it on
 `/events/{ULID}/guest-link` (**Guest link and QR code** on the Event's guest list page),
 choosing how many guests can join (up to 500) and the last day it works, by default
-a week after the Event ends. Each Event has at most one. Replacing it or turning it
+30 days from today in the Event’s time zone. Each Event has at most one. Replacing it or turning it
 off ends the old link and its printed copies at once; guests who already joined stay.
 
 `/join/event/{code}` is the page it opens. Anyone with a working link sees the

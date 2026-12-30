@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Auth\StoreGroupInviteLinkRequest;
 use App\Http\Requests\Auth\StoreInviteLinkRequest;
 use App\Http\Requests\Auth\StoreProviderInvitationRequest;
 use App\Http\Requests\Auth\UpdateInvitationAdministratorRequest;
@@ -10,6 +11,7 @@ use App\Models\InviteLink;
 use App\Models\ProviderInvitation;
 use App\Models\User;
 use App\Services\Auth\ApplicationAdministrators;
+use App\Services\Auth\GroupInviteLinks;
 use App\Services\Auth\InviteLinkService;
 use App\Services\Auth\ProviderInvitationService;
 use App\Services\Auth\SignIn;
@@ -126,6 +128,48 @@ class ProviderInvitationController extends Controller
         }
 
         return response()->json(['success' => true, 'data' => ['invitation' => $this->present($providerInvitation->refresh(), true)]]);
+    }
+
+    public function groups(Request $request, GroupInviteLinks $groups): JsonResponse
+    {
+        try {
+            $links = $groups->listing($request->user());
+        } catch (ApplicationInvitationException $refused) {
+            return $this->refused($refused);
+        }
+
+        return response()->json(['success' => true, 'data' => ['links' => $links]])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function storeGroup(StoreGroupInviteLinkRequest $request, GroupInviteLinks $groups): JsonResponse
+    {
+        $this->invitations->reserveBrowserActions($request->user());
+        try {
+            $created = $groups->make($request->user(), $request->integer('max_uses'), $request->integer('expires_in_days', 30), trim((string) $request->validated('label')));
+        } catch (ApplicationInvitationException $refused) {
+            if ($refused->error === ApplicationInvitationError::InviteAllowanceSpent) {
+                return $this->failure(403, __('You need one available invite per person.'));
+            }
+            if ($refused instanceof ApplicationInvitationInvalid) {
+                return $this->failure(422, __('Could not create the group link.'));
+            }
+
+            return $this->refused($refused);
+        }
+
+        return response()->json(['success' => true, 'data' => $created], 201)->header('Cache-Control', 'private, no-store');
+    }
+
+    public function revokeGroup(Request $request, GroupInviteLinks $groups, int $codeId): JsonResponse
+    {
+        $this->invitations->reserveBrowserActions($request->user());
+        try {
+            $link = $groups->revoke($request->user(), $codeId);
+        } catch (ApplicationInvitationException $refused) {
+            return $this->refused($refused);
+        }
+
+        return response()->json(['success' => true, 'data' => ['link' => $link]])->header('Cache-Control', 'private, no-store');
     }
 
     /** Make a link that invites one person. */
@@ -282,6 +326,7 @@ class ProviderInvitationController extends Controller
             'can_invite' => $this->invitations->canInvite($user),
             // Links need the provider's invite rules, which count and return the invites they spend.
             'links_available' => $this->links->available($user),
+            'group_links_available' => $isAdmin && GroupInviteLinks::supported(),
             'links' => $links->map(fn (InviteLink $link): array => $this->presentLink($link, $user))->all(),
             'invitations' => $invitations->map(fn (ProviderInvitation $invitation): array => $this->present($invitation, $isAdmin))->all(),
         ];

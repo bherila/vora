@@ -52,6 +52,7 @@ export interface InvitationsData {
   can_invite: boolean;
   /** Whether people here can invite with a link they share themselves. */
   links_available: boolean;
+  group_links_available: boolean;
   links: InviteLinkRow[];
   invitations: InvitationRow[];
 }
@@ -113,6 +114,146 @@ function linkStatusBadge(status: LinkStatus) {
 
 function errorMessage(err: unknown, fallback: string): string {
   return typeof err === 'string' && err !== '' ? err : fallback;
+}
+
+interface GroupLink {
+  id: number;
+  label: string;
+  uses: number;
+  max_uses: number;
+  expires_at: string;
+  status: 'active' | 'expired' | 'revoked' | 'used_up';
+}
+
+const groupsApi = '/api/admin/group-invite-links';
+
+function GroupLinks({ balance, canInvite, refresh, copy }: {
+  balance: number | null;
+  canInvite: boolean;
+  refresh: () => Promise<void>;
+  copy: (value: string) => Promise<void>;
+}) {
+  const limit = Math.min(balance ?? 500, 500);
+  const [open, setOpen] = useState(false);
+  const [links, setLinks] = useState<GroupLink[] | null>(null);
+  const [issued, setIssued] = useState<{ id: number; url: string } | null>(null);
+  const [cancel, setCancel] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [label, setLabel] = useState('');
+  const [places, setPlaces] = useState(String(Math.min(10, Math.max(limit, 1))));
+  const [days, setDays] = useState('30');
+
+  const toggle = async () => {
+    setOpen(!open);
+    if (open) {
+      setCancel(null);
+      return;
+    }
+    setError('');
+    setBusy(true);
+    try {
+      const result = await fetchWrapper.get(groupsApi);
+      if (!result.success) throw result.message;
+      const rows = result.data.links as GroupLink[];
+      setLinks(rows);
+      setIssued((prev) => rows.some((row) => row.id === prev?.id && row.status === 'active') ? prev : null);
+    } catch (err) {
+      setError(errorMessage(err, t('Could not load group links.')));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submit = async (id?: number) => {
+    if (busy) return;
+    setError('');
+    setBusy(true);
+    try {
+      const result = id === undefined
+        ? await fetchWrapper.post(groupsApi, { label: label.trim(), max_uses: Number(places), expires_in_days: Number(days) })
+        : await fetchWrapper.post(groupsApi + '/' + id + '/revoke', {});
+      if (!result.success) throw result.message;
+      const row = result.data.link as GroupLink;
+      setLinks((current) => [row, ...(current ?? []).filter((item) => item.id !== row.id)]);
+      setCancel(null);
+      if (id === undefined) {
+        setIssued({ id: row.id, url: result.data.url });
+        setLabel('');
+      } else {
+        setIssued((prev) => prev?.id === id ? null : prev);
+      }
+    } catch (err) {
+      setError(errorMessage(err, id === undefined ? t('Could not create the group link.') : t('Could not cancel the link.')));
+    } finally {
+      await refresh().catch(() => undefined);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="space-y-3 rounded-md border p-4 text-sm">
+      <Button type="button" variant="outline" aria-expanded={open} disabled={busy} onClick={() => void toggle()}>
+        {t('Group links')}
+      </Button>
+      {open && (
+        <>
+          <p className="text-muted-foreground">{t('Anyone with the link can join this site. Each spot reserves one invite. Unused spots return to an active balance on cancellation or expiry.')}</p>
+          {error && <p role="alert" className="text-destructive">{error}</p>}
+          {busy && <p role="status">{t('Loading…')}</p>}
+          {links !== null && (
+            <form className="grid gap-3 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+              <div className="space-y-2 sm:col-span-2">
+                <Label htmlFor="group-name">{t('Group name (optional)')}</Label>
+                <Input id="group-name" value={label} maxLength={80} onChange={(e) => setLabel(e.target.value)} />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="group-places">{t('Number of people')}</Label>
+                <Input id="group-places" type="number" required min={1} max={Math.max(1, limit)} value={places} onChange={(e) => setPlaces(e.target.value)} />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="group-days">{t('Expires in days')}</Label>
+                <Input id="group-days" type="number" required min={1} max={90} value={days} onChange={(e) => setDays(e.target.value)} />
+              </div>
+              {Number(places) > limit && <p className="sm:col-span-2">{t('You need one available invite per person.')}</p>}
+              <Button type="submit" className="justify-self-start" disabled={busy || !canInvite || Number(places) > limit}>{t('Create group link')}</Button>
+            </form>
+          )}
+          {issued && (
+            <div className="space-y-2 rounded-md bg-muted p-3">
+              <p role="status">{t('Copy this link now. It will not be shown again.')}</p>
+              <div className="flex gap-2">
+                <Input readOnly value={issued.url} aria-label={t('Group link')} className="font-mono text-xs" onFocus={(event) => event.target.select()} />
+                <Button type="button" variant="outline" onClick={() => void copy(issued.url)}>{t('Copy link')}</Button>
+              </div>
+            </div>
+          )}
+          <ul className="divide-y">
+            {links?.map((row) => (
+              <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <div className="min-w-0 space-y-1">
+                  <p className="wrap-anywhere font-medium">{row.label}</p>
+                  <p>{t(':used of :total joined', { used: row.uses, total: row.max_uses })}</p>
+                  <p className="text-muted-foreground">
+                    {row.status === 'active' ? t('Works until :expires_at', { expires_at: formatDate(row.expires_at) })
+                      : row.status === 'expired' ? t('Expired') : row.status === 'revoked' ? t('Cancelled') : t('Full')}
+                  </p>
+                </div>
+                {row.status === 'active' && (cancel === row.id ? (
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setCancel(null)}>{t('Keep link')}</Button>
+                    <Button type="button" size="sm" variant="destructive" disabled={busy} onClick={() => void submit(row.id)}>{t('Confirm cancellation')}</Button>
+                  </div>
+                ) : (
+                  <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setCancel(row.id)}>{t('Cancel link')}</Button>
+                ))}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
 }
 
 interface ProviderInvitationsPageProps {
@@ -273,6 +414,10 @@ export function ProviderInvitationsPage({ initial }: ProviderInvitationsPageProp
                 </div>
               </AlertDescription>
             </Alert>
+          )}
+
+          {data?.is_admin && canGrantAdmin && data.links_available && data.group_links_available && (
+            <GroupLinks balance={balance} canInvite={canInvite} refresh={load} copy={copy} />
           )}
 
           {(data?.links_available || links.length > 0) && (

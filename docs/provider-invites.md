@@ -95,6 +95,25 @@ invite links; with an older provider, **Make a link** reports that invitations a
 To invite everyone to one Event with a single link, use the Event's
 [guest link](event-instances.md#guest-links) instead.
 
+### Group links
+
+An eligible site administrator can open **Invites → Group links**, give the group
+an optional name, choose 1–500 people and set a lifetime of 1–90 days (default 30).
+Copy the address immediately. Anyone with it can join the site, so share it only
+with the intended group. The address is shown once. It grants neither administrator
+rights nor access to a restricted Event.
+
+Each place reserves one personal invite when the link is created. The provider checks
+the entire balance before issuing it. Administrators can see how many people joined
+and cancel a link. Unused spots return to the sender's active balance at cancellation
+or during the scheduled expiry sweep. People who already joined keep their access.
+
+The provider must support reserved codes, active invite rules and delegated code
+administration. Group links default on for a separate provider. Set
+`VORA_PROVIDER_GROUP_LINKS=false` before deploying against an older one.
+They default off for the bundled provider until it supports reservations.
+The browser loads the list on demand. The agent API has no group link access.
+
 ### Agent access
 
 Choose **Invitation access only** on `/uploads/agent`. Revoke any current manual

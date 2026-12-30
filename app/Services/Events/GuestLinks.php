@@ -53,9 +53,6 @@ class GuestLinks
     /** More guests than this at one Event need a second link. The provider's limits expect no more. */
     public const MAX_GUESTS = 500;
 
-    /** How long after an Event its link still works, unless the organizer picks another day. */
-    public const DAYS_AFTER_EVENT = 7;
-
     /** Where the provider's record of code uses was last read up to. Losing it only means reading it again. */
     public const CURSOR_KEY = 'event-guest-links:redemption-cursor';
 
@@ -81,13 +78,7 @@ class GuestLinks
     /** The last day the link works, unless another is picked: in the Event's timezone. */
     public function defaultLastDay(Event $event): CarbonImmutable
     {
-        $today = CarbonImmutable::now($event->timezone)->startOfDay();
-        $over = $event->ends_at ?? $event->starts_at;
-        $day = $over === null
-            ? $today->addDays(30)
-            : CarbonImmutable::instance($over)->setTimezone($event->timezone)->startOfDay()->addDays(self::DAYS_AFTER_EVENT);
-
-        return $day->lessThan($today->addDay()) ? $today->addDays(self::DAYS_AFTER_EVENT) : $day;
+        return CarbonImmutable::now($event->timezone)->startOfDay()->addDays(30);
     }
 
     /**

@@ -132,7 +132,7 @@ class EventGuestLinkTest extends TestCase
     {
         $this->signedIn($this->admin)->get('/events/'.$this->event->ulid.'/guest-link')->assertOk()->assertHeader('Cache-Control', 'no-store, private');
         $this->getJson($this->api())->assertOk()->assertJsonPath('data.link', null)
-            ->assertJsonPath('data.defaults', ['max_uses' => 150, 'last_day' => '2027-06-19']);
+            ->assertJsonPath('data.defaults', ['max_uses' => 150, 'last_day' => '2027-07-01']);
 
         $made = $this->postJson($this->api(), ['max_uses' => 80, 'last_day' => '2027-06-20'])->assertCreated()
             ->assertHeader('Cache-Control', 'no-store, private')

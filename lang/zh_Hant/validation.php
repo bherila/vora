@@ -175,6 +175,8 @@ return [
         'display_name' => '顯示名稱',
         'email' => '電子郵件地址',
         'ends_at' => '結束時間',
+        'label' => '群組名稱',
+        'max_uses' => '人數',
         'expires_in_days' => '有效天數',
         'file' => '檔案',
         'filename' => '檔名',
