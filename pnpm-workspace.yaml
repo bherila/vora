@@ -5,11 +5,11 @@ overrides:
   # Glob 13 bundles the old matcher; update the actual implementation too.
   # GHSA-3g3m-2fjr-6pw4 is fixed in 14.0.2; GHSA-qxr8-q827-836c and
   # GHSA-c6wh-w8c3-cv3g in 14.0.6.
-  glob: "14.0.9"
+  glob: "15.0.20"
   # v11 fixes GHSA-g3hv-75wg-m249 using nonrecursive matching and avoids
   # legacy brace-expansion versions affected by GHSA-mh99-v99m-4gvg;
   # GHSA-3924-r96c-gp9w is fixed in 11.0.10.
-  minimatch@<11.0.10: "11.0.12"
+  minimatch@<11.0.31: "11.0.31"
   # Force the patched js-yaml into jest's deep istanbul coverage chain
   # (@istanbuljs/load-nyc-config pins js-yaml 3.x; GHSA-h67p-54hq-rp68).
   js-yaml@<4.1.2: ">=4.1.2"
@@ -26,8 +26,8 @@ allowBuilds:
   unrs-resolver: true
 minimumReleaseAgeExclude:
   - react-hook-form@7.90.0
-  - glob@14.0.9
-  - minimatch@11.0.12
+  - glob@15.0.20
+  - minimatch@11.0.31
 patchedDependencies:
   # No upstream release fixes GHSA-gcqx-w48m-w2h4 yet. Keep the real version
   # visible to audits while patching all published merge implementations.
