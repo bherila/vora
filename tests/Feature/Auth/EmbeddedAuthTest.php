@@ -305,6 +305,8 @@ class EmbeddedAuthTest extends EmbeddedAuthTestCase
         $this->assertSame(1, User::count());
         $this->assertTrue(Schema::hasTable('auth_manager_users'));
         $this->assertTrue(Schema::hasTable('auth_manager_oauth_clients'));
+        $this->assertTrue(Schema::hasColumn('auth_manager_application_invite_codes', 'generated'));
+        $this->assertFalse(Schema::hasTable('application_invite_codes'));
         $this->assertFalse(Schema::hasTable('oauth_clients'));
         $this->assertSame([$provider->email], DB::table('auth_manager_users')->pluck('email')->all());
     }

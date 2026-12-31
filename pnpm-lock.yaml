@@ -212,11 +212,11 @@ importers:
         specifier: ^0.1.0
         version: 0.1.0
       bwh-auth:
-        specifier: https://github.com/bherila/ui/releases/download/bwh-auth-v0.13.0/bwh-auth-0.13.0.tgz
-        version: https://github.com/bherila/ui/releases/download/bwh-auth-v0.13.0/bwh-auth-0.13.0.tgz(lucide-react@1.96.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: https://github.com/bherila/ui/releases/download/bwh-auth-v0.14.0/bwh-auth-0.14.0.tgz
+        version: https://github.com/bherila/ui/releases/download/bwh-auth-v0.14.0/bwh-auth-0.14.0.tgz(@types/react@19.3.4)(lucide-react@1.96.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       bwh-ui:
-        specifier: https://github.com/bherila/ui/releases/download/v0.3.1/bwh-ui-0.3.1.tgz
-        version: https://github.com/bherila/ui/releases/download/v0.3.1/bwh-ui-0.3.1.tgz(@types/react@19.3.4)(react@19.3.1)
+        specifier: https://github.com/bherila/ui/releases/download/v0.4.0/bwh-ui-0.4.0.tgz
+        version: https://github.com/bherila/ui/releases/download/v0.4.0/bwh-ui-0.4.0.tgz(@types/react@19.3.4)(react@19.3.1)
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -2170,18 +2170,22 @@ packages:
   bser@2.1.2:
     resolution: {integrity: sha512-V2o8YS2EhrKMO9AumnkK0ynynfFlsajpYupwq7S46H5mhcanwxDkNTw3K67wPIcKTH1ffkA4vhMOtAc7gRmPZw==}
 
-  bwh-auth@https://github.com/bherila/ui/releases/download/bwh-auth-v0.13.0/bwh-auth-0.13.0.tgz:
-    resolution: {integrity: sha512-IE3R5GAvpONgjhkdM9vCY8rf3XxZEIpVLUX60/00NpyI2COg/A7KsLkf5SxqB4CLJGTVDpQ4oDgCHP0Uqm7RhQ==, tarball: https://github.com/bherila/ui/releases/download/bwh-auth-v0.13.0/bwh-auth-0.13.0.tgz}
-    version: 0.13.0
+  bwh-auth@https://github.com/bherila/ui/releases/download/bwh-auth-v0.14.0/bwh-auth-0.14.0.tgz:
+    resolution: {integrity: sha512-KQMfVFFq1ZZL/QU2EpJHBnxB+yqdmCdTzcPOKt2aXZehkj9pPT1MahG+heVx08/Od5P5HQBchvWIyEAEjHczDw==, tarball: https://github.com/bherila/ui/releases/download/bwh-auth-v0.14.0/bwh-auth-0.14.0.tgz}
+    version: 0.14.0
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
     peerDependencies:
+      '@types/react': ^18.3.0 || ^19.0.0
       lucide-react: '>=0.468.0 <2.0.0'
       react: ^18.3.0 || ^19.0.0
       react-dom: ^18.3.0 || ^19.0.0
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
 
-  bwh-ui@https://github.com/bherila/ui/releases/download/v0.3.1/bwh-ui-0.3.1.tgz:
-    resolution: {integrity: sha512-bqXyx4s7mYN3UcQXkpgXiGm1WIX44zoHa1fCP/v1U3ujB77rW7xSL0+8/6fvkkgSFwMX/NnUfWdsr70GoGCV3Q==, tarball: https://github.com/bherila/ui/releases/download/v0.3.1/bwh-ui-0.3.1.tgz}
-    version: 0.3.1
+  bwh-ui@https://github.com/bherila/ui/releases/download/v0.4.0/bwh-ui-0.4.0.tgz:
+    resolution: {integrity: sha512-HBjS0LIPbcs3dopxR/q3CfNOVh+ryb4na4erzGfZWYv0GXbGLDUz6rWl1aCWxpqQWoqHZV0ppBMnJO9fsLnK/A==, tarball: https://github.com/bherila/ui/releases/download/v0.4.0/bwh-ui-0.4.0.tgz}
+    version: 0.4.0
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
     peerDependencies:
       '@types/react': ^18.3.0 || ^19.0.0
@@ -5473,13 +5477,15 @@ snapshots:
     dependencies:
       node-int64: 0.4.0
 
-  bwh-auth@https://github.com/bherila/ui/releases/download/bwh-auth-v0.13.0/bwh-auth-0.13.0.tgz(lucide-react@1.96.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+  bwh-auth@https://github.com/bherila/ui/releases/download/bwh-auth-v0.14.0/bwh-auth-0.14.0.tgz(@types/react@19.3.4)(lucide-react@1.96.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
       lucide-react: 1.96.0(@types/react@19.3.4)(react@19.3.1)
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
+    optionalDependencies:
+      '@types/react': 19.3.4
 
-  bwh-ui@https://github.com/bherila/ui/releases/download/v0.3.1/bwh-ui-0.3.1.tgz(@types/react@19.3.4)(react@19.3.1):
+  bwh-ui@https://github.com/bherila/ui/releases/download/v0.4.0/bwh-ui-0.4.0.tgz(@types/react@19.3.4)(react@19.3.1):
     dependencies:
       react: 19.3.1
     optionalDependencies:

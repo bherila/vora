@@ -11,7 +11,7 @@
 return [
     // Unset keeps the original behavior of following the policy switch.
     'lineage' => env('VORA_PROVIDER_INVITE_LINEAGE'),
-    // The bundled provider does not yet support reserving group invitations.
+    // Separate providers default on. Embedded sites opt in after setting up reservations.
     'group_links' => env('VORA_PROVIDER_GROUP_LINKS'),
     'rules' => (bool) env('VORA_PROVIDER_INVITE_RULES', false),
 

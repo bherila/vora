@@ -36,9 +36,11 @@ class EmbeddedProviderPagesTest extends EmbeddedAuthTestCase
     {
         $this->get('/auth/login')->assertOk()->assertSee('data-accent="rust"', false);
 
-        app(SiteFeatures::class)->save([], ['accent' => 'plum'], 0);
+        foreach (['plum', 'cobalt', 'olive', 'orchid'] as $revision => $accent) {
+            app(SiteFeatures::class)->save([], ['accent' => $accent], $revision);
 
-        $this->freshRequest()->get('/auth/login')->assertOk()->assertSee('data-accent="plum"', false);
+            $this->freshRequest()->get('/auth/login')->assertOk()->assertSee('data-accent="'.$accent.'"', false);
+        }
     }
 
     public function test_a_member_signing_in_at_the_provider_goes_on_to_vora_with_no_registered_application(): void

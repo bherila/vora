@@ -53,10 +53,10 @@ class AdminSiteFeaturesTest extends TestCase
 
         $save = fn (string $accent) => $this->putJson('/api/admin/features', ['revision' => 0, 'features' => [], 'preferences' => ['accent' => $accent]]);
         $save('crimson')->assertUnprocessable();
-        $save('forest')->assertOk();
+        $save('orchid')->assertOk();
 
-        $this->get('/admin')->assertOk()->assertSee('data-accent="forest"', false);
-        $this->actingAs(User::factory()->approved()->create())->get('/user/settings')->assertOk()->assertSee('data-accent="forest"', false);
+        $this->get('/admin')->assertOk()->assertSee('data-accent="orchid"', false);
+        $this->actingAs(User::factory()->approved()->create())->get('/user/settings')->assertOk()->assertSee('data-accent="orchid"', false);
     }
 
     public function test_only_admins_can_open_or_change_site_features(): void
