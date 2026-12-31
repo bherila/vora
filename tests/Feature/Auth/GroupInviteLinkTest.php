@@ -81,7 +81,7 @@ class GroupInviteLinkTest extends TestCase
         $this->assertCount(1, $this->codes->calls('reserveCode'));
     }
 
-    public function test_an_older_embedded_provider_does_not_offer_group_links(): void
+    public function test_embedded_group_links_require_an_explicit_opt_in(): void
     {
         $this->signIn();
         config(['auth.sign_in' => 'embedded']);
@@ -89,6 +89,11 @@ class GroupInviteLinkTest extends TestCase
         $this->postJson(self::URL, ['max_uses' => 1])->assertNotFound();
         $this->postJson(self::URL.'/1/revoke')->assertNotFound();
         $this->codes->assertNothingRequested();
+
+        config(['provider-invites.group_links' => true, 'bherila-auth.oauth_client.base_url' => 'https://app.example.test/auth']);
+        $link = $this->postJson(self::URL, ['max_uses' => 2])->assertCreated();
+        $this->assertStringStartsWith('https://app.example.test/auth/codes?code=', $link->json('data.url'));
+        $this->assertCount(1, $this->codes->calls('reserveCode'));
     }
 
     public function test_custom_lifetime_and_limits_are_checked_and_access_is_rechecked(): void

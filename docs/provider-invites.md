@@ -111,7 +111,9 @@ or during the scheduled expiry sweep. People who already joined keep their acces
 The provider must support reserved codes, active invite rules and delegated code
 administration. Group links default on for a separate provider. Set
 `VORA_PROVIDER_GROUP_LINKS=false` before deploying against an older one.
-They default off for the bundled provider until it supports reservations.
+The bundled provider supports [reserved group links](https://github.com/bherila/auth-manager/blob/v0.1.62/docs/application-invitations.md#reserved-group-links).
+Embedded sites still default to off. Set `VORA_PROVIDER_GROUP_LINKS=true` only
+after the provider migration and invitation permissions are in place.
 The browser loads the list on demand. The agent API has no group link access.
 
 ### Agent access
@@ -149,7 +151,7 @@ The provider release includes its own report runner. PHP workers need `proc_open
 Node 24 on PATH. If needed, set `AUTH_MANAGER_INVITATION_NODE` to the absolute Node
 executable and rebuild cached configuration. Creating a report connection checks the
 worker runtime. Verify `search` with `() => operations`, then revoke the connection.
-See the [provider report guide](https://github.com/bherila/auth-manager/blob/v0.1.61/docs/invitation-agent.md).
+See the [provider report guide](https://github.com/bherila/auth-manager/blob/v0.1.62/docs/invitation-agent.md).
 
 ## Synchronizing the tree independently
 
